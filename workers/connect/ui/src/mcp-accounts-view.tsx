@@ -121,7 +121,7 @@ export const McpAccountsCard = ({
   service: McpServiceShown;
   row: McpRow | undefined;
   openTab: OpenTab;
-  onStart?: () => void;
+  onStart?: () => () => void;
   confirm: Confirm;
 }) => {
   const field = useId();
@@ -165,25 +165,27 @@ export const McpAccountsCard = ({
     if (label === null || !canSignIn || busy) {
       return;
     }
-    onStart?.();
+    const started = onStart?.();
     const tab = openTab();
     void run(async () => {
       await openInTab(
         tab,
         async () => await add({ label, service: service.id })
       );
+      started?.();
       setTyped("");
       return `Added ${label}. Finish signing in to ${service.name} in the new tab.`;
     });
   };
   const signInAgain = (label: string) => {
-    onStart?.();
+    const started = onStart?.();
     const tab = openTab();
     void run(async () => {
       await openInTab(
         tab,
         async () => await signIn({ label, service: service.id })
       );
+      started?.();
       return `Sign in to ${label} in the new tab.`;
     });
   };

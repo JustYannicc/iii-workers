@@ -167,8 +167,20 @@ const draw = (
       })
     );
   });
+  // An outgoing tab can still contain buttons for the same account.
+  const selected = () => {
+    if (row !== "listed") {
+      return container;
+    }
+    const id = container
+      .querySelector('[role="tab"][aria-selected="true"]')
+      ?.getAttribute("aria-controls");
+    const panel = container.querySelector(`[id="${id}"]`);
+    assert.ok(panel);
+    return panel;
+  };
   const button = (name: string) => {
-    const found = [...container.querySelectorAll("button")].find(
+    const found = [...selected().querySelectorAll("button")].find(
       (each) => (each.getAttribute("aria-label") ?? each.textContent) === name
     );
     assert.ok(found, `no button ${name}`);
@@ -180,7 +192,7 @@ const draw = (
     });
   };
   const typeLabel = (text: string) => {
-    const field = container.querySelector("input");
+    const field = selected().querySelector("input");
     assert.ok(field);
     const native:
       | { readonly set?: (this: HTMLInputElement, next: string) => void }
@@ -195,8 +207,17 @@ const draw = (
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
+  const select = (name: string) => {
+    const trigger = [
+      ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((item) => item.textContent.startsWith(name));
+    assert.ok(trigger);
+    act(() => {
+      trigger.click();
+    });
+  };
   const submit = () => {
-    const form = container.querySelector("form");
+    const form = selected().querySelector("form");
     assert.ok(form);
     act(() => {
       form.requestSubmit();
@@ -211,6 +232,13 @@ const draw = (
     calls: client.calls,
     container,
     press,
+    register: async () => {
+      await act(async () => {
+        await client.fire("connect::services::register");
+      });
+    },
+    select,
+    selected,
     submit,
     tab,
     typeLabel,
@@ -344,6 +372,123 @@ test("NOT_OWNER on mcp-client's side reads as not set up to let this page manage
   );
 });
 
+const reason = "Waiting for setup.";
+const authorize = "https://mcp.example.com/authorize";
+const blockedStart = (id: string) =>
+  typedFailure(id, {
+    _tag: "SignInFailed",
+    kind: "not_set_up",
+    reason: "Raw failure",
+    said: { id: "connecting.not-yet", args: { waiting: "raw-argument" } },
+  });
+
+const managedPage = async (
+  tab: string,
+  unavailable: () => boolean,
+  start: Answer
+) => {
+  const listed = service("cloudflare", "Cloudflare", "mcp_client");
+  const page = draw("listed", (id, input) => {
+    if (id === "connect::services::list") {
+      return {
+        services: [
+          unavailable()
+            ? { ...listed, connecting: { not_yet: reason } }
+            : listed,
+        ],
+      };
+    }
+    if (id === "connect::mcp-accounts::list") {
+      return {
+        services: [tab === "Available" ? { ...ROW, accounts: [] } : ROW],
+      };
+    }
+    if (
+      id === "connect::mcp-accounts::add" ||
+      id === "connect::mcp-accounts::sign-in-again"
+    ) {
+      return start(id, input);
+    }
+    return id === "connect::clients::list" ? { clients: [] } : { accounts: [] };
+  });
+  await settled(() => {
+    assert.equal(page.button("Add account").disabled, false);
+  });
+  if (tab !== "All") {
+    page.select(tab);
+  }
+  return page;
+};
+
+const tryStart = (page: ReturnType<typeof draw>, action: string) => {
+  if (action === "add") {
+    page.typeLabel("home");
+    page.submit();
+  } else {
+    page.press("Sign in again to work");
+  }
+};
+
+test.each([
+  ["add", "Available"],
+  ["sign-in-again", "Needs attention"],
+])(
+  "a successful %s shows no alert when the service later leaves %s",
+  async (action, tab) => {
+    let unavailable = false;
+    const page = await managedPage(
+      tab,
+      () => unavailable,
+      (id) => {
+        assert.equal(id, `connect::mcp-accounts::${action}`);
+        return { authorize_url: authorize, label: "home" };
+      }
+    );
+    tryStart(page, action);
+    await settled(() => {
+      assert.deepEqual(page.tab.sent, [authorize]);
+      assert.equal(page.button("Add account").disabled, false);
+    });
+    unavailable = true;
+    await page.register();
+    await settled(() => {
+      assert.match(
+        page.selected().textContent,
+        /Nothing available|Nothing needs you/u
+      );
+    });
+    assert.equal(
+      page.container.querySelector('[role="alert"]')?.textContent,
+      undefined
+    );
+  }
+);
+
+test("a late Add success cannot clear a newer sign-in attempt for the same service", async () => {
+  const add = Promise.withResolvers<{ authorize_url: string; label: string }>();
+  const again = Promise.withResolvers<never>();
+  const signIn = "connect::mcp-accounts::sign-in-again";
+  let blocked = false;
+  const page = await managedPage(
+    "All",
+    () => blocked,
+    async (id) => await (id === signIn ? again.promise : add.promise)
+  );
+  tryStart(page, "add");
+  page.select("Needs attention");
+  page.press("Sign in again to work");
+  await settled(() => {
+    assert.ok(page.calls.some(({ functionId }) => functionId === signIn));
+  });
+  add.resolve({ authorize_url: authorize, label: "home" });
+  await settled(() => {
+    assert.deepEqual(page.tab.sent, [authorize]);
+  });
+  blocked = true;
+  again.reject(blockedStart(signIn));
+  assert.equal(await alertOf(page), `Cloudflare · ${reason}`);
+});
+
 test.each([
   ["add", "All"],
   ["sign-in-again", "All"],
@@ -352,56 +497,17 @@ test.each([
 ])(
   "a stale %s shows the new service explanation on %s without displaying the failure",
   async (action, tab) => {
-    const listed = service("cloudflare", "Cloudflare", "mcp_client");
-    const reason = "Waiting for setup.";
     let blocked = false;
-    const page = draw("listed", (id) => {
-      if (id === `connect::mcp-accounts::${action}`) {
+    const page = await managedPage(
+      tab,
+      () => blocked,
+      (id) => {
+        assert.equal(id, `connect::mcp-accounts::${action}`);
         blocked = true;
-        throw typedFailure(id, {
-          _tag: "SignInFailed",
-          kind: "not_set_up",
-          reason: "Raw failure",
-          said: { id: "connecting.not-yet", args: { waiting: "raw-argument" } },
-        });
+        throw blockedStart(id);
       }
-      if (id === "connect::services::list") {
-        return {
-          services: [
-            blocked ? { ...listed, connecting: { not_yet: reason } } : listed,
-          ],
-        };
-      }
-      if (id === "connect::mcp-accounts::list") {
-        return {
-          services: [tab === "Available" ? { ...ROW, accounts: [] } : ROW],
-        };
-      }
-      return id === "connect::clients::list"
-        ? { clients: [] }
-        : { accounts: [] };
-    });
-    await settled(() => {
-      assert.equal(page.button("Add account").disabled, false);
-    });
-    const select = (name: string) => {
-      const trigger = [
-        ...page.container.querySelectorAll<HTMLElement>('[role="tab"]'),
-      ].find((item) => item.textContent.startsWith(name));
-      assert.ok(trigger);
-      act(() => {
-        trigger.click();
-      });
-    };
-    if (tab !== "All") {
-      select(tab);
-    }
-    if (action === "add") {
-      page.typeLabel("home");
-      page.submit();
-    } else {
-      page.press("Sign in again to work");
-    }
+    );
+    tryStart(page, action);
     if (tab === "All") {
       assert.equal(
         await alertOf(page),
@@ -419,7 +525,7 @@ test.each([
           `Cloudflare · ${reason}`
         );
       });
-      select("All");
+      page.select("All");
       assert.equal(page.container.querySelector('[role="alert"]'), null);
     }
     assert.ok(page.tab.isClosed());
