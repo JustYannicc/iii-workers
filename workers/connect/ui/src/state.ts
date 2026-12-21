@@ -190,23 +190,32 @@ export const installed = consoleRuntime.atom((get) => {
 
 type VaultState = NonNullable<Installation["status"]>["state"];
 
-// Ask the keeper for a fresh check (the same read the keeper's own Check now uses,
-// so a fallback row updates too), then read the listing again for the app's own
-// message and settings.
-export const checkInstalledVault = consoleRuntime.fn<undefined>()(() =>
-  Effect.gen(function* freshVault() {
-    const registry = yield* AtomRegistry;
-    registry.set(checkKeeper, CHECK_NOW);
-    const answer = yield* getResult(registry, keeperRead, {
-      suspendOnWaiting: true,
-    }).pipe(Effect.option);
-    registry.refresh(installed);
-    return (
-      Option.isSome(answer) &&
-      (answer.value.keeper === "onepassword" ||
-        answer.value.keeper === "server")
-    );
-  })
+// Both paths update the fallback row before reading the app's listing. Only a
+// button press requests a fresh check or reports that the fresh check failed.
+export const checkInstalledVault = consoleRuntime.fn<"settings" | undefined>()(
+  (source) =>
+    Effect.gen(function* refreshVault() {
+      const registry = yield* AtomRegistry;
+      if (source === "settings") {
+        registry.refresh(keeperRead);
+      } else {
+        registry.set(checkKeeper, CHECK_NOW);
+      }
+      const answer = yield* getResult(
+        registry,
+        source === "settings" ? keeperRead : checkKeeper,
+        {
+          suspendOnWaiting: true,
+        }
+      ).pipe(Effect.option);
+      registry.refresh(installed);
+      return (
+        source === "settings" ||
+        (Option.isSome(answer) &&
+          (answer.value.keeper === "onepassword" ||
+            answer.value.keeper === "server"))
+      );
+    })
 );
 
 // The listing reads a cached status (1Password remembers a vault for minutes). A
@@ -227,13 +236,8 @@ const withFresh = (
       );
 
 const freshVaultState = Atom.make((get): VaultState | undefined => {
-  if (!get(keeperFresh)) {
-    return;
-  }
-  // Only the current read counts: a failed check keeps the last success as its value,
-  // and that must not keep overriding the listing.
-  const read = get(keeperRead);
-  if (!AsyncResult.isSuccess(read)) {
+  const read = get(keeperFresh);
+  if (read === undefined || !AsyncResult.isSuccess(read)) {
     return;
   }
   const answer = read.value;

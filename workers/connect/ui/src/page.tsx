@@ -334,15 +334,15 @@ export const AccountsPage = ({
   const { pane, rootRef } = usePane();
   const refresh = useAtomRefresh(shown);
   const checkVault = useAtomSet(checkInstalledVault);
-  // A change to a worker's own settings need not change Connect's keeper, and the
-  // listing's status is cached: check 1Password fresh when Settings closes.
+  // A change to a worker's own settings need not change Connect's keeper,
+  // so refresh the keeper row and the listing when Settings closes.
   useEffect(() => {
     const returned = (event: HashChangeEvent) => {
       if (
         new URL(event.oldURL).hash.startsWith("#/configuration") &&
         !window.location.hash.startsWith("#/configuration")
       ) {
-        checkVault(undefined);
+        checkVault("settings");
       }
     };
     window.addEventListener("hashchange", returned);
