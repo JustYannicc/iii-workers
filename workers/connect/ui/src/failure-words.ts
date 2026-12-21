@@ -770,6 +770,10 @@ export const attemptWords = (key: string, name: string) => {
   if (key === "sign-in.expired") {
     return signInExpired(name);
   }
+  // The page reads only the attempt's phrase key. The account row shows the HTTP status.
+  if (key === "web-accounts.reason.check-status") {
+    return webAccountsPhrases["web-accounts.reason.check-refused"];
+  }
   const text = ATTEMPT.get(key);
   if (text !== undefined) {
     return text
