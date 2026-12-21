@@ -117,11 +117,22 @@ test("gapped, duplicated, miscounted or unfenced seals commit to nothing", () =>
     counts: { ...telemetryOf(idle).counts, seals: 193 },
   };
   const late = telemetryOf([...idle, stored(end, [], end)]);
+  // A second, different digest for one bucket, with the count of distinct buckets.
+  const conflicting = telemetryOf([
+    ...idle.slice(0, 8),
+    stored(start + 7 * quarter, [{ team: "x" }], start + 7 * quarter),
+    ...idle.slice(8),
+  ]);
+  const conflict = {
+    ...conflicting,
+    counts: { ...conflicting.counts, seals: 192 },
+  };
   for (const [name, telemetry] of [
     ["gap", gap],
     ["duplicate", twice],
     ["miscount", miscounted],
     ["after the fence", late],
+    ["two digests for one quarter", conflict],
   ] as const) {
     assert.equal(
       size(committed({ ...good, evidence: raw(telemetry) }, now, ...window)),
