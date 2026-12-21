@@ -97,6 +97,23 @@ const readingTime = `greatest(at_ms,
   ${latest("payload", "$.routes[*].observedAt")},
   ${latest("payload", "$.routes[*].windows[*].observedAt")})`;
 
+// Both stores publish at or after Tuesday 00:00 UTC following the
+// reported Monday (seven days plus one day of grace). The collector's
+// calendar deliberately looks ahead and is not a publication.
+const releaseTime = `CASE WHEN week ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    AND pg_input_is_valid(week,'date') THEN
+    CASE WHEN extract(isodow FROM week::date)=1
+      THEN extract(epoch FROM (week::date + 8)::timestamp)*1000
+      ELSE 'NaN'::numeric END
+    ELSE 'NaN'::numeric END`;
+
+const collectorTime = documentTime(
+  "payload",
+  `CASE
+  WHEN coalesce(payload::jsonb #>> '{report,week}',payload::jsonb->>'week') = week
+    THEN ${releaseTime} ELSE 'NaN'::numeric END`
+);
+
 // Only observed times belong here. Lease expiry, retry dates, deadlines
 // and scheduled redemption can legitimately fall beyond the cutoff.
 const recorded = new Map([
@@ -109,6 +126,12 @@ const recorded = new Map([
   ["public.gateway_policy_audit", "extract(epoch FROM changed_at)*1000"],
   ["public.pool_admin_audit", "extract(epoch FROM at)*1000"],
   ["public.gateway_usage_takeovers", "quarter"],
+  ["public.pool_tool_weeks", collectorTime],
+  [
+    "public.ledger_tool_weeks",
+    `CASE WHEN recorded_at >= (${releaseTime})
+     THEN recorded_at ELSE 'NaN'::numeric END`,
+  ],
   ["public.ledger_evidence", "greatest(captured,fenced)"],
   ["public.watch_readings", documentTime("payload", readingTime)],
   ["public.gateway_route_state", documentTime("body", routeTime)],
