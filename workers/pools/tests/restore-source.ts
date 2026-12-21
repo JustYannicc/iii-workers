@@ -16,8 +16,10 @@ import { store } from "../../access/src/store.ts";
 import { accountAudit } from "../../gateway/src/proxy/account-audit.ts";
 import { makeStore } from "../../gateway/src/routing/store.ts";
 import { wireGrants } from "../../gateway/src/team/grant-wiring.ts";
+import { adminJournal } from "../../gateway/src/team/managed-admin-audit.ts";
 import { managedExclusions } from "../../gateway/src/team/managed-recovery.ts";
 import { openOutbox } from "../../gateway/src/team/outbox.ts";
+import { reportTakeover } from "../../gateway/src/team/usage-takeover.ts";
 import { setup } from "../../watch/src/monitor.ts";
 import type { prepare } from "./setup-logins.ts";
 
@@ -44,7 +46,14 @@ const writer = Effect.gen(function* startWriter() {
   });
   yield* routing.initialize;
   yield* grants.recover;
-  yield* openOutbox(token);
+  yield* openOutbox(token, true);
+  yield* adminJournal(token)({
+    actor: "fixture",
+    action: "models.read",
+    account: null,
+    outcome: "ok",
+  });
+  yield* reportTakeover(token, new Set(), 5000);
   return token;
 });
 
@@ -74,6 +83,8 @@ export const startSource = async (
   };
   command("pool_owner", "init");
   command("pool_owner", "migrate-grants");
+  const original = await run("pool_writer", writer);
+  await run("pool_writer", release(original));
   const token = await run("pool_writer", writer);
   await run(
     "pool_access",

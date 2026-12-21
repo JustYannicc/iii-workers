@@ -1,0 +1,48 @@
+// Mutate the fenced source before signing. An identical restore must
+// never turn a later observation into trusted history.
+export const checkCutoffs = async (
+  source: (statement: string) => Promise<readonly object[]>,
+  refuse: (reason: string) => void
+) => {
+  await source("UPDATE watch_grant_attempts SET updated_at=9000000000000");
+  refuse("after_cutoff");
+  await source("UPDATE watch_grant_attempts SET updated_at=1");
+  await source(
+    "INSERT INTO pool_account_audit(id,pool,generation,account,operation,started_at) VALUES (gen_random_uuid(),'example',1,'test','refresh',clock_timestamp()+interval '1 hour')"
+  );
+  refuse("after_cutoff");
+  await source("DELETE FROM pool_account_audit");
+  await source(`UPDATE gateway_route_state SET body=jsonb_set(body::jsonb,'{settled}',
+    '[{"meter":null,"metered":false,"unit":"tokens","bucket":"test","amount":1,
+       "provider":"test","observedAt":1,"settledAt":9000000000000,"resetAt":9000000000001}]')::text`);
+  refuse("after_cutoff");
+  await source(
+    `UPDATE gateway_route_state SET body=jsonb_set(body::jsonb,'{settled,0,settledAt}','2')::text`
+  );
+  await source(
+    `INSERT INTO watch_readings VALUES (1,'{"at":1,"routes":[{"observedAt":9000000000000}]}','fixture')`
+  );
+  refuse("after_cutoff");
+  await source("DELETE FROM watch_readings");
+  await source(`INSERT INTO pool_watch.watch_outbox
+    (delivery_id,dedupe_key,kind,payload,available_at,created_at)
+    VALUES ('test','test','digest','{"at":9000000000000}',1,1)`);
+  refuse("after_cutoff");
+  await source("DELETE FROM pool_watch.watch_outbox");
+  await source(`INSERT INTO pool_watch.watch_policy VALUES (1,jsonb_build_object(
+    'json','{"prices":[{"priceAsOf":9000000000000}]}','proof','test')::text)`);
+  refuse("after_cutoff");
+  await source("DELETE FROM pool_watch.watch_policy");
+  await source(`INSERT INTO ledger_evidence VALUES (repeat('a',64),2,1,'test',
+    '{"cutoff":{"capturedAtMs":2},"payload":{"telemetry":{"seals":[{"bucket":9000000000000}]}}}','test')`);
+  refuse("after_cutoff");
+  await source("DELETE FROM ledger_evidence");
+  await source(`INSERT INTO pool_tool_weeks SELECT pool,week,
+    jsonb_build_object('version',2,'report',jsonb_build_object('week',week))::text FROM pool_tool_calendar`);
+  refuse("after_cutoff");
+  await source("DELETE FROM pool_tool_weeks");
+  await source(`INSERT INTO ledger_tool_weeks SELECT (week::date-21)::text,'{}',
+    extract(epoch FROM (week::date-13)::timestamp)*1000-1 FROM pool_tool_calendar`);
+  refuse("incomplete_read");
+  await source("DELETE FROM ledger_tool_weeks");
+};

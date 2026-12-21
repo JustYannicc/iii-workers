@@ -17,6 +17,9 @@ import { SqlClient } from "effect/sql";
 
 import { startCluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import type { Cluster } from "../../gateway/tests/acceptance/managed/pg.ts";
+import { catalog } from "../src/restore/inventory.ts";
+import { layout } from "../src/restore/layout.ts";
+import { checkCutoffs } from "./restore-cutoffs.ts";
 import { startSource } from "./restore-source.ts";
 import { passwords, prepare } from "./setup-logins.ts";
 
@@ -66,17 +69,18 @@ const drill = async (cluster: Cluster) => {
   const admin = async (sql: string) => await query("postgres", sql);
   const source = async (sql: string) => await query("managed", sql);
   const stop = await startSource(dir, db);
-  await db.query(
-    "pool_writer",
-    `CREATE TABLE pool_tool_weeks (
-    pool text NOT NULL, week text NOT NULL, payload text NOT NULL, PRIMARY KEY(pool,week))`
-  );
-  await db.query(
-    "pool_writer",
-    "CREATE TABLE pool_tool_calendar(pool text PRIMARY KEY, week text NOT NULL)"
-  );
-  await source(`INSERT INTO pool_tool_calendar VALUES ('example',
-    (date_trunc('week',clock_timestamp() AT TIME ZONE 'UTC')::date+7)::text)`);
+  // Includes the collector, takeover and admin tables, created by their
+  // real writers. Every column needs a rule even on an empty table.
+  const installed = await db.run("pool_owner", catalog);
+  assert.equal(installed.length, layout.size);
+  for (const row of installed) {
+    const entry = layout.get(row.name);
+    assert.ok(entry, row.name);
+    assert.equal(row.owner, entry.owner, row.name);
+    assert.equal(row.columns, entry.columns, row.name);
+  }
+  console.log("Complete catalog classified");
+  await source("DROP TABLE pool_admin_audit");
   await db.run(
     "proof",
     Effect.gen(function* createReader() {
@@ -131,7 +135,7 @@ const drill = async (cluster: Cluster) => {
   const end = Math.floor(fencedAtMs / quarter) * quarter;
   const firstBucket = end - quarter;
   await source(
-    `INSERT INTO ledger_intervals VALUES (${firstBucket},'{}','[]')`
+    `INSERT INTO ledger_intervals VALUES (${firstBucket},jsonb_build_object('bucket',${firstBucket}::bigint),'[]')`
   );
   save(
     "POLICY",
@@ -212,34 +216,9 @@ const drill = async (cluster: Cluster) => {
       run("capture", "managed", "database_not_isolated");
     })
   );
-  await source("UPDATE watch_grant_attempts SET updated_at=9000000000000");
-  run("capture", "managed", "after_cutoff");
-  await source("UPDATE watch_grant_attempts SET updated_at=1");
-  await source(
-    "INSERT INTO pool_account_audit(id,pool,generation,account,operation,started_at) VALUES (gen_random_uuid(),'example',1,'test','refresh',clock_timestamp()+interval '1 hour')"
-  );
-  run("capture", "managed", "after_cutoff");
-  await source("DELETE FROM pool_account_audit");
-  await source(`UPDATE gateway_route_state SET body=jsonb_set(body::jsonb,'{settled}',
-    '[{"meter":null,"metered":false,"unit":"tokens","bucket":"test","amount":1,
-       "provider":"test","observedAt":1,"settledAt":9000000000000,"resetAt":9000000000001}]')::text`);
-  run("capture", "managed", "after_cutoff");
-  await source(
-    `UPDATE gateway_route_state SET body=jsonb_set(body::jsonb,'{settled,0,settledAt}','2')::text`
-  );
-  await source(
-    `INSERT INTO watch_readings VALUES (1,'{"at":1,"routes":[{"observedAt":9000000000000}]}','fixture')`
-  );
-  run("capture", "managed", "after_cutoff");
-  await source("DELETE FROM watch_readings");
-  await source(`INSERT INTO pool_tool_weeks SELECT pool,week,
-    jsonb_build_object('version',2,'report',jsonb_build_object('week',week))::text FROM pool_tool_calendar`);
-  run("capture", "managed", "after_cutoff");
-  await source("DELETE FROM pool_tool_weeks");
-  await source(`INSERT INTO ledger_tool_weeks SELECT (week::date-21)::text,'{}',
-    extract(epoch FROM (week::date-13)::timestamp)*1000-1 FROM pool_tool_calendar`);
-  run("capture", "managed", "incomplete_read");
-  await source("DELETE FROM ledger_tool_weeks");
+  await checkCutoffs(source, (reason) => {
+    run("capture", "managed", reason);
+  });
   fencedAtMs = Date.now();
   run("capture", "managed");
   const clone = async () => {
@@ -273,6 +252,14 @@ const drill = async (cluster: Cluster) => {
   save("EVIDENCE", original);
   const cases = [
     ["DROP TABLE ledger_rates", "missing_table"],
+    [
+      "ALTER TABLE ledger_attempts ADD COLUMN imported_at bigint",
+      "unclassified_schema",
+    ],
+    [
+      "CREATE TABLE unexpected_history(at_ms bigint)",
+      "unexpected_table_or_permissions",
+    ],
     ["UPDATE gateway_route_state SET body='invalid'", "incomplete_read"],
     ["TRUNCATE watch_grant_attempts", "managed_content_changed"],
     [
@@ -316,12 +303,14 @@ const drill = async (cluster: Cluster) => {
   await target("CREATE TABLE pool_leases(id integer)");
   run("check-telemetry", "restored", "lease_present");
   await clone();
-  await target("CREATE TABLE pool_admin_audit(at timestamptz)");
+  await target(
+    "CREATE TABLE pool_admin_audit(pool text,actor text,action text,account text,outcome text,at timestamptz)"
+  );
   await target("ALTER TABLE pool_admin_audit OWNER TO pool_writer");
   await target("GRANT SELECT ON pool_admin_audit TO pool_restore");
   run("check", "restored", "managed_content_changed");
   await source(
-    `INSERT INTO gateway_usage_progress VALUES (true,1,${firstBucket},${end})`
+    `INSERT INTO gateway_usage_progress SELECT singleton,generation,${firstBucket},${end} FROM gateway_usage_writer`
   );
   run("capture", "managed", "coverage_policy");
   save(
