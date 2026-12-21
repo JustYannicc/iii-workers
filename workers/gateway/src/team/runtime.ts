@@ -152,6 +152,9 @@ export const runTeam = (
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
       drainMs: config.drainMs,
+      confirmSettled: Deferred.await(ready).pipe(
+        Effect.flatMap((state) => state.outbox.confirmSettled)
+      ),
       beforeRelease: Deferred.await(ready).pipe(
         Effect.flatMap((state) =>
           uploads.empty.pipe(Effect.andThen(state.drain))
@@ -178,10 +181,11 @@ export const runTeam = (
     const runPromise = Effect.runPromiseWith(context);
     const run = async <A, E>(
       task: Effect.Effect<A, E, SqlClient.SqlClient>,
-      signal: AbortSignal
+      signal: AbortSignal,
+      interruption?: "settles"
     ) =>
       await runPromise(
-        runtime.run(task).pipe(
+        runtime.run(task, interruption).pipe(
           privateSql,
           Effect.catchCause(() => Effect.fail(unavailable()))
         ),
@@ -227,7 +231,8 @@ export const runTeam = (
         access,
         proxy,
         router,
-        run,
+        // Dispatch waits for its watched settlement even on interruption.
+        run: async (task, signal) => await run(task, signal, "settles"),
         outbox,
         check: check(token),
         restored: strictReady,

@@ -151,3 +151,88 @@ test("a fault or an unfinished call at the deadline skips both maintenance and r
     )
   );
 });
+
+test("the reserved pass waits for cancellation cleanup and only releases settled work", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* plannedCut() {
+      for (const mode of [
+        "settled",
+        "external",
+        "fault",
+        "stuck",
+        "failed",
+        "slow",
+        "pending",
+      ]) {
+        const started = yield* Deferred.make<undefined>();
+        const settling = yield* Deferred.make<undefined>();
+        const resume = yield* Deferred.make<undefined>();
+        const maintenance = yield* Deferred.make<undefined>();
+        const runtime = yield* startRuntime({
+          ...options(),
+          drainMs: 5000,
+          confirmSettled:
+            mode === "pending" ? Effect.fail("pending") : Effect.void,
+          beforeRelease: Deferred.succeed(maintenance, undefined).pipe(
+            Effect.andThen(() => {
+              if (mode === "failed") {
+                return Effect.fail("failed");
+              }
+              return mode === "slow" ? Effect.never : Effect.void;
+            })
+          ),
+        });
+        const call = yield* Effect.forkChild(
+          runtime.run(
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() =>
+                Deferred.succeed(settling, undefined).pipe(
+                  Effect.andThen(Deferred.await(resume))
+                )
+              )
+            ),
+            mode === "external" ? undefined : "settles"
+          )
+        );
+        yield* Deferred.await(started);
+        const drain = yield* Effect.forkChild(runtime.drain, {
+          startImmediately: true,
+        });
+        yield* TestClock.adjust(3999);
+        assert.equal(yield* Deferred.isDone(settling), false);
+        yield* TestClock.adjust(1);
+        yield* Deferred.await(settling);
+        assert.equal(runtime.fresh(), false);
+        assert.equal(runtime.isStopped(), true);
+        assert.equal(yield* Deferred.isDone(maintenance), false);
+        if (mode === "fault") {
+          yield* runtime.fault;
+        }
+        if (mode !== "stuck") {
+          yield* Deferred.succeed(resume, undefined);
+          yield* Fiber.await(call);
+        }
+        if (mode === "slow" || mode === "stuck") {
+          yield* TestClock.adjust(799);
+          assert.equal(drain.pollUnsafe(), undefined);
+          yield* TestClock.adjust(1);
+        }
+        yield* Fiber.join(drain);
+        yield* Deferred.succeed(resume, undefined);
+        yield* Fiber.await(call);
+        assert.equal(
+          yield* Deferred.isDone(maintenance),
+          mode !== "fault" && mode !== "stuck"
+        );
+        assert.equal(
+          yield* Effect.isFailure(check(runtime.token)),
+          mode === "settled"
+        );
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(postgres, TestClock.layer()))
+    )
+  );
+});
