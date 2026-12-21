@@ -202,10 +202,10 @@ test("a failed keeper read retains one vault row until Check now succeeds", asyn
   assert.deepEqual(
     tabsOf(rows).attention.map((row) => [
       row.name,
-      row.keeper,
+      row.apps[0]?.status?.state,
       row.apps.length,
     ]),
-    [["1Password", null, 0]]
+    [["1Password", "cant_check", 1]]
   );
   registry.set(checkKeeper, CHECK_NOW);
   await Effect.runPromise(
@@ -424,7 +424,10 @@ test("a fresh vault failure wins over a cached working listing", async ({
     AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
   );
   const [shownApp] = registry.get(installations).apps;
-  assert.deepEqual(shownApp?.status, { state: "needs_attention" });
+  assert.deepEqual(shownApp?.status, {
+    state: "needs_attention",
+    said: "Check the vault name or ID in settings.",
+  });
 });
 
 test("Check now asks for a fresh keeper check before re-reading installed availability", async ({

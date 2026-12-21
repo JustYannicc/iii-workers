@@ -74,7 +74,7 @@ import { dropStaleInputs } from "./inputs.ts";
 import {
   keeperSettingsChangedLive,
   keeperStatusLive,
-  secretsEntry,
+  secretsEntries,
 } from "./keeper.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
 import { mcpAccountsListLive } from "./mcp-account-rows.ts";
@@ -374,7 +374,7 @@ const observers = Layer.effectDiscard(
     );
     yield* observe(
       {
-        filters: { "input.id": { $eq: yield* secretsEntry } },
+        filters: { "input.id": { $in: yield* secretsEntries } },
         function_id: "configuration::on-updated",
       },
       keeperSettingsChanged

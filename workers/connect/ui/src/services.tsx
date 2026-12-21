@@ -19,7 +19,6 @@ import type { ReactNode } from "react";
 
 import type { Start } from "./actions.ts";
 import { AppConnection } from "./app-connection.tsx";
-import { KeeperView } from "./keeper-view.tsx";
 import type { Tab } from "./look.ts";
 import type { McpServiceShown } from "./mcp-accounts.ts";
 import { RefusedRegistration, refusedUnder } from "./refused-registration.tsx";
@@ -65,7 +64,6 @@ export const targetRow = (
   ]);
   return rows.find(
     (row) =>
-      (row.keeper !== undefined && worker === "onepassword") ||
       row.apps.some((app) => app.worker === worker) ||
       row.mcp.some((service) => targets.has(service.id)) ||
       row.steps.some((step) => step.worker === worker || step.id === worker) ||
@@ -279,7 +277,6 @@ export const Services = ({
                           {row.apps.map((app) => (
                             <AppConnection app={app} key={app.worker} />
                           ))}
-                          {row.keeper !== undefined && <KeeperView />}
                         </li>
                       )
                     )}

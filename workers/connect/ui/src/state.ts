@@ -83,7 +83,14 @@ import {
   signInExpired,
 } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
-import { CHECK_NOW, checkKeeper, keeperFresh, keeperShown } from "./keeper.ts";
+import {
+  CHECK_NOW,
+  checkKeeper,
+  keeperFresh,
+  keeperShown,
+  reportsVault,
+  vaultStatus,
+} from "./keeper.ts";
 import { refusalWords } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import {
@@ -91,7 +98,6 @@ import {
   agentsForPage,
   servicesForPage,
 } from "./page-lists.ts";
-import { reportsVault } from "./service-list.ts";
 import {
   openSignIn,
   openSignInHere,
@@ -212,7 +218,7 @@ export const installed = consoleRuntime.atom((get) => {
   );
 });
 
-type VaultState = NonNullable<Installation["status"]>["state"];
+type VaultState = NonNullable<Installation["status"]>;
 
 // Both paths update the fallback row before reading the app's listing. Only a
 // button press requests a fresh check. Either read can fail.
@@ -227,9 +233,7 @@ export const checkInstalledVault = consoleRuntime.fn<"settings" | undefined>()(
       registry.refresh(installed);
       return (
         Option.isSome(answer) &&
-        (source === "settings" ||
-          answer.value.keeper === "onepassword" ||
-          answer.value.keeper === "server")
+        (source === "settings" || vaultStatus(answer.value) !== undefined)
       );
     })
 );
@@ -246,8 +250,8 @@ const withFresh = (
     : apps.map((app) =>
         app.worker === "onepassword" &&
         app.status !== undefined &&
-        app.status.state !== fresh
-          ? { ...app, status: { state: fresh } }
+        app.status.state !== fresh.state
+          ? { ...app, status: fresh }
           : app
       );
 
@@ -256,10 +260,7 @@ const freshVaultState = Atom.make((get): VaultState | undefined => {
   if (read === undefined || !AsyncResult.isSuccess(read)) {
     return;
   }
-  const answer = read.value;
-  return answer.keeper === "onepassword" && answer.state !== "not_in_use"
-    ? answer.state
-    : undefined;
+  return vaultStatus(read.value);
 });
 
 // An app that reports its own availability needs no separate vault probe on load.

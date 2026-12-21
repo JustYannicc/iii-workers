@@ -25,7 +25,7 @@ test("the app's check and settings destination take precedence over requirements
   assert.match(page.body.textContent, /Your vault is available/u);
   assert.doesNotMatch(page.body.textContent, /Needs a key|ACCESS/u);
   assert.equal(
-    page.querySelector("a")?.getAttribute("href"),
+    page.querySelector('a[href^="#/configuration"]')?.getAttribute("href"),
     "#/configuration/workers/my%2Fvault/vault%20name"
   );
   for (const state of ["needs_attention", "cant_check"] as const) {
@@ -68,7 +68,7 @@ test("the vault opens the field in the configuration the app named", () => {
   assert.match(page.body.textContent, /Needs attention/u);
   assert.match(page.body.textContent, /Set up 1Password access on the server/u);
   assert.equal(
-    page.querySelector("a")?.getAttribute("href"),
+    page.querySelector('a[href^="#/configuration"]')?.getAttribute("href"),
     "#/configuration/workers/sample-backend/vault"
   );
 });

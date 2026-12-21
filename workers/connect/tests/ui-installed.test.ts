@@ -131,7 +131,7 @@ test("an older listing uses the vault check for one 1Password row", async ({
   assert.deepEqual(
     rows
       .filter((row) => row.name === "1Password")
-      .map((row) => row.keeper?.state),
+      .map((row) => row.apps[0]?.status?.state),
     ["working"]
   );
   assert.equal(
@@ -193,7 +193,6 @@ test("a reported vault problem wins even beside an older successful check", () =
   });
   const matches = rows.filter((row) => row.name === "1Password");
   assert.equal(matches.length, 1);
-  assert.equal(matches[0]?.keeper, undefined);
   assert.deepEqual(matches[0]?.apps, [vault]);
 });
 

@@ -1,6 +1,7 @@
 // One entry per displayed service. A shared worker can offer several different sign-ins.
 // Only its installation notice is redundant, never an account or a sign-in action.
 
+import { withVault } from "./keeper.ts";
 import type { KeeperAnswer } from "./keeper.ts";
 import { suitesUnder, workerName } from "./look.ts";
 import type { Tab } from "./look.ts";
@@ -19,7 +20,6 @@ export interface ServiceRow {
   readonly steps: StepRow[];
   readonly apps: Installation[];
   readonly mcp: McpServiceShown[];
-  keeper?: KeeperAnswer | null;
 }
 
 const byName = new Intl.Collator(undefined, { sensitivity: "base" });
@@ -39,9 +39,6 @@ export const withRefusals = (
 export const installationName = (app: Installation) =>
   app.name?.trim() ?? workerName(app.worker);
 
-export const reportsVault = (apps: readonly Installation[]) =>
-  apps.some((app) => app.worker === "onepassword" && app.status !== undefined);
-
 // Setup credentials have no account actions. Never hide the service that uses them.
 export const setupOnly = (id: string) =>
   id === "home-exit-node" || id === "cloudflare-dns";
@@ -51,15 +48,6 @@ const actionable = (app: Installation) =>
   (app.needs.length > 0 ||
     app.status !== undefined ||
     app.settings !== undefined);
-
-const showKeeper = (
-  apps: readonly Installation[],
-  keeper: KeeperAnswer | null
-) =>
-  !reportsVault(apps) &&
-  (keeper === null ||
-    keeper.keeper === "onepassword" ||
-    keeper.state === "not_in_use");
 
 export const serviceRows = (
   suites: readonly SuiteRow[],
@@ -100,20 +88,14 @@ export const serviceRows = (
     row.steps.push(step);
     ids.set(step.id, row);
   }
-  if (keeper !== undefined && showKeeper(apps, keeper)) {
-    const row = ids.get("onepassword") ?? rowFor("1Password");
-    row.keeper = keeper;
-    ids.set("onepassword", row);
-  }
-  for (const app of apps.filter(actionable)) {
+  for (const app of withVault(apps, keeper).filter(actionable)) {
     const row = ids.get(app.worker) ?? rowFor(installationName(app));
     if (
-      row.keeper === undefined &&
       row.suites.length +
         row.steps.length +
         row.mcp.length +
         row.apps.length ===
-        0
+      0
     ) {
       row.apps.push(app);
     }
@@ -153,7 +135,10 @@ const appUnder = (app: Installation, tab: Tab): boolean => {
   if (app.status === undefined) {
     return tab === "available" && app.needs.some((need) => need !== "account");
   }
-  if (app.status.state === "needs_attention") {
+  if (
+    app.status.state === "needs_attention" ||
+    (app.worker === "onepassword" && app.status.state === "cant_check")
+  ) {
     return tab === "attention";
   }
   return app.status.state === "working" && tab === "connected";
@@ -172,9 +157,6 @@ export const rowsUnder = (
       suitesUnder(row.suites, tab, keep).length > 0 ||
       stepsUnder(row.steps, tab).length > 0 ||
       mcpUnder(row.mcp, tab).length > 0 ||
-      row.apps.some((app) => appUnder(app, tab)) ||
-      (tab === "connected" && row.keeper?.state === "working") ||
-      (tab === "attention" &&
-        (row.keeper === null || row.keeper?.state === "needs_attention"))
+      row.apps.some((app) => appUnder(app, tab))
   );
 };
