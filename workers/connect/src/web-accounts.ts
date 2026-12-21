@@ -252,14 +252,26 @@ const beforeWait = (id: string | undefined, checked: string) => {
   return since !== undefined && checked <= since;
 };
 
-// A pending reconnect needs a result newer than both the saved check and
+// If another tab already connected the account, the keeper reports the
+// timeout of this tab without changing the account's check time.
+const lateTimeout = (state: WebState, stored: AccountRecord) =>
+  state.state === "connected" &&
+  state.checked_at === stored.web_checked_at &&
+  state.sign_ins?.some(
+    (result) =>
+      result.id === stored.web_pending &&
+      result.state === "needs_person" &&
+      result.why === "sign_in_incomplete"
+  ) === true;
+
+// Otherwise a pending reconnect needs a result newer than both the saved check and
 // any later check the keeper reported while opening the tab.
 const older = (state: WebState, stored: AccountRecord) => {
   const checked = state.checked_at;
   if (checked === undefined) {
     // Connect's own signed-out state for a missing account has no keeper time.
     return (
-      stored.web_pending === true &&
+      stored.web_pending !== undefined &&
       stored.web_checked_at !== undefined &&
       state.state === "connected"
     );
@@ -269,24 +281,30 @@ const older = (state: WebState, stored: AccountRecord) => {
     return true;
   }
   return (
-    stored.web_pending === true &&
+    stored.web_pending !== undefined &&
     state.state !== "signing_in" &&
-    (checked === saved || beforeWait(stored.account_id, checked))
+    (checked === saved || beforeWait(stored.account_id, checked)) &&
+    !lateTimeout(state, stored)
   );
 };
 
 /** Announce a change, or the end of a wait even when the answer is unchanged. */
 const shouldAnnounce = (
-  id: string | undefined,
+  before: AccountRecord,
   state: WebState,
   changed: boolean
 ) => {
+  const id = before.account_id;
   if (id === undefined || !signingIn.has(id)) {
     return changed;
   }
   // A state without a time is connect's own (web-sessions no longer lists the account), never
   // a stale read of web-sessions', so it ends the wait.
-  if (state.checked_at !== undefined && beforeWait(id, state.checked_at)) {
+  if (
+    state.checked_at !== undefined &&
+    beforeWait(id, state.checked_at) &&
+    !lateTimeout(state, before)
+  ) {
     return false;
   }
   signingIn.delete(id);
@@ -415,10 +433,10 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       }
       if (
         shouldAnnounce(
-          id,
+          written.value.before,
           state,
           written.value.before.status !== "connected" ||
-            written.value.before.web_pending === true
+            written.value.before.web_pending !== undefined
         )
       ) {
         // The suite's first account to sign in is its default, unless one is chosen.
@@ -450,7 +468,13 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     }
     // A newer check time keeps older answers out. While a sign-in is waiting only its own answer
     // speaks, so nothing older retires Continue on an open page; otherwise a new reason does.
-    if (shouldAnnounce(id, state, !sameReason(written.value.before, reason))) {
+    if (
+      shouldAnnounce(
+        written.value.before,
+        state,
+        !sameReason(written.value.before, reason)
+      )
+    ) {
       yield* (yield* Announce).send({
         account: state.account,
         at,

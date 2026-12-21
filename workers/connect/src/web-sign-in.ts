@@ -96,7 +96,7 @@ const waitForWebsite = Effect.fnUntraced(function* waitForWebsite(
       (id === undefined
         ? current.web_checked_at === kept.web_checked_at
         : !opening.results.has(id))
-        ? Option.some({ ...current, web_pending: true as const })
+        ? Option.some({ ...current, web_pending: id ?? (true as const) })
         : Option.none()
     ).pipe(opening.withResult);
   }
