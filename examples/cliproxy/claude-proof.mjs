@@ -79,7 +79,9 @@ const proof = Effect.gen(function* () {
   assert.ok(r?.healthy && r.windows.length === 6);
   const fingerprint = Redacted.value(fallbackProof(r));
   const clean = (value) => {
-    const data = JSON.stringify(value).toLowerCase();
+    const data = JSON.stringify(value, (_, field) =>
+      typeof field === "bigint" ? field.toString() : field
+    ).toLowerCase();
     for (const part of [marker, fingerprint, "x-pool-claude-fallback"])
       assert.ok(!data.includes(part));
   };
