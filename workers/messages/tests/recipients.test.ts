@@ -7,6 +7,7 @@ import { recipientsOf } from "../src/recipients.ts";
 
 const uuid = "aaaaaaaa-0000-4000-8000-111111111111";
 const ghost = `@signal_${uuid}:example.org`;
+const signalHandle = "Signal user #69b26a8a71ab on example.org";
 const direct = (name: string, id = ghost, network = "Signal", phone?: string) =>
   recipientsOf({
     account: "acc",
@@ -19,59 +20,73 @@ const direct = (name: string, id = ghost, network = "Signal", phone?: string) =>
     unread_count: 0,
   });
 
-test("Signal keeps a fitting name and handle verbatim and shortens only the overflowing name", () => {
-  const exact = "🦊".repeat(41);
-  assert.equal(direct("Ada"), `Ada (${ghost})`);
-  assert.equal(direct(exact), `${exact} (${ghost})`);
+test("Signal masks the handle before fitting the name into 100 code points", () => {
+  const exact = "🦊".repeat(57);
+  assert.equal(direct("Ada"), `Ada (${signalHandle})`);
+  assert.equal(direct(exact), `${exact} (${signalHandle})`);
   assert.equal(
     direct(`${exact}x`, ghost, " signal "),
-    `${"🦊".repeat(40)}… (${ghost})`
+    `${"🦊".repeat(56)}… (signal user #69b26a8a71ab on example.org)`
   );
-  assert.equal(direct("A".repeat(80), uuid), `${"A".repeat(60)}… (${uuid})`);
+  assert.equal(
+    direct("A".repeat(80), uuid),
+    `${"A".repeat(71)}… (Signal user #69b26a8a71ab)`
+  );
 });
 
-test("a UUID crossing the name cut and an oversized Matrix server never leave a partial id", () => {
+test("a UUID in the name and an oversized Matrix server never leave a partial id", () => {
   const label = direct(`Long name ${uuid} more`);
-  assert.equal(
-    seenBy("Signal", label),
-    "Long name … (Signal user #69b26a8a71ab on example.org)"
-  );
-  const oversized = direct(
-    "Ada",
-    `@signal_${uuid}:${"a".repeat(60)}.example.org`
-  );
+  assert.equal(label, `a Signal contact (${signalHandle})`);
+  assert.equal(seenBy("Signal", label), label);
+  const server = "a".repeat(80);
+  const oversized = direct("Ada", `@signal_${uuid}:${server}.example.org`);
   assert.equal(oversized.length, 100);
-  assert.equal(
-    seenBy("Signal", oversized),
-    `Signal user #69b26a8a71ab on ${"a".repeat(54)}…`
+  assert.ok(oversized.startsWith("Signal user #69b26a8a71ab on "));
+  assert.ok(!oversized.includes("aaaaaaaa-"));
+  assert.notEqual(
+    oversized,
+    direct("Ada", `@signal_${uuid}:${server}.example.net`)
   );
 });
 
-test("other networks and ordinary handles keep their original clipping", () => {
+test("other networks retain UUID references while ordinary handles keep their clipping", () => {
   const name = "A".repeat(110);
-  const clipped = `${"A".repeat(99)}…`;
-  assert.equal(direct(name, ghost, "WhatsApp"), clipped);
-  assert.equal(direct(name, ghost, "X"), clipped);
-  assert.equal(direct(name, "+15550100"), clipped);
+  const masked = `${"A".repeat(63)}… (@signal_#69b26a8a71ab:example.org)`;
+  assert.equal(direct(name, ghost, "WhatsApp"), masked);
+  assert.equal(direct(name, ghost, "X"), masked);
+  assert.equal(direct(name, "+15550100"), `${"A".repeat(99)}…`);
 });
 
-test("a pending Signal group with fitting labels keeps its original member list", () => {
-  const name = "🦊".repeat(30);
+const groupOfTwo = (name: string) => {
   const member = { id: ghost, name };
-  const shown = recipientsOf({
+  return recipientsOf({
     account: "acc",
     id: "room",
     kind: "group",
     network: "Signal",
     participant_count: 3,
-    participants: [member, { id: ghost.replace("aaaaaaaa", "bbbbbbbb"), name }],
+    participants: [
+      member,
+      { id: "@signal_bbbbbbbb-0000-4000-8000-222222222222:example.org", name },
+    ],
     title: "Family",
     unread_count: 0,
   });
+};
+
+test("a pending Signal group with fitting labels keeps its original member list", () => {
+  const name = "🦊".repeat(30);
   assert.equal(
-    shown,
-    `a group of 2 besides the account: ${name} (${ghost}), and 1 more`
+    groupOfTwo(name),
+    `a group of 2 besides the account: ${name} (${signalHandle}), and 1 more`
   );
+});
+
+test("both members stay visible when a long name fits only after masking the handle", () => {
+  const shown = groupOfTwo("🦊".repeat(50));
+  assert.ok(shown.includes(signalHandle), shown);
+  assert.ok(shown.includes("Signal user #f8a61aad9b0f on example.org"), shown);
+  assert.ok(!shown.includes("more"), shown);
 });
 
 test("Signal keeps clipped phone digits and short usernames visible", () => {

@@ -40,7 +40,10 @@ const CLIPPED_ID =
 export const seenBy = (network: string, recipients: string) =>
   recipientLabel(
     network,
-    recipients.replaceAll(CLIPPED_ID, () => ` (incomplete ${network.trim()} id)`)
+    recipients.replaceAll(
+      CLIPPED_ID,
+      () => ` (incomplete ${network.trim()} id)`
+    )
   );
 
 interface NamedPerson {

@@ -4,7 +4,7 @@
 // chat as its backend reports it, so chats::get gives it out and every write is checked against it
 // again before anything is sent.
 import { recipientLabel } from "./approval-labels.ts";
-import { clipped, displayName } from "./display.ts";
+import { clipped, displayName, shortReference } from "./display.ts";
 import type { Chat, Person } from "./model.ts";
 
 /** At most this many people are named; the rest are counted. */
@@ -20,25 +20,46 @@ const handleOf = (person: Person) =>
 
 const codePoints = (words: string) => words.match(/./gsu)?.length ?? 0;
 
+// If even the masked handle overflows, keep a reference to the whole id.
+// Two Matrix servers can differ only beyond the cut.
+const fitHandle = (raw: string, handle: string, limit: number) => {
+  if (codePoints(handle) <= limit) {
+    return handle;
+  }
+  const suffix = ` ${shortReference(raw)}`;
+  return clipped(handle, limit - suffix.length) + suffix;
+};
+
 const named = (person: Person, network: string, group: boolean) => {
   const raw = handleOf(person);
   const handle = recipientLabel(network, raw);
   const name =
     displayName(person.name, person.id) ??
     (raw === person.id ? `a ${network} contact` : undefined);
-  const full = name === undefined || name === handle ? handle : `${name} (${handle})`;
-  // Reserve space for a UUID reference before shortening a long name. Leave
-  // room for the separator beside another full-length group member.
-  if (raw !== handle && name !== undefined && codePoints(full) > LONGEST_ONE) {
-    const limit = group ? LONGEST_ONE - 2 : LONGEST_ONE;
-    const suffix = ` (${handle})`;
-    const room = limit - codePoints(suffix);
-    return {
-      adjusted: true,
-      label: room < 2 ? clipped(handle, limit) : clipped(name, room) + suffix,
-    };
+  const full =
+    name === undefined || name === handle ? handle : `${name} (${handle})`;
+  if (raw === handle) {
+    return { adjusted: false, label: clipped(full, LONGEST_ONE) };
   }
-  return { adjusted: false, label: clipped(full, LONGEST_ONE) };
+
+  // Keep the group boundary for names that fit before masking. For long
+  // names leave space for the separator beside another full-length member.
+  const limit = group ? LONGEST_ONE - 2 : LONGEST_ONE;
+  const adjusted =
+    codePoints(raw) + (name === undefined ? 0 : codePoints(name) + 3) >
+    LONGEST_ONE;
+  if (codePoints(full) <= limit) {
+    return { adjusted, label: full };
+  }
+  const suffix = ` (${handle})`;
+  const room = limit - codePoints(suffix);
+  return {
+    adjusted: true,
+    label:
+      room < 2 || name === undefined
+        ? fitHandle(raw, handle, limit)
+        : clipped(name, room) + suffix,
+  };
 };
 
 /** Who a write in the chat reaches, as one line. */
