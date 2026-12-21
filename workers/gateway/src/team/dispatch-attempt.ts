@@ -20,11 +20,6 @@ export interface Services {
   readonly access: Pick<ReturnType<typeof boundAccessClient>, "verify">;
   readonly proxy: Pick<ReturnType<typeof proxyClient>, "dispatch">;
   readonly router: Router;
-  // The managed runtime tracks catalog reads separately from dispatch.
-  readonly readCatalog: (
-    principal: Principal,
-    signal: AbortSignal
-  ) => Promise<Effect.Success<ReturnType<Router["discover"]>>>;
   readonly outbox: Pick<
     Effect.Success<ReturnType<typeof openOutbox>>,
     "begin" | "finish"

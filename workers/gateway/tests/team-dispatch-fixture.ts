@@ -135,7 +135,8 @@ export const fixture = (
       return [candidate];
     }),
   };
-  const router = routerWithStore(options, replayStore(options));
+  const store = replayStore(options);
+  const router = routerWithStore(options, store);
   const checks = [
     "authorize",
     "admission",
@@ -165,6 +166,8 @@ export const fixture = (
     check: recordStep("lease"),
     router: {
       ...router,
+      discover: (...args) =>
+        recordStep("catalog").pipe(Effect.andThen(router.discover(...args))),
       retry: (ticket, rejection, input, onDispatch, onFinish, onSettled) => {
         if (controls) {
           calls.push("retry");
@@ -239,15 +242,19 @@ export const fixture = (
         return Response.json({ usage: { input_tokens: 1, output_tokens: 2 } });
       },
     },
-    readCatalog: async (principal, signal) => {
-      await record("catalog");
-      return await run(router.discover(principal), signal, environment);
-    },
     reserve: { tokens: 10, micros: 10, basisPoints: 10 },
     fault: (phase) =>
       stopped ? recordStep(phase) : Effect.die(new Error(phase)),
     stopped: () => stopped,
     run: async (task, signal) => await run(task, signal, environment),
   });
-  return { authorize, calls, record };
+  return {
+    authorize,
+    calls,
+    record,
+    holds: async () => {
+      const state = await Effect.runPromise(store.current);
+      return state.active.length;
+    },
+  };
 };
