@@ -18,6 +18,7 @@ const routes = {
   revoke: ["/access/v1/keys/revoke", 10_000],
   policy: ["/pool/v1/models/policy", 15_000],
   set: ["/pool/v1/models/set-enabled", 15_000],
+  disconnect: ["/pool/v1/accounts/disconnect", 160_000],
   status: ["/pool/v1/sign-in/status", 15_000],
   connect: ["/pool/v1/sign-in/start", 30_000],
   finish: ["/pool/v1/sign-in/complete", 30_000],
@@ -36,6 +37,8 @@ export const unconfirmed = (route: Route) => {
   const messages: Partial<Record<Route, string>> = {
     status:
       "Could not check connectivity right now. Retry pools admin status <account> --url <same-origin> later. Do not repeat the sign-in.",
+    disconnect:
+      "Disconnect unconfirmed. Running the same pools admin disconnect <account> --url <same-origin> again is safe: it finishes or confirms this one. Do not sign the account in again until pools admin status <account> --url <same-origin> shows it disconnected.",
     revoke:
       "Key revocation unconfirmed. Check pools admin keys --url <same-origin> and the private audit log before deciding whether to try again.",
     set: "Policy change unconfirmed. Read pools admin models --url <same-origin> and check the private audit log before deciding whether to try again.",
@@ -62,7 +65,7 @@ const badRequest = (route: Route, code: string | undefined) => {
   if (route === "complete" && code === "access_denied") {
     return new NoticeError("Administrator access denied.");
   }
-  if (route === "status") {
+  if (route === "status" || route === "disconnect") {
     return new NoticeError("Unknown account slot.");
   }
   return new NoticeError("Invalid administrator request (HTTP 400).");
@@ -82,6 +85,11 @@ const unavailable = (route: Route, code: string | undefined) => {
   if (route === "status") {
     return unconfirmed(route);
   }
+  if (route === "disconnect") {
+    return new NoticeError(
+      "Disconnect not started. No change was made. Start a new command later."
+    );
+  }
   if (route === "set") {
     return code === "managed_unavailable"
       ? new NoticeError(
@@ -92,6 +100,25 @@ const unavailable = (route: Route, code: string | undefined) => {
   return new NoticeError(
     "Service unavailable (HTTP 503). Start a new command later."
   );
+};
+
+const conflict = (route: Route) => {
+  if (route === "set") {
+    return new NoticeError(
+      "Policy revision conflict or missing target. Read pools admin models --url <same-origin> again before deciding whether to change it."
+    );
+  }
+  if (route === "connect" || route === "finish") {
+    return new NoticeError(
+      "Sign-in blocked (HTTP 409). Check the account slot with pools admin status <account> --url <same-origin> and the private audit log before starting a new sign-in."
+    );
+  }
+  if (route === "disconnect") {
+    return new NoticeError(
+      "Disconnect blocked. No change was made. Check the account and any open grant before retrying."
+    );
+  }
+  return new NoticeError("Administrator request failed (HTTP 409).");
 };
 
 const failure = (route: Route, status: number, body: Schema.Json) => {
@@ -114,15 +141,8 @@ const failure = (route: Route, status: number, body: Schema.Json) => {
   if (status === 404) {
     return missing(route, code);
   }
-  if (status === 409 && route === "set") {
-    return new NoticeError(
-      "Policy revision conflict or missing target. Read pools admin models --url <same-origin> again before deciding whether to change it."
-    );
-  }
-  if (status === 409 && (route === "connect" || route === "finish")) {
-    return new NoticeError(
-      "Sign-in blocked (HTTP 409). Check the account slot with pools admin status <account> --url <same-origin> and the private audit log before starting a new sign-in."
-    );
+  if (status === 409) {
+    return conflict(route);
   }
   if (status === 429) {
     return new NoticeError("Rate limited. Retry later.");

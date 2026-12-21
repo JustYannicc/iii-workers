@@ -36,6 +36,11 @@ const rows = [
     body: { account: "proof" },
   },
   {
+    action: "accounts.disconnect",
+    path: "/pool/v1/accounts/disconnect",
+    body: { account: "proof" },
+  },
+  {
     action: "models.set-enabled",
     path: "/pool/v1/models/set-enabled",
     body: {

@@ -25,6 +25,7 @@ test("the handover table pins every POST, bearer kind, size caps and deadline", 
     ["access/v1/admin/start", "none", 4096, 16_384, 10_000],
     ["access/v1/admin/complete", "none", 4096, 16_384, 10_000],
     ["pool/v1/sign-in/status", "admin", 4096, 16_384, 15_000],
+    ["pool/v1/accounts/disconnect", "admin", 4096, 16_384, 150_000],
   ] as const;
   assert.deepEqual(
     handoverRoutes,

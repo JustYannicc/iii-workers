@@ -29,6 +29,7 @@ import { wireGrants } from "./grant-wiring.ts";
 import type { GrantWiring } from "./grant-wiring.ts";
 import { usageReporter } from "./health-file.ts";
 import { ScheduledProbe } from "./idle-probe.ts";
+import { adminJournal } from "./managed-admin-audit.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
 import { UsageStorageMismatch } from "./usage-storage.ts";
@@ -260,7 +261,7 @@ export const recover = (
       stopping = runtime.isStopped
     ) =>
       Effect.gen(function* startVault() {
-        const { verify } = yield* serveVault({
+        const { verify, disconnect } = yield* serveVault({
           consumer: "pools",
           snapshot: proxy.active.snapshot,
           ttlMs: config.ttlMs,
@@ -301,7 +302,17 @@ export const recover = (
         // Forked before runTeam adds its drain finalizer, which therefore
         // runs first: a planned drain waits for a sweep in progress.
         yield* Effect.forkScoped(grants.sweep(runtime));
+        const journal = adminJournal(token);
         return {
+          disconnect: (account: string, actor: string) =>
+            disconnect(account, actor, proxy, (who) =>
+              journal({
+                action: "accounts.disconnect",
+                actor: who,
+                account,
+                outcome: "ok",
+              })
+            ),
           restored,
           available: serviceProbe(restored, access, runtime.isStopped),
         };

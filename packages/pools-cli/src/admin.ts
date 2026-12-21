@@ -167,31 +167,61 @@ const receive = async (
   }
 };
 
+const draining =
+  "Routing to this account has stopped. The credential clear is pending. Run pools admin disconnect <account> --url <same-origin> to finish.";
+
 export const connectAccount = async (
   rt: Terminal,
   account: string | undefined,
   url: string | undefined,
-  status: boolean
+  command: "sign-in" | "status" | "disconnect"
 ) => {
   if (account === undefined || !/^[a-z][a-z0-9-]{0,47}$/u.test(account)) {
     throw new NoticeError(
-      "Use pools sign-in <account> with a configured account name."
+      command === "disconnect"
+        ? "Use pools admin disconnect <account> with a configured account name."
+        : "Use pools sign-in <account> with a configured account name."
     );
   }
   await withAdmin(rt, url, async (admin) => {
-    if (status) {
+    if (command === "disconnect") {
+      const result = requireReply(
+        Schema.Struct({
+          state: Schema.Literals(["disconnected", "disconnecting"]),
+        }),
+        await admin.post("disconnect", { account }),
+        "disconnect"
+      );
+      if (result.state === "disconnecting") {
+        throw new NoticeError(draining);
+      }
+      rt.tell(
+        "Account disconnected. Routing has stopped and the stored credential was cleared. Revoke access at the provider separately."
+      );
+      return;
+    }
+    if (command === "status") {
       const result = requireReply(
         Schema.Struct({
           state: Schema.Literals([
             "connected",
             "disconnected",
+            "disconnecting",
+            "admin_disconnected",
             "pending",
             "uncertain",
           ]),
         }),
         await admin.post("status", { account })
       );
+      if (result.state === "admin_disconnected") {
+        rt.tell(
+          "Account disconnected by an administrator. Routing has stopped."
+        );
+        return;
+      }
       const guidance = {
+        disconnecting: draining,
         uncertain:
           "Stop and reconcile the account journal. Do not start another sign-in.",
         pending:

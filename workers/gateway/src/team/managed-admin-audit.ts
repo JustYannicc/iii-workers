@@ -10,6 +10,7 @@ import { fenced, lockCreation } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 
 export type AdminAction =
+  | "accounts.disconnect"
   | "keys.list"
   | "keys.revoke"
   | "sign-in.start"
@@ -52,12 +53,23 @@ const create = Effect.gen(function* createAudit() {
     pool text NOT NULL,
     actor text NOT NULL,
     action text NOT NULL CHECK (action IN ('keys.list','keys.revoke',
-      'sign-in.start','sign-in.complete','sign-in.status',
+      'sign-in.start','sign-in.complete','sign-in.status','accounts.disconnect',
       'models.read','models.set-enabled')),
     account text,
     outcome text NOT NULL CHECK (outcome IN ('ok','refused','blocked','uncertain')),
     at timestamptz NOT NULL DEFAULT clock_timestamp()
   )`;
+  const [old] = yield* sql<{ legacy: boolean }>`SELECT EXISTS(
+    SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='pool_admin_audit'::regclass
+      AND conname='pool_admin_audit_action_check'
+      AND pg_catalog.pg_get_constraintdef(oid) NOT LIKE '%accounts.disconnect%'
+  ) AS legacy`;
+  if (old?.legacy === true) {
+    yield* sql`ALTER TABLE pool_admin_audit DROP CONSTRAINT pool_admin_audit_action_check,
+      ADD CONSTRAINT pool_admin_audit_action_check CHECK (action IN ('keys.list','keys.revoke',
+      'sign-in.start','sign-in.complete','sign-in.status','accounts.disconnect',
+      'models.read','models.set-enabled'))`;
+  }
 });
 
 // Writes one row under the lease. The first write also creates the table if
