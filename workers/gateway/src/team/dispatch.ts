@@ -18,7 +18,7 @@ import {
 } from "./dispatch-attempt.ts";
 import type { Services, Verify } from "./dispatch-attempt.ts";
 import type { Inference } from "./request.ts";
-import { StaleOwnerError } from "./transport.ts";
+import { confirmFresh, StaleOwnerError } from "./stream-guard.ts";
 import type { DoorOptions, Output } from "./transport.ts";
 import { arm, close, phase, watched } from "./unresolved.ts";
 import type { Phase } from "./unresolved.ts";
@@ -33,6 +33,23 @@ interface RetryProgress {
 // object from the fresh admission check can retrieve its evidence.
 const evidence = new WeakMap<Principal, DirectoryEvidence>();
 
+const confirm = (services: Services, external?: AbortSignal) =>
+  Effect.suspend(() => {
+    if (!services.waitForConfirmation || services.fresh()) {
+      return Effect.succeed(external?.aborted !== true);
+    }
+    return Effect.tryPromise({
+      try: async (signal) => {
+        await confirmFresh(
+          services,
+          external ? AbortSignal.any([signal, external]) : signal
+        );
+        return true;
+      },
+      catch: () => false,
+    }).pipe(Effect.orElseSucceed(() => false));
+  });
+
 const recordDenial = (
   services: Services,
   request: Request,
@@ -45,6 +62,9 @@ const recordDenial = (
   return Effect.gen(function* denied() {
     const { router, outbox } = services;
     const check = leaseCheck(services);
+    if (!(yield* confirm(services, request.signal))) {
+      return;
+    }
     const principal = yield* request.verify;
     // A denied request only needs a label. Keep its shorter wait even
     // when it joins a longer read already in progress for admission.
@@ -53,6 +73,9 @@ const recordDenial = (
       .pipe(Effect.timeout(10_000));
     // An owner stopped while the target was resolved opens no transaction.
     if (services.stopped()) {
+      return yield* Effect.fail(unavailable());
+    }
+    if (!(yield* confirm(services, request.signal))) {
       return yield* Effect.fail(unavailable());
     }
     const sql = yield* SqlClient.SqlClient;
@@ -171,12 +194,17 @@ const dispatch = (
     outcome: Outcome,
     onFinish: Effect.Effect<void, unknown, SqlClient.SqlClient>
   ) =>
-    watched(
-      fault,
-      "settlement_deadline",
-      "settlement_failed",
-      router.finish(ticket, outcome, onFinish)
-    );
+    Effect.gen(function* finishTicket() {
+      if (!services.stopped() && !(yield* confirm(services))) {
+        return yield* Effect.fail(unavailable());
+      }
+      return yield* watched(
+        fault,
+        "settlement_deadline",
+        "settlement_failed",
+        router.finish(ticket, outcome, onFinish)
+      );
+    });
   // Admission owns the durable interrupted placeholder. Settlement is
   // uninterruptible even when the client leaves or the runtime starts draining.
   return Effect.uninterruptibleMask((restore) =>
@@ -219,6 +247,7 @@ const dispatch = (
       if (
         result.outcome.kind === "rejected" &&
         !output.signal.aborted &&
+        (yield* confirm(services, output.signal)) &&
         services.fresh()
       ) {
         const previous = ticket;
@@ -303,6 +332,9 @@ const dispatch = (
           if (services.stopped()) {
             return yield* Effect.fail(unavailable());
           }
+          if (!(yield* confirm(services))) {
+            return yield* Effect.fail(unavailable());
+          }
           const sql = yield* SqlClient.SqlClient;
           yield* watched(
             fault,
@@ -384,14 +416,17 @@ export const authorization =
       }
       return current;
     };
+    const recheck = async (abort: AbortSignal) => {
+      await refresh(abort);
+      checkFresh(services);
+    };
     return {
-      recheck: async (abort) => {
-        await refresh(abort);
-        checkFresh(services);
-      },
+      fresh: services.fresh,
+      waitForConfirmation: services.waitForConfirmation,
+      recheck,
       // A stopped owner reads no catalog; the door answers unavailable.
       discover: async (abort) => {
-        checkFresh(services);
+        await confirmFresh(services, abort);
         if (services.stopped()) {
           throw new StaleOwnerError();
         }
@@ -405,7 +440,7 @@ export const authorization =
           ),
           abort
         );
-        checkFresh(services);
+        await confirmFresh(services, abort);
         return models;
       },
       dispatch: async (input, output) => {
@@ -423,7 +458,7 @@ export const authorization =
           output.signal
         );
         // A stale stream closes without a terminal event.
-        checkFresh(services);
+        await confirmFresh(services, output.signal);
         return reply;
       },
     };

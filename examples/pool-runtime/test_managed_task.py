@@ -70,6 +70,23 @@ class TaskFiles(unittest.TestCase):
         for name in ("owner", "pools-admin.key", "proxy-proxy.key"):
             self.assertNotEqual((self.task / name).read_bytes(), (self.root / "next" / name).read_bytes())
 
+    def test_database_pause_is_base_configured_and_pinned(self):
+        services = self.prepare()
+        self.assertNotIn("POOL_DB_PAUSE_MS", services["pools"]["environment"])
+        for value in ("0", "10000"):
+            with self.subTest(value=value):
+                files.check_pause_setting({"pools": {"environment": {"POOL_DB_PAUSE_MS": value}}})
+        for role, value in (("pools", "1000"), ("pools", "010000"), ("engine", "0")):
+            with self.subTest(role=role, value=value), self.assertRaises(ValueError):
+                files.check_pause_setting({role: {"environment": {"POOL_DB_PAUSE_MS": value}}})
+        files.check_pause_setting({"pools": {"environment": {
+            "POOL_DB_PAUSE_MS": "0", "POOL_LEASE_MS": "60000",
+        }}})
+        with self.assertRaises(ValueError):
+            files.check_pause_setting({"pools": {"environment": {
+                "POOL_DB_PAUSE_MS": "10000", "POOL_LEASE_MS": "60000",
+            }}})
+
     def test_observer_sees_only_the_readonly_health_directory(self):
         services = self.prepare()
         readers = json.loads((self.task / "observers.json").read_bytes())["services"]
@@ -241,10 +258,17 @@ class TaskFiles(unittest.TestCase):
                    "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"]}
             for name in ("engine", "proxy", "gateway", "access", "watch", "ledger")
         }
-        base["pools"] = {"environment": {"POOL_SECRETS_BACKEND": "backend"}}
+        base["pools"] = {"environment": {
+            "POOL_SECRETS_BACKEND": "backend",
+            "POOL_DB_PAUSE_MS": "0",
+        }}
         self.base.write_text(json.dumps({"services": base}))
         self.driver.host["POOLS_IMAGE"] = IMAGE
         plan = json.loads(self.driver.dc("config", "--format", "json"))
+        self.assertEqual(
+            plan["services"]["pools"]["environment"]["POOL_DB_PAUSE_MS"],
+            "0",
+        )
         self.assertEqual(files.check_plan(plan, additions, self.task), "backend")
         for role, field, value in (("pools", "restart", "always"), ("watch", "network_mode", "host"),
                                    ("proxy", "entrypoint", ["other"]), ("ledger", "ports", [123])):

@@ -17,6 +17,7 @@ export interface EgressOptions<R = never> {
   readonly hosts: readonly string[];
   readonly exits: Readonly<Record<string, readonly string[]>>;
   readonly check: Effect.Effect<void, unknown, R>;
+  readonly fresh?: () => boolean;
 }
 
 export class EgressUnavailable extends Schema.TaggedError<EgressUnavailable>()(
@@ -184,7 +185,7 @@ const bridge = <R>(client: Socket, o: EgressOptions<R>) =>
       return yield* denied;
     }
     yield* unchanged;
-    if (client.destroyed || gate.destroyed) {
+    if (client.destroyed || gate.destroyed || o.fresh?.() === false) {
       return yield* denied;
     }
     gate.write(bytes);

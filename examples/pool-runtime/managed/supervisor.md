@@ -45,6 +45,12 @@ After Access and Pools report ready, the launcher runs the three [remaining gran
 
 Expect `Managed pool ready at generation N. Gateway remains stopped.` Keep the process in the foreground. The supervisor checks the task owner, generation, service processes, registrations and readiness repeatedly. A lost check closes readiness and stops the task. The private `ready` file is a startup observation, never a lease or permission to send traffic. A killed supervisor may leave that file and its children behind. Check the supervisor independently. Never use personal processing as a fallback.
 
+The managed task defaults to `POOL_DB_PAUSE_MS: "10000"` with a 30-second lease and a five-second heartbeat. Set `POOL_DB_PAUSE_MS: "0"` in the Pools service's base Compose environment to stop the writer on the first failed heartbeat or final ownership check. Only those two values are accepted. The launcher still stops at its first failed probe.
+
+With the allowance enabled, a missed five-second check suspends new work. A busy writer may finish a database transaction that passed its entry fence. It still checks its generation and expiry again before committing. Only a renewal of the same generation can resume work. The heartbeat uses its own database connection and retries after 250 ms, stopping at 25 seconds from the start of the last confirmed renewal. A positive loss stops it immediately. An unanswered admission still stops the writer after 15 seconds.
+
+A paused stream can stall until confirmation. While suspended the writer refuses new inference requests as unavailable and private vault requests as denied. It tracks at most 1,024 calls including vault work. Excess calls get the same refusal. This does not extend client deadlines. Check the outcome of an interrupted credential change before doing anything else.
+
 ### Optional sampler inputs
 
 For the [packaged sampling procedure](release.md#turn-on-minute-sampling), start the first generation with `--snapshot-only`. Only the proxy receives `POOL_PROXY_SNAPSHOT=1`. The writer performs the normal active inventory probes. The supervisor applies `grant-sampling` after startup. Sampling stays off. Watch currently reports unhealthy and may open a missing-inventory incident until regular sampling starts. The packaged draft command uses the running Pools container and writes a private file for review. Use the project name printed by that supervisor. A source checkout alone does not supply the installed command.

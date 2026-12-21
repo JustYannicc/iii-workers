@@ -160,6 +160,9 @@ export const managedRoutes = (options: ManagedRoutesOptions) => {
     if (!body.ok) {
       return framing({ status: 400, code: "invalid_request" });
     }
+    if (!options.serving()) {
+      return { answer: unavailable, phase: "unavailable" };
+    }
     return await exchangeOnce(
       options.exchange,
       path,

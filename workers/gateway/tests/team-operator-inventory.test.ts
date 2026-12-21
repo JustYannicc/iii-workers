@@ -25,7 +25,11 @@ import {
   readInventory,
 } from "../src/team/operator-inventory.ts";
 import { inventoryLifetime } from "../src/team/quota-expectations.ts";
-import { everyMinute, nextCapture } from "../src/team/scheduled-quota.ts";
+import {
+  confirmationCurrent,
+  everyMinute,
+  nextCapture,
+} from "../src/team/scheduled-quota.ts";
 import { route } from "./team-dispatch-fixture.ts";
 
 const slot = {
@@ -225,4 +229,38 @@ test("regular ticks start early in every wall minute and never drift with the wo
     quarter - 59_000,
     quarter + 1000,
   ]);
+});
+
+test("a suspended sampler skips its slot and resumes after the shared deadline renews", async () => {
+  const confirmation = new BigInt64Array(new SharedArrayBuffer(8));
+  const samples: number[] = [];
+  const due = nextCapture(900_000);
+  assert.ok(confirmationCurrent(undefined));
+  Atomics.store(confirmation, 0, process.hrtime.bigint() - 1n);
+  assert.equal(confirmationCurrent(confirmation), false);
+  Atomics.store(confirmation, 0, 0n);
+  await Effect.runPromise(
+    Effect.gen(function* verifyConfirmation() {
+      yield* TestClock.setTime(due - 1);
+      const run = yield* Effect.forkChild(
+        everyMinute(
+          Effect.gen(function* record() {
+            samples.push(yield* Clock.currentTimeMillis);
+          }),
+          () => {},
+          () => confirmationCurrent(confirmation)
+        )
+      );
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust(1);
+      yield* Effect.yieldNow;
+      assert.deepEqual(samples, []);
+
+      Atomics.store(confirmation, 0, process.hrtime.bigint() + 60_000_000_000n);
+      yield* TestClock.adjust(60_000);
+      yield* Effect.yieldNow;
+      assert.equal(samples.length, 1);
+      yield* Fiber.interrupt(run);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
 });

@@ -205,10 +205,21 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
     return services
 
 
+def check_pause_setting(services):
+    for role, service in services.items():
+        env = service.get("environment", {})
+        value = env.get("POOL_DB_PAUSE_MS")
+        require(value is None or (role == "pools" and value in ("0", "10000")))
+        if value == "10000":
+            require(env.get("POOL_LEASE_MS", "30000") == "30000"
+                    and env.get("POOL_RENEW_MS", "5000") == "5000")
+
+
 def check_plan(plan, additions, task):
     validate(plan)
     services = plan["services"]
     require(set(services) == {*UID, "gateway"})
+    check_pause_setting(services)
     for role, service in services.items():
         require(not any(service.get(field) for field in (
             "container_name", "ports", "deploy", "profiles", "build", "env_file",

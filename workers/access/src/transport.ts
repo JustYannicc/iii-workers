@@ -24,6 +24,7 @@ export const isAccessOutcomeUnknown = <E>(
   failure.reason === "outcome_unknown";
 
 interface Operation {
+  readonly fresh?: (() => boolean) | undefined;
   readonly method: "GET" | "POST";
   readonly path: string;
   readonly key: string | undefined;
@@ -150,6 +151,7 @@ export const transport = async (
     });
     req.once("socket", (socket) => {
       if (
+        operation.fresh?.() === false ||
         socket !== verified ||
         socket.destroyed ||
         !socket.writable ||

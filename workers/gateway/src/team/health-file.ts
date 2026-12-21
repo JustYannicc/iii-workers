@@ -13,7 +13,8 @@ const decode = Schema.decodeUnknownOption(Reading);
 
 export const publish = (
   file: string | undefined,
-  reading: typeof Reading.Type
+  reading: typeof Reading.Type,
+  fresh?: () => boolean
 ) => {
   // Strip extra properties before writing the supervisor's two-field sample.
   const sample = decode(reading);
@@ -38,13 +39,17 @@ export const publish = (
           await handle.close();
         }
         signal.throwIfAborted();
+        if (fresh?.() === false) {
+          return false;
+        }
         await rename(temporary, file);
+        return true;
       } finally {
         await rm(temporary, { force: true });
       }
     },
     catch: () => "unavailable" as const,
-  }).pipe(Effect.isSuccess);
+  }).pipe(Effect.orElseSucceed(() => false));
 };
 
 // Use one reporter per generation, serially after each committed flush.
@@ -52,7 +57,8 @@ export const publish = (
 // has expired, later flushes cannot restore it, even if the first write fails.
 export const usageReporter = (
   expired: Effect.Effect<boolean | undefined>,
-  file?: string
+  file?: string,
+  fresh?: () => boolean
 ) => {
   let last: number | undefined;
   let expiredPending = false;
@@ -72,7 +78,7 @@ export const usageReporter = (
     ) {
       return;
     }
-    if (yield* publish(file, { checkedAt, expiredPending })) {
+    if (yield* publish(file, { checkedAt, expiredPending }, fresh)) {
       last = checkedAt;
       notified = expiredPending;
     }

@@ -1,7 +1,11 @@
 import { boundAccessClient } from "access/client";
 import { Data, Effect, Redacted, References, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
-import { check, heldFor } from "iii-effect-adapters/generation";
+import {
+  check,
+  current as leaseCurrent,
+  heldFor,
+} from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { serveEgress } from "iii-effect-adapters/pool-egress";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
@@ -57,10 +61,11 @@ type Loggers = (typeof References.CurrentLoggers)["Service"];
 export const usageMaintenance = (
   outbox: Effect.Success<ReturnType<typeof openOutbox>>,
   file?: string,
-  loggers?: Loggers
+  loggers?: Loggers,
+  fresh?: () => boolean
 ) => {
   const ledger = { healthy: false };
-  const report = usageReporter(outbox.expiredPending, file);
+  const report = usageReporter(outbox.expiredPending, file, fresh);
   // A tick can still be running when the gate empties. Serialize the
   // entire pass, including publication of the expiry reading.
   const serial = Semaphore.makeUnsafe(1);
@@ -119,17 +124,18 @@ export const usageMaintenance = (
 export const managedInventory = (
   proxy: Pick<ReturnType<typeof proxyClient>, "inventory">,
   slots: TeamConfig["slots"],
-  lease: Effect.Effect<void, unknown>
+  lease: Effect.Effect<void, unknown>,
+  fresh?: () => boolean
 ) =>
   shareInventory(
     Effect.gen(function* readInventory() {
       const current = yield* ScheduledProbe;
-      if (current) {
+      if (current || fresh) {
         yield* lease;
       }
       return yield* Effect.tryPromise({
         try: async (signal) => {
-          if (current && !current()) {
+          if ((current && !current()) || fresh?.() === false) {
             throw unavailable();
           }
           const routes = await proxy.inventory(signal);
@@ -152,15 +158,17 @@ export const recover = (
     const sql = yield* SqlClient.SqlClient;
     const key = Redacted.value(config.credentials);
     const guard = check(token);
+    const fresh =
+      config.pauseMs === 10_000 ? () => leaseCurrent(token) : undefined;
     const local = guard.pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       privateSql
     );
     const proxy = {
-      ...proxyClient(config.proxySocket, key, config.slots),
+      ...proxyClient(config.proxySocket, key, config.slots, fresh),
       active: activeDispatches(),
     };
-    const inventory = managedInventory(proxy, config.slots, local);
+    const inventory = managedInventory(proxy, config.slots, local, fresh);
     const routerOptions = { pool: config.pool, generation: token.generation };
     // Before routing initializes: it reads the grant store's feed then.
     const grants = yield* wireGrants(token, {
@@ -208,9 +216,10 @@ export const recover = (
     const egress = yield* serveEgress({
       ...config.egress,
       check: local,
+      ...(fresh && { fresh }),
       socket: config.socksSocket,
     });
-    const access = boundAccessClient(config.accessPort, token);
+    const access = boundAccessClient(config.accessPort, token, fresh);
     // Opening and maintenance own their commits. Only begin and finish
     // participate in the router's transactions.
     const outbox = yield* openOutbox(token, config.tools).pipe(
@@ -238,7 +247,8 @@ export const recover = (
     const { ledger, tick, weekTick, drain } = usageMaintenance(
       outbox,
       config.usageHealth,
-      loggers
+      loggers,
+      fresh
     );
     const probe = Effect.suspend(() =>
       ledger.healthy ? egress.ready : Effect.succeed(false)
@@ -264,7 +274,17 @@ export const recover = (
           accounts: config.accounts,
           serviceAccounts: config.serviceAccounts,
           socket: config.vaultSocket,
-          check: local,
+          // A continuation belongs to the original, already admitted claim.
+          // Park it outside the journal transaction. Never replay the exchange.
+          check: runtime.waitForConfirmation
+            ? runtime.waitForConfirmation.pipe(
+                Effect.flatMap((ok) =>
+                  ok ? Effect.void : Effect.fail(unavailable())
+                ),
+                Effect.andThen(local)
+              )
+            : local,
+          ...(fresh && { fresh }),
           holds: (ms) =>
             heldFor(token, ms).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),

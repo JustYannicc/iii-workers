@@ -2,7 +2,7 @@ import { Clock, Effect, Logger, Option, References, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { AdminAuditError, adminAuditStatus } from "events/admin";
 import { CurrentInvocation } from "iii-effect";
-import { check } from "iii-effect-adapters/generation";
+import { check, current } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
@@ -56,7 +56,8 @@ export const auditReading = (token: Generation) =>
 // evidence of recovery. A failed write leaves the previous reading to expire.
 export const auditTransitions = <E, R>(
   sample: Effect.Effect<boolean, E, R>,
-  file?: string
+  file?: string,
+  fresh?: () => boolean
 ) => {
   let degraded = false;
   return Effect.gen(function* update() {
@@ -64,10 +65,14 @@ export const auditTransitions = <E, R>(
       Effect.timeout(1000),
       Effect.orElseSucceed(() => true)
     );
-    yield* publish(file, {
-      checkedAt: yield* Clock.currentTimeMillis,
-      healthy: !next,
-    });
+    yield* publish(
+      file,
+      {
+        checkedAt: yield* Clock.currentTimeMillis,
+        healthy: !next,
+      },
+      fresh
+    );
     if (degraded === next) {
       return null;
     }
@@ -76,7 +81,7 @@ export const auditTransitions = <E, R>(
   });
 };
 export const monitorAudit = (token: Generation, file?: string) =>
-  auditTransitions(auditReading(token), file).pipe(
+  auditTransitions(auditReading(token), file, () => current(token)).pipe(
     Effect.flatMap((change) => {
       if (!change) {
         return Effect.void;

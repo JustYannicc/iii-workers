@@ -163,6 +163,9 @@ export const serveAdmin = async <I>(
   const actor = first.principal.caller;
   const body = await readBody(req, row.maxBodyBytes, signal);
   const input = body.ok ? step.decode(body.value) : undefined;
+  if (!deps.serving()) {
+    return { answer: unavailable };
+  }
   const second = await checkAdmin(deps, session, signal);
   if (!second.ok || second.principal.caller !== actor) {
     return await journaled(actor, undefined, {
@@ -171,6 +174,9 @@ export const serveAdmin = async <I>(
   }
   if (input === undefined) {
     return await journaled(actor, undefined, { answer: invalid });
+  }
+  if (!deps.serving()) {
+    return { answer: unavailable };
   }
   let result: StepResult;
   try {

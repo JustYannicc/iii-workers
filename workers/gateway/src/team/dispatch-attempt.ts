@@ -12,6 +12,7 @@ import type { AnswerUsage } from "./answer.ts";
 import type { openOutbox } from "./outbox.ts";
 import type { Inference } from "./request.ts";
 import { retryDelay } from "./retry.ts";
+import { confirmFresh } from "./stream-guard.ts";
 import type { Output, Refusal } from "./transport.ts";
 import type { Fault } from "./unresolved.ts";
 import { verificationFailure } from "./verification.ts";
@@ -71,6 +72,9 @@ export interface Services {
   // Synchronous because a stalled owner can resume with buffered output
   // before the heartbeat gets a turn to notice a lost lease.
   readonly fresh: () => boolean;
+  // A managed owner can pause work while a database-backed renewal is in
+  // progress. This is always awaited outside a SQL transaction.
+  readonly waitForConfirmation?: (signal: AbortSignal) => Promise<boolean>;
   readonly reserve: {
     readonly tokens: number;
     readonly micros: number;
@@ -108,6 +112,11 @@ export const routingFailure = (error: RoutingError): Refusal => {
   }
   return { status: 503, code: "unavailable" };
 };
+
+export const finalVerificationFailure = (error: RoutingError) =>
+  error.reason === "denied" ||
+  error.reason === "forbidden" ||
+  error.reason === "rate_limited";
 
 export const interrupted: Result = {
   status: "interrupted",
@@ -156,8 +165,20 @@ interface Sending {
   started: boolean;
 }
 
+// Consume at most the current chunk during a pause. The parser and socket
+// still check synchronously before each write, including WebSocket events.
+const beforeUse = async (
+  services: Pick<Services, "fresh" | "waitForConfirmation">,
+  output: Output,
+  signal: AbortSignal
+) => {
+  await confirmFresh(services, signal);
+  await output.waitForOutput?.(signal);
+  signal.throwIfAborted();
+};
+
 const relay = async (
-  { proxy, fresh }: Pick<Services, "proxy" | "fresh">,
+  services: Pick<Services, "proxy" | "fresh" | "waitForConfirmation">,
   ticket: Ticket,
   request: Inference,
   output: Output,
@@ -165,6 +186,7 @@ const relay = async (
   sending: Sending
 ): Promise<Result> => {
   const start = performance.now();
+  const { proxy, fresh } = services;
   // Encode first: a body that cannot be built has not been sent.
   const body = request.body(ticket.model);
   signal.throwIfAborted();
@@ -202,6 +224,9 @@ const relay = async (
     emit ? forward : undefined
   );
   for await (const chunk of response.body) {
+    if (services.waitForConfirmation) {
+      await beforeUse(services, output, signal);
+    }
     signal.throwIfAborted();
     if (!fresh() || !(chunk instanceof Uint8Array)) {
       return interrupted;
@@ -215,6 +240,9 @@ const relay = async (
     }
   }
   signal.throwIfAborted();
+  if (services.waitForConfirmation) {
+    await beforeUse(services, output, signal);
+  }
   return fresh() ? resultFor(reader.done(performance.now())) : interrupted;
 };
 
@@ -241,56 +269,78 @@ export const send = (
 ) => {
   const attempt = (drain?: AbortSignal) =>
     Effect.gen(function* dispatchAfterWait() {
-      if (!(yield* services.restored)) {
-        return unsent;
-      }
       // The queue check predates the readiness wait. Verify Access again
       // before Routing reads the inventory and locks the original hold.
-      const permit = yield* Effect.result(
-        leaseCheck(services).pipe(
-          Effect.mapError(unavailable),
-          // A stopped owner does not ask Access again before the relay.
-          Effect.andThen(
-            Effect.suspend(() =>
-              services.stopped() ? Effect.fail(unavailable()) : verify
-            )
-          ),
-          Effect.timeoutOrElse({
-            duration: verificationMs,
-            orElse: () => Effect.fail(unavailable()),
-          }),
-          // Nor does it read the inventory once Access has answered.
-          Effect.flatMap((current) =>
-            services.stopped()
-              ? Effect.fail(unavailable())
-              : services.router.checkDispatch(ticket, current, requestedModel)
-          ),
-          Effect.timeoutOrElse({
-            duration: verificationMs + inventoryDeadlineMs,
-            orElse: () => Effect.fail(unavailable()),
-          })
-        )
+      const preflight = leaseCheck(services).pipe(
+        Effect.mapError(unavailable),
+        // A stopped owner does not ask Access again before the relay.
+        Effect.andThen(
+          Effect.suspend(() =>
+            services.stopped() ? Effect.fail(unavailable()) : verify
+          )
+        ),
+        Effect.timeoutOrElse({
+          duration: verificationMs,
+          orElse: () => Effect.fail(unavailable()),
+        }),
+        // Nor does it read the inventory once Access has answered.
+        Effect.flatMap((current) =>
+          services.stopped()
+            ? Effect.fail(unavailable())
+            : services.router.checkDispatch(ticket, current, requestedModel)
+        ),
+        Effect.timeoutOrElse({
+          duration: verificationMs + inventoryDeadlineMs,
+          orElse: () => Effect.fail(unavailable()),
+        })
       );
-      if (Attempt.isFailure(permit)) {
-        return { ...unsent, failure: routingFailure(permit.failure) };
-      }
-      // A stopped owner sends nothing more, even for an admission that
-      // committed after its fault.
-      if (services.stopped()) {
-        return unsent;
+      const signals = drain ? [output.signal, drain] : [output.signal];
+      const combined = (signal: AbortSignal) =>
+        AbortSignal.any([...signals, signal]);
+      const wait = Effect.tryPromise({
+        try: async (signal) => {
+          await beforeUse(services, output, combined(signal));
+        },
+        catch: () => unsent,
+      });
+      // Only preflight is repeatable. Once relay has a chance to send,
+      // any ambiguous outcome belongs to this ticket's settlement.
+      while (true) {
+        if (services.waitForConfirmation) {
+          yield* wait;
+        }
+        if (!(yield* services.restored)) {
+          if (services.waitForConfirmation && !services.fresh()) {
+            continue;
+          }
+          return unsent;
+        }
+        const permit = yield* Effect.result(preflight);
+        if (Attempt.isFailure(permit)) {
+          if (
+            services.waitForConfirmation &&
+            !services.fresh() &&
+            !finalVerificationFailure(permit.failure)
+          ) {
+            continue;
+          }
+          return { ...unsent, failure: routingFailure(permit.failure) };
+        }
+        if (services.stopped()) {
+          return unsent;
+        }
+        if (!services.waitForConfirmation || services.fresh()) {
+          break;
+        }
       }
       return yield* Effect.tryPromise({
         try: async (signal) => {
-          const signals = [signal, output.signal];
-          if (drain) {
-            signals.push(drain);
-          }
           const result = await relay(
             services,
             ticket,
             input,
             output,
-            AbortSignal.any(signals),
+            combined(signal),
             sending
           );
           return drain?.aborted === true && sending.started

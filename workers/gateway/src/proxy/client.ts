@@ -226,7 +226,8 @@ const sameSlots = <A extends Pick<ExpectedSlot, "account" | "provider">>(
 export const proxyClient = (
   socket: string,
   key: string,
-  expected?: readonly ExpectedSlot[]
+  expected?: readonly ExpectedSlot[],
+  fresh?: () => boolean
 ) => {
   if (!pathsNode.isAbsolute(socket) || !/^[a-f0-9]{64}$/u.test(key)) {
     throw unavailable();
@@ -246,6 +247,9 @@ export const proxyClient = (
     body: string | Uint8Array,
     signal?: AbortSignal
   ) => {
+    if (fresh?.() === false) {
+      throw unavailable();
+    }
     const { promise, resolve, reject } = Promise.withResolvers<Response>();
     const req = request(
       {

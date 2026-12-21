@@ -1,7 +1,12 @@
 import { PgClient } from "@effect/sql-pg";
 import { Clock, Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
-import { check, fenced, heldFor } from "iii-effect-adapters/generation";
+import {
+  check,
+  fenced,
+  heldFor,
+  withConfirmation,
+} from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { initialize } from "watch/collector";
@@ -22,8 +27,26 @@ import { matchesInventory } from "./readiness.ts";
 import { withRenewalEvidence } from "./renewal-holds.ts";
 import type { RenewalHolds } from "./renewal-holds.ts";
 
-export const quotaInput = (config: TeamConfig, token: Generation) => ({
+type QuotaConfirmation = BigInt64Array<SharedArrayBuffer>;
+
+export const confirmationCurrent = (confirmation?: QuotaConfirmation) => {
+  if (confirmation === undefined) {
+    return true;
+  }
+  try {
+    return Atomics.load(confirmation, 0) > process.hrtime.bigint();
+  } catch {
+    return false;
+  }
+};
+
+export const quotaInput = (
+  config: TeamConfig,
+  token: Generation,
+  confirmation?: QuotaConfirmation
+) => ({
   token,
+  ...(confirmation !== undefined && { confirmation }),
   pool: config.pool,
   slots: config.slots,
   proxySocket: config.proxySocket,
@@ -103,7 +126,8 @@ export const quotaTick = (
   renewals: Effect.Effect<RenewalHolds>
 ) => {
   const { token, slots, pool, maxAgeMs, maxQueue, maxWaitMs, pinMs } = input;
-  const proxy = proxyClient(input.proxySocket, input.credentials, slots);
+  const fresh = () => confirmationCurrent(input.confirmation);
+  const proxy = proxyClient(input.proxySocket, input.credentials, slots, fresh);
   let failures = 0;
   const readSnapshot = Effect.tryPromise({
     try: async (abort) => await proxy.snapshot(abort, proxyInventoryBytes),
@@ -231,7 +255,8 @@ export const nextCapture = (now: number) =>
 // Skip elapsed slots, even after an uncertain write or a clock correction.
 export const everyMinute = <E, R>(
   tick: Effect.Effect<void, E, R>,
-  phase: (state: "waiting" | "sampling") => void
+  phase: (state: "waiting" | "sampling") => void,
+  confirmed: () => boolean = () => true
 ) =>
   Effect.gen(function* schedule() {
     let last = 0;
@@ -243,8 +268,10 @@ export const everyMinute = <E, R>(
       const at = yield* Clock.currentTimeMillis;
       if (at >= due && at < due + 5000) {
         last = due;
-        phase("sampling");
-        yield* tick;
+        if (confirmed()) {
+          phase("sampling");
+          yield* tick;
+        }
       }
     }
   });
@@ -257,23 +284,40 @@ export const scheduledQuota = (
   renewals: Effect.Effect<RenewalHolds>
 ) =>
   Effect.gen(function* startQuota() {
+    const fresh = () => confirmationCurrent(input.confirmation);
+    const token =
+      input.confirmation === undefined
+        ? input.token
+        : withConfirmation(input.token, {
+            fresh,
+            wait: Effect.sync(fresh),
+            fault: Effect.void,
+          });
+    const samplingInput = { ...input, token };
     if (!(yield* sameDatabase)) {
       signal("database_mismatch");
       return;
     }
-    if (
-      input.pool !== input.token.pool ||
-      process.env.POOL_NAME !== input.pool ||
-      !(yield* schemaReady)
-    ) {
+    if (input.pool !== token.pool || process.env.POOL_NAME !== input.pool) {
       signal("schema_invalid");
       return;
     }
-    if (yield* Effect.isFailure(initializeQuota(input.token))) {
-      signal("history_unavailable");
+    if (!(yield* schemaReady)) {
+      signal("schema_invalid");
       return;
     }
-    return yield* everyMinute(quotaTick(input, signal, renewals), signal);
+    const initialized = yield* Effect.result(initializeQuota(token));
+    if (initialized._tag === "Failure") {
+      if (fresh()) {
+        signal("history_unavailable");
+      }
+      return;
+    }
+    return yield* everyMinute(
+      quotaTick(samplingInput, signal, renewals),
+      signal,
+      fresh
+    );
   }).pipe(
     Effect.provide(quotaSession(Redacted.value(database)), { local: true }),
     privateSql,

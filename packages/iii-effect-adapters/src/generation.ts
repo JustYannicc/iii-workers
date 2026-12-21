@@ -1,9 +1,22 @@
 // A PostgreSQL writer lease. Only the task supervisor acquires it. Workers
 // receive their own task id out of band and never borrow the winning id.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+// Local only. Object spreads used by the journal and outbox retain the guard.
+// Serialized tokens carry identity alone and never authorize an external act.
+const local = Symbol("lease confirmation");
+interface Confirmation {
+  readonly fresh: () => boolean;
+  readonly wait: Effect.Effect<boolean>;
+  readonly fault: Effect.Effect<void>;
+}
+type Transaction = SqlClient.TransactionConnection.Service;
+
 export interface Generation {
+  readonly [local]?: Confirmation & {
+    readonly held: WeakMap<object, Transaction>;
+  };
   readonly pool: string;
   readonly owner: string;
   readonly generation: number;
@@ -150,11 +163,82 @@ export const lookup = (pool: string, owner: string) =>
     return yield* tokenFrom(pool, owner, rows);
   });
 
-/** Inside a transaction, hold the row against replacement through commit. */
-export const check = (token: Generation) =>
-  Effect.flatMap(lookup(token.pool, token.owner), (current) =>
-    token.generation === current.generation ? Effect.void : lost
+export const withConfirmation = (
+  token: Generation,
+  guard: Confirmation
+): Generation =>
+  Object.freeze({
+    ...token,
+    [local]: { ...guard, held: new WeakMap<object, Transaction>() },
+  });
+
+export const current = (token: Generation) => token[local]?.fresh() ?? true;
+
+const databaseCheck = (token: Generation) =>
+  Effect.flatMap(lookup(token.pool, token.owner), (lease) =>
+    token.generation === lease.generation ? Effect.void : lost
   );
+
+// Never wait for a renewal while holding FOR SHARE. The heartbeat needs
+// that very row. A started transaction and its savepoints finish under
+// PostgreSQL's entry and exit checks. A new transaction must wait outside
+// the lock, including when suspension begins during the first lookup.
+export const check = (token: Generation) => {
+  const guard = token[local];
+  const verify = databaseCheck(token);
+  if (!guard) {
+    return verify;
+  }
+  const inspect = verify.pipe(
+    Effect.tapError((failure) =>
+      failure instanceof LeaseLost ? guard.fault : Effect.void
+    )
+  );
+  return Effect.gen(function* checkWriter() {
+    const sql = yield* SqlClient.SqlClient;
+    const active = yield* Effect.serviceOption(sql.transactionService);
+    if (Option.isNone(active)) {
+      if (!guard.fresh()) {
+        return yield* lost;
+      }
+      yield* inspect;
+      return guard.fresh() ? undefined : yield* lost;
+    }
+    const level = active.value;
+    const previous = guard.held.get(level[0]);
+    if (
+      previous === level ||
+      (level[1] > 0 &&
+        previous &&
+        (yield* Effect.isSuccess(
+          SqlClient.activeTransactionConnection(previous)
+        )))
+    ) {
+      return yield* inspect;
+    }
+    // Roll back only this read to drop a newly acquired lock on a late
+    // answer. No business statement has run, so no business write repeats.
+    const paused = "waiting_for_renewal" as const;
+    const enter = sql.withTransaction(
+      inspect.pipe(
+        Effect.andThen(() =>
+          guard.fresh() ? Effect.void : Effect.fail(paused)
+        )
+      )
+    );
+    while (yield* guard.wait) {
+      const result = yield* Effect.result(enter);
+      if (result._tag === "Success") {
+        guard.held.set(level[0], level);
+        return;
+      }
+      if (result.failure !== paused) {
+        return yield* Effect.fail(result.failure);
+      }
+    }
+    return yield* lost;
+  });
+};
 
 /**
  * Refuse unless this generation holds the lease for at least `ms` more on
@@ -186,6 +270,14 @@ export const fenced = <A, E, R>(
 ) =>
   Effect.gen(function* guardTransaction() {
     const sql = yield* SqlClient.SqlClient;
+    const guard = token[local];
+    if (
+      guard &&
+      Option.isNone(yield* Effect.serviceOption(sql.transactionService)) &&
+      !(yield* guard.wait)
+    ) {
+      return yield* lost;
+    }
     return yield* sql.withTransaction(
       check(token).pipe(
         Effect.andThen(effect),
