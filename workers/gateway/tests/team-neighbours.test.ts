@@ -1,8 +1,9 @@
 // Neighbours that differ only in one or two members' activity, or in whether a quarter is
 // certified, must get the same answers through gateway::team::health: healthy, paid, nextResetAt,
-// unit, asOf and the incidents byte for byte, and the level too unless the source's level input
-// crosses a threshold between them, the one difference v1 accepts. A stand-in that leaks presence
-// or certification is caught, each way such a leak was seen to pass a draw-only drill.
+// unit, asOf and the incidents byte for byte, and on each side exactly the level the source-owned
+// rules give for its own history, so the level differs only where the rules say it does, the one
+// difference v1 accepts. A stand-in that leaks presence or certification is caught, each way such
+// a leak was seen to pass a draw-only drill.
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
@@ -19,17 +20,15 @@ import {
 import { watchStatus } from "../src/team/pending-sources.ts";
 import { answers, answersFrom, neighbourLeaks } from "./differencing/drill.ts";
 import type { Asked, Source } from "./differencing/drill.ts";
+import { chainHolds, fewestActive, statusAt } from "./differencing/fixture.ts";
 import {
   ALONE,
   basePool,
-  chainHolds,
-  fewestActive,
   idle,
   scaled,
-  statusAt,
   withDraw,
-} from "./differencing/fixture.ts";
-import type { Pool } from "./differencing/fixture.ts";
+} from "./differencing/pool.ts";
+import type { Pool } from "./differencing/pool.ts";
 
 const base = basePool();
 
@@ -58,7 +57,7 @@ for (const [name, neighbour] of NEIGHBOURS) {
   });
 }
 
-test("a change large enough to cross a level threshold moves the level, and only the level", async () => {
+test("a change large enough for the rules to move the level moves it, exactly as they give, and nothing else", async () => {
   const busy = scaled(base, "m9", "claude", 50);
   const [a, b] = await Promise.all([answers(base), answers(busy)]);
   assert.ok(

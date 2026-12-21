@@ -10,8 +10,9 @@ import type { Implementation } from "iii-effect";
 import type { StatusView } from "../../src/team/panels-contract.ts";
 import { watchStatus } from "../../src/team/pending-sources.ts";
 import { configured, worldOf } from "../team-world.ts";
-import { CLOCKS, crossesThreshold, levelInput, statusAt } from "./fixture.ts";
-import type { Pool } from "./fixture.ts";
+import { levelAt, statusAt } from "./fixture.ts";
+import { CLOCKS } from "./pool.ts";
+import type { Pool } from "./pool.ts";
 
 const Calls = Schema.Array(
   Schema.Struct({
@@ -82,7 +83,8 @@ const rest = ({ asOf, incidents }: StatusView) =>
 
 /**
  * Where two neighbours' answers differ beyond what is allowed: everything is byte-identical but a
- * provider's level, which may differ only where the source's level input crosses a threshold.
+ * provider's level, and each side's level is exactly what the source-owned rules give for its own
+ * history, so the two may differ only where the rules say they do.
  */
 export const neighbourLeaks = (
   pools: readonly [Pool, Pool],
@@ -108,20 +110,20 @@ export const neighbourLeaks = (
           return [`${entry.clock} ${provider.provider}: missing`];
         }
         const { level: twinLevel, ...twinShown } = twin;
-        const crossed = crossesThreshold(
-          levelInput(poolA, provider.provider, entry.now),
-          levelInput(poolB, provider.provider, entry.now)
-        );
+        const expected = [
+          levelAt(poolA, provider.provider, entry.now),
+          levelAt(poolB, provider.provider, entry.now),
+        ];
         return [
           ...(JSON.stringify(shown) === JSON.stringify(twinShown)
             ? []
             : [
                 `${entry.clock} ${provider.provider}: ${JSON.stringify([shown, twinShown])}`,
               ]),
-          ...(level === twinLevel || crossed
+          ...(level === expected[0] && twinLevel === expected[1]
             ? []
             : [
-                `${entry.clock} ${provider.provider}: level ${level} / ${twinLevel} with no threshold crossed`,
+                `${entry.clock} ${provider.provider}: level ${level} / ${twinLevel}, the rules give ${expected.join(" / ")}`,
               ]),
         ];
       }),
