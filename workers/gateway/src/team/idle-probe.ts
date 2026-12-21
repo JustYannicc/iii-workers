@@ -14,15 +14,13 @@ export const nextProbe = (now: number) =>
 
 // Only a read started by this task inherits the guard. Joining a read
 // already started by a request cannot change that request's authority.
-interface Probe {
-  readonly current: () => boolean;
-  checkingLease: boolean;
-}
-
-export const ScheduledProbe = Context.Reference<Probe | null>(
+export const ScheduledProbe = Context.Reference<(() => boolean) | null>(
   "gateway/ScheduledProbe",
   { defaultValue: () => null }
 );
+
+// A scheduled subscriber can join a request that is still checking its lease.
+export const inventorySkipped = Symbol("inventorySkipped");
 
 interface Inventory {
   readonly read: Effect.Effect<unknown, unknown>;
@@ -46,14 +44,17 @@ export const idleProbe = (
     }
     let previous: boolean | undefined;
     const tick = Effect.gen(function* checkInventory() {
-      const probe = { current, checkingLease: false };
       const ok = yield* runtime
         .run(
           Effect.suspend(() =>
             current()
               ? inventory.read.pipe(
-                  Effect.provideService(ScheduledProbe, probe),
-                  Effect.isSuccess
+                  Effect.provideService(ScheduledProbe, current),
+                  Effect.match({
+                    onFailure: (error) =>
+                      error === inventorySkipped ? undefined : false,
+                    onSuccess: () => true,
+                  })
                 )
               : Effect.fail("stopped")
           )
@@ -62,7 +63,7 @@ export const idleProbe = (
       if (stopped()) {
         return;
       }
-      if (ok === undefined || probe.checkingLease) {
+      if (ok === undefined) {
         // A refused start or failed lease check never reached the proxy.
         signals?.record("scheduled_inventory_skipped");
         return;

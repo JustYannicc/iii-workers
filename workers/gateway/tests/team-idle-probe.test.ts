@@ -326,3 +326,53 @@ test("discovery, admission and dispatch have no scheduled start guard", async ()
     )
   );
 });
+
+test("a scheduled probe joining admission learns that the lease check skipped the shared read", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* joined() {
+      const { signals, events } = collectSignals();
+      const checked = yield* Deferred.make<undefined>();
+      const observed = yield* Deferred.make<undefined>();
+      let calls = 0;
+      const inventory = managedInventory(
+        {
+          inventory: async () => {
+            calls += 1;
+            return await Promise.resolve([]);
+          },
+        },
+        [],
+        Deferred.await(checked),
+        () => false
+      );
+      const request = yield* Effect.forkChild(
+        Effect.isFailure(inventory.read),
+        { startImmediately: true }
+      );
+      const task = yield* Effect.forkChild(
+        idleProbe(
+          live,
+          inventory,
+          () => false,
+          { healthy: true },
+          new Set()
+        ).pipe(
+          Effect.provideService(WriterSignals, {
+            ...signals,
+            record: (code) => {
+              signals.record(code);
+              Deferred.doneUnsafe(observed, Effect.succeed(undefined));
+            },
+          })
+        ),
+        { startImmediately: true }
+      );
+      yield* Deferred.succeed(checked, undefined);
+      yield* Deferred.await(observed);
+      assert.equal(yield* Fiber.join(request), true);
+      assert.equal(calls, 0);
+      assert.deepEqual(events, ["scheduled_inventory_skipped"]);
+      yield* Fiber.interrupt(task);
+    })
+  );
+});
