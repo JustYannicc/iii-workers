@@ -1,11 +1,11 @@
 import {
   boundary,
-  calendarResetAt,
   firstClose,
   minute,
   projection,
   quarter,
 } from "./page-quarters.ts";
+import { calendarResetAt } from "./page-reset.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import type { Status, StatusView } from "./report.ts";

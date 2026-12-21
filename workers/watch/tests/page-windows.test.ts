@@ -96,6 +96,7 @@ const metered = (
 ): RouteReading => ({
   ...route("gemini-api", account, at, 0),
   billing: "metered",
+  model: "gemini-3.6-flash",
   windows: ["project", account].flatMap((scope) => {
     const shared = scope === "project";
     const offset = Math.floor((at - start) / MINUTE) * MINUTE;
@@ -103,21 +104,29 @@ const metered = (
       {
         ...window(at, `${scope}:rpm`, MINUTE, 1000, offset),
         shared,
+        timeZone: "UTC",
         unit: "requests",
         kind: "rate" as const,
       },
       {
         ...window(at, `${scope}:tpm`, MINUTE, 1000, offset),
         shared,
+        timeZone: "UTC",
         kind: "rate" as const,
       },
       {
-        ...window(at, `${scope}:rpd`, day, shared ? sharedLeft : privateLeft),
+        ...window(
+          at,
+          `${scope}:rpd`,
+          day,
+          shared ? sharedLeft : privateLeft,
+          -16 * hour
+        ),
         shared,
         unit: "requests",
         kind: "rate" as const,
         cadence: "calendar_day" as const,
-        timeZone: "UTC",
+        timeZone: "America/Los_Angeles",
       },
       {
         ...window(at, `${scope}:usd`, 31 * day, 1000),
@@ -141,10 +150,10 @@ test("eight Gemini limits per account keep shared constraints and ignore expired
   assert.equal(meteredView(1000).level, "ok");
   assert.equal(meteredView(200).level, "tight");
   assert.equal(meteredView(0).level, "exhausted");
-  assert.equal(meteredView(1000).nextResetAt, start + day);
+  assert.equal(meteredView(1000).nextResetAt, start + 8 * hour);
 });
 
-test("only fresh future calendar resets compete across accounts and windows", () => {
+test("undeclared calendars never publish a reset, even on several accounts", () => {
   const at = start + 2 * quarter;
   const daily = {
     ...window(at, "daily", day, 1000),
@@ -156,74 +165,88 @@ test("only fresh future calendar resets compete across accounts and windows", ()
     timeZone: "UTC",
     cadence: "calendar_month" as const,
   };
-  const excluded = [
-    window(at, "session", 5 * hour, 1000),
-    { ...window(at, "unknown", hour, 1000), cadence: undefined },
-    { ...daily, bucket: "expired", resetAt: start },
-    { ...daily, bucket: "shifted", resetAt: start + day + 7 * MINUTE + 123 },
-    { ...monthly, bucket: "missing-zone", timeZone: "" },
-    {
-      ...daily,
-      bucket: "stale",
-      observedAt: at - 2 * MINUTE,
-      resetAt: start + day,
-    },
-  ];
-  const read = (
-    first: readonly WindowReading[],
-    second: readonly WindowReading[]
-  ) => {
-    const routes = [
-      { ...route("alpha", "one", at, 0), windows: [...excluded, ...first] },
-      { ...route("alpha", "two", at, 0), windows: second },
-    ];
-    const [view] = pageStatus({
-      now: at,
-      history: [{ at, regular: true, routes }],
-      incidents: [],
-    }).providers;
-    return view?.nextResetAt;
-  };
-  assert.equal(read([], []), null);
-  assert.equal(read([monthly], []), start + 31 * day);
-  assert.equal(read([], [daily]), start + day);
-  assert.equal(read([monthly], [daily]), start + day);
+  const first = { ...route("alpha", "one", at, 0), windows: [monthly] };
+  const second = { ...route("alpha", "two", at, 0), windows: [daily] };
+  const [view] = pageStatus({
+    now: at,
+    history: [{ at, regular: true, routes: [first, second] }],
+    incidents: [],
+  }).providers;
+  assert.equal(view?.nextResetAt, null);
 });
 
-test("a first request starting a fixed window leaves the entire view byte-identical", () => {
-  const at = start + 2 * quarter + MINUTE;
-  const neighbour = (started: boolean) =>
-    pageStatus({
-      now: at,
-      incidents: [],
-      history: [start + quarter, start + 2 * quarter, at].map((time) => {
-        const active = started && time === at;
-        const session = window(
-          time,
-          "five_hour",
-          5 * hour,
-          active ? 999 : 1000,
-          at - start
-        );
-        return {
-          at: time,
-          regular: true,
-          routes: [
-            {
-              ...route("claude", "only", time, 0),
-              windows: [
-                window(time, "seven_day", week, 1000),
-                { ...session, resetAt: active ? session.resetAt : null },
-              ],
-            },
-          ],
-        };
-      }),
+const firstRequest = start + 31 * MINUTE;
+const compareSamples = (
+  sample: (at: number, used: boolean) => RouteReading
+) => {
+  const series = (draw: boolean) => {
+    const history = Array.from({ length: 61 }, (_, i) => {
+      const at = start + i * MINUTE;
+      return {
+        at,
+        regular: true,
+        routes: [sample(at, draw && at >= firstRequest)],
+      };
     });
-  const idle = neighbour(false);
-  assert.equal(idle.providers[0]?.level, "ok");
-  assert.equal(JSON.stringify(neighbour(true)), JSON.stringify(idle));
-  assert.equal(idle.providers[0]?.nextResetAt, null);
+    return history.map(({ at }, i) =>
+      pageStatus({
+        now: at,
+        incidents: [],
+        history: history.slice(0, i + 1),
+      })
+    );
+  };
+  const idle = series(false);
+  assert.equal(JSON.stringify(series(true)), JSON.stringify(idle));
+  const last = idle.at(-1)?.providers[0];
+  assert.equal(last?.level, "ok");
+  assert.equal(last.healthy, 1);
+  return last.nextResetAt;
+};
+
+for (const [provider, session, weekly] of [
+  ["claude", "five_hour", "seven_day"],
+  ["codex", "primary", "secondary"],
+] as const) {
+  test(`${provider} first use leaves every sample unchanged below threshold`, () => {
+    for (const idle of ["full", "unstarted", "weekly"]) {
+      const next = compareSamples((at, used) => ({
+        ...route(provider, "only", at, 0),
+        windows: [session, weekly].map((bucket) => {
+          const period = bucket === session ? 5 * hour : week;
+          const w = window(
+            at,
+            bucket,
+            period,
+            used ? 999 : 1000,
+            firstRequest - start
+          );
+          const active =
+            idle === "full" || (idle === "weekly" && bucket === weekly);
+          if (active) {
+            return { ...w, resetAt: start + period };
+          }
+          return { ...w, resetAt: used ? w.resetAt : null };
+        }),
+      }));
+      assert.equal(next, null);
+    }
+  });
+}
+
+test("Gemini first use leaves every sample unchanged below threshold", () => {
+  const next = compareSamples((at, used) => {
+    const r = metered(at, "only", 1000, 1000);
+    return {
+      ...r,
+      windows: r.windows.map((w) =>
+        used && (w.cadence !== "fixed" || at === firstRequest)
+          ? { ...w, remaining: 999 }
+          : w
+      ),
+    };
+  });
+  assert.equal(next, start + 8 * hour);
 });
 
 test("an exhausted account beside missing, stale or disconnected evidence cannot establish exhaustion", () => {
