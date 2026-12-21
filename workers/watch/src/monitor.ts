@@ -108,6 +108,7 @@ const emptyPlan = {
 
 const evaluateMinute = (
   config: Monitor,
+  now: number,
   report: ReturnType<typeof monitorHealth>["report"]
 ) =>
   Effect.gen(function* checkReadings() {
@@ -115,7 +116,6 @@ const evaluateMinute = (
     const { token } = config;
     const names = yield* aliases;
     const { reserve, failureRate, retentionDays } = yield* settings.get;
-    const now = yield* Clock.currentTimeMillis;
     const at = Math.floor(now / minute) * minute;
     yield* collectReadiness(token, config.availabilityFile, retentionDays);
     const policy = { ...config.policy, reserve, failureRate };
@@ -285,18 +285,24 @@ const evaluateMinute = (
 
 export const checkMinute = (config: Monitor) => {
   const health = monitorHealth(config);
-  const sampleOnly = Effect.gen(function* overlappingMinute() {
-    const log = yield* EvlogLogger;
-    log.set({ watch: { skipped: "previous run still running" } });
-    const now = yield* Clock.currentTimeMillis;
-    const { healthy } = yield* sampleCapacity(config, now);
-    yield* health.report({ checkedAt: now, healthy });
-    return false;
-  });
+  const sampleOnly = (now: number) =>
+    Effect.gen(function* overlappingMinute() {
+      const log = yield* EvlogLogger;
+      log.set({ watch: { skipped: "previous run still running" } });
+      const { healthy } = yield* sampleCapacity(config, now);
+      yield* health.report({ checkedAt: now, healthy });
+      return false;
+    });
   return Effect.acquireUseRelease(
-    Effect.sync(health.begin),
-    (overlap) => (overlap ? sampleOnly : evaluateMinute(config, health.report)),
-    health.finish
+    Clock.currentTimeMillis.pipe(
+      Effect.map((now) => ({
+        now,
+        overlap: health.begin(),
+      }))
+    ),
+    ({ now, overlap }) =>
+      overlap ? sampleOnly(now) : evaluateMinute(config, now, health.report),
+    ({ overlap }, exit) => health.finish(overlap, exit)
   ).pipe(Effect.asVoid);
 };
 
