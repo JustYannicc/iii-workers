@@ -1,12 +1,10 @@
-// What connect keeps of an MCP server's accounts (auth.type "mcp_client"): only a record that it
-// added an entry to mcp-client, and exactly which (its service, name, address and fingerprint),
-// with the step a removal stopped at. Never a credential: mcp-client keeps those. And which
-// services these are: declared by whoever runs the engine, taken, of that auth type.
+// Connect records the entries it added to mcp-client and any agent grant or
+// unfinished removal on each one. Only mcp-client holds the credentials.
 import { Effect, Option, Schema, Struct } from "effect";
 
 import { services } from "./accounts.ts";
 import type { McpEntry } from "./callees.ts";
-import { McpRemovalStep, UnknownService } from "./contracts.ts";
+import { McpBinding, McpRemovalStep, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { acceptedFor, Declared } from "./declared-entries.ts";
 import { refused } from "./mcp-client-calls.ts";
@@ -17,6 +15,10 @@ import { collection } from "./records.ts";
 export const KeptMcpAccount = Schema.Struct({
   fingerprint: Schema.String,
   label: Schema.String,
+  grant: Schema.optionalKey(
+    Schema.Struct({ binding: McpBinding, granted_at: Schema.Finite })
+  ),
+  revision: Schema.optionalKey(Schema.String),
   removing: Schema.optionalKey(McpRemovalStep),
   server: Schema.String,
   service: Schema.String,

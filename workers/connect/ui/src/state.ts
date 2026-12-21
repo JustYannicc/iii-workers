@@ -37,6 +37,8 @@ import {
   listSiteIcons,
   siteIconsChanged,
   McpAccountRefused,
+  mcpGrantsGrant,
+  mcpGrantsStop,
   mcpAccountsAdd,
   mcpAccountsList,
   mcpAccountsRemove,
@@ -1803,3 +1805,13 @@ export const signOutMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
 export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
   mcpCall(call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }))
 );
+
+export const grantMcpAccess = consoleRuntime.fn<
+  typeof mcpGrantsGrant.input.Type
+>()((asked) =>
+  mcpCall(call(mcpGrantsGrant, asked, { timeout: WRITE_TIMEOUT }))
+);
+
+export const stopMcpAccess = consoleRuntime.fn<
+  typeof mcpGrantsStop.input.Type
+>()((asked) => mcpCall(call(mcpGrantsStop, asked, { timeout: WRITE_TIMEOUT })));

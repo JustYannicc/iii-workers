@@ -220,7 +220,7 @@ export const MCP_CLIENT = "mcp-client";
 /**
  * Why an MCP server whose accounts are mcp-client entries cannot be declared as given: it belongs
  * to mcp-client, which keeps its sessions, and a client metadata document is not taken yet. A copy
- * (store_as, deliver) is refused as for any sign-in that does not begin on connect's page.
+ * (store_as, deliver, deliver_on_allow) is refused for these entries.
  */
 const whyNotMcpClient = ({
   description,

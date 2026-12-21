@@ -575,3 +575,57 @@ test("the row reads again after sign-out and when the person returns from OAuth"
     assert.equal(await read(), "connected");
   });
 });
+
+const generation = "a".repeat(32);
+const accessRow = (
+  state: "off" | "granted" | "previous" | "unknown"
+): McpRow => ({
+  ...ROW,
+  accounts: [
+    {
+      by: "connect",
+      label: "work",
+      server: "cloudflare-work",
+      state: "connected",
+      access: { state, generation, revision: "shown" },
+    },
+  ],
+});
+
+test("allowing all agents requires confirmation of the displayed sign-in", async () => {
+  const page = draw(accessRow("off"), () => ({ granted: true }));
+  page.press("Allow agent reads for work");
+  await settled(() => {
+    assert.equal(page.asked.length, 1);
+  });
+  assert.deepEqual(page.calls, []);
+  page.answerYes(true);
+  page.press("Allow agent reads for work");
+  await settled(() => {
+    assert.equal(page.calls.length, 1);
+  });
+  assert.deepEqual(page.calls[0], {
+    functionId: "connect::mcp-grants::grant",
+    payload: {
+      service: "cloudflare",
+      label: "work",
+      generation,
+      revision: "shown",
+    },
+  });
+});
+
+test("stop is available even when the guard or mcp-client cannot answer", async () => {
+  const page = draw(
+    { ...accessRow("unknown"), guard: "unknown", mcp_client: "cant_check" },
+    () => ({ stopped: true })
+  );
+  page.press("Stop agent access for work");
+  await settled(() => {
+    assert.equal(page.calls.length, 1);
+  });
+  assert.deepEqual(page.calls[0], {
+    functionId: "connect::mcp-grants::stop",
+    payload: { service: "cloudflare", label: "work" },
+  });
+});

@@ -3,7 +3,7 @@
 // one on the Connections page; connect asks mcp-client to keep the entry <service>-<label> for it,
 // approves exactly that entry, by its name and fingerprint, once agent-guard denies agents its
 // tools, and hands the page the sign-in's address. mcp-client keeps the session and every
-// credential: connect keeps only a record that it added the entry (mcp-account-records.ts), and
+// credential. Connect records the entry and any grant for its sign-in (mcp-account-records.ts) and
 // never calls an mcp::* tool, a secrets::* function or configuration::*. Each step can stop and be
 // tried again: a retry picks up from mcp-client's lists and the record, never puts a changed
 // entry, never approves one. The page's rows are mcp-account-rows.ts.
@@ -44,6 +44,7 @@ import {
   signOut,
   validated,
 } from "./mcp-client-calls.ts";
+import { clearGrant, withoutGrant } from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelFits, nameCollides, serverName, stateOf } from "./mcp-names.ts";
 import { mayRedirect, originOf } from "./redirects.ts";
@@ -71,7 +72,7 @@ const signInAddress = Effect.fn("connect.mcpSignInAddress")(
 );
 
 /** Approve nothing until agent-guard denies agents every tool of this service's entries. */
-const guarded = Effect.fn("connect.mcpGuarded")(function* guarded(
+export const guarded = Effect.fn("connect.mcpGuarded")(function* guarded(
   service: string
 ) {
   const answer = yield* guardAnswer;
@@ -200,10 +201,10 @@ export const mcpAccountsAddLive = implement(mcpAccountsAdd, (input) =>
 );
 
 /** Check ownership again on every action. A local record can outlive the managed entry. */
-const owned = Effect.fn("connect.mcpOwned")(function* owned(
+export const owned = Effect.fn("connect.mcpOwned")(function* owned(
   service: McpService,
   label: string,
-  action: "sign_in" | "sign_out" | "remove"
+  action: "sign_in" | "sign_out" | "remove" | "grant"
 ) {
   const server = yield* nameFor(service, label);
   const record = Option.getOrUndefined(yield* mcpAccounts.get(server));
@@ -258,7 +259,9 @@ export const mcpAccountsSignOutLive = implement(mcpAccountsSignOut, (input) =>
     const service = yield* mcpService(input.service);
     log.set({ connect: { mcp_account: input.label, service: service.id } });
     const record = yield* owned(service, input.label, "sign_out");
-    return { state: stateOf(yield* signOut(record.server)) };
+    const result = yield* Effect.result(signOut(record.server));
+    yield* clearGrant(record.server);
+    return { state: stateOf(yield* Effect.fromResult(result)) };
   })
 );
 
@@ -269,7 +272,7 @@ const incomplete = Effect.fn("connect.mcpIncomplete")(function* incomplete(
   code: McpAccountRefused["code"] = "removal_incomplete"
 ) {
   yield* mcpAccounts.modify(server, (kept) =>
-    Option.some({ ...kept, removing: step })
+    Option.some({ ...withoutGrant(kept), removing: step })
   );
   return yield* refused(code, step);
 });
@@ -297,6 +300,7 @@ export const mcpAccountsRemoveLive = implement(mcpAccountsRemove, (input) =>
       if (Option.isNone(signedOut)) {
         return yield* incomplete(server, "sign_out");
       }
+      yield* clearGrant(server);
       log.set({ connect: { mcp_step: "signed_out" } });
       yield* removeManaged(server, mine.fingerprint).pipe(
         Effect.catchTag("McpAccountRefused", ({ code }) =>

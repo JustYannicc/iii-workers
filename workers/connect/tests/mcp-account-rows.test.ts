@@ -56,6 +56,10 @@ test("a declaration is taken only as mcp-client's, with public addresses, no cop
     declared("d", { url: "https://127.0.0.1/mcp" }),
     declared("e", { url: "http://mcp.example.com/mcp" }),
     declared("f", { sign_in_origins: ["https://localhost"] }),
+    {
+      ...declared("g"),
+      deliver_on_allow: { reader: "mcp-client", secret: "G_TOKEN" },
+    },
   ]).entries;
   assert.deepEqual(
     judged.map(({ id, reason }) => [id, reason ?? "taken"]),
@@ -67,6 +71,7 @@ test("a declaration is taken only as mcp-client's, with public addresses, no cop
       ["d", "address_not_public"],
       ["e", "address_not_public"],
       ["f", "address_not_public"],
+      ["g", "store_as_auth"],
     ]
   );
 });
