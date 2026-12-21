@@ -1,0 +1,181 @@
+"""Supply verified Linux inputs and keep BuildKit's digest exports on loopback."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MANAGED = HERE.parents[1]
+sys.path.insert(0, str(MANAGED.parent))
+import fixtures
+import offline_stock
+from managed import engine_release, release
+
+REGISTRY = "127.0.0.1:5057"
+PREFIX = REGISTRY + "/proof"
+DISTRIBUTION = "registry@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a"
+BUILDKIT = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+
+
+def run(*args, **kwargs):
+    result = subprocess.run(args, capture_output=True, check=False, **kwargs)
+    if result.returncode:
+        # No raw subprocess output. Keep anonymous rate limits distinguishable.
+        for cause in (b"http 429", b"error: 429", b"toomanyrequests", b"rate limit", b"no matching manifest",
+                      b"no space left", b"permission denied", b"connection refused",
+                      b"not found", b"timed out", b"unauthorized", b"checksum mismatch",
+                      b"failed to resolve", b"invalid reference", b"not supported", b"exec format",
+                      b"no such file", b"read-only file system", b"frozen", b"cache is unavailable",
+                      b"failed to solve", b"no such host", b"dockerfile:", b"failed to authorize"):
+            if cause in result.stderr.lower():
+                print("Diagnostic:", cause.decode(), flush=True)
+        for line in re.findall(rb"(?m)^Dockerfile:([0-9]{1,3})$", result.stderr):
+            print("Failed Dockerfile line", int(line))
+        result.check_returncode()
+    return result.stdout.decode().strip()
+
+
+def download(url, target, digest):
+    run("curl", "--fail", "--show-error", "--silent", "--location", "--proto", "=https",
+        "--max-time", "100", "-o", target, url)
+    assert release.digest(target) == digest
+
+
+def stock(work, backend):
+    print("Fetching pinned ARM64 engine and three locked stock archives")
+    pin = engine_release.RELEASES["0.28.0"]
+    package = pin["platforms"]["linux-arm64"]
+    archive = work / "iii.tar.gz"
+    download(f"https://github.com/iii-hq/iii/releases/download/{pin['tag']}/{package['asset']}",
+             archive, package["sha256"])
+    run("tar", "-xzf", archive, "-C", work, "iii")
+    assert release.digest(work / "iii") == package["binarySha256"]
+    archives, receipts = work / "archives", work / "receipts"
+    archives.mkdir()
+    project = work / "stock"
+    project.mkdir()
+    lock = MANAGED.parent / "worker-compose.lock"
+    shutil.copyfile(lock, project / lock.name)
+    # Obtain the actual integrity receipts with a clean pinned Compose install.
+    for name in ("events", backend):
+        engine_release._copy_worker(Path.cwd() / "workers", project, name, ())
+    (project / "workers/tailscale").mkdir()
+    shutil.copyfile(work / "tailscale", project / "workers/tailscale/tailscale")
+    (project / "workers/tailscale/tailscale").chmod(0o555)
+    (project / "worker-compose.yaml").write_text(engine_release._compose(backend, None))
+    home = work / "home"
+    home.mkdir()
+    run(work / "iii", "--no-update-check", "compose", "build", "--frozen", cwd=project,
+        env={"PATH": os.defpath, "HOME": str(home), "III_TELEMETRY_ENABLED": "false"}, timeout=180)
+    for digest, name, version in offline_stock.locked_packages(lock.read_bytes()):
+        target = offline_stock.TARGET
+        download(f"https://api.workers.iii.dev/download/{name}/{version}/{target}",
+                 archives / (name + ".tar.gz"), digest)
+        directory = home / ".iii/compose/packages" / f"{name}-{version}-{target}-{digest}"
+        (receipts / name).mkdir(parents=True)
+        shutil.copyfile(directory / offline_stock.RECEIPT, receipts / name / offline_stock.RECEIPT)
+    print("Frozen installation supplied all three original receipts")
+
+
+def proxy(work):
+    path = work / "proxy"
+    path.mkdir()
+    source = Path("examples/cliproxy")
+    run("go", "build", "-mod=readonly", "-tags", "timetzdata", "-trimpath", "-o",
+        path / "pool-proxy", ".", cwd=source, env={**os.environ, "CGO_ENABLED": "0"})
+    run("cc", "-O2", "-static", "-o", path / "restrict", MANAGED.parent / "restrict.c")
+    shutil.copyfile(source / "CLIProxyAPI-LICENSE", path / "CLIProxyAPI-LICENSE")
+    (path / "DEPENDENCY-NOTICES.txt").write_text("Disposable test build only. Not for distribution.\n")
+    print("Built static proxy and restrict")
+
+
+@contextmanager
+def local_images(work):
+    assert not run("docker", "ps", "-aq"), "expected a fresh disposable daemon"
+    ident = run("docker", "run", "--rm", "-d", "-p", REGISTRY + ":5000", DISTRIBUTION)
+    try:
+        assert run("docker", "port", ident, "5000/tcp") == REGISTRY
+        config = work / "buildkitd.toml"
+        config.write_text(f'[registry."{REGISTRY}"]\n  http = true\n')
+        run("docker", "buildx", "create", "--driver", "docker-container", "--name", "proof",
+            "--driver-opt", "network=host", "--driver-opt", "image=" + BUILDKIT,
+            "--buildkitd-config", config, "--use")
+        try:
+            run("docker", "buildx", "inspect", "--bootstrap")
+            run("curl", "-fsS", "http://" + REGISTRY + "/v2/")
+            build(work)
+        finally:
+            run("docker", "buildx", "rm", "proof")
+        yield
+    finally:
+        run("docker", "stop", ident)
+
+
+def runtime(work, number):
+    base = work / "base"
+    if not base.exists():
+        base.mkdir()
+        shutil.copyfile(work / "ca/ca.crt", base / "test.crt")
+        shutil.copyfile("node_modules/.bin/node", base / "node")
+        tools = work / "tailscale.tar.gz"
+        download("https://pkgs.tailscale.com/stable/tailscale_1.106.6_arm64.tgz", tools,
+                 "76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28")
+        run("tar", "-xzf", tools, "--strip-components=1", "-C", base,
+            "tailscale_1.106.6_arm64/tailscale", "tailscale_1.106.6_arm64/tailscaled")
+        shutil.copyfile(HERE / "Runtime.Dockerfile", base / "Dockerfile")
+    metadata = work / f"runtime-{number}.json"
+    name = PREFIX + "/runtime"
+    run("docker", "buildx", "build", "--platform", "linux/arm64", "--metadata-file", metadata,
+        "--build-arg", f"REVISION={number}", "--output",
+        f"type=image,name={name},push=true,push-by-digest=true", base)
+    return name + "@" + json.loads(metadata.read_bytes())["containerimage.digest"]
+
+
+def assemble(work, number, backend, base):
+    builder = [sys.executable, "-IBS", MANAGED / "release.py"]
+    stage = work / f"stage-{number}"
+    archive = work / f"release-{number}.tar.gz"
+    response = run(*builder, "stage", "--output", stage, "--runtime", base,
+                   "--iii", work / "iii", "--tailscale", work / "tailscale",
+                   "--tailscale-sha256", release.digest(work / "tailscale"),
+                   "--archives", work / "archives", "--receipts", work / "receipts",
+                   "--proxy", work / "proxy", "--backend", backend)
+    assert re.fullmatch(r"Stage SHA256 [0-9a-f]{64}", response)
+    fingerprint = response.split()[-1]
+    print(response)
+    publish = [*builder, "publish", "--stage", stage, "--sha256", fingerprint,
+               "--repository", PREFIX, "--output", archive]
+    marker = stage / "unexpected"
+    marker.touch()
+    refused = subprocess.run(publish, capture_output=True, check=False)
+    assert refused.returncode == 1 and b"Release failed" in refused.stderr and not archive.exists()
+    marker.unlink()
+    assert release.fingerprint(stage) == fingerprint
+    print("Changed stage refused. Building seven images for release", number)
+    response = run(*publish)
+    assert re.fullmatch(r"Release SHA256 [0-9a-f]{64}", response)
+    print(response)
+    return {"sha256": response.split()[-1], "stage": fingerprint, "runtime": base}
+
+
+def build(work):
+    assert not run("git", "status", "--porcelain")
+    print("Clean source", run("git", "rev-parse", "HEAD"))
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        go = executor.submit(proxy, work)
+        first = executor.submit(runtime, work, 1)
+        for name in ("pools", "access", "ledger", "watch", "gateway", "events"):
+            print("Packing", name)
+            run("pnpm", "pack-worker", name)
+        backend = fixtures.build(work)
+        stock(work, backend)
+        go.result()
+        one = assemble(work, 1, backend, first.result())
+        two = assemble(work, 2, backend, runtime(work, 2))
+    assert one["runtime"] != two["runtime"] and one["stage"] != two["stage"]
+    (work / "approved.json").write_text(json.dumps([one, two]))
