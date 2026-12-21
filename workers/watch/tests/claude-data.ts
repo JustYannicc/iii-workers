@@ -82,7 +82,8 @@ export const minutes = (
   });
   return measureUsage(
     frames,
-    [{ from: start, to: start + count * minute }],
+    // These short selector fixtures end at the last observed balance.
+    [{ from: start, to: start + (count - 1) * minute + 1 }],
     () => 1
   );
 };

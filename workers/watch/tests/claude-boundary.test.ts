@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { inventory, week } from "../src/claude-inventory.ts";
+import { inventory, refusal, week } from "../src/claude-inventory.ts";
 import { measureUsage } from "../src/claude-usage.ts";
 import { route, sample, start } from "./claude-data.ts";
 
@@ -33,7 +33,7 @@ test.each([
       frames,
       [
         { from: midnight - 90_000, to: midnight },
-        { from: midnight, to: midnight + 60_000 },
+        { from: midnight, to: midnight + 30_001 },
       ],
       enrolledAt
     );
@@ -54,3 +54,44 @@ test.each([
     );
   }
 );
+
+test("the training cutoff closes a continuing week without reading the next poll", () => {
+  const midnight = start + week;
+  const origin = start + 120_000;
+  const rows = [120_000, 60_000].map((left) => {
+    const at = midnight - left;
+    const elapsed = (at - origin) / 60_000;
+    return sample(at, [
+      route(
+        at,
+        [(elapsed % 300) * 2, Math.floor(elapsed / 2)],
+        "a",
+        "opus",
+        origin
+      ),
+    ]);
+  });
+  const [first] = rows;
+  assert.ok(first);
+  const inspect = inventory(first);
+  assert.ok(!("reason" in inspect));
+  const frames = rows.map((row) => {
+    const frame = inspect(row, 1);
+    assert.ok(!("reason" in frame));
+    return frame;
+  });
+  const measured = (to: number) =>
+    measureUsage(frames, [{ from: midnight - 120_000, to }], () => 1);
+  const result = measured(midnight);
+  assert.ok(!("reason" in result));
+  assert.equal(result.weeks[0]?.burn, 1);
+  const last = result.steps.at(-1);
+  assert.ok(last);
+  assert.deepEqual([...last.debit], [2, 1]);
+  assert.equal(result.steps.at(-1)?.at, midnight - 1);
+  assert.deepEqual(
+    result.weeks[0]?.peaks.map((p) => p.demand),
+    [1, 4]
+  );
+  assert.deepEqual(measured(midnight + 6000), refusal.reset);
+});

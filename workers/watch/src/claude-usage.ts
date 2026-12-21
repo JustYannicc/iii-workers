@@ -4,8 +4,8 @@ import type { EpochRange } from "./history.ts";
 import type { ProjectionPeak } from "./projection.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 
-// Only the final poll before a known refill can be missing. Five seconds
-// allow for poll jitter. Never estimate across a missed collection.
+// Allow one poll plus jitter at a known refill or the end of training.
+// Never estimate across a missed collection.
 export const closingDebit = (
   spent: number,
   period: number,
@@ -155,12 +155,20 @@ export const measureUsage = (
     for (const s of frame.slots) {
       for (const w of s.counters) {
         const end = valueAt(frame.values, w.offset + 3);
-        if (end <= through) {
-          const extra = closingDebit(
-            limit - valueAt(frame.values, w.offset + 1),
-            w.period,
-            end - valueAt(frame.values, w.offset)
-          );
+        const boundary = Math.min(end, cutoff);
+        if (boundary <= through) {
+          // A continuing balance has less than one cycle of exposure
+          // at the training cutoff. Its actual refill stays unchanged.
+          const observed = valueAt(frame.values, w.offset);
+          // An observation at the last included millisecond is complete.
+          const extra =
+            observed === boundary - 1
+              ? 0
+              : closingDebit(
+                  limit - valueAt(frame.values, w.offset + 1),
+                  boundary - (end - w.period),
+                  boundary - observed
+                );
           if (extra === undefined) {
             return refusal.reset;
           }
@@ -172,12 +180,12 @@ export const measureUsage = (
           if (extra) {
             // Like replay, date the closing load just before refill. A
             // local week can start between the last poll and that instant.
-            const after = end > (ranges[period]?.to ?? cutoff);
+            const after = boundary > (ranges[period]?.to ?? cutoff);
             weeks[after ? period + 1 : period]?.add(s, w, end, extra);
             closing ??= new Map();
-            const tail = closing.get(end) ?? new Uint16Array(size);
+            const tail = closing.get(boundary) ?? new Uint16Array(size);
             tail[index] = extra;
-            closing.set(end, tail);
+            closing.set(boundary, tail);
           }
         }
         index += 1;
