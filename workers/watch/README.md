@@ -367,7 +367,7 @@ An unavailable gauge can carry an optional fixed `reason`. The forecast reports 
 
 Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_TEST_PORT` and `WATCH_TEST_PASSWORD` and the private alias inputs above set for an empty disposable PostgreSQL instance on a random loopback port. The check uses the postgres database and role, creates test tables, exercises concurrent claims, lease loss, private reads and crash recovery, and leaves teardown to the test environment.
 
-`node workers/watch/tests/postgres-forecast.ts`, with the same variables and its own empty instance, checks `watch::forecast`. It seeds 36 days of synthetic minute readings for three providers and calls the function as the gateway would, through a role holding only the five grants above. It compares the answer with `readProject` for the same input, the learning state included, shows each grant is needed, and prints how long reads took and how long they held the event loop.
+`node workers/watch/tests/postgres-forecast.ts`, with the same variables and its own empty instance, checks `watch::forecast`. It seeds 36 days of synthetic minute readings for three providers and calls the function as the gateway would, through a role holding only the six grants above. It compares the answer with `readProject` for the same input, the learning state included, shows each grant is needed, and prints how long reads took and how long they held the event loop.
 
 ## Offline stream replay
 

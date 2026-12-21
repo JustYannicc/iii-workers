@@ -236,6 +236,8 @@ test("an answer outside the closed shape is refused, never reshaped", async () =
   const answers: unknown[] = [
     { ...good, extra: MARKER },
     { ...good, enrollment: "empty" },
+    { asOf: null, enrolled: 0, stages: [] },
+    { asOf: null, enrolled: null, stages: [], learningSince: 123 },
     { asOf: null, enrolled: null, stages: [], enrollment: MARKER },
     { ...good, stages: [{ ...good.stages[0], replay: MARKER }] },
     {
