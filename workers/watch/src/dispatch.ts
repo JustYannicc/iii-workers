@@ -135,7 +135,7 @@ export const deliveryFailed = Effect.gen(function* inspect() {
   const rows =
     yield* sql`SELECT 1 FROM watch_outbox WHERE dedupe_key LIKE 'notice:%' AND status<>'sent'
     AND (failed_at IS NOT NULL OR status='dead' OR (status='claimed' AND lease_until<=${now})
-      OR created_at<=${now - 30_000}) LIMIT 1`;
+      OR available_at<=${now - 30_000}) LIMIT 1`;
   return rows.length > 0;
 });
 

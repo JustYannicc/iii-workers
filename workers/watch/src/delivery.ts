@@ -75,7 +75,7 @@ const slots = () => {
 // whose two bindings match the incident may be shown.
 export const slotFor = (item: Delivery) =>
   Effect.gen(function* lookup() {
-    if (item.incidentId === null) {
+    if (item.kind !== "incident" || item.incidentId === null) {
       return;
     }
     const sql = yield* SqlClient.SqlClient;
@@ -111,7 +111,10 @@ const summary = (
   const { kind, action, additional, reset, severity } = notice;
   switch (kind) {
     case "disconnected": {
-      return `Slot${slot === undefined ? "" : ` ${slot}`} ${action === "recovered" ? "reconnected." : `disconnected. Sign in: ${config.signInUrl}`}`;
+      if (action === "recovered") {
+        return "Slot reconnected.";
+      }
+      return `Slot${slot === undefined ? "" : ` ${slot}`} disconnected. Sign in: ${config.signInUrl}`;
     }
     case "heartbeat": {
       return action === "recovered"
