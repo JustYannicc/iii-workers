@@ -92,10 +92,10 @@ if (isMainThread) {
   ] as const;
   const services =
     config.page === "team"
-      ? Layer.merge(
-          serve(poolModeLive(config.page), ...panels),
-          page
-        ).pipe(Layer.provide(managedDoor(config)), Layer.provide(managedPool))
+      ? Layer.merge(serve(poolModeLive(config.page), ...panels), page).pipe(
+          Layer.provide(managedDoor(config)),
+          Layer.provide(managedPool)
+        )
       : Layer.mergeAll(
           destinationsCheckLayer,
           Layer.mergeAll(historyStartupLayer, frontDoorLayer).pipe(
