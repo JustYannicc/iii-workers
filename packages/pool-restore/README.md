@@ -4,6 +4,110 @@ Compare an isolated PostgreSQL restore with a signed cutoff retained outside the
 
 A restored lease may still be live even after the source has stopped. Waiting for expiry cannot recover a later revocation or prove a grant is unused. A new generation can reuse a number from the lost history. A backup can also restore an already acknowledged delivery or lose a new one.
 
+## Managed restore commands
+
+Use these commands for a [managed PostgreSQL 18 installation](../../examples/pool-runtime/managed/database.md) after Pools, Access and Watch have initialized. Run from the root of a trusted checkout with its pinned Node and dependencies, outside every worker. No engine is involved. **A match never opens traffic, releases a hold or authorizes replay.**
+
+### 1. Establish trust before a backup
+
+Use a dedicated, trusted UTF-8 database per pool with the documented owner names. Establish the database assignment independently on both servers. Check the schema, column definitions, constraints, indexes, views, functions, ownership and runtime grants against the trusted installation. Restore only trusted definitions. Do not execute SQL from an unknown archive. Protect database logs, disable bind parameter and error detail logging and keep shell tracing off.
+
+Use absolute paths in private directories (0700). All inputs are regular, single-link files owned by the operator, mode 0600. Keep the issuer, backup, evidence and latest pin under separate access controls. Set `PRIVATE` to the private input directory, `ISSUER` to a fresh signing directory and `EVIDENCE` to a new absolute evidence filename. Never overwrite an earlier capture. Generate three distinct Ed25519 keys once on the offline issuer, or provision equivalent PKCS#8 DER files. Save the three lowercase SPKI DER hex values in independent trusted configuration.
+
+```sh
+umask 077
+for name in access telemetry manifest
+do
+  openssl genpkey -algorithm ED25519 -outform DER -out "$ISSUER/$name.der" || exit 1
+  openssl pkey -inform DER -in "$ISSUER/$name.der" -pubout -outform DER -out "$ISSUER/$name.pub" || exit 1
+  xxd -p -c 128 "$ISSUER/$name.pub" > "$ISSUER/$name.hex" || exit 1
+done
+```
+
+Prepare `policy.json` independently on both sides. Replace the placeholders and example values. Use compact UTF-8 JSON with no extra spaces or duplicate fields. Keep this file outside the archive. Each input except evidence is limited to 8 KiB.
+
+```text
+{"accessKey":"<access.hex>","telemetryKey":"<telemetry.hex>","manifestKey":"<manifest.hex>","maxAgeMs":3600000,"coverage":{"pool":"example","firstBucket":1767225600000,"intervalDays":181,"toolWeeks":true}}
+```
+
+Use the first tracked UTC quarter in Unix milliseconds and the actual interval retention (30–366 days). Choose a positive maximum age from the fence. Include `"toolWeeks":true` for the five-table projection. Omit it for four tables only when weekly reporting is off and Ledger has no releases. Include `"restartFrom"` in coverage with the first tracked restart quarter only for an active restart protocol. Empty provisioned storage alone establishes no coverage. Never shorten the history to get a match.
+
+### 2. Fence and prepare the reader
+
+Stop admission and prevent restarts. Drain and stop Pools, Access, Proxy and vault work, Ledger maintenance, Watch, sampling, tool collection, publishers, delivery, grant execution and migrations. Block reconnections, queued retries and delayed writes independently. Verify shutdown and lease expiry against both synchronized clocks. Keep the source fenced and every target isolated until an independent decision. The command checks other database sessions, prepared transactions and the lease. It cannot detect a disconnected writer that can return.
+
+As cluster administrator create the role once on each trusted cluster with `CREATE ROLE pool_restore NOLOGIN;` and provision independent authentication through a protected channel. Give it no memberships, elevated attributes, ownership or extra grants. On each isolated database revoke default PUBLIC database and schema privileges as in setup, including TEMP and CREATE. Fresh databases made from templates need their own database grants. With the role disabled, run [reader.sql](examples/reader.sql) as administrator in the database being read. It grants CONNECT, schema USAGE and SELECT on the installed tables and Access sequence. For example, with an administrator service configured privately, run `psql -X -v ON_ERROR_STOP=1 -f packages/pool-restore/examples/reader.sql`.
+
+Only during each fenced read, run `ALTER ROLE pool_restore LOGIN;` as administrator, then disconnect all other sessions. Login applies cluster-wide. Restrict connections to the recovery host and the one database. **After each command, even on failure**, run `ALTER ROLE pool_restore NOLOGIN;` from a maintenance database, verify no sessions remain and revoke temporary network access. NOLOGIN does not end existing sessions. Never supply these credentials to a worker.
+
+Put the reader's single PostgreSQL URL in `reader.dsn` using the [setup file rules](../../examples/pool-runtime/managed/database.md#1-prepare-the-logins-and-files). Require `sslmode=verify-full` except for local loopback tests. Only after confirming the external fence, record the actual source fence time in Unix milliseconds, the exact database name and the operation in `fence.json`. For each check, attest isolation again using its target database and operation, keeping the original source fence time.
+
+```text
+{"database":"managed","fencedAtMs":1767230100000,"isolated":true,"operation":"capture"}
+```
+
+### 3. Capture on the original source
+
+Set these four references in each environment, selecting the correct private inputs and protected evidence path.
+
+```sh
+export POOL_DATABASE_URL_FILE="$PRIVATE/reader.dsn"
+export POOL_RESTORE_POLICY_FILE="$PRIVATE/policy.json"
+export POOL_RESTORE_FENCE_FILE="$PRIVATE/fence.json"
+export POOL_RESTORE_EVIDENCE_FILE="$EVIDENCE"
+```
+
+Supply signing files only for the source command.
+
+```sh
+POOL_RESTORE_ACCESS_FILE="$ISSUER/access.der" \
+POOL_RESTORE_TELEMETRY_FILE="$ISSUER/telemetry.der" \
+POOL_RESTORE_MANIFEST_FILE="$ISSUER/manifest.der" \
+node workers/pools/src/restore/command.ts capture
+```
+
+Expect `captured <64 lowercase hex characters>`. Hand-copy only this random cutoff ID into the independent, rollback-resistant latest record for this pool. Confirm the transfer before relying on the backup. No automatic pin service is supplied. If two records conflict or a newer capture might exist, hold. A matching old pin and old evidence can pass together within the age limit. Never derive a pin from evidence, mint one from a target or substitute the hourly issuer's pin.
+
+Keep the coordinated backup and signed evidence separate. Protect the evidence file as strictly as the backup, with the same retention limits and no longer than the underlying data permits. Commitments can identify low-entropy rows by guessing. They are sensitive. The file contains separately signed Access and telemetry messages and a signed manifest binding both, the trust policy, cutoff and inventory. A managed comparison checks counts and whole rows in a stable order, including routing and policy, grants and feed, Watch history and delivery state, account journal, Ledger evidence and usage storage. The administrator audit, takeover log, tool calendar and collector weeks record absence explicitly until created. All three grant tables are required even with redemption off.
+
+### 4. Check a fresh isolated restore
+
+Restore with the original table owners, Access identity sequence and expired lease intact. Do not run initialization, migration or recovery first. Repeat step 2 on this database with operation `check`. Set the four references above and put the independently retrieved latest ID alone in `latest` under the verifier's private directory.
+
+```sh
+export POOL_RESTORE_PIN_FILE="$PRIVATE/latest"
+node workers/pools/src/restore/command.ts check
+```
+
+Expect `managed evidence_matches`. For an isolated telemetry-only restore use a different fresh database with only the four or five projected tables in public, plus the five restart tables when configured. Preserve the managed table owners. Exclude every relation named `pool_leases`, even an empty table or view in another schema. Repeat the reader and isolation steps with that database, operation `check-telemetry` and the same source policy, evidence and latest ID.
+
+```sh
+node workers/pools/src/restore/command.ts check-telemetry
+```
+
+Expect `telemetry evidence_matches`. This covers only the telemetry subset. Both checks use one read-only repeatable-read transaction. Exit 0 means the stated operation succeeded. Exit 2 means correct the command name or arguments. Exit 1 prints `hold` and a fixed reason. Any interruption, unexpected output or missing result also means hold.
+
+| Reason | Next action while fenced |
+| --- | --- |
+| `invalid_private_input`, `invalid_fence_or_clock`, `database_clock` | Check file references, modes, compact JSON, assignment, operation, time synchronization and age. Never refresh an old fence time. |
+| `unsafe_reader_or_database`, `database_not_isolated` | Check the role, permissions, database version and assignment. Stop other sessions and independently resolve prepared transactions. |
+| `missing_table`, `missing_identity`, `missing_inventory`, `unexpected_table_or_permissions` | Verify the inventory, owners, base tables, sequence, SELECT access and absence of row filtering. Restore intact history. |
+| `database_read_failed`, `incomplete_read` | Check authentication, locks, database health and extraction size. Each projection is limited to 8 MiB and the transaction to 60 seconds. Discard partial output. |
+| `invalid_source_or_signer`, `missing_access_history`, `after_cutoff`, `coverage_policy` | Check issuer files, policy audit, populated enrollment, fence and actual tracking history. Investigate later rows or omitted coverage. Never manufacture missing history. |
+| `cannot_save_evidence` | Check space, permissions, the 24 MiB evidence limit and a fresh path. Discard incomplete files. |
+| `untrusted_cutoff`, `invalid_snapshot` | Confirm the latest ID, keys, policy, signatures, time, completeness and restart history independently. Recover trusted evidence or keep holding. |
+| `missing_or_live_lease`, `live_lease`, `lease_present` | Confirm source shutdown and generation history. Recover the original lease for managed state. Rebuild a telemetry-only copy without leases. |
+| `state_mismatch`, `managed_content_changed` | Recheck backup selection and every later change, including grant, lease and journal continuity. Restore again before comparing. |
+| `pending_delivery`, `unresolved_delivery`, `expired_pending` | Reconcile the queue against independent receipts. Never automatically retry. |
+| `delivery_missing`, `delivery_extra`, `delivery_changed`, `seal_missing`, `seal_extra`, `seal_changed`, `rates_changed`, `coverage_gap` | Reconcile usage, closed quarters, rates and restart losses against authoritative history. |
+| `week_missing`, `week_extra`, `week_changed`, `expired_missing`, `retention_due` | Check releases, collection history, receipts and actual pruning records. Time alone proves no deletion or permission to republish. |
+
+### 5. Record reconciliation independently
+
+Record the cutoff, database assignment, fence evidence, comparison scope and time, later changes, outstanding holds, receipts and decision in the protected recovery record. Compare external vault records and keys, provider actions, grant decisions and prepared holds, consent and revocations, collector releases, Watch publication and delivery confirmations separately. The check detects missing grants or a lost or changed lease relative to the source. It cannot establish that generation numbers were never reused before capture or that an unchanged prepared grant is safe. A saved result says nothing about subsequent database changes. Repeat the check after a new restore. Keep activation and any new generation under separate authorization.
+
+For the disposable synthetic drill, set `MANAGED_PG_BIN` to an absolute native PostgreSQL 18 bin directory and run `node workers/pools/tests/restore-postgres.ts` as a non-root user. It starts and removes a local cluster and uses fresh template copies. It does not test an archive transport or deployment.
+
 ## Trust boundary
 
 1. Stop admission, writers and delivery. Independently fence the source, including old tasks and delayed writes. Keep the target isolated throughout verification.

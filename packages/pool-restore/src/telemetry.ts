@@ -266,7 +266,8 @@ const matchesPolicy = (
 
 // A matching snapshot is evidence about the pinned cutoff only. Even a
 // retention-eligible difference needs a separate decision outside this library.
-export const verifyTelemetry = (
+const compare = (
+  managed: boolean,
   trust: Trust,
   evidence: Evidence,
   coverage: Coverage,
@@ -290,7 +291,10 @@ export const verifyTelemetry = (
     if (Option.isNone(observed)) {
       return hold("invalid_snapshot");
     }
-    if (observed.value.leasePresent) {
+    if (observed.value.leasePresent !== managed) {
+      if (managed) {
+        return hold("invalid_snapshot");
+      }
       return hold("lease_present");
     }
     const actual = observed.value.telemetry;
@@ -337,6 +341,22 @@ export const verifyTelemetry = (
     return hold("invalid_snapshot");
   }
 };
+
+export const verifyTelemetry = (
+  trust: Trust,
+  evidence: Evidence,
+  coverage: Coverage,
+  snapshot: Schema.Json
+) => compare(false, trust, evidence, coverage, snapshot);
+
+// Only for the full managed comparison, which separately verifies the lease
+// in the Access snapshot. A telemetry-only copy still forbids that relation.
+export const compareManagedUsage = (
+  trust: Trust,
+  evidence: Evidence,
+  coverage: Coverage,
+  snapshot: Schema.Json
+) => compare(true, trust, evidence, coverage, snapshot);
 
 export type { Restart, Coverage } from "./telemetry-shape.ts";
 export { Telemetry } from "./telemetry-shape.ts";
