@@ -78,8 +78,20 @@ const tabStandIn = () => {
     },
     opener: "the console",
   };
-  const opener: Opener = { host: "console.example.com", open: () => tab };
-  return { isClosed: () => closed, opener, sent, tab };
+  let blocked = false;
+  const opener: Opener = {
+    host: "console.example.com",
+    open: () => (blocked ? null : tab),
+  };
+  return {
+    block: () => {
+      blocked = true;
+    },
+    isClosed: () => closed,
+    opener,
+    sent,
+    tab,
+  };
 };
 
 /** Waits, inside act, until `check` holds: the card's state settles as its calls answer. */
@@ -429,6 +441,52 @@ const tryStart = (page: ReturnType<typeof draw>, action: string) => {
   }
 };
 
+const checkServiceLeftWithoutAlert = async (page: ReturnType<typeof draw>) => {
+  await page.register();
+  await settled(() => {
+    assert.match(
+      page.selected().textContent,
+      /Nothing available|Nothing needs you/u
+    );
+  });
+  assert.equal(
+    page.container.querySelector('[role="alert"]')?.textContent,
+    undefined
+  );
+};
+
+test.each([
+  ["add", "Available"],
+  ["sign-in-again", "Needs attention"],
+])(
+  "a blocked popup for %s shows only the tab error before the service leaves %s",
+  async (action, tab) => {
+    let unavailable = false;
+    const page = await managedPage(
+      tab,
+      () => unavailable,
+      () => assert.fail("A blocked popup must not start sign-in")
+    );
+    page.tab.block();
+    tryStart(page, action);
+    assert.equal(
+      await alertOf(page),
+      "The browser did not open a new tab. Allow this console to open tabs and try again."
+    );
+    assert.deepEqual(page.tab.sent, []);
+    assert.equal(
+      page.calls.some(
+        ({ functionId }) =>
+          functionId === "connect::mcp-accounts::add" ||
+          functionId === "connect::mcp-accounts::sign-in-again"
+      ),
+      false
+    );
+    unavailable = true;
+    await checkServiceLeftWithoutAlert(page);
+  }
+);
+
 test.each([
   ["add", "Available"],
   ["sign-in-again", "Needs attention"],
@@ -450,17 +508,7 @@ test.each([
       assert.equal(page.button("Add account").disabled, false);
     });
     unavailable = true;
-    await page.register();
-    await settled(() => {
-      assert.match(
-        page.selected().textContent,
-        /Nothing available|Nothing needs you/u
-      );
-    });
-    assert.equal(
-      page.container.querySelector('[role="alert"]')?.textContent,
-      undefined
-    );
+    await checkServiceLeftWithoutAlert(page);
   }
 );
 
