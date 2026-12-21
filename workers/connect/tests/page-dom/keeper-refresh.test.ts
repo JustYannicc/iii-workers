@@ -81,7 +81,15 @@ test("a normal refresh after a failed retry cannot override the app's reported s
 }) => {
   const reply = answers([vault]);
   let fail = false;
+  let reconfigured = false;
   const client = fakeConsole((id, payload) => {
+    if (reconfigured && id === "connect::keeper::status") {
+      return {
+        keeper: "onepassword",
+        state: "needs_attention",
+        reason: "vault_not_found",
+      };
+    }
     if (fail && id === "connect::keeper::status") {
       throw new Error("unavailable");
     }
@@ -116,10 +124,12 @@ test("a normal refresh after a failed retry cannot override the app's reported s
   fail = false;
   assert.equal(await check("settings"), "needs_attention");
   assert.equal(await check(), "working");
+  reconfigured = true;
+  assert.equal(await check("settings"), "needs_attention");
   assert.deepEqual(
     client.calls
       .filter(({ functionId }) => functionId === "connect::keeper::status")
       .map(({ payload }) => payload),
-    [{ fresh: true }, {}, { fresh: true }, {}, { fresh: true }]
+    [{ fresh: true }, {}, { fresh: true }, {}, { fresh: true }, {}]
   );
 });
