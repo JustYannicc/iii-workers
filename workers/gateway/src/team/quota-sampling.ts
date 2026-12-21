@@ -5,7 +5,7 @@ import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import type { Route } from "pool-routing";
-import { capture, captureUnavailable } from "watch/collector";
+import { capture, captureUnavailable, keepsBalances } from "watch/collector";
 
 import type { Capability } from "../proxy/client.ts";
 import type { Router } from "../routing/router.ts";
@@ -135,7 +135,7 @@ const modelMatches =
     }
     // Watch removes all balances from disconnected or unreadable slots.
     return (
-      row.status !== "connected" ||
+      !keepsBalances(row.status) ||
       (route.connected &&
         exact(
           want.buckets,

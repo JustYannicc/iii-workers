@@ -22,7 +22,7 @@ A `draining` row can outlive its writer. If the writer loses its lease and canno
 
 A drain that gives up returns HTTP 409 with `{"status":"not_rotated","reason":"drain_timeout"}` to the vault client. On a claim, nothing was written and the old credential keeps serving. On a commit, the claim stays and the slot stays excluded: a later matching commit in this generation can finish it, and after a restart it needs reconciliation. The journal's `abandoned` rows show each claim that gave up; how the proxy reports the slot meanwhile is the proxy's own behaviour, described in its README. A quarantined inactive slot prevents startup because retirement cannot be confirmed.
 
-The proxy's `POST /capabilities` reports a slot whose last refresh claim gave up as `not_rotated` while its old credential serves; a slot that stays `not_rotated` keeps timing out its drains and becomes `unavailable` once the old credential is within a minute of expiry.
+The proxy's `POST /capabilities` reports a slot whose last refresh claim gave up as `not_rotated` while its old credential serves; a slot that stays `not_rotated` keeps timing out its drains and becomes `unavailable` once the old credential is within a minute of expiry. Watch's team status shows it as connected on purpose, since one person's long request must not move the team's numbers, so read it from the proxy.
 
 A refresh sends `X-Pool-Operation: refresh` and `X-Pool-Step: claim`, then `X-Pool-Step: commit`. While claimed, the journal holds only a keyed digest of the envelope. A commit without a claim is refused. A commit with a mismatched digest drains again and keeps the prior claim excluded if it times out. To inspect held slots as an operator, read only the slot and phase.
 
