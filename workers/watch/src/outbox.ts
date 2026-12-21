@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
 import { delayFor, initializeGate, lockDestination } from "./delivery-gate.ts";
+import type { Publication } from "./notice.ts";
 
 const MAX_ATTEMPTS = 12;
 const BASE_BACKOFF_MS = 30_000;
@@ -59,7 +60,7 @@ export interface DigestPayload {
   readonly text: string;
 }
 
-export type OutboxPayload = IncidentPayload | DigestPayload;
+export type OutboxPayload = IncidentPayload | DigestPayload | Publication;
 
 const OutboxRow = Schema.Struct({
   attempts: Schema.Int,
@@ -207,6 +208,7 @@ export const claim = (input: {
   readonly owner: string;
   readonly now: number;
   readonly leaseMs: number;
+  readonly notices?: boolean;
 }) =>
   Effect.gen(function* claimDelivery() {
     const sql = yield* SqlClient.SqlClient;
@@ -222,20 +224,24 @@ export const claim = (input: {
     if ((yield* lockDestination) > input.now) {
       return;
     }
+    const scope =
+      input.notices === true
+        ? sql`dedupe_key LIKE 'notice:%'`
+        : sql`dedupe_key NOT LIKE 'notice:%'`;
     // A missing acknowledgment leaves the outcome unknown. Exhaustion
     // still applies when every attempt ended in a lost reply.
     yield* sql`UPDATE watch_outbox SET status = 'dead', failure = 'transient',
       failed_at = ${input.now}, lease_owner = NULL, lease_until = NULL
-      WHERE status = 'claimed' AND lease_until <= ${input.now} AND attempts >= ${MAX_ATTEMPTS}`;
+      WHERE ${scope} AND status = 'claimed' AND lease_until <= ${input.now} AND attempts >= ${MAX_ATTEMPTS}`;
     const due = yield* rows(
       sql`SELECT delivery_id FROM watch_outbox
-        WHERE ((status = 'pending' AND available_at <= ${input.now})
+        WHERE ${scope} AND ((status = 'pending' AND available_at <= ${input.now})
            OR (status = 'claimed' AND lease_until <= ${input.now}))
           AND NOT EXISTS (SELECT 1 FROM watch_outbox active
-            WHERE active.status = 'claimed' AND active.lease_until > ${input.now})
+            WHERE ${scope} AND active.status = 'claimed' AND active.lease_until > ${input.now})
           AND (incident_id IS NULL OR NOT EXISTS (
             SELECT 1 FROM watch_outbox prior
-            WHERE prior.incident_id = watch_outbox.incident_id
+            WHERE ${scope} AND prior.incident_id = watch_outbox.incident_id
               AND prior.delivery_id <> watch_outbox.delivery_id
               AND prior.status IN ('pending','claimed','dead')
               AND (prior.created_at < watch_outbox.created_at OR

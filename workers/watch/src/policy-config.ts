@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { Destination } from "./notice.ts";
+
 const cost = Schema.NullOr(
   Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
 );
@@ -27,7 +29,7 @@ export const Policy = Schema.Struct({
 
 // The monitor adds the reserve and failure threshold from worker settings.
 const RuntimeConfig = Schema.Struct({
-  delivery: Schema.Null,
+  delivery: Schema.NullOr(Destination),
   meteredProviders: Schema.optionalKey(
     Schema.Array(
       Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,96}$/u))
@@ -46,21 +48,29 @@ export const parseWatchConfig = (text: string) => {
   try {
     const config: unknown = JSON.parse(text.trim());
     if (Schema.is(RuntimeConfig)(config)) {
+      if (
+        config.delivery &&
+        (config.delivery.providers.includes("pool") ||
+          !URL.canParse(config.delivery.signInUrl) ||
+          !URL.canParse(config.delivery.runbookUrl))
+      ) {
+        return null;
+      }
       if (Object.hasOwn(config.policy, "meteredProviders")) {
         return null;
       }
       // Keep legacy parsing when the private monitor has no scope. A
       // duplicate key must never replace an explicitly required provider.
       if (
-        config.meteredProviders !== undefined &&
+        (config.meteredProviders !== undefined || config.delivery !== null) &&
         (text.includes("\uFFFD") ||
           JSON.stringify(config).replaceAll(/[ \t\r\n]/gu, "") !==
             text.trim().replaceAll(/[ \t\r\n]/gu, "") ||
-          config.meteredProviders.includes("pool"))
+          config.meteredProviders?.includes("pool") === true)
       ) {
         return null;
       }
-      if (config.meteredProviders !== undefined) {
+      if (config.meteredProviders !== undefined || config.delivery !== null) {
         Schema.decodeUnknownSync(RuntimeConfig, { onExcessProperty: "error" })(
           config
         );

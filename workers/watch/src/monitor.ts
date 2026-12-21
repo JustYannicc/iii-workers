@@ -10,6 +10,11 @@ import { operations } from "ledger/queries";
 import { alerts, heartbeat, pausedRecoveries, timeAlerts } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { expire } from "./collector.ts";
+import { queueWeek } from "./digest.ts";
+import {
+  bindDestination,
+  deliveryFailed as notificationFailure,
+} from "./dispatch.ts";
 import {
   evaluate,
   initialize,
@@ -23,6 +28,8 @@ import {
   initializeInventoryHead,
 } from "./inventory-head.ts";
 import { inventoryKnown, unverifiedReadings } from "./monitor-readings.ts";
+import { Publishing } from "./notice.ts";
+import type { Target } from "./notice.ts";
 import { initializePolicy, savePolicy } from "./policy.ts";
 import type { PolicyValues } from "./policy.ts";
 import { exceedsFailureRate } from "./projection.ts";
@@ -41,7 +48,10 @@ export interface Monitor {
   readonly policy: Omit<PolicyValues, "reserve" | "failureRate">;
   readonly healthFile: string;
   readonly availabilityFile?: string | undefined;
-  readonly delivery: null;
+  readonly delivery: Target | null;
+  readonly observe?:
+    | ((sample: { healthy: boolean; checkedAt: number }) => void)
+    | undefined;
   readonly inventory?: Effect.Effect<InventoryInput> | undefined;
 }
 
@@ -51,6 +61,9 @@ export const setup = (config: Monitor) =>
     Effect.gen(function* createTables() {
       yield* aliases;
       yield* initialize;
+      if (config.delivery) {
+        yield* bindDestination(config.delivery);
+      }
       yield* initializePolicy;
       yield* initializeInventoryHead;
       yield* initializeReadiness(config.token);
@@ -123,7 +136,7 @@ export const checkMinute = (config: Monitor) =>
       status.providers.length === 0 ||
       status.asOf === null ||
       now - status.asOf >= DEFAULT_MAX_SAMPLE_GAP_MS;
-    const deliveryFailed = yield* outstandingFailure;
+
     yield* check(token);
     const healthy =
       !missing &&
@@ -138,7 +151,13 @@ export const checkMinute = (config: Monitor) =>
         expected.size === 0 ||
         unverifiedReadings(current, input, yield* Clock.currentTimeMillis)
           .size === 0);
-    yield* heartbeat(healthFile, { checkedAt: now, healthy, deliveryFailed });
+    if (!config.delivery) {
+      yield* heartbeat(healthFile, {
+        checkedAt: now,
+        healthy,
+        deliveryFailed: yield* outstandingFailure,
+      });
+    }
 
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
@@ -247,8 +266,33 @@ export const checkMinute = (config: Monitor) =>
             unverifiedReadings: unverified,
           }),
         });
-      })
+      }).pipe(
+        Effect.provideService(
+          Publishing,
+          config.delivery
+            ? {
+                now,
+                capture: status.asOf,
+                routes,
+                projection: forecast.projection,
+              }
+            : null
+        )
+      )
     );
+    if (config.delivery) {
+      yield* queueWeek(token, config.delivery, policy.zone, now);
+      yield* check(token);
+      if (config.observe) {
+        config.observe({ checkedAt: now, healthy });
+      } else {
+        yield* heartbeat(healthFile, {
+          checkedAt: now,
+          healthy,
+          deliveryFailed: yield* notificationFailure,
+        });
+      }
+    }
     // Any worker can read this event. Open incidents come from Ledger's
     // uncertified failure counts, and `healthy` from stream saturation, so
     // one person's requests can move either. The operator reads both in the
