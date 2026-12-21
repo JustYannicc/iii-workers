@@ -6,12 +6,15 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { release } from "iii-effect-adapters/generation";
 
-import { deliveryFailed } from "../src/dispatch.ts";
+import { digestActions } from "../src/delivery.ts";
+import { authorized, deliveryFailed, settle } from "../src/dispatch.ts";
 import { setup } from "../src/monitor.ts";
+import { claim } from "../src/outbox.ts";
 import { pageStatus } from "../src/page-status.ts";
 import { readGauges, readPageStatus, readProject } from "../src/queries.ts";
 import { directory, tick, timed } from "./support/monitor-history.ts";
 import {
+  ageReceipts,
   connection,
   day,
   held,
@@ -33,6 +36,8 @@ export const weeklyActions = Effect.gen(function* repeatedWeeks() {
   );
   yield* release(first.token);
   const next = yield* connection;
+  yield* next.sample(opening + day, held, 1, "paused");
+  yield* ageReceipts;
   for (const age of [2, 9, 16]) {
     const at = opening + age * day;
     yield* next.sample(at);
@@ -89,6 +94,7 @@ export const afterRestore = Effect.gen(function* restored() {
   yield* watch.sample(fresh, replacement);
   yield* watch.send(fresh);
   assert.match(watch.messages[0] ?? "", /Reconcile the account first/u);
+  yield* ageReceipts;
   yield* watch.sample(last + 7 * day, replacement);
   yield* watch.send(last + 7 * day);
   assert.match(watch.messages[1] ?? "", /Still needs action/u);
@@ -195,6 +201,7 @@ export const boundedActions = Effect.gen(function* bounded() {
   for (let index = 0; index < 10; index += 1) {
     yield* watch.send(at - day);
   }
+  yield* ageReceipts;
   yield* watch.sample(at, fresh, 11);
   yield* watch.sample(at + 20_000, { status: "connected" }, 1, "extra");
   yield* watch.send(at + 20_000);
@@ -219,5 +226,57 @@ export const boundedActions = Effect.gen(function* bounded() {
   yield* watch.send(later + 7 * day);
   assert.match(watch.messages.at(-1) ?? "", /Service checks for week/u);
   assert.doesNotMatch(watch.messages.at(-1) ?? "", /Still needs action/u);
+  const newest = {
+    ...held,
+    hold: { ...held.hold, occurrence: "d".repeat(64) },
+  };
+  yield* watch.sample(later + 8 * day, newest, 1, "paused");
+  yield* watch.sample(later + 14 * day, { status: "disconnected" });
+  yield* watch.send(later + 14 * day);
+  assert.match(watch.messages.at(-1) ?? "", /Service checks for week/u);
+  assert.doesNotMatch(watch.messages.at(-1) ?? "", /Still needs action/u);
+  yield* watch.sample(later + 15 * day, newest);
+  yield* watch.send(later + 15 * day);
+  assert.match(watch.messages.at(-1) ?? "", /Reconcile the account first/u);
+  yield* watch.sample(later + 21 * day, newest);
+  yield* watch.send(later + 21 * day);
+  assert.match(watch.messages.at(-1) ?? "", /Service checks for week/u);
+  assert.doesNotMatch(watch.messages.at(-1) ?? "", /Still needs action/u);
+  yield* ageReceipts;
+  yield* watch.sample(later + 28 * day, newest);
+  yield* watch.send(later + 28 * day);
+  assert.match(watch.messages.at(-1) ?? "", /Still needs action/u);
+  const race = later + 35 * day;
+  yield* watch.sample(race, newest);
+  const sql = yield* SqlClient.SqlClient;
+  const [clock] = yield* sql<{
+    now: number;
+  }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::float8 AS now`;
+  assert.ok(clock);
+  const item = yield* sql.withTransaction(
+    claim({
+      now: clock.now,
+      owner: "sender",
+      notices: true,
+      leaseMs: 30_000,
+    })
+  );
+  assert.ok(item);
+  assert.equal(item.kind, "digest");
+  const current = yield* timed(
+    race + 16_000,
+    digestActions(watch.config.delivery)
+  );
+  assert.equal(current?.actions.length, 1);
+  yield* watch.sample(race + 20_000, newest, 1, "extra");
+  assert.equal(yield* authorized(watch.token, item, current), true);
+  yield* watch.sample(race + 60_000, { status: "connected" });
+  assert.equal(yield* authorized(watch.token, item, current), false);
+  yield* settle(watch.token, item, { kind: "failed", failure: "transient" });
+  yield* sql`UPDATE watch_outbox SET available_at=0 WHERE delivery_id=${item.eventId}`;
+  yield* watch.send(race + 60_000);
+  const retried = watch.messages.at(-1) ?? "";
+  assert.ok(retried.includes(item.eventId));
+  assert.doesNotMatch(retried, /Still needs action/u);
   yield* release(watch.token);
 });

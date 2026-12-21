@@ -11,6 +11,12 @@ import { dispatchOne } from "../../src/dispatch.ts";
 import { setup } from "../../src/monitor.ts";
 import { healthFile, pool, tick, timed } from "./monitor-history.ts";
 
+export const ageReceipts = Effect.gen(function* sixHoursSinceReceipt() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE watch_outbox SET sent_at=floor(extract(epoch FROM clock_timestamp())*1000)-21600000
+    WHERE dedupe_key LIKE 'notice:renewal:%' AND status='sent'`;
+});
+
 export const day = 86_400_000;
 export const monday = Date.parse("2035-01-08T09:00Z");
 export const provider = "example";
@@ -84,7 +90,7 @@ export const connection = Effect.gen(function* connect() {
     at: number,
     state: { status: string } = held,
     count = 1,
-    cadence: "regular" | "extra" = "regular"
+    cadence: "regular" | "extra" | "paused" = "regular"
   ) =>
     Effect.gen(function* record() {
       const route = {
@@ -137,11 +143,14 @@ export const connection = Effect.gen(function* connect() {
               },
             })),
           ],
-          cadence
+          cadence === "extra" ? "extra" : "regular"
         )
       );
-      if (cadence === "regular") {
-        yield* tick(config, at + 15_000);
+      if (cadence !== "extra") {
+        yield* tick(
+          cadence === "paused" ? { ...config, delivery: null } : config,
+          at + 15_000
+        );
       }
     });
   return { sample, send, messages, attempts, token, config };

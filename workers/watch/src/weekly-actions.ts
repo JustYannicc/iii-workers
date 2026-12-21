@@ -19,19 +19,22 @@ interface Renewal {
 const confirmedRenewals = (now: number) =>
   Effect.gen(function* confirmed() {
     const sql = yield* SqlClient.SqlClient;
-    const cutoff = now - 6 * 60 * 60 * 1000;
+    const quiet = 6 * 60 * 60 * 1000;
     return yield* sql<Renewal>`SELECT incident.provider, incident.signal_key,
-      incident.opened_at, latest.dedupe_key
+      incident.opened_at, receipt.dedupe_key
     FROM watch_incidents incident
     JOIN (
-      SELECT DISTINCT ON (incident_id) incident_id, dedupe_key, status, created_at, sent_at
+      SELECT DISTINCT ON (incident_id) incident_id,
+        regexp_replace(dedupe_key, '^notice:', '') AS renewal
       FROM watch_outbox
       WHERE dedupe_key LIKE 'notice:renewal:%' OR dedupe_key LIKE 'renewal:%'
       ORDER BY incident_id, created_at DESC, delivery_id DESC
     ) latest ON latest.incident_id = incident.incident_id
+    JOIN watch_outbox receipt ON receipt.incident_id = incident.incident_id
+      AND receipt.dedupe_key = 'notice:' || latest.renewal
     WHERE incident.state = 'open' AND incident.kind = 'disconnected'
-      AND latest.status = 'sent' AND latest.dedupe_key LIKE 'notice:renewal:%'
-      AND latest.created_at <= ${cutoff} AND latest.sent_at <= ${cutoff}
+      AND receipt.status = 'sent' AND receipt.created_at <= ${now - quiet}
+      AND receipt.sent_at <= floor(extract(epoch FROM clock_timestamp())*1000) - ${quiet}
     ORDER BY incident.opened_at, incident.provider, incident.signal_key`;
   });
 
@@ -44,6 +47,7 @@ interface Action {
 }
 
 export interface WeeklyActions {
+  readonly capture: number;
   readonly zone: string;
   readonly actions: readonly Action[];
 }
@@ -76,13 +80,13 @@ const expiresAt = (
 
 export const weeklyActions = (config: Target, roster: readonly string[]) =>
   Effect.gen(function* currentActions() {
-    const now = yield* Clock.currentTimeMillis;
-    const incidents = yield* confirmedRenewals(now);
+    const incidents = yield* confirmedRenewals(yield* Clock.currentTimeMillis);
     if (!incidents.length) {
       return;
     }
     const { zone } = yield* readPolicy;
     const names = yield* aliases;
+    const now = yield* Clock.currentTimeMillis;
     const recent = yield* readings(now - DEFAULT_MAX_SAMPLE_GAP_MS, now);
     const sample = recent.findLast((row) => row.regular === true);
     if (!sample || sample.unavailable) {
@@ -125,7 +129,7 @@ export const weeklyActions = (config: Target, roster: readonly string[]) =>
       const slot = labels.get(first.account);
       actions.push({ provider, slot, opened, expires, reconcile });
     }
-    return { zone, actions };
+    return { zone, actions, capture: sample.at };
   });
 
 const limit = 8;
