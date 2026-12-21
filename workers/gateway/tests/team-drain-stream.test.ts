@@ -124,7 +124,7 @@ test("a cut between throttle settlement and readmission leaves the lease to expi
               writer.finish(id, "throttled", undefined, "reselecting")
             );
             yield* Deferred.succeed(settled, undefined);
-            yield* Effect.never;
+            return yield* Effect.never;
           }),
           "settles"
         )
