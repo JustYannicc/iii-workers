@@ -169,12 +169,16 @@ export const measureUsage = (
           if (extra === undefined) {
             return refusal.reset;
           }
-          const used = (totals[index] ?? 0) + extra;
+          const used = totals[index] ?? 0;
           if (used) {
             weeks[period]?.add(s, w, end, used);
           }
           totals[index] = 0;
           if (extra) {
+            // Like replay, date the closing load just before refill. A
+            // local week can start between the last poll and that instant.
+            const after = end > (ranges[period]?.to ?? cutoff);
+            weeks[after ? period + 1 : period]?.add(s, w, end, extra);
             tail ??= new Uint16Array(size);
             tail[index] = extra;
           }
@@ -183,7 +187,12 @@ export const measureUsage = (
       }
     }
     if (tail && boundary !== undefined) {
-      steps.push({ frame, at: boundary - 1, debit: tail });
+      const at = boundary - 1;
+      const enrolled = enrolledAt(at);
+      if (!Number.isSafeInteger(enrolled) || enrolled <= 0) {
+        return refusal.enrollment;
+      }
+      steps.push({ frame: { ...frame, enrolled }, at, debit: tail });
     }
     return undefined;
   };
