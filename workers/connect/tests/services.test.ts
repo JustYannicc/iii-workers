@@ -9,7 +9,7 @@ import { test } from "vitest";
 import { confirmationOf, issuerOf, services } from "../src/accounts.ts";
 import { workersList } from "../src/callees.ts";
 import type { OAuthService } from "../src/contracts.ts";
-import { requestLive } from "../src/functions.ts";
+import { requestLive, signInLive } from "../src/functions.ts";
 import { startPageLive } from "../src/routes.ts";
 import {
   claim,
@@ -918,7 +918,8 @@ test("a malformed public address leaves services registered and listed without a
         .handler(chat)
         .pipe(asWorker("chat"));
       const listed = yield* listServicesLive.handler({});
-      return { listed, result };
+      const link = yield* signInLive.handler({ service: chat.id });
+      return { link, listed, result };
     })
   );
   await close();
@@ -926,6 +927,7 @@ test("a malformed public address leaves services registered and listed without a
   assert.equal(exit.value.result.sign_in_url, "");
   assert.equal(exit.value.listed.services[0]?.id, chat.id);
   assert.equal(exit.value.listed.services[0]?.sign_in_url, "");
+  assert.equal(exit.value.link.url, "");
 });
 
 test("the list and its link give the reason sign-in must wait, even before app setup", async () => {

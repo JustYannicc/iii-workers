@@ -163,21 +163,22 @@ export const signInLive = implement(signIn, (input) =>
       };
     }
     const attempt = yield* attempts.link(service.id, account);
+    // A name the caller gave is the person's: the account keeps it as chosen once signed in.
+    const url = signInUrl(
+      yield* publicUrl,
+      service.id,
+      account,
+      input.site,
+      input.account !== undefined,
+      input.again === true,
+      input.region,
+      input.client_ref
+    );
     return {
       account,
       attempt,
       service: service.id,
-      // A name the caller gave is the person's: the account keeps it as chosen once signed in.
-      url: `${signInUrl(
-        yield* publicUrl,
-        service.id,
-        account,
-        input.site,
-        input.account !== undefined,
-        input.again === true,
-        input.region,
-        input.client_ref
-      )}&track=${attempt}`,
+      url: url === "" ? "" : `${url}&track=${attempt}`,
     };
   })
 );
