@@ -156,14 +156,23 @@ def reject_newline(host, image):
     # fixed diagnostic is public. No valid credentials or network are needed.
     path = host / "invalid.key"
     _write(path, secrets.token_hex(32).encode() + b"\n", 0o400, 10008)
-    result = subprocess.run([
+    command = [
         "docker", "run", "--rm", "--pull", "never", "--read-only", "--network", "none",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--user", "10008:10008",
         "--mount", f"type=bind,source={path},target=/invalid.key,readonly",
-        "-e", "POOL_VAULT_KEY_FILE=/invalid.key", "-e", "POOL_PROXY_SOCKET=/proxy.sock",
+        "-e", "POOL_VAULT_KEY_FILE=/invalid.key", "-e", "POOL_PROXY_KEY_FILE=/invalid.key",
+        "-e", "POOL_PROXY_SOCKET=/proxy.sock",
         "-e", "POOL_VAULT_SOCKET=/vault.sock", "-e", "POOL_SOCKS_SOCKET=/socks.sock",
         "--entrypoint", "/bin/restrict", image, "/bin/pool-proxy",
-    ], capture_output=True, check=False, timeout=20)
-    assert result.returncode == 1
-    assert b"POOL_VAULT_KEY_FILE must hold 64 lowercase hex digits" in result.stderr
-    print("Packaged proxy refused vault.key with a trailing newline")
+    ]
+
+    def expect_refusal(message):
+        result = subprocess.run(command, capture_output=True, check=False, timeout=20)
+        assert result.returncode == 1 and message in result.stderr
+
+    expect_refusal(b"POOL_VAULT_KEY_FILE must hold 64 lowercase hex digits")
+    # An unreadable file gives the same error. Remove only the newline and
+    # require the next check to see the same readable key in both roles.
+    os.truncate(path, 64)
+    expect_refusal(b"POOL_VAULT_KEY_FILE and POOL_PROXY_KEY_FILE must differ")
+    print("Packaged proxy refused a trailing newline and read the same file without it")
