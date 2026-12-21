@@ -15,6 +15,7 @@ const validCells = Schema.is(
   Schema.Array(
     Schema.Struct({
       team: Turn.fields.team,
+      measuredTokens: Schema.optionalKey(count),
       summary: Schema.Struct({
         requests: count,
         input: Schema.NullOr(count),
@@ -24,20 +25,28 @@ const validCells = Schema.is(
   )
 );
 
+type MeasuredCell = Cell & { readonly measuredTokens: number };
+interface MeasuredQuarter {
+  readonly certificate: Interval["certificate"];
+  readonly cells: readonly MeasuredCell[];
+}
+
+// Never infer a legacy sum from nullable counters. That would include a
+// quarter only when every attempt in it happened to be measured.
+const measured = (row: Interval): row is MeasuredQuarter =>
+  row.cells.every((cell) => cell.measuredTokens !== undefined);
+
 // Older seals counted admissions, including retries and denials.
 const witnessed = ({ certificate }: Interval) =>
   "witnessVersion" in certificate && certificate.witnessVersion === 1;
 
-const enough = (cells: readonly Cell[]) =>
+const enough = (cells: readonly MeasuredCell[]) =>
   cells.reduce((n, c) => n + c.summary.requests, 0) >= 3 &&
-  cells.reduce(
-    (n, c) => n + (c.summary.input ?? 0) + (c.summary.output ?? 0),
-    0
-  ) >= 3;
+  cells.reduce((n, c) => n + c.measuredTokens, 0) >= 3;
 
 const byName = (a: string, b: string) => (a < b ? -1 : Number(a > b));
 
-const quarterOfThree = (row: Interval) =>
+const quarterOfThree = (row: MeasuredQuarter) =>
   witnessed(row) && row.certificate.poolSafe && enough(row.cells);
 
 // Only this internal helper accepts a mode. No caller or setting selects it.
@@ -46,7 +55,8 @@ export const summedQuarters = (
   quarters: readonly Interval[],
   mode: "certified" | "all" = publicationMode
 ) => {
-  const certified = quarters.filter(quarterOfThree);
+  const current = quarters.filter(measured);
+  const certified = current.filter(quarterOfThree);
   if (mode === "certified") {
     return certified;
   }
@@ -55,13 +65,13 @@ export const summedQuarters = (
     certified.length ||
     (last && witnessed(last) && last.certificate.poolDaySafe === true)
   ) {
-    return quarters;
+    return current;
   }
   return [];
 };
 
-const teamCells = (quarters: readonly Interval[]) => {
-  const certified: Cell[] = [];
+const teamCells = (quarters: readonly MeasuredQuarter[]) => {
+  const certified: MeasuredCell[] = [];
   for (const { cells, certificate } of quarters) {
     const teams = new Set(certificate.teams);
     for (const [team, group] of Map.groupBy(cells, (cell) => cell.team)) {
@@ -73,17 +83,9 @@ const teamCells = (quarters: readonly Interval[]) => {
   return Map.groupBy(certified, (cell) => cell.team);
 };
 
-// Cache reads and writes are already included in input. Never sum them twice.
-const published = (cells: readonly Cell[]) => {
-  let tokens = 0;
-  for (const { summary } of cells) {
-    if (summary.input === null || summary.output === null) {
-      throw new Error("Incomplete token measurements");
-    }
-    tokens += summary.input + summary.output;
-  }
-  return { tokens };
-};
+const published = (cells: readonly MeasuredCell[]) => ({
+  tokens: cells.reduce((sum, cell) => sum + cell.measuredTokens, 0),
+});
 
 // A pool minus its visible teams must still contain a certified group.
 // Always reserve one by name, even when all teams qualified. Otherwise
@@ -108,13 +110,6 @@ const dayOf = (range: Range, rows: ReadonlyMap<number, Interval>) => {
     return { kind: "idle" } as const;
   }
   const cells = selected.flatMap((q) => q.cells);
-  if (
-    cells.some(
-      ({ summary }) => summary.input === null || summary.output === null
-    )
-  ) {
-    return { kind: "unavailable" } as const;
-  }
   const teams = teamCells(selected);
   const withheld = [...teams.keys()].toSorted(byName).at(-1);
   if (withheld !== undefined) {
@@ -140,8 +135,8 @@ const period = (
     tokensPerPersonPerDay: null,
     teams: [],
   };
-  const pool: Cell[] = [];
-  const teams = new Map<string, Cell[]>();
+  const pool: MeasuredCell[] = [];
+  const teams = new Map<string, MeasuredCell[]>();
   const held = new Set<string>();
   let certified = false;
   let unavailable = false;

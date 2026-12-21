@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { Schema } from "effect";
+import { quarter, Seal, usageReport } from "ledger/contracts";
+import type { Turn } from "ledger/contracts";
+import type { Interval, Priced } from "ledger/testing";
+import { compact, usageAnswer, usageWindow } from "ledger/testing";
 import { test } from "vitest";
 
-import { Contributions } from "../../gateway/src/team/contributions.ts";
-import { accumulate, empty } from "../src/aggregate.ts";
-import { quarter, Seal, usageReport } from "../src/contracts.ts";
-import type { Turn } from "../src/contracts.ts";
-import type { Interval } from "../src/intervals.ts";
-import { usageAnswer, usageWindow } from "../src/period.ts";
+import { Contributions } from "../src/team/contributions.ts";
 
 const decodeSeal = Schema.decodeUnknownSync(Seal, {
   onExcessProperty: "error",
@@ -24,18 +23,19 @@ const group = (
   sealer: Contributions,
   team: string,
   positive: number,
-  denials: number
+  denials: number,
+  extra?: Partial<Turn>
 ) => {
-  const summary = empty();
-  for (let i = 0; i < positive + denials; i += 1) {
+  const attempts: Priced[] = [];
+  const settle = (caller: string, values: Partial<Turn>, credited: boolean) => {
     const turn: Turn = {
       bucket,
       team,
       model: "basic",
       provider: "example",
       final: true,
-      status: i < positive ? "ok" : "denied",
-      input: i < positive ? 1 : 0,
+      status: "ok",
+      input: 1,
       output: 0,
       cacheRead: 0,
       cacheWrite: 0,
@@ -44,26 +44,36 @@ const group = (
       generationMs: null,
       peakStreams: null,
       actualUsd: 0,
+      ...values,
     };
-    const caller = i < positive ? `${team}-${i}` : "denied-owner";
     const delivery = { deliveryId: randomUUID(), turn };
     assert.equal(sealer.admit(delivery, caller, directory), true);
-    assert.equal(sealer.complete(delivery, caller), i < positive);
-    accumulate(summary, {
+    assert.equal(sealer.complete(delivery, caller), credited);
+    attempts.push({
       turn,
       cost: null,
       estimate: 0,
       stale: false,
     });
+  };
+  for (let i = 0; i < positive; i += 1) {
+    settle(`${team}-${i}`, {}, true);
   }
-  return { team, model: "basic", provider: "example", summary };
+  for (let i = 0; i < denials; i += 1) {
+    settle("denied-owner", { status: "denied", input: 0 }, false);
+  }
+  if (extra) {
+    settle("unknown-owner", { input: 100, output: 1, ...extra }, false);
+  }
+  return compact(attempts);
 };
 
 const report = (
   denials: number,
   breakdown: boolean,
   positive = 3,
-  days: 1 | 7 = 1
+  days: 1 | 7 | 30 | 90 = 1,
+  extra?: Partial<Turn>
 ) => {
   const range = usageWindow(Date.UTC(2026, 0, 20), days, zone);
   const rows = new Map<number, Interval>();
@@ -74,10 +84,9 @@ const report = (
     });
   }
   const sealer = new Contributions();
-  const cells =
-    positive + denials === 0 ? [] : [group(sealer, "blue", positive, denials)];
+  const cells = group(sealer, "blue", positive, denials, extra);
   if (breakdown) {
-    cells.push(group(sealer, "green", 3, 0));
+    cells.push(...group(sealer, "green", 3, 0));
   }
   const certificate = decodeSeal(sealer.certificate(bucket));
   assert.equal(certificate.witnessVersion, 1);
@@ -117,7 +126,10 @@ test.each([1, 2])(
 );
 
 test("four requests and three tokens would identify one zero-token final request", () => {
-  assert.equal(group(new Contributions(), "blue", 3, 1).summary.requests, 4);
+  assert.equal(
+    group(new Contributions(), "blue", 3, 1)[0]?.summary.requests,
+    4
+  );
   for (const breakdown of [false, true]) {
     const baseline = report(0, breakdown);
     const result = report(1, breakdown);
@@ -148,3 +160,24 @@ test("the wire schema drops request counts even if passed to the encoder in both
   };
   assert.deepEqual(wire, { ...result, previous: expected, current: expected });
 });
+
+test.each([1, 7, 30, 90] as const)(
+  "an unmeasured attempt leaves the entire %i-day wire result unchanged",
+  (days) => {
+    for (const breakdown of [false, true]) {
+      const baseline = JSON.stringify(encode(report(0, breakdown, 3, days)));
+      for (const extra of [
+        { input: null },
+        { output: null },
+        { input: null, output: null },
+        { output: null, model: "different" },
+        { input: null, team: "other" },
+      ]) {
+        assert.equal(
+          JSON.stringify(encode(report(0, breakdown, 3, days, extra))),
+          baseline
+        );
+      }
+    }
+  }
+);

@@ -72,6 +72,7 @@ const run = async (options: {
                   team: "red",
                   provider: "example",
                   model: "ordinary",
+                  measuredTokens: 90,
                   summary: {
                     ...empty(),
                     attempts: 5,

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { accumulate, empty } from "../src/aggregate.ts";
+import type { Summary } from "../src/aggregate.ts";
 import { quarter } from "../src/contracts.ts";
 import type { Interval } from "../src/intervals.ts";
 import type { Days } from "../src/period.ts";
@@ -10,11 +11,19 @@ import { summedQuarters, usageAnswer, usageWindow } from "../src/period.ts";
 
 const version = { witnessVersion: 1 } as const;
 
+const summaryOf = (requests: number): Summary => ({
+  ...empty(),
+  requests,
+  attempts: requests,
+  input: requests * 100,
+});
+
 const cell = (team: string, requests: number) => ({
   team,
   model: "basic",
   provider: "example",
-  summary: { ...empty(), requests, attempts: requests, input: requests * 100 },
+  measuredTokens: requests * 100,
+  summary: summaryOf(requests),
 });
 
 const solo = (bucket: number, poolDaySafe = false) => ({
@@ -98,6 +107,7 @@ test("identical usage needs a pool certificate and separate team evidence", () =
     estimate: null,
     stale: false,
   });
+  blue.measuredTokens += 7;
   const cells = [blue, cell("green", 3)];
   const certificate = {
     bucket,
@@ -263,7 +273,9 @@ test("a second model's public rate cannot turn cost and input into a lone member
   const second = cell("blue", 1);
   second.model = "premium";
   first.summary.input = 50;
+  first.measuredTokens = 50;
   second.summary.input = 7;
+  second.measuredTokens = 7;
   first.summary.estimatedUsd = 50 / 1_000_000;
   second.summary.estimatedUsd = 14 / 1_000_000;
   rows.set(bucket, {
@@ -308,14 +320,40 @@ test("admission-only seals cannot certify a day or a team", () => {
   assert.equal(answer().current.teams[0]?.totals.tokens, 600);
 });
 
-test("an unknown token measurement cannot turn into a smaller published sum", () => {
+test("a certified quarter keeps its measured sum when both summary counters are unknown", () => {
   const { rows, answer } = history(1);
   const bucket = now - quarter;
   const active = certified(bucket);
-  const unknown = cell("red", 4);
-  unknown.summary.output = null;
-  rows.set(bucket, { ...active, cells: [...active.cells, unknown] });
-  assert.equal(answer().current.state, "missing");
+  rows.set(bucket, active);
+  const baseline = answer();
+  for (const item of active.cells) {
+    item.summary.input = null;
+    item.summary.output = null;
+    item.summary.attempts += 1;
+  }
+  assert.deepEqual(answer(), baseline);
+});
+
+test("one legacy cell excludes its entire quarter even with known counters", () => {
+  const { rows, answer } = history(1);
+  const bucket = now - quarter;
+  const idle = answer();
+  const legacy = {
+    team: "red",
+    provider: "example",
+    model: "basic",
+    summary: cell("red", 4).summary,
+  };
+  const active = certified(bucket);
+  const mixed = { ...active, cells: [...active.cells, legacy] };
+  rows.set(bucket, mixed);
+  assert.deepEqual(answer(), idle);
+  assert.deepEqual(summedQuarters([mixed], "all"), []);
+  rows.set(bucket - quarter, certified(bucket - quarter));
+  const expected = answer();
+  assert.equal(expected.current.pool?.tokens, 1000);
+  legacy.summary.output = null;
+  assert.deepEqual(answer(), expected);
 });
 
 test("the pool average scales the same total and the team remainder stays whole", () => {
@@ -325,7 +363,9 @@ test("the pool average scales the same total and the team remainder stays whole"
   const [blue, green] = current.cells;
   assert.ok(blue && green);
   blue.summary.input = 60;
+  blue.measuredTokens = 60;
   green.summary.input = 102;
+  green.measuredTokens = 102;
   rows.set(bucket, current);
   rows.set(bucket - fullDay, certified(bucket - fullDay));
   const report = answer();
