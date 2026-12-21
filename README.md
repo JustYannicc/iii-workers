@@ -53,7 +53,6 @@ Layers and tools beside iii's own workers.
 | [home](workers/home) | One place for a home whatever runs it (areas, devices, states, actions, history, change events, scenes, media, vacuums, appliances), with backends such as home-assistant behind it. |
 | [inbox](workers/inbox) | Questions for a person and what waits across agent sessions. |
 | [ledger](workers/ledger) | Record private pooled model usage and compare it with historical API prices. |
-| [mcp-access](workers/mcp-access) | Read reviewed MCP tools on accounts the person has granted to agents. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [messages](workers/messages) | One door to a person's own chats on every network, with each network a backend behind it. |
@@ -120,6 +119,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [home-assistant](workers/home-assistant) | Home Assistant as a backend of the home layer, over its WebSocket API. |
 | [linkedin](workers/linkedin) | A person's own LinkedIn profile, read and edited through their own signed-in web session. |
 | [luma](workers/luma) | Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect. |
+| [mcp-access](workers/mcp-access) | Read reviewed MCP tools on accounts the person has granted to agents. |
 | [messages-beeper](workers/messages-beeper) | A person's chats on every network Beeper connects, through the Beeper Desktop API, as a backend of messages. |
 | [messages-bridges](workers/messages-bridges) | A person's own chats on WhatsApp and other networks, through bridges running on this machine, as a backend of messages. |
 | [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
