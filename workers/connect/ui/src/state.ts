@@ -65,7 +65,6 @@ import {
   NOT_CONNECTED,
   hereNoteWords,
   notHereWords,
-  notReadyWords,
   SaidHere,
   signInEndedWords,
   signInExpired,
@@ -101,6 +100,7 @@ import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState, Waiting } from "./waiting.ts";
+import { webBlock } from "./web-readiness.ts";
 
 export const siteIcons = query(listSiteIcons, {}, [
   registerService,
@@ -746,7 +746,10 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
   ({ action: clicked, browser, inBrowser, panels, suite }) =>
     Effect.gen(function* signInTab() {
       const registry = yield* AtomRegistry;
-      if (registry.get(opening).includes(suite.id)) {
+      if (
+        suite.cannotStart !== undefined ||
+        registry.get(opening).includes(suite.id)
+      ) {
         return;
       }
       registry.set(opening, [...registry.get(opening), suite.id]);
@@ -864,11 +867,10 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
 );
 
 /**
- * Why each web suite's sign-in cannot start now, by suite, in the page's words for connect's code
- * (connect::accounts::web-can-sign-in's `why`), asked again whenever the lists are read. A suite whose
- * answer did not come is left out, so its row still offers the sign-in, which says why it fails.
+ * Check web sign-ins with the lists and when returning from Tailscale. Only an explicit
+ * ready answer lets a site start, even if the check after a route change fails.
  */
-export const cannotStart = consoleRuntime.atom((get) =>
+export const webReadiness = consoleRuntime.atom((get) =>
   Effect.gen(function* readiness() {
     const { accounts, clients, services } = yield* get.result(snapshot, {
       suspendOnWaiting: true,
@@ -882,17 +884,16 @@ export const cannotStart = consoleRuntime.atom((get) =>
     const answers = yield* Effect.all(
       asked.map(({ name, service, suite }) =>
         call(webCanSignInFn, { service }, READ).pipe(
-          // The page's own sentence for connect's codes, never the reason that came with it.
-          Effect.map((answer): readonly [string, string][] =>
-            answer.ready ? [] : [[suite, notReadyWords(answer, name)]]
-          ),
-          // Not known is not refused: the sign-in itself says why when it fails.
-          Effect.orElseSucceed((): readonly [string, string][] => [])
+          Effect.orElseSucceed(() => ({
+            ready: false,
+            why: "not_answered" as const,
+          })),
+          Effect.map((answer) => [suite, webBlock(answer, name)] as const)
         )
       ),
       { concurrency: 4 }
     );
-    return new Map<string, string>(answers.flat());
+    return new Map(answers);
   })
 );
 

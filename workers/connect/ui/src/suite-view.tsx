@@ -197,7 +197,16 @@ const suiteHeading = (suite: SuiteRow, secondary = false) =>
     <h3 className="inline text-sm font-medium">{suite.name}</h3>
   );
 
+const reopenFor = (suite: SuiteRow, undo: Action | undefined) =>
+  suite.cannotStart !== undefined ||
+  suite.accounts.some(
+    (row) => row.account === undo?.input.account && !row.needsPerson
+  )
+    ? undefined
+    : undo;
+
 export const SuiteView = ({
+  routeAction,
   secondary,
   renderWay,
   undo,
@@ -215,6 +224,7 @@ export const SuiteView = ({
 }: {
   suite: SuiteRow;
   secondary?: boolean;
+  routeAction?: ReactNode;
   waiting: boolean;
   retry?: Action | undefined;
   undo: Action | undefined;
@@ -279,17 +289,13 @@ export const SuiteView = ({
     start,
     suite,
   });
-  const reopen = suite.accounts.some(
-    (row) => row.account === undo?.input.account && !row.needsPerson
-  )
-    ? undefined
-    : undo;
+  const reopen = reopenFor(suite, undo);
   const progress = waiting || reopen !== undefined;
   return (
     <>
       {dialog}
       <ConnectionRow
-        actions={actions}
+        actions={routeAction ?? actions}
         className="pt-4 pb-3"
         description={servicesText === suite.name ? undefined : servicesText}
         logo={<SuiteLogo suite={suite} />}
@@ -355,7 +361,7 @@ export const SuiteView = ({
           )}
           {suite.cannotStart !== undefined && suite.accounts.length > 0 && (
             <p className={QUIET}>
-              Cannot sign in right now. {suite.cannotStart}
+              Cannot sign in right now. {suite.cannotStart.message}
             </p>
           )}
           {problem !== null && (
