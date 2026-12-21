@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import {
   acquire,
@@ -122,7 +122,7 @@ test("a snapshot from the previous Gemini minute costs one regular capture", asy
           unavailable: true,
           routes: [],
         });
-      }).pipe(Effect.provide(TestClock.layer()), Effect.provide(postgres))
+      }).pipe(Effect.provide(Layer.merge(TestClock.layer(), postgres)))
     );
   } finally {
     vi.unstubAllEnvs();
