@@ -718,7 +718,7 @@ test("the row reads again after sign-out and when the person returns from OAuth"
 
 const generation = "a".repeat(32);
 const accessRow = (
-  state: "off" | "granted" | "previous" | "unknown"
+  state: "connected" | "sign_in_again" | "unknown"
 ): McpRow => ({
   ...ROW,
   accounts: [
@@ -726,14 +726,17 @@ const accessRow = (
       by: "connect",
       label: "work",
       server: "cloudflare-work",
-      state: "connected",
-      access: { state, generation, revision: "shown" },
+      state,
+      access:
+        state === "connected"
+          ? { state: "off", generation, revision: "shown" }
+          : { state: "unknown", revision: "shown" },
     },
   ],
 });
 
 test("allowing all agents requires confirmation of the displayed sign-in", async () => {
-  const page = draw(accessRow("off"), () => ({ granted: true }));
+  const page = draw(accessRow("connected"), () => ({ granted: true }));
   page.press("Allow agent reads for work");
   await settled(() => {
     assert.equal(page.asked.length, 1);
@@ -755,11 +758,28 @@ test("allowing all agents requires confirmation of the displayed sign-in", async
   });
 });
 
+test("a saved grant says to sign in again when the account requires it", () => {
+  const page = draw(accessRow("sign_in_again"), () => ({}));
+  const text = page.container.textContent;
+  assert.match(text, /workSign in again/u);
+  assert.match(
+    text,
+    /A grant is saved\. Sign in again to check agent access\./u
+  );
+  assert.doesNotMatch(text, /This sign-in could not be checked/u);
+  assert.equal(page.button("Stop agent access for work").disabled, false);
+  assert.doesNotMatch(text, /Allow agent reads/u);
+});
+
 test("stop is available even when the guard or mcp-client cannot answer", async () => {
   const page = draw(
     { ...accessRow("unknown"), guard: "unknown", mcp_client: "cant_check" },
     () => ({ stopped: true })
   );
+  const text = page.container.textContent;
+  assert.match(text, /workCan't check/u);
+  assert.match(text, /A grant is saved\. This sign-in could not be checked\./u);
+  assert.doesNotMatch(text, /Allow agent reads/u);
   page.press("Stop agent access for work");
   await settled(() => {
     assert.equal(page.calls.length, 1);
