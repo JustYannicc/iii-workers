@@ -73,7 +73,7 @@ These tests started replacements on fresh socket paths. The timeout does not sta
 
 ## Weekly tool counts
 
-Counting is off by default. With `POOL_TOOLS=enabled` the managed writer opens one collector under its pool lease. This setting alone does not serve uploads. The collector can lose open observations on restart. It never publishes its startup week and a replacement also skips the adjacent week and any later week protected by the calendar.
+Counting is off by default. With `POOL_TOOLS=enabled` the managed writer opens one collector under its pool lease. It serves uploads on the managed socket. Clients still need an entry point that forwards this route. The collector can lose open observations on restart. It never publishes its startup week and a replacement also skips the adjacent week and any later week protected by the calendar.
 
 The writer checks closed weeks every minute and on a planned drain. Only [qualified action counts](https://github.com/JustYannicc/iii-workers/tree/main/packages/pools-tools#reading-a-report) enter the team outbox. A missing week and a withheld week look identical. Each `tool_week` delivery has a stable ID for its pool and Monday. Its bucket is the Tuesday close after the upload grace period. The writer excludes these deliveries from model counts and quarter certification.
 
@@ -120,7 +120,7 @@ The ordinary Gateway hands over the closed table of identity and administration 
     - `disconnected`: otherwise.
 
     It names no address, credential, provider account or other slot.
-- `/access/v1/tools` answers 404 until it is served.
+- `/access/v1/tools` takes a JSON array of counters up to 16 KiB. It answers 404 when counting is off. The writer verifies a tools-only key, reserves the affected weeks, then asks Access to consume the key once. Only the identity and directory evidence returned by that last step count. A `204` means the batch was accepted. It does not promise publication. An invalid batch can use up the key. Never retry an upload, including after a timeout or a `502` with `outcome_unknown`.
 
 ### Administrator audit
 
@@ -134,7 +134,7 @@ The ordinary Gateway hands over the closed table of identity and administration 
 - If the row cannot be written, the worker withholds the answer. It answers `503`, or `502` when the step applied or may have applied (a stored credential included).
 - Restore it with the other pool tables, from the same backup. It is an audit trail: nothing reads it at runtime. An operator reads it with `access_audit` and `gateway_policy_audit` to see what administrators did in a window.
 
-Each request writes one log line, `managed_access`, carrying the row number, status, duration and a fixed phase, and nothing of the request.
+Tool uploads leave no request log, including on refusal. Each other request writes one log line, `managed_access`, carrying the row number, status, duration and a fixed phase, and nothing of the request.
 
 ## Functions
 

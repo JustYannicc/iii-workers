@@ -115,9 +115,15 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   let current = envelope();
   let swaps = 0;
   let pause = false;
+  const calls: string[] = [];
+  const events: unknown[] = [];
   const backend = testLayer({
+    onEvent: (event) => {
+      events.push(event);
+    },
     name: "pools",
     intercept: ({ functionId, payload }) => {
+      calls.push(functionId);
       switch (functionId) {
         case "tailscale::egress::status": {
           return Effect.succeed({
@@ -194,6 +200,8 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   });
   return {
     backend,
+    calls,
+    events,
     resolving,
     readInterrupted,
     stallRead: () => {

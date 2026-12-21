@@ -270,10 +270,13 @@ const startUpload = (req: IncomingMessage, res: ServerResponse) => {
     res.off("finish", stop);
     controller.abort();
   };
+  let timeoutReply = () => {
+    sendJson(res, 503, { error: "unavailable" });
+  };
   const expire = () => {
     stop();
     if (!clientClosed(res)) {
-      sendJson(res, 503, { error: "unavailable" });
+      timeoutReply();
     }
   };
   const timer = setTimeout(expire, UPSTREAM_TIMEOUT_MS);
@@ -295,7 +298,15 @@ const startUpload = (req: IncomingMessage, res: ServerResponse) => {
     }
     return true;
   };
-  return { active, signal, stop, until };
+  return {
+    active,
+    signal,
+    stop,
+    until,
+    onTimeout(reply: () => void) {
+      timeoutReply = reply;
+    },
+  };
 };
 
 type Upload = ReturnType<typeof startUpload>;

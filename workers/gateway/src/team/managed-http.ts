@@ -8,7 +8,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AccessExchange } from "access/client";
 import { handoverRoutes } from "managed-contract/routes";
 
-import { toolUpload } from "./identity.ts";
 import type { AdminOutcome } from "./managed-admin.ts";
 import {
   frame,
@@ -27,6 +26,8 @@ import {
   isRelayed,
 } from "./managed-relay.ts";
 import type { Outcome, Phase } from "./managed-relay.ts";
+import { serveTools } from "./managed-tools.ts";
+import type { ToolSources } from "./managed-tools.ts";
 
 // The worker's record of one request: row, status, duration and phase. No
 // path tail, body, header, identity, account or address.
@@ -37,10 +38,6 @@ export interface Observed {
   readonly phase: Phase;
 }
 
-// Row 6. The contract serves it with consumeTools once, then intake; the
-// tool usage outcome plugs its acceptor in here. Until then it is refused.
-const TOOLS_PATH = "/access/v1/tools";
-
 // An administrator row, served through the session gate in managed-admin.ts.
 export type AdminRoute = (
   req: IncomingMessage,
@@ -50,6 +47,7 @@ export type AdminRoute = (
 
 export interface ManagedRoutesOptions {
   readonly exchange: AccessExchange;
+  readonly tools?: ToolSources | undefined;
   // False once the worker drains or stops: no identity request is relayed.
   readonly serving: () => boolean;
   // The administrator rows served, by path. Any other one answers 404.
@@ -91,6 +89,11 @@ const handler =
   async (req: IncomingMessage, res: ServerResponse) => {
     const started = now();
     const row = routeOf(req);
+    // A per-upload event would distinguish one upload from no activity.
+    if (row?.bearer === "tools") {
+      await serveTools(req, res, row, options.tools, options.serving);
+      return;
+    }
     let outcome: Outcome;
     try {
       outcome = await serve(req, res, row);
@@ -130,11 +133,6 @@ export const managedRoutes = (options: ManagedRoutesOptions) => {
   const access: Serve = async (req, res, row) => {
     if (row === undefined || !row.path.startsWith("/access/v1/")) {
       return closed("not_found");
-    }
-    if (row.path === TOOLS_PATH) {
-      // The door starts a tools upload timer for this path; end it here.
-      toolUpload(req, res)?.stop();
-      return closed("not_served");
     }
     const served = await admin(req, res, row);
     if (served !== undefined) {

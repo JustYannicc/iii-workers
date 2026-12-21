@@ -84,7 +84,12 @@ const writer = Effect.gen(function* startWriter() {
   });
   yield* routing.initialize;
   yield* grants.recover;
-  yield* openOutbox(token);
+  const { tools } = yield* openOutbox(token, true);
+  assert.ok(tools);
+  const hold = yield* tools.prepare();
+  hold().invalidate();
+  yield* tools.flush();
+  assert.equal((yield* tools.report()).weeks.length, 4);
   yield* adminJournal(token)({
     actor: "test",
     action: "models.read",
@@ -236,6 +241,17 @@ const proof = async (port: number, username: string, password: string) => {
     query("pool_watch", "SELECT * FROM pool_access.access_directory")
   );
   await query("pool_tools", "SELECT * FROM ledger_tool_weeks");
+  const toolTables = await query(
+    "pool_writer",
+    `SELECT tablename, tableowner FROM pg_tables WHERE schemaname='public'
+      AND tablename IN ('pool_tool_calendar', 'pool_tool_weeks') ORDER BY tablename`
+  );
+  assert.deepEqual(toolTables, [
+    { tablename: "pool_tool_calendar", tableowner: "pool_writer" },
+    { tablename: "pool_tool_weeks", tableowner: "pool_writer" },
+  ]);
+  await assert.rejects(query("pool_tools", "SELECT * FROM pool_tool_calendar"));
+  await assert.rejects(query("pool_tools", "SELECT * FROM pool_tool_weeks"));
   await assert.rejects(query("pool_tools", "SELECT * FROM ledger_attempts"));
   await run(
     "pool_sampler",
