@@ -1681,11 +1681,34 @@ const connectedTab = (id: string, checked: string) =>
     })
   );
 
-for (const earlyTab of ["previous", "current"]) {
-  test(`a result from the ${earlyTab} tab arrives while a reconnect opens`, async () => {
-    const { run, close } = open(makeWorld());
+for (const { tab, duringWrite } of [
+  { tab: "previous", duringWrite: false },
+  { tab: "current", duringWrite: false },
+  { tab: "current", duringWrite: true },
+]) {
+  const when = duringWrite ? "during" : "after";
+  test(`a reconnect opens ${when} the write for the ${tab} tab`, async () => {
     const opening = Effect.runSync(Deferred.make<true>());
     const answer = Effect.runSync(Deferred.make<true>());
+    let pauseAfterWrite = false;
+    const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+      Effect.gen(function* afterWrite() {
+        const saved = yield* proceed;
+        if (
+          pauseAfterWrite &&
+          functionId === stateSwap.id &&
+          inScope("connect.accounts")(payload)
+        ) {
+          // The store has committed the account. Let the start call return
+          // before Connect gets the acknowledgement and records the tab result.
+          pauseAfterWrite = false;
+          yield* Deferred.succeed(answer, true);
+          yield* Effect.yieldNow;
+        }
+        return saved;
+      })
+    );
+    const { run, close } = open(world);
     const keeper = keeperAs("web-sessions", {
       beforeAnswer: Deferred.succeed(opening, true).pipe(
         Effect.andThen(Deferred.await(answer)),
@@ -1706,10 +1729,15 @@ for (const earlyTab of ["previous", "current"]) {
           })
         );
         yield* Deferred.await(opening);
-        yield* connectedTab(earlyTab, "2026-01-02T00:00:00Z");
-        yield* Deferred.succeed(answer, true);
+        pauseAfterWrite = duringWrite;
+        yield* connectedTab(tab, "2026-01-02T00:00:00Z");
+        if (duringWrite) {
+          assert.equal(pauseAfterWrite, false);
+        } else {
+          yield* Deferred.succeed(answer, true);
+        }
         const { attempt } = yield* Fiber.join(start);
-        if (earlyTab === "previous") {
+        if (tab === "previous") {
           yield* expectWaiting(attempt, network.id);
           const pending = yield* listAccountsLive.handler({});
           assert.equal(pending.accounts[0]?.status, "needs_sign_in");
