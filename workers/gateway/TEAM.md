@@ -2,6 +2,12 @@
 
 Keep the pool writer’s clock within one second of PostgreSQL. The writer is Pools in the managed layout and Gateway in the legacy task. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
 
+## Projected spare quota
+
+The app-only read `gateway::team::gauges {}` returns [Watch’s projection](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#projected-spare-capacity) at current enrollment. It preserves withheld estimates and the counts of measured and unreadable accounts when present. Administrators who know who was active may infer usage in a small pool by comparing projections with usage totals. The read exposes no individual or request records. Agents cannot call it.
+
+The monitor, forecast and gauge share a single planning slot. A busy slot returns `GaugeRetry` with reason `busy`. A planning deadline returns `timeout`. In both cases retry later. Missing team settings return `TeamNotConfigured`. Other failures carry no projection.
+
 ## Capacity forecast
 
 On a Gateway that serves its team page with team settings, iii's Models page shows "Do we have enough accounts?" from Watch's planner, after the Health panel. As with Health, the startup that gives the Gateway those settings is a separate change: until then every team read answers not configured and no team panel is drawn. It shows the same section, heading, rows and verdict chips as the personal page. For each provider it gives a verdict for the people enrolled now and the accounts they need. A **Plan for more people** field (1 to 1000) adds a second column for that many more people, with the monthly cost of both.

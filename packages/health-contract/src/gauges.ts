@@ -28,7 +28,15 @@ export const GaugeRow = Schema.Union([
   estimate,
   Schema.Struct({
     provider,
-    state: Schema.Literals(["waiting", "unavailable", "stale", "learning"]),
+    state: Schema.Literal("unavailable"),
+    observedAt: Schema.NullOr(count),
+    accounts: Schema.optionalKey(
+      Schema.Struct({ measured: count, unknown: count })
+    ),
+  }),
+  Schema.Struct({
+    provider,
+    state: Schema.Literals(["waiting", "stale", "learning"]),
     observedAt: Schema.NullOr(count),
   }),
 ]);

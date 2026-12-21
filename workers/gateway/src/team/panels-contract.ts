@@ -1,4 +1,4 @@
-/* oxlint-disable max-classes-per-file -- the two ways a team panel's read fails, a few lines each. */
+/* oxlint-disable max-classes-per-file -- the ways a team panel's read fails, a few lines each. */
 // The team panels' reads: what the gateway's page in a managed team pool may show, and nothing
 // more. Safe to import into the page: it names no other worker's functions.
 import * as Schema from "effect/Schema";
@@ -10,6 +10,7 @@ import {
   ForecastInput,
   ForecastView as forecastView,
 } from "health-contract/forecast-view";
+import { GaugeView } from "health-contract/gauges";
 import { ToolsView } from "health-contract/tools";
 import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
@@ -77,6 +78,28 @@ export const teamPool = defineFunction({
   input: EmptyDashboardInput,
   internal: true,
   output: poolStatus,
+  readOnly: true,
+});
+
+// A closed, non-sensitive reason that survives redacted failures.
+export class GaugeRetry extends Schema.TaggedError<GaugeRetry>()("GaugeRetry", {
+  reason: Schema.Literals(["busy", "timeout"]),
+}) {}
+
+export const teamGauges = defineFunction({
+  callers: "app",
+  description:
+    "Read the current pool's projected spare quota and reserve by provider.",
+  error: Schema.Union([
+    TeamNotConfigured,
+    UnexpectedTeamAnswer,
+    GaugeRetry,
+    CallFailed,
+  ]),
+  id: "gateway::team::gauges",
+  input: EmptyDashboardInput,
+  internal: true,
+  output: GaugeView,
   readOnly: true,
 });
 

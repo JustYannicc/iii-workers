@@ -4,13 +4,36 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { teamUsage } from "../../../src/contracts.ts";
 import {
+  GaugeRetry,
   TeamNotConfigured,
   teamForecast,
+  teamGauges,
   teamHealth,
   teamPool,
   teamTools,
 } from "../../../src/team/panels-contract.ts";
 import { freshRead } from "./fresh-read.ts";
+import type { Panel } from "./fresh-read.ts";
+
+// Replaying several weeks of history is expensive. Only read on mount or an explicit retry.
+export const gauges = freshRead(
+  teamGauges,
+  {},
+  (failure) => failure instanceof TeamNotConfigured,
+  "manual",
+  (failure) => (failure instanceof GaugeRetry ? failure.reason : undefined)
+);
+
+export const gaugeRetryText = (
+  failure: Extract<Panel<never>, { kind: "failed" }>
+) => {
+  if (failure.busy) {
+    return "The capacity planner is busy. Try again in a moment.";
+  }
+  return failure.timedOut
+    ? "The capacity check took too long. Try again."
+    : "Couldn’t read projected capacity.";
+};
 
 export const health = freshRead(
   teamHealth,

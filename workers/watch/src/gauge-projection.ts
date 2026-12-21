@@ -8,8 +8,8 @@ import type {
   ProjectionReplay,
   ProjectionReplayResult,
 } from "./projection.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
-import type { Reading } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
+import type { Reading, RouteReading } from "./readings.ts";
 
 interface Snapshot {
   readonly request: ProjectionInput;
@@ -48,6 +48,55 @@ const constraint = (binding: ProjectionReplayResult | undefined) => {
   } as const;
 };
 
+// Explain an incomplete capture without dropping any account from replay.
+// Each slot may have several models. Omit the counts if a slot cannot
+// be classified, for example when it is disconnected.
+const missingAccounts = (
+  capture: Reading,
+  routes: readonly RouteReading[],
+  now: number
+) => {
+  if (
+    capture.regular !== true ||
+    capture.unavailable === true ||
+    capture.at > now ||
+    now - capture.at >= DEFAULT_MAX_SAMPLE_GAP_MS
+  ) {
+    return;
+  }
+  let measured = 0;
+  let unknown = 0;
+  for (const models of Map.groupBy(routes, (route) => route.account).values()) {
+    if (models.every((r) => r.unavailable === true && !r.windows.length)) {
+      unknown += 1;
+    } else if (
+      models.every(
+        (r) =>
+          r.unavailable !== true &&
+          r.connected &&
+          r.windows.length > 0 &&
+          observedInTime(
+            r,
+            capture.at,
+            capture.at,
+            DEFAULT_MAX_SAMPLE_GAP_MS
+          ) &&
+          r.windows.every(
+            (w) =>
+              cycleStart(w) !== undefined &&
+              w.limit !== null &&
+              w.remaining <= w.limit
+          )
+      )
+    ) {
+      measured += 1;
+    } else {
+      return;
+    }
+  }
+  return unknown > 0 ? { measured, unknown } : undefined;
+};
+
 const observation = (
   { inventoryNow, now }: Snapshot,
   provider: string
@@ -67,7 +116,15 @@ const observation = (
         !r.windows.length
     )
   ) {
-    return { provider, state: "unavailable", observedAt: null };
+    const accounts = missingAccounts(inventoryNow, routes, now);
+    return accounts
+      ? {
+          provider,
+          state: "unavailable",
+          observedAt: inventoryNow.at,
+          accounts,
+        }
+      : { provider, state: "unavailable", observedAt: null };
   }
   const windows = routes.flatMap((route) => route.windows);
   const times = [...routes, ...windows].map((row) => row.observedAt);
@@ -183,7 +240,11 @@ export const gaugeView = (snapshot: Snapshot): Gauges => ({
 // A projection can age out during replay or in the open dashboard.
 export const freshGauges = (view: Gauges, now: number): Gauges => ({
   providers: view.providers.map((row) =>
-    "expiresAt" in row && now >= row.expiresAt
+    ("expiresAt" in row && now >= row.expiresAt) ||
+    (row.state === "unavailable" &&
+      row.accounts !== undefined &&
+      row.observedAt !== null &&
+      now - row.observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS)
       ? { provider: row.provider, state: "stale", observedAt: row.observedAt }
       : row
   ),
