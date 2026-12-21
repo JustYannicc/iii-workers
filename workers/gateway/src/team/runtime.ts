@@ -133,11 +133,17 @@ export const admissionStatus = async (
   return stopped() ?? (available ? undefined : "access_unavailable");
 };
 
+export type ManagedService = (
+  runtime: StartedPoolRuntime,
+  config: Pick<TeamConfig, "database" | "renewMs">
+) => Effect.Effect<void>;
+
 export const runTeam = (
   config: TeamConfig,
   open: Opener,
   status: StatusHolder,
-  loggers: Loggers
+  loggers: Loggers,
+  service?: ManagedService
 ) =>
   Effect.gen(function* manageTeam() {
     const ready = yield* Deferred.make<Recovered>();
@@ -163,6 +169,9 @@ export const runTeam = (
     const { router, proxy, outbox, token, access } = state;
     const { restored, available } = yield* state.activate(runtime);
     yield* Effect.forkScoped(state.tick);
+    if (service) {
+      yield* Effect.forkScoped(service(runtime, config));
+    }
     const context = yield* Effect.context<SqlClient.SqlClient>();
     const runPromise = Effect.runPromiseWith(context);
     const run = async <A, E>(
@@ -252,7 +261,8 @@ export const runTeam = (
 export const managedLayer = <C extends TeamConfig>(
   read: (env: NodeJS.ProcessEnv) => C,
   opener: (config: C) => Opener,
-  status: StatusHolder
+  status: StatusHolder,
+  service?: ManagedService
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* managed() {
@@ -262,7 +272,9 @@ export const managedLayer = <C extends TeamConfig>(
         catch: unavailable,
       }).pipe(
         Effect.flatMap((config) =>
-          Effect.scoped(runTeam(config, opener(config), status, loggers)).pipe(
+          Effect.scoped(
+            runTeam(config, opener(config), status, loggers, service)
+          ).pipe(
             Effect.provide(
               PgClient.layer({ url: config.database, connectTimeout: 5000 })
             )

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 
+import { Effect, Layer } from "effect";
 import * as managed from "gateway/managed";
+import { testLayer } from "iii-effect";
 import { test, vi } from "vitest";
 
 import { peerOptions } from "../src/peer.ts";
@@ -106,11 +108,20 @@ test.each([
 });
 
 const accept = async () => await Promise.resolve(false);
-test("the worker passes the selected door unchanged to managedTeam", () => {
+test("the worker passes the selected door unchanged to managedTeam", async () => {
   const door = managed.socketDoor(env.POOLS_SOCKET, accept);
   const build = vi.spyOn(managed, "managedTeam");
   try {
-    poolsWorker(door);
+    // The selected socket needs managed configuration, absent here.
+    const result = await Effect.runPromiseExit(
+      Effect.scoped(
+        Layer.build(
+          poolsWorker(door).pipe(Layer.provide(testLayer({ name: "pools" })))
+        )
+      )
+    );
+    assert.equal(result._tag, "Failure");
+    assert.ok(build.mock.calls[0]?.[1]);
     assert.equal(build.mock.calls.length, 1);
     assert.equal(build.mock.calls[0]?.[0], door);
   } finally {
