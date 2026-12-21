@@ -33,21 +33,28 @@ test("each copy of a burst sees the rate after the previous debit", () => {
 });
 
 test("a lower rate wins when a session hold blocks the faster account", () => {
+  const held = {
+    a: [9000, 0],
+    b: [8000, 5000],
+  };
   const result = minutes(2, (at, index) =>
-    ["a", "b"].map((account) => {
-      const row = route(at, [account === "a" ? index * 2000 : 0, 0], account);
+    Object.entries(held).map(([account, reservations]) => {
+      const row = route(at, [account === "b" ? index * 2000 : 0, 0], account);
       return {
         ...row,
-        windows: row.windows.map((window) => ({
+        windows: row.windows.map((window, position) => ({
           ...window,
-          reserved:
-            account === "a" && window.claudeWindow === "five_hour" ? 9000 : 0,
+          reserved: reservations[position] ?? 0,
         })),
       };
     })
   );
   assert.ok(!("reason" in result));
   assert.equal(replayClaude(result.steps, trial(2, 0), 0), null);
+  assert.equal(
+    replayClaude(result.steps, trial(2, 0.01), 0)?.at,
+    start + minute
+  );
 });
 
 test.each([
