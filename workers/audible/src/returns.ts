@@ -16,6 +16,7 @@ import type { MaybeDone, Reason } from "./contracts.ts";
 import {
   describeReturn,
   getCredits,
+  NeedsPerson,
   previewReturn,
   REASONS,
   returnBook,
@@ -40,12 +41,7 @@ const same = (text: string) =>
 const unexpected = (reason: string) =>
   new UnexpectedAnswer({ reason, service: service.id });
 
-/**
- * The marketplace asked (us unless given), the website, and the account's name, which names its
- * web account too: a person signs the web account in on Connect's page under the name of its
- * Audible account, on each marketplace's website they use. A write binds to the account by name,
- * so both calls of a return use this one.
- */
+/** Connect keeps the website name fixed when the person renames the app account. */
 const websiteFor = (
   account: string | undefined,
   marketplace: Marketplace | undefined
@@ -54,7 +50,21 @@ const websiteFor = (
     const found = yield* service.find(account);
     const store = marketplace ?? "us";
     yield* note({ store });
-    return { name: found.account, site: yield* websiteNow(), store };
+    const webAccount = found.web_accounts?.audible;
+    if (webAccount === undefined) {
+      return yield* new NeedsPerson({
+        account: found.account,
+        fix: `In Connections, choose Audible app account "${found.account}" for the ${store} website. Finish any sign-in in progress or sign in again. Wait for the website to show connected. Keep the app signed in.`,
+        site: "audible",
+        why: "account_not_found",
+      });
+    }
+    return {
+      appAccount: found.account,
+      site: yield* websiteNow(),
+      store,
+      webAccount,
+    };
   });
 
 /** One result of a run, in the shape the steps read it. */
@@ -120,10 +130,13 @@ export const previewReturnLive = implement(
   ({ account, asin, marketplace, reason }) =>
     Effect.gen(function* previewing() {
       yield* note({ asin, reason });
-      const { name, site, store } = yield* websiteFor(account, marketplace);
+      const { appAccount, site, store, webAccount } = yield* websiteFor(
+        account,
+        marketplace
+      );
       const answer = yield* site.run({
-        account: name,
-        intent: { write: wordsOf(asin, name, store, reason) },
+        account: webAccount,
+        intent: { write: wordsOf(asin, appAccount, store, reason) },
         steps: returnSteps(asin, reason),
         ...onWebsite(store),
       });
@@ -143,7 +156,7 @@ export const previewReturnLive = implement(
         "the refund"
       );
       return {
-        account: name,
+        account: appAccount,
         asin,
         marketplace: store,
         reason,
@@ -176,18 +189,17 @@ export const returnBookLive = implement(returnBook, (input) =>
     const proof = yield* requirePersonApproval(returnBook);
     const { account, asin, marketplace, paid, reason, refund, title } = input;
     yield* note({ asin, reason });
-    // The account the person approved, by name: never one resolved for them here.
-    const { site, store } = yield* websiteFor(account, marketplace);
+    const { site, store, webAccount } = yield* websiteFor(account, marketplace);
     const steps = returnSteps(asin, reason);
     const intent = yield* site.approvedWrite(proof, {
-      account,
+      account: webAccount,
       shows: { [PURCHASE]: { paid, title }, [REFUND]: refund },
       steps,
       write: wordsOf(asin, account, store, reason),
       ...onWebsite(store),
     });
     const { message } = yield* site
-      .run({ account, intent, steps, ...onWebsite(store) })
+      .run({ account: webAccount, intent, steps, ...onWebsite(store) })
       .pipe(
         Effect.flatMap((answer) =>
           resultOf(Confirmation, answer.results.confirmation, "a confirmation")
@@ -216,9 +228,12 @@ export const getCreditsLive = implement(
   getCredits,
   ({ account, marketplace }) =>
     Effect.gen(function* reading() {
-      const { name, site, store } = yield* websiteFor(account, marketplace);
+      const { site, store, webAccount } = yield* websiteFor(
+        account,
+        marketplace
+      );
       const answer = yield* site.run({
-        account: name,
+        account: webAccount,
         intent: "read",
         steps: creditSteps,
         ...onWebsite(store),

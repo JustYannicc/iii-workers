@@ -28,8 +28,8 @@ One account reaches every Audible marketplace (`us`, `uk`, `de`, `fr`, `ca`, `au
 
 - It reads and buys; it never plays audio. A copy is a file in storage for a player or another worker.
 - Buying spends a credit or money at once: Audible has no quote step, so the approved `title` and `pay` are the confirmation.
-- Returns and the credit balance go through the website of the marketplace named (`us` unless given), as the account. `NeedsPerson` with `why: "never_signed_in"` means the person never signed in to that marketplace's website: show its `fix`; they sign in there once, by hand.
-- The marketplace list is fixed; nothing about marketplaces is asked of the person.
+- For returns and credits, pass the app account name even after a rename. Only its linked website can be used. If the link is missing, the person chooses the app account and marketplace in Connections and finishes website sign-in. Wait for **Connected**. Never match names or remove the app login.
+- `NeedsPerson` with `why: "never_signed_in"` means the linked website still needs sign-in for the requested marketplace (`us` by default).
 - Bookmarks, notes and clips live on another Amazon address; `audible::bookmarks::list` refuses until connect can sign requests there.
 - Some titles are offered only with Widevine; their download fails with `not_licensed`.
 - Events come from a check every `checkEveryMinutes` (60): they arrive within that time, not at once. A raise that failed is raised again at the next check, up to `eventAttempts` (5) tries that may have landed, then given up (`gave_up` on the check's wide event); one the engine refused stays due until it goes out. Each event names its `marketplace`, and can arrive twice: a purchase or an arrival dedupes on `account`, `marketplace` and `asin`.
