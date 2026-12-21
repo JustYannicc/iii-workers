@@ -235,6 +235,10 @@ const inference = async (
     request,
     httpOutput(res, signal, watcher)
   );
+  if (failure?.status === 401) {
+    reject(res, unauthorized);
+    return;
+  }
   await watcher.beforeOutput(signal);
   if (failure) {
     reject(res, failure);

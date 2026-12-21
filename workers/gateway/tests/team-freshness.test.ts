@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 
+import { AccessVerificationError } from "access/client";
 import { test } from "vitest";
 import { WebSocket } from "ws";
 
@@ -221,3 +222,46 @@ test("recheck itself refuses freshness lost while Access was answering", async (
   await assert.rejects(session.recheck(signal), { name: "StaleOwnerError" });
   assert.deepEqual(calls, ["authorize", "admission"]);
 });
+
+test.each([1, 2, 3, 4])(
+  "a pause coinciding with a denial on verification %i cannot turn it into a retry",
+  async (denyAt) => {
+    let checks = 0;
+    const { authorize, calls } = fixture(undefined, undefined, {
+      fresh: () => checks < denyAt,
+      onVerify: () => {
+        checks += 1;
+        if (checks === denyAt) {
+          throw new AccessVerificationError("denied");
+        }
+      },
+    });
+    const door = teamDoor({
+      authorize,
+      access: unexpected,
+      console: unexpected,
+      health: unexpected,
+      totalMs: 60_000,
+    });
+    try {
+      const port = await listen(door.server);
+      const response = await fetch(`http://127.0.0.1:${port}/v1/responses`, {
+        method: "POST",
+        body,
+        headers: {
+          authorization: `Bearer ${randomUUID()}`,
+          "content-type": "application/json",
+        },
+      });
+      assert.equal(checks, denyAt);
+      assert.equal(calls.includes("proxy"), false);
+      assert.equal(response.status, 401);
+      assert.equal(response.headers.has("retry-after"), false);
+      assert.deepEqual(await response.json(), {
+        error: { code: "unauthorized", message: "unauthorized" },
+      });
+    } finally {
+      door.close();
+    }
+  }
+);
