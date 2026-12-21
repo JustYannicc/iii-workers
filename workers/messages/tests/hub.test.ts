@@ -8,6 +8,7 @@ import {
   call,
   CallFailed,
   decide,
+  defineFunction,
   eventText,
   guard,
   implement,
@@ -1939,16 +1940,25 @@ const refusesLabel = async <I>(
   input: I
 ) => {
   gate.clear();
-  gate.allow(spec, input, "s_1");
-  const { result } = await run(call(spec, input, fromSession), asHarness);
+  // Send the original JSON from an older caller so the hub must decode it.
+  const older = defineFunction({ ...spec, input: Schema.Json });
+  const payload = Schema.decodeUnknownSync(Schema.Json)(input);
+  gate.allow(older, payload, "s_1");
+  const { result, events } = await run(
+    call(older, payload, fromSession),
+    asHarness
+  );
   assert.deepEqual(gate.asked, []);
   assert.equal(gate.size, 1);
   assert.deepEqual(asked, []);
-  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
+  assert.ok(events.some((event) => event.failure === "InvalidInput"));
+  assert.ok(result._tag === "Failure" && result.failure instanceof CallFailed);
+  assert.equal(result.failure.code, "invalid_input");
   assert.match(
-    result.failure.reason,
+    result.failure.message,
     /name and name_lookup from messages::people::search/u
   );
+  assert.equal(Schema.is(spec.input)(input), false);
 };
 
 for (const field of ["to", "recipients"] as const) {
@@ -1968,12 +1978,42 @@ for (const field of ["to", "recipients"] as const) {
   });
 }
 
-test("a generated directory name without its lookup leaves the start receipt untouched", async () => {
+test("a generated name with an id and no lookup leaves the start receipt untouched", async () => {
   await refusesLabel(contracts.chatsStart, {
     ...asAda,
-    person: { name: "a contact", phone: unnamedPhone },
+    person: { id: contactId, name: "a contact" },
   });
 });
+
+test("matching the network ignores case and leaves the block receipt untouched", async () => {
+  await refusesLabel(peopleBlock, {
+    ...asAda,
+    network: "signal",
+    blocked: true,
+    person: { id: signalUser, name: "a Signal contact" },
+  });
+});
+
+for (const handle of [
+  { phone: unnamedPhone },
+  { email: "ada@example.org" },
+  { username: "@ada" },
+]) {
+  test(`starting by ${Object.keys(handle)[0]} alone still asks for approval with a generated name`, async () => {
+    gate.clear();
+    const input = { ...asAda, person: { name: "a contact", ...handle } };
+    gate.allow(contracts.chatsStart, input, "s_1");
+    const { result } = await run(
+      call(contracts.chatsStart, input, fromSession),
+      asHarness
+    );
+    assert.deepEqual(gate.asked, [input]);
+    assert.equal(gate.size, 0);
+    assert.equal(result._tag, "Success");
+    assert.equal(reached("::people::search"), 0);
+    assert.equal(reached("::start"), 1);
+  });
+}
 
 test("a clipped recipient label leaves the block receipt untouched", async () => {
   const id = "x".repeat(110);

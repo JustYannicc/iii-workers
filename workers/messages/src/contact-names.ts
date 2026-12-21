@@ -1,49 +1,47 @@
-import { Effect } from "effect";
+import * as Schema from "effect/Schema";
 
-import type {
-  chatsAdmins,
-  chatsCreate,
-  chatsMembers,
-  chatsStart,
-  peopleBlock,
-} from "./contracts.ts";
-import { generatedName } from "./display.ts";
-import { Refused } from "./model.ts";
+// History and directory entries carry no network. A write does, so check
+// its actual label. "A Contact" is a real name. A clipped handle ends in ….
+const CONTACT_LABEL = /^a (?:(?<network>[^()]+) )?contact(?: \(.*[)…])?$/u;
 
-type Changes = typeof chatsMembers.input.Type | typeof chatsAdmins.input.Type;
-type WithPeople =
-  | Changes
-  | typeof chatsCreate.input.Type
-  | typeof chatsStart.input.Type
-  | typeof peopleBlock.input.Type;
-
-export const everyoneNamed = (input: Changes) => [
-  ...(input.add ?? []),
-  ...(input.remove ?? []),
-];
-
-const contactsOf = (input: WithPeople) => {
-  if ("person" in input) {
-    return [input.person];
-  }
-  return "people" in input ? input.people : everyoneNamed(input);
+export const generatedName = (name: string, network?: string) => {
+  const match = CONTACT_LABEL.exec(name.trim());
+  const label = match?.groups?.network;
+  return (
+    match !== null &&
+    (network === undefined ||
+      label === undefined ||
+      label.trim().toLowerCase() === network.trim().toLowerCase())
+  );
 };
 
-const missingLookup = (input: WithPeople) =>
-  contactsOf(input).some(
-    (person) =>
-      person.name_lookup === undefined &&
-      generatedName(person.name, input.network)
-  );
+interface Contact {
+  readonly id?: string;
+  readonly name: string;
+  readonly name_lookup?: string | readonly string[];
+}
 
-// No directory call here. checkedPeople repeats the lookup after approval.
-export const checkContactNames = (input: WithPeople) =>
-  missingLookup(input)
-    ? Effect.fail(
-        new Refused({
-          backend: "messages",
-          reason:
-            "For a generated contact label, copy name and name_lookup from messages::people::search.",
-        })
-      )
-    : Effect.void;
+interface WithPeople {
+  readonly network: string;
+  readonly person?: Contact;
+  readonly people?: readonly Contact[];
+  readonly add?: readonly Contact[];
+  readonly remove?: readonly Contact[];
+}
+
+// Only the hub checks names by id. A new chat can start by handle alone.
+export const contactNames = Schema.makeFilter((input: WithPeople) => {
+  const missing = (person: Contact) =>
+    person.id !== undefined &&
+    person.name_lookup === undefined &&
+    generatedName(person.name, input.network);
+  if (
+    (input.person !== undefined && missing(input.person)) ||
+    input.people?.some(missing) === true ||
+    input.add?.some(missing) === true ||
+    input.remove?.some(missing) === true
+  ) {
+    return "For a generated contact label, copy name and name_lookup from messages::people::search.";
+  }
+  return true;
+});

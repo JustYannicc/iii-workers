@@ -477,15 +477,33 @@ test("get, list and search hide a UUID sender name already stored in history", a
 });
 
 test("history drops generated sender names but keeps real names and handles", async () => {
-  const { run } = setup({});
+  const { database, run } = setup({});
+  await run(migrate);
+  const db = await database.pg;
   const sender = { id: "@signal_ghost:example.org", phone: "+15550123" };
-  const prior = ["a Signal contact", "a contact", "A Contact"].map(
-    (name, index) => ({
-      ...kept(`m${index}`, index, "parcel"),
-      sender: { ...sender, name },
+  // Seed pre-filter rows without passing through the current write path.
+  await Promise.all(
+    ["a Signal contact", "a contact", "A Contact"].map(async (name, index) => {
+      const body = {
+        ...kept(`m${index}`, index, "parcel"),
+        sender: { ...sender, name },
+      };
+      return await db.query(
+        `INSERT INTO messages (chat, id, account, backend, sender_id, sender_label, from_me, words, kind, sent_at, sent_ms, media, reactions, attachments, body, stored_ms)
+       VALUES ($1, $2, $3, 'alpha', $4, $5, false, 'parcel', 'text', $6, $7, '', '[]', '[]', $8, $7)`,
+        [
+          body.chat,
+          body.id,
+          body.account,
+          sender.id,
+          name,
+          body.sent_at,
+          Date.parse(body.sent_at),
+          JSON.stringify(body),
+        ]
+      );
     })
   );
-  await run(keepMessages("alpha", prior));
   const got = await run(call(get, { chat: "alpha:room", message: "m0" }));
   assert.deepEqual(got.message.sender, sender);
   const listed = await run(call(list, { chat: "alpha:room" }));

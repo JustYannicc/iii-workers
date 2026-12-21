@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { generatedName } from "./contact-names.ts";
 import type { NamedContact } from "./contracts.ts";
 import type { Chat, Person } from "./model.ts";
 
@@ -25,21 +26,6 @@ export const shortReference = (uuid: string) =>
 
 export const reference = (value: string) =>
   value.replaceAll(UUID, shortReference);
-
-// History and directory entries carry no network. A write does, so check
-// its actual label. "A Contact" is a real name. A clipped handle ends in ….
-const CONTACT_LABEL = /^a (?:(?<network>[^()]+) )?contact(?: \(.*[)…])?$/u;
-
-export const generatedName = (name: string, network?: string) => {
-  const match = CONTACT_LABEL.exec(name.trim());
-  const label = match?.groups?.network;
-  return (
-    match !== null &&
-    (network === undefined ||
-      label === undefined ||
-      label.trim().toLowerCase() === network.trim().toLowerCase())
-  );
-};
 
 export const personLabel = (person: Person): Person => {
   if (

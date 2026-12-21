@@ -9,6 +9,7 @@ import {
   NeedsPersonApproval,
 } from "person-approval/contract";
 
+import { contactNames } from "./contact-names.ts";
 import {
   Account,
   BackendName,
@@ -291,7 +292,7 @@ export const chatsStart = defineFunction({
       ...op.ChatsStartInput.fields.person.fields,
       name_lookup: nameLookup,
     }).annotate(descriptionOf(op.ChatsStartInput.fields.person)),
-  }),
+  }).check(contactNames),
   output: op.ChatsStartOutput,
 });
 
@@ -455,7 +456,7 @@ export const chatsCreate = defineFunction({
     people: Schema.Array(namedContact).annotate(
       descriptionOf(op.ChatsCreateInput.fields.people)
     ),
-  }),
+  }).check(contactNames),
   output: op.ChatsCreateOutput,
 });
 
@@ -465,7 +466,7 @@ export const chatsMembers = defineFunction({
   input: shown({
     ...op.MembersInput.fields,
     ...memberChanges(op.MembersInput.fields),
-  }),
+  }).check(contactNames),
   output: op.Done,
 });
 
@@ -479,7 +480,9 @@ export const chatsLeave = defineFunction({
 export const peopleBlock = defineFunction({
   ...sends("messages::people::block"),
   description: "Blocks or unblocks someone on one account.",
-  input: onNetwork({ ...op.BlockInput.fields, person: namedContact }),
+  input: onNetwork({ ...op.BlockInput.fields, person: namedContact }).check(
+    contactNames
+  ),
   output: op.Done,
 });
 
@@ -546,7 +549,7 @@ export const chatsAdmins = defineFunction({
   input: shown({
     ...op.AdminsInput.fields,
     ...memberChanges(op.AdminsInput.fields),
-  }),
+  }).check(contactNames),
   output: op.Done,
 });
 
