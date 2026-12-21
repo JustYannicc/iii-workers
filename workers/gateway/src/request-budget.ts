@@ -136,54 +136,53 @@ const classifyBody = (fields: RequestFields, create: boolean) => {
   if (!create) {
     return validMessage(fields) ? "messages" : undefined;
   }
-  if (validCreate(fields)) {
-    return fields.generate === false ? "prepare" : "generate";
+  if (!validCreate(fields)) {
+    return;
   }
+  return fields.generate === false ? "prepare" : "generate";
 };
 
-const classify = ({
-  method,
-  target,
-  transport,
-  body,
-}: BudgetRequest): Request | undefined => {
-  if (
-    transport === "http" &&
-    method === "GET" &&
-    target === "/v1/models" &&
-    body.length === 0
-  ) {
-    return { kind: "discover" };
+const classify = Option.liftThrowable(
+  ({ method, target, transport, body }: BudgetRequest): Request | undefined => {
+    if (
+      transport === "http" &&
+      method === "GET" &&
+      target === "/v1/models" &&
+      body.length === 0
+    ) {
+      return { kind: "discover" };
+    }
+    const create =
+      transport === "text" && method === "GET" && target === responses;
+    const message =
+      transport === "http" &&
+      method === "POST" &&
+      (target === messages || target === "/v1/messages?beta=true");
+    if (!(create || message) || body.length > bodyLimit) {
+      return;
+    }
+    const fields = requestFields(body);
+    if (
+      fields === undefined ||
+      fields === "duplicate" ||
+      !Schema.is(Schema.NonEmptyString)(fields.model)
+    ) {
+      return;
+    }
+    const kind = classifyBody(fields, create);
+    if (kind === undefined) {
+      return;
+    }
+    return {
+      kind,
+      model: fields.model,
+      target,
+      billing: "quota",
+      // Send the same tool definitions we checked, even with nested duplicate keys.
+      body: JSON.stringify(fields),
+    };
   }
-  const create =
-    transport === "text" && method === "GET" && target === responses;
-  const message =
-    transport === "http" &&
-    method === "POST" &&
-    (target === messages || target === "/v1/messages?beta=true");
-  if (!(create || message) || body.length > bodyLimit) {
-    return;
-  }
-  const fields = requestFields(body);
-  if (
-    fields === undefined ||
-    fields === "duplicate" ||
-    !Schema.is(Schema.NonEmptyString)(fields.model)
-  ) {
-    return;
-  }
-  const kind = classifyBody(fields, create);
-  if (kind === undefined) {
-    return;
-  }
-  return {
-    kind,
-    model: fields.model,
-    target,
-    billing: "quota",
-    body: body.toString("utf-8"),
-  };
-};
+);
 
 const unavailable = { kind: "unavailable" } as const;
 const denied = { kind: "denied" } as const;
@@ -268,7 +267,7 @@ export const withRequestBudget = <A, E, R>(
   ) => Effect.Effect<A, E, R>
 ) =>
   Effect.gen(function* dispatch() {
-    const request = classify(input);
+    const request = Option.getOrUndefined(classify(input));
     if (!request) {
       return denied;
     }
