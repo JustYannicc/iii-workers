@@ -30,7 +30,12 @@ import { setup } from "../../watch/src/monitor.ts";
 import { checkAuditGrants } from "./setup-audit.ts";
 import { checkUsageRetention, passwords, prepare } from "./setup-logins.ts";
 import { race } from "./setup-race.ts";
-import { checkRestartGrants } from "./setup-restart.ts";
+import { checkRestartReader } from "./setup-reader.ts";
+import {
+  checkLegacyRestartClaim,
+  checkRestartGrants,
+  checkWriterClaimWithoutCreate,
+} from "./setup-restart.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "pool-db-"));
 const pool = "example";
@@ -38,7 +43,13 @@ const owner = randomUUID();
 const alias = path.join(dir, "alias");
 const key = Redacted.make(randomBytes(32).toString("hex"));
 
-const command = (role: string, action: string, success = true, prefix = "") => {
+const command = (
+  role: string,
+  action: string,
+  success = true,
+  prefix = "",
+  expectedOutput?: string
+) => {
   const result = spawnSync(
     process.execPath,
     [path.join(import.meta.dirname, "../src/setup/database.ts"), action],
@@ -57,7 +68,15 @@ const command = (role: string, action: string, success = true, prefix = "") => {
     success ? 0 : 1,
     `${role} ${action} unexpected exit`
   );
-  assert.equal(result.stdout, success ? `${action} complete\n` : "");
+  assert.equal(
+    result.stdout,
+    success
+      ? (expectedOutput ??
+          (action === "grant-restart-coverage"
+            ? "Restart coverage is already available.\n"
+            : `${action} complete\n`))
+      : ""
+  );
   assert.equal(
     result.stderr,
     success
@@ -118,6 +137,12 @@ const proof = async (port: number, username: string, password: string) => {
   await race(db, username);
   command("pool_owner", "init");
   command("pool_owner", "init");
+  await query(
+    "pool_owner",
+    "REVOKE SELECT(generation) ON gateway_usage_writer FROM pool_ledger"
+  );
+  command("pool_owner", "init");
+  command("pool_writer", "grant-restart-coverage");
   await checkRestartGrants(db);
   await query("pool_owner", "DROP TABLE watch_grant_feed");
   command("pool_owner", "migrate-grants", false);
@@ -161,7 +186,20 @@ const proof = async (port: number, username: string, password: string) => {
   command("pool_watch", "link-enrollment", false);
   command("pool_writer", "grant-sampling", false);
   console.log("Owner setup repeated. Premature commands refused.");
-  const token = await run("pool_writer", writer);
+  let token = await run("pool_writer", writer);
+  await checkRestartReader(db);
+  const claimOwner = await query(
+    "pool_owner",
+    `SELECT tableowner FROM pg_tables WHERE schemaname='public'
+      AND tablename='gateway_usage_writer'`
+  );
+  assert.deepEqual(claimOwner, [{ tableowner: "pool_owner" }]);
+  await checkWriterClaimWithoutCreate(db, token);
+  const firstGeneration = token.generation;
+  await run("pool_writer", release(token));
+  command("pool_owner", "init");
+  token = await run("pool_writer", writer);
+  assert.equal(token.generation, firstGeneration + 1);
   command("pool_owner", "init", false);
   command("pool_owner", "migrate-grants", false);
   await run(
@@ -258,10 +296,17 @@ const proof = async (port: number, username: string, password: string) => {
   );
   await query("pool_watch", "DELETE FROM watch_readings WHERE at_ms=1");
   await run("pool_writer", release(token));
-  command("pool_owner", "init");
-  const next = await run("pool_writer", writer);
-  assert.equal(next.generation, token.generation + 1);
-  await run("pool_writer", release(next));
+  await checkLegacyRestartClaim(
+    db,
+    command,
+    async () => {
+      await checkRestartReader(db);
+    },
+    username
+  );
+  const legacy = await run("pool_writer", writer);
+  assert.equal(legacy.generation, token.generation + 1);
+  await run("pool_writer", release(legacy));
   await query("pool_owner", "DROP TABLE watch_grant_attempts");
   command("pool_owner", "init", false);
   console.log(

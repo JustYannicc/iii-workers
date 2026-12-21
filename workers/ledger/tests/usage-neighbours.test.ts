@@ -69,16 +69,18 @@ const history = (length: Days, at = now + fullDay / 2) => {
       cells: [],
     });
   }
+  const lost = new Set<number>();
   const answer = (breakdown = true) =>
     usageAnswer({
       days: length,
       zone,
       window,
       rows,
+      lost,
       breakdown,
       enrollment: window.ranges.map((range) => ({ ...range, total: 9 })),
     });
-  return { rows, answer };
+  return { rows, answer, lost };
 };
 
 test("even a supplied certified row stays hidden before the day is released", () => {
@@ -388,4 +390,37 @@ test("the pool average scales the same total and the team remainder stays whole"
   assert.equal(pool.tokens - team.tokens, 102);
   assert.equal(report.previous.pool?.tokens, 1000);
   assert.equal(report.previous.tokensPerPersonPerDay, 1000 / 9);
+});
+
+test.each(days)(
+  "a loss in a %i-day window removes only its own certified usage",
+  (length) => {
+    const { rows, answer, lost } = history(length);
+    const last = now - quarter;
+    const before = last - quarter;
+    rows.set(before, certified(before));
+    rows.set(before - quarter, solo(before - quarter, true));
+    const reference = answer();
+    assert.equal(reference.current.pool?.tokens, 1000);
+    assert.equal(reference.current.teams[0]?.totals.tokens, 600);
+    rows.set(last, certified(last));
+    assert.equal(answer().current.pool?.tokens, 2000);
+    lost.add(last);
+    assert.equal(answer().current.state, "missing");
+    rows.delete(last);
+    assert.deepEqual(answer(), reference);
+    rows.delete(before);
+    lost.add(before);
+    const zero = answer().current;
+    assert.equal(zero.state, "complete");
+    assert.deepEqual(zero.pool, { tokens: 0 });
+    assert.deepEqual(zero.teams, []);
+  }
+);
+
+test("finalized losses do not release a day early", () => {
+  const { rows, lost, answer } = history(1, now + 65 * 60_000 - 1);
+  rows.delete(now - quarter);
+  lost.add(now - quarter);
+  assert.equal(answer().current.state, "missing");
 });

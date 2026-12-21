@@ -78,24 +78,31 @@ const world = async (
     Effect.succeed({ days: windows.map((range) => ({ ...range, total: 6 })) })
   );
   const source = usageHandler(({ from, to }) =>
-    Effect.succeed(
-      Array.from(
-        { length: (to - from) / quarter - Number(options.gap === true) },
-        (_, i) => {
-          const bucket = from + i * quarter;
-          const active = bucket === to - quarter;
-          return {
-            certificate: {
+    Effect.succeed({
+      access: "absent" as const,
+      lost: new Set<number>(),
+      rows: new Map(
+        Array.from(
+          { length: (to - from) / quarter - Number(options.gap === true) },
+          (_, i) => {
+            const bucket = from + i * quarter;
+            const active = bucket === to - quarter;
+            return [
               bucket,
-              witnessVersion: 1 as const,
-              poolSafe: active,
-              teams: active ? ["blue", "red"] : [],
-            },
-            cells: active ? [cell("blue", 90), cell("red", 120)] : [],
-          };
-        }
-      )
-    )
+              {
+                certificate: {
+                  bucket,
+                  witnessVersion: 1 as const,
+                  poolSafe: active,
+                  teams: active ? ["blue", "red"] : [],
+                },
+                cells: active ? [cell("blue", 90), cell("red", 120)] : [],
+              },
+            ] as const;
+          }
+        )
+      ),
+    })
   );
   const ledger = await build(
     serve(source, enrollment).pipe(

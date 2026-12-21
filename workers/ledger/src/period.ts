@@ -95,13 +95,24 @@ const published = (cells: readonly MeasuredCell[]) => ({
   tokens: cells.reduce((sum, cell) => sum + cell.measuredTokens, 0),
 });
 
+interface Coverage {
+  readonly rows: ReadonlyMap<number, Interval>;
+  readonly lost?: ReadonlySet<number>;
+}
+
 // A pool minus its visible teams must still contain a certified group.
 // Always reserve one by name, even when all teams qualified. Otherwise
 // the list itself tells a reader whether someone else was active.
-const dayOf = (range: Range, rows: ReadonlyMap<number, Interval>) => {
+const dayOf = (range: Range, { rows, lost }: Coverage) => {
   const quarters: Interval[] = [];
   for (let bucket = range.from; bucket < range.to; bucket += quarter) {
     const interval = rows.get(bucket);
+    if (lost?.has(bucket) === true) {
+      if (interval) {
+        return { kind: "unavailable" } as const;
+      }
+      continue;
+    }
     if (
       !interval ||
       !validSeal(interval.certificate) ||
@@ -112,10 +123,10 @@ const dayOf = (range: Range, rows: ReadonlyMap<number, Interval>) => {
     }
     quarters.push(interval);
   }
-  const selected = summedQuarters(quarters);
+  const selected = summedQuarters(quarters, "certified");
   if (!selected.length) {
     // Activity outside certified quarters must never change the state.
-    return { kind: "idle" } as const;
+    return { kind: "uncertified" } as const;
   }
   const cells = selected.flatMap((q) => q.cells);
   const teams = teamCells(selected);
@@ -129,7 +140,7 @@ const dayOf = (range: Range, rows: ReadonlyMap<number, Interval>) => {
 // Every window uses the same daily releases.
 const period = (
   days: readonly Range[],
-  rows: ReadonlyMap<number, Interval>,
+  coverage: Coverage,
   personDays: number,
   breakdown: boolean,
   releasedTo: number
@@ -154,7 +165,7 @@ const period = (
       unavailable = true;
       continue;
     }
-    const daily = dayOf(range, rows);
+    const daily = dayOf(range, coverage);
     if (daily.kind !== "certified") {
       unavailable ||= daily.kind === "unavailable";
       continue;
@@ -208,15 +219,16 @@ export const usageWindow = (now: number, days: Days, zone: string) => {
   };
 };
 
-export const usageAnswer = (options: {
-  readonly window: ReturnType<typeof usageWindow>;
-  readonly days: Days;
-  readonly zone: string;
-  readonly rows: ReadonlyMap<number, Interval>;
-  readonly enrollment: readonly (Range & { readonly total: number })[];
-  readonly breakdown: boolean;
-}): UsageReport => {
-  const { window, days, zone, rows, enrollment, breakdown } = options;
+export const usageAnswer = (
+  options: Coverage & {
+    readonly window: ReturnType<typeof usageWindow>;
+    readonly days: Days;
+    readonly zone: string;
+    readonly enrollment: readonly (Range & { readonly total: number })[];
+    readonly breakdown: boolean;
+  }
+): UsageReport => {
+  const { window, days, zone, enrollment, breakdown } = options;
   if (enrollment.length !== window.ranges.length) {
     throw new Error("Incomplete enrollment");
   }
@@ -241,7 +253,7 @@ export const usageAnswer = (options: {
     if (!Number.isSafeInteger(personDays)) {
       throw new TypeError("Invalid enrollment");
     }
-    return period(ranges, rows, personDays, breakdown, window.releasedTo);
+    return period(ranges, options, personDays, breakdown, window.releasedTo);
   };
   const previous = readPeriod(0);
   const current = readPeriod(days);

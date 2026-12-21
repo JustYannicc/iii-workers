@@ -24,6 +24,7 @@ const run = async (options: {
   at?: number;
   open?: boolean;
   includeEarlier?: boolean;
+  missingClaim?: boolean;
   failure?: "missing" | "wrong" | "short" | "defect";
 }) => {
   const events: WideEvent[] = [];
@@ -61,42 +62,52 @@ const run = async (options: {
       return Effect.die(new Error(marker));
     }
     const until = options.open === true ? Math.min(to, end - quarter) : to;
-    return Effect.succeed(
-      Array.from({ length: (until - from) / quarter }, (_, i) => {
-        const bucket = from + i * quarter;
-        const active =
-          bucket === end - quarter ||
-          (options.includeEarlier === true &&
-            bucket === end - 23 * hour - quarter);
-        return {
-          certificate: {
+    return Effect.succeed({
+      access:
+        options.missingClaim === true
+          ? ("claim" as const)
+          : ("absent" as const),
+      lost: new Set<number>(),
+      rows: new Map(
+        Array.from({ length: (until - from) / quarter }, (_, i) => {
+          const bucket = from + i * quarter;
+          const active =
+            bucket === end - quarter ||
+            (options.includeEarlier === true &&
+              bucket === end - 23 * hour - quarter);
+          return [
             bucket,
-            witnessVersion: 1 as const,
-            poolSafe: active,
-            teams: [],
-          },
-          cells: active
-            ? [
-                {
-                  team: "red",
-                  provider: "example",
-                  model: "ordinary",
-                  measuredTokens: 90,
-                  summary: {
-                    ...empty(),
-                    attempts: 5,
-                    requests: 5,
-                    input: 80,
-                    output: 10,
-                    cacheRead: 40,
-                    cacheWrite: 5,
-                  },
-                },
-              ]
-            : [],
-        };
-      })
-    );
+            {
+              certificate: {
+                bucket,
+                witnessVersion: 1 as const,
+                poolSafe: active,
+                teams: [],
+              },
+              cells: active
+                ? [
+                    {
+                      team: "red",
+                      provider: "example",
+                      model: "ordinary",
+                      measuredTokens: 90,
+                      summary: {
+                        ...empty(),
+                        attempts: 5,
+                        requests: 5,
+                        input: 80,
+                        output: 10,
+                        cacheRead: 40,
+                        cacheWrite: 5,
+                      },
+                    },
+                  ]
+                : [],
+            },
+          ] as const;
+        })
+      ),
+    });
   });
   const worker = serve(usage, enrollment).pipe(
     Layer.provideMerge(
@@ -114,6 +125,11 @@ const run = async (options: {
     const result = await Effect.runPromise(
       TestClock.setTime(options.at ?? now).pipe(
         Effect.andThen(call(usageReport, { days: options.days })),
+        Effect.tap(() =>
+          options.missingClaim === true
+            ? call(usageReport, { days: options.days })
+            : Effect.void
+        ),
         Effect.result,
         Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))),
         Effect.withTracer(tracer)
@@ -232,3 +248,24 @@ test.each([1, 7, 30, 90] as const)(
     assert.deepEqual(late.report, before.report);
   }
 );
+
+test("an unreadable claim leaves the day missing and warns once without an activity marker", async () => {
+  const { result, events, reads } = await run({
+    days: 1,
+    open: true,
+    missingClaim: true,
+    includeEarlier: true,
+  });
+  assert.equal(reads, 2);
+  assert.equal(result._tag, "Success");
+  assert.equal(result.success.current.state, "missing");
+  assert.equal(result.success.current.pool, null);
+  const text = eventText(events);
+  assert.equal(
+    text.split(
+      "Restart coverage unavailable. Ledger cannot read the writer claim."
+    ).length,
+    2
+  );
+  assert.ok(text.includes('"restartCoverage":false'));
+});

@@ -32,6 +32,7 @@ const actions = [
   "grant-enrollment",
   "link-enrollment",
   "grant-sampling",
+  "grant-restart-coverage",
 ];
 const responses = new Map<string, ReturnType<typeof run>>();
 beforeAll(() => {
@@ -62,7 +63,7 @@ test("setup accepts only a named command and never echoes unexpected input", () 
   assert.equal(response.stdout, "");
   assert.equal(
     response.stderr,
-    "Choose init, migrate-grants, grant-enrollment, link-enrollment or grant-sampling.\n"
+    "Choose init, migrate-grants, grant-enrollment, link-enrollment, grant-sampling or grant-restart-coverage.\n"
   );
 });
 

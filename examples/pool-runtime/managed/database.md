@@ -31,7 +31,18 @@ export POOL_WATCH_ALIAS_FILE="$DB_FILES/watch-alias.key"
 POOL_DATABASE_URL_FILE="$DB_FILES/owner.dsn" node workers/pools/src/setup/database.ts init
 ```
 
-Expect `init complete`. One transaction runs the lease, Events outbox, Ledger ingest, restart storage, Ledger evidence, Watch history and Watch grant-store initializers and installs the grants below. It takes no lease. Repeat the same command before starting an upgraded release of this layout. A changed alias key, a live lease or an incomplete set of owner tables stops the command. Stop on any failure. Check ownership, privileges, database version and history before retrying. If the connection failed at commit, check the database before proceeding. Never use initialization to replace lost history. An installation with other schemas, owners or earlier independent stores needs a separate migration and restore check.
+Expect `init complete`. One transaction runs the lease, Events outbox, Ledger ingest, restart storage, Ledger evidence, Watch history and Watch grant-store initializers and installs the grants below. It creates `gateway_usage_writer` as `pool_owner` on new or unused setups, so the Ledger generation read is available before the writer starts. It takes no lease. Repeat the same command before starting an upgraded release of this layout. A changed alias key, a live lease or an incomplete set of owner tables stops the command. Stop on any failure. Check ownership, privileges, database version and history before retrying. If the connection failed at commit, check the database before proceeding. Never use initialization to replace lost history. An installation with other schemas, owners or earlier independent stores needs a separate migration and restore check.
+
+After a restore, rerun `init` before starting workers. The restore check accepts either `pool_owner` or `pool_writer` as owner of `gateway_usage_writer`. Matching table contents alone cannot establish the runtime grants.
+
+An earlier installation may already have a writer-owned `gateway_usage_writer`. If `init` asks for `grant-restart-coverage`, keep workers stopped. Run that command as `pool_writer`, then rerun `init` as `pool_owner`.
+
+```sh
+POOL_DATABASE_URL_FILE="$DB_FILES/writer.dsn" node workers/pools/src/setup/database.ts grant-restart-coverage
+POOL_DATABASE_URL_FILE="$DB_FILES/owner.dsn" node workers/pools/src/setup/database.ts init
+```
+
+The first command adds only `SELECT(generation)` for `pool_ledger`. It reports that access is already available on a newly initialized database. The repeated `init` checks the claim owner and Ledger’s privileges on the claim. It repairs a missing generation-only grant on an owner-created claim. It refuses extra access, a missing claim after a writer has used the database, or a missing grant on the old writer-owned table.
 
 ### Upgrade an earlier grant store
 
@@ -100,7 +111,10 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_access | pool_access.access_directory, pool_access.access_enrollment | Owner, SELECT, INSERT, UPDATE | Access | Access startup |
 | pool_access | pool_access.access_audit and identity sequence | Owner, INSERT | Access | Access startup |
 | pool_watch | pool_access.access_enrollment via pool_watch.access_enrollment | SELECT | Watch | grant-enrollment and link-enrollment |
-| pool_writer | gateway_route_state, gateway_usage_writer | Owner, SELECT, INSERT, UPDATE | Pools | Pools startup |
+| pool_writer | gateway_route_state | Owner, SELECT, INSERT, UPDATE | Pools | Pools startup |
+| pool_owner | gateway_usage_writer | Owner | Setup | init |
+| pool_writer | gateway_usage_writer | SELECT, INSERT, UPDATE(generation) | Pools | init on a new setup, or table owner on an earlier setup |
+| pool_ledger | gateway_usage_writer.generation | SELECT(generation) only | Ledger usage report | init or grant-restart-coverage |
 | pool_writer | gateway_policy_audit | Owner, SELECT, INSERT | Pools | Pools startup |
 | pool_sampler | gateway_route_state, gateway_policy_audit | SELECT on route state, MAINTAIN on policy audit for SHARE lock | Sampler | grant-sampling |
 | pool_writer | pool_account_audit | Owner, SELECT, INSERT, UPDATE including SELECT for grant drains | Pools | Pools startup |
@@ -112,6 +126,7 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_writer | ledger_attempts, ledger_intervals, ledger_tool_weeks | SELECT, INSERT | Pools | init |
 | pool_writer | ledger_rates, ledger_evidence | SELECT | Pools | init |
 | pool_writer | gateway_usage_progress | SELECT, INSERT, UPDATE(generation, next_bucket) | Pools | init |
+| pool_ledger | gateway_usage_progress | SELECT | Ledger usage report | init |
 | pool_writer | gateway_usage_ranges | SELECT, INSERT, UPDATE(finalized_at) | Pools | init |
 | pool_writer | gateway_usage_admissions, ledger_usage_losses | SELECT, INSERT | Pools | init |
 | pool_ledger | gateway_usage_admissions, gateway_usage_ranges, ledger_usage_losses | SELECT, DELETE | Ledger | init |
