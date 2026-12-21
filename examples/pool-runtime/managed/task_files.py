@@ -211,11 +211,12 @@ def check_plan(plan, additions, task):
             wanted["/private/pools.dsn"] = bind(task / "pools.dsn", "/private/pools.dsn")
         for mount in service["volumes"]:
             target = mount["target"]
+            if mount["type"] == "bind":
+                check_bind(mount)
             if target in wanted:
                 item = wanted.pop(target)
                 require(mount["source"] == item["source"] and mount["type"] == "bind"
                         and mount.get("read_only", False) == item["read_only"])
-                check_bind(mount)
             elif mount["type"] == "bind":
                 source = Path(mount["source"]).resolve(strict=True)
                 require(source != task and task not in source.parents and source not in task.parents)

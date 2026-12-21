@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from managed import installed, release
+from managed.check_layout import BindLayoutError
 from managed.task_files import UID, check_plan
 import test_managed_task
 
@@ -232,3 +233,9 @@ class Release(unittest.TestCase):
         self.assertEqual(check_plan(config, additions, fixture.task), "onepassword")
         for name in NAMES:
             self.assertEqual(config["services"][name]["image"], images[name])
+        engine = config["services"]["engine"]
+        key = next(m for m in engine["volumes"] if m["target"] == "/private/secrets.key")
+        for options in (None, {}, {"propagation": "rprivate", "create_host_path": True}):
+            key["bind"] = options
+            with self.subTest(options=options), self.assertRaises(BindLayoutError):
+                check_plan(config, additions, fixture.task)
