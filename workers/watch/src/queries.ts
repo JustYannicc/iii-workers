@@ -1,8 +1,6 @@
-import { enrollment } from "access/queries";
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
-import { operations } from "ledger/queries";
 
 import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
@@ -12,17 +10,15 @@ import { aggregateHistory } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { openIncidents } from "./incidents.ts";
 import { monitorReadings } from "./monitor-readings.ts";
-import { boundary, firstClose, minute, quarter } from "./page-quarters.ts";
+import { boundary, firstClose, minute } from "./page-quarters.ts";
 import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
-import { readPolicy } from "./policy.ts";
+import { planningEvidence } from "./planning-inputs.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
 import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { makeReplay } from "./replay.ts";
 import { ProjectInput } from "./report.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
-
-const day = 86_400_000;
 
 const snapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
   Effect.gen(function* consistentRead() {
@@ -142,18 +138,7 @@ export const readPageStatus = () =>
     })
   );
 
-const evidence = snapshot(
-  Effect.gen(function* readPlanningEvidence() {
-    const now = yield* Clock.currentTimeMillis;
-    const to = Math.floor(now / quarter) * quarter;
-    const from = to - 36 * day;
-    const policy = yield* readPolicy;
-    const roster = yield* enrollment({ from, to: now + 1 });
-    const counters = yield* operations({ from, to });
-    const history = yield* readings(from, now);
-    return { now, policy, roster, counters, history };
-  })
-);
+const evidence = snapshot(planningEvidence);
 
 const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
   let total = 0;

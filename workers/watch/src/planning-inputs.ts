@@ -1,0 +1,66 @@
+import { enrollment } from "access/queries";
+import { Clock, Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { operations } from "ledger/queries";
+
+import { quarter } from "./page-quarters.ts";
+import { readPolicy } from "./policy.ts";
+import { planningReadings, PlanTooLarge } from "./stored-reading.ts";
+
+const day = 86_400_000;
+const horizon = 36 * day;
+const mib = 1024 * 1024;
+
+// PostgreSQL's driver buffers complete replies outside V8's heap. Check
+// sizes in the very snapshot the owners' readers will use. Enrollment
+// includes the last change before the range for each team still in force.
+const checkSizes = (from: number, to: number, now: number) =>
+  Effect.gen(function* guardInputs() {
+    const sql = yield* SqlClient.SqlClient;
+    const [sizes] = yield* sql<{ fits: boolean }>`
+      WITH history AS (
+        SELECT team, at_ms,
+          lead(at_ms) OVER (PARTITION BY team ORDER BY at_ms) AS next_ms
+        FROM access_enrollment
+      )
+      SELECT
+        (SELECT count(*) <= 65536 AND coalesce(sum(octet_length(team)),0) <= ${16 * mib}
+          FROM history WHERE (next_ms IS NULL OR next_ms > ${from}) AND at_ms <= ${now})
+        AND (SELECT count(*) <= ${horizon / quarter}
+          AND coalesce(sum(octet_length(certificate::text)::bigint + octet_length(cells::text)),0) <= ${96 * mib}
+          FROM ledger_intervals WHERE bucket >= ${from} AND bucket < ${to})
+        AND NOT EXISTS (SELECT 1 FROM watch_policy WHERE id=1 AND octet_length(policy) > ${mib})
+        AS fits`;
+    if (sizes?.fits !== true) {
+      return yield* new PlanTooLarge();
+    }
+  });
+
+// Must run as one repeatable-read transaction. No pages or estimates
+// from a previous read survive an error or a change of generation.
+export const planningEvidence = Effect.gen(function* readPlanningEvidence() {
+  const now = yield* Clock.currentTimeMillis;
+  const to = Math.floor(now / quarter) * quarter;
+  const from = to - horizon;
+  yield* checkSizes(from, to, now);
+  const policy = yield* readPolicy;
+  const roster = yield* enrollment({ from, to: now + 1 });
+  const counters = yield* operations({ from, to });
+
+  // A provider has one plan per stage. Bound the structured clone
+  // returning to the main thread even with a rotating provider list.
+  const providers = new Set(policy.prices.map((row) => row.provider));
+  if (providers.size > 128) {
+    return yield* new PlanTooLarge();
+  }
+  const history = yield* planningReadings(from, now);
+  for (const reading of history) {
+    for (const route of reading.routes) {
+      providers.add(route.provider);
+      if (providers.size > 128) {
+        return yield* new PlanTooLarge();
+      }
+    }
+  }
+  return { now, policy, roster, counters, history };
+});

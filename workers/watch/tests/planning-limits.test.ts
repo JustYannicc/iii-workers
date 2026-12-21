@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
+
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { createLogger } from "evlog";
+import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
+import { afterAll, onTestFinished, test } from "vitest";
+
+import { aliases, initializeHistory } from "../src/aliases.ts";
+import { readings } from "../src/collector.ts";
+import { PlanTimeout } from "../src/monitor-plan.ts";
+import type { MonitorRead } from "../src/monitor-plan.ts";
+import { setup } from "../src/monitor.ts";
+import { replayPosition } from "../src/reading-order.ts";
+import { planningReadings, PlanTooLarge } from "../src/stored-reading.ts";
+import {
+  at,
+  captureMinute,
+  directory,
+  fire,
+  healthFile,
+  pool,
+  provider,
+  task,
+  tick,
+} from "./support/monitor-history.ts";
+import { pgliteClient, startPostgres } from "./support/pglite.ts";
+
+const template = await startPostgres();
+afterAll(async () => {
+  await template.close();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+const fixture = async () => {
+  const db = await template.clone();
+  onTestFinished(async () => {
+    await db.close();
+  });
+  const run = async <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    await Effect.runPromise(effect.pipe(Effect.provide(pgliteClient(db))));
+  const token = await run(
+    Effect.gen(function* tables() {
+      yield* createLeaseTable;
+      yield* initializeHistory;
+      return yield* acquire(pool, randomUUID(), 120_000);
+    })
+  );
+  const monitor = { ...task(token), inventory: undefined };
+  await run(setup(monitor));
+  return { run, monitor };
+};
+
+test("page boundaries preserve extra captures, exact values and verified tie order", async () => {
+  const { run } = await fixture();
+  await run(
+    Effect.gen(function* compare() {
+      const sql = yield* SqlClient.SqlClient;
+      const names = yield* aliases;
+      const rows = Array.from({ length: 257 }, (_, i) => {
+        const instant = at(0) + i;
+        const routes = [0, 1].map((id) => ({
+          provider,
+          account: names.account(provider, String(id)),
+          model: "test",
+          billing: "quota",
+          connected: true,
+          healthy: true,
+          observedAt: instant,
+          streams: id,
+          maxStreams: 2,
+          windows: [
+            {
+              bucket: names.bucket(provider, String(id)),
+              kind: "quota",
+              unit: "tokens",
+              limit: 500,
+              remaining: 500 - i,
+              observedAt: instant,
+              periodMs: 60_000,
+              resetAt: at(1),
+              reserved: id,
+              shared: false,
+            },
+          ],
+        }));
+        const payload = JSON.stringify({
+          at: instant,
+          routes,
+          regular: i % 5 === 0,
+        });
+        return {
+          instant,
+          payload,
+          proof: names.order.seal(instant, payload, [1, 0]),
+        };
+      });
+      yield* sql`INSERT INTO watch_readings(at_ms,payload,proof)
+      SELECT (row->>'instant')::bigint,row->>'payload',row->>'proof'
+      FROM jsonb_array_elements(${JSON.stringify(rows)}::jsonb) AS row`;
+      const result = yield* planningReadings(at(0), at(1));
+      assert.equal(result.length, 257);
+      assert.deepEqual(result, yield* readings(at(0), at(1)));
+      for (const row of result) {
+        assert.deepEqual(row.routes.map(replayPosition), [1, 0]);
+      }
+      yield* sql`UPDATE watch_readings SET proof='bad' WHERE at_ms=${at(0) + 256}`;
+      const failed = yield* Effect.flip(planningReadings(at(0), at(1)));
+      assert.equal(failed._tag, "WatchUnavailable");
+      yield* sql`UPDATE watch_readings SET payload=repeat('x',131072) WHERE at_ms=${at(0) + 256}`;
+      assert.ok(
+        (yield* Effect.flip(planningReadings(at(0), at(1)))) instanceof
+          PlanTooLarge
+      );
+    })
+  );
+});
+
+test("the heartbeat precedes planning, repeated refusals hold alarms and the next tick retries", async () => {
+  const { run, monitor } = await fixture();
+  const config = { ...monitor, policy: { ...monitor.policy, annualLimit: 1 } };
+  const alarms = Effect.gen(function* inspect() {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql<{
+      kind: string;
+      healthy_samples: number;
+    }>`SELECT kind,healthy_samples FROM watch_incidents
+      WHERE kind IN ('reserve','budget') AND state='open' ORDER BY kind`;
+  });
+  let calls = 0;
+  const readPlan: MonitorRead = (limit) =>
+    Effect.gen(function* read() {
+      const i = calls;
+      calls += 1;
+      assert.equal(limit, 1);
+      const file = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Struct({ checkedAt: Schema.Int }))
+      )(readFileSync(healthFile, "utf-8"));
+      assert.equal(file.checkedAt, fire(i));
+      if (i === 2) {
+        return yield* new PlanTooLarge();
+      }
+      if (i === 3 || i === 4) {
+        return yield* new PlanTimeout();
+      }
+      const breach = i < 2;
+      return {
+        overBudget: breach,
+        breaches: new Set(breach ? [provider] : []),
+        projection: {
+          asOf: at(i),
+          enrolled: 1,
+          stages: [
+            {
+              annualUsd: breach ? 2 : 1,
+              headcount: 1,
+              incrementalMonthlyUsd: 0,
+              monthEndUsd: 1,
+              providers: [
+                {
+                  provider,
+                  quality: "ready" as const,
+                  paid: 1,
+                  healthy: 1,
+                  additional: 0,
+                  baseline: null,
+                  bindingAt: null,
+                  demand: null,
+                  monthlyUsd: 0,
+                  peakGap: null,
+                  reason: null,
+                  required: 1,
+                  weeklyGap: null,
+                },
+              ],
+            },
+          ],
+        },
+      };
+    });
+  await run(
+    Effect.gen(function* observe() {
+      for (const i of [0, 1, 2, 3, 4, 5]) {
+        const log = createLogger();
+        yield* captureMinute(monitor.token, i);
+        yield* tick({ ...config, readPlan }, fire(i), log);
+        const failure = i === 2 ? "size_limit" : "timeout";
+        const held = i >= 2 && i <= 4;
+        const watch = { providers: 1, planningAvailable: !held };
+        assert.deepEqual(
+          log.getContext(),
+          held ? { watch, planningFailure: failure } : { watch }
+        );
+        if (i >= 1) {
+          assert.deepEqual(
+            yield* alarms,
+            ["budget", "reserve"].map((kind) => ({
+              kind,
+              healthy_samples: i === 5 ? 1 : 0,
+            }))
+          );
+        }
+      }
+    })
+  );
+  assert.equal(calls, 6);
+});

@@ -592,39 +592,47 @@ const windowsInReading = (reading: Reading, provider: string) => {
   return { windows, ambiguous };
 };
 
-const collectWindowSamples = (
-  readings: readonly Reading[],
-  providers: readonly string[]
+// Keep the last observation of each kind, including retired counters.
+// Only adjacent captures need complete maps for the debit calculation.
+const windowFacts = () => ({
+  observed: new Map<string, WindowSample>(),
+  weekly: new Map<string, WindowSample>(),
+  models: new Map<string, Set<string>>(),
+});
+type WindowFacts = ReturnType<typeof windowFacts>;
+type Samples = Map<string, WindowFacts>;
+
+const collectWindows = (
+  reading: Reading,
+  provider: string,
+  facts: WindowFacts,
+  ambiguous?: Set<number>,
+  replaced = false
 ) => {
-  const byProvider = new Map<
-    string,
-    {
-      snapshots: Map<number, Map<string, WindowSample>>;
-      ambiguousAt: Set<number>;
-      models: Map<string, Set<string>>;
-    }
-  >();
-  for (const provider of providers) {
-    const snapshots = new Map<number, Map<string, WindowSample>>();
-    const ambiguousAt = new Set<number>();
-    const models = new Map<string, Set<string>>();
-    for (const reading of readings) {
-      const collection = windowsInReading(reading, provider);
-      snapshots.set(reading.at, collection.windows);
-      if (collection.ambiguous) {
-        ambiguousAt.add(reading.at);
-      }
-      for (const [key, sample] of collection.windows) {
-        const modelSet = models.get(key) ?? new Set<string>();
-        for (const model of sample.models) {
-          modelSet.add(model);
-        }
-        models.set(key, modelSet);
-      }
-    }
-    byProvider.set(provider, { snapshots, ambiguousAt, models });
+  const collection = windowsInReading(reading, provider);
+  if (collection.ambiguous) {
+    ambiguous?.add(reading.at);
   }
-  return byProvider;
+  for (const [key, sample] of collection.windows) {
+    const models = facts.models.get(key) ?? new Set<string>();
+    for (const model of sample.models) {
+      models.add(model);
+    }
+    facts.models.set(key, models);
+    if (replaced) {
+      continue;
+    }
+    facts.observed.set(key, sample);
+    if (
+      sample.kind === "quota" &&
+      sample.periodMs !== null &&
+      sample.periodMs >= WEEK_PERIOD_MIN &&
+      sample.periodMs <= WEEK_PERIOD_MAX
+    ) {
+      facts.weekly.set(key, sample);
+    }
+  }
+  return collection.windows;
 };
 
 interface TransitionUsage {
@@ -851,7 +859,7 @@ const addOpeningDebits = (
   deltas: WindowDelta[],
   weeks: readonly EpochRange[],
   readings: readonly Reading[],
-  snapshots: ReadonlyMap<number, ReadonlyMap<string, WindowSample>>,
+  provider: string,
   ambiguous: Set<number>
 ) => {
   const rows: WindowDelta[] = [];
@@ -862,8 +870,9 @@ const addOpeningDebits = (
       continue;
     }
     const before = readings[index - 1];
-    const prior = before && snapshots.get(before.at);
-    for (const [key, sample] of snapshots.get(first.at) ?? []) {
+    const prior = before && windowsInReading(before, provider).windows;
+    const opening = readings.findLast((row) => row.at === first.at) ?? first;
+    for (const [key, sample] of windowsInReading(opening, provider).windows) {
       if (
         prior?.has(key) === true ||
         sample.kind !== "quota" ||
@@ -920,28 +929,44 @@ const collectDeltas = (
   const boundaries = new Map<string, BoundaryUsage[]>();
   const cutoff = weeks.at(-1)?.to ?? 0;
   const crossings = crossingIndices(weeks, readings);
-  const samples = collectWindowSamples(readings, providers);
+  const samples: Samples = new Map();
   const deltasByProvider = new Map<string, WindowDelta[]>();
   const ambiguousAt = new Map<string, Set<number>>();
   for (const provider of providers) {
-    const data = samples.get(provider);
-    if (!data) {
-      continue;
-    }
+    const data = windowFacts();
+    samples.set(provider, data);
     const deltas: WindowDelta[] = [];
     const splits: BoundaryUsage[] = [];
     boundaries.set(provider, splits);
-    const ambiguous = new Set(data.ambiguousAt);
-    for (let index = 1; index < readings.length; index += 1) {
-      const before = readings[index - 1];
+    const ambiguous = new Set<number>();
+    let last = new Map<string, WindowSample>();
+    for (let index = 0; index < readings.length; index += 1) {
       const after = readings[index];
-      if (!before || !after || after.at <= before.at) {
+      if (!after) {
         continue;
       }
-      const previous =
-        data.snapshots.get(before.at) ?? new Map<string, WindowSample>();
-      const current =
-        data.snapshots.get(after.at) ?? new Map<string, WindowSample>();
+      // Offline fixtures can repeat a timestamp. The last map at that
+      // instant supplies both transitions, but all models still count.
+      const atIndex = index;
+      while (readings[index + 1]?.at === after.at) {
+        const duplicate = readings[index];
+        if (duplicate) {
+          collectWindows(duplicate, provider, data, ambiguous, true);
+        }
+        index += 1;
+      }
+      const previous = last;
+      const current = collectWindows(
+        readings[index] ?? after,
+        provider,
+        data,
+        ambiguous
+      );
+      last = current;
+      const before = readings[atIndex - 1];
+      if (!before) {
+        continue;
+      }
       // An observation exactly at the opening starts the gauge's new
       // run. Only the elapsed gap is outside it. Still account for the
       // refill, its debits and any ambiguity in the transition itself.
@@ -951,7 +976,7 @@ const collectDeltas = (
           after,
           maxSampleGapMs,
           sinceLastGap,
-          crossings.get(index)
+          crossings.get(atIndex)
         )
       ) {
         ambiguous.add(after.at);
@@ -969,7 +994,7 @@ const collectDeltas = (
       if (first === deltas.length || after.at >= cutoff) {
         continue;
       }
-      const cut = refillAt(current, previous, crossings.get(index));
+      const cut = refillAt(current, previous, crossings.get(atIndex));
       if (cut === undefined) {
         continue;
       }
@@ -987,11 +1012,11 @@ const collectDeltas = (
       ) {
         ambiguous.add(after.at);
       }
-      splitDebits(deltas, first, previous, split, crossings.has(index));
+      splitDebits(deltas, first, previous, split, crossings.has(atIndex));
       splits.push(split);
     }
     if (sinceLastGap) {
-      addOpeningDebits(deltas, weeks, readings, data.snapshots, ambiguous);
+      addOpeningDebits(deltas, weeks, readings, provider, ambiguous);
     }
     deltasByProvider.set(provider, deltas);
     ambiguousAt.set(provider, ambiguous);
@@ -1049,34 +1074,12 @@ const selectAccountWeeklyKeys = (
 };
 
 const weeklyWindowKeys = (
-  provider: string,
-  windowSamples: ReturnType<typeof collectWindowSamples>,
-  readings: readonly Reading[],
+  providerData: WindowFacts,
   unit: string | null
 ): ReadonlySet<string> => {
-  const providerData = windowSamples.get(provider);
-  if (!providerData) {
-    return new Set();
-  }
-  const candidates = new Map<string, WindowSample>();
-  for (const reading of readings) {
-    const byKey = providerData.snapshots.get(reading.at);
-    if (!byKey) {
-      continue;
-    }
-    for (const sample of byKey.values()) {
-      if (
-        sample.kind === "quota" &&
-        sample.periodMs !== null &&
-        sample.periodMs >= WEEK_PERIOD_MIN &&
-        sample.periodMs <= WEEK_PERIOD_MAX &&
-        (unit === null || sample.unit === unit)
-      ) {
-        candidates.set(sample.key, sample);
-      }
-    }
-  }
-  const values = [...candidates.values()];
+  const values = [...providerData.weekly.values()].filter(
+    (sample) => unit === null || sample.unit === unit
+  );
   return (
     selectSharedWeeklyKeys(values, providerData.models) ??
     selectAccountWeeklyKeys(values, providerData.models)
@@ -1121,56 +1124,9 @@ const latestRoutes = (
   }));
 };
 
-const weeklyWindowSamples = (
-  provider: string,
-  samples: ReturnType<typeof collectWindowSamples>,
-  readings: readonly Reading[]
-): readonly WindowSample[] => {
-  const providerSamples = samples.get(provider);
-  if (!providerSamples) {
-    return [];
-  }
-  const windows = new Map<string, WindowSample>();
-  for (const reading of readings) {
-    const atReading = providerSamples.snapshots.get(reading.at);
-    if (!atReading) {
-      continue;
-    }
-    for (const sample of atReading.values()) {
-      if (
-        sample.kind === "quota" &&
-        sample.periodMs !== null &&
-        sample.periodMs >= WEEK_PERIOD_MIN &&
-        sample.periodMs <= WEEK_PERIOD_MAX
-      ) {
-        windows.set(sample.key, sample);
-      }
-    }
-  }
-  return [...windows.values()];
-};
-
-const observedWindowSamples = (
-  provider: string,
-  samples: ReturnType<typeof collectWindowSamples>
-): readonly WindowSample[] => {
-  const providerSamples = samples.get(provider);
-  if (!providerSamples) {
-    return [];
-  }
-  const windows = new Map<string, WindowSample>();
-  for (const snapshot of providerSamples.snapshots.values()) {
-    for (const [key, sample] of snapshot) {
-      windows.set(key, sample);
-    }
-  }
-  return [...windows.values()];
-};
-
 const latestWindowSamples = (
   provider: string,
   keys: ReadonlySet<string>,
-  samples: ReturnType<typeof collectWindowSamples>,
   readings: readonly Reading[],
   now: number
 ): readonly WindowSample[] => {
@@ -1180,10 +1136,9 @@ const latestWindowSamples = (
   if (!last) {
     return [];
   }
-  const current = samples.get(provider)?.snapshots.get(last.at);
-  return current
-    ? [...current.values()].filter((sample) => keys.has(sample.key))
-    : [];
+  return [...windowsInReading(last, provider).windows.values()].filter(
+    (sample) => keys.has(sample.key)
+  );
 };
 
 // Use exactly the counters selected for weekly burn. A bucket can
@@ -1250,12 +1205,12 @@ const weeklyTerms = (
 const providerFacts = (
   provider: string,
   terms: ProviderTerms | undefined,
-  samples: ReturnType<typeof collectWindowSamples>,
+  facts: WindowFacts,
   readings: readonly Reading[],
   now: number
 ): ProviderWindowFacts => {
-  const weekly = weeklyWindowSamples(provider, samples, readings);
-  const observed = observedWindowSamples(provider, samples);
+  const weekly = [...facts.weekly.values()];
+  const observed = [...facts.observed.values()];
   const spend = observed.filter(
     (sample) =>
       sample.shared && sample.kind === "spend" && sample.unit === "micros"
@@ -1285,11 +1240,11 @@ const providerFacts = (
   if (unit === null && units.length === 1) {
     unit = units[0] ?? null;
   }
-  const chosen = weeklyWindowKeys(provider, samples, readings, unit);
+  const chosen = weeklyWindowKeys(facts, unit);
   const relevant = weekly.filter((sample) => chosen.has(sample.key));
   const sharedWeekly =
     terms?.sharedCapacity === true || relevant.some((sample) => sample.shared);
-  const latest = latestWindowSamples(provider, chosen, samples, readings, now);
+  const latest = latestWindowSamples(provider, chosen, readings, now);
   const { weeklyCapacity, inferred, missing } = weeklyTerms(
     terms?.weeklyCapacityPerAccount,
     latest,
@@ -1444,12 +1399,12 @@ const planningFacts = (
   readings: readonly Reading[],
   weeks: readonly EpochRange[],
   maxSampleGapMs: number,
-  providerSamples: ReturnType<typeof collectWindowSamples>,
+  providerSamples: Samples,
   termsByProvider: ReadonlyMap<string, ProviderTerms>
 ) => {
   const starts = new Map<string, number>();
   const factsByProvider = new Map<string, ProviderWindowFacts>();
-  for (const provider of providerSamples.keys()) {
+  for (const [provider, all] of providerSamples) {
     const from =
       input.sinceLastGap === true
         ? gaugeStart(input, weeks, readings, provider, maxSampleGapMs)
@@ -1459,10 +1414,19 @@ const planningFacts = (
     }
     const retained =
       from === undefined ? readings : readings.filter((r) => r.at >= from);
-    const samples =
-      retained.length === readings.length
-        ? providerSamples
-        : collectWindowSamples(retained, [provider]);
+    let samples = all;
+    if (retained.length !== readings.length) {
+      samples = windowFacts();
+      for (const [index, reading] of retained.entries()) {
+        collectWindows(
+          reading,
+          provider,
+          samples,
+          undefined,
+          retained[index + 1]?.at === reading.at
+        );
+      }
+    }
     factsByProvider.set(
       provider,
       providerFacts(
@@ -1826,17 +1790,14 @@ export const aggregateHistory = (
     throw new RangeError("priceMaxAgeMs must be a positive integer");
   }
 
-  const readings = [...input.readings].toSorted(
-    (left, right) => left.at - right.at
-  );
-  const providers = [
-    ...new Set([
-      ...input.providers.map((provider) => provider.provider),
-      ...readings.flatMap((reading) =>
-        reading.routes.map((route) => route.provider)
-      ),
-    ]),
-  ].toSorted();
+  const readings = input.readings.toSorted((left, right) => left.at - right.at);
+  const names = new Set(input.providers.map((provider) => provider.provider));
+  for (const reading of readings) {
+    for (const route of reading.routes) {
+      names.add(route.provider);
+    }
+  }
+  const providers = [...names].toSorted();
   const termsByProvider = new Map(
     input.providers.map((terms) => [terms.provider, terms])
   );

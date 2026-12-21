@@ -1,13 +1,10 @@
-// The forecast's read in a thread of its own. One read replays weeks of
-// minute readings: measured on 36 days of synthetic history it holds a
-// thread for seconds, and on the worker's own thread that would stall the
-// minute monitor and watch::status. The thread opens its own connection as
-// the monitor's role, read-only by session default, reads once, answers once
-// and is ended.
+// One thread and read-only connection per admitted plan. Only the
+// scheduled monitor receives private evidence for its alarms.
 import type { MessagePort, Worker } from "node:worker_threads";
 
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted, References } from "effect";
+import type { Duration } from "effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { ForecastView } from "health-contract/forecast-view";
@@ -17,11 +14,25 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { published } from "./capacity-forecast.ts";
 import type { ReadForecast } from "./capacity-forecast.ts";
 import { WatchUnavailable } from "./failure.ts";
+import { monitorPlan, MonitorReply, PlanTimeout } from "./monitor-plan.ts";
+import type { MonitorRead } from "./monitor-plan.ts";
 import { readGauges, readProject } from "./queries.ts";
+import type { readSlot } from "./read-slot.ts";
+import { PlanTooLarge } from "./stored-reading.ts";
+
+export const planLimits = {
+  maxOldGenerationSizeMb: 1280,
+  maxYoungGenerationSizeMb: 32,
+};
 
 const ROLE = "watch-forecast";
 
 const ThreadData = Schema.Union([
+  Schema.Struct({
+    role: Schema.Literal("watch-monitor"),
+    database: Schema.String,
+    limit: Schema.NullOr(Schema.Finite),
+  }),
   Schema.Struct({
     role: Schema.Literal(ROLE),
     database: Schema.String,
@@ -32,7 +43,7 @@ const ThreadData = Schema.Union([
     database: Schema.String,
   }),
 ]);
-/** What a forecast thread is started with. */
+/** Private inputs for one planning thread. */
 export type ForecastData = typeof ThreadData.Type;
 
 /** Whether `data` is what a forecast thread is started with. */
@@ -43,15 +54,17 @@ export type SpawnForecast = (data: ForecastData) => Worker;
 
 /** The thread's side: one read, one reply carrying nothing of a failure. */
 export const runForecastThread = (data: ForecastData, port: MessagePort) => {
-  const read =
-    data.role === ROLE
-      ? readProject({ teamSizes: data.teamSizes }).pipe(
-          Effect.flatMap(published)
-        )
-      : readGauges;
   Effect.runFork(
     Effect.gen(function* readSnapshot() {
-      return yield* read;
+      if (data.role === "watch-monitor") {
+        return yield* monitorPlan(data.limit);
+      }
+      if (data.role === "watch-gauges") {
+        return yield* readGauges;
+      }
+      return yield* readProject({ teamSizes: data.teamSizes }).pipe(
+        Effect.flatMap(published)
+      );
     }).pipe(
       Effect.provide(
         PgClient.layer({
@@ -66,7 +79,10 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
       ),
       privateSql,
       Effect.match({
-        onFailure: () => ({ ok: false }),
+        onFailure: (failure) =>
+          failure instanceof PlanTooLarge
+            ? { ok: false, reason: "size_limit" }
+            : { ok: false },
         onSuccess: (value) => ({ ok: true, value }),
       }),
       Effect.flatMap((reply) =>
@@ -83,8 +99,8 @@ const unavailable = () =>
   new WatchUnavailable({ message: "Projection unavailable" });
 
 /**
- * The forecast read through a thread started for it. An interrupted read,
- * the handler's deadline included, ends the thread.
+ * Wait for exit on every path, including a worker heap failure and an
+ * interruption racing a successful reply. Only then may the slot reopen.
  */
 const readOnThread = <A>(
   data: ForecastData,
@@ -98,46 +114,81 @@ const readOnThread = <A>(
     }),
     { onExcessProperty: "error" }
   );
-  return Effect.callback<A, WatchUnavailable>((resume) => {
-    let settled = false;
-    const settle = (result: Effect.Effect<A, WatchUnavailable>) => {
-      if (!settled) {
-        settled = true;
-        resume(result);
+  return Effect.suspend(() => {
+    let thread: Worker | undefined;
+    return Effect.callback<A, WatchUnavailable | PlanTooLarge>((resume) => {
+      try {
+        thread = spawn(data);
+      } catch {
+        resume(Effect.fail(unavailable()));
+        return;
       }
-    };
-    let thread: Worker;
-    try {
-      thread = spawn(data);
-    } catch {
-      settle(Effect.fail(unavailable()));
-      return Effect.void;
-    }
-    const end = Effect.promise(async () => {
-      await thread.terminate();
-    });
-    // A thread that answered is ended too, so none outlives its read.
-    thread.once(
-      "message",
-      (message: { readonly ok: boolean; readonly value?: A }) => {
-        const reply = Option.getOrUndefined(decodeReply(message));
-        settle(
-          (reply?.ok === true
-            ? Effect.succeed(reply.value)
-            : Effect.fail(unavailable())
-          ).pipe(Effect.ensuring(end))
-        );
-      }
+      thread.once(
+        "message",
+        (message: { readonly ok: boolean; readonly value?: A }) => {
+          if (Schema.is(SizeFailure)(message)) {
+            resume(Effect.fail(new PlanTooLarge()));
+            return;
+          }
+          const reply = Option.getOrUndefined(decodeReply(message));
+          resume(
+            reply ? Effect.succeed(reply.value) : Effect.fail(unavailable())
+          );
+        }
+      );
+      thread.once("error", (error) => {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "ERR_WORKER_OUT_OF_MEMORY"
+        ) {
+          resume(Effect.fail(new PlanTooLarge()));
+        } else {
+          resume(Effect.fail(unavailable()));
+        }
+      });
+      thread.once("exit", () => {
+        resume(Effect.fail(unavailable()));
+      });
+    }).pipe(
+      Effect.ensuring(
+        Effect.promise(async () => {
+          await thread?.terminate();
+        })
+      )
     );
-    thread.once("error", () => {
-      settle(Effect.fail(unavailable()));
-    });
-    thread.once("exit", () => {
-      settle(Effect.fail(unavailable()));
-    });
-    return end;
   });
 };
+
+const SizeFailure = Schema.Struct({
+  ok: Schema.Literal(false),
+  reason: Schema.Literal("size_limit"),
+});
+
+export const monitorThread =
+  (
+    database: Redacted.Redacted,
+    spawn: SpawnForecast,
+    slot: ReturnType<typeof readSlot>,
+    deadline: Duration.Input = "25 seconds"
+  ): MonitorRead =>
+  (limit) =>
+    slot.monitor(
+      readOnThread(
+        { role: "watch-monitor", database: Redacted.value(database), limit },
+        spawn,
+        MonitorReply
+      ).pipe(
+        Effect.map((reply) => ({
+          ...reply,
+          breaches: new Set(reply.breaches),
+        })),
+        Effect.timeoutOrElse({
+          duration: deadline,
+          orElse: () => Effect.fail(new PlanTimeout()),
+        })
+      )
+    );
 
 export const threadRead =
   (database: Redacted.Redacted, spawn: SpawnForecast): ReadForecast<never> =>
@@ -150,7 +201,7 @@ export const threadRead =
       },
       spawn,
       ForecastView
-    );
+    ).pipe(Effect.mapError(unavailable));
 
 export const gaugeThread = (
   database: Redacted.Redacted,
@@ -160,4 +211,4 @@ export const gaugeThread = (
     { role: "watch-gauges", database: Redacted.value(database) },
     spawn,
     GaugeView
-  );
+  ).pipe(Effect.mapError(unavailable));

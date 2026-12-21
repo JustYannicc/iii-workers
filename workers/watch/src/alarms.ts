@@ -42,6 +42,7 @@ export const heartbeat = (file: string, flags: Flags) =>
 interface Signals {
   readonly status: Status;
   readonly projection: Projection;
+  readonly overBudget?: boolean | undefined;
   readonly breaches: ReadonlySet<string>;
   readonly failures: ReadonlyMap<string, boolean> | null;
   readonly annualLimit: number | null;
@@ -59,7 +60,8 @@ const count = (n: number | null | undefined) =>
 const poolAlerts = (
   current: Projection["stages"][number] | undefined,
   limit: number | null,
-  missing: boolean
+  missing: boolean,
+  overBudget?: boolean
 ): Signal[] => {
   const signals: Signal[] = [];
   if (missing) {
@@ -74,7 +76,7 @@ const poolAlerts = (
     current &&
     current.annualUsd !== null &&
     limit !== null &&
-    exceedsBudget(current, limit)
+    (overBudget ?? exceedsBudget(current, limit))
   ) {
     const spend = current.annualUsd.toFixed(2);
     const budget = limit.toFixed(2);
@@ -145,6 +147,7 @@ export const alerts = ({
   status,
   projection,
   breaches,
+  overBudget,
   failures,
   annualLimit,
   missing,
@@ -152,7 +155,7 @@ export const alerts = ({
   const signals: Signal[] = [];
   // Only the current enrollment may page. Later stages are what-if scenarios.
   const [current] = projection.stages;
-  signals.push(...poolAlerts(current, annualLimit, missing));
+  signals.push(...poolAlerts(current, annualLimit, missing, overBudget));
   for (const p of status.providers) {
     const { provider } = p;
     const plan = current?.providers.find((row) => row.provider === provider);

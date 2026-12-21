@@ -15,6 +15,7 @@ import type { Forecast } from "health-contract/forecast-view";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
 
 import type { WatchUnavailable } from "./failure.ts";
+import { readSlot } from "./read-slot.ts";
 import type { Projection } from "./report.ts";
 
 /**
@@ -103,38 +104,23 @@ const outcomeOf = (failure: { readonly _tag: string }) => {
 // answer or a failure's words.
 export const forecastLive = <R = never>(
   read: ReadForecast<R> | undefined,
-  deadline: Duration.Input = DEADLINE
+  deadline: Duration.Input = DEADLINE,
+  slot = readSlot()
 ) => {
-  let reading = false;
   const once = (teamSizes: readonly number[]) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
         return yield* unavailable();
       }
-      // Checked and taken in one uninterruptible step, released the same
-      // way, so two reads never both start and an interrupted one frees it.
-      return yield* Effect.acquireUseRelease(
-        Effect.suspend(() => {
-          if (reading) {
-            return Effect.fail(
-              new ForecastBusy({
-                message: "A capacity forecast is already being read",
-              })
-            );
-          }
-          reading = true;
-          return Effect.void;
-        }),
-        () =>
-          read({ teamSizes }).pipe(
-            Effect.timeout(deadline),
-            Effect.flatMap(published),
-            Effect.mapError(unavailable)
-          ),
-        () =>
-          Effect.sync(() => {
-            reading = false;
-          })
+      return yield* slot.page(
+        Effect.suspend(() => read({ teamSizes })).pipe(
+          Effect.timeout(deadline),
+          Effect.flatMap(published),
+          Effect.mapError(unavailable)
+        ),
+        new ForecastBusy({
+          message: "A capacity forecast is already being read",
+        })
       );
     });
   return implement(forecast, ({ teamSizes }) =>

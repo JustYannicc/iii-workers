@@ -1,4 +1,5 @@
 import "iii-effect/private";
+import { getHeapStatistics } from "node:v8";
 import {
   isMainThread,
   parentPort,
@@ -11,7 +12,11 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { offlineForecast } from "./capacity-forecast.ts";
-import { isForecastData, runForecastThread } from "./forecast-thread.ts";
+import {
+  planLimits,
+  isForecastData,
+  runForecastThread,
+} from "./forecast-thread.ts";
 import type { ForecastData } from "./forecast-thread.ts";
 import { runwayLive } from "./functions.ts";
 import { gaugesLive } from "./gauges.ts";
@@ -30,11 +35,12 @@ const threadEnv = () =>
 const spawn = (data: ForecastData) =>
   new Worker(new URL(import.meta.url), {
     env: threadEnv(),
+    resourceLimits: planLimits,
     execArgv: [],
     workerData: data,
   });
 
-// This file is the worker and, started again as a thread, one forecast
+// This file is the worker and, started again as a thread, one planning
 // read: one bundle holds both.
 if (isMainThread) {
   const worker = layer({
@@ -60,6 +66,14 @@ if (isMainThread) {
 } else {
   const data: unknown = workerData;
   if (isForecastData(data) && parentPort !== null) {
-    runForecastThread(data, parentPort);
+    // Parent V8 flags can override worker limits. Refuse before opening
+    // PostgreSQL if the effective heap ceiling exceeds the allowance.
+    const { maxOldGenerationSizeMb: old, maxYoungGenerationSizeMb: young } =
+      planLimits;
+    if (getHeapStatistics().heap_size_limit > (old + 3 * young) * 1024 * 1024) {
+      parentPort.postMessage({ ok: false, reason: "size_limit" }, []);
+    } else {
+      runForecastThread(data, parentPort);
+    }
   }
 }
