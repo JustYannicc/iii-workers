@@ -18,14 +18,15 @@ Each function acts in one Google account connected through `connect`; the worker
 - Waiting for them: `google-photos::sessions::get` every `poll_every_seconds` until `picked` is true; stop after `stop_polling_after_seconds`.
 - Reading what they picked: `google-photos::media::list` with the session's id, page by page. Download any requested items before ending access with `google-photos::sessions::delete`.
 - A person wants an album the agent keeps, with notes, places or a map of a trip: `google-photos::albums::create`, then `google-photos::albums::add-enrichment`.
-- Reading or describing media items this app uploaded: `google-photos::library-items::*`. This worker cannot upload yet, so for most accounts there are none; a person's own photos come from picking.
+- Reading or describing media items this app uploaded: `google-photos::library-items::*`.
 - The person's whole library as an archive: `google-photos::exports::list` finds their scheduled Takeout exports in Drive (Google Drive must be on for the account); `google-photos::exports::read` lists inside one a page at a time, by folder (an album or a year, named in the account's language), and with `path` copies one file into storage. When a photo was taken is in the JSON beside it (a `METADATA` entry), copied the same way.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
 
 ## Boundaries
 
-- It sees only what the person picked in a session, and what this app made. Browsing, searching and adding to their own library go through `photos::list`, `photos::search` and `photos::add`, which answer `partial` or `NotOffered` with the route. Their own albums, sharing, people, memories, edits, prints and settings are not built yet: the functions marked "not built yet" below fail with `NotOffered`, which names the planned route. Offer picking instead, or tell the person the route.
-- Picked items cannot go into the app's albums: Google lets an app add only items it uploaded, and this worker cannot upload yet.
+- It sees only what the person picked in a session, and what this app made. Browsing and searching go through `photos::list` and `photos::search`, which answer `partial` or `NotOffered` with the route. Their own albums, sharing, people, memories, edits, prints and settings are not built yet: the functions marked "not built yet" below fail with `NotOffered`, which names the planned route. Offer picking instead, or tell the person the route.
+- Use `photos::add` to upload an image or video up to 10 MiB from inline base64 or storage. Use only the person’s own words for a description. An optional album must belong to this app. A Picker id cannot be added directly.
+- Google reads capture time and location from the file. Explicit overrides return `NotOffered`. On `OutcomeUnknown`, check the library before trying again.
 - Download with the same account, item id and type as the listing. Use `source: "picked"` with `session_id`, or `source: "library"` without a session for an item the app created. Each download writes a new copy that survives session deletion. Pass the returned bucket and key to other workers. Google’s base URL stays private.
 - Use width or height only for photo previews. On `AnswerTooLarge`, request a smaller photo or use Takeout. On `MediaUnavailable`, check the selection and type or wait for video processing.
 - `google-photos::media::list` fails with a 400 `ServiceRefused`, code `FAILED_PRECONDITION`, while the person is still picking.
