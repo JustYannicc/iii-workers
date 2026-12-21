@@ -327,3 +327,62 @@ func TestSilenceAfterASlowSpellCutsInTime(t *testing.T) {
 	f.ending(t)
 	broken(t, done)
 }
+
+// An admission reads the record, so one on a newer record ends the requests
+// on older ones; one on the same record ends nothing.
+func TestAdmissionOnNewerRecordEndsOlder(t *testing.T) {
+	said := &lines{}
+	a := &slot{account: account{Account: "one"}, watchTimes: quick, report: said}
+	older, cancel := context.WithCancelCause(context.Background())
+	a.hold("first", cancel)
+	same, keep := context.WithCancelCause(context.Background())
+	a.hold("first", keep)
+	if older.Err() != nil || same.Err() != nil {
+		t.Fatal("an admission on the same record ended a request")
+	}
+	_, next := context.WithCancelCause(context.Background())
+	a.hold("second", next)
+	if !errors.Is(context.Cause(older), ended) || !errors.Is(context.Cause(same), ended) {
+		t.Fatal("an admission on a newer record left requests on the older one")
+	}
+	if got := said.String(); got != "pool-proxy: ended live requests on slot one: changed\n" {
+		t.Fatalf("reported %q", got)
+	}
+}
+
+// Polls that started before a newer answer still bring back what they read:
+// on a busy slot whose reads take longer than a poll period, a changed record
+// still ends the old request.
+func TestBusySlotStillSeesAChangedRecord(t *testing.T) {
+	every := 50 * time.Millisecond
+	f := watchSetup(t, watchTimes{every: every, misses: 3, refusals: time.Hour})
+	a := f.slots["one"]
+	raw, _, err := a.readRecord(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, done := f.open(t, "one")
+	f.store.delay.Store(int64(every * 3 / 2))
+	record := successor(t, a)
+	f.store.mu.Lock()
+	f.store.data["one"] = record
+	f.store.mu.Unlock()
+	// Short admissions keep answering, more often than a read comes back.
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(every / 3):
+				_, cancel := context.WithCancelCause(context.Background())
+				a.hold(raw, cancel)()
+			}
+		}
+	}()
+	if e := f.ending(t); !e.gone {
+		t.Fatal("a changed record never reached the watch on a busy slot")
+	}
+	broken(t, done)
+}
