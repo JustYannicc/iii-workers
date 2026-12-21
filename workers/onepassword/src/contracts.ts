@@ -153,7 +153,7 @@ export const status = defineFunction({
     fresh: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Look the vault up again now, past the answers kept for a few minutes: one 1Password request, at most once every 30 seconds; a fresh call within that gets the last fresh answer. Defaults to false.",
+          "Look the vault up again now, past the answers kept for a few minutes: one 1Password request, at most once every 30 seconds; a fresh call within that gets the last fresh answer. A rate limit takes precedence. Defaults to false.",
       })
     ),
   }),
@@ -161,7 +161,7 @@ export const status = defineFunction({
     checked_at: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "With fresh, and a token there: when 1Password was asked, as an ISO 8601 instant, at most 30 seconds ago.",
+          "With fresh, and a token there: when 1Password was asked, as an ISO 8601 instant. During a cooldown this can be the earlier rate refusal.",
       })
     ),
     reachable: Schema.Boolean.annotate({

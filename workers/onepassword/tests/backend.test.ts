@@ -28,8 +28,8 @@ import {
 } from "../src/contracts.ts";
 import { itemsLive } from "../src/inventory.ts";
 import { settings } from "../src/settings.ts";
-import { layerOver } from "../src/store.ts";
-import type { Port, Vault } from "../src/store.ts";
+import { layerOver, OnePassword, storeOver } from "../src/store.ts";
+import type { ItemStore, Port, Vault } from "../src/store.ts";
 
 const VALUE = "s3cr3t-value-never-logged";
 
@@ -133,6 +133,7 @@ const run = async <A, E>(
     readonly index?: Effect.Effect<unknown, CallFailed>;
     readonly port?: Port | undefined;
     readonly vault?: string;
+    readonly store?: ItemStore;
     readonly listing?: Effect.Effect<unknown, CallFailed>;
   } = {}
 ) => {
@@ -149,11 +150,13 @@ const run = async <A, E>(
     Layer.provide(
       Layer.mergeAll(
         settings.of({ vault: options.vault ?? "Secrets" }),
-        layerOver(
-          port === undefined
-            ? undefined
-            : async () => await Promise.resolve(port)
-        ),
+        options.store
+          ? Layer.succeed(OnePassword, options.store)
+          : layerOver(
+              port === undefined
+                ? undefined
+                : async () => await Promise.resolve(port)
+            ),
         callersLayer
       )
     ),
@@ -813,6 +816,63 @@ test("1Password's request limit is answered as such", async () => {
   const answer = success(result);
   assert.ok("error" in answer);
   assert.equal(answer.error.code, "RATE_LIMITED");
+});
+
+test("a read limit overrides cached status across vault changes without hiding caller refusals", async () => {
+  const { port, state } = standIn([
+    { id: "v1", title: "Secrets" },
+    { id: "v2", title: "Other" },
+  ]);
+  let now = 0;
+  const store = storeOver(
+    async () => await Promise.resolve(port),
+    undefined,
+    undefined,
+    undefined,
+    () => now
+  );
+  const ask = { name: "A", reference: "v1/i1" };
+  const { events, result } = await run(
+    Effect.gen(function* reads() {
+      const before = yield* call(status, { fresh: true });
+      state.fail = new RateLimitExceededError(VALUE);
+      const refused = yield* call(get, { ...ask, _caller_worker_id: SECRETS });
+      state.fail = undefined;
+      const held = yield* call(status, {});
+      const fresh = yield* call(status, { fresh: true });
+      const foreign = yield* call(get, { ...ask, _caller_worker_id: FOREIGN });
+      const dropped = yield* call(remove, {
+        ...ask,
+        _caller_worker_id: SECRETS,
+      });
+      return { before, refused, held, fresh, foreign, dropped };
+    }),
+    { store }
+  );
+  const answers = success(result);
+  assert.equal(answers.before.reason, "ok");
+  assert.equal(answers.held.reason, "rate_limited");
+  assert.equal(answers.fresh.reason, "rate_limited");
+  assert.ok("error" in answers.foreign);
+  assert.equal(answers.foreign.error.code, "SECRET_FORBIDDEN");
+  for (const reply of [answers.refused, answers.dropped]) {
+    assert.ok("error" in reply);
+    assert.equal(reply.error.code, "RATE_LIMITED");
+  }
+  assert.ok(!JSON.stringify([events, answers]).includes(VALUE));
+  const changed = await run(call(status, { fresh: true }), {
+    store,
+    vault: "Other",
+  });
+  assert.equal(success(changed.result).checked_at, answers.fresh.checked_at);
+  assert.equal(success(changed.result).reason, "rate_limited");
+  const empty = await run(call(status, {}), { store, vault: "" });
+  assert.equal(success(empty.result).reason, "vault_not_set");
+  assert.equal(state.calls, 2);
+  now = 60_000;
+  const recovered = await run(call(status, {}), { store, vault: "Other" });
+  assert.equal(success(recovered.result).reason, "ok");
+  assert.equal(state.calls, 3);
 });
 
 const cli = "iii-cli:call";
