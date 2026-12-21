@@ -25,6 +25,7 @@ import type { GrantWiring } from "./grant-wiring.ts";
 import { usageReporter } from "./health-file.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
+import { UsageStorageMismatch } from "./usage-storage.ts";
 
 export class TeamUnavailable extends Data.TaggedError("TeamUnavailable") {}
 const unavailable = () => new TeamUnavailable();
@@ -180,7 +181,28 @@ export const recover = (
     const access = boundAccessClient(config.accessPort, token);
     // Opening and maintenance own their commits. Only begin and finish
     // participate in the router's transactions.
-    const outbox = yield* openOutbox(token, config.tools);
+    const outbox = yield* openOutbox(token, config.tools).pipe(
+      Effect.tapError((failure) =>
+        loggers && failure instanceof UsageStorageMismatch
+          ? Effect.logError(
+              `Restart tracking refused: check ${failure.table}. Restore missing history before running node workers/pools/src/setup/database.ts init.`
+            ).pipe(
+              Effect.provideService(References.CurrentLogAnnotations, {}),
+              Effect.provideService(References.CurrentLogSpans, []),
+              Effect.provideService(References.CurrentLoggers, loggers)
+            )
+          : Effect.void
+      )
+    );
+    if (loggers) {
+      yield* Effect.logInfo(
+        outbox.restartTracking ? "Restart tracking on" : "Restart tracking off"
+      ).pipe(
+        Effect.provideService(References.CurrentLogAnnotations, {}),
+        Effect.provideService(References.CurrentLogSpans, []),
+        Effect.provideService(References.CurrentLoggers, loggers)
+      );
+    }
     const { ledger, tick, weekTick, drain } = usageMaintenance(
       outbox,
       config.usageHealth,

@@ -70,6 +70,7 @@ export type ManagedReason =
 export interface StatusHolder {
   probe: () => Promise<ManagedReason | undefined>;
   draining: boolean;
+  restartTracking?: boolean;
 }
 export const statusHolder = (): StatusHolder => ({
   probe: async () => await Promise.resolve("starting"),
@@ -168,6 +169,7 @@ export const runTeam = (
     });
     const state = yield* Deferred.await(ready);
     const { router, proxy, outbox, token, access } = state;
+    status.restartTracking = outbox.restartTracking;
     const { restored, available } = yield* state.activate(runtime);
     yield* Effect.forkScoped(state.tick);
     yield* Effect.forkScoped(state.weekTick);

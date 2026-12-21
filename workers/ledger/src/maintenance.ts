@@ -7,6 +7,7 @@ import {
   day,
   LedgerError,
   retentionTime,
+  restartTables,
   tables,
   toolLifetime,
 } from "./ingest.ts";
@@ -42,7 +43,27 @@ const prune = (intervalDays: number) =>
     // Record and seal hold the shared side until their transactions finish.
     yield* sql`SELECT pg_advisory_xact_lock(173045, -1)`;
     const now = yield* retentionTime;
+    const restart = yield* restartTables;
+    if (restart === "invalid") {
+      return yield* new LedgerError({ reason: "incomplete" });
+    }
     yield* sql`DELETE FROM ledger_attempts WHERE bucket < ${now - 30 * day}`;
+    if (restart === "ready") {
+      // A pending range past its original receipt deadline can never become
+      // final. Remove its reserved loss slots while keeping the range as a
+      // tombstone until its last quarter leaves interval retention. This
+      // prevents a later database-clock rollback from making empty admission
+      // and attempt tables look reconciled.
+      yield* sql`DELETE FROM ledger_usage_losses AS loss
+        USING gateway_usage_ranges AS range
+        WHERE loss.generation = range.generation AND loss.opening = range.opening
+          AND range.finalized_at IS NULL
+          AND range.first_bucket < ${now - 30 * day}`;
+      yield* sql`DELETE FROM gateway_usage_admissions WHERE bucket < ${now - 30 * day}`;
+      yield* sql`DELETE FROM ledger_usage_losses WHERE bucket < ${now - intervalDays * day}`;
+      yield* sql`DELETE FROM gateway_usage_ranges
+        WHERE through_bucket < ${now - intervalDays * day}`;
+    }
     yield* sql`DELETE FROM ledger_intervals WHERE bucket < ${now - intervalDays * day}`;
     // Monday at exactly the cutoff is still covered by a signed capture.
     const through = new Date(now - toolLifetime - 1).toISOString().slice(0, 10);

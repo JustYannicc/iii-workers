@@ -28,7 +28,7 @@ import { startCluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import { sweep } from "../../ledger/src/maintenance.ts";
 import { setup } from "../../watch/src/monitor.ts";
 import { checkAuditGrants } from "./setup-audit.ts";
-import { passwords, prepare } from "./setup-logins.ts";
+import { checkUsageRetention, passwords, prepare } from "./setup-logins.ts";
 import { race } from "./setup-race.ts";
 import { checkRestartGrants } from "./setup-restart.ts";
 
@@ -209,6 +209,7 @@ const proof = async (port: number, username: string, password: string) => {
   };
   await link(1);
   await link(2);
+  await checkUsageRetention(db);
   await Promise.all(
     ["pool_access", "pool_watch", "pool_ledger", "pool_sampler"].map(
       async (role) => {

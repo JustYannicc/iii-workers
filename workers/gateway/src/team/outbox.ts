@@ -4,8 +4,8 @@ import { CurrentInvocation } from "iii-effect";
 import { check, fenced, lockCreation } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
-import { bucketTime, quarter } from "ledger/contracts";
 import type { Turn } from "ledger/contracts";
+import { bucketTime, quarter } from "ledger/contracts";
 import { day, ingestion, initialize, retentionTime } from "ledger/ingest";
 
 import { onRouteRetry } from "../routing/transaction.ts";
@@ -15,13 +15,21 @@ import type { DirectoryEvidence } from "./contributions.ts";
 import { openToolUsage } from "./tool-intake.ts";
 import { deliverWeeks, enqueueWeek } from "./tool-outbox.ts";
 import { coverage } from "./usage-coverage.ts";
+import { finalizeLosses } from "./usage-loss.ts";
+import {
+  admitUsage,
+  advanceProgress,
+  claimProgress,
+  previousWriter,
+} from "./usage-progress.ts";
+import { trackingAvailable } from "./usage-storage.ts";
+import type { Admission, PendingRow } from "./usage-turn.ts";
 import {
   completed,
   InvalidAttempt,
   provisional,
   readPending,
 } from "./usage-turn.ts";
-import type { Admission, PendingRow } from "./usage-turn.ts";
 
 const invalid = Effect.fail(new InvalidAttempt());
 const retention = 30 * day;
@@ -44,6 +52,7 @@ const recover = (token: Generation) =>
     yield* initialize;
     yield* sql`CREATE TABLE IF NOT EXISTS gateway_usage_writer (
       singleton boolean PRIMARY KEY CHECK (singleton), pool text NOT NULL, generation bigint NOT NULL)`;
+    const previous = yield* previousWriter;
     const claimed =
       yield* sql`INSERT INTO gateway_usage_writer VALUES (true, ${token.pool}, ${token.generation})
       ON CONFLICT (singleton) DO UPDATE SET generation=excluded.generation
@@ -57,8 +66,7 @@ const recover = (token: Generation) =>
       ready boolean NOT NULL DEFAULT false)`;
     yield* sql`CREATE INDEX IF NOT EXISTS gateway_pending ON gateway_outbox(bucket,ready)`;
     yield* sql`UPDATE gateway_outbox SET ready=true WHERE NOT ready AND turn->>'kind' IS DISTINCT FROM 'tool_week'`;
-    // The replacement clock can lag its predecessor. Do not reconstruct
-    // contributor evidence from inherited deliveries or Ledger rows.
+    const tracking = yield* trackingAvailable;
     const [prior] = yield* sql<{
       latest: number;
       pendingWeeks: boolean;
@@ -74,8 +82,14 @@ const recover = (token: Generation) =>
     ) {
       return yield* invalid;
     }
+    const progress = tracking
+      ? yield* claimProgress(token, previous, prior.latest)
+      : undefined;
     return {
-      first: Math.max(prior.latest, bucketTime(yield* retentionTime)) + quarter,
+      progress,
+      first:
+        (progress?.opening ??
+          Math.max(prior.latest, bucketTime(yield* retentionTime))) + quarter,
       pendingWeeks: prior.pendingWeeks,
     };
   });
@@ -105,7 +119,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
         return yield* hook ? transaction : serial.withPermits(1)(transaction);
       }).pipe(privateSql);
 
-    const { first, pendingWeeks } = yield* run(false, recover(token));
+    const { first, progress, pendingWeeks } = yield* run(false, recover(token));
     const history = coverage(first);
     const tools = yield* openToolUsage(
       { tools: toolsEnabled, pool: token.pool },
@@ -152,6 +166,9 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
             evidence,
             yield* onRouteRetry(token)
           );
+          if (progress) {
+            yield* admitUsage(progress, bucket, delivery.deliveryId);
+          }
           yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
           VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)`;
           yield* sql.afterCommit(confirm);
@@ -232,7 +249,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
         (yield* Clock.currentTimeMillis) - boundarySkewMs
       );
     });
-    const certify = run(
+    const close = run(
       false,
       Effect.gen(function* closeUsage() {
         const bucket = history.next;
@@ -272,6 +289,9 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
             sealed = true;
           }
         }
+        if (progress) {
+          yield* advanceProgress(token.generation, bucket);
+        }
         yield* sql.afterCommit(
           Effect.sync(() => {
             history.advance(sealed);
@@ -281,6 +301,14 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       })
     );
 
+    // Loss reconciliation has its own commit. A waiting or failed seal
+    // in the new generation cannot roll back the previous day's close.
+    const certify = progress
+      ? run(false, finalizeLosses(token, history.time)).pipe(
+          Effect.andThen(close)
+        )
+      : close;
+
     const expiredPending = run(
       false,
       Effect.sync(() => expired)
@@ -289,6 +317,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       Effect.catch(() => Effect.succeed(undefined))
     );
     return {
+      restartTracking: progress !== undefined,
       begin,
       finish,
       flush,

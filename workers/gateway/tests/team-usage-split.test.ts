@@ -31,7 +31,7 @@ const setup = Effect.gen(function* setupSplit() {
   const sql = yield* SqlClient.SqlClient;
   yield* initialize;
   yield* initializeUsageStorage;
-  yield* sql`CREATE TABLE gateway_outbox (delivery uuid PRIMARY KEY, bucket bigint NOT NULL)`;
+  yield* sql`CREATE TABLE gateway_outbox (delivery uuid PRIMARY KEY, bucket bigint NOT NULL, turn jsonb)`;
   return sql;
 });
 

@@ -48,6 +48,8 @@ export const permissions = Effect.gen(function* grantPermissions() {
   yield* sql`GRANT UPDATE(generation, next_bucket) ON gateway_usage_progress TO pool_writer`;
   yield* sql`GRANT UPDATE(finalized_at) ON gateway_usage_ranges TO pool_writer`;
   yield* sql`GRANT SELECT, DELETE ON ledger_attempts, ledger_intervals, ledger_rates, ledger_tool_weeks, ledger_evidence TO pool_ledger`;
+  yield* sql`GRANT SELECT, DELETE ON gateway_usage_admissions, gateway_usage_ranges,
+    ledger_usage_losses TO pool_ledger`;
   yield* sql`GRANT INSERT ON ledger_rates, ledger_evidence TO pool_ledger`;
   yield* sql`GRANT SELECT ON ledger_tool_weeks TO pool_tools`;
   yield* sql`CREATE OR REPLACE VIEW pool_watch.ledger_intervals AS SELECT bucket, certificate, cells FROM public.ledger_intervals`;

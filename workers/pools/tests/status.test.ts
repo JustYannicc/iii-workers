@@ -131,3 +131,22 @@ for (const reason of [
     assert.deepEqual(result.success, { protocol: 1, ready: false, reason });
   });
 }
+
+test.each([false, true])(
+  "the status event alone carries restartTracking=%s",
+  async (restartTracking) => {
+    const holder = statusHolder();
+    holder.probe = async () => {
+      await Promise.resolve(undefined);
+    };
+    holder.restartTracking = restartTracking;
+    const { result, events } = await run(holder, call(status, {}));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success, { protocol: 1, ready: true });
+    assert.deepEqual(events[0]?.pools, {
+      ready: true,
+      reason: null,
+      restartTracking,
+    });
+  }
+);
