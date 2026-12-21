@@ -151,3 +151,56 @@ export const evidencePut = defineFunction({
   }),
   error: EvidenceRefused,
 });
+
+export class UsageUnavailable extends Schema.TaggedError<UsageUnavailable>()(
+  "UsageUnavailable",
+  { reason: Schema.Literal("unavailable") }
+) {
+  override get message() {
+    return `The usage report is ${this.reason}`;
+  }
+}
+
+// The private Report contains measures the dashboard must never release.
+const UsageTotals = Schema.Struct({
+  requests: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  tokens: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+const UsagePeriodSchema = Schema.Struct({
+  from: Schema.Int,
+  to: Schema.Int,
+  state: Schema.Literals(["complete", "missing"]),
+  pool: Schema.NullOr(UsageTotals),
+  tokensPerPersonPerDay: Schema.NullOr(Schema.Finite),
+  teams: Schema.Array(
+    Schema.Struct({
+      team: Label,
+      totals: UsageTotals,
+    })
+  ),
+});
+export type UsagePeriod = typeof UsagePeriodSchema.Type;
+const UsageReportSchema = Schema.Struct({
+  zone: Schema.String,
+  previous: UsagePeriodSchema,
+  current: UsagePeriodSchema,
+  unequalExposure: Schema.Boolean,
+});
+export { UsageReportSchema as UsageReport };
+export type UsageReport = typeof UsageReportSchema.Type;
+
+export const usageReport = defineFunction({
+  id: "ledger::usage::report",
+  description:
+    "Read pooled usage for the last full local day or the last 7, 30 or 90 days, beside the period before, counting only groups of at least three people.",
+  input: Schema.Struct({
+    days: Schema.Literals([1, 7, 30, 90]).annotate({
+      description:
+        "1 for the last full local day, or 7, 30 or 90 for that many full local days",
+    }),
+  }),
+  internal: true,
+  output: UsageReportSchema,
+  error: UsageUnavailable,
+  readOnly: true,
+});

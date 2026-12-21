@@ -5,3 +5,4 @@ rules:
   - "!ledger::evidence::put"
   - "!ledger::tools::report"
   - ledger::status
+  - "!ledger::usage::report"
