@@ -5,6 +5,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { operations } from "ledger/queries";
 
 import { readings } from "./collector.ts";
+import type { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { aggregateHistory } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
@@ -32,7 +33,42 @@ const snapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     );
   });
 
-export const latestForMonitor = (expected?: InventoryInput) =>
+type View = "scheduled" | "latest";
+
+// Both scheduled reads treat failed regular captures as missed ticks
+// while the last measured minute is fresh. Its timestamp still fences
+// recovery. Reports and stored history keep every failed capture.
+const forView = (
+  samples: readonly (typeof RecordedMinute.Type)[],
+  now: number,
+  view: View
+) => {
+  if (
+    view !== "scheduled" ||
+    samples.findLast((row) => row.regular === true)?.unavailable !== true
+  ) {
+    return samples;
+  }
+  const last = samples.findLast(
+    (row) => row.regular === true && row.unavailable !== true
+  );
+  if (
+    !last ||
+    now - last.at >= DEFAULT_MAX_SAMPLE_GAP_MS ||
+    !last.routes.some((route) => route.unavailable !== true)
+  ) {
+    return samples;
+  }
+  return samples.filter(
+    (row) =>
+      row.at <= last.at || row.regular !== true || row.unavailable !== true
+  );
+};
+
+export const latestForMonitor = (
+  expected?: InventoryInput,
+  view: View = "latest"
+) =>
   Effect.gen(function* inspectCapacity() {
     const now = yield* Clock.currentTimeMillis;
     // Keep a full hour of burn history even for the oldest fresh capture.
@@ -45,7 +81,13 @@ export const latestForMonitor = (expected?: InventoryInput) =>
       expected && "declarations" in expected
         ? yield* Clock.currentTimeMillis
         : now;
-    return monitorReadings(samples, now, expected, incidents, through);
+    return monitorReadings(
+      forView(samples, through, view),
+      now,
+      expected,
+      incidents,
+      through
+    );
   });
 
 export const latest = latestForMonitor();
@@ -122,11 +164,18 @@ const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
   return total;
 };
 
-export const plan = (input: ProjectInput) =>
+export const plan = (input: ProjectInput, view: View = "latest") =>
   Effect.gen(function* buildProjection() {
     const { teamSizes } =
       yield* Schema.decodeUnknownEffect(ProjectInput)(input);
-    const { now, policy, roster, counters, history } = yield* evidence;
+    const {
+      now,
+      policy,
+      roster,
+      counters,
+      history: recorded,
+    } = yield* evidence;
+    const history = forView(recorded, now, view);
     const options = {
       now,
       periodCount: 4,

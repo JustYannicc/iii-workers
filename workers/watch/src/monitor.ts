@@ -115,7 +115,10 @@ export const checkMinute = (config: Monitor) =>
       ? yield* authorizedInventory(yield* config.inventory)
       : undefined;
     const expected = scopeOf(input);
-    const { status, routes, current } = yield* latestForMonitor(input);
+    const { status, routes, current } = yield* latestForMonitor(
+      input,
+      "scheduled"
+    );
     const missing =
       status.providers.length === 0 ||
       status.asOf === null ||
@@ -140,7 +143,7 @@ export const checkMinute = (config: Monitor) =>
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
     );
-    const forecast = yield* plan({ teamSizes: [] }).pipe(
+    const forecast = yield* plan({ teamSizes: [] }, "scheduled").pipe(
       Effect.orElseSucceed(() => emptyPlan)
     );
     const evidence = {
