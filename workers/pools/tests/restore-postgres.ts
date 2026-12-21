@@ -244,7 +244,7 @@ const drill = async (cluster: Cluster) => {
   assert.ok(restartFrom === end || restartFrom === end + quarter);
   policy(firstBucket, restartFrom);
   run("capture", "managed", "missing_or_live_lease");
-  await legacyEnrollment(db, "managed", token);
+  await legacyEnrollment(db, "managed", dir, token);
   await db.run("pool_writer", release(token));
   fencedAtMs = Date.now();
   await db.run(
@@ -382,8 +382,10 @@ const drill = async (cluster: Cluster) => {
   await clone();
   run("check", "restored");
   await admin("GRANT CONNECT ON DATABASE restored TO pool_access, pool_writer");
-  await legacyEnrollment(db, "restored");
-  console.log("Legacy enrollment remains unverified after restore");
+  await legacyEnrollment(db, "restored", dir);
+  console.log(
+    "Legacy enrollment requires an administrator to restart tracking after restore"
+  );
   await clone();
   await target("DROP TABLE pool_tool_weeks");
   run("check", "restored", "managed_content_changed");

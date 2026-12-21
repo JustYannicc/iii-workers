@@ -7,7 +7,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { dailyEnrollment, DailyEnrollmentError, maxDays } from "./contracts.ts";
 import type { EnrollmentWindow } from "./contracts.ts";
-import { enrollmentDigest } from "./enrollment.ts";
+import { baseline, enrollmentDigest } from "./enrollment.ts";
 
 const hour = 3_600_000;
 const onGrid = (ms: number) => Number.isSafeInteger(ms) && ms % 900_000 === 0;
@@ -22,20 +22,22 @@ const fail = (reason: DailyEnrollmentError["reason"]) =>
 
 // One statement sees both sides of a transfer at the same snapshot. The
 // (team, at_ms) index finds the last observation before each closing instant.
-const snapshots = (cutoffs: readonly number[], end: number) =>
+const snapshots = (windows: readonly EnrollmentWindow[], end: number) =>
   Effect.gen(function* readSnapshots() {
     const sql = yield* SqlClient.SqlClient;
     return yield* sql<Snapshot>`
-      WITH teams AS MATERIALIZED (
+      WITH boundary AS MATERIALIZED (SELECT ${baseline(sql)} AS start_ms),
+      teams AS MATERIALIZED (
         SELECT DISTINCT team FROM access_enrollment
         WHERE at_ms < ${end}::bigint
       )
       SELECT d.cutoff::float8 AS cutoff, sum(c.enrolled)::float8 AS total
-      FROM jsonb_array_elements_text(${JSON.stringify(cutoffs)}::jsonb) AS d(cutoff)
-      LEFT JOIN teams t ON true
+      FROM jsonb_to_recordset(${JSON.stringify(windows.map(({ from, to }) => ({ start: from, cutoff: to })))}::jsonb) AS d(start bigint,cutoff bigint)
+      CROSS JOIN boundary b
+      LEFT JOIN teams t ON b.start_ms IS NULL OR d.start >= b.start_ms
       LEFT JOIN LATERAL (
         SELECT enrolled FROM access_enrollment
-        WHERE team = t.team AND at_ms < d.cutoff::bigint
+        WHERE team = t.team AND at_ms < d.cutoff AND (b.start_ms IS NULL OR at_ms >= b.start_ms)
         ORDER BY at_ms DESC LIMIT 1
       ) c ON true
       WHERE ${end}::bigint <= extract(epoch FROM statement_timestamp()) * 1000
@@ -74,10 +76,7 @@ export const readDaily = (
 ) =>
   Effect.gen(function* collectDays() {
     const end = yield* validateWindows(windows);
-    const rows = yield* snapshots(
-      windows.map(({ to }) => to),
-      end
-    ).pipe(
+    const rows = yield* snapshots(windows, end).pipe(
       Effect.tap(() => check(token)),
       privateSql,
       Effect.mapError(() => new DailyEnrollmentError({ reason: "unavailable" }))
@@ -114,7 +113,7 @@ export const dailyHandler = (token: Generation) => {
         Effect.tapError((error) =>
           error.reason === "incomplete_history"
             ? Effect.logWarning(
-                "Cannot verify enrollment. Check the report clock and restore intact Access history from a verified backup."
+                "Cannot verify enrollment. Check the report clock and Access history before recovering enrollment tracking."
               )
             : Effect.void
         ),

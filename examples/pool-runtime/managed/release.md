@@ -111,4 +111,25 @@ For rollback first confirm the previous release can read the current schema, gra
 
 The pre-v2 verifier still checks restore cutoffs on v2 captures. A pre-v2 Watch reading those captures cannot refresh its heartbeat or serve status, forecasts or gauges. Keep traffic closed until you roll forward to a v2 reader.
 
+There is no earlier installed release. Starting with the first installation, rollback between releases that both maintain the enrollment checksum keeps verified history intact.
+
 The portable tests check staging, refusal, archive selection and the supervisor with substitutes. Linux peer CI also renders the generated Compose layout. These checks cannot establish that real ARM64 images start, the external alarms work, a real rollback succeeds, or the ordinary Gateway can hand over traffic. Verify those conditions independently before use.
+
+## 6. Recover unverified enrollment history
+
+If Usage is unavailable, check the reporting clock and Access history. A store or capture from before enrollment checksums, damaged history or a defect can leave counts unverifiable. Check any restore against independent signed evidence first. Resolve the cause and confirm the current directory is complete and trustworthy before starting a new baseline. Never restore an older directory just to recover usage. That can undo revocations.
+
+This command gives up Usage history before the new baseline. It does not repair old counts, change keys or affect revocations. It never runs at startup.
+
+Use the current release verified in step 2. Keep the current Access running with its active writer lease. The command locks the directory just like a membership change. Wait until you can reach the trusted Gateway's administrator sign-in. Step 4 alone leaves Gateway stopped.
+
+On one trusted host you need the current Pools CLI, a local browser, the verified release and the same private `access.json` as Access, including the `pool_access` database login. Use absolute physical paths under trusted directories, owned by the operator. A headless host cannot use remote or device sign-in for this command. Use a suitable provisioning host instead. Set `POOL_NAME` to the original pool name and `ORIGIN` to the Gateway's HTTPS origin.
+
+```sh
+POOL_NAME="$POOL_NAME" ACCESS_CONFIG_FILE="$DB_FILES/access.json" \
+  pools admin rebaseline-enrollment "$RELEASE" --url "$ORIGIN"
+```
+
+Sign in as an administrator. The CLI passes the session to the local setup command over a pipe and requests logout afterward. No session file is needed. Success records fresh team counts, the cutoff and the administrator in one transaction. Check `access_audit` for `enrollment.rebaseline`. Only full local days starting at or after the cutoff can show figures. Earlier days, including a partial day, show no data.
+
+An already verified store refuses without changing tracking. If the result or logout is uncertain, check the private audit and Usage before taking further action. If the command refuses, check the pool name, the active generation, the database clock and the administrator's current team and permissions.

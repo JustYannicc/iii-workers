@@ -1,10 +1,12 @@
 import { PgClient } from "@effect/sql-pg";
 import { Cause, Effect, Exit, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { address } from "./address.ts";
 import { initialize, upgradeGrants } from "./initialize.ts";
 import { grantRestartCoverage, linkWorker } from "./permissions.ts";
+import { enrollmentSetup } from "./rebaseline.ts";
 
 const operation = (command: string) => {
   if (command === "init") {
@@ -17,8 +19,10 @@ const operation = (command: string) => {
 };
 
 const run = async (command: string) => {
+  const setup =
+    command === "rebaseline-enrollment" ? enrollmentSetup() : undefined;
   const database = PgClient.layer({
-    url: address(process.env.POOL_DATABASE_URL_FILE),
+    url: setup?.url ?? address(process.env.POOL_DATABASE_URL_FILE),
     maxConnections: 1,
     connectTimeout: "5 seconds",
     startupParameters: {
@@ -29,10 +33,14 @@ const run = async (command: string) => {
     },
   });
   const program = SqlClient.SqlClient.use((sql) =>
-    sql.withTransaction(operation(command))
+    sql.withTransaction(
+      Effect.gen(function* applySetup() {
+        return yield* setup?.operation ?? operation(command);
+      })
+    )
   );
   const result = await Effect.runPromiseExit(
-    program.pipe(Effect.provide(database))
+    program.pipe(Effect.provide(database), privateSql)
   );
   if (Exit.isSuccess(result)) {
     return result.value ?? "complete";
@@ -66,6 +74,7 @@ if (
   ![
     "init",
     "migrate-grants",
+    "rebaseline-enrollment",
     "grant-enrollment",
     "link-enrollment",
     "grant-sampling",
@@ -73,12 +82,18 @@ if (
   ].includes(command)
 ) {
   console.error(
-    "Choose init, migrate-grants, grant-enrollment, link-enrollment, grant-sampling or grant-restart-coverage."
+    "Choose init, migrate-grants, grant-enrollment, link-enrollment, grant-sampling, grant-restart-coverage or rebaseline-enrollment."
   );
   process.exitCode = 2;
 } else {
   const result = await run(command).catch(() => null);
-  if (result === null) {
+  if (result === "verified") {
+    console.error("Enrollment is already verified.");
+    process.exitCode = 1;
+  } else if (result === "denied") {
+    console.error("Enrollment rebaseline refused.");
+    process.exitCode = 1;
+  } else if (result === null) {
     console.error(
       `${command} failed. Check the private files, database role and prerequisites.`
     );

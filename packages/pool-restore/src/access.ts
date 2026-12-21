@@ -155,8 +155,15 @@ const history = (
 
 // The Access projection orders by team in C collation, then at_ms.
 // Hex keeps delimiters unambiguous even for an unexpected team name.
-const enrollmentDigest = (rows: AccessSnapshot["enrollment"]) =>
-  createHash("sha256")
+const enrollmentDigest = ({
+  audit: entries,
+  enrollment: rows,
+}: AccessSnapshot) => {
+  const baseline = entries.findLast(
+    (row) => row.action === "enrollment.rebaseline"
+  );
+  return createHash("sha256")
+    .update(baseline ? `from:${baseline.atMs}|` : "")
     .update(
       rows
         .map(
@@ -166,6 +173,7 @@ const enrollmentDigest = (rows: AccessSnapshot["enrollment"]) =>
         .join(",")
     )
     .digest("hex");
+};
 
 const validate = (snapshot: AccessSnapshot, cutoff: Cutoff) => {
   const data = decodeState(snapshot, strict);
@@ -182,7 +190,7 @@ const validate = (snapshot: AccessSnapshot, cutoff: Cutoff) => {
   if (
     (doc.enrollmentDigest !== undefined &&
       doc.enrollmentDigest !== "unverified" &&
-      doc.enrollmentDigest !== enrollmentDigest(data.enrollment)) ||
+      doc.enrollmentDigest !== enrollmentDigest(data)) ||
     JSON.stringify(raw) !== data.directory.document ||
     data.audit[0].action !== "policy" ||
     !issued ||

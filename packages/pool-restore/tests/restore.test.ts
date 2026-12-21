@@ -340,3 +340,43 @@ it("checks enrollment against the directory and rejects a coherent older copy", 
     accessMessage(cutoff, { ...latest, enrollment: state.enrollment })
   ).toThrow("Invalid Access snapshot");
 });
+
+it("binds the restart of enrollment tracking to the signed snapshot", () => {
+  const team = Buffer.from("example").toString("hex");
+  const enrollmentDigest = createHash("sha256")
+    .update(`from:600|${team}:500:1,${team}:600:3`)
+    .digest("hex");
+  const restart = {
+    sequence: 6,
+    atMs: 600,
+    action: "enrollment.rebaseline",
+    actor,
+    target: "usage",
+  };
+  const snapshot: AccessSnapshot = {
+    ...state,
+    directory: {
+      ...state.directory,
+      document: JSON.stringify({ ...document, enrollmentDigest }),
+    },
+    enrollment: [
+      state.enrollment[0],
+      { team: "example", atMs: 600, enrolled: 3 },
+    ],
+    audit: [...state.audit, restart],
+    counts: { ...state.counts, audit: 5, enrollment: 2 },
+    lastSequence: 6,
+  };
+  const proof = signed(accessMessage(cutoff, snapshot));
+  expect(verifyAccess(trust, proof, snapshot, 1100).status).toBe(
+    "evidence_matches"
+  );
+  for (const entry of [
+    { ...restart, atMs: 599 },
+    { ...restart, action: "other" },
+  ]) {
+    expect(() =>
+      accessMessage(cutoff, { ...snapshot, audit: [...state.audit, entry] })
+    ).toThrow("Invalid Access snapshot");
+  }
+});

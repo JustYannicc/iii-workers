@@ -22,7 +22,7 @@ interface Snapshot {
   issuer: string;
 }
 
-const stored = Schema.Struct({
+export const stored = Schema.Struct({
   enrollmentDigest: Schema.optionalKey(Schema.Json),
   groups: Schema.mutable(
     Schema.Array(
@@ -79,6 +79,8 @@ const prepare = (issuer: string) =>
     yield* sql`CREATE TABLE IF NOT EXISTS access_audit (
     sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_ms bigint NOT NULL,
     actor text NOT NULL, action text NOT NULL, target text NOT NULL)`;
+    yield* sql`CREATE INDEX IF NOT EXISTS access_enrollment_baseline
+      ON access_audit(sequence DESC) WHERE action='enrollment.rebaseline'`;
     yield* initializeAdminAuditInTransaction;
     const empty: State = {
       groups: [],

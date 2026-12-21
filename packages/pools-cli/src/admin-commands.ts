@@ -6,6 +6,7 @@ import type { AdminSession } from "./admin-http.ts";
 import { withAdmin } from "./admin-session.ts";
 import { connectAccount } from "./admin.ts";
 import type { Terminal } from "./cli.ts";
+import { prepareRebaseline } from "./rebaseline.ts";
 
 const reference = Schema.String.check(Schema.isUUID(4), Schema.isLowercased());
 const pageSize = 64;
@@ -165,6 +166,24 @@ export const runAdmin = async (
     });
     return;
   }
+  if (command === "rebaseline-enrollment" && args.length === 2) {
+    if (url === undefined) {
+      throw new NoticeError(
+        "Use --url with the trusted HTTPS gateway origin for enrollment rebaseline."
+      );
+    }
+    // Check all local paths before asking anyone to sign in.
+    const checked = prepareRebaseline(
+      target ?? "",
+      rt.env.ACCESS_CONFIG_FILE,
+      rt.env.POOL_NAME
+    );
+    await withAdmin(rt, url, (admin) => {
+      admin.rebaselineEnrollment(checked);
+    });
+    rt.tell("Enrollment rebaseline complete. Earlier usage days have no data.");
+    return;
+  }
   if ((command === "keys" || command === "models") && args.length === 1) {
     if (!rt.stderrTTY) {
       throw new NoticeError(
@@ -178,6 +197,6 @@ export const runAdmin = async (
     return;
   }
   throw new NoticeError(
-    "Use pools admin keys, revoke, status or models. See pools --help."
+    "Use pools admin keys, revoke, status, models or rebaseline-enrollment. See pools --help."
   );
 };

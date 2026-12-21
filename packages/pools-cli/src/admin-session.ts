@@ -7,6 +7,7 @@ import { adminPost, requireReply, unconfirmed } from "./admin-http.ts";
 import type { AdminSession } from "./admin-http.ts";
 import { loopbackCode } from "./admin-loopback.ts";
 import type { Terminal } from "./cli.ts";
+import { runRebaselineChild } from "./rebaseline.ts";
 
 export const adminWarning =
   "Approve only an administrator sign-in you started. Never share the callback address. Whoever started the sign-in can use it to finish.";
@@ -105,7 +106,7 @@ const authenticate = async (rt: Terminal, origin: string) => {
 export const withAdmin = async (
   rt: Terminal,
   url: string | undefined,
-  action: (admin: AdminSession) => Promise<void>
+  action: (admin: AdminSession) => Promise<void> | void
 ) => {
   const member = url === undefined ? await current(rt, true) : undefined;
   const origin = member?.origin ?? originOf(url);
@@ -132,6 +133,16 @@ export const withAdmin = async (
       containsSecret: (text) =>
         containsLoginValue(text) ||
         (member !== undefined && text.includes(member.session)),
+      rebaselineEnrollment: (command) => {
+        checkTime();
+        if (
+          runRebaselineChild(command, rt.node, session) === "already-verified"
+        ) {
+          throw new NoticeError(
+            "Enrollment is already verified. No changes were made."
+          );
+        }
+      },
       post: async (route, body) => {
         checkTime();
         return await adminPost(rt, origin, route, body, session);

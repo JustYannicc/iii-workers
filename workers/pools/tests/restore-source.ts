@@ -24,6 +24,7 @@ import { reportTakeover } from "../../gateway/src/team/usage-takeover.ts";
 import { setup } from "../../watch/src/monitor.ts";
 import { savePolicy } from "../../watch/src/policy.ts";
 import { readProject, readGauges } from "../../watch/src/queries.ts";
+import { restoreEnrollment } from "./restore-enrollment.ts";
 import type { prepare } from "./setup-logins.ts";
 import { captureForRestore } from "./setup-sampling.ts";
 
@@ -166,6 +167,7 @@ export const startSource = async (
 export const legacyEnrollment = async (
   db: Awaited<ReturnType<typeof prepare>>,
   database: "managed" | "restored",
+  dir: string,
   active?: Generation
 ) => {
   if (database === "managed") {
@@ -201,6 +203,9 @@ export const legacyEnrollment = async (
       database
     );
     assert.equal(error.reason, "incomplete_history");
+    if (database === "restored") {
+      await restoreEnrollment(db, dir, token, policy);
+    }
   } finally {
     if (!active) {
       await db.run("pool_writer", release(token), database);

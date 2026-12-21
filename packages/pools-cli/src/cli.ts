@@ -32,6 +32,7 @@ const help = [
   "pools admin revoke <uuid>",
   "pools admin models",
   "pools admin models set <provider> <model> <enable|disable> --revision <n>",
+  "pools admin rebaseline-enrollment <absolute-verified-release-directory> --url <origin>",
   "  Administrator commands open a separate browser sign-in. Use --url to select the trusted gateway.",
   "pools doctor  (one small inference request per provider)",
   "pools logout  (revoke session and all its keys)",
