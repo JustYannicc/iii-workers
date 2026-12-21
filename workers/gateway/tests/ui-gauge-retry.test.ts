@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 
 import { Effect, Option, Schema, Stream } from "effect";
+import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { CallFailed } from "iii-effect/contract";
 import { onTestFinished, test, vi } from "vitest";
 
-import { GaugeRetry, teamGauges } from "../src/team/panels-contract.ts";
+import {
+  GaugeRetry,
+  teamForecast,
+  teamGauges,
+} from "../src/team/panels-contract.ts";
 import { READ_TIMEOUT_MS } from "../ui/src/team/fresh-read.ts";
-import { gauges, gaugeRetryText } from "../ui/src/team/panels-state.ts";
+import type { Panel } from "../ui/src/team/fresh-read.ts";
+import {
+  forecastFor,
+  gauges,
+  gaugeRetryText,
+} from "../ui/src/team/panels-state.ts";
 
 const settle = async (registry: AtomRegistry.AtomRegistry) =>
   Option.getOrThrow(
@@ -20,15 +31,17 @@ const settle = async (registry: AtomRegistry.AtomRegistry) =>
   );
 
 for (const reason of ["busy", "timeout"] as const) {
-  test(`a ${reason} gauge clears old rows, explains the wait and retries only on request`, async () => {
+  test(`a ${reason} gauge clears old rows and offers a manual retry after bounded attempts`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const encode = Schema.encodeSync(
       Schema.toCodecJson(teamGauges.error ?? Schema.Never)
     );
     let calls = 0;
+    let blocked = false;
     const host = fakeConsole((id) => {
       assert.equal(id, teamGauges.id);
       calls += 1;
-      if (calls === 2) {
+      if (blocked) {
         throw typedFailure(id, encode(new GaugeRetry({ reason })));
       }
       return {
@@ -40,11 +53,14 @@ for (const reason of ["busy", "timeout"] as const) {
     const registry = host.registry();
     onTestFinished(() => {
       registry.dispose();
+      vi.useRealTimers();
     });
     registry.mount(gauges.panel);
     const initial = await settle(registry);
     assert.equal(initial.kind, "shown");
+    blocked = true;
     registry.set(gauges.retry, undefined);
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
     const failure = await settle(registry);
     assert.ok(failure.kind === "failed");
     assert.ok(!("value" in failure));
@@ -54,12 +70,81 @@ for (const reason of ["busy", "timeout"] as const) {
         ? "The capacity planner is busy. Try again in a moment."
         : "The capacity check took too long. Try again."
     );
-    assert.equal(calls, 2);
+    const attempts = reason === "busy" ? 6 : 1;
+    assert.equal(calls, attempts + 1);
+    blocked = false;
     registry.set(gauges.retry, undefined);
     const recovered = await settle(registry);
     assert.equal(recovered.kind, "shown");
-    assert.equal(calls, 3);
+    assert.equal(calls, attempts + 2);
   });
+}
+
+const busy = (id: string) => {
+  if (id === teamGauges.id) {
+    const encode = Schema.encodeSync(
+      Schema.toCodecJson(teamGauges.error ?? Schema.Never)
+    );
+    return typedFailure(id, encode(new GaugeRetry({ reason: "busy" })));
+  }
+  assert.equal(id, teamForecast.id);
+  const encode = Schema.encodeSync(
+    Schema.toCodecJson(teamForecast.error ?? Schema.Never)
+  );
+  return typedFailure(
+    id,
+    encode(
+      new CallFailed({
+        code: "ForecastBusy",
+        functionId: id,
+        message: "Capacity planner busy",
+      })
+    )
+  );
+};
+
+for (const page of ["gauges", "forecast"] as const) {
+  for (const outcome of ["released", "busy", "stalled"] as const) {
+    test(`${page} keeps one deadline when the monitor slot is ${outcome}`, async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const panel: Atom.Atom<Panel<unknown>> =
+        page === "gauges" ? gauges.panel : forecastFor(0).panel;
+      const pending = Promise.withResolvers<never>();
+      let held = true;
+      const host = fakeConsole(async (id) => {
+        if (held) {
+          throw busy(id);
+        }
+        if (outcome === "stalled") {
+          return await pending.promise;
+        }
+        return page === "gauges"
+          ? { providers: [] }
+          : { asOf: null, enrolled: null, stages: [] };
+      });
+      const registry = host.registry();
+      onTestFinished(() => {
+        registry.dispose();
+        vi.useRealTimers();
+      });
+      registry.mount(panel);
+      await vi.advanceTimersByTimeAsync(8000);
+      assert.deepEqual(registry.get(panel), { kind: "reading" });
+      assert.equal(host.calls.length, 5);
+      held = outcome === "busy";
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 8000);
+      const result = registry.get(panel);
+      if (outcome === "released") {
+        assert.equal(result.kind, "shown");
+      } else {
+        assert.ok(result.kind === "failed");
+        assert.equal(result.timedOut, outcome === "stalled");
+        assert.equal(result.busy === true, outcome === "busy");
+      }
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+      assert.equal(host.calls.length, 6);
+    });
+  }
 }
 
 test("the dashboard deadline also explains that the gauge can be retried", async () => {
