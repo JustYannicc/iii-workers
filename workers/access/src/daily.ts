@@ -7,13 +7,14 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { dailyEnrollment, DailyEnrollmentError, maxDays } from "./contracts.ts";
 import type { EnrollmentWindow } from "./contracts.ts";
+import { enrollmentDigest } from "./enrollment.ts";
 
 const hour = 3_600_000;
 const onGrid = (ms: number) => Number.isSafeInteger(ms) && ms % 900_000 === 0;
 
 interface Snapshot {
   cutoff: number;
-  total: number;
+  total: number | null;
 }
 
 const fail = (reason: DailyEnrollmentError["reason"]) =>
@@ -31,13 +32,15 @@ const snapshots = (cutoffs: readonly number[], end: number) =>
       )
       SELECT d.cutoff::float8 AS cutoff, sum(c.enrolled)::float8 AS total
       FROM jsonb_array_elements_text(${JSON.stringify(cutoffs)}::jsonb) AS d(cutoff)
-      CROSS JOIN teams t
-      CROSS JOIN LATERAL (
+      LEFT JOIN teams t ON true
+      LEFT JOIN LATERAL (
         SELECT enrolled FROM access_enrollment
         WHERE team = t.team AND at_ms < d.cutoff::bigint
         ORDER BY at_ms DESC LIMIT 1
-      ) c
+      ) c ON true
       WHERE ${end}::bigint <= extract(epoch FROM statement_timestamp()) * 1000
+        AND (SELECT document::jsonb->>'enrollmentDigest' FROM access_directory WHERE singleton)
+          = ${enrollmentDigest(sql)}
       GROUP BY d.cutoff`;
   });
 
@@ -86,12 +89,12 @@ export const readDaily = (
       if (total === undefined) {
         return yield* fail("incomplete_history");
       }
-      if (!Number.isSafeInteger(total) || total < 0) {
+      if (total !== null && (!Number.isSafeInteger(total) || total < 0)) {
         return yield* fail("unavailable");
       }
       days.push({ from, to, total });
     }
-    return { days };
+    return { verified: true as const, days };
   });
 
 export const offlineDaily = implement(dailyEnrollment, () =>
@@ -108,6 +111,13 @@ export const dailyHandler = (token: Generation) => {
       }
       const log = yield* EvlogLogger;
       const result = yield* readDaily(input, token).pipe(
+        Effect.tapError((error) =>
+          error.reason === "incomplete_history"
+            ? Effect.logWarning(
+                "Cannot verify enrollment. Check the report clock and restore intact Access history from a verified backup."
+              )
+            : Effect.void
+        ),
         gate.withPermits(1),
         Effect.timeoutOrElse({
           duration: "5 seconds",

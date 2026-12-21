@@ -1,0 +1,63 @@
+import { Effect } from "effect";
+import type { Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { counts, digest } from "./keys.ts";
+import type { Transaction } from "./keys.ts";
+
+// Same order and encoding as the restore check. The directory keeps the
+// expected digest separately from the rows, including for an empty history.
+export const enrollmentDigest = (sql: SqlClient.SqlClient) =>
+  sql`(SELECT encode(sha256(convert_to(coalesce(string_agg(
+    encode(convert_to(team,'UTF8'),'hex') || ':' || at_ms || ':' || enrolled,
+    ',' ORDER BY team COLLATE "C", at_ms), ''), 'UTF8')), 'hex')
+    FROM access_enrollment)`;
+
+const history = Effect.gen(function* readDigest() {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    value: string;
+  }>`SELECT ${enrollmentDigest(sql)} AS value`;
+  if (!row) {
+    return yield* Effect.die(new Error("Missing enrollment digest"));
+  }
+  return row.value;
+});
+
+// Under the directory lock, before writing the document in the same
+// transaction. A damaged history must never become trusted on the next
+// change. Keep recording changes and let credential operations proceed.
+export const recordCounts = (
+  tx: Transaction,
+  expected: Schema.Json | undefined
+) =>
+  Effect.gen(function* persistCounts() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`LOCK TABLE access_enrollment IN SHARE ROW EXCLUSIVE MODE`;
+    const before = yield* history;
+    const intact = before === (expected === undefined ? digest("") : expected);
+    const last = yield* sql<{ team: string; enrolled: number }>`
+    SELECT DISTINCT ON (team) team,enrolled FROM access_enrollment ORDER BY team,at_ms DESC`;
+    const next = counts(tx.state, tx.policy);
+    for (const row of last) {
+      if (!next.has(row.team)) {
+        next.set(row.team, 0);
+      }
+    }
+    let changed = false;
+    for (const [team, count] of next) {
+      if (last.find((row) => row.team === team)?.enrolled !== count) {
+        yield* sql`INSERT INTO access_enrollment VALUES (${team},${tx.now}::bigint,${count})
+        ON CONFLICT (team,at_ms) DO UPDATE SET enrolled=excluded.enrolled`;
+        changed = true;
+      }
+    }
+    if (!intact) {
+      // Preserve legacy backups without letting a damaged verified store
+      // pass the restore check. Neither state can restart tracking.
+      return expected === undefined || expected === "unverified"
+        ? "unverified"
+        : null;
+    }
+    return changed ? yield* history : before;
+  });

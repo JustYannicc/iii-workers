@@ -50,6 +50,7 @@ const run = async (options: {
       to: range.to + Number(options.failure === "wrong"),
     }));
     return Effect.succeed({
+      verified: true as const,
       days: options.failure === "short" ? days.slice(1) : days,
     });
   });

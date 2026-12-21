@@ -91,8 +91,9 @@ test("rejects the historical off-grid midnight in Monrovia in 1971", () => {
   );
 });
 
-test("the wire contract only encodes window bounds and the pool headcount", () => {
+test("the wire requires verified history and omits team and user details", () => {
   const result = {
+    verified: true as const,
     days: [
       {
         ...day,
@@ -103,8 +104,14 @@ test("the wire contract only encodes window bounds and the pool headcount", () =
     ],
   };
   assert.deepEqual(Schema.encodeSync(dailyEnrollment.json.output)(result), {
+    verified: true,
     days: [{ ...day, total: 2 }],
   });
+  const valid = Schema.is(dailyEnrollment.json.output);
+  const numeric = { days: [{ ...day, total: 2 }] };
+  assert.equal(valid(numeric), false);
+  assert.equal(valid({ ...numeric, verified: false }), false);
+  assert.equal(valid({ ...numeric, verified: true }), true);
 });
 
 test("without configuration the internal read fails closed", async () => {

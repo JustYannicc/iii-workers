@@ -75,7 +75,10 @@ const world = async (
     vi.unstubAllEnvs();
   });
   const enrollment = implement(dailyEnrollment, ({ windows }) =>
-    Effect.succeed({ days: windows.map((range) => ({ ...range, total: 6 })) })
+    Effect.succeed({
+      verified: true as const,
+      days: windows.map((range) => ({ ...range, total: 6 })),
+    })
   );
   const source = usageHandler(({ from, to }) =>
     Effect.succeed({

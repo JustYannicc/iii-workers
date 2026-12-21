@@ -22,7 +22,7 @@ import type { Cluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import { catalog } from "../src/restore/inventory.ts";
 import { layout } from "../src/restore/layout.ts";
 import { checkCutoffs } from "./restore-cutoffs.ts";
-import { startSource } from "./restore-source.ts";
+import { legacyEnrollment, startSource } from "./restore-source.ts";
 import { writerStates } from "./restore-writer.ts";
 import { passwords, prepare } from "./setup-logins.ts";
 import { restartRestoredWriter } from "./setup-reader.ts";
@@ -244,6 +244,7 @@ const drill = async (cluster: Cluster) => {
   assert.ok(restartFrom === end || restartFrom === end + quarter);
   policy(firstBucket, restartFrom);
   run("capture", "managed", "missing_or_live_lease");
+  await legacyEnrollment(db, "managed", token);
   await db.run("pool_writer", release(token));
   fencedAtMs = Date.now();
   await db.run(
@@ -380,6 +381,10 @@ const drill = async (cluster: Cluster) => {
   run("capture", "managed");
   await clone();
   run("check", "restored");
+  await admin("GRANT CONNECT ON DATABASE restored TO pool_access, pool_writer");
+  await legacyEnrollment(db, "restored");
+  console.log("Legacy enrollment remains unverified after restore");
+  await clone();
   await target("DROP TABLE pool_tool_weeks");
   run("check", "restored", "managed_content_changed");
   await clone();

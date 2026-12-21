@@ -32,7 +32,9 @@ const Figures = ({ current }: { current: UsageReport["current"] }) => {
   if (current.state === "missing") {
     return (
       <output className="pool-caption pool-status">
-        Missing data for this period.
+        {current.enrollment === "unobserved"
+          ? "No enrollment data for this period yet."
+          : "Missing data for this period."}
       </output>
     );
   }
@@ -149,6 +151,11 @@ export const UsageSummary = ({
               Refresh
             </Button>
           </div>
+          {panel.value.current.enrollment === "partial" && (
+            <p className="pool-caption">
+              No data for days before enrollment tracking began.
+            </p>
+          )}
           <Figures current={panel.value.current} />
         </>
       )}
@@ -158,8 +165,8 @@ export const UsageSummary = ({
         people were active together. Zero can still mean one or two people used
         the pool. Figures appear no earlier than 65 minutes after local
         midnight. Totals skip missing days, including days when the team writer
-        restarted. The average uses each day’s enrollment, even on missing days.
-        Some teams may be omitted.
+        restarted. The average needs an enrollment count for every day, even on
+        missing days. Some teams may be omitted.
       </details>
     </section>
   );

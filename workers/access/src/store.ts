@@ -10,8 +10,9 @@ import {
   privateTransaction,
 } from "iii-effect-adapters/private-sql";
 
+import { recordCounts } from "./enrollment.ts";
 import { DeniedError } from "./error.ts";
-import { counts, digest } from "./keys.ts";
+import { digest } from "./keys.ts";
 import type { State, Transaction } from "./keys.ts";
 import type { Policy } from "./trust.ts";
 
@@ -22,6 +23,7 @@ interface Snapshot {
 }
 
 const stored = Schema.Struct({
+  enrollmentDigest: Schema.optionalKey(Schema.Json),
   groups: Schema.mutable(
     Schema.Array(
       Schema.Struct({
@@ -86,25 +88,6 @@ const prepare = (issuer: string) =>
       revision: 0,
     };
     yield* sql`INSERT INTO access_directory VALUES (true,${issuer},'',${JSON.stringify(empty)}) ON CONFLICT DO NOTHING`;
-  });
-
-const recordCounts = (tx: Transaction) =>
-  Effect.gen(function* persistCounts() {
-    const sql = yield* SqlClient.SqlClient;
-    const last = yield* sql<{ team: string; enrolled: number }>`
-    SELECT DISTINCT ON (team) team,enrolled FROM access_enrollment ORDER BY team,at_ms DESC`;
-    const next = counts(tx.state, tx.policy);
-    for (const row of last) {
-      if (!next.has(row.team)) {
-        next.set(row.team, 0);
-      }
-    }
-    for (const [team, count] of next) {
-      if (last.find((row) => row.team === team)?.enrolled !== count) {
-        yield* sql`INSERT INTO access_enrollment VALUES (${team},${tx.now}::bigint,${count})
-        ON CONFLICT (team,at_ms) DO UPDATE SET enrolled=excluded.enrolled`;
-      }
-    }
   });
 
 export type Fence = Effect.Effect<void, unknown, SqlClient.SqlClient>;
@@ -173,12 +156,13 @@ export const store = (policy: Policy, fence: Fence) => {
           if (!clock || !Schema.is(Schema.NonEmptyString)(clock.version)) {
             return yield* Effect.fail(new DeniedError(503));
           }
-          const state: State = yield* Schema.decodeUnknownEffect(
-            Schema.fromJsonString(stored)
-          )(row.document).pipe(
-            // A schema failure can contain the entire directory.
-            Effect.mapError(() => new DeniedError(503, "unavailable"))
-          );
+          const { enrollmentDigest: expectedDigest, ...state } =
+            yield* Schema.decodeUnknownEffect(Schema.fromJsonString(stored))(
+              row.document
+            ).pipe(
+              // A schema failure can contain the entire directory.
+              Effect.mapError(() => new DeniedError(503, "unavailable"))
+            );
           if (clock.version !== expectedRow && clock.version !== writtenRow) {
             directoryInstance = {};
           }
@@ -212,7 +196,11 @@ export const store = (policy: Policy, fence: Fence) => {
                 ? error
                 : new DeniedError(400, "invalid_request"),
           });
-          const document = JSON.stringify(state);
+          const enrollmentDigest =
+            initialize || revision !== state.revision
+              ? yield* recordCounts(tx, expectedDigest)
+              : expectedDigest;
+          const document = JSON.stringify({ ...state, enrollmentDigest });
           if (document !== row.document || row.fingerprint !== fingerprint) {
             writing = true;
             const [updated] = yield* sql<{
@@ -229,9 +217,6 @@ export const store = (policy: Policy, fence: Fence) => {
               );
             }
             writtenRow = updated.version;
-          }
-          if (initialize || revision !== state.revision) {
-            yield* recordCounts(tx);
           }
           for (const { actor, action, target } of tx.audit) {
             writing = true;

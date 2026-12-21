@@ -141,13 +141,24 @@ const dayOf = (range: Range, { rows, lost }: Coverage) => {
 const period = (
   days: readonly Range[],
   coverage: Coverage,
-  personDays: number,
+  enrollment: { personDays: number; unobserved: number },
   breakdown: boolean,
   releasedTo: number
 ): UsagePeriod => {
   const from = days[0]?.from ?? 0;
   const to = days.at(-1)?.to ?? 0;
+  const { personDays, unobserved } = enrollment;
+  const prefix =
+    unobserved > 0
+      ? {
+          enrollment:
+            unobserved === days.length
+              ? ("unobserved" as const)
+              : ("partial" as const),
+        }
+      : {};
   const missing: UsagePeriod = {
+    ...prefix,
     from,
     to,
     state: "missing",
@@ -160,8 +171,8 @@ const period = (
   const held = new Set<string>();
   let certified = false;
   let unavailable = false;
-  for (const range of days) {
-    if (range.to > releasedTo) {
+  for (const [index, range] of days.entries()) {
+    if (index < unobserved || range.to > releasedTo) {
       unavailable = true;
       continue;
     }
@@ -189,12 +200,13 @@ const period = (
   }
   const figures = published(pool);
   return {
+    ...prefix,
     from,
     to,
     state: "complete",
     pool: figures,
     tokensPerPersonPerDay:
-      personDays === 0 ? null : figures.tokens / personDays,
+      unobserved > 0 || personDays === 0 ? null : figures.tokens / personDays,
     teams: breakdown
       ? [...teams]
           .filter(([team]) => !held.has(team))
@@ -224,7 +236,7 @@ export const usageAnswer = (
     readonly window: ReturnType<typeof usageWindow>;
     readonly days: Days;
     readonly zone: string;
-    readonly enrollment: readonly (Range & { readonly total: number })[];
+    readonly enrollment: readonly (Range & { readonly total: number | null })[];
     readonly breakdown: boolean;
   }
 ): UsageReport => {
@@ -232,28 +244,42 @@ export const usageAnswer = (
   if (enrollment.length !== window.ranges.length) {
     throw new Error("Incomplete enrollment");
   }
+  let observed = false;
   const readPeriod = (start: number) => {
     const ranges = window.ranges.slice(start, start + days);
     // Include every closing headcount, even on days without a release.
     // Otherwise the denominator itself identifies excluded days.
     let personDays = 0;
+    let unobserved = 0;
     for (const [index, range] of ranges.entries()) {
       const closing = enrollment[start + index];
+      if (!closing || closing.from !== range.from || closing.to !== range.to) {
+        throw new Error("Incomplete enrollment");
+      }
+      if (closing.total === null && !observed) {
+        unobserved += 1;
+        continue;
+      }
       if (
-        !closing ||
-        closing.from !== range.from ||
-        closing.to !== range.to ||
+        closing.total === null ||
         !Number.isSafeInteger(closing.total) ||
         closing.total < 0
       ) {
         throw new Error("Incomplete enrollment");
       }
+      observed = true;
       personDays += closing.total;
     }
     if (!Number.isSafeInteger(personDays)) {
       throw new TypeError("Invalid enrollment");
     }
-    return period(ranges, options, personDays, breakdown, window.releasedTo);
+    return period(
+      ranges,
+      options,
+      { personDays, unobserved },
+      breakdown,
+      window.releasedTo
+    );
   };
   const previous = readPeriod(0);
   const current = readPeriod(days);
