@@ -5,6 +5,8 @@ import shared from "../../vitest.config.ts";
 
 export default {
   ...shared,
+  // check:runners reads this package’s test paths from the config source.
+  test: { ...shared.test, include: ["tests/**/*.test.ts"] },
   resolve: {
     alias: [
       {
