@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { accumulate, empty } from "../src/aggregate.ts";
+import { empty } from "../src/aggregate.ts";
 import type { Summary } from "../src/aggregate.ts";
+import { compact } from "../src/cells.ts";
 import { bounds, quarter } from "../src/contracts.ts";
 import type { Turn } from "../src/contracts.ts";
 import { hourlyRows } from "../src/hourly-cells.ts";
@@ -21,6 +22,7 @@ interface StoredCell {
   readonly provider: string;
   readonly model: string;
   readonly summary: Loose;
+  readonly measuredTokens?: number;
 }
 type Cells = readonly StoredCell[] | string;
 
@@ -259,18 +261,57 @@ test("cells the writer builds from real priced attempts are always kept", () => 
     ];
     const cost: Cost | null = draw() < 0.1 ? null : pick(catalogs);
     const attempts = run === 0 ? 2000 : 1 + Math.floor(draw() ** 2 * 50);
-    const built = empty();
-    for (let i = 0; i < attempts; i += 1) {
-      accumulate(built, attempt(cost));
+    const built = compact(
+      Array.from({ length: attempts }, () => attempt(cost))
+    );
+    assert.equal(built.length, 1);
+    assert.deepEqual(
+      kept(hourOf(from, structuredClone(built))),
+      whole(from),
+      `run ${run}`
+    );
+  }
+});
+
+test("the measured total agrees with both known token counts", () => {
+  for (const stored of [
+    cell(),
+    { ...cell(), summary: older() },
+    cell({ allFreshUsd: null, cacheSavingsUsd: null }),
+  ]) {
+    assert.deepEqual(
+      kept(hourOf(from, [{ ...stored, measuredTokens: 120 }])),
+      whole(from)
+    );
+    for (const measuredTokens of [119, 121]) {
+      assert.deepEqual(kept(hourOf(from, [{ ...stored, measuredTokens }])), []);
     }
-    // A copy, as the stored cell is a separate value. JSON keeps these
-    // numbers exactly, so the database's jsonb round trip changes nothing.
-    const stored: StoredCell = structuredClone({
-      team: "example",
-      provider: "one",
-      model: "small",
-      summary: built,
-    });
-    assert.deepEqual(kept(hourOf(from, [stored])), whole(from), `run ${run}`);
+  }
+});
+
+test("an incomplete attempt adds nothing to the measured total", () => {
+  const unknown = {
+    estimatedUsd: null,
+    allFreshUsd: null,
+    cacheSavingsUsd: null,
+  };
+  const limit = 2_147_483_647;
+  for (const [changes, maximum] of [
+    [{ input: null }, 0],
+    [{ output: null }, 0],
+    [{ attempts: 2, input: null }, limit + 20],
+    [{ attempts: 2, output: null }, limit + 100],
+    [{ attempts: 2, input: null, output: null }, 2 * limit],
+    [{ attempts: 2, input: null, output: limit + 10 }, 2 * limit],
+  ] as const) {
+    const stored = cell({ ...unknown, ...changes });
+    assert.deepEqual(kept(hourOf(from, [stored])), whole(from));
+    assert.deepEqual(
+      kept(hourOf(from, [{ ...stored, measuredTokens: maximum }])),
+      whole(from)
+    );
+    for (const measuredTokens of [-1, 0.5, maximum + 1]) {
+      assert.deepEqual(kept(hourOf(from, [{ ...stored, measuredTokens }])), []);
+    }
   }
 });

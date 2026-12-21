@@ -231,6 +231,20 @@ const verify = Effect.gen(function* verifyLedger() {
       },
     ]
   );
+  const mixedBucket = bucket + 2 * quarter;
+  for (const output of [null, 10, null]) {
+    yield* record({
+      deliveryId: randomUUID(),
+      turn: { ...turn, bucket: mixedBucket, output },
+    });
+  }
+  yield* seal({ ...confirmation, bucket: mixedBucket });
+  assert.deepEqual(
+    yield* sql`
+    SELECT cells #> '{0,measuredTokens}' AS measured, cells #> '{0,summary,output}' AS output
+    FROM ledger_intervals WHERE bucket=${mixedBucket}`,
+    [{ measured: 90, output: null }]
+  );
   const before = yield* report({ days: 90 }, callback);
   assert.equal(before.current.state, "missing");
   const { from } = before.previous;
