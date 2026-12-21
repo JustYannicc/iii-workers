@@ -62,9 +62,12 @@ func (g *activity) leave() {
 	g.done = nil
 }
 
-// busy reports, without waiting, whether a credential change holds the slot.
-func (g *activity) busy() bool {
+// busyOr reports, without waiting, whether a credential change holds the
+// slot or, failing that, what held says. Every change of state that held reads
+// happens while a change holds the slot, so this one lock makes both one
+// consistent look.
+func (g *activity) busyOr(held func() bool) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.changing
+	return g.changing || held()
 }
