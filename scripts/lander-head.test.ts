@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { beforeAll, test } from "vitest";
+import { afterAll, beforeAll, test } from "vitest";
 
 // Run pick against a local origin. Only GitHub's API is simulated. The second read
 // happens after Git has returned a different commit for the pull ref.
@@ -68,7 +68,7 @@ if (args.includes("graphql")) {
 }
 `;
 
-const pick = () => {
+const setup = () => {
   const directory = mkdtempSync(path.join(tmpdir(), "lander-head-"));
   const origin = path.join(directory, "origin");
   const checkout = path.join(directory, "checkout");
@@ -98,6 +98,9 @@ const pick = () => {
       }
     ).trim();
   const remote = (...args: string[]) => git(origin, ...args);
+  const cleanup = () => {
+    rmSync(directory, { force: true, recursive: true });
+  };
   try {
     mkdirSync(origin);
     mkdirSync(checkout);
@@ -174,42 +177,63 @@ const pick = () => {
         tree,
       };
     };
-    const ordinary = run({ 8: normal });
-    const limited = run({ 8: normal, 10: head });
-    const blocked = run({ 9: workflow });
-    const movedLate = run({ 11: head, 12: normal });
-    const recovered = run(heads);
     return {
-      blocked,
+      cleanup,
       head,
-      limited,
+      heads,
       missing,
-      movedLate,
       normal,
-      ordinary,
-      recovered,
+      run,
       stale,
       tree: remote("rev-parse", `${head}^{tree}`),
       workflow,
     };
-  } finally {
-    rmSync(directory, { force: true, recursive: true });
+  } catch (error) {
+    cleanup();
+    throw error;
   }
 };
 
-let result: ReturnType<typeof pick>;
+type Fixture = ReturnType<typeof setup>;
+type PickResult = ReturnType<Fixture["run"]>;
+let fixture: Fixture;
+let ordinary: PickResult;
+let limited: PickResult;
+let blocked: PickResult;
+let movedLate: PickResult;
+let recovered: PickResult;
+
+// Five picks together can exceed Vitest's hook timeout. Keep their order on
+// one origin: the rate-limited pick must leave the ordinary pick's tree intact.
 beforeAll(() => {
-  result = pick();
+  fixture = setup();
+});
+afterAll(() => {
+  fixture?.cleanup();
+});
+
+beforeAll(() => {
+  ordinary = fixture.run({ 8: fixture.normal });
+  limited = fixture.run({ 8: fixture.normal, 10: fixture.head });
+});
+
+beforeAll(() => {
+  blocked = fixture.run({ 9: fixture.workflow });
+  movedLate = fixture.run({ 11: fixture.head, 12: fixture.normal });
+});
+
+beforeAll(() => {
+  recovered = fixture.run(fixture.heads);
 });
 
 test("a matching pull ref needs only the usual candidate read", () => {
-  const { normal, ordinary } = result;
+  const { normal } = fixture;
   assert.equal(ordinary.calls.match(/pr view 8 /gu)?.length, 1);
   assert.ok(ordinary.output.includes(`"head":"${normal}","number":8`));
 });
 
 test("a stale pull ref proves the queued commit and pushes its tree", () => {
-  const { recovered, head, tree, stale } = result;
+  const { head, tree, stale } = fixture;
   assert.ok(
     recovered.output.includes(`"head":"${head}","number":7`),
     recovered.log
@@ -220,14 +244,13 @@ test("a stale pull ref proves the queued commit and pushes its tree", () => {
 });
 
 test("a missing commit is visible and does not block the next entry", () => {
-  const { recovered, missing } = result;
+  const { missing } = fixture;
   assert.match(recovered.log, /::warning.*#1 /u);
   assert.ok(recovered.summary.includes(missing));
   assert.match(recovered.log, /#7: .*prefix-1/u);
 });
 
 test("movement, cancellation, a failed read, closure and pending CI cannot use a stale ref", () => {
-  const { recovered } = result;
   assert.match(recovered.log, /#2 .*moved/u);
   assert.equal(recovered.calls.match(/issues\/3\/comments\?/gu)?.length, 2);
   for (const number of [2, 4, 5, 6, 7]) {
@@ -241,7 +264,7 @@ test("movement, cancellation, a failed read, closure and pending CI cannot use a
 });
 
 test("a workflow change behind a stale ref still needs a manual merge", () => {
-  const { blocked, workflow } = result;
+  const { workflow } = fixture;
   assert.ok(
     blocked.calls.includes(
       `body=Not landed at ${workflow}: it changes GitHub workflows`
@@ -252,7 +275,6 @@ test("a workflow change behind a stale ref still needs a manual merge", () => {
 });
 
 test("a rate limit during fallback pauses before cleanup or staging any ready head", () => {
-  const { limited, ordinary } = result;
   assert.equal(limited.output, "paused=true\n");
   assert.equal(limited.tree, ordinary.tree);
   assert.match(limited.log, /git_push=0/u);
@@ -260,7 +282,7 @@ test("a rate limit during fallback pauses before cleanup or staging any ready he
 });
 
 test("a push during the remaining API reads prevents staging the earlier head", () => {
-  const { movedLate, normal, head } = result;
+  const { normal, head } = fixture;
   assert.ok(
     movedLate.output.includes(`"head":"${normal}","number":12`),
     movedLate.log
