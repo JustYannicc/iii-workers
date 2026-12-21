@@ -50,7 +50,7 @@ test.each([
   ["POOLS_SOCKET", ""],
   ["POOLS_PEER_GID", ""],
   ["POOLS_PEER_UID", ""],
-  ["POOLS_DEV_UNVERIFIED_PEER", "1"],
+  ["POOLS_UNUSED", "1"],
   ["POOL_NAME", "example"],
   ["POOL_LEASE_MS", ""],
   ["ACCESS_PORT", "39871"],
