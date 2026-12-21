@@ -8,6 +8,14 @@ A restored lease may still be live even after the source has stopped. Waiting fo
 
 Use these commands for a [managed PostgreSQL 18 installation](../../examples/pool-runtime/managed/database.md) after Pools, Access and Watch have initialized. Run from the root of a trusted checkout with its pinned Node and dependencies, outside every worker. No engine is involved. **A match never opens traffic, releases a hold or authorizes replay.**
 
+### What a match means
+
+A target passes only if its content equals the signed capture, table by table, for the selected scope. The managed check includes which optional tables were absent. The telemetry check compares only the independently configured subset and refuses any lease relation.
+
+Each command reads one read-only, repeatable-read snapshot with a role that cannot write pool data. It checks for other sessions and prepared transactions in that database before and after extraction. Capture and managed checks also require an expired lease. The commands keep signing keys, pins and evidence out of terminal output, logs and working trees. Disable the reader after every command as described below. No restore code runs in the Pools worker.
+
+**The tool cannot prove the pool was stopped.** The fence is the operator’s attestation. The cutoff checks are a tripwire for a wrongly recorded fence time in common cases. They are not exhaustive and do not prove shutdown. Activity after capture is outside the snapshot. Reconciling it is the operator’s separate step, even after a match.
+
 ### 1. Establish trust before a backup
 
 Use a dedicated, trusted UTF-8 database per pool with the documented owner names. Establish the database assignment independently on both servers. Check the schema, column definitions, constraints, indexes, views, functions, ownership and runtime grants against the trusted installation. Restore only trusted definitions. Do not execute SQL from an unknown archive. Protect database logs, disable bind parameter and error detail logging and keep shell tracing off.

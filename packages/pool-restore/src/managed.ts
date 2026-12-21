@@ -55,13 +55,35 @@ export interface Usage {
 }
 export interface Managed {
   readonly snapshot: AccessSnapshot;
-  readonly inventory: Bundle["inventory"];
 }
 export interface Extraction {
+  readonly inventory: Bundle["inventory"];
   readonly usage: Usage;
   readonly databaseTimeMs: number;
   readonly managed?: Managed;
 }
+
+export const restartTables = [
+  "gateway_usage_progress",
+  "gateway_usage_ranges",
+  "gateway_usage_admissions",
+  "ledger_usage_losses",
+] as const;
+export const telemetryTables = (coverage: Policy["coverage"]) => {
+  const names = [
+    "gateway_outbox",
+    "ledger_attempts",
+    "ledger_intervals",
+    "ledger_rates",
+  ];
+  if (coverage.toolWeeks) {
+    names.push("ledger_tool_weeks");
+  }
+  if (coverage.restartFrom !== undefined) {
+    names.push("gateway_usage_writer", ...restartTables);
+  }
+  return names.map((name) => `public.${name}`);
+};
 
 const digest = (value: Schema.Json) =>
   createHash("sha256").update(canonical(value)).digest("hex");
@@ -97,7 +119,7 @@ export const capture = (
     point: at,
     access: { message: access, signature: sign("access", access) },
     telemetry: { message: usage, signature: sign("telemetry", usage) },
-    inventory: data.managed.inventory,
+    inventory: data.inventory,
   };
   return readBundle({
     ...body,
@@ -178,7 +200,7 @@ export const compareRestore = (
     if (result.status === "hold") {
       return result.reason;
     }
-    if (digest(data.managed.inventory) !== digest(evidence.inventory)) {
+    if (digest(data.inventory) !== digest(evidence.inventory)) {
       return "managed_content_changed";
     }
   }
@@ -186,5 +208,22 @@ export const compareRestore = (
   const result = compare(usage, evidence.telemetry, coverage, {
     ...data.usage,
   });
-  return result.status === "hold" ? result.reasons.join(", ") : undefined;
+  if (result.status === "hold") {
+    return result.reasons.join(", ");
+  }
+  if (target === "telemetry") {
+    const names = telemetryTables(coverage);
+    if (
+      Object.keys(data.inventory).length !== names.length ||
+      names.some(
+        (name) =>
+          data.inventory[name] === null ||
+          data.inventory[name] === undefined ||
+          data.inventory[name] !== evidence.inventory[name]
+      )
+    ) {
+      return "managed_content_changed";
+    }
+  }
+  return undefined;
 };
