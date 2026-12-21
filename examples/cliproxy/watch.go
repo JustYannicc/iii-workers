@@ -243,11 +243,7 @@ func (a *slot) watch() {
 func (a *slot) poll(watching context.Context, limit time.Duration, started time.Time, looks chan<- look) {
 	ctx, cancel := context.WithTimeout(watching, limit)
 	defer cancel()
-	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", "")
-	// The final stream can end before the watch accepts this answer.
-	if err == nil {
-		a.stopObservationUnless(raw)
-	}
+	raw, err := a.readRaw(ctx, "")
 	select {
 	case looks <- look{started: started, raw: raw, err: err}:
 	case <-watching.Done():

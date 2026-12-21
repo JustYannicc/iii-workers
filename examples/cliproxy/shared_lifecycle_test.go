@@ -134,25 +134,42 @@ func TestSharedReset(t *testing.T) {
 }
 
 func TestSharedIncompatiblePeer(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f, a, b := sharedPair(t, "codex", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, quotaBody("codex", 10)) })
-		a.probe(t.Context())
-		time.Sleep(time.Second)
-		b.probe(t.Context())
-		checkAdmission(t, a, false)
-		checkAdmission(t, b, false)
-		for _, c := range f.capabilities(t.Context()) {
-			if c.Status != "unknown_quota" {
-				t.Fatal("inconsistent reset was hidden")
-			}
-		}
-		if !b.forget(t.Context()) {
-			t.Fatal("forget failed")
-		}
-		f.store.data[b.Account] = "pool-v1.empty." + strings.Repeat("b", 64)
-		checkAdmission(t, b, false)
-		checkAdmission(t, a, true)
-	})
+	for _, source := range []string{"admit", "start", "readiness", "watch"} {
+		t.Run(source, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f, a, b := sharedPair(t, "codex", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, quotaBody("codex", 10)) })
+				a.probe(t.Context())
+				time.Sleep(time.Second)
+				b.probe(t.Context())
+				checkAdmission(t, a, false)
+				checkAdmission(t, b, false)
+				for _, c := range f.capabilities(t.Context()) {
+					if c.Status != "unknown_quota" {
+						t.Fatal("inconsistent reset was hidden")
+					}
+				}
+				if !b.forget(t.Context()) {
+					t.Fatal("forget failed")
+				}
+				f.store.data[b.Account] = "pool-v1.empty." + strings.Repeat("b", 64)
+				switch source {
+				case "admit":
+					checkAdmission(t, b, false)
+				case "start":
+					if _, err := b.start(t.Context(), session); err != nil {
+						t.Fatal("could not start sign-in")
+					}
+				case "readiness":
+					if !b.readable(t.Context(), "") {
+						t.Fatal("retired slot unreadable")
+					}
+				case "watch":
+					b.poll(t.Context(), time.Second, time.Now(), make(chan look, 1))
+				}
+				checkAdmission(t, a, true)
+			})
+		})
+	}
 }
 
 func TestSharedPassiveProbeCannotChangeAdmission(t *testing.T) {
@@ -169,6 +186,44 @@ func TestSharedPassiveProbeCannotChangeAdmission(t *testing.T) {
 		if getSnapshot(t, f.pool).Inventory[0].Windows[1].Remaining != 0 {
 			t.Fatal("passive read did not observe zero")
 		}
+		checkAdmission(t, a, true)
+	})
+}
+
+func TestSharedSuccessiveDepartures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		positive := quotaBody("codex", 10)
+		empty := quotaBody("codex", 100)
+		body := positive
+		_, a, b := sharedPair(t, "codex", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) })
+		a.probe(ctx)
+		replace := func() {
+			t.Helper()
+			r := b.probe(ctx)
+			if !r.Healthy || r.usable() {
+				t.Fatal("expected zero")
+			}
+			raw, c, err := b.read(ctx)
+			if err != nil {
+				t.Fatal("missing peer")
+			}
+			if _, err = b.swap(ctx, raw, c, signIn); err != nil {
+				t.Fatal("replacement failed")
+			}
+		}
+		time.Sleep(time.Second)
+		body = empty
+		replace()
+		time.Sleep(time.Second)
+		body = strings.ReplaceAll(empty, fmt.Sprint(a.reading.Windows[1].ResetAt/1000), fmt.Sprint(time.Now().Add(time.Second).Unix()))
+		replace()
+		time.Sleep(time.Second)
+		// The second reset has passed, the first zero is still fresh.
+		checkAdmission(t, a, false)
+		time.Sleep(42 * time.Second)
+		body = positive
+		a.probe(ctx)
 		checkAdmission(t, a, true)
 	})
 }

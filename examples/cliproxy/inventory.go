@@ -136,13 +136,24 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 		return a.reading
 	}
 	order := a.beginObservation()
-	a.reading = a.observe(ctx, version, c, held)
+	a.reading = a.observeActive(ctx, version, c, held, order)
 	// A detached rotation can finish after its caller left. An aborted
 	// follow-up is no evidence against the rotation's provider answer.
 	if ctx.Err() == nil || a.reading.Healthy || !a.reading.Connected {
 		a.rememberDuring(a.reading, nil, order)
 	}
 	return a.reading
+}
+
+// A failed claim can stop a rotation from displaying a side read.
+// Publish active quota independently while its credential is still current.
+// Scheduled observations only call observe.
+func (a *slot) observeActive(ctx context.Context, version string, c credential, held bool, order observationOrder) reading {
+	r := a.observe(ctx, version, c, held)
+	if a.quota != nil {
+		a.quota.publish(order.active, r)
+	}
+	return r
 }
 
 // observe never writes admission state. A probe may call it while a

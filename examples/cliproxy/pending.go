@@ -75,7 +75,7 @@ func (a *slot) answered(ctx context.Context, r *rotation, err error) {
 	ctx, cancel := context.WithTimeout(ctx, lastReadCap)
 	defer cancel()
 	order := a.beginObservation()
-	last := a.observe(ctx, version, c, held)
+	last := a.observeActive(ctx, version, c, held, order)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a.rememberDuring(last, r, order)
@@ -184,7 +184,7 @@ func (a *slot) readAgain(r *rotation) chan struct{} {
 	version, c, held := r.version, r.cred, r.shown.notRotated
 	go func() {
 		defer finish()
-		next := a.observe(ctx, version, c, held)
+		next := a.observeActive(ctx, version, c, held, order)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		// A claim answered meanwhile keeps the reading taken after its answer,

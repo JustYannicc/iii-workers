@@ -175,13 +175,25 @@ func (a *slot) read(ctx context.Context) (string, credential, error) {
 }
 
 func (a *slot) readRecord(ctx context.Context, ticket string) (string, credential, error) {
-	var c credential
-	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", ticket)
+	raw, err := a.readRaw(ctx, ticket)
 	if err != nil {
-		return "", c, err
+		return "", credential{}, err
 	}
-	a.stopObservationUnless(raw)
 	return a.decodeRecord(raw)
+}
+
+// Every vault reader can be the first to confirm a disconnect. Order
+// the read before I/O so a late empty answer cannot retire a new grant.
+func (a *slot) readRaw(ctx context.Context, ticket string) (string, error) {
+	order := a.quota.begin()
+	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", ticket)
+	if err == nil {
+		if vacant(raw) {
+			a.quota.fence(order, true)
+		}
+		a.stopObservationUnless(raw)
+	}
+	return raw, err
 }
 
 func (a *slot) decodeRecord(raw string) (string, credential, error) {
@@ -226,7 +238,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	// A claim has not replaced the provider credential yet. The rotation
 	// can still accept an outstanding usage read until its final read returns.
 	if operation != refreshClaim {
-		a.quota.fence(operation == signIn)
+		a.quota.fence(a.quota.begin(), operation == signIn)
 	}
 	a.reading = reading{}
 	// A confirmed local replacement is the new reference for any polls
@@ -255,8 +267,6 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		a.stopObservationUnless("")
 	}
 	if err == nil && vacant(raw) {
-		// Both probes and admissions can be the first to confirm a clear.
-		a.quota.fence(true)
 		return raw, credential{}, unavailable
 	}
 	if err != nil || c.Access == "" || c.Refresh == "" {
@@ -283,7 +293,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		a.reading = reading{Windows: []window{}}
 	} else {
 		order := a.beginObservation()
-		next := a.observe(detached, raw, c, a.refused == raw)
+		next := a.observeActive(detached, raw, c, a.refused == raw, order)
 		a.rememberDuring(next, nil, order)
 		a.reading = settle(a.reading, next)
 	}

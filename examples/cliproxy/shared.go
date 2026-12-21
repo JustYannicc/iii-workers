@@ -29,7 +29,13 @@ type contribution struct {
 	exhaustedUntil int64
 	// A new sign-in's positive observation cannot vouch for a request
 	// still using a reading older than the departed member's last zero.
-	departedAt, departedUntil int64
+	departed []exhaustion
+}
+
+// A second departure may have an earlier reset. Keep the time bounds
+// independently until the corresponding observations expire.
+type exhaustion struct {
+	at, until int64
 }
 
 func (p *pool) linkQuotas() {
@@ -54,17 +60,28 @@ func (p *pool) linkQuotas() {
 	}
 }
 
+func (m *quotaMember) begin() uint64 {
+	if m == nil {
+		return 0
+	}
+	return m.started.Add(1)
+}
+
 // A refresh commit or forget fences old reads without replenishing quota.
 // Forget precedes the vault clear. Only a confirmed empty record or a
 // replacement sign-in withdraws the previous member's terms.
-func (m *quotaMember) fence(withdraw bool) {
+func (m *quotaMember) fence(order uint64, withdraw bool) {
 	if m == nil {
 		return
 	}
 	g := m.group
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	m.fenced = m.started.Add(1)
+	// A watch or readiness read can outlive a new sign-in or probe.
+	if order <= m.fenced || order <= m.published {
+		return
+	}
+	m.fenced = order
 	if !withdraw {
 		return
 	}
@@ -73,7 +90,15 @@ func (m *quotaMember) fence(withdraw bool) {
 		return
 	}
 	if prior.exhaustedUntil > 0 {
-		prior.departedAt, prior.departedUntil = prior.at, prior.exhaustedUntil
+		zero := exhaustion{prior.at, min(prior.exhaustedUntil, prior.at+quotaAgeMs+1)}
+		keep := []exhaustion{zero}
+		for _, old := range prior.departed {
+			// This zero also covers all earlier observations that expire first.
+			if old.until > zero.until {
+				keep = append(keep, old)
+			}
+		}
+		prior.departed = keep
 	}
 	prior.windows = nil
 	prior.exhaustedUntil = 0
@@ -130,8 +155,10 @@ func (m *quotaMember) snapshot() quotaView {
 // a drain can have a newer observation than its ordinary cache.
 func (v quotaView) allows(selected reading, now int64) bool {
 	for _, peer := range v {
-		if selected.ObservedAt <= peer.departedAt && now < peer.departedUntil && now-peer.departedAt <= quotaAgeMs {
-			return false
+		for _, zero := range peer.departed {
+			if selected.ObservedAt <= zero.at && now < zero.until {
+				return false
+			}
 		}
 		if len(peer.windows) == 0 || now < peer.at || now-peer.at > quotaAgeMs {
 			continue

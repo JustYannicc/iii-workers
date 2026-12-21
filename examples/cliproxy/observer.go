@@ -67,10 +67,7 @@ func (a *slot) beginObservation() observationOrder {
 // Call with gate.mu held so a detached read gets its order before the
 // rotation can leave and a new sign-in or disconnect can supersede it.
 func (a *slot) beginLocked() observationOrder {
-	var order observationOrder
-	if a.quota != nil {
-		order.active = a.quota.started.Add(1)
-	}
+	order := observationOrder{active: a.quota.begin()}
 	if o := a.gate.observer; o != nil {
 		o.started++
 		order.snapshot = o.started
@@ -79,9 +76,6 @@ func (a *slot) beginLocked() observationOrder {
 }
 
 func (a *slot) rememberDuring(r reading, owner *rotation, order observationOrder) {
-	if a.quota != nil {
-		a.quota.publish(order.active, r)
-	}
 	g := &a.gate
 	if g.observer == nil {
 		return
