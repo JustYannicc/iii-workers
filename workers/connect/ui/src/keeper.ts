@@ -160,7 +160,7 @@ export const keeperRow = (answer: KeeperAnswer): KeeperRow => {
 // A plain read asks no keeper anything new; Check now may wait on one request to 1Password.
 const READ = { timeout: "20 seconds" } as const;
 
-const observed = consoleRuntime.atom(
+const changed = consoleRuntime.atom(
   changes([
     accountChanged,
     storeChanged,
@@ -169,9 +169,6 @@ const observed = consoleRuntime.atom(
   ])
 );
 
-// Closing Settings may change an app without an observed keeper event. Refresh
-// this marker on close too, so the earlier check stops overriding the listing.
-const changed = Atom.make((get) => ({ event: get(observed) }));
 const returned = consoleRuntime.atom(changes([]));
 const refresh = Atom.make((get) => ({
   changed: get(changed),
@@ -184,36 +181,37 @@ const ordinary = consoleRuntime.atom((get) => {
 
 export const CHECK_NOW = { fresh: true } as const;
 const checked = action(keeperStatus, READ);
-const manual = Atom.make<Atom.Type<typeof refresh> | null>(null);
+const request = Atom.make<{
+  readonly when: Atom.Type<typeof refresh>;
+  readonly fresh: boolean;
+} | null>(null);
 
-// Only a press calls the action. The next automatic refresh selects a plain
-// read, even if no account or keeper setting changed in the meantime.
-export const keeperRead = Atom.readable(
-  (get) => {
-    const current = get(manual) === get(refresh) ? get(checked) : get(ordinary);
-    // Keep the last row visible while switching between the two reads.
-    return current.waiting
-      ? AsyncResult.waitingFrom(get.self<Atom.Type<typeof ordinary>>())
-      : current;
-  },
-  (again) => {
-    again(changed);
-  }
-);
+// The button and Settings close each issue one request. Tab focus or a change
+// switches the row back to ordinary reads without replaying the request.
+export const keeperRead = Atom.make((get) => {
+  const current =
+    get(request)?.when === get(refresh) ? get(checked) : get(ordinary);
+  return current.waiting
+    ? AsyncResult.waitingFrom(get.self<Atom.Type<typeof ordinary>>())
+    : current;
+});
 export const keeperShown = keeperRead;
 export const checkKeeper = Atom.writable(
   (get) => get(checked),
-  (ctx, input: typeof CHECK_NOW) => {
+  (ctx, input: { readonly fresh?: true }) => {
     ctx.set(checked, input);
-    ctx.set(manual, ctx.get(refresh));
+    ctx.set(request, { when: ctx.get(refresh), fresh: input.fresh === true });
+    // A caller awaiting this write must see the new request inside the same batch.
+    ctx.refreshSelf();
   }
 );
 export const keeperChecking = Atom.make((get) => get(keeperRead).waiting);
 
-// A cached answer cannot replace the last explicit check over the app listing.
-// A keeper change invalidates the check, and a failed retry replaces it.
+// The listing may still be cached on focus. Closing Settings, a keeper change
+// or a failed retry ends the override from the last successful check.
 export const keeperFresh = Atom.make((get) => {
-  if (get(manual)?.changed !== get(changed)) {
+  const latest = get(request);
+  if (latest?.fresh !== true || latest.when.changed !== get(changed)) {
     return;
   }
   get.mount(keeperRead);

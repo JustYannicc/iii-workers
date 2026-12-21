@@ -71,13 +71,7 @@ import {
   signInExpired,
 } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
-import {
-  CHECK_NOW,
-  checkKeeper,
-  keeperFresh,
-  keeperRead,
-  keeperShown,
-} from "./keeper.ts";
+import { CHECK_NOW, checkKeeper, keeperFresh, keeperShown } from "./keeper.ts";
 import type { Installation } from "./page-lists.ts";
 import { accountsForPage, servicesForPage } from "./page-lists.ts";
 import { reportsVault } from "./service-list.ts";
@@ -191,29 +185,21 @@ export const installed = consoleRuntime.atom((get) => {
 type VaultState = NonNullable<Installation["status"]>["state"];
 
 // Both paths update the fallback row before reading the app's listing. Only a
-// button press requests a fresh check or reports that the fresh check failed.
+// button press requests a fresh check. Either read can fail.
 export const checkInstalledVault = consoleRuntime.fn<"settings" | undefined>()(
   (source) =>
     Effect.gen(function* refreshVault() {
       const registry = yield* AtomRegistry;
-      if (source === "settings") {
-        registry.refresh(keeperRead);
-      } else {
-        registry.set(checkKeeper, CHECK_NOW);
-      }
-      const answer = yield* getResult(
-        registry,
-        source === "settings" ? keeperRead : checkKeeper,
-        {
-          suspendOnWaiting: true,
-        }
-      ).pipe(Effect.option);
+      registry.set(checkKeeper, source === "settings" ? {} : CHECK_NOW);
+      const answer = yield* getResult(registry, checkKeeper, {
+        suspendOnWaiting: true,
+      }).pipe(Effect.option);
       registry.refresh(installed);
       return (
-        source === "settings" ||
-        (Option.isSome(answer) &&
-          (answer.value.keeper === "onepassword" ||
-            answer.value.keeper === "server"))
+        Option.isSome(answer) &&
+        (source === "settings" ||
+          answer.value.keeper === "onepassword" ||
+          answer.value.keeper === "server")
       );
     })
 );

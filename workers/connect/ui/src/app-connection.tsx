@@ -86,7 +86,7 @@ const CheckAvailability = () => {
       </Button>
       {!checking && AsyncResult.isSuccess(check) && !check.value && (
         <output className={QUIET}>
-          The fresh check failed. Showing the last reported status.
+          The status check failed. Showing the last reported status.
         </output>
       )}
     </>
