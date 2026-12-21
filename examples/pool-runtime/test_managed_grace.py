@@ -4,10 +4,11 @@ from io import StringIO
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from managed import docker_task, launch
+from managed import docker_task, host_signals, launch
 from test_managed_launch import Driver
 
 
@@ -93,6 +94,8 @@ class ServingGrace(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             driver = ServingDriver(Path(folder), observations)
             driver.pause_enabled = not strict
+            run = SimpleNamespace(run_sequence=1, launch_ordinal=0, recovered=0)
+            driver.observer = host_signals.Observer(run, driver.stopping)
             errors = StringIO()
             with patch.object(driver.stopping, "wait", driver.wait), \
                     patch("time.monotonic", lambda: driver.now), \
@@ -104,7 +107,22 @@ class ServingGrace(unittest.TestCase):
             self.assertEqual(driver.budgets["pools"][0], 96)
             self.assertIsNone(driver.probe_deadline)
             self.assertIsNone(driver.probe_stop)
+            self.assertFalse(driver.observer.failed)
             return driver, errors.getvalue()
+
+    def test_serving_history_distinguishes_generation_loss_and_grace_expiry(self):
+        for observations, expected in [
+            ([{"generation": 3}], "generation_changed"),
+            ([{"generation": b"8"}], "generation_changed"),
+            ([{"registration_timeout": True}] * 4, "readiness_grace_expired"),
+            ([{"generation": "timeout"}] * 20, "readiness_grace_expired"),
+            ([{"generation": 75}] * 20, "database_grace_expired"),
+        ]:
+            with self.subTest(expected=expected, first=observations[0]):
+                driver, _ = self.exercise(observations, 1)
+                failures = [row["cause"] for row in driver.observer.events
+                            if row["state"] == "failure" and row["stage"] == "serving"]
+                self.assertEqual(failures, [expected])
 
     def test_full_recovery_only_after_every_check_and_same_generation(self):
         driver, errors = self.exercise([

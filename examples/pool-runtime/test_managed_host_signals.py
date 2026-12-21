@@ -85,6 +85,30 @@ class HostSignals(unittest.TestCase):
         with control.running(PROJECT):
             self.assertEqual(self.check()[1], 1)  # Previous terminal record.
 
+    def test_final_read_retries_only_a_transition_in_the_same_run(self):
+        self.assertEqual(self.run_task(), 0)
+        stopped = json.loads((control.ROOT / control.CONTROL).read_bytes())
+        active = {**stopped, "state": "active"}
+        with patch.object(host_store.time, "sleep") as sleep:
+            with patch.object(control, "read", side_effect=[active, stopped]):
+                value, code = self.check()
+                self.assertEqual((code, value["lifecycle"]), (0, "stopped"))
+                sleep.assert_called_once_with(0.05)
+            sleep.reset_mock()
+            terminal = json.loads(self.path.read_bytes())
+            with patch.object(host_store, "_snapshot", side_effect=[{**terminal, "lifecycle": "active"}, terminal]):
+                value, code = self.check()
+                self.assertEqual((code, value["lifecycle"]), (0, "stopped"))
+                sleep.assert_called_once_with(0.05)
+            sleep.reset_mock()
+            with patch.object(control, "read", return_value=active):
+                self.assertEqual(self.check(), ({"status": "alarm", "reason": "invalid_snapshot"}, 1))
+                self.assertEqual(sleep.call_count, 5)
+            sleep.reset_mock()
+            with patch.object(control, "read", return_value={**active, "runSequence": 2}):
+                self.assertEqual(self.check()[1], 1)
+                sleep.assert_not_called()
+
     def test_a_preflight_failure_and_a_cleanup_failure_both_survive(self):
         def refuse():
             self.driver.failure_cause = "access_config_invalid"
