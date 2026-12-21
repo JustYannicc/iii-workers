@@ -1893,6 +1893,28 @@ const attemptNow = Effect.gen(function* attemptNow() {
   return new URL(started).searchParams.get("attempt") ?? "";
 });
 
+test("a declared attempt remembers the chosen client even when it cannot start", async () => {
+  const { ready, run, within } = keptElsewhereWorld();
+  const exit = await run(
+    Effect.gen(function* unavailableClient() {
+      yield* ready;
+      const { attempt, url } = yield* signInLive.handler({
+        account: "work",
+        client_ref: "missing",
+        service: "slack",
+      });
+      assert.equal(new URL(url).searchParams.has("client_ref"), false);
+      const page = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { attempt, go: "1" },
+      });
+      assert.equal(page.status_code, 502);
+      yield* expectEnded(attempt, "slack", { key: "sign-in.client-not-set" });
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 test("removing a declared service ends the pending link with its 410", async () => {
   const { ready, run, within } = keptElsewhereWorld();
   const exit = await run(

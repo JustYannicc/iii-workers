@@ -11,7 +11,7 @@ import { onTestFinished, test } from "vitest";
 import { findAccount, services, signsInAt } from "../src/accounts.ts";
 import { addClient, listClients, updateClient } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
-import { requestLive, signInLive } from "../src/functions.ts";
+import { requestLive } from "../src/functions.ts";
 import { importLive } from "../src/importer.ts";
 import {
   addClientLive,
@@ -26,12 +26,12 @@ import {
   LEGACY_REF,
   operatorClients,
 } from "../src/oauth-clients.ts";
-import { startPageLive } from "../src/routes.ts";
 import { fromSaying } from "../src/said.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
-import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
+import { expectEnded, posted } from "./attempt-checks.ts";
+import { connect, inScope, makeWorld, open } from "./harness.ts";
 import type { Intercept, WorldOptions } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -196,20 +196,16 @@ test("two named clients: each account signs in with its own and renews with it a
       const a = yield* signInWith("a");
       const tokenA = provider.accessToken;
       provider.person = BEA;
-      const { url } = yield* signInLive.handler({
+      const { attempt, page, query } = yield* posted({
         account: "b",
         client_ref: home.client_ref,
         service: "desk",
       });
-      const query = Object.fromEntries(new URL(url).searchParams);
       assert.equal(query.client_ref, home.client_ref);
-      const started = yield* startPageLive.handler({
-        ...POSTED,
-        query_params: query,
-      });
-      const location = started.headers?.location;
+      const location = page.headers?.location;
       assert.ok(location !== undefined);
       const b = yield* (yield* SignIns).finish(provider.consent(location));
+      yield* expectEnded(attempt, desk.id, { account: "b" });
       const tokenB = provider.accessToken;
       const renewA = yield* renewed("a", tokenA);
       const renewB = yield* renewed("b", tokenB);
@@ -233,6 +229,25 @@ test("two named clients: each account signs in with its own and renews with it a
     )
   );
   assert.deepEqual(bound, { Home: ["b"], Work: ["a"] });
+});
+
+test("a missing client ends the attempt and the retry keeps the same choice", async () => {
+  const { run } = worldOf();
+  const exit = await run(
+    Effect.gen(function* missing() {
+      yield* services.set(desk.id, desk);
+      yield* add("Work", "work-app", "work-secret");
+      const { attempt, page } = yield* posted({
+        account: "b",
+        client_ref: "missing",
+        service: desk.id,
+      });
+      assert.equal(page.status_code, 502);
+      assert.match(page.body, /client_ref=missing/u);
+      yield* expectEnded(attempt, desk.id, { key: "sign-in.client-not-set" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
 test("a default change and secret rotation keep three accounts on their own clients", async () => {
