@@ -234,49 +234,48 @@ export const send = (
   input: Inference,
   output: Output,
   sending: Sending
-) =>
-  Effect.gen(function* dispatchAfterWait() {
-    if (!(yield* services.restored)) {
-      return unsent;
-    }
-    // The queue check predates the readiness wait. Verify Access again
-    // before Routing reads the inventory and locks the original hold.
-    const permit = yield* Effect.result(
-      leaseCheck(services).pipe(
-        Effect.mapError(unavailable),
-        // A stopped owner does not ask Access again before the relay.
-        Effect.andThen(
-          Effect.suspend(() =>
-            services.stopped() ? Effect.fail(unavailable()) : verify
-          )
-        ),
-        // Nor does it read the inventory once Access has answered.
-        Effect.flatMap((current) =>
-          services.stopped()
-            ? Effect.fail(unavailable())
-            : services.router.checkDispatch(ticket, current, requestedModel)
-        ),
-        Effect.timeoutOrElse({
-          duration: 5000,
-          orElse: () => Effect.fail(unavailable()),
-        })
-      )
-    );
-    if (Attempt.isFailure(permit)) {
-      return { ...unsent, failure: routingFailure(permit.failure) };
-    }
-    // A stopped owner sends nothing more, even for an admission that
-    // committed after its fault.
-    if (services.stopped()) {
-      return unsent;
-    }
-    return yield* Effect.tryPromise({
-      try: async (signal) => {
-        const dispatch = services.proxy.active?.track(ticket);
-        try {
+) => {
+  const attempt = (drain?: AbortSignal) =>
+    Effect.gen(function* dispatchAfterWait() {
+      if (!(yield* services.restored)) {
+        return unsent;
+      }
+      // The queue check predates the readiness wait. Verify Access again
+      // before Routing reads the inventory and locks the original hold.
+      const permit = yield* Effect.result(
+        leaseCheck(services).pipe(
+          Effect.mapError(unavailable),
+          // A stopped owner does not ask Access again before the relay.
+          Effect.andThen(
+            Effect.suspend(() =>
+              services.stopped() ? Effect.fail(unavailable()) : verify
+            )
+          ),
+          // Nor does it read the inventory once Access has answered.
+          Effect.flatMap((current) =>
+            services.stopped()
+              ? Effect.fail(unavailable())
+              : services.router.checkDispatch(ticket, current, requestedModel)
+          ),
+          Effect.timeoutOrElse({
+            duration: 5000,
+            orElse: () => Effect.fail(unavailable()),
+          })
+        )
+      );
+      if (Attempt.isFailure(permit)) {
+        return { ...unsent, failure: routingFailure(permit.failure) };
+      }
+      // A stopped owner sends nothing more, even for an admission that
+      // committed after its fault.
+      if (services.stopped()) {
+        return unsent;
+      }
+      return yield* Effect.tryPromise({
+        try: async (signal) => {
           const signals = [signal, output.signal];
-          if (dispatch) {
-            signals.push(dispatch.signal);
+          if (drain) {
+            signals.push(drain);
           }
           const result = await relay(
             services,
@@ -286,11 +285,16 @@ export const send = (
             AbortSignal.any(signals),
             sending
           );
-          return dispatch?.signal.aborted === true ? interrupted : result;
-        } finally {
-          dispatch?.release();
-        }
-      },
-      catch: () => (sending.started ? interrupted : unsent),
+          return drain?.aborted === true && sending.started
+            ? interrupted
+            : result;
+        },
+        catch: () => (sending.started ? interrupted : unsent),
+      });
     });
-  });
+  return Effect.acquireUseRelease(
+    Effect.sync(() => services.proxy.active?.track(ticket)),
+    (dispatch) => attempt(dispatch?.signal),
+    (dispatch) => Effect.sync(() => dispatch?.release())
+  );
+};
