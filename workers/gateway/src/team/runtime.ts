@@ -8,6 +8,7 @@ import { check } from "iii-effect-adapters/generation";
 import { startRuntime } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
+import { handoverRoute } from "managed-contract/routes";
 
 import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
@@ -25,6 +26,27 @@ export const notFound: DoorOptions["access"] = async (_req, res) => {
   res.writeHead(404, { "cache-control": "no-store", connection: "close" });
   res.end();
   await finished(res, { cleanup: true });
+};
+
+// A reserved path describes framing. It does not enable a control handler.
+export const closedControl: DoorOptions["access"] = async (req, res) => {
+  const row = req.method === "POST" ? handoverRoute(req.url) : undefined;
+  if (row) {
+    // Access limits Sec-Fetch-Site to the 15 handover POSTs. The Gateway
+    // applies its own browser policy before relaying inference requests.
+    const length = req.headers["content-length"];
+    if (req.headers["sec-fetch-site"] !== undefined || length === undefined) {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+    if (Number(length) > row.maxBodyBytes) {
+      res.writeHead(413);
+      res.end();
+      return;
+    }
+  }
+  await notFound(req, res);
 };
 
 export type Opener = (
@@ -160,8 +182,8 @@ export const runTeam = (
         )
       )) && !runtime.isStopped();
     const failed = yield* open({
-      access: notFound,
-      console: notFound,
+      access: closedControl,
+      console: closedControl,
       authorize: authorization({
         fault: stopOnFault(runtime, loggers),
         stopped: runtime.isStopped,

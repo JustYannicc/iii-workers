@@ -22,6 +22,9 @@ import { readStatus, socketDoor } from "../src/team/managed.ts";
 import type { AcceptPeer } from "../src/team/managed.ts";
 import { openOutbox } from "../src/team/outbox.ts";
 import { statusHolder } from "../src/team/runtime.ts";
+import { teamDoor } from "../src/team/transport.ts";
+import { listen, responseOf } from "./relay-fixtures.ts";
+import { owner } from "./team-managed-owner.ts";
 import { postgres } from "./team-postgres.ts";
 import {
   accepting,
@@ -30,6 +33,12 @@ import {
   open,
   recorder,
 } from "./team-socket-fixture.ts";
+import { proxySocket } from "./team-takeover.ts";
+import {
+  configFor,
+  directory as privateDirectory,
+  vaultFixture,
+} from "./team-vault-fixture.ts";
 
 test("an existing path is never replaced: startup refuses", async () => {
   const path = pathsNode.join(directory(), "worker.sock");
@@ -322,4 +331,41 @@ test("a personal proxy key cannot reach dispatch, the outbox or personal turn ev
   );
   assert.equal(upstream, 0);
   assert.deepEqual(events, []);
+});
+
+test("the managed runtime applies handover bounds without the Unix listener", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* control() {
+      const config = configFor(yield* privateDirectory);
+      yield* proxySocket(config);
+      const active = yield* owner(config, yield* vaultFixture, 1);
+      const door = teamDoor(active.door);
+      yield* Effect.addFinalizer(() => Effect.sync(door.close));
+      const port = yield* Effect.promise(async () => await listen(door.server));
+      yield* Effect.promise(async () => {
+        const statuses = await Promise.all(
+          ["/access/v1/device/start", "/pool/v1/models/policy"].map(
+            async (path) => {
+              const req = request({
+                host: "127.0.0.1",
+                port,
+                path,
+                method: "POST",
+                headers: {
+                  "sec-fetch-site": "same-origin",
+                  "content-length": 0,
+                },
+              });
+              const response = responseOf(req);
+              req.end();
+              const res = await response;
+              res.resume();
+              return res.statusCode;
+            }
+          )
+        );
+        assert.deepEqual(statuses, [400, 400]);
+      });
+    }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(6500))
+  );
 });
