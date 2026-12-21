@@ -12,7 +12,7 @@ Connect asks the secrets worker to let only `connect` and `slack` read the copy.
 
 ## The declaration
 
-Add this entry to the `services` array in the JSON file named by `CONNECT_DESCRIPTIONS_FILE`. Connect reads it at startup. Put `deliver_on_allow` beside `description` and set `reader` to the entry's `owner`. Omit both `description.deliver` and `store_as`.
+Add this entry to the `services` array in the JSON file named by `CONNECT_DESCRIPTIONS_FILE`. Put `deliver_on_allow` beside `description` and set `reader` to the entry's `owner`. Omit both `description.deliver` and `store_as`. Connect reads the file only at startup, so restart Connect after editing it.
 
 ```json
 {
@@ -82,7 +82,8 @@ Slack takes user scopes in `user_scope` and returns the user token and granted s
 
 - Check the Slack entry in `connect::declared::status` for `outcome: "accepted"` and `deliver: "on_allow"`. Older versions of Connect can show the row while ignoring `deliver_on_allow` and making no copy.
 - Set up [Connect's Allow page](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#every-route-goes-through-this-page) and list the member's Tailscale login in `CONNECT_ALLOW_LOGINS`. **Review** needs a tailnet address. Set `tailnet_url` if `public_url` is outside the tailnet. Without a tailnet address, the row explains why **Review** is missing.
-- Give each workspace its own `user_token` reference in the `slack` settings. Connect substitutes the account name in capitals for `{ACCOUNT}`, changing hyphens to underscores. For an account named `work`, set `workspaces.work.user_token` to `secret://SLACK_WORK_USER_TOKEN` and, if it is the default workspace, set `default_workspace` to `work`. Connect leaves a key kept there by hand untouched.
+- Give each workspace its own `user_token` reference in the `slack` settings. Connect substitutes the account name in capitals for `{ACCOUNT}`, changing hyphens to underscores. For an account named `work`, set `workspaces.work.user_token` to `secret://SLACK_WORK_USER_TOKEN` and, if it is the default workspace, set `default_workspace` to `work`.
+- Check that the secret name is free. If it holds a token stored by hand, **Allow slack** fails and Connect leaves that token untouched. Choose an unused name for the copy. For example, name or rename the Connect account `office` and point the workspace's `user_token` at `secret://SLACK_OFFICE_USER_TOKEN`. If you already tried to approve the copy, open **Review** again for the renamed account and choose **Allow slack**.
 
 ## The app, once
 
@@ -140,7 +141,7 @@ Read scopes only, for the reads of `slack`:
 | `users:read`, `users:read.email`, `users.profile:read` | `slack::users::list`, `::info`, `::lookup-by-email`, `::profile-get` |
 | `reactions:read`, `pins:read`, `files:read` | `slack::reactions::get`, `slack::pins::list`, `slack::files::info`, `::list`, `::download` |
 
-Posting, reacting, pinning, uploading and managing bookmarks need additional scopes (`chat:write`, `reactions:write`, `pins:write`, `files:write` and `bookmarks:write`). If you want any of these actions, add the corresponding scopes to both the app manifest and the declaration, then sign in again and approve the new permissions for each affected workspace.
+Posting, reacting, pinning, uploading and managing bookmarks need additional scopes (`chat:write`, `reactions:write`, `pins:write`, `files:write` and `bookmarks:write`). If you want any of these actions, add the corresponding scopes to both the app manifest and the declaration. Restart Connect to load the updated declaration, then sign in again and approve the new permissions for each affected workspace.
 
 ## What only the workspace's member can do
 
