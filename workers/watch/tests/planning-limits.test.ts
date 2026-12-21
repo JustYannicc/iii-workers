@@ -122,6 +122,32 @@ test("page boundaries preserve extra captures, exact values and verified tie ord
   );
 });
 
+test("an unknown capture version refuses both the planning and the light read", async () => {
+  const { run, monitor } = await fixture();
+  const log = createLogger();
+  await run(
+    Effect.gen(function* unsupported() {
+      const names = yield* aliases;
+      const sql = yield* SqlClient.SqlClient;
+      const atMs = at(0);
+      const payload = JSON.stringify({
+        v: 3,
+        at: atMs,
+        regular: true,
+        routes: [],
+      });
+      const proof = names.order.seal(atMs, payload, []);
+      yield* sql`INSERT INTO watch_readings(at_ms,payload,proof) VALUES (${atMs},${payload},${proof})`;
+      const failure = yield* Effect.flip(planningReadings(atMs, atMs));
+      assert.ok(
+        failure instanceof Error && failure.message === "invalid_watch_capture"
+      );
+      yield* Effect.flip(tick(monitor, fire(0), log));
+      assert.equal(log.getContext().planningFailure, "invalid_watch_capture");
+    })
+  );
+});
+
 test("the heartbeat precedes planning, repeated refusals hold alarms and the next tick retries", async () => {
   const { run, monitor } = await fixture();
   const config = { ...monitor, policy: { ...monitor.policy, annualLimit: 1 } };

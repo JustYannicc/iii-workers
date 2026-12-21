@@ -12,6 +12,7 @@ import { aliases } from "./aliases.ts";
 import { expire } from "./collector.ts";
 import { queueWeek } from "./digest.ts";
 import { bindDestination } from "./dispatch.ts";
+import { isInvalidCapture } from "./failure.ts";
 import {
   evaluate,
   initialize,
@@ -147,6 +148,9 @@ const evaluateMinute = (
     });
     const forecast = yield* read.pipe(
       Effect.catch((error) => {
+        if (isInvalidCapture(error)) {
+          log.set({ planningFailure: "invalid_watch_capture" });
+        }
         if (error instanceof PlanTooLarge) {
           log.set({ planningFailure: "size_limit" });
           if (error.limit) {

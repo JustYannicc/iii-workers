@@ -79,6 +79,7 @@ const envelope = Schema.Struct({
   ...Struct.omit(RecordedMinute.fields, ["routes"]),
   v: Schema.Literal(2),
   layout: Schema.String,
+  observedAt: Schema.Array(index),
   values: Schema.Array(Schema.Finite),
 });
 const decodeLayout = Schema.decodeUnknownSync(Schema.fromJsonString(layout));
@@ -121,14 +122,17 @@ export const encodeCapture = ({ routes, ...minute }: Minute) => {
     };
   });
   const values: number[] = [];
+  const times: number[] = [];
   const definitions = slots.map(({ row, windows }) => {
     const { observedAt, streams, ...rest } = row;
-    values.push(observedAt, streams);
+    times.push(observedAt);
+    values.push(streams);
     return {
       ...rest,
       windows: windows.map(
         ({ observedAt: time, remaining, reserved, resetAt, ...definition }) => {
-          values.push(time, remaining, reserved, resetAt ?? -1);
+          times.push(time);
+          values.push(remaining, reserved, resetAt ?? -1);
           return definition;
         }
       ),
@@ -141,6 +145,7 @@ export const encodeCapture = ({ routes, ...minute }: Minute) => {
       slots: definitions,
       routes: links,
     } satisfies Layout),
+    observedAt: times,
     values,
   });
 };

@@ -19,7 +19,7 @@ import {
 } from "./capture-layout.ts";
 import type { LayoutCache } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
-import { WatchUnavailable } from "./failure.ts";
+import { WatchUnavailable, invalidCapture } from "./failure.ts";
 import { minute, quarter } from "./page-quarters.ts";
 import { ranks } from "./reading-order.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
@@ -391,7 +391,7 @@ export const readings = (
     const layouts: LayoutCache = new Map();
     return yield* Effect.try({
       try: () => rows.map((row) => verifyReading(names, row, layouts)),
-      catch: invalidHistory,
+      catch: invalidCapture,
     });
   });
 

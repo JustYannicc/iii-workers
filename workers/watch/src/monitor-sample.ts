@@ -1,5 +1,7 @@
 import { Clock, Effect } from "effect";
+import { EvlogLogger } from "iii-effect";
 
+import { isInvalidCapture } from "./failure.ts";
 import { authorizedInventory } from "./inventory-head.ts";
 import { inventoryKnown, unverifiedReadings } from "./monitor-readings.ts";
 import type { Monitor } from "./monitor.ts";
@@ -19,7 +21,19 @@ export const sampleCapacity = (config: Monitor, now: number) =>
     // Readiness and inventory may have waited past the next minute.
     const through = now;
     const { status, routes, current, planningWarning } =
-      yield* latestForMonitor(input, "scheduled", through);
+      yield* latestForMonitor(input, "scheduled", through).pipe(
+        Effect.tapError((error) =>
+          isInvalidCapture(error)
+            ? EvlogLogger.pipe(
+                Effect.tap((log) =>
+                  Effect.sync(() => {
+                    log.set({ planningFailure: "invalid_watch_capture" });
+                  })
+                )
+              )
+            : Effect.void
+        )
+      );
     const cutoff = { through, capture: status.asOf };
     const missing =
       status.providers.length === 0 ||

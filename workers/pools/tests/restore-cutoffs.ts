@@ -56,7 +56,24 @@ export const checkCutoffs = async (
     `INSERT INTO watch_readings VALUES (1,'{"at":1,"routes":[{"observedAt":9000000000000}]}','fixture')`
   );
   refuse("after_cutoff");
-  await source("DELETE FROM watch_readings");
+  await source("DELETE FROM watch_readings WHERE at_ms=1");
+  // Keep the original collector bytes for the successful restore. These
+  // copies test the fence independently of the monitor's proof checks.
+  assert.deepEqual(
+    await source(`SELECT payload::jsonb->'v' AS version,
+    jsonb_array_length(payload::jsonb->'observedAt') AS width FROM watch_readings`),
+    [{ version: 2, width: 3 }]
+  );
+  const checkWatch = async (field: string) => {
+    await source(`INSERT INTO watch_readings
+      SELECT 1,jsonb_set(payload::jsonb,'{${field}}','9000000000000')::text,proof FROM watch_readings`);
+    refuse(field === "v" ? "invalid_watch_capture" : "after_cutoff");
+    await source("DELETE FROM watch_readings WHERE at_ms=1");
+  };
+  await checkWatch("observedAt,0");
+  await checkWatch("observedAt,1");
+  await checkWatch("observedAt,2");
+  await checkWatch("v");
   await source(`INSERT INTO pool_watch.watch_outbox
     (delivery_id,dedupe_key,kind,payload,available_at,created_at)
     VALUES ('test','test','digest','{"at":9000000000000}',1,1)`);

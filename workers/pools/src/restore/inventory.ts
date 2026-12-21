@@ -111,7 +111,11 @@ export const inventory = (full: boolean, coverage: Coverage, fence: number) =>
         return yield* Effect.fail("incomplete_read");
       }
       if (row.malformed) {
-        return yield* Effect.fail("incomplete_read");
+        return yield* Effect.fail(
+          name === "public.watch_readings"
+            ? "invalid_watch_capture"
+            : "incomplete_read"
+        );
       }
       if (row.later) {
         return yield* Effect.fail(
