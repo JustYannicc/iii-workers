@@ -20,13 +20,13 @@ Tests terminate SOCKS5 and TLS locally with a temporary trust root. They exercis
 
 ## Private sockets
 
-In the legacy task, Gateway is the pool writer. In the managed layout, `pools` is the writer and runs the vault bridge. Throughout the proxy protocol below, “gateway” means the writer, including for lease checks, drains and final retries. Only the proxy should use the vault socket. The [managed overlay](../pool-runtime/managed/README.md) covers only the Gateway-to-Pools socket. Pools must reach the proxy, and the proxy must reach the vault and SOCKS listeners in Pools. All three sockets are owner-only (0600). With Pools running as UID 10002 and the proxy as UID 10001, mounting their directories alone leaves both directions blocked. Verify all three connections before admitting traffic. Keep the sockets private and the identities separate. The ordinary Gateway does not forward managed requests in this build.
+In the legacy task, Gateway is the pool writer. In the managed layout, `pools` is the writer and runs the vault bridge. Throughout the proxy protocol below, “gateway” means the writer, including for lease checks, drains and final retries. Only the proxy should use the vault socket. In the [managed overlay](../pool-runtime/managed/README.md#share-the-proxy-listeners-on-linux), Pools (UID 10002) must reach the proxy (UID 10008), and the proxy must reach the vault and SOCKS listeners in Pools. Mounts alone leave both directions blocked. The [managed supervisor](../pool-runtime/managed/supervisor.md) starts Pools and the proxy through `run_socket.py`, which uses `socket_access.py` to grant the intended peer access through Linux POSIX ACLs. For manual startup, follow the overlay’s publisher and permission checks. Keep Gateway off both proxy volumes. Verify all three connections before admitting traffic. The ordinary Gateway does not forward managed requests in this build.
 
 Run one process per task with fresh directories, owned by the service user. Supply absolute paths through these environment variables.
 
 | Variable | Purpose |
 | --- | --- |
-| `POOL_PROXY_SOCKET` | HTTP listener on a private Unix socket, mode 0600. Restrict access to the writer. |
+| `POOL_PROXY_SOCKET` | Private Unix HTTP listener. The proxy creates it with mode 0600. The managed publisher grants access to the writer by UID. |
 | `POOL_PROXY_KEY_FILE` | Fresh shared task key, 64 lowercase hex characters without a newline. |
 | `POOL_VAULT_SOCKET` | The writer's lease-checked Unix socket for pre-granted iii secrets. |
 | `POOL_VAULT_KEY_FILE` | Independent persistent encryption key in the same format, readable only by this command. Keep it across restarts. |
