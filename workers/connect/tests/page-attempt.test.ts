@@ -188,3 +188,10 @@ test("a web attempt finishing after Continue clears Reopen even without an accou
   await settled();
   assert.deepEqual(registry.get(waitState).undo, []);
 });
+
+test("a refused web check without status arguments uses the plain retry message", () => {
+  assert.equal(
+    attemptWords("web-accounts.reason.check-status", "LinkedIn"),
+    "The site refused the sign-in check. Try signing in again later."
+  );
+});
