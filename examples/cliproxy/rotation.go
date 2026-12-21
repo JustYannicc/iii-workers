@@ -18,7 +18,36 @@ const (
 	claimDeadline  = 2*time.Minute + 30*time.Second
 	finishDeadline = 45 * time.Second
 	stopBudget     = 100 * time.Second
+	finalWindow    = 9 * time.Minute
+	lastProbeLead  = finalWindow - 30*time.Second
 )
+
+func (a *slot) limitBackoff(expires time.Time) {
+	if latest := expires.Add(-lastProbeLead); !a.claimAfter.IsZero() && latest.Before(a.claimAfter) {
+		a.claimAfter = latest
+	}
+}
+
+func (a *slot) claim(ctx context.Context, raw string, c credential, view *rotation) (string, error) {
+	identity := credential{Subject: c.Subject, Organization: c.Organization}
+	hadRequests := a.liveCount() > 0
+	claimCtx, cancel := a.rotations.claimContext(ctx)
+	claim, err := a.swap(claimCtx, raw, identity, refreshClaim)
+	cancel()
+	a.answered(ctx, view, err)
+	if err != notRotated || !hadRequests || time.Until(c.Expires) > finalWindow {
+		return claim, err
+	}
+	retry, stop := a.rotations.claimContext(ctx)
+	defer stop()
+	if retry.Err() != nil {
+		return "", notRotated
+	}
+	a.end("", "refresh", time.Now())
+	claim, err = a.swap(retry, raw, identity, refreshClaim)
+	a.answered(ctx, view, err)
+	return claim, err
+}
 
 // Rotations in flight. Shutdown starts no claim, lets go of claims still
 // waiting on the gateway's drain (the gateway abandons a drain whose client

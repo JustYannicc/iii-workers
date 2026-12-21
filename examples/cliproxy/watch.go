@@ -14,14 +14,12 @@ import (
 // end once that credential stops being the slot's record, even when the
 // gateway that started it can no longer end anything itself: a successor
 // gateway runs in another task with its own sidecar, so this sidecar never
-// sees the successor's swap. Two things end a slot's live requests:
+// sees the successor's swap. Three things end a slot's live requests:
 //
 //   - a swap this sidecar confirmed (a refresh claim or commit, a sign-in or
 //     an enrollment). The gateway drains a slot before such a swap, so on the
-//     normal path nothing is live then. A claim the gateway refused (409
-//     not_rotated) or left unconfirmed writes nothing here and cuts nothing:
-//     an unconfirmed claim is also what a drain the gateway gave up on looks
-//     like.
+//     normal path nothing is live then. An unconfirmed claim cuts nothing.
+//   - a refresh drain that timed out inside the final window (rotation.go).
 //   - the watch. While a slot has live requests, the sidecar reads its record
 //     through its own gateway's vault socket every watchEvery. A record that
 //     changed or is empty ends the requests authorized under the old one. No
