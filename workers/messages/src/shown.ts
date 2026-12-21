@@ -85,8 +85,12 @@ export const checkedPeople = (
           query,
         });
         const match = found.find((each) => each.id === person.id);
+        // A real name from a chat may resemble a label on another network.
+        // A missing directory name always needs the lookup, even in that case.
         const current =
-          match === undefined ? undefined : directoryEntry(match, query);
+          match === undefined
+            ? undefined
+            : directoryEntry(match, query, person.name_lookup !== undefined);
         if (
           current === undefined ||
           !isDeepStrictEqual(current.name_lookup, person.name_lookup)

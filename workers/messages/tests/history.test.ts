@@ -476,6 +476,28 @@ test("get, list and search hide a UUID sender name already stored in history", a
   }
 });
 
+test("history drops generated sender names but keeps real names and handles", async () => {
+  const { run } = setup({});
+  const sender = { id: "@signal_ghost:example.org", phone: "+15550123" };
+  const prior = ["a Signal contact", "a contact", "A Contact"].map(
+    (name, index) => ({
+      ...kept(`m${index}`, index, "parcel"),
+      sender: { ...sender, name },
+    })
+  );
+  await run(keepMessages("alpha", prior));
+  const got = await run(call(get, { chat: "alpha:room", message: "m0" }));
+  assert.deepEqual(got.message.sender, sender);
+  const listed = await run(call(list, { chat: "alpha:room" }));
+  const found = await run(call(search, { query: "parcel", from: sender.id }));
+  for (const { messages } of [listed, found]) {
+    assert.deepEqual(
+      messages.map((item) => item.sender),
+      [{ ...sender, name: "A Contact" }, sender, sender]
+    );
+  }
+});
+
 test("search finds a word through the tsvector's GIN index, accents and case aside", async () => {
   const { database, run } = setup({});
   await run(

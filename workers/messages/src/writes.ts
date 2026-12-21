@@ -1,7 +1,7 @@
 // The hub's writes. Each shows the person who approves it who it is about and on which network,
 // in words. Every write another person sees, messages::send to the person's own chat included,
-// runs only on the person's approval of exactly that call, spent once (person-approval), and asks
-// for it before anything else: before the chat, account, people and file it shows are checked
+// runs only on the person's approval of exactly that call, spent once (person-approval), and checks
+// for generated names locally first. Approval comes before the chat, account, people and file are checked
 // against the network, so a call refused there has spent its approval. Writes that reach people
 // keep a person's pace, whoever calls. Arranging a chat (archive, mute, pin, low priority) and
 // marking it unread change only what the owner sees: no approval. write.ts holds how each runs;
@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
+import { checkContactNames, everyoneNamed } from "./contact-names.ts";
 import {
   callsStart,
   chatsAdmins,
@@ -54,10 +55,6 @@ const withoutLookup = <P extends Pick<NamedContact, "name_lookup">>({
 }: P) => person;
 
 type MemberChanges = typeof chatsMembers.input.Type;
-const everyoneNamed = (input: MemberChanges) => [
-  ...(input.add ?? []),
-  ...(input.remove ?? []),
-];
 const membersForBackend = (input: MemberChanges) => {
   const members = { ...input };
   if (input.add !== undefined) {
@@ -120,6 +117,7 @@ export const reactLive = implement(react, (input) =>
 );
 export const membersLive = implement(chatsMembers, (input) =>
   Effect.gen(function* changingMembers() {
+    yield* checkContactNames(input);
     yield* requirePersonApproval(chatsMembers);
     return yield* plainInChat(
       membersForBackend(input),
@@ -131,6 +129,7 @@ export const membersLive = implement(chatsMembers, (input) =>
 );
 export const adminsLive = implement(chatsAdmins, (input) =>
   Effect.gen(function* changingAdmins() {
+    yield* checkContactNames(input);
     yield* requirePersonApproval(chatsAdmins);
     return yield* plainInChat(
       membersForBackend(input),
@@ -184,6 +183,7 @@ export const startLive = implement(chatsStart, (input) =>
   Effect.gen(function* starting() {
     const log = yield* EvlogLogger;
     log.set({ messages: { first_message: input.text !== undefined } });
+    yield* checkContactNames(input);
     yield* requirePersonApproval(chatsStart);
     const { person } = input;
     const named = person.id === undefined ? [] : [{ ...person, id: person.id }];
@@ -208,6 +208,7 @@ export const createLive = implement(chatsCreate, (input) =>
         people: input.people.length,
       },
     });
+    yield* checkContactNames(input);
     yield* requirePersonApproval(chatsCreate);
     const { answer, backend } = yield* asAccount(
       input,
@@ -252,6 +253,7 @@ export const pinLive = implement(pin, (input) =>
 );
 export const blockLive = implement(peopleBlock, (input) =>
   Effect.gen(function* blocking() {
+    yield* checkContactNames(input);
     yield* requirePersonApproval(peopleBlock);
     return yield* asAccount(
       input,
