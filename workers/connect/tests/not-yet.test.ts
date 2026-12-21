@@ -9,6 +9,7 @@ import { onTestFinished, test } from "vitest";
 import { saveAccount, services } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
 import { AmazonSignIns } from "../src/amazon-sign-in.ts";
+import { Attempts } from "../src/attempts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { DeclaredAttempts } from "../src/declared-attempts.ts";
 import { replaceConsentLive } from "../src/declared.ts";
@@ -29,6 +30,7 @@ import { fromSaying, nameOf, say, sayingOf } from "../src/said.ts";
 import { canSignInHereLive, signInHereLive } from "../src/sign-in-here.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { webCanSignInLive, webSignInLive } from "../src/web-sign-in.ts";
+import { expectEnded, expectWaiting } from "./attempt-checks.ts";
 import { inScope, makeWorld, open, POSTED, PUBLIC_URL } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -186,6 +188,41 @@ test("HTTP starts, vault pick and link answer 409, leaving a pending attempt unu
   }
 });
 
+const visit = (query: Record<string, string>) =>
+  startPageLive.handler({ headers: {}, query_params: query });
+
+test("a blocked service ends only the matching link and leaves the declared start unused", async () => {
+  const run = await opened();
+  const result = await run(
+    Effect.gen(function* blockedLinks() {
+      const service = oauth.id;
+      const account = "main";
+      const links = yield* Attempts;
+      const track = yield* links.link(service, account);
+      const starts = yield* DeclaredAttempts;
+      const attempt = yield* starts.begin({
+        account,
+        named: false,
+        renew: false,
+        service,
+      });
+      yield* links.link(service, account, attempt);
+      yield* visit({ account: "other", service, track });
+      yield* expectWaiting(track, service);
+      assert.equal(
+        (yield* visit({ service, account, track })).status_code,
+        409
+      );
+      yield* expectEnded(track, service, { key: "connecting.not-yet" });
+      yield* expectWaiting(attempt, service);
+      assert.equal((yield* visit({ attempt })).status_code, 409);
+      yield* expectEnded(attempt, service, { key: "connecting.not-yet" });
+      assert.ok(Option.isSome(yield* starts.peek(attempt)));
+    }).pipe(offline)
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
 test("readiness checks stop before the browser, keeper or import store", async () => {
   const run = await opened();
   const result = await run(
@@ -330,12 +367,15 @@ test("explicitly starting or ticking Files still refuses even when already on", 
         .begin(mail, account, ["files"])
         .pipe(Effect.flip);
       const direct = yield* start({ account, again: "1", service: "files" });
+      const track = yield* (yield* Attempts).link("mail", account);
       const ticked = yield* start({
         account,
+        track,
         again: "1",
         "on.files": "1",
         service: "mail",
       });
+      yield* expectEnded(track, "mail", { key: "connecting.not-yet" });
       return { direct, refused, ticked };
     }).pipe(offline)
   );
