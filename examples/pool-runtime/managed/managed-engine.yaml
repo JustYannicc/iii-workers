@@ -7,7 +7,7 @@ workers:
   - name: "iii-worker-manager#pools"
     config:
       host: 127.0.0.1
-      port: 39871
+      port: 39874
       idle_timeout_ms: 6000
   - name: configuration
     config:

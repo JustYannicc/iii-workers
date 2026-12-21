@@ -6,7 +6,7 @@ This is a layout and connector example. It requires a compatible ordinary Gatewa
 
 ## Select the profile
 
-Personal installations omit this file entirely. Keep the existing Gateway image, command, port mappings and engine. The managed profile requires a base Docker Compose file with separate `engine` and `gateway` services. Gateway already shares the engine's network namespace. Set `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]` on Gateway in the base file. The overlay inherits both lists because some Compose versions append duplicate entries and reject the result. The engine listens on loopback port 39869 for Gateway and the other workers, and 39871 for Pools. Configure [both listeners](#release-a-frozen-workers-name) before starting the overlay. Any existing port publication belongs on the engine service. Use a fresh project and volume per task, including after a crash.
+Personal installations omit this file entirely. Keep the existing Gateway image, command, port mappings and engine. The managed profile requires a base Docker Compose file with separate `engine` and `gateway` services. Gateway already shares the engine's network namespace. Set `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]` on Gateway in the base file. The overlay inherits both lists because some Compose versions append duplicate entries and reject the result. The engine listens on loopback port 39869 for Gateway and the other workers, and 39874 for Pools. Configure [both listeners](#release-a-frozen-workers-name) before starting the overlay. Any existing port publication belongs on the engine service. Use a fresh project and volume per task, including after a crash.
 
 Pin both application images by digest. The worker image must start the worker itself. Keep the Gateway image identical in both modes and bundle [unix-peer](../../../packages/unix-peer) inside each artifact. Both images need an immutable `/usr/bin/python3` with the standard library, a trusted Node runtime and root-controlled parent directories. Neither process may modify them. Use separate PID namespaces and the same UID mapping across containers.
 
@@ -32,7 +32,7 @@ Only `pools` receives the writer file, mounted read-only at `/private/pools.dsn`
 
 ## Release a frozen worker's name
 
-Start the base engine service with `iii --config /path/to/managed-engine.yaml` using [this iii 0.28.0 example](managed-engine.yaml) and a private, writable `./config` directory. The Docker overlay changes the Pools connection address. It leaves the base engine command alone. If you have an existing configuration, add the second listener to the same engine and restart it. Keep both listeners on loopback and unpublished. Apply the same access controls to both. The example assumes trusted local workers and gives anyone who can reach either port access to the engine.
+Start the base engine service with `iii --config /path/to/managed-engine.yaml` using [this iii 0.28.0 example](managed-engine.yaml) and a private, writable `./config` directory. The Docker overlay changes the Pools connection address. It leaves the base engine command alone. If you have an existing configuration, add the second listener to the same engine and restart it. Keep both listeners on loopback and unpublished. Leave ports 39871 and 39872 free for the [Access API and SCIM defaults](../../../workers/access/README.md). Apply the same access controls to both. The example assumes trusted local workers and gives anyone who can reach either port access to the engine.
 
 If **iii Compose** starts the engine, merge this block into its existing engine settings. An explicit manager replaces the listener inferred from `engine.url`. The main port and URL must match.
 
@@ -45,13 +45,13 @@ engine:
       port: 39869
     "iii-worker-manager#pools":
       host: 127.0.0.1
-      port: 39871
+      port: 39874
       idle_timeout_ms: 6000
 ```
 
-This block configures the engine only. iii Compose 0.28.0 reserves `III_URL` and sets it to the daemon's engine URL for all its children. Launch Pools separately with `III_URL=ws://127.0.0.1:39871` in the same network namespace and iii namespace. The Docker overlay does this. Adding Pools as a child of the main iii Compose project, as in the scratch install, leaves it on the main listener.
+This block configures the engine only. iii Compose 0.28.0 reserves `III_URL` and sets it to the daemon's engine URL for all its children. Launch Pools separately with `III_URL=ws://127.0.0.1:39874` in the same network namespace and iii namespace. The Docker overlay does this. Adding Pools as a child of the main iii Compose project, as in the scratch install, leaves it on the main listener.
 
-The [worker manager](https://github.com/iii-hq/iii/blob/iii/v0.28.0/engine/src/workers/worker/README.md#configuration) sets a timeout **per listener**. Every session on port 39871 gets six seconds, regardless of worker name. Point only Pools there. Keep Gateway, Access, Ledger, Watch, Events, the vault backend, stock workers and other clients on 39869 with the 60-second default. A long synchronous job such as a forecast can delay a worker's ping replies. The two listeners share the same worker registry and namespace. Keep the name `pools` and the default conflict policy (`reject`).
+The [worker manager](https://github.com/iii-hq/iii/blob/iii/v0.28.0/engine/src/workers/worker/README.md#configuration) sets a timeout **per listener**. Every session on port 39874 gets six seconds, regardless of worker name. Point only Pools there. Keep Gateway, Access, Ledger, Watch, Events, the vault backend, stock workers and other clients on 39869 with the 60-second default. A long synchronous job such as a forecast can delay a worker's ping replies. The two listeners share the same worker registry and namespace. Keep the name `pools` and the default conflict policy (`reject`).
 
 Any bytes the engine reads from a worker reset the timer, including a WebSocket pong. Outgoing pings do not. The engine checks whether to ping quiet connections every third of the timeout, every two seconds here. A quiet worker that answers stays connected. A worker still answering pings can retain its name even if its application stalls.
 

@@ -1,7 +1,8 @@
 # Supply the managed stub in place of an image's usual entry point.
 services:
   engine:
-    entrypoint: [/proof/iii, --no-update-check, --config, /proof/managed-engine.yaml]
+    entrypoint:
+      [/proof/iii, --no-update-check, --config, /proof/managed-engine.yaml]
   pools:
     init: true
     depends_on:
