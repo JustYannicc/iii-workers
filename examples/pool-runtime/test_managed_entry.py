@@ -1,6 +1,8 @@
 """Check managed socket entry ordering and bounded process shutdown."""
 import os
 import signal
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -139,13 +141,26 @@ class ManagedEntry(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertNotIn("stop", [row[0] for row in events])
 
-    def test_watchdog_reasons_survive_child_output_suppression(self):
-        for code, reason in ((81, "writer_fault"), (82, "freshness_expired"), (83, "shutdown_timeout")):
+    def test_writer_status_survives_child_output_suppression(self):
+        for code in (81, 82, 83):
             for stopping in (True, False):
                 with self.subTest(code=code, stopping=stopping), redirect_stderr(StringIO()) as error:
                     result, _, _ = self.run_entry("pools", finish=stopping, code=code)
-                    self.assertEqual(result, 1)
-                    self.assertEqual(error.getvalue(), f"Pools watchdog exit {code} {reason}\n")
+                    self.assertEqual(result, code)
+                    self.assertEqual(error.getvalue(), "")
+
+    def test_real_child_watchdog_exit_reaches_container_entrypoint(self):
+        for code in (81, 82, 83):
+            with (
+                self.subTest(code=code),
+                patch.object(run_socket.socket_access, "prepare"),
+                patch.object(run_socket.socket_access, "publish"),
+                patch.object(run_socket.socket_access, "check_side"),
+                patch.object(run_socket, "command", return_value=[
+                    sys.executable, "-IBS", "-c", f"raise SystemExit({code})"
+                ]),
+            ):
+                self.assertEqual(run_socket.launch("pools", register=lambda *_: None), code)
 
     def test_other_exits_do_not_report_a_writer_timeout(self):
         for role, code in (("proxy", 81), ("pools", 130), ("pools", -9)):

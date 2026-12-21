@@ -163,6 +163,38 @@ class TaskFiles(unittest.TestCase):
             self.assertFalse(self.driver.stop("watch", 10, float("inf")))
             self.assertEqual(run.call_args.args, ("kill", "unit"))
 
+    def test_foreground_supervisor_reports_the_writer_code_once_even_after_kill(self):
+        self.driver.started["pools"] = "writer"
+        for code, reason in ((81, "writer_fault"), (82, "freshness_expired"), (83, "shutdown_timeout")):
+            result = f"exited {code} false".encode()
+            self.driver.watchdog_reported = False
+            with self.subTest(code=code), redirect_stderr(StringIO()) as error, patch.object(
+                self.driver, "docker", side_effect=[b"writer", result, b"writer", result]
+            ) as run:
+                self.assertFalse(self.driver.stop("pools", 96, float("inf")))
+                self.driver.kill_writer()
+                self.assertEqual(error.getvalue(), f"Pools watchdog exit {code} {reason}\n")
+                for call in (run.call_args_list[1], run.call_args_list[3]):
+                    self.assertEqual(call.args, ("inspect", "--format",
+                        "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}", "writer"))
+
+    def test_writer_already_exited_when_watch_could_not_drain(self):
+        self.driver.started["pools"] = "writer"
+        with redirect_stderr(StringIO()) as error, patch.object(
+            self.driver, "docker", side_effect=[subprocess.CalledProcessError(1, "kill"), b"exited 82 false"]
+        ):
+            self.driver.kill_writer()
+            self.assertFalse(self.driver.release_blocked)
+            self.assertEqual(error.getvalue(), "Pools watchdog exit 82 freshness_expired\n")
+
+    def test_no_watchdog_report_for_other_services_oom_or_signals(self):
+        for role, result in (("watch", b"exited 81 false"), ("pools", b"exited 82 true"),
+                             ("pools", b"exited 130 false"), ("pools", b"exited 137 false")):
+            self.driver.started[role] = "unit"
+            with redirect_stderr(StringIO()) as error, patch.object(self.driver, "docker", side_effect=[b"unit", result]):
+                self.assertFalse(self.driver.stop(role, 10, float("inf")))
+                self.assertEqual(error.getvalue(), "")
+
     def test_unconfirmed_watch_stop_cannot_trigger_a_graceful_release(self):
         self.driver.started["pools"] = "writer"
         self.driver.created = True
