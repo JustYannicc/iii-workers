@@ -25,6 +25,8 @@ On a Gateway that serves its team page with team settings, iii's Models page sho
 
 ## Administrative delivery
 
+In the packaged release, read the [private host history](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/supervisor.md#read-the-private-host-history) for a failed launch. Check the writer refusal group and preserve existing history before setup or replacement.
+
 The managed Pools worker starts delivery and monitoring after lease recovery. Allow two extra PostgreSQL connections, one for each loop. Provision one private `events_admin_outbox` per pool before starting either worker. Verify that Access and Pools resolve that name to the same underlying table. Pools cannot check Access’s database search path. Separate queues can leave key revocations pending while Pools reports healthy. In addition to producer and lease permissions, grant Pools SELECT and DELETE on the outbox and UPDATE on just the retry columns (`attempts`, `retry_at`). Keep the lease long enough for a send. Pools requires more than 2.5 seconds left at dispatch. The default 30-second lease and five-second renewal leave room.
 
 Run Events with `EVENTS_MODE=admin-only` and a private `EVENTS_DATA_DIR`. Set `EVENTS_ADMIN_KEY_FILE` on both workers to private copies of the same 32 random bytes encoded as 64 lowercase hex digits (0400 or 0600). Keep trace payloads off, restrict engine and log access to administrators and deny agents access to Events. Set `POOL_AUDIT_HEALTH` to its own absolute file in a private directory for this generation.

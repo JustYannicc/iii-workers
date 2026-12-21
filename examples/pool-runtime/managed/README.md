@@ -10,6 +10,8 @@ This is a layout and connector example. The ordinary Gateway must support manage
 
 For a running release, follow [Observe and stop](supervisor.md#4-observe-and-stop). The independent readers see the private health files. In the Pools reader, also check `/health/usage.json`. Alarm if it is missing, malformed, dated in the future, more than 90 seconds old by `checkedAt` (Unix milliseconds), or reports `expiredPending: true`. That flag stays set for the generation once the writer observes expired pending usage. Check delivery receipts and coverage across replacements. Never replay expired deliveries.
 
+For a failed start, check the [private host history](supervisor.md#read-the-private-host-history). A writer can refuse its configuration before publishing a snapshot.
+
 ## Read the writer with service logs off
 
 From the installed release directory, run this as the host administrator. Use the absolute task path passed to the supervisor.

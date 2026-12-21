@@ -65,6 +65,7 @@ interface VaultOptions extends VaultPolicy {
   readonly matchesSlots?: (signal: AbortSignal) => Promise<boolean>;
   readonly key: string;
   readonly socket: string;
+  readonly onListenerRefused?: () => void;
   readonly check: Effect.Effect<void, unknown>;
   readonly fresh?: () => boolean;
   /**
@@ -586,6 +587,7 @@ export const serveVault = (options: Options) =>
     yield* retire(options);
     const token = Buffer.from(`Bearer ${options.key}`);
     const run = Effect.runForkWith(context);
+    let listening = false;
     yield* Effect.acquireRelease(
       Effect.callback<Server, VaultRefused>((resume) => {
         const server = createServer(
@@ -681,17 +683,32 @@ export const serveVault = (options: Options) =>
           }
         );
         server.once("error", () => {
+          if (!listening) {
+            options.onListenerRefused?.();
+          }
           resume(Effect.fail(denied()));
         });
-        server.listen(options.socket, () => {
-          try {
-            chmodSync(options.socket, 0o600);
-            resume(Effect.succeed(server));
-          } catch {
-            server.close();
-            resume(Effect.fail(denied()));
+        try {
+          server.listen(options.socket, () => {
+            try {
+              chmodSync(options.socket, 0o600);
+              listening = true;
+              resume(Effect.succeed(server));
+            } catch {
+              if (!listening) {
+                options.onListenerRefused?.();
+              }
+              server.close();
+              resume(Effect.fail(denied()));
+            }
+          });
+        } catch {
+          if (!listening) {
+            options.onListenerRefused?.();
           }
-        });
+          server.close();
+          resume(Effect.fail(denied()));
+        }
       }),
       (server) =>
         Effect.callback<undefined>((resume) => {

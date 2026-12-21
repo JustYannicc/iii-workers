@@ -45,25 +45,45 @@ INPUTS = {
 
 
 class TaskPathError(ValueError):
-    pass
+    def __init__(self, role, cause):
+        super().__init__(role)
+        self.cause = cause
 
 
-def canonical(source, role):
+def canonical(source, role, cause, check_parent_symlinks=False):
+    if check_parent_symlinks:
+        parent = source
+        while parent != parent.parent:
+            if parent.is_symlink():
+                raise TaskPathError(role, "symlink_parent")
+            parent = parent.parent
     try:
         if source.is_absolute() and source.resolve(strict=True) == source:
             return
     except (OSError, RuntimeError):
         pass
-    raise TaskPathError(role)
+    raise TaskPathError(role, cause)
 
 
 class VaultKeyError(ValueError):
     pass
 
 
-def require(ok):
+class TaskNotFreshError(FileExistsError):
+    cause = "task_not_fresh"
+
+
+class Refusal(ValueError):
+    """A typed private-input refusal. Its message never contains input data."""
+
+    def __init__(self, cause):
+        super().__init__("invalid managed task inputs")
+        self.cause = cause
+
+
+def require(ok, cause="input_file_invalid"):
     if not ok:
-        raise ValueError("invalid managed task inputs")
+        raise Refusal(cause)
 
 
 def private(path):
@@ -98,10 +118,13 @@ def bind(source, target, readonly=True):
 
 
 def sampling_inputs(inputs, task, writer, uid, env, volumes):
-    address = private(inputs / "sampler.dsn")
-    require(target(address, "sampler") == writer)
-    inventory = private(inputs / "expected-inventory.json")
-    require(len(inventory) <= 1_048_576)
+    try:
+        address = private(inputs / "sampler.dsn")
+        require(target(address, "sampler") == writer, "sampling_input_invalid")
+        inventory = private(inputs / "expected-inventory.json")
+        require(len(inventory) <= 1_048_576, "sampling_input_invalid")
+    except (OSError, ValueError):
+        raise Refusal("sampling_input_invalid") from None
     directory = task / "inventory"
     directory.mkdir(mode=0o700)
     write(directory / "expected.json", inventory, uid, 0o600)
@@ -113,28 +136,56 @@ def sampling_inputs(inputs, task, writer, uid, env, volumes):
 
 
 def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None):
-    require(not (sampling and snapshot_only))
-    require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool))
-    canonical(task.parent, "task parent")
-    canonical(inputs, "input directory")
-    require(task.parent.stat().st_uid == os.geteuid() and not task.parent.stat().st_mode & 0o022)
-    require(inputs.stat().st_uid == os.geteuid() and stat.S_IMODE(inputs.stat().st_mode) == 0o700)
-    canonical(inputs / "watch-alias.key", "Watch alias")
+    require(not (sampling and snapshot_only), "sampling_input_invalid")
+    require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool), "pool_invalid")
+    canonical(task.parent, "task parent", "task_parent_invalid", check_parent_symlinks=True)
+    canonical(inputs, "input directory", "input_parent_invalid", check_parent_symlinks=True)
+    try:
+        require(task.parent.stat().st_uid == os.geteuid() and not task.parent.stat().st_mode & 0o022,
+                "task_parent_invalid")
+    except OSError:
+        raise Refusal("task_parent_invalid") from None
+    try:
+        require(inputs.stat().st_uid == os.geteuid() and stat.S_IMODE(inputs.stat().st_mode) == 0o700,
+                "input_parent_invalid")
+    except OSError:
+        raise Refusal("input_parent_invalid") from None
+    canonical(inputs / "watch-alias.key", "Watch alias", "input_file_invalid")
     if sampling:
-        canonical(inputs / "expected-inventory.json", "expected inventory")
-        canonical(inputs / "sampler.dsn", "sampler login")
-    task.mkdir(mode=0o700)
-    require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)))
+        canonical(inputs / "expected-inventory.json", "expected inventory", "sampling_input_invalid")
+        canonical(inputs / "sampler.dsn", "sampler login", "sampling_input_invalid")
+    try:
+        task.mkdir(mode=0o700)
+    except FileExistsError:
+        raise TaskNotFreshError("managed task path is already in use") from None
+    except OSError:
+        raise Refusal("task_parent_invalid") from None
+    try:
+        require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)),
+                "task_not_fresh")
+    except OSError:
+        raise Refusal("task_not_fresh") from None
     values = {name: private(inputs / name)
               for name in {"writer.dsn", *(n for files in INPUTS.values() for n in files.values())}}
     if not re.fullmatch(rb"[0-9a-f]{64}", values["vault.key"]):
         raise VaultKeyError
-    access = json.loads(values["access.json"], object_pairs_hook=unique_fields)
-    zone = watch_zone(inputs / "watch.json")
-    require(isinstance(zone, str) and zone and isinstance(access["databaseUrl"], str))
-    writer = target(values["writer.dsn"], "writer")
-    for role in ("watch", "ledger", "tools"):
-        require(target(values[role + ".dsn"], role) == writer)
+    try:
+        access = json.loads(values["access.json"], object_pairs_hook=unique_fields)
+        require(isinstance(access, dict) and isinstance(access.get("databaseUrl"), str),
+                "access_config_invalid")
+    except (ValueError, TypeError, KeyError):
+        raise Refusal("access_config_invalid") from None
+    try:
+        zone = watch_zone(inputs / "watch.json")
+        require(isinstance(zone, str) and bool(zone), "watch_config_invalid")
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError):
+        raise Refusal("watch_config_invalid") from None
+    try:
+        writer = target(values["writer.dsn"], "writer")
+        for role in ("watch", "ledger", "tools"):
+            require(target(values[role + ".dsn"], role) == writer, "database_target_invalid")
+    except (ValueError, UnicodeError):
+        raise Refusal("database_target_invalid") from None
     values.update({
         "owner": str(uuid.uuid4()).encode("ascii"),
         "proxy.key": secrets.token_hex(32).encode("ascii"),

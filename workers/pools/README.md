@@ -4,6 +4,8 @@ This opt-in worker verifies team requests with Access, admits them against pool 
 
 ## Install
 
+In the packaged release, read the [private host history](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/supervisor.md#read-the-private-host-history) for a failed launch. Check the writer refusal group and preserve existing history before setup or replacement.
+
 [Install the managed release](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/release.md), verify the archive, run the packaged database commands and start the supervisor. Expect a ready generation with Gateway stopped.
 
 For a managed installation, [prepare the PostgreSQL roles and tables](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/database.md) before starting any worker.

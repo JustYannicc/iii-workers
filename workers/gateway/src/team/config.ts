@@ -6,13 +6,18 @@ import { Redacted, Schema } from "effect";
 import type { maxTeamRequestMs } from "ledger/request-lifetime";
 
 import { parseAccounts } from "./config-accounts.ts";
-import { TeamConfigInvalidError } from "./config-error.ts";
+import {
+  managedStartupCodeOf,
+  TeamConfigInvalidError,
+} from "./config-error.ts";
+import type { ManagedStartupReporter } from "./config-error.ts";
 
 // Personal startup reads gatewayMode. Keep Ledger out of its bundle.
 const lifetime: typeof maxTeamRequestMs = 3_600_000;
 
 // Every refusal names a setting, never its value or a path.
-const refuse = (what?: string) => new TeamConfigInvalidError(what);
+const refuse = (what?: string, managedStartupCode?: 70 | 71 | 72 | 78) =>
+  new TeamConfigInvalidError(what, managedStartupCode);
 
 // Only settings owned by the team gateway count. A database client might
 // have its own unrelated POOL_* variables in a personal process.
@@ -86,7 +91,8 @@ const egressOf = (text: string) => {
     return decodeEgress(text);
   } catch {
     throw refuse(
-      "POOL_EGRESS_FILE must be JSON with route, port, exits and hosts"
+      "POOL_EGRESS_FILE must be JSON with route, port, exits and hosts",
+      70
     );
   }
 };
@@ -136,9 +142,35 @@ const listener = (listen: string) => {
 const entry = (setting: string, value: string) => {
   const base = pathsNode.basename(value);
   if (!base || base === "." || base === ".." || value.endsWith(pathsNode.sep)) {
-    throw refuse(`${setting} must name a file, not a directory`);
+    throw refuse(`${setting} must name a file, not a directory`, 71);
   }
-  return pathsNode.join(realpathSync.native(pathsNode.dirname(value)), base);
+  try {
+    return pathsNode.join(realpathSync.native(pathsNode.dirname(value)), base);
+  } catch {
+    throw refuse(undefined, 71);
+  }
+};
+
+const physicalPath = (value: string) => {
+  try {
+    return realpathSync.native(value);
+  } catch {
+    throw refuse(undefined, 71);
+  }
+};
+const pathStat = (value: string, bigint = false) => {
+  try {
+    return statSync(value, { bigint, throwIfNoEntry: false });
+  } catch {
+    throw refuse(undefined, 71);
+  }
+};
+const linkStat = (value: string) => {
+  try {
+    return lstatSync(value, { throwIfNoEntry: false });
+  } catch {
+    throw refuse(undefined, 71);
+  }
 };
 
 // A case-insensitive filesystem matches names another spelling also reaches,
@@ -165,19 +197,16 @@ const folded = (value: string) => {
 };
 const identity = (value: string) => {
   // A missing file has no identity yet. Any other failure rejects the setup.
-  const stat = statSync(value, { bigint: true, throwIfNoEntry: false });
+  const stat = pathStat(value, true);
   return stat === undefined ? undefined : `${stat.dev}:${stat.ino}`;
 };
 // The keys a directory entry is known by: its directory and its folded name,
 // both as written and upper-cased first, which differ for a few composed
 // characters.
 const names = (setting: string, value: string) => {
-  const parent = statSync(pathsNode.dirname(value), {
-    bigint: true,
-    throwIfNoEntry: false,
-  });
+  const parent = pathStat(pathsNode.dirname(value), true);
   if (parent === undefined || !parent.isDirectory()) {
-    throw refuse(`${setting} must be inside an existing folder`);
+    throw refuse(`${setting} must be inside an existing folder`, 71);
   }
   const directory = `${parent.dev}:${parent.ino}`;
   const base = pathsNode.basename(value);
@@ -206,21 +235,21 @@ const healthReports = (
   // Only the managed issuer owns these paths. Check ancestor identities
   // too, since a later hour creates its own directory below the root.
   const reserveCapture = (root: string) => {
-    if (!pathsNode.isAbsolute(root) || realpathSync.native(root) !== root) {
-      throw refuse();
+    if (!pathsNode.isAbsolute(root) || physicalPath(root) !== root) {
+      throw refuse(undefined, 71);
     }
     const directory = identity(root);
-    if (directory === undefined || !statSync(root).isDirectory()) {
-      throw refuse();
+    if (directory === undefined || !pathStat(root)?.isDirectory()) {
+      throw refuse(undefined, 71);
     }
     reserve("POOLS_CAPTURE_DIR", entry("POOLS_CAPTURE_DIR", root));
     const key = env.POOLS_CAPTURE_KEY_FILE;
     if (
       key === undefined ||
       !pathsNode.isAbsolute(key) ||
-      realpathSync.native(key) !== key
+      physicalPath(key) !== key
     ) {
-      throw refuse();
+      throw refuse(undefined, 71);
     }
     reserve("POOLS_CAPTURE_KEY_FILE", entry("POOLS_CAPTURE_KEY_FILE", key));
     return directory;
@@ -228,7 +257,7 @@ const healthReports = (
   const reserveManaged = (socketPath: string) => {
     const root = env.POOLS_CAPTURE_DIR;
     if (root === undefined && env.POOLS_CAPTURE_KEY_FILE !== undefined) {
-      throw refuse();
+      throw refuse(undefined, 71);
     }
     const directory = root === undefined ? undefined : reserveCapture(root);
     const separate = (value: string) => {
@@ -237,7 +266,7 @@ const healthReports = (
         names("output", value).some((name) => reserved.has(name)) ||
         (id !== undefined && files.has(id))
       ) {
-        throw refuse();
+        throw refuse(undefined, 71);
       }
       if (directory === undefined) {
         return;
@@ -245,7 +274,7 @@ const healthReports = (
       let parent = pathsNode.dirname(value);
       while (true) {
         if (identity(parent) === directory) {
-          throw refuse();
+          throw refuse(undefined, 71);
         }
         const next = pathsNode.dirname(parent);
         if (next === parent) {
@@ -264,7 +293,7 @@ const healthReports = (
           continue;
         }
         if (!pathsNode.isAbsolute(file) || entry("inventory", file) !== file) {
-          throw refuse();
+          throw refuse(undefined, 71);
         }
         separate(file);
         reserve("inventory", file);
@@ -278,11 +307,8 @@ const healthReports = (
       ]) {
         if (file !== undefined) {
           reserve("input", entry("input", file));
-          if (
-            lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ===
-            true
-          ) {
-            reserve("input", realpathSync.native(file));
+          if (linkStat(file)?.isSymbolicLink() === true) {
+            reserve("input", physicalPath(file));
           }
         }
       }
@@ -319,10 +345,7 @@ const healthReports = (
         "EVENTS_ADMIN_KEY_FILE",
         entry("EVENTS_ADMIN_KEY_FILE", env.EVENTS_ADMIN_KEY_FILE)
       );
-      reserve(
-        "EVENTS_ADMIN_KEY_FILE",
-        realpathSync.native(env.EVENTS_ADMIN_KEY_FILE)
-      );
+      reserve("EVENTS_ADMIN_KEY_FILE", physicalPath(env.EVENTS_ADMIN_KEY_FILE));
     }
     for (const setting of poolSettings) {
       if (setting.endsWith("_FILE") || setting.endsWith("_SOCKET")) {
@@ -330,9 +353,9 @@ const healthReports = (
         reserve(setting, entry(setting, value));
         // A socket may not exist yet, but a link in its place must lead to
         // something that does: a report must not become its target later.
-        const link = lstatSync(value, { throwIfNoEntry: false });
+        const link = linkStat(value);
         if (setting.endsWith("_FILE") || link?.isSymbolicLink() === true) {
-          reserve(setting, realpathSync.native(value));
+          reserve(setting, physicalPath(value));
         }
       }
     }
@@ -347,7 +370,7 @@ const healthReports = (
     const id = identity(value);
     // Renaming a report replaces the entry itself: if one exists it must be
     // a regular file, never a link, directory or device.
-    const existing = lstatSync(value, { throwIfNoEntry: false });
+    const existing = linkStat(value);
     if (
       existing?.isFile() === false ||
       !portable.test(pathsNode.basename(value)) ||
@@ -355,7 +378,8 @@ const healthReports = (
       (id !== undefined && files.has(id))
     ) {
       throw refuse(
-        `${name} must be a regular file of its own with a plain name (letters, digits, dot, dash, underscore), not another setting's file`
+        `${name} must be a regular file of its own with a plain name (letters, digits, dot, dash, underscore), not another setting's file`,
+        71
       );
     }
     reserve(name, value);
@@ -387,7 +411,10 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
   const required = (name: Setting) => {
     const value = env[name];
     if (value === undefined || value.trim() === "") {
-      throw refuse(`${name} is required`);
+      throw refuse(
+        `${name} is required`,
+        name.endsWith("_FILE") || name.endsWith("_SOCKET") ? 71 : 70
+      );
     }
     return value;
   };
@@ -402,7 +429,7 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
   const path = (name: Setting) => {
     const value = required(name);
     if (!pathsNode.isAbsolute(value)) {
-      throw refuse(`${name} must be an absolute path`);
+      throw refuse(`${name} must be an absolute path`, 71);
     }
     return value;
   };
@@ -412,13 +439,13 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
     try {
       return readFileSync(at, "utf-8").trim();
     } catch {
-      throw refuse(`${name} cannot be read`);
+      throw refuse(`${name} cannot be read`, 71);
     }
   };
   const secret = (name: Setting) => {
     const value = file(name);
     if (!hex.test(value)) {
-      throw refuse(`${name} must hold 64 lowercase hex digits`);
+      throw refuse(`${name} must hold 64 lowercase hex digits`, 72);
     }
     return Redacted.make(value);
   };
@@ -431,7 +458,7 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
     throw refuse("POOL_CONSOLE_ORIGIN must be an https origin with no path");
   }
   if (!Schema.is(Schema.String.check(Schema.isUUID()))(owner)) {
-    throw refuse("POOL_OWNER_FILE must hold a UUID");
+    throw refuse("POOL_OWNER_FILE must hold a UUID", 72);
   }
   if (!/^[a-zA-Z0-9._-]{1,128}$/u.test(pool)) {
     throw refuse(
@@ -447,11 +474,22 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
   const credentials = secret("POOL_PROXY_KEY_FILE");
   const routing = secret("POOL_ROUTING_KEY_FILE");
   if (Redacted.value(credentials) === Redacted.value(routing)) {
-    throw refuse("POOL_PROXY_KEY_FILE and POOL_ROUTING_KEY_FILE must differ");
+    throw refuse(
+      "POOL_PROXY_KEY_FILE and POOL_ROUTING_KEY_FILE must differ",
+      72
+    );
   }
   const accounts = parseAccounts(file("POOL_ACCOUNTS_FILE"));
   const database = file("POOL_DATABASE_URL_FILE");
-  const connection = URL.parse(database);
+  let connection: URL | null;
+  try {
+    connection = URL.parse(database);
+  } catch {
+    throw refuse(
+      "POOL_DATABASE_URL_FILE must hold a postgres URL with a host and a database",
+      78
+    );
+  }
   if (
     !connection ||
     (connection.protocol !== "postgres:" &&
@@ -460,7 +498,8 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
     connection.pathname.length <= 1
   ) {
     throw refuse(
-      "POOL_DATABASE_URL_FILE must hold a postgres URL with a host and a database"
+      "POOL_DATABASE_URL_FILE must hold a postgres URL with a host and a database",
+      78
     );
   }
   const ttlMs = amount("POOL_LEASE_MS", 30_000);
@@ -529,18 +568,24 @@ export type TeamConfig = Omit<ReturnType<typeof teamConfig>, "pauseMs"> & {
 
 // A managed process has no personal mode or TCP listener. Reserve its
 // socket path before any health report can replace a directory entry.
-export const managedConfig = (env: NodeJS.ProcessEnv) => {
+export const managedConfig = (
+  env: NodeJS.ProcessEnv,
+  reportRefusal?: ManagedStartupReporter
+) => {
   try {
     const socket = env.POOLS_SOCKET;
     if (
       socket === undefined ||
       socket === "" ||
-      !pathsNode.isAbsolute(socket) ||
-      env.GATEWAY_MODE !== undefined ||
-      env.POOL_LISTEN !== undefined ||
-      lstatSync(socket, { throwIfNoEntry: false }) !== undefined
+      !pathsNode.isAbsolute(socket)
     ) {
+      throw refuse(undefined, 71);
+    }
+    if (env.GATEWAY_MODE !== undefined || env.POOL_LISTEN !== undefined) {
       throw refuse();
+    }
+    if (linkStat(socket) !== undefined) {
+      throw refuse(undefined, 71);
     }
     const config = readConfig({ ...env, GATEWAY_MODE: "team" }, socket);
     const reserved = new Set(
@@ -551,10 +596,13 @@ export const managedConfig = (env: NodeJS.ProcessEnv) => {
         (path) => names("POOLS_SOCKET", path).some((name) => reserved.has(name))
       )
     ) {
-      throw refuse();
+      throw refuse(undefined, 71);
     }
     return { ...config, socket };
-  } catch {
+  } catch (error) {
+    if (error instanceof TeamConfigInvalidError) {
+      reportRefusal?.(managedStartupCodeOf(error) ?? 70);
+    }
     throw refuse();
   }
 };
