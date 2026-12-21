@@ -6,7 +6,10 @@ import { Clock, Effect, Exit, Scope } from "effect";
 export const managedSession = (
   driver: Pick<typeof PgClient, "makeClient" | "layerFrom">,
   budgetMs: number,
-  options: Omit<PgClient.PgClientConfig, "onAcquire">
+  options: Omit<
+    Parameters<typeof PgClient.makeClient<never>>[0],
+    "onAcquire" | "acquireForStream"
+  >
 ) =>
   driver.layerFrom(
     Effect.gen(function* openSession() {
