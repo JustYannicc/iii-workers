@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Struct } from "effect";
+import { Effect, Exit, Option, Struct } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import { syncDeclared } from "../src/declared-copies.ts";
 import { copies } from "../src/declared-copy-records.ts";
 import { checkAccountLive } from "../src/functions.ts";
+import { decodeGrant } from "../src/grant.ts";
+import { importLive } from "../src/importer.ts";
 import { tokenName } from "../src/token-store.ts";
 import {
   allow,
@@ -156,3 +158,62 @@ test("an older Allow without scope evidence cannot renew a copy", async () => {
   );
   assert.ok(Exit.isSuccess(result), String(result));
 });
+
+test.each(["omitted", "broader", "unchanged"])(
+  "an import with %s scopes checks the previous Allow before returning",
+  async (change) => {
+    const broader = {
+      ...slack,
+      auth: { ...slack.auth, scopes: [...slack.auth.scopes, "extra:read"] },
+    };
+    const other = await allowedWorld(
+      PER_ACCOUNT,
+      "u-reader",
+      change === "unchanged" ? slack : broader
+    );
+    const grant = Option.getOrThrow(
+      decodeGrant(other.made.secrets.get(tokenName("slack", "work")))
+    );
+    assert.ok(grant.refresh_token !== undefined);
+    const { made, run, entry } = await allowedWorld(PER_ACCOUNT, "u-reader");
+    made.secrets.set("IMPORT_SLACK_WORK", grant.refresh_token);
+    provider.omitsScope = change === "omitted";
+    onTestFinished(() => {
+      provider.omitsScope = false;
+    });
+    const result = await run(
+      Effect.gen(function* imported() {
+        const pending = yield* ask("work");
+        yield* importLive.handler({
+          account: "work",
+          client_id: "slack-app",
+          refresh_token: "secret://IMPORT_SLACK_WORK",
+          service: "slack",
+        });
+        if (change === "unchanged") {
+          assert.equal(made.secrets.get(COPY), provider.accessToken);
+          assert.equal((yield* rowOf)?.review_accounts, undefined);
+          return;
+        }
+        assert.equal(made.secrets.has(COPY), false);
+        yield* syncDeclared();
+        assert.equal(made.secrets.has(COPY), false);
+        assert.equal((yield* answer(pending.offer)).status_code, 400);
+        const page = yield* ask("work");
+        if (change === "omitted") {
+          assert.equal(page.status_code, 400);
+          assert.match(page.body, /Reconnect/u);
+          assert.equal(page.offer, "");
+          yield* signInOnPage("work");
+        } else {
+          assert.equal(page.status_code, 200);
+          assert.match(page.body, /extra:read/u);
+        }
+        assert.equal(made.secrets.has(COPY), false);
+        assert.equal((yield* allow("work")).status_code, 200);
+        assert.equal(made.secrets.get(COPY), provider.accessToken);
+      }).pipe(under(entry))
+    );
+    assert.ok(Exit.isSuccess(result), String(result));
+  }
+);

@@ -160,3 +160,27 @@ test("a missing source key withdraws the copy and requires fresh approval after 
   );
   assert.ok(Exit.isSuccess(result), String(result));
 });
+
+test("Review hides the source reference of a key linked before placeholder identities", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* olderKey() {
+      yield* registerDeclared;
+      yield* linkNewKeyLive.handler({ service: "slack", key: "example" });
+      made.changeAccount("slack", "slack", (record) => {
+        assert.ok(record.secret !== undefined);
+        return {
+          ...record,
+          identity: { id: record.secret, name: record.secret },
+        };
+      });
+      const page = yield* ask("slack");
+      assert.equal(page.status_code, 200);
+      assert.ok(!page.body.includes("secret://"));
+      assert.equal((yield* answer(page.offer)).status_code, 200);
+      yield* syncDeclared();
+      assert.equal(made.secrets.get(FIXED), "example");
+    }).pipe(under(readOf(entry)))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});

@@ -16,14 +16,19 @@ import { atSite } from "./sites.ts";
 export const reviewExtras = Effect.fnUntraced(function* reviewExtras(
   suite: string,
   scopes: Option.Option<readonly string[]>,
-  fallback: readonly string[]
+  requestedAtSignIn?: readonly string[]
 ) {
+  // Only a sign-in we started has a known request. An import brings another grant.
+  const granted = Option.getOrElse(scopes, () => requestedAtSignIn);
+  if (granted === undefined) {
+    return {};
+  }
   const entries = yield* acceptedEntries();
   return entries.some(
     ({ entry, handover }) =>
       handover?.onAllow === true && suiteOf(entry.description) === suite
   )
-    ? { review_scopes: Option.getOrElse(scopes, () => fallback) }
+    ? { review_scopes: granted }
     : {};
 });
 
