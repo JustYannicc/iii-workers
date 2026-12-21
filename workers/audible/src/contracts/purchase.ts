@@ -143,7 +143,7 @@ const Named = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)
 ).annotate({
   description:
-    "The Audible account, by its name in Connect, as audible::returns::preview answered it.",
+    "The Audible app account name from audible::returns::preview. Its linked website can have a different name.",
 });
 
 /** The failures of a call that goes through Audible's website. */
@@ -152,7 +152,7 @@ const Web = Schema.Union([Failure, WebFailure]);
 /** The marketplace whose website a call goes to: the one the worker serves on the web. */
 const onTheWeb = optional(
   Marketplace,
-  "The marketplace the title or balance is in, us unless given: its website is where the call goes, and the account must be signed in to that marketplace's website (NeedsPerson, never_signed_in, otherwise)."
+  "The marketplace for the title or balance, us unless given. The app account needs a linked website account signed in there. Show the fix from NeedsPerson if either step is missing."
 );
 
 export const previewReturn = defineFunction({

@@ -43,6 +43,9 @@ const ACCOUNT = "personal";
 
 /** What the scripted Audible pages show, and what they were asked to do. */
 interface Audible {
+  app: string;
+  links: { web_accounts?: Record<string, string> };
+  readonly libraryChecks: (string | undefined)[];
   title: string;
   paid: string;
   amount: string;
@@ -63,6 +66,9 @@ interface Audible {
 }
 
 const audible = (): Audible => ({
+  app: ACCOUNT,
+  links: { web_accounts: { audible: ACCOUNT } },
+  libraryChecks: [],
   amount: "1",
   balance: "3 credits",
   currency: "Credit",
@@ -146,7 +152,9 @@ const connectFor = (page: Audible) =>
   serve(
     implement(getAccount, (input) =>
       Effect.succeed({
-        account: input.account ?? ACCOUNT,
+        account: input.account ?? page.app,
+        account_id: "first",
+        ...page.links,
         connected_at: "2026-01-01T00:00:00.000Z",
         default: input.account === undefined,
         identity: { id: "1", name: "someone@example.com" },
@@ -159,14 +167,17 @@ const connectFor = (page: Audible) =>
       })
     ),
     implement(request, (input) =>
-      Effect.sync(() => ({
-        account: input.account ?? ACCOUNT,
-        body: page.owned ? { item: product(ASIN) } : {},
-        content_type: "application/json",
-        headers: {},
-        labels: [],
-        status: page.owned ? 200 : 404,
-      }))
+      Effect.sync(() => {
+        page.libraryChecks.push(input.account);
+        return {
+          account: input.account ?? page.app,
+          body: page.owned ? { item: product(ASIN) } : {},
+          content_type: "application/json",
+          headers: {},
+          labels: [],
+          status: page.owned ? 200 : 404,
+        };
+      })
     )
   );
 
@@ -209,6 +220,65 @@ const previewed = async (page = audible()) => {
   assert.ok(shown._tag === "Success", JSON.stringify(shown));
   return { h, input: shown.success, page };
 };
+
+test("after an app rename the linked website handles credits and returns", async () => {
+  gate.clear();
+  const page = audible();
+  const h = await engine(page);
+  try {
+    const before = await h.run(call(getCredits, {}), asAgent);
+    assert.ok(before._tag === "Success");
+    page.app = "renamed";
+    const after = await h.run(call(getCredits, { account: page.app }), asAgent);
+    assert.deepEqual(after, before);
+    const shown = await h.run(
+      call(previewReturn, { asin: ASIN, reason: "accidental" }),
+      asAgent
+    );
+    assert.ok(shown._tag === "Success");
+    assert.equal(shown.success.account, page.app);
+    gate.allow(returnBook, shown.success, "s_1");
+    const done = await h.run(
+      call(returnBook, shown.success, fromSession),
+      asAgent
+    );
+    assert.ok(done._tag === "Success");
+    assert.deepEqual(page.returned, ["Accidental purchase"]);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a same-named website without a connected link needs explicit selection and fresh sign-in", async () => {
+  const { h, input, page } = await previewed();
+  try {
+    const asked = h.seen.length;
+    page.links = {};
+    const credits = await h.run(call(getCredits, {}), asAgent);
+    assert.ok(
+      credits._tag === "Failure" && credits.failure instanceof NeedsPerson
+    );
+    assert.equal(credits.failure.account, ACCOUNT);
+    assert.equal(credits.failure.why, "account_not_found");
+    assert.match(credits.failure.fix, /choose.*app account.*personal/iu);
+    assert.match(credits.failure.fix, /sign in again/iu);
+    const preview = await h.run(
+      call(previewReturn, { asin: ASIN, reason: "accidental" }),
+      asAgent
+    );
+    assert.ok(
+      preview._tag === "Failure" && preview.failure instanceof NeedsPerson
+    );
+    page.links = { web_accounts: { other: ACCOUNT } };
+    gate.allow(returnBook, input, "s_1");
+    const done = await h.run(call(returnBook, input, fromSession), asAgent);
+    assert.ok(done._tag === "Failure" && done.failure instanceof NeedsPerson);
+    assert.equal(h.seen.length, asked);
+    assert.deepEqual(page.returned, []);
+  } finally {
+    await h.close();
+  }
+});
 
 test("the credit balance is read off the account's credits page", async () => {
   const page = audible();
@@ -332,11 +402,12 @@ test("a second refund amount that reads differently is PageChanged", async () =>
 });
 
 test("an unreadable confirmation with the book gone from the library is a return", async () => {
-  const { h, input, page } = await previewed();
+  const { h, input, page } = await previewed({ ...audible(), app: "renamed" });
   page.confirmation = null;
   gate.allow(returnBook, input, "s_1");
   const result = await h.run(call(returnBook, input, fromSession), asAgent);
   assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(page.libraryChecks, ["renamed"]);
   assert.equal(result.success.confirmation, "");
   assert.equal(result.success.amount_confirmed, false);
   await h.close();
