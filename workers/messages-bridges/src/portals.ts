@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect";
+import { displayName, titleOf } from "messages/backend";
 import type { Account, Chat, Message, Person } from "messages/backend";
 
 import { loginsOf } from "./bridges.ts";
@@ -172,7 +173,7 @@ const memberOf = (each: RoomEvent) =>
   }));
 
 /** Members' names, by their Matrix ids, from member state events. */
-export const namesOf = (state: readonly RoomEvent[]) => {
+export const namesOf = (state: readonly RoomEvent[], network: string) => {
   const names = new Map<string, string>();
   for (const each of state) {
     const name = memberOf(each).displayname ?? undefined;
@@ -182,7 +183,10 @@ export const namesOf = (state: readonly RoomEvent[]) => {
       name !== undefined &&
       name !== ""
     ) {
-      names.set(each.state_key, name);
+      names.set(
+        each.state_key,
+        displayName(name, each.state_key) ?? `a ${networkName(network)} contact`
+      );
     }
   }
   return names;
@@ -227,7 +231,7 @@ export const chatOf = (room: {
   readonly last: Message | undefined;
 }): Chat => {
   const state = room.joined.state?.events ?? [];
-  const names = namesOf(state);
+  const names = namesOf(state, room.info.network);
   const members = state
     .filter(
       (each) =>
@@ -244,26 +248,29 @@ export const chatOf = (room: {
   const joined =
     room.joined.summary?.["m.joined_member_count"] ?? listed.length;
   const named = state.find((each) => each.type === "m.room.name");
-  const others = listed.filter((each) => !room.self(each));
   const roomName =
     named === undefined
       ? undefined
       : Option.getOrUndefined(
           Schema.decodeUnknownOption(RoomName)(named.content)
         )?.name;
-  const title =
-    (roomName === "" ? undefined : roomName) ??
-    others.map((each) => names.get(each) ?? each).join(", ");
+  const network = networkName(room.info.network);
+  const participants = listed.map((each) => personOf(each, names, room.self));
   const kind = room.info.direct || joined <= 3 ? "direct" : "group";
   const chat: Building<Chat> = {
     account: room.account,
     id: room.id,
     kind,
-    network: networkName(room.info.network),
+    network,
     // The bridge bot is a member of every portal; nobody in the chat sees it.
     participant_count: Math.max(listed.length, joined - 1),
-    participants: listed.map((each) => personOf(each, names, room.self)),
-    title: title === "" ? networkName(room.info.network) : title,
+    participants,
+    title: titleOf({
+      id: room.id,
+      network,
+      participants,
+      title: roomName ?? "",
+    }),
     unread_count: room.joined.unread_notifications?.notification_count ?? 0,
   };
   if (room.last !== undefined) {

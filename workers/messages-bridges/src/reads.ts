@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import { Refused } from "messages/backend";
+import { displayName, Refused } from "messages/backend";
 import type { Chat, Message, Person } from "messages/backend";
 import { fromHub } from "messages/hub-only";
 
@@ -28,7 +28,7 @@ import {
 import { BACKEND } from "./http.ts";
 import { bridgeOf, Machine } from "./machine.ts";
 import { download, event, messages, searchRooms } from "./matrix.ts";
-import { accountOf, chatOf, namesOf } from "./portals.ts";
+import { accountOf, chatOf, namesOf, networkName } from "./portals.ts";
 import { settings } from "./settings.ts";
 import {
   everyKeptLogin,
@@ -57,7 +57,10 @@ const lastOf = (portal: Portal) => {
     : messageOf(
         {
           account: portal.account,
-          names: namesOf(portal.joined.state?.events ?? []),
+          names: namesOf(
+            portal.joined.state?.events ?? [],
+            portal.info.network
+          ),
           room: portal.id,
           self: portal.self,
         },
@@ -167,7 +170,7 @@ export const listLive = implement(list, (input) =>
     const shown = pageOf(
       {
         account: portal.account,
-        names: namesOf(page.state ?? []),
+        names: namesOf(page.state ?? [], portal.info.network),
         room: input.chat,
         self: portal.self,
       },
@@ -205,7 +208,10 @@ export const getLive = implement(get, (input) =>
         status: 404,
       });
     }
-    const names = namesOf(portal.joined.state?.events ?? []);
+    const names = namesOf(
+      portal.joined.state?.events ?? [],
+      portal.info.network
+    );
     return {
       message: messageOf(
         { account: portal.account, names, room: input.chat, self: portal.self },
@@ -269,7 +275,10 @@ export const searchLive = implement(search, (input) =>
       ) {
         return [];
       }
-      const names = namesOf(portal.joined.state?.events ?? []);
+      const names = namesOf(
+        portal.joined.state?.events ?? [],
+        portal.info.network
+      );
       const each = messageOf(
         { account: portal.account, names, room, self: portal.self },
         result
@@ -310,7 +319,10 @@ export const peopleLive = implement(people, (input) =>
           ?.find((one) => one.startsWith("tel:"))
           ?.slice("tel:".length);
         if (each.name !== undefined) {
-          person.name = each.name;
+          person.name =
+            displayName(each.name, person.id, each.id) ??
+            phone ??
+            `a ${networkName(parts.network)} contact`;
         }
         if (phone !== undefined) {
           person.phone = phone;

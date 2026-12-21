@@ -3,6 +3,8 @@
 // how many are in it besides the account and the first of them by name and handle. Built from the
 // chat as its backend reports it, so chats::get gives it out and every write is checked against it
 // again before anything is sent.
+import { recipientLabel } from "./approval-labels.ts";
+import { displayName } from "./display.ts";
 import type { Chat, Person } from "./model.ts";
 
 /** At most this many people are named; the rest are counted. */
@@ -12,19 +14,9 @@ const LONGEST = 200;
 /** One name and handle at most this long. */
 const LONGEST_ONE = 100;
 
-export const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu;
-export const isSignal = (network: string) =>
-  network.trim().toLowerCase() === "signal";
-const SIGNAL_HANDLE = new RegExp(
-  `^(?:${UUID.source}|@signal_${UUID.source}:.+)$`,
-  "iu"
-);
-
-// Code points, as approval-gate counts them.
-const codePoints = (words: string) => words.match(/./gsu) ?? [];
-
 const clipped = (words: string, most: number) => {
-  const points = codePoints(words);
+  // Code points, as approval-gate counts them.
+  const points = words.match(/./gsu) ?? [];
   return points.length <= most
     ? words
     : `${points.slice(0, most - 1).join("")}…`;
@@ -34,68 +26,48 @@ const clipped = (words: string, most: number) => {
 const handleOf = (person: Person) =>
   person.username ?? person.phone ?? person.email ?? person.id;
 
-// Keep the original handle for both read-back and comparison. Only the approval
-// summary turns it into a short reference. Never cut through an id in the name.
-const signalName = (name: string, handle: string, limit: number) => {
-  const suffix = ` (${handle})`;
-  const room = limit - codePoints(suffix).length;
-  if (room < 2) {
-    return clipped(handle, limit);
-  }
-  const prefix = clipped(name, room);
-  // UTF-16 offset of the ellipsis, like match.index.
-  const cut = prefix.length - 1;
-  for (const match of name.matchAll(UUID)) {
-    if (match.index < cut && match.index + match[0].length > cut) {
-      return match.index === 0
-        ? handle
-        : `${name.slice(0, match.index)}…${suffix}`;
-    }
-  }
-  return prefix + suffix;
-};
+const codePoints = (words: string) => words.match(/./gsu)?.length ?? 0;
 
-const named = (person: Person, signal: boolean, group: boolean) => {
-  const handle = handleOf(person);
-  if (person.name === undefined || person.name === handle) {
-    return { adjusted: false, label: clipped(handle, LONGEST_ONE) };
-  }
-  const full = `${person.name} (${handle})`;
-  const label = clipped(full, LONGEST_ONE);
-  if (label !== full && signal && SIGNAL_HANDLE.test(handle)) {
-    // Leave space for the separator beside another full-length group member.
+const named = (person: Person, network: string, group: boolean) => {
+  const raw = handleOf(person);
+  const handle = recipientLabel(network, raw);
+  const name =
+    displayName(person.name, person.id) ??
+    (raw === person.id ? `a ${network} contact` : undefined);
+  const full = name === undefined || name === handle ? handle : `${name} (${handle})`;
+  // Reserve space for a UUID reference before shortening a long name. Leave
+  // room for the separator beside another full-length group member.
+  if (raw !== handle && name !== undefined && codePoints(full) > LONGEST_ONE) {
+    const limit = group ? LONGEST_ONE - 2 : LONGEST_ONE;
+    const suffix = ` (${handle})`;
+    const room = limit - codePoints(suffix);
     return {
       adjusted: true,
-      label: signalName(
-        person.name,
-        handle,
-        group ? LONGEST_ONE - 2 : LONGEST_ONE
-      ),
+      label: room < 2 ? clipped(handle, limit) : clipped(name, room) + suffix,
     };
   }
-  return { adjusted: false, label };
+  return { adjusted: false, label: clipped(full, LONGEST_ONE) };
 };
 
 /** Who a write in the chat reaches, as one line. */
 export const recipientsOf = (chat: Chat) => {
-  const signal = isSignal(chat.network);
   const others = chat.participants.filter((each) => each.is_self !== true);
   if (chat.kind === "direct") {
     const [other] = others;
     return other === undefined
       ? "nobody but the account"
-      : named(other, signal, false).label;
+      : named(other, chat.network, false).label;
   }
   const total = Math.max(chat.participant_count - 1, others.length);
   const names: string[] = [];
-  // Preserve the old group boundary for pending calls unless a Signal label
+  // Preserve the old group boundary for pending calls unless a UUID label
   // needs shortening. Count the adjusted list in the gate's code points.
   let adjusted = false;
   for (const person of others.slice(0, NAMED)) {
-    const member = named(person, signal, true);
+    const member = named(person, chat.network, true);
     adjusted ||= member.adjusted;
     const list = [...names, member.label].join(", ");
-    if ((adjusted ? codePoints(list).length : list.length) > LONGEST) {
+    if ((adjusted ? codePoints(list) : list.length) > LONGEST) {
       break;
     }
     names.push(member.label);

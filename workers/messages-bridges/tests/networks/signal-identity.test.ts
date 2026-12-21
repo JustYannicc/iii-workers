@@ -11,7 +11,7 @@ import { accounts, step } from "../../src/contracts.ts";
 import { functions } from "../../src/functions.ts";
 import { Machine } from "../../src/machine.ts";
 import { settings } from "../../src/settings.ts";
-import { GROUP } from "../homeserver.ts";
+import { ALICE, BOT, GROUP, ROOM, SERVER } from "../homeserver.ts";
 import { BRIDGE_SECRET, secrets, world } from "../world.ts";
 import { signalBridge } from "./signal-bridge.ts";
 
@@ -99,9 +99,8 @@ test("Signal self follows the profile without using UUIDs as names or recording 
   }
 });
 
-test("Signal approvals distinguish two unnamed senders without UUIDs and stay bound to the approved account", async () => {
+const withHub = async () => {
   const { link, w } = await linked();
-  await link("work", other);
   const hub = hubWith(w.state, "bridges");
   const messages = ManagedRuntime.make(
     serve(...functions, secrets).pipe(
@@ -117,6 +116,12 @@ test("Signal approvals distinguish two unnamed senders without UUIDs and stay bo
   onTestFinished(async () => {
     await messages.dispose();
   });
+  return { hub, link, messages, w };
+};
+
+test("Signal approvals distinguish two unnamed senders without UUIDs and stay bound to the approved account", async () => {
+  const { hub, link, messages, w } = await withHub();
+  await link("work", other);
   const approval = async () => {
     const { shown } = await messages.runPromise(call(chatsGet, { chat }));
     const input = { ...shown, chat, text: "fixture" };
@@ -152,4 +157,80 @@ test("Signal approvals distinguish two unnamed senders without UUIDs and stay bo
     w.hs.recorded.filter(({ path }) => path.includes("/send/")).length,
     1
   );
+});
+
+const ghost = `@signal_${other}:${SERVER}`;
+
+const contactIn = async (room: string, title: string) => {
+  const { hub, messages, w } = await withHub();
+  w.hs.setPortal(room, "signal", id);
+  for (const event of w.hs.stateOf(room)) {
+    if (event.type === "m.bridge" && room === GROUP) {
+      delete event.content["com.beeper.room_type"];
+    }
+    if (event.type === "m.room.name") {
+      event.content.name = title;
+    }
+    if (event.state_key === BOT) {
+      event.state_key = `@signalbot:${SERVER}`;
+    }
+    if (event.state_key === ALICE) {
+      event.state_key = ghost;
+      event.content.displayname = other.toUpperCase();
+    }
+  }
+  w.hs.arrive(room, ghost, { body: "hello", msgtype: "m.text" });
+  const result = await messages.runPromise(
+    call(chatsGet, { chat: `bridges:${room}` })
+  );
+  return { ...result, hub, messages };
+};
+
+test("a Signal group still names its other members when one has only a UUID", async () => {
+  const { chat: group, shown } = await contactIn(GROUP, GROUP);
+  assert.equal(group.kind, "group");
+  assert.equal(group.title, "a Signal contact, Bob Example");
+  assert.ok(shown.recipients !== undefined);
+  assert.match(shown.recipients, /a Signal contact.*Bob Example/u);
+  assert.ok(
+    !JSON.stringify([shown.to, shown.recipients]).toLowerCase().includes(other)
+  );
+});
+
+test("a direct Signal chat keeps the contact and sender ids out of names", async () => {
+  const { chat: direct, shown } = await contactIn(ROOM, other);
+  assert.equal(direct.kind, "direct");
+  assert.equal(direct.title, "a Signal contact");
+  assert.equal(
+    direct.participants.find((person) => person.id === ghost)?.name,
+    "a Signal contact"
+  );
+  assert.equal(direct.last_message?.sender.id, ghost);
+  assert.equal(direct.last_message.sender.name, "a Signal contact");
+  assert.equal(shown.to, direct.title);
+  assert.ok(shown.recipients !== undefined);
+  assert.match(shown.recipients, /^a Signal contact/u);
+  assert.ok(!shown.recipients.toLowerCase().includes(other));
+});
+
+test("a send approval hides the contact UUID and keeps the chat title and exact sender", async () => {
+  const {
+    chat: direct,
+    hub,
+    messages,
+    shown,
+  } = await contactIn(ROOM, "Book club");
+  const input = { ...shown, chat: direct.id, text: "hello" };
+  const { summary } = await messages.runPromise(
+    call(describeSend, { arguments: input })
+  );
+  assert.match(summary, /Book club, Signal, from Signal account/u);
+  assert.ok(!summary.toLowerCase().includes(other), summary);
+  assert.match(summary, /seen by a Signal contact/u);
+  assert.equal(shown.from, `Signal account (bridges:signal:${id})`);
+  await messages.runPromise(hub.approvedSend(input));
+  assert.ok(hub.events.some((event) => event.action === "messages::send"));
+  const recorded = eventText(hub.events).toLowerCase();
+  assert.ok(!recorded.includes(other));
+  assert.ok(!recorded.includes("book club"));
 });

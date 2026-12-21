@@ -6,6 +6,7 @@
 import { Effect } from "effect";
 
 import { ask } from "./backends.ts";
+import { titleOf } from "./display.ts";
 import { split } from "./ids.ts";
 import { BadId, NoOwnChat } from "./model.ts";
 import { isOwn, OwnChats } from "./own.ts";
@@ -38,7 +39,7 @@ export const namedNow = (id: string) =>
       id,
       native,
       network: chat.network,
-      title: chat.title,
+      title: titleOf(chat),
     };
     return { ...own, alone: isOwn(chat) };
   });

@@ -5,6 +5,7 @@
 import { Effect } from "effect";
 
 import { ask } from "./backends.ts";
+import { titleOf } from "./display.ts";
 import { split, tag } from "./ids.ts";
 import { BadId, NotWhatWasShown } from "./model.ts";
 import type { Account } from "./model.ts";
@@ -130,7 +131,7 @@ export const checkedChat = (input: {
     const { backend, native } = yield* split(input.chat);
     const { chat } = yield* ask(backend, (b) => b.chat, { chat: native });
     yield* differs(input.chat, "network", input.network, chat.network);
-    yield* differs(input.chat, "to", input.to, chat.title);
+    yield* differs(input.chat, "to", input.to, titleOf(chat));
     // Which of the person's accounts sends it, as the approval named it: the chat's own account.
     yield* checkedFrom(input.chat, input.from, backend, chat.account);
     // Named by its exact id in the hub's environment, and holding nobody else as the backend
