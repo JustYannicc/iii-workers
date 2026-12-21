@@ -44,6 +44,15 @@ const poolSettings = [
 ] as const;
 type Setting = (typeof poolSettings)[number];
 
+// Even an empty setting opts into validation. Only a bare worker may stay stopped.
+export const hasManagedSettings = (env: NodeJS.ProcessEnv) =>
+  env.GATEWAY_MODE !== undefined ||
+  env.EVENTS_ADMIN_KEY_FILE !== undefined ||
+  poolSettings.some((name) => env[name] !== undefined) ||
+  Object.keys(env).some(
+    (name) => name.startsWith("POOLS_") && env[name] !== undefined
+  );
+
 export const gatewayMode = (env: NodeJS.ProcessEnv) => {
   if (env.GATEWAY_MODE === "team") {
     return "team";

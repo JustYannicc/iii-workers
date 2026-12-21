@@ -1,9 +1,12 @@
 import type { Layer } from "effect";
-import { socketDoor } from "gateway/managed";
+import { hasManagedSettings, socketDoor } from "gateway/managed";
 import type { AcceptPeer } from "gateway/managed";
+import { serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { requirePeerSupport, verifyPeer } from "unix-peer";
 
 import { peerOptions } from "./peer.ts";
+import { statusLive } from "./status.ts";
 import { poolsWorker } from "./worker.ts";
 
 export interface PeerSupport {
@@ -28,15 +31,17 @@ export const bindPeer =
   async (socket) =>
     await verify(socket, options);
 
-// Configuration and peer support are checked before the worker binds its
-// socket or registers anything: a failure here stops startup.
+// Only a completely unconfigured worker can register without peer support.
 export const startPools = (
   env: NodeJS.ProcessEnv,
   uid: number | undefined,
   peer: PeerSupport = linuxPeerSupport,
   build: typeof poolsWorker = poolsWorker,
   host?: Parameters<typeof peerOptions>[2]
-): Layer.Layer<never, unknown> => {
+): Layer.Layer<never, unknown, IIIWorker> => {
+  if (!hasManagedSettings(env)) {
+    return serve(statusLive(undefined));
+  }
   const options = peerOptions(env, uid, host);
   peer.require();
   const door = socketDoor(options.path, bindPeer(options, peer.verify));
