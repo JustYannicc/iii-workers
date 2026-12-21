@@ -2,8 +2,9 @@
 // console frame and unrelated inventories are supplied by the test.
 import assert from "node:assert/strict";
 
+import type { PageRegistration } from "@iii-dev/console-ui";
 import { Effect, Exit, Schema } from "effect";
-import { ConsolePage } from "iii-effect-ui/react";
+import { constVoid } from "effect/Function";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,7 +21,7 @@ import {
 } from "../../src/oauth-client-functions.ts";
 import { listClientsLive } from "../../src/oauth-client-list.ts";
 import { listServicesLive } from "../../src/services.ts";
-import { AccountsPage } from "../../ui/src/page.tsx";
+import setup from "../../ui/page.tsx";
 import { makeWorld, open } from "../harness.ts";
 import { answers } from "../service-answers.ts";
 
@@ -100,15 +101,22 @@ export const draw = async (service: Service, more: Service[] = []) => {
     });
     container.remove();
   });
+  const pages = new Map<string, PageRegistration>();
+  setup({
+    iii: host.iii,
+    components: {},
+    pages: {
+      register: (page) => {
+        pages.set(page.id, page);
+        return constVoid;
+      },
+    },
+  });
+  const accounts = pages.get("connect-accounts");
+  assert.ok(accounts);
   await act(async () => {
     root.render(
-      createElement(ConsolePage, {
-        host,
-        children: createElement(AccountsPage, {
-          panelSide: "left",
-          tabId: "one",
-        }),
-      })
+      createElement(accounts.render, { panelSide: "left", tabId: "one" })
     );
     await Promise.resolve();
   });

@@ -10,7 +10,6 @@ import {
   PageShell,
   useConfirm,
 } from "@iii-dev/console-ui";
-import type { Host } from "@iii-dev/console-ui";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 
@@ -28,7 +27,7 @@ const Confirmation = ({ children }: { children: ReactNode }) => {
   );
 };
 
-export default function setup(host: Host) {
+export default function setup(host: Parameters<typeof registerPages>[0]) {
   registerPages(host, {
     Confirmation,
     LiveRegion,
