@@ -51,6 +51,9 @@ def check_missing_source(host, release, images):
         run(*up)
         row, = json.loads(run("docker", "inspect", run(*dc, "ps", "-q")))
         assert row["State"]["Running"]
+        mount, = row["Mounts"]
+        assert mount["Type"] == "bind" and mount["Destination"] == writer["target"]
+        assert mount["Source"] == writer["source"] and mount["RW"] is False
         verify(row)
         print("Same rendered bind started with an existing file and host creation disabled")
     finally:
