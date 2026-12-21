@@ -27,7 +27,8 @@ const run = async (command: string) => {
     command === "init" ||
     command === "migrate-grants" ||
     command === "grant-restart-coverage";
-  const budgetMs = offline ? 120_000 : setup ? 23_000 : 9000;
+  const onlineBudgetMs = setup ? 23_000 : 9000;
+  const budgetMs = offline ? 120_000 : onlineBudgetMs;
   const database = managedSession(PgClient, budgetMs, {
     url: setup?.url ?? address(process.env.POOL_DATABASE_URL_FILE),
     connectTimeout: "5 seconds",
