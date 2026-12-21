@@ -105,11 +105,16 @@ test("a database failure is only an incomplete LedgerError", async () => {
   assert.equal(error.reason, "incomplete");
 });
 
-test("a malformed stored row fails the whole read without a partial result", async () => {
+test("a malformed stored row leaves only its hour unknown", async () => {
   // Stored rows are untyped JSON; a null certificate must not slip through.
   const nulled: readonly unknown[] = idle.map((r, i) =>
     i === 7 ? { ...r, certificate: null } : r
   );
-  const error = failure(await outcome(provided(() => Effect.succeed(nulled))));
-  assert.ok(error instanceof LedgerError);
+  const result = await outcome(provided(() => Effect.succeed(nulled)));
+  assert.equal(result._tag, "Success");
+  const hours = result._tag === "Success" ? result.success.hours : [];
+  assert.deepEqual(
+    hours.flatMap((h, i) => (h.usage === null ? [i] : [])),
+    [1]
+  );
 });
