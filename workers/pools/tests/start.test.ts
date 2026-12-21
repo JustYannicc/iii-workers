@@ -56,10 +56,12 @@ test.each([
   ["POOLS_UNUSED", "1"],
   ["POOL_NAME", "example"],
   ["POOL_LEASE_MS", ""],
+  ["POOL_SUPERVISION_FILE", ""],
   ["ACCESS_PORT", "39871"],
   ["GATEWAY_MODE", "team"],
   ["EVENTS_ADMIN_KEY_FILE", "/run/admin"],
 ])("a lone %s refuses startup before the peer check", (name, value) => {
+  assert.equal(managed.hasManagedSettings({ [name]: value }), true);
   assert.throws(() => startPools({ [name]: value }, 10_002, unusedPeer), {
     message: "Invalid pools peer configuration",
   });
