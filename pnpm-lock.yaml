@@ -1033,6 +1033,9 @@ importers:
       esbuild:
         specifier: ^0.27.7
         version: 0.27.7
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
       iii-effect-ui:
         specifier: workspace:*
         version: link:../../packages/iii-effect-ui
