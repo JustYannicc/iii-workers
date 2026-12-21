@@ -14,6 +14,22 @@ const healthyProjection = Schema.is(
   Schema.Struct({ pending: Schema.Boolean, degraded: Schema.Literal(false) })
 );
 
+// An empty queue says nothing about whether this role can claim a row
+// or remove it after confirmation. Check even before the first delivery.
+const deliveryStatus = Effect.gen(function* readDeliveryStatus() {
+  const sql = yield* SqlClient.SqlClient;
+  const [access] = yield* sql<{ ready: boolean }>`SELECT
+    pg_catalog.has_table_privilege('events_admin_outbox', 'SELECT')
+    AND pg_catalog.has_table_privilege('events_admin_outbox', 'DELETE')
+    AND pg_catalog.has_column_privilege('events_admin_outbox', 'attempts', 'UPDATE')
+    AND pg_catalog.has_column_privilege('events_admin_outbox', 'retry_at', 'UPDATE')
+    AND NOT pg_catalog.row_security_active('events_admin_outbox') AS ready`;
+  if (access?.ready !== true) {
+    return yield* Effect.fail(new AdminAuditError({ reason: "unavailable" }));
+  }
+  return yield* adminAuditStatus;
+});
+
 // Read-only checks must not pin the generation row while waiting on the
 // projection table. Verify ownership before and after the independent read.
 export const auditReading = (token: Generation) =>
@@ -30,10 +46,7 @@ export const auditReading = (token: Generation) =>
     }
     yield* check(token);
     const status = yield* sql.withTransaction(
-      Effect.andThen(
-        sql`SET LOCAL statement_timeout = '750ms'`,
-        adminAuditStatus
-      )
+      Effect.andThen(sql`SET LOCAL statement_timeout = '750ms'`, deliveryStatus)
     );
     yield* check(token);
     return !healthyProjection(status);
