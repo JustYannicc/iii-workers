@@ -140,6 +140,10 @@ test("a caller holding four slots leaves room for both sign-ins from another pee
     await four.promise;
     const full = await send("/access/v1/keys/list", "192.0.2.1");
     assert.equal(full.status, 503);
+    const recorded = gate.records.length;
+    const tools = await send("/access/v1/tools", "192.0.2.1");
+    assert.equal(tools.status, 503);
+    assert.equal(gate.records.length, recorded);
     const other = await Promise.all(
       [start, "/access/v1/admin/start"].map(
         async (path) =>
