@@ -15,6 +15,19 @@ import type { ReactNode } from "react";
 
 import { registerPages } from "./src/register.tsx";
 import { RowDialogs } from "./src/row-dialogs.ts";
+import type { Opener } from "./src/sign-in-tab.ts";
+
+/**
+ * The tab a click opens, inside the click itself so no popup blocker stops it, handed to the
+ * sign-in flow as the one it opens: the flow runs after the click has returned.
+ */
+const openedNow = (): Opener => {
+  const tab = window.open("", "_blank");
+  return {
+    host: window.location.hostname,
+    open: () => tab,
+  };
+};
 
 const Confirmation = ({ children }: { children: ReactNode }) => {
   const { confirm, dialog } = useConfirm();
@@ -29,6 +42,7 @@ const Confirmation = ({ children }: { children: ReactNode }) => {
 
 export default function setup(host: Parameters<typeof registerPages>[0]) {
   registerPages(host, {
+    openTab: openedNow,
     Confirmation,
     LiveRegion,
     PageHeader,

@@ -1,15 +1,10 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
 
-import type { PageRegistration, PageRenderProps } from "@iii-dev/console-ui";
-import { constVoid } from "effect/Function";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { act } from "react";
+import { test } from "vitest";
 
-import { registerPages } from "../../ui/src/register.tsx";
-import { RowDialogs } from "../../ui/src/row-dialogs.ts";
 import {
   answers,
   apps,
@@ -17,8 +12,7 @@ import {
   listed,
   service,
 } from "../service-answers.ts";
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import { mountConnections, searchList } from "./connections-page.ts";
 
 const mount = async (
   withings: "unregistered" | "needed" | "set" = "unregistered"
@@ -112,64 +106,7 @@ const mount = async (
       }
     }
   });
-  const prompts: string[] = [];
-  const pages = new Map<string, PageRegistration>();
-  registerPages(
-    {
-      iii: client.iii,
-      components: {},
-      pages: {
-        register: (page) => {
-          pages.set(page.id, page);
-          return constVoid;
-        },
-      },
-    },
-    {
-      PageShell: ({ children }) => createElement("div", null, children),
-      PageHeader: ({ title }) => createElement("h1", null, title),
-      PageMain: ({ children }) => createElement("main", null, children),
-      LiveRegion: () => null,
-      Confirmation: ({ children }) =>
-        createElement(
-          RowDialogs,
-          {
-            value: {
-              ConfirmDialog: () => null,
-              confirm: async ({ title }) => {
-                prompts.push(title);
-                return await Promise.resolve(false);
-              },
-            },
-          },
-          children
-        ),
-    }
-  );
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  onTestFinished(() => {
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
-  });
-  const open = async (id: string, worker?: string) => {
-    const page = pages.get(id);
-    assert.ok(page);
-    await act(async () => {
-      const props: PageRenderProps = { panelSide: "left", tabId: id };
-      if (worker !== undefined) {
-        props.panelContext = { id: 1, pageId: id, context: { worker } };
-      }
-      root.render(createElement(page.render, props));
-      await Promise.resolve();
-    });
-    assert.equal(container.querySelector("h1")?.textContent, page.title);
-  };
-  await open("connect-accounts");
-  return { container, open, calls: client.calls, prompts };
+  return await mountConnections(client);
 };
 
 test("Connections lists Gateway once and leaves key creation to Coding agents", async () => {
@@ -202,28 +139,7 @@ test("Connections lists Gateway once and leaves key creation to Coding agents", 
 
 test("one searchable list includes installed apps, sign-ins and inactive listings", async () => {
   const { container, open, calls } = await mount();
-  const search = container.querySelector<HTMLInputElement>(
-    'input[type="search"]'
-  );
-  assert.ok(search);
-  const find = (value: string) => {
-    const native:
-      | { readonly set?: (this: HTMLInputElement, next: string) => void }
-      | undefined = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value"
-    );
-    act(() => {
-      assert.ok(native?.set);
-      native.set.call(search, value);
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  const list = () => {
-    const items = container.querySelectorAll('[role="tabpanel"] > ul');
-    assert.equal(items.length, 1);
-    return items[0];
-  };
+  const { find, list, search } = searchList(container);
   find("1password");
   const vault = list();
   assert.ok(vault);

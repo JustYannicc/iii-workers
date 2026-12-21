@@ -1,17 +1,17 @@
 import { Button } from "console-blocks/ui/button";
-import { useAtomRefresh } from "iii-effect-ui/react";
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
 import type { Panels } from "./sign-in-tab.ts";
-import { webReadiness } from "./state.ts";
 import type { ExitRoute } from "./web-readiness.ts";
 
 // ADE can open the other pane beside this one without hiding the document. Check again
 // on the first return to this column, or when Settings closes on an older console.
-export const useRouteReturn = (root: RefObject<HTMLElement | null>) => {
+export const usePanelReturn = (
+  root: RefObject<HTMLElement | null>,
+  refresh: () => void
+) => {
   const away = useRef(false);
-  const refresh = useAtomRefresh(webReadiness);
   useEffect(() => {
     const column = root.current?.closest("[data-page-scroll]");
     const returned = () => {

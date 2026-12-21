@@ -31,7 +31,7 @@ import type { ReactNode } from "react";
 import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { useInstallations } from "./app-settings.ts";
-import { OpenTailscale, useRouteReturn } from "./exit-route.tsx";
+import { OpenTailscale, usePanelReturn } from "./exit-route.tsx";
 import type { SecretField } from "./give.tsx";
 import {
   NO_READINESS,
@@ -42,6 +42,10 @@ import {
 } from "./here.ts";
 import { accountTitle, renameInput } from "./look.ts";
 import type { Manage } from "./manage.tsx";
+import {
+  ManualMcpConnection,
+  useMcpProblems,
+} from "./manual-mcp-connection.tsx";
 import { McpAccountsCard } from "./mcp-accounts-view.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
@@ -50,7 +54,7 @@ import { useRowDialogs } from "./row-dialogs.ts";
 import { catalogue } from "./service-list.ts";
 import { Services } from "./services.tsx";
 import { webSignInOf } from "./sign-in-tab.ts";
-import type { Opener, Panels } from "./sign-in-tab.ts";
+import type { Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
   canSignInHere,
@@ -87,18 +91,6 @@ import { DescriptionRemoval } from "./unserved.tsx";
 import type { Waiting, WaitState } from "./waiting.ts";
 import type { WebReadiness } from "./web-readiness.ts";
 
-/**
- * The tab a click opens, inside the click itself so no popup blocker stops it, handed to the
- * sign-in flow as the one it opens: the flow runs after the click has returned.
- */
-const openedNow = (): Opener => {
-  const tab = window.open("", "_blank");
-  return {
-    host: window.location.hostname,
-    open: () => tab,
-  };
-};
-
 /** A warning over the list, in the kit's tones: connect's own, or a read that failed. */
 const Notice = ({
   tone,
@@ -128,8 +120,34 @@ const Notice = ({
   </div>
 );
 
+const LoadingAccounts = () => (
+  <Card aria-busy="true">
+    <CardContent>
+      <BlockStateProvider state="loading">
+        <BlockStateRows rows={4} />
+      </BlockStateProvider>
+    </CardContent>
+  </Card>
+);
+
+const useMcpInventory = () => {
+  const mcp = useAtomValue(mcpAccountRows);
+  const mcpProblems = useMcpProblems();
+  const refreshMcp = useAtomRefresh(mcpAccountRows);
+  const inventory = AsyncResult.isSuccess(mcp) ? mcp.value : undefined;
+  const mcpFailed =
+    AsyncResult.isFailure(mcp) || inventory?.manual_status === "cant_check";
+  return {
+    inventory,
+    mcpFailed,
+    refreshMcp,
+    checkingMcp: mcp.waiting,
+    mcpProblems,
+  };
+};
+
 const Body = ({
-  Confirmation,
+  ui: { Confirmation, openTab },
   panelContext,
   data,
   error,
@@ -143,13 +161,14 @@ const Body = ({
   fallen,
   sites,
   leaving,
+  openingMcp,
   give,
   manage,
   onStart,
   onStopWaiting,
   onContinue,
 }: {
-  Confirmation: ConsoleUi["Confirmation"];
+  ui: ConsoleUi;
   panelContext: PageRenderProps["panelContext"];
   data: Snapshot | null;
   error: string | null;
@@ -166,6 +185,7 @@ const Body = ({
   fallen: Readonly<Record<string, true>>;
   sites: WebReadiness;
   leaving: () => void;
+  openingMcp: () => void;
   give: Give;
   manage: Manage;
   onStart: Start;
@@ -173,7 +193,8 @@ const Body = ({
   onContinue: (suite: SuiteRow, wait: Waiting) => void;
 }): ReactNode => {
   const { confirm } = useRowDialogs();
-  const mcp = useAtomValue(mcpAccountRows);
+  const { inventory, mcpFailed, refreshMcp, checkingMcp, mcpProblems } =
+    useMcpInventory();
   const { apps, failed, keeper } = useInstallations();
   const { rows } = useMemo(
     () =>
@@ -185,9 +206,10 @@ const Body = ({
             apps,
             keeper,
             sites,
-            AsyncResult.isSuccess(mcp) ? mcp.value.services : []
+            inventory?.services,
+            inventory?.manual_status === "ready" ? inventory.manual : []
           ),
-    [data, steps.rows, apps, keeper, sites, mcp]
+    [data, steps.rows, apps, keeper, sites, inventory]
   );
   const tryAgain = (
     <Button onClick={refresh} size="sm" variant="outline">
@@ -208,20 +230,14 @@ const Body = ({
     );
   }
   if (data === null) {
-    return (
-      <Card aria-busy="true">
-        <CardContent>
-          <BlockStateProvider state="loading">
-            <BlockStateRows rows={4} />
-          </BlockStateProvider>
-        </CardContent>
-      </Card>
-    );
+    return <LoadingAccounts />;
   }
   const refused = data.refused_registrations ?? [];
-  const hasRows = rows.length + refused.length > 0;
-  if (!hasRows && !failed && steps.error === null) {
-    return (
+  const hasRows = rows.length + refused.length + mcpProblems.messages.size > 0;
+  if (!hasRows && !failed && !mcpFailed && steps.error === null) {
+    return inventory === undefined ? (
+      <LoadingAccounts />
+    ) : (
       <Card>
         <BlockMessage
           description="Install a service, such as todoist, and it shows here."
@@ -314,22 +330,52 @@ const Body = ({
           detail="Some services may be missing. Open this page again to try again."
         />
       )}
+      {mcpFailed && (
+        <Notice
+          tone="warning"
+          headline="Couldn't check MCP accounts."
+          detail="Some servers may be missing."
+          action={
+            <Button
+              disabled={checkingMcp}
+              onClick={refreshMcp}
+              size="sm"
+              variant="outline"
+            >
+              Check MCP accounts
+            </Button>
+          }
+        />
+      )}
       {hasRows && (
         <Services
           refused={refused}
           panelContext={panelContext}
           services={data.services}
           active={new Set([...waiting, ...undo].map((entry) => entry.suite))}
-          renderMcp={(service, onMcpStart) => (
-            <McpAccountsCard
-              key={service.id}
-              onStart={onMcpStart}
-              confirm={confirm}
-              openTab={openedNow}
-              row={service.row}
-              service={service}
-            />
-          )}
+          renderMcpProblems={mcpProblems.renderMissing}
+          renderMcp={(service, onMcpStart) =>
+            service.manual === undefined ? (
+              <McpAccountsCard
+                key={service.id}
+                onStart={onMcpStart}
+                confirm={confirm}
+                openTab={openTab}
+                row={service.row}
+                service={service}
+              />
+            ) : (
+              <ManualMcpConnection
+                key={service.id}
+                problems={mcpProblems}
+                account={service.manual}
+                name={service.name}
+                openTab={openTab}
+                panels={panels}
+                openingSettings={openingMcp}
+              />
+            )
+          }
           renderStep={(row, secondary) => (
             <Confirmation key={row.id}>
               <StepRowView panels={panels} row={row} secondary={secondary} />
@@ -382,7 +428,8 @@ export const AccountsPage = ({
   }, [reviewing, refresh]);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
-  const leaving = useRouteReturn(rootRef);
+  const leaving = usePanelReturn(rootRef, useAtomRefresh(webReadiness));
+  const openingMcp = usePanelReturn(rootRef, useAtomRefresh(mcpAccountRows));
   const sites = Option.getOrElse(
     AsyncResult.value(useAtomValue(webReadiness)),
     () => new Map()
@@ -556,17 +603,17 @@ export const AccountsPage = ({
                 host: window.location.hostname,
                 open: () => window.open("", "_blank"),
               }
-            : openedNow();
+            : ui.openTab();
         given.confirm = confirm;
       } else if (webSignInOf(suite, action) === undefined) {
-        given.browser = openedNow();
+        given.browser = ui.openTab();
       }
       setClickedHere((earlier) =>
         afterClick(earlier, suite, here ? action : undefined)
       );
       start(given);
     },
-    [confirm, opening, panels, readiness, sites, start]
+    [confirm, opening, panels, readiness, sites, start, ui]
   );
 
   const onContinue = useCallback(
@@ -609,7 +656,7 @@ export const AccountsPage = ({
                   <DescriptionRemoval confirm={confirm}>
                     <Confirmation>
                       <Body
-                        Confirmation={Confirmation}
+                        ui={ui}
                         panelContext={panelContext}
                         clickedHere={clickedHere}
                         data={data}
@@ -621,6 +668,7 @@ export const AccountsPage = ({
                         manage={manage}
                         sites={sites}
                         leaving={leaving}
+                        openingMcp={openingMcp}
                         onContinue={onContinue}
                         onStart={onStart}
                         onStopWaiting={onStopWaiting}

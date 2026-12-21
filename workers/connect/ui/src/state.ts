@@ -42,6 +42,7 @@ import {
   mcpGrantsStop,
   mcpAccountsAdd,
   mcpAccountsList,
+  mcpAccountsManage,
   mcpAccountsRemove,
   mcpAccountsSignIn,
   mcpAccountsSignOut,
@@ -92,7 +93,7 @@ import {
   reportsVault,
   vaultStatus,
 } from "./keeper.ts";
-import { refusalWords } from "./mcp-accounts.ts";
+import { manualRefusal, refusalWords } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import {
   accountsForPage,
@@ -319,7 +320,10 @@ const refreshMcpList = consoleRuntime.atom((get) => {
   return Effect.gen(function* afterRegistration() {
     yield* Effect.sleep("2 seconds");
     const current = yield* get.resultOnce(mcpList, { suspendOnWaiting: true });
-    if (current.services.some((row) => row.mcp_client === "cant_check")) {
+    if (
+      current.manual_status === "cant_check" ||
+      current.services.some((row) => row.mcp_client === "cant_check")
+    ) {
       get.refresh(mcpList);
     }
   });
@@ -1855,7 +1859,10 @@ export interface McpAsked {
 }
 
 /** One of the MCP accounts' calls, its refusal in the page's own words from connect's code. */
-const mcpCall = <A, E extends Failure, R>(write: Effect.Effect<A, E, R>) =>
+const mcpCall = <A, E extends Failure, R>(
+  write: Effect.Effect<A, E, R>,
+  explain: (failure: McpAccountRefused) => string = refusalWords
+) =>
   connectedFirst.pipe(
     Effect.andThen(() =>
       inWords(
@@ -1876,7 +1883,7 @@ const mcpCall = <A, E extends Failure, R>(write: Effect.Effect<A, E, R>) =>
           ),
           Effect.mapError((failure) =>
             failure instanceof McpAccountRefused
-              ? new SaidHere({ message: refusalWords(failure) })
+              ? new SaidHere({ message: explain(failure) })
               : failure
           )
         )
@@ -1889,6 +1896,21 @@ const mcpCall = <A, E extends Failure, R>(write: Effect.Effect<A, E, R>) =>
       })
     )
   );
+
+// Separate atoms keep simultaneous browser sign-ins bound to their own tabs.
+export const manageMcpAccount = Atom.family((server: string) =>
+  consoleRuntime.fn<Omit<typeof mcpAccountsManage.input.Type, "server">>()(
+    (request) =>
+      mcpCall(
+        call(
+          mcpAccountsManage,
+          { ...request, server },
+          { timeout: WRITE_TIMEOUT }
+        ),
+        manualRefusal
+      )
+  )
+);
 
 /** Adds an MCP account (connect::mcp-accounts::add): the address where the person signs it in. */
 export const addMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>

@@ -6,7 +6,7 @@ import type { KeeperAnswer } from "./keeper.ts";
 import { suitesUnder, workerName } from "./look.ts";
 import type { Tab } from "./look.ts";
 import { mcpServicesOf, mcpUnder } from "./mcp-accounts.ts";
-import type { McpRow, McpServiceShown } from "./mcp-accounts.ts";
+import type { ManualAccount, McpRow, McpServiceShown } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import { stepsUnder } from "./steps.ts";
 import type { StepRow } from "./steps.ts";
@@ -121,7 +121,8 @@ export const catalogue = (
   apps: readonly Installation[],
   keeper: KeeperAnswer | null | undefined,
   readiness?: WebReadiness,
-  mcp: readonly McpRow[] = []
+  mcp: readonly McpRow[] = [],
+  manual: readonly ManualAccount[] = []
 ) => {
   const services = data.services.filter((service) => !setupOnly(service.id));
   const suites = suitesOf(services, data.accounts, data.clients, readiness);
@@ -138,7 +139,7 @@ export const catalogue = (
         (app) => !owners.has(app.worker) || app.worker === "onepassword"
       ),
       keeper,
-      mcpServicesOf(services, mcp),
+      mcpServicesOf(services, mcp, manual),
       data.unserved?.filter((stored) => !setupOnly(stored.id))
     ),
   };
