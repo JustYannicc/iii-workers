@@ -90,7 +90,8 @@ func TestForgetJoinsQuotaReads(t *testing.T) {
 				})
 				f.enableSnapshot("1")
 				first := a.probe(t.Context())
-				time.Sleep(time.Minute)
+				// Past the scheduled observer's 75-second cadence.
+				time.Sleep(75 * time.Second)
 				var view *rotation
 				if scheduled {
 					a.scheduleObservation(t.Context())
