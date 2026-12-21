@@ -1,0 +1,148 @@
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import type { Coverage } from "pool-restore/telemetry";
+
+const ledger = ["ledger_attempts", "ledger_intervals", "ledger_rates"];
+const restart = [
+  "gateway_usage_progress",
+  "gateway_usage_ranges",
+  "gateway_usage_admissions",
+  "ledger_usage_losses",
+];
+const writer = [
+  "gateway_outbox",
+  "gateway_usage_writer",
+  "gateway_policy_audit",
+  "gateway_route_state",
+  "pool_account_audit",
+];
+const lazy = [
+  "pool_admin_audit",
+  "gateway_usage_takeovers",
+  "pool_tool_calendar",
+  "pool_tool_weeks",
+];
+const watch = [
+  "watch_policy",
+  "watch_inventory_publication",
+  "watch_availability",
+  "watch_incidents",
+  "watch_signal_state",
+  "watch_evaluation_clock",
+  "watch_outbox",
+  "watch_migrations",
+  "watch_delivery_gate",
+];
+const shared = [
+  "pool_leases",
+  "events_admin_outbox",
+  "watch_grant_attempts",
+  "watch_grant_decisions",
+  "watch_grant_feed",
+  "watch_alias_scope",
+  "watch_readings",
+  "ledger_evidence",
+  "ledger_tool_weeks",
+  ...ledger,
+  ...restart,
+];
+
+const expected = (full: boolean, coverage: Coverage) => {
+  const tables = new Map<string, string>();
+  const add = (role: string, schema: string, names: string[]) => {
+    for (const name of names) {
+      tables.set(`${schema}.${name}`, role);
+    }
+  };
+  if (full) {
+    add("pool_owner", "public", shared);
+    add("pool_writer", "public", [...writer, ...lazy]);
+    add("pool_access", "pool_access", [
+      "access_directory",
+      "access_enrollment",
+      "access_audit",
+    ]);
+    add("pool_watch", "pool_watch", watch);
+  } else {
+    add("pool_writer", "public", ["gateway_outbox"]);
+    add("pool_owner", "public", ledger);
+    if (coverage.toolWeeks) {
+      add("pool_owner", "public", ["ledger_tool_weeks"]);
+    }
+    if (coverage.restartFrom !== undefined) {
+      add("pool_owner", "public", restart);
+      add("pool_writer", "public", ["gateway_usage_writer"]);
+    }
+  }
+  return tables;
+};
+
+export const inventory = (full: boolean, coverage: Coverage) =>
+  Effect.gen(function* compareCatalog() {
+    const sql = yield* SqlClient.SqlClient;
+    const relations = yield* sql<{
+      name: string;
+      owner: string;
+      valid: boolean;
+    }>`SELECT
+      n.nspname || '.' || c.relname AS name, pg_get_userbyid(c.relowner) AS owner,
+      c.relkind='r' AND c.relpersistence='p' AND NOT c.relrowsecurity
+      AND NOT c.relhassubclass AND NOT c.relispartition
+      AND has_table_privilege(c.oid,'SELECT') AS valid
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE c.relkind IN ('r','p','f','m') AND n.nspname NOT IN ('pg_catalog','information_schema')
+      AND n.nspname !~ '^pg_toast'`;
+    const names = expected(full, coverage);
+    const present = new Set<string>();
+    for (const row of relations) {
+      if (names.get(row.name) !== row.owner || !row.valid) {
+        return yield* Effect.fail("unexpected_table_or_permissions");
+      }
+      present.add(row.name);
+    }
+    const commitments: Record<string, string | null> = {};
+    for (const name of names.keys()) {
+      if (!present.has(name)) {
+        if (full && lazy.some((table) => name === `public.${table}`)) {
+          commitments[name] = null;
+          continue;
+        }
+        return yield* Effect.fail("missing_table");
+      }
+      if (!full) {
+        continue;
+      }
+      // Names come only from the fixed inventory. Binary records include
+      // each field's type and length. Sorting keeps duplicates and ignores
+      // the physical row order after a reload.
+      const [row] = yield* sql.unsafe<{
+        digest: string;
+        empty: boolean;
+      }>(`SELECT
+        encode(sha256(int8send(count(*)) || coalesce(string_agg(h, ''::bytea ORDER BY h), ''::bytea)), 'hex') AS digest,
+        count(*) = 0 AS empty
+        FROM (SELECT sha256(record_send(t)) AS h FROM ${name} AS t) AS rows`);
+      if (!row) {
+        return yield* Effect.fail("incomplete_read");
+      }
+      if (
+        !row.empty &&
+        ((!coverage.toolWeeks && name === "public.ledger_tool_weeks") ||
+          (coverage.restartFrom === undefined &&
+            restart.some((table) => name === `public.${table}`)))
+      ) {
+        return yield* Effect.fail("coverage_policy");
+      }
+      commitments[name] = row.digest;
+    }
+    if (full) {
+      const [identity] = yield* sql<{ ok: boolean }>`SELECT
+        pg_get_serial_sequence('pool_access.access_audit','sequence')='pool_access.access_audit_sequence_seq'
+        AND (SELECT relkind='S' AND relowner='pool_access'::regrole FROM pg_class
+          WHERE oid=to_regclass('pool_access.access_audit_sequence_seq')) AS ok`;
+      if (identity?.ok !== true) {
+        return yield* Effect.fail("missing_identity");
+      }
+    }
+    return commitments;
+  });

@@ -126,6 +126,8 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_writer | watch_grant_attempts | SELECT, UPDATE | Pools | init |
 | pool_writer | watch_grant_feed | SELECT, INSERT, UPDATE | Pools | init |
 | pool_owner | watch_grant_decisions | Owner only, no live redemption | Offline only | init |
+| pool_restore | Isolated database and schemas containing the [restore inventory](../../../packages/pool-restore/examples/reader.sql) | CONNECT and USAGE | Offline only, NOLOGIN outside the fenced window | Administrator |
+| pool_restore | Installed base tables in that inventory and pool_access.access_audit_sequence_seq | SELECT | [Restore commands](../../../packages/pool-restore/README.md#managed-restore-commands) | Administrator with reader.sql |
 
 Only the provisioner creates the four restart tables. The writer uses schema USAGE for them and needs schema CREATE for its other startup tables. It cannot delete restart data. Creating the tables establishes no coverage. Only the writer delivers administrative events. Access inserts through its view of the same queue. This profile grants no access to a separate grant executor. A separate drain role would also need SELECT on the account journal.
 

@@ -62,6 +62,10 @@ The machine supplies these values before the worker starts.
 - Set `LEDGER_ZONE` on both Pools and Ledger to the same IANA name as Watch’s `policy.zone`.
 - Keep trace payloads disabled.
 
+## Offline restore
+
+Use the [managed restore commands](https://github.com/JustYannicc/iii-workers/blob/main/packages/pool-restore/README.md#managed-restore-commands) from the repository checkout. Capture on the fenced source and check the isolated copy before starting any worker. Keep the recovery login and signing keys off runtime hosts. Hourly evidence cannot replace a restore cutoff.
+
 ## Recovery time
 
 Use a [dedicated Pools listener](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/README.md#release-a-frozen-workers-name) on the same engine. Set its idle timeout to the lease duration or longer if healthy workers can go silent that long. The iii 0.28.0 default is 60000 ms. A frozen process can hold the `pools` name until that timer expires. A crash closes the connection immediately. In both cases, allow for the remaining PostgreSQL lease and replacement startup. Keep team traffic closed while Pools is unavailable.
