@@ -13,17 +13,16 @@ import {
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
-import { LeaseLost } from "iii-effect-adapters/generation";
+import { check, LeaseLost, release } from "iii-effect-adapters/generation";
 import { startRuntime, WriterLifetime } from "iii-effect-adapters/pool-runtime";
 import { test } from "vitest";
 
 import { GrantsUnavailable } from "../src/team/grant-recovery.ts";
 import {
   admissionStatus,
-  initialStartupCode,
   managedExclusions,
   managedLayer,
-  recoveryStartupCode,
+  runtimeStartupCode,
   runTeam,
   statusHolder,
   stopOnFault,
@@ -41,6 +40,13 @@ import { collectSignals } from "./writer-signals.ts";
 
 const yes = async () => await Promise.resolve(true);
 const no = async () => await Promise.resolve(false);
+
+const initialStartupCode = (
+  error: Error | undefined,
+  fault: "writer_defect" | undefined
+) => runtimeStartupCode(error, fault, false);
+const recoveryStartupCode = (error: Error | undefined) =>
+  runtimeStartupCode(error, undefined, true);
 
 test("startup refusal groups preserve the exact typed producer boundary", () => {
   assert.equal(initialStartupCode(undefined, undefined), undefined);
@@ -64,6 +70,28 @@ test("startup refusal groups preserve the exact typed producer boundary", () => 
   );
   assert.equal(recoveryStartupCode(new Error("database")), 76);
 });
+
+test.each(["during", "after"])(
+  "lease loss %s recovery keeps the ownership refusal",
+  async (timing) => {
+    const failure = await Effect.runPromise(
+      startRuntime({
+        pool: randomUUID(),
+        owner: randomUUID(),
+        ttlMs: 30_000,
+        renewMs: 5000,
+        drainMs: 1000,
+        recover: (token) =>
+          release(token).pipe(
+            Effect.andThen(timing === "during" ? check(token) : Effect.void)
+          ),
+        probe: () => Effect.succeed(true),
+      }).pipe(Effect.scoped, Effect.flip, Effect.provide(postgres))
+    );
+    assert.ok(failure instanceof LeaseLost);
+    assert.equal(runtimeStartupCode(failure, undefined, true), 74);
+  }
+);
 
 test("an existing lease blocks the second writer with the lease refusal group", async () => {
   const base = {

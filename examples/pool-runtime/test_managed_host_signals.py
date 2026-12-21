@@ -43,7 +43,8 @@ class HostSignals(unittest.TestCase):
         return signals.check_host(self.directory, **kwargs)
 
     def run_task(self):
-        with control.running(PROJECT) as run, patch.object(self.stopping, "wait"):
+        with control.running(PROJECT, observe=lambda run: host_signals.observing(
+                run, self.driver, self.stopping)) as run, patch.object(self.stopping, "wait"):
             return host_task.run_locked(run, self.driver, self.stopping, 90_000, launch.supervise)
 
     def test_heartbeat_and_terminal_history_follow_the_host_lock(self):
@@ -316,7 +317,8 @@ class HostSignals(unittest.TestCase):
                 self.assertTrue(driver.observer.failed)
                 self.assertIn(reason, self.errors.getvalue())
             driver.preflight = preflight
-            with control.running(PROJECT) as run, patch.object(host_store, "write", side_effect=error):
+            with patch.object(host_store, "write", side_effect=error), control.running(
+                    PROJECT, observe=lambda run: host_signals.observing(run, driver, stopping)) as run:
                 self.assertEqual(host_task.run_locked(run, driver, stopping, 90_000, launch.supervise), 0)
             self.assertIn("ready 7", driver.trace)
             self.assertEqual(self.errors.getvalue().count("Automatic restart is off"), index + 1)

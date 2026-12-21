@@ -1,5 +1,5 @@
 """Verify launch attribution against real private writer snapshots and synthetic Docker replies."""
-from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
@@ -29,8 +29,13 @@ class SupervisionInput(unittest.TestCase):
             previous = dict(previous_owner=owner, previous_generation=7) if ordinal else {}
             run = host_control.Run(record, **previous)
             # Stop at the first Compose call, after the real preflight writes its inputs.
+            @contextmanager
+            def locked(_project, *, observe):
+                with observe(run):
+                    yield run
+
             with patch.object(host_control, "ROOT", fixture.root / "control"), \
-                    patch.object(host_control, "running", return_value=nullcontext(run)), \
+                    patch.object(host_control, "running", side_effect=locked), \
                     patch.object(launch.signal, "signal"), patch("os.fchown"), patch("os.chown"), \
                     patch.object(docker_task, "validate_report_zone"), \
                     patch.object(docker_task.DockerTask, "dc", side_effect=ValueError) as compose, \
