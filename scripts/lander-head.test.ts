@@ -49,6 +49,10 @@ if (args.includes("graphql")) {
   }
 } else if (args[0] === "pr") {
   const n = Number(args[2]);
+  if (n === 12) {
+    const { execFileSync } = require("node:child_process");
+    execFileSync("git", ["-C", "../origin", "update-ref", "refs/pull/11/head", process.env.MOVED]);
+  }
   if (again && n === 10) {
     console.error("gh: API rate limit exceeded (HTTP 403)");
     process.exitCode = 1;
@@ -128,6 +132,8 @@ const pick = () => {
     remote("update-ref", "refs/pull/8/head", normal);
     remote("update-ref", "refs/pull/9/head", stale);
     remote("update-ref", "refs/pull/10/head", stale);
+    remote("update-ref", "refs/pull/11/head", head);
+    remote("update-ref", "refs/pull/12/head", normal);
     git(checkout, "init", "-q", "-b", "main");
     git(checkout, "remote", "add", "origin", origin);
     writeFileSync(path.join(directory, "gh"), gh, { mode: 0o755 });
@@ -171,12 +177,14 @@ const pick = () => {
     const ordinary = run({ 8: normal });
     const limited = run({ 8: normal, 10: head });
     const blocked = run({ 9: workflow });
+    const movedLate = run({ 11: head, 12: normal });
     const recovered = run(heads);
     return {
       blocked,
       head,
       limited,
       missing,
+      movedLate,
       normal,
       ordinary,
       recovered,
@@ -249,4 +257,14 @@ test("a rate limit during fallback pauses before cleanup or staging any ready he
   assert.equal(limited.tree, ordinary.tree);
   assert.match(limited.log, /git_push=0/u);
   assert.doesNotMatch(limited.calls, /body=Not landed/u);
+});
+
+test("a push during the remaining API reads prevents staging the earlier head", () => {
+  const { movedLate, normal, head } = result;
+  assert.ok(
+    movedLate.output.includes(`"head":"${normal}","number":12`),
+    movedLate.log
+  );
+  assert.ok(!movedLate.output.includes(head));
+  assert.doesNotMatch(movedLate.calls, /body=Not landed/u);
 });
