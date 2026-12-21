@@ -74,6 +74,10 @@ func refreshDue(c credential, now time.Time) bool {
 // written and the old record is unchanged.
 var notRotated = errors.New("not rotated")
 
+// No HTTP answer came from the vault socket: it was not reached, or it took
+// too long. A refusal is an answer.
+var unanswered = errors.New("unanswered")
+
 const drainRefusal = `{"status":"not_rotated","reason":"drain_timeout"}`
 
 // Only the caller knows whether a sealed replacement is an administrator
@@ -127,7 +131,7 @@ func (v *vault) exchange(ctx context.Context, account, expected, value string, o
 	}
 	res, err := v.clientFor(operation).Do(req)
 	if err != nil {
-		return "", unavailable
+		return "", unanswered
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusConflict && operation == refreshClaim {
@@ -200,6 +204,9 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 		return "", unconfirmed
 	}
 	a.reading = reading{}
+	// The gateway drained the slot first, so on the normal path nothing is
+	// live here. Anything that is was authorized under the old record.
+	a.end(value, "changed")
 	return value, nil
 }
 

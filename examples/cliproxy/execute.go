@@ -94,16 +94,22 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	return res, err
 }
 
-func (a *slot) authorize(ctx context.Context) (credential, error) {
+// admit authorizes a request on the slot's current credential. With end, it
+// also holds the request until release, so a swap of this sidecar or the
+// watch can end it (watch.go); release reports whether that happened.
+func (a *slot) admit(ctx context.Context, end context.CancelCauseFunc) (credential, func() bool, error) {
 	if !a.gate.enter(ctx, false) {
-		return credential{}, unavailable
+		return credential{}, nil, unavailable
 	}
 	defer a.gate.leave()
 	version, c, err := a.current(ctx, false)
 	if err != nil || version != a.reading.version || !a.reading.usable() {
-		return credential{}, unavailable
+		return credential{}, nil, unavailable
 	}
-	return c, nil
+	if end == nil {
+		return c, nil, nil
+	}
+	return c, a.hold(version, end), nil
 }
 
 func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -125,11 +131,14 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	}
 	// Marshal once to remove duplicate keys before passing data to other parsers.
 	body, _ = json.Marshal(fields)
-	c, err := a.authorize(r.Context())
+	ctx, cancel := context.WithCancelCause(r.Context())
+	defer cancel(nil)
+	c, release, err := a.admit(ctx, cancel)
 	if err != nil {
 		w.WriteHeader(503)
 		return
 	}
+	defer release()
 	cfg := &config.Config{}
 	cfg.DisableImageGeneration = config.DisableImageGenerationAll
 	var provider auth.ProviderExecutor
@@ -154,8 +163,6 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 		selected = &auth.Auth{ID: a.Account, Provider: a.Provider, Metadata: metadata, Status: auth.StatusActive}
 	}
 	turn := &attempt{account: a, credential: c, model: model}
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
 	ctx = context.WithValue(ctx, "cliproxy.roundtripper", http.RoundTripper(turn))
 	// A conversation hint or shared subscription is never a replay scope.
 	nonce := make([]byte, 32)
@@ -223,8 +230,13 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 			return
 		}
 	}
+	// The provider request is over. A request cut before this point ends
+	// as a broken stream, never as a clean one.
+	cut := release()
 	if !sent {
 		turn.failure(w, e)
+	} else if cut {
+		panic(http.ErrAbortHandler)
 	} else if chat && finished {
 		io.WriteString(w, "data: [DONE]\n\n")
 	}

@@ -67,6 +67,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 		return nil, refuse("POOL_ACCOUNTS_FILE lists no slots")
 	}
 	p := &pool{key: key, slots: map[string]*slot{}, rotations: &rotations{}}
+	report := &syncWriter{w: os.Stderr}
 	buckets := map[string]bool{}
 	for i, a := range accounts {
 		switch {
@@ -119,7 +120,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 				}
 			}
 		}
-		p.slots[a.Account] = &slot{meter: meter, account: a, transport: transport, vault: v, rotations: p.rotations}
+		p.slots[a.Account] = &slot{meter: meter, account: a, transport: transport, vault: v, rotations: p.rotations, watchTimes: defaultWatch, report: report}
 		p.order = append(p.order, a.Account)
 	}
 	return p, nil

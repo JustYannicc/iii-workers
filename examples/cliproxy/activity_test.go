@@ -39,7 +39,7 @@ func TestConcurrentInventory(t *testing.T) {
 	if _, err := a.start(ctx, session); err == nil || a.complete(ctx, session, "") == nil {
 		t.Fatal("login during refresh")
 	}
-	if _, err := a.authorize(ctx); err == nil || f.hits.Load() != 0 || f.grants.Load() != 2 {
+	if _, _, err := a.admit(ctx, nil); err == nil || f.hits.Load() != 0 || f.grants.Load() != 2 {
 		t.Fatal("provider work during rotation")
 	}
 }

@@ -80,6 +80,17 @@ During a credential change, `POST /capabilities` reports the affected slot as `u
 
 The command does not start the stock management server, background scheduler, file watcher or access logs. It passes a single credential without a refresh grant to the selected executor and checks the final model, authorization and destination before allowing one provider request. Only an explicit rejection before output can return 429 to the gateway. A broken stream ends without replay.
 
+## A credential replaced under a live request
+
+A request keeps the credential it was admitted with until it ends. It must not go on once that credential is no longer the slot's record. That can happen when a gateway stops responding and a successor takes over: the successor runs in its own task with its own sidecar and changes the record there, which this command never sees as its own write. So the command ends a slot's live requests in two cases:
+
+- It confirmed a change of the slot's record itself: a refresh claim or commit, a sign-in or an enrollment. The gateway drains a slot before it changes the record, so normally nothing is live then. A claim the gateway refused with `409` `not_rotated`, or one whose answer never came, ends nothing.
+- Its watch says so. While a slot has a live request, the command reads the slot's record through its vault socket every 5 seconds. A record that changed or became `empty` ends the requests admitted on the old one at once. No HTTP answer to 3 polls in a row, over at least 15 seconds, means the gateway is frozen, and ends all of the slot's requests. A single lost or slow poll ends nothing. A refusal is an answer: the gateway refuses reads while it drains a slot, so refusals end requests only after 150 seconds, longer than any drain the gateway allows. A slot with nothing in flight is not polled.
+
+A request ended before any output answers `502` `{"error":"unavailable"}`. One ended after output breaks off without its final event, as a broken provider stream does here. The provider sees its client close the connection mid-response, and may still bill what it had already generated. Each cut writes one line to stderr with the slot and the reason, `changed`, `empty`, `unanswered` or `refused`, and nothing else.
+
+The numbers depend on gateway settings this command cannot read. With the gateway's defaults, `POOL_LEASE_MS` of 30 seconds renewed every 5 seconds, a frozen gateway's requests end within 20 seconds of its last answer, while its lease still holds, so before any successor can change the record. Keep the lease minus its renewal interval above 20 seconds; with a shorter lease the cut still comes, up to about 20 seconds after a successor could change the record. Keep the gateway's drain bound under two minutes, below the 150 seconds of refusals. The silence rule also assumes a healthy gateway answers or refuses a plain read within 15 seconds: a read held longer, for example behind a slow secrets backend, counts as a missed poll.
+
 ## Metered service accounts
 
 The [Gemini Developer API](GEMINI.md) is an optional, separately billed service. It does not use a subscription.
