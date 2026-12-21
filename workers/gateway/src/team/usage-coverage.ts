@@ -97,7 +97,8 @@ export const coverage = (first: number) => {
   const reserve = (
     delivery: Delivery,
     caller: string,
-    evidence?: DirectoryEvidence
+    evidence?: DirectoryEvidence,
+    onRetry?: (release: () => void) => void
   ) => {
     const { turn, deliveryId } = delivery;
     const { bucket } = turn;
@@ -105,8 +106,17 @@ export const coverage = (first: number) => {
       return Effect.void;
     }
     const current = interval(bucket);
-    // A lost callback or a rollback leaves this reservation unconfirmed.
+    const id = deliveryId.toLowerCase();
+    let cancelled = false;
     current.pending += 1;
+    // A retry cancels only its own rolled-back reservation. An already
+    // confirmed identity cannot account for a second admission.
+    onRetry?.(() => {
+      if (!cancelled && !current.deliveries.has(id)) {
+        cancelled = true;
+        current.pending -= 1;
+      }
+    });
     const directory = evidence && {
       directoryRevision: evidence.directoryRevision,
       directoryHistory: evidence.directoryHistory,
@@ -114,8 +124,11 @@ export const coverage = (first: number) => {
     // Entry into this writer's afterCommit proves the row committed in
     // this generation, but says nothing about witness eligibility.
     return Effect.suspend(() => {
-      const id = deliveryId.toLowerCase();
-      if (intervals.get(bucket) !== current || current.deliveries.has(id)) {
+      if (
+        cancelled ||
+        intervals.get(bucket) !== current ||
+        current.deliveries.has(id)
+      ) {
         return Effect.void;
       }
       if (bucket < closedBefore) {

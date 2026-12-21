@@ -140,3 +140,40 @@ test("a ready denial flushed before its callback covers the frozen cell once", a
   assert.equal(result.certificate.segments, false);
   assert.equal(result.certificate.poolSafe, false);
 });
+
+test("cancelling a reservation twice or confirming it late cannot consume another marker", async () => {
+  const history = coverage(start);
+  const callbacks: (() => void)[] = [];
+  const aborted = history.reserve(delivery(), "one", directory, (release) => {
+    callbacks.push(release);
+  });
+  const [release] = callbacks;
+  assert.ok(release);
+  release();
+  release();
+  const row = delivery();
+  const confirm = history.reserve(row, "two");
+  const db = database(Effect.succeed(start));
+  await Effect.runPromise(aborted.pipe(Effect.provide(db)));
+  history.observe(start + quarter);
+  assert.equal(history.candidate(), undefined);
+  await Effect.runPromise(confirm.pipe(Effect.provide(db)));
+  assert.deepEqual(history.candidate()?.deliveries, [row.deliveryId]);
+});
+
+test("a retried duplicate identity cannot clear a pending marker", async () => {
+  const history = coverage(start);
+  const row = delivery();
+  const db = database(Effect.succeed(start));
+  await Effect.runPromise(history.reserve(row, "one").pipe(Effect.provide(db)));
+  const hooks: (() => void)[] = [];
+  const duplicate = history.reserve(row, "two", directory, (release) => {
+    hooks.push(release);
+  });
+  assert.ok(Effect.isEffect(duplicate));
+  const [retry] = hooks;
+  assert.ok(retry);
+  retry();
+  history.observe(start + quarter);
+  assert.equal(history.candidate(), undefined);
+});
