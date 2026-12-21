@@ -144,7 +144,7 @@ Agents can run a simulation. It has no access to stored readings. Only a schedul
 
 ## Team dashboard
 
-The internal, read-only `watch::status` accepts `{}` only from the `gateway` worker. The Gateway pass-through is a separate change. Watch registers it alongside the monitor after private database setup. Without `POOL_WATCH_CONFIG_FILE` the function is absent because a simulation-only worker has no database. Failed reads and unexpected errors return `WatchUnavailable` with the fixed message `Provider status unavailable`. Both that failure and the caller refusal retain their type under redaction even when the gateway cannot fetch failure details.
+The internal, read-only `watch::status` accepts `{}` only from the `gateway` worker. The Gateway pass-through is a separate change. Watch always registers the function and checks the caller first. Other callers receive `StatusRefused`. Without `POOL_WATCH_CONFIG_FILE`, the gateway receives `WatchUnavailable` with the fixed message `Provider status unavailable`. With monitoring configured, Watch reads the private database after setup. Failed reads and unexpected errors return the same `WatchUnavailable`. Both that failure and the caller refusal retain their type under redaction even when the gateway cannot fetch failure details.
 
 The only dashboard field Watch adds to the wide event is `page`, with the value `ok`, `refused` or `unavailable`.
 

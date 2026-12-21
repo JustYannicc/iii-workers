@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { Context, Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   CallFailed,
@@ -376,6 +376,19 @@ test("a handler sees the call's payload as it arrived, and the wide event never 
   // As it arrived: the wire form, before the contract decoded it to a number.
   assert.deepEqual(result.success, { payload: { count: "41237" } });
   assert.equal(eventText(events).includes("41237"), false);
+});
+
+test("eventText removes the build commit from a logged event", async ({
+  onTestFinished,
+}) => {
+  const commit = "17020f00112233445566778899aabbccddeeff00";
+  vi.stubEnv("COMMIT_SHA", commit);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { events } = await run(call(greet, { name: "Ada" }));
+  assert.equal(events[0]?.commitHash, commit);
+  assert.ok(!eventText(events).includes(commit));
 });
 
 test("eventText leaves out what the runtime makes up for each wide event, and keeps the rest", () => {
