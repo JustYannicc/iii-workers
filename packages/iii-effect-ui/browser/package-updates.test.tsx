@@ -91,5 +91,9 @@ for (const first of ["page", "settings"]) {
       .poll(() => container.textContent)
       .toContain("example · 1.0 → 1.1");
     expect(container.textContent).toContain("Review required");
+    // Package Updates has no editable settings.
+    expect(
+      container.querySelector("[data-settings-row], input, [data-field]")
+    ).toBeNull();
   });
 }
