@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer, Option } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
 import { check, fenced, LeaseLost } from "iii-effect-adapters/generation";
@@ -14,7 +14,8 @@ import { deliver, digestActions, slotFor } from "./delivery.ts";
 import type { Target } from "./notice.ts";
 import { acknowledge, claim } from "./outbox.ts";
 import type { Delivery, DeliveryResult } from "./outbox.ts";
-import type { WeeklyActions } from "./weekly-actions.ts";
+import { unchangedEvidence } from "./weekly-actions.ts";
+import type { WeeklyEvidence } from "./weekly-actions.ts";
 
 const nowMs = Effect.gen(function* databaseClock() {
   const sql = yield* SqlClient.SqlClient;
@@ -72,14 +73,13 @@ const take = (token: Generation) =>
 export const authorized = (
   token: Generation,
   item: Delivery,
-  current?: WeeklyActions
+  current?: WeeklyEvidence
 ) =>
   Effect.gen(function* beforeCall() {
     const sql = yield* SqlClient.SqlClient;
     const deadline = performance.now() + 1000;
     const unchanged = current
-      ? sql`NOT EXISTS (SELECT 1 FROM watch_readings WHERE at_ms > ${current.capture}
-          AND payload::jsonb->>'regular' = 'true')`
+      ? unchangedEvidence(sql, current, yield* Clock.currentTimeMillis)
       : sql`true`;
     const rows = yield* sql<{
       unchanged: boolean;
@@ -147,7 +147,7 @@ export const dispatchOne = (token: Generation, target: Target) =>
       yield* settle(token, item, { kind: "failed", failure: "transient" });
       return;
     }
-    const result = yield* deliver(item, target, slot, current.value);
+    const result = yield* deliver(item, target, slot, current.value?.current);
     yield* settle(token, item, result);
   }).pipe(privateSql);
 

@@ -10,17 +10,16 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { RouteReading } from "./readings.ts";
 
 interface Renewal {
+  readonly incident_id: string;
   readonly provider: string;
   readonly signal_key: string;
   readonly opened_at: number;
   readonly dedupe_key: string;
 }
 
-const confirmedRenewals = (now: number) =>
-  Effect.gen(function* confirmed() {
-    const sql = yield* SqlClient.SqlClient;
-    const quiet = 6 * 60 * 60 * 1000;
-    return yield* sql<Renewal>`SELECT incident.provider, incident.signal_key,
+const quiet = 6 * 60 * 60 * 1000;
+const confirmedRenewals = (sql: SqlClient.SqlClient, now: number) =>
+  sql<Renewal>`SELECT incident.incident_id, incident.provider, incident.signal_key,
       incident.opened_at, receipt.dedupe_key
     FROM watch_incidents incident
     JOIN (
@@ -36,7 +35,6 @@ const confirmedRenewals = (now: number) =>
       AND receipt.status = 'sent' AND receipt.created_at <= ${now - quiet}
       AND receipt.sent_at <= floor(extract(epoch FROM clock_timestamp())*1000) - ${quiet}
     ORDER BY incident.opened_at, incident.provider, incident.signal_key`;
-  });
 
 interface Action {
   readonly provider: string;
@@ -47,10 +45,25 @@ interface Action {
 }
 
 export interface WeeklyActions {
-  readonly capture: number;
   readonly zone: string;
   readonly actions: readonly Action[];
 }
+
+export interface WeeklyEvidence {
+  readonly capture: number;
+  readonly incidents: readonly Renewal[];
+  readonly current: WeeklyActions;
+}
+
+export const unchangedEvidence = (
+  sql: SqlClient.SqlClient,
+  evidence: WeeklyEvidence,
+  now: number
+) =>
+  sql`NOT EXISTS (SELECT 1 FROM watch_readings WHERE at_ms > ${evidence.capture}
+      AND payload::jsonb->>'regular' = 'true')
+    AND (SELECT coalesce(jsonb_agg(eligible), '[]'::jsonb)
+      FROM (${confirmedRenewals(sql, now)}) eligible) = ${JSON.stringify(evidence.incidents)}::jsonb`;
 
 const expiresAt = (
   routes: readonly RouteReading[],
@@ -80,17 +93,23 @@ const expiresAt = (
 
 export const weeklyActions = (config: Target, roster: readonly string[]) =>
   Effect.gen(function* currentActions() {
-    const incidents = yield* confirmedRenewals(yield* Clock.currentTimeMillis);
-    if (!incidents.length) {
-      return;
-    }
+    const sql = yield* SqlClient.SqlClient;
+    const incidents = yield* confirmedRenewals(
+      sql,
+      yield* Clock.currentTimeMillis
+    );
     const { zone } = yield* readPolicy;
     const names = yield* aliases;
     const now = yield* Clock.currentTimeMillis;
-    const recent = yield* readings(now - DEFAULT_MAX_SAMPLE_GAP_MS, now);
+    const from = now - DEFAULT_MAX_SAMPLE_GAP_MS;
+    const recent = yield* readings(from, now);
     const sample = recent.findLast((row) => row.regular === true);
     if (!sample || sample.unavailable) {
-      return;
+      return {
+        incidents,
+        current: { zone, actions: [] },
+        capture: sample?.at ?? from,
+      };
     }
     const groups = Map.groupBy(sample.routes, (route) =>
       names.incident(route.provider, route.account)
@@ -129,7 +148,7 @@ export const weeklyActions = (config: Target, roster: readonly string[]) =>
       const slot = labels.get(first.account);
       actions.push({ provider, slot, opened, expires, reconcile });
     }
-    return { zone, actions, capture: sample.at };
+    return { incidents, current: { zone, actions }, capture: sample.at };
   });
 
 const limit = 8;

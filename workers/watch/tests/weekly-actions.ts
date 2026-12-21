@@ -247,6 +247,8 @@ export const boundedActions = Effect.gen(function* bounded() {
   yield* watch.send(later + 28 * day);
   assert.match(watch.messages.at(-1) ?? "", /Still needs action/u);
   const race = later + 35 * day;
+  const empty = yield* timed(race, digestActions(watch.config.delivery));
+  assert.equal(empty.current.actions.length, 0);
   yield* watch.sample(race, newest);
   const sql = yield* SqlClient.SqlClient;
   const [clock] = yield* sql<{
@@ -267,11 +269,22 @@ export const boundedActions = Effect.gen(function* bounded() {
     race + 16_000,
     digestActions(watch.config.delivery)
   );
-  assert.equal(current?.actions.length, 1);
+  assert.equal(current.current.actions.length, 1);
+  const accepts = (snapshot: typeof current) =>
+    timed(race + 30_000, authorized(watch.token, item, snapshot));
+  assert.equal(yield* accepts(empty), false);
   yield* watch.sample(race + 20_000, newest, 1, "extra");
-  assert.equal(yield* authorized(watch.token, item, current), true);
+  assert.equal(yield* accepts(current), true);
+  const incident = current.incidents.find((row) =>
+    row.dedupe_key.endsWith(newest.hold.occurrence)
+  );
+  assert.ok(incident);
+  yield* sql`UPDATE watch_incidents SET state='closed' WHERE incident_id=${incident.incident_id}`;
+  assert.equal(yield* accepts(current), false);
+  yield* sql`UPDATE watch_incidents SET state='open' WHERE incident_id=${incident.incident_id}`;
+  assert.equal(yield* accepts(current), true);
   yield* watch.sample(race + 60_000, { status: "connected" });
-  assert.equal(yield* authorized(watch.token, item, current), false);
+  assert.equal(yield* accepts(current), false);
   yield* settle(watch.token, item, { kind: "failed", failure: "transient" });
   yield* sql`UPDATE watch_outbox SET available_at=0 WHERE delivery_id=${item.eventId}`;
   yield* watch.send(race + 60_000);
