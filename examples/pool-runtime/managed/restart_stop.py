@@ -1,12 +1,25 @@
 """Collect the original writer's exit before a stop can be mistaken for a fault."""
+from datetime import datetime, timezone
 import re
 import subprocess
 import time
 
 from managed.restart import Death
+from managed.supervision import NS_PER_MS, TOLERANCE_NS
 
-STATE = "{{.Id}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}} {{.State.Pid}}"
+STATE = "{{.Id}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}} {{.State.Pid}} {{.State.FinishedAt}}"
 EXPECTED = {"engine", "proxy", "pools", "access", "ledger", "watch"}
+
+
+def finished_ns(raw):
+    # Docker serializes UTC time with zero to nine fractional digits.
+    match = re.fullmatch(rb"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?Z", raw)
+    if not match:
+        raise ValueError
+    utc = datetime.fromisoformat(match[1].decode("ascii")).replace(tzinfo=timezone.utc)
+    if utc.year < 1970:
+        raise ValueError
+    return int(utc.timestamp()) * 1_000_000_000 + int((match[2] or b"").ljust(9, b"0"))
 
 
 def inspect(driver, deadline, *, watch_stopped=False):
@@ -23,6 +36,7 @@ def inspect(driver, deadline, *, watch_stopped=False):
     writer = None
     for (name, original), row in zip(children.items(), rows, strict=True):
         ident, _, state = row.partition(b" ")
+        state, _, finished = state.rpartition(b" ")
         if ident != original.encode("ascii"):
             raise ValueError
         if name == "watch" and watch_stopped:
@@ -33,8 +47,41 @@ def inspect(driver, deadline, *, watch_stopped=False):
             continue
         if name != "pools" or not re.fullmatch(rb"exited [0-9]{1,3} (true|false) 0 0", state):
             raise ValueError
-        writer = state.removesuffix(b" 0 0")
+        writer = state.removesuffix(b" 0 0"), finished_ns(finished)
     return writer
+
+
+def await_renewal(driver, stopping, stopped):
+    """Admission is closed. A renewal permits another readiness check only."""
+    evidence = driver.writer_evidence
+    container = driver.started["pools"]
+    if not evidence or stopping.requested or stopped():
+        return False
+    current = evidence.observed_deadline(container)
+    if not current or current["firstFault"]:
+        return False
+    original = current["freshnessDeadlineAt"]
+    start, wall = evidence.clock()
+    left = original * NS_PER_MS - wall
+    if evidence.clock_uncertain or not 0 < left <= 10_000_000_000:
+        return False
+    end = start + min(10_000_000_000, left + TOLERANCE_NS)
+    while not stopping.requested and not stopped():
+        now, wall = evidence.clock()
+        if now >= end or wall >= original * NS_PER_MS + TOLERANCE_NS or evidence.clock_uncertain:
+            return False
+        if inspect(driver, end / 1e9) is not None:
+            return False
+        current = evidence.observed_deadline(container)
+        if not current or current["firstFault"]:
+            return False
+        now, wall = evidence.clock()
+        if now >= end or wall >= original * NS_PER_MS + TOLERANCE_NS or evidence.clock_uncertain:
+            return False
+        if current["freshnessDeadlineAt"] > original:
+            return not stopping.requested and not stopped()
+        stopping.wait(min(0.25, (end - now) / 1e9))
+    return False
 
 
 class ShutdownProof:
@@ -45,13 +92,14 @@ class ShutdownProof:
         self.stopping = stopping
         self.generation = generation
         self.confirmed_at = None
+        self.exit = None
         self.grace = driver.serving_failure == "database_grace_expired"
         self.sent_term = False
         self.unverified = False
 
     def before_drain(self, deadline):
         try:
-            inspect(self.driver, min(deadline, time.monotonic() + 1))
+            self.exit = inspect(self.driver, min(deadline, time.monotonic() + 1))
         except (OSError, ValueError, subprocess.SubprocessError):
             self.unverified = True
 
@@ -63,13 +111,15 @@ class ShutdownProof:
         try:
             while not self.stopping.requested:
                 result = inspect(driver, deadline, watch_stopped=True)
+                if self.exit is not None and result != self.exit:
+                    raise ValueError
                 if result is not None:
-                    driver.report_writer_exit(result, driver.started["pools"])
+                    self.exit = result
+                    driver.report_writer_exit(result[0], driver.started["pools"])
                     self.confirmed_at = time.monotonic()
                     return
                 if not self.grace:
-                    driver.writer_evidence.observe()
-                    current = driver.writer_evidence.last
+                    current = driver.writer_evidence.observe(serving=False)
                     if not current or not current["firstFault"] or current["stopRequested"]:
                         return
                 left = until - time.monotonic()

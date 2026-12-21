@@ -24,7 +24,7 @@ class Health:
 
     def verified(self):
         now = time.monotonic()
-        if self.last is None or now - self.last > LEASE_SECONDS:
+        if self.since is None or self.last is None or now - self.last > LEASE_SECONDS:
             self.since = now
         self.last = now
         if self.run.launches and now - self.since >= REFILL_SECONDS:
@@ -50,13 +50,16 @@ class Death:
             return "oom"
         if code == 83:
             return "shutdown_timeout"
-        if code == 130:
+        if code in (84, 130):
             return "forced_stop"
         if not self.drained:
             return "shutdown_unverified"
         if self.sent_term:
             return "supervisor_stopped_writer" if self.grace_expired else "forced_stop"
-        if code not in (81, 82):
+        # The exit alone cannot prove which freshness deadline fired.
+        if code == 82:
+            return "evidence_missing"
+        if code != 81:
             return "unclassified_exit"
         record = self.terminal
         if not record or record.generation != self.generation:
@@ -80,6 +83,7 @@ class Recovery:
         self.trigger = "database_grace_expired" if death.grace_expired else None
         self.started = time.monotonic()
         self.deadline = None
+        self.startup_timed_out = False
         self.proven = False
 
     def cancelled(self):
@@ -166,7 +170,17 @@ class Recovery:
         self.event("restart_starting", self.trigger, "preflight", expectedGeneration=self.death.generation + 1,
                    remainingMs=max(0, int((self.deadline - time.monotonic()) * 1000)))
         self.observer.publish()
-        return not self.cancelled() and time.monotonic() < self.deadline
+        if self.cancelled():
+            return False
+        if time.monotonic() >= self.deadline:
+            return self.exhausted("startup_timeout", "preflight")
+        return True
+
+    def closing(self):
+        # Draining has its own allowance. A refusal just before the startup
+        # deadline must remain a refusal even if teardown takes a minute.
+        if self.deadline is not None:
+            self.startup_timed_out = time.monotonic() >= self.deadline
 
     def ready(self, generation):
         if (self.deadline is None or self.cancelled() or time.monotonic() >= self.deadline

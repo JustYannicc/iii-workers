@@ -66,7 +66,7 @@ class Restart(unittest.TestCase):
         stack.enter_context(patch.object(docker_task, "command", return_value=b""))
         self.clock = Clock()
         stack.enter_context(patch.object(restart.time, "monotonic", side_effect=lambda: self.clock.now))
-        self.run = stack.enter_context(host.running(FIRST))
+        self.control_run = stack.enter_context(host.running(FIRST))
         self.observer = Observer()
         self.death = restart.Death(7, FAULT, (81, False), 0, True, False, False)
         self.probes = []
@@ -88,7 +88,7 @@ class Restart(unittest.TestCase):
             self.assertTrue(0 < seconds <= 7)
             self.probes.append(self.clock.now)
             return answer() if callable(answer) else answer
-        retry = restart.Recovery(self.run, self.observer, self.clock, replace(self.death, **changes))
+        retry = restart.Recovery(self.control_run, self.observer, self.clock, replace(self.death, **changes))
         result = retry.wait(probe)
         self.contender()
         return retry if result else None
@@ -97,11 +97,11 @@ class Restart(unittest.TestCase):
         retry = self.recover(lambda: "database_unavailable" if self.clock.now < 540 else "expired")
         self.assertEqual(self.probes[:6], [30, 32, 36, 44, 60, 90])
         self.assertEqual(self.probes[-1], 540)
-        self.assertEqual(self.run.launches, 0)
+        self.assertEqual(self.control_run.launches, 0)
         self.assertTrue(retry.start(NEXT, OWNER))
         self.assertEqual(self.state()["project"], NEXT)
         self.assertEqual(self.state()["launches"], 1)
-        self.assertEqual(self.run.attempt.previous_owner, OWNER)
+        self.assertEqual(self.control_run.attempt.previous_owner, OWNER)
         self.assertNotIn(OWNER, str(self.state()))
         retry.ready(8)
         self.assertEqual(self.state()["recovered"], 1)
@@ -145,7 +145,7 @@ class Restart(unittest.TestCase):
                        dict(terminal=replace(FAULT, first_fault=None)),
                        dict(exited=None), dict(exited=(81, True)), dict(confirmed_at=None),
                        dict(drained=False), dict(sent_term=True),
-                       *(dict(exited=(code, False)) for code in (0, 1, 73, 83, 130, 137, 143))):
+                       *(dict(exited=(code, False)) for code in (0, 1, 73, 82, 83, 84, 130, 137, 143))):
             with self.subTest(change=change):
                 self.assertIsNone(self.recover(**change))
                 self.assertEqual(self.observer.events[-1][0], "restart_blocked")
@@ -181,20 +181,20 @@ class Restart(unittest.TestCase):
             retry.ready(8)
         self.assertIsNone(self.recover())
         self.assertEqual(self.observer.events[-1][:2], ("restart_exhausted", "attempt_limit"))
-        health = restart.Health(self.run)
+        health = restart.Health(self.control_run)
         health.verified()
         self.clock.now += 21600
         health.verified()  # no observations during this interval
-        self.assertEqual(self.run.launches, 3)
+        self.assertEqual(self.control_run.launches, 3)
         for _ in range(719):
             self.clock.now += 30
             health.verified()
         health.interrupted()
         self.clock.now += 30
         health.verified()
-        self.assertEqual(self.run.launches, 3)
+        self.assertEqual(self.control_run.launches, 3)
         for _ in range(720):
             self.clock.now += 30
             health.verified()
         self.assertEqual(self.state()["launches"], 0)
-        self.assertEqual((self.run.launch_ordinal, self.run.recovered), (3, 3))
+        self.assertEqual((self.control_run.launch_ordinal, self.control_run.recovered), (3, 3))

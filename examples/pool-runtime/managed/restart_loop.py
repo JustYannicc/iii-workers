@@ -4,7 +4,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 
 from managed import host_control
 from managed.docker_task import DockerTask
@@ -91,11 +90,12 @@ def cleanup(driver):
 def startup_failure(driver):
     recovery = driver.recovery
     code = driver.writer_exit[0] if driver.writer_exit else None
-    if driver.startup_deadline is not None and time.monotonic() >= driver.startup_deadline:
+    if recovery.startup_timed_out:
         recovery.exhausted("startup_timeout", "readiness")
         return
-    cause = {70: "config_refused", 71: "config_refused", 72: "config_refused",
-             75: "schema_refused", 76: "recovery_refused", 78: "config_refused"}.get(code, "startup_refused")
+    causes = {70: "config_refused", 71: "config_refused", 72: "config_refused",
+              75: "schema_refused", 76: "recovery_refused", 78: "config_refused"}
+    cause = causes.get(code, "startup_refused") if code is not None else "startup_refused"
     driver.observer.restart("restart_blocked", cause, "preflight", trigger=recovery.trigger,
                             priorGeneration=recovery.death.generation, exitCode=code)
 
@@ -126,7 +126,10 @@ def execute(run, driver, stopping, drain_ms, supervise):
         try:
             if not retry.wait(lambda generation, timeout: probe(driver, stopping, generation, timeout)):
                 return 1
-        except (OSError, ValueError):
+        except OSError as error:
+            retry.block(storage_failure(error), "preflight")
+            return 1
+        except ValueError:
             retry.block("inputs_changed", "database")
             return 1
         driver = successor(driver, run, stopping, retry)

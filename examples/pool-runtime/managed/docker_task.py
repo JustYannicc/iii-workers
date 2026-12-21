@@ -252,6 +252,8 @@ class DockerTask:
         print(f"Managed pool ready at generation {generation}. Gateway remains stopped.", flush=True)
 
     def close_admission(self):
+        if self.recovery:
+            self.recovery.closing()
         self.startup_deadline = None
         self.probe_stop = None
         if self.created:
