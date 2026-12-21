@@ -36,18 +36,24 @@ const named = (person: Person, network: string, group: boolean) => {
   const name =
     displayName(person.name, person.id) ??
     (raw === person.id ? `a ${network} contact` : undefined);
-  const full =
-    name === undefined || name === handle ? handle : `${name} (${handle})`;
   if (raw === handle) {
+    const full =
+      name === undefined || name === handle ? handle : `${name} (${handle})`;
     return { adjusted: false, label: clipped(full, LONGEST_ONE) };
   }
 
   // Keep the group boundary for names that fit before masking. For long
   // names leave space for the separator beside another full-length member.
   const limit = group ? LONGEST_ONE - 2 : LONGEST_ONE;
-  const adjusted =
-    codePoints(raw) + (name === undefined ? 0 : codePoints(name) + 3) >
-    LONGEST_ONE;
+  if (name === undefined || name === handle) {
+    const label = fitHandle(raw, handle, limit);
+    return {
+      adjusted: label !== handle || codePoints(raw) > LONGEST_ONE,
+      label,
+    };
+  }
+  const full = `${name} (${handle})`;
+  const adjusted = codePoints(raw) + codePoints(name) + 3 > LONGEST_ONE;
   if (codePoints(full) <= limit) {
     return { adjusted, label: full };
   }
@@ -56,9 +62,7 @@ const named = (person: Person, network: string, group: boolean) => {
   return {
     adjusted: true,
     label:
-      room < 2 || name === undefined
-        ? fitHandle(raw, handle, limit)
-        : clipped(name, room) + suffix,
+      room < 2 ? fitHandle(raw, handle, limit) : clipped(name, room) + suffix,
   };
 };
 

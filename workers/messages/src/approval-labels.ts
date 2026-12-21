@@ -5,11 +5,11 @@ export { reference as senderLabel } from "./display.ts";
 // Matrix handles can embed the same UUID as the name. Keep the server and
 // distinguish same-named contacts without showing the UUID twice.
 const REPEATED_ID = new RegExp(
-  String.raw`(${UUID.source}) \((@[a-z0-9.-]+_\1:[^()]+|\1)\)`,
+  String.raw`(${UUID.source}) \((@[a-z0-9._-]+_\1:[^()]+|\1)\)`,
   "giu"
 );
 const CONTACT = new RegExp(
-  `@([a-z0-9.-]+)_(${UUID.source}):|${UUID.source}`,
+  `@([a-z0-9._-]+)_(${UUID.source}):|${UUID.source}`,
   "giu"
 );
 
@@ -32,19 +32,31 @@ export const recipientLabel = (network: string, value: string) => {
     );
 };
 
-// Older calls can carry an incomplete UUID. Without the Matrix prefix or
-// the first UUID separator, the fragment could be a phone number or username.
+// In older calls a Signal ghost may be cut before the first UUID separator.
+// Other bridges also use phone numbers and handles, so require the separator.
 const CLIPPED_ID =
-  / \((?:@[a-z0-9.-]+_[0-9a-f-]{1,35}|[0-9a-f]{8}-[0-9a-f-]{0,26})…(?=, |$)/giu;
+  / \((?:@(?<prefix>[a-z0-9._-]+)_)?(?<fragment>[0-9a-f-]{1,35})…(?=, |$)/giu;
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
-export const seenBy = (network: string, recipients: string) =>
-  recipientLabel(
-    network,
-    recipients.replaceAll(
-      CLIPPED_ID,
-      () => ` (incomplete ${network.trim()} id)`
-    )
+export const seenBy = (network: string, recipients: string) => {
+  const label = network.trim();
+  const pending = recipients.replaceAll(
+    CLIPPED_ID,
+    (match, prefix: string | undefined, fragment: string) => {
+      const signalGhost =
+        label.toLowerCase() === "signal" && prefix?.toLowerCase() === "signal";
+      const zeroed = fragment.replaceAll(/[0-9a-f]/giu, "0");
+      if (
+        (!signalGhost && !fragment.includes("-")) ||
+        !NIL_UUID.startsWith(zeroed)
+      ) {
+        return match;
+      }
+      return ` (incomplete ${label} id)`;
+    }
   );
+  return recipientLabel(network, pending);
+};
 
 interface NamedPerson {
   readonly id?: string;
