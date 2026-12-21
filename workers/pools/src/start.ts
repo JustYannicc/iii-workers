@@ -7,6 +7,7 @@ import { requirePeerSupport, verifyPeer } from "unix-peer";
 
 import { peerOptions } from "./peer.ts";
 import { statusLive } from "./status.ts";
+import { readLaunch } from "./supervision.ts";
 import { poolsWorker } from "./worker.ts";
 
 export interface PeerSupport {
@@ -40,7 +41,7 @@ export const startPools = (
   host?: Parameters<typeof peerOptions>[2],
   reportRefusal?: ManagedStartupReporter
 ): Layer.Layer<never, unknown, IIIWorker> => {
-  if (!hasManagedSettings(env)) {
+  if (!hasManagedSettings(env) && env.POOL_SUPERVISION_FILE === undefined) {
     return serve(statusLive(undefined));
   }
   let options: ReturnType<typeof peerOptions>;
@@ -56,5 +57,18 @@ export const startPools = (
     bindPeer(options, peer.verify),
     reportRefusal
   );
-  return build(door);
+  if (env.POOL_SUPERVISION_FILE === undefined) {
+    return build(door);
+  }
+  let launch: ReturnType<typeof readLaunch>;
+  try {
+    launch = readLaunch(env.POOL_SUPERVISION_FILE);
+  } catch (error) {
+    reportRefusal?.(71);
+    throw error;
+  }
+  return build({
+    ...door,
+    read: (settings) => ({ ...door.read(settings), previous: launch.previous }),
+  });
 };
