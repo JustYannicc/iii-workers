@@ -55,6 +55,7 @@ export const SERVICES = {
   migros: { title: "Migros" },
   miro: { icon: "miro", title: "Miro" },
   nebula: { icon: "nebula", title: "Nebula" },
+  npm: { icon: "npm", title: "npm" },
   obsidian: { icon: "obsidian", title: "Obsidian" },
   onepassword: { icon: "1password", title: "1Password" },
   patreon: { icon: "patreon", title: "Patreon" },
