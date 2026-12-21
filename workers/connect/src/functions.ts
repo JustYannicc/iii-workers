@@ -433,8 +433,9 @@ export const getAccountLive = implement(getAccount, (input) =>
   Effect.gen(function* getAccountHandler() {
     const row = yield* accountForRead(input);
     const log = yield* EvlogLogger;
-    // A worker-driven account's label may be the person's own number: the event names only that
-    // it is one, never the label.
+    // For a worker-driven account, omit connect.account from the wide event because the label
+    // may be a phone number. On lookup failure, the caller's AccountNotFound message can
+    // name the requested label or list the available labels.
     log.set({
       connect: isServiceAccount(row)
         ? { account: row.account, service: input.service }
