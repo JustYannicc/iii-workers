@@ -77,15 +77,15 @@ test("Remove asks once, respects Cancel and reports success after the last row g
   page.render([notes]);
   assert.match(
     page.container.textContent,
-    /Stored description for Notes .*No running app offers this sign-in/u
+    /Inactive listing for Notes .*No running app offers this sign-in/u
   );
   assert.equal(page.container.querySelectorAll("button, a, input").length, 1);
   await page.click(false);
   assert.deepEqual(page.calls, []);
   await page.click(true);
   assert.deepEqual(page.asked, [
-    "Remove the stored description for Notes (notes)?",
-    "Remove the stored description for Notes (notes)?",
+    "Remove the inactive listing for Notes (notes)?",
+    "Remove the inactive listing for Notes (notes)?",
   ]);
   assert.deepEqual(page.calls, [
     {
@@ -96,7 +96,7 @@ test("Remove asks once, respects Cancel and reports success after the last row g
   page.render([]);
   assert.equal(
     page.container.textContent,
-    "Removed the stored description for Notes (notes)."
+    "Removed the inactive listing for Notes (notes)."
   );
 });
 

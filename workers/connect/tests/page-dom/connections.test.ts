@@ -172,7 +172,7 @@ test("Connections lists Gateway once and leaves key creation to Coding agents", 
   );
 });
 
-test("one searchable list includes installed apps, sign-ins and stored descriptions", async () => {
+test("one searchable list includes installed apps, sign-ins and inactive listings", async () => {
   const { container, open } = await mount();
   const search = container.querySelector<HTMLInputElement>(
     'input[type="search"]'
@@ -207,7 +207,7 @@ test("one searchable list includes installed apps, sign-ins and stored descripti
   find("old cal");
   assert.ok(
     list()?.querySelector(
-      '[aria-label="Remove stored description for Old calendar (old)"]'
+      '[aria-label="Remove inactive listing for Old calendar (old)"]'
     )
   );
   find("personal");
@@ -245,7 +245,7 @@ test("a registered Withings sign-in replaces the unavailable installation", asyn
 test("a stale description with a live service’s name stays out of Connected", async () => {
   const { container, calls, prompts } = await mount();
   const remove = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Remove stored description for WhatsApp (old-chat)"]'
+    '[aria-label="Remove inactive listing for WhatsApp (old-chat)"]'
   );
   assert.ok(remove);
   await act(async () => {
@@ -253,7 +253,7 @@ test("a stale description with a live service’s name stays out of Connected", 
     await Promise.resolve();
   });
   assert.deepEqual(prompts, [
-    "Remove the stored description for WhatsApp (old-chat)?",
+    "Remove the inactive listing for WhatsApp (old-chat)?",
   ]);
   assert.equal(
     calls.some(({ functionId }) => functionId === "connect::services::remove"),
@@ -271,5 +271,5 @@ test("a stale description with a live service’s name stays out of Connected", 
   );
   assert.ok(panel);
   assert.match(panel.textContent, /WhatsApp/u);
-  assert.doesNotMatch(panel.textContent, /old-chat|Stored description/u);
+  assert.doesNotMatch(panel.textContent, /old-chat|Inactive listing/u);
 });

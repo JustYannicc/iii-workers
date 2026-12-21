@@ -20,16 +20,16 @@ const Removal = createContext<{
 export const UnservedRow = ({ row }: { row: Unserved }) => {
   const removal = useContext(Removal);
   if (removal === null) {
-    throw new Error("Stored descriptions need confirmation controls.");
+    throw new Error("Inactive listings need confirmation controls.");
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <span className={QUIET}>
-        Stored description for {descriptionName(row)}. No running app offers
-        this sign-in.
+        Inactive listing for {descriptionName(row)}. No running app offers this
+        sign-in.
       </span>
       <Button
-        aria-label={`Remove stored description for ${descriptionName(row)}`}
+        aria-label={`Remove inactive listing for ${descriptionName(row)}`}
         disabled={removal.waiting}
         onClick={() => {
           void removal.ask(row);
@@ -61,7 +61,7 @@ export const DescriptionRemoval = ({
           confirmLabel: "Remove",
           description:
             "Accounts stay. Any credentials this service delivered are taken back.",
-          title: `Remove the stored description for ${descriptionName(row)}?`,
+          title: `Remove the inactive listing for ${descriptionName(row)}?`,
           tone: "danger",
         });
         if (sure) {
@@ -79,7 +79,7 @@ export const DescriptionRemoval = ({
         !result.waiting &&
         AsyncResult.isSuccess(result) && (
           <output className={QUIET}>
-            Removed the stored description for {name}.
+            Removed the inactive listing for {name}.
           </output>
         )}
       {name !== undefined &&
