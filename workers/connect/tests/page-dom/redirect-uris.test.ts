@@ -134,13 +134,17 @@ test("a move distinguishes the active, planned and recorded callbacks without cl
   );
   assert.deepEqual(
     [...row.querySelectorAll("dt")].map((term) => term.textContent),
-    ["Now", "After the move", "Recorded when set up"]
+    ["After the move", "Now", "Recorded when set up"]
   );
   assert.match(row.textContent, /Recorded when this app was given to Connect/u);
   assert.match(row.textContent, /redirect URI has changed/u);
-  assert.match(row.textContent, /keep the old one until the move is done/u);
-  assert.match(row.textContent, /add both Now and After the move/u);
-  assert.equal(row.querySelector("dl > :last-child code")?.textContent, OLD);
+  assert.match(row.textContent, /Sign-ins still use the address below/u);
+  assert.doesNotMatch(
+    row.textContent,
+    /add both|add the address shown under Now/iu
+  );
+  assert.equal(row.querySelector("code")?.textContent, NEXT);
+  assert.equal([...row.querySelectorAll("code")].at(-1)?.textContent, OLD);
   await copy(row, "After the move", NEXT);
   await copy(row, "Now", NOW);
 });

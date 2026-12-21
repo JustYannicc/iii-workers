@@ -1,5 +1,6 @@
 // A deliberate client choice applies to the next sign-in. Leaving it automatic lets Connect keep
 // an existing account on its saved client, or choose the right default for a site's own address.
+import { CopyButton } from "console-blocks/blocks/settings";
 import { Field, FieldLabel } from "console-blocks/ui/field";
 import {
   Select,
@@ -10,6 +11,7 @@ import {
 } from "console-blocks/ui/select";
 import { useState } from "react";
 
+import { RedirectUris } from "./redirect-uris.tsx";
 import { clientsAt } from "./suites.ts";
 import type { Action, AccountRow, OAuthApp, SuiteRow } from "./suites.ts";
 
@@ -86,7 +88,7 @@ export const OAuthClientPicker = ({
   ) {
     return null;
   }
-  const selected = usableClientChoice(suite, value, site);
+  const selected = clients.find((client) => client.ref === value);
   const address = first.site ?? suite.name;
   const items = [
     { label: "Automatic", value: AUTOMATIC },
@@ -109,7 +111,7 @@ export const OAuthClientPicker = ({
         onValueChange={(next) => {
           onChange(next === AUTOMATIC || next === null ? undefined : next);
         }}
-        value={selected ?? AUTOMATIC}
+        value={selected?.ref ?? AUTOMATIC}
       >
         <SelectTrigger aria-label={`Client for the next sign-in to ${address}`}>
           <SelectValue />
@@ -122,10 +124,19 @@ export const OAuthClientPicker = ({
           ))}
         </SelectContent>
       </Select>
-      <p className="text-muted-foreground text-xs">
-        Automatic keeps the account’s client at the same sign-in address. For a
-        new account or a new sign-in address, it uses the current default.
-      </p>
+      {selected === undefined ? (
+        <p className="text-muted-foreground text-xs">
+          Automatic keeps the account’s client at the same sign-in address. For
+          a new account or a new sign-in address, it uses the current default.
+        </p>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-2">
+          <p className="text-sm [overflow-wrap:anywhere]">
+            {selected.name} · Client ID <code>{selected.clientId}</code>
+          </p>
+          <RedirectUris app={selected.redirects} Copy={CopyButton} editing />
+        </div>
+      )}
     </Field>
   );
 };

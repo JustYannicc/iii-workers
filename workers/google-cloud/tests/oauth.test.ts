@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { listClients } from "connect/contracts";
 import { withConnect } from "connect/testing";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { IIIWorker } from "iii-effect/client";
 import { test } from "vitest";
@@ -35,9 +35,10 @@ const suite = (
 });
 
 const setup = async (
-  google?: string | null,
+  google?: string | readonly ClientRow[] | null,
   callback_url?: string | null,
-  state: ClientRow["state"] = "needed"
+  state: ClientRow["state"] = "needed",
+  client_ref?: string
 ) => {
   const events: WideEvent[] = [];
   const calls: string[] = [];
@@ -51,7 +52,9 @@ const setup = async (
           return Effect.succeed({
             clients: [
               suite("other", injected),
-              ...(google === null ? [] : [suite("google", google, state)]),
+              ...(Predicate.isString(google)
+                ? [suite("google", google, state)]
+                : (google ?? [])),
             ],
           });
         }
@@ -84,7 +87,7 @@ const setup = async (
     Effect.gen(function* rawSetup() {
       return yield* (yield* IIIWorker).invoke({
         functionId: setupOAuthClients.id,
-        payload: input,
+        payload: client_ref === undefined ? input : { ...input, client_ref },
         dispatch: undefined,
         metadata: undefined,
         namespace: undefined,
@@ -220,4 +223,81 @@ test("an active Connect client is selected from the Clients list by ID", async (
     /select the Web application matching connect_client.client_id/u
   );
   assert.ok(!JSON.stringify(result.links).includes("example-client"));
+});
+
+const target = "https://new.example.com/connect/callback";
+const work = {
+  ...suite("google", connect, "set"),
+  client_ref: "work",
+  next_redirect_uri: target,
+};
+const home = {
+  ...work,
+  default: false,
+  client_ref: "home",
+  client_id: "home-id",
+};
+const old = {
+  ...work,
+  state: "needed" as const,
+  default: false,
+  client_ref: "old",
+  client_id: "old-id",
+};
+
+test("a choice matches the saved Google app, independent of order and default", async () => {
+  const result = await setup([old, work, home], mcp, "set", "home");
+  assert.deepEqual(result.connect_client, {
+    state: "set",
+    client_id: "home-id",
+  });
+  assert.deepEqual(result.callbacks.connect, {
+    state: "available",
+    redirect_uri: target,
+  });
+  assert.deepEqual(result.callbacks.connect_sign_in, {
+    state: "available",
+    redirect_uri: connect,
+  });
+  assert.match(result.steps.join(" "), /Wait until Connect switches/u);
+});
+
+test("multiple clients share registration guidance without guessing which app to edit", async () => {
+  const result = await setup([home, work], mcp);
+  assert.deepEqual(result.connect_client, { state: "set" });
+  assert.match(result.steps.join(" "), /client_ref/u);
+  assert.deepEqual(result.callbacks.connect, {
+    state: "available",
+    redirect_uri: target,
+  });
+  assert.doesNotMatch(JSON.stringify(result), /home-id|example-client/u);
+});
+
+test.each(["old", "missing"])(
+  "the %s reference never falls back to a different app",
+  async (ref) => {
+    const result = await setup([work, old], mcp, "set", ref);
+    assert.deepEqual(result.connect_client, { state: "unknown" });
+    assert.equal(result.callbacks.connect.state, "unknown");
+  }
+);
+
+test("a previous address does not hide the sole usable client", async () => {
+  const result = await setup([old, home], mcp);
+  assert.deepEqual(result.connect_client, {
+    state: "set",
+    client_id: "home-id",
+  });
+});
+
+test("a rejected registration address does not suggest registering the current callback", async () => {
+  const result = await setup(
+    [{ ...work, next_redirect_uri: "https://localhost/connect/callback" }],
+    mcp
+  );
+  assert.equal(result.callbacks.connect.state, "no_public_callback");
+  assert.doesNotMatch(
+    result.steps.join(" "),
+    /add callbacks.connect.redirect_uri/iu
+  );
 });

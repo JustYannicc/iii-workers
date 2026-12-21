@@ -219,6 +219,7 @@ export interface AppInput {
 }
 
 export interface AppRedirects {
+  readonly siteFrom?: GetItRow;
   readonly redirect: string;
   readonly next?: string;
   readonly recorded?: string;

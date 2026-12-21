@@ -249,7 +249,7 @@ export const SuiteView = ({
   onStart: Start;
   onStopWaiting: (suite: SuiteRow) => void;
   /** For a web account signing in in iii's Browser panel: Continue, as the panel's banner. */
-  onContinue?: () => void;
+  onContinue?: (() => void) | undefined;
 }) => {
   const choices = useWebChoices(suite);
   const [settingUp, setSettingUp] = useState(false);
