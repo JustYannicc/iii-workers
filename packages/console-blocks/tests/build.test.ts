@@ -8,7 +8,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { workerUiExternalsPlugin } from "@iii-dev/console-ui/build-worker-ui";
+import {
+  buildWorkerUi,
+  workerUiExternalsPlugin,
+} from "@iii-dev/console-ui/build-worker-ui";
 import { build } from "esbuild";
 import type { Plugin } from "esbuild";
 import { test } from "vitest";
@@ -299,6 +302,70 @@ test("the plugin on its own bundles as the build does, an external of the build'
   );
 });
 
+const virtualPage = fileURLToPath(new URL("virtual/", import.meta.url));
+const labelPlugin = (name: string): Plugin => ({
+  name,
+  setup: (esbuild) => {
+    esbuild.onResolve({ filter: forEsbuild(/^virtual:label$/u) }, () => ({
+      namespace: "virtual",
+      path: "label.ts",
+    }));
+    esbuild.onLoad({ filter: forEsbuild(/.*/u), namespace: "virtual" }, () => ({
+      contents: 'export const label = "Label";',
+      loader: "ts",
+    }));
+  },
+});
+
+test("the page scan keeps a caller's resolver even when its name matches the console's checks", async ({
+  onTestFinished,
+}) => {
+  const outdir = await mkdtemp(path.join(tmpdir(), "console-blocks-resolver-"));
+  onTestFinished(async () => {
+    await rm(outdir, { force: true, recursive: true });
+  });
+  await buildConsoleBlocksPage({
+    outdir,
+    plugins: [labelPlugin("worker-ui-checks")],
+    root: virtualPage,
+    scope: "virtual",
+    watch: false,
+  });
+  assert.match(await readFile(path.join(outdir, "page.js"), "utf-8"), /Label/u);
+  assert.match(
+    await readFile(path.join(outdir, "styles.css"), "utf-8"),
+    /\.mx-3\{/u
+  );
+});
+
+test("the standalone plugin leaves the console driver's output checks on the build that writes files", async ({
+  onTestFinished,
+}) => {
+  const outdir = await mkdtemp(path.join(tmpdir(), "console-blocks-driver-"));
+  onTestFinished(async () => {
+    await rm(outdir, { force: true, recursive: true });
+  });
+  await buildWorkerUi({
+    lint: { disable: ["tailwind-in-worker"], strict: true },
+    outdir,
+    plugins: [
+      consoleBlocksPlugin({
+        root: virtualPage,
+        scope: "virtual",
+        sheetEntry: true,
+      }),
+      labelPlugin("label"),
+    ],
+    root: virtualPage,
+    scope: "virtual",
+    watch: false,
+  });
+  assert.match(
+    await readFile(path.join(outdir, "styles.css"), "utf-8"),
+    /\.mx-3\{/u
+  );
+});
+
 test("the plugin on its own reads a module another plugin serves and a file the build injects", async ({
   onTestFinished,
 }) => {
@@ -306,25 +373,8 @@ test("the plugin on its own reads a module another plugin serves and a file the 
   onTestFinished(async () => {
     await rm(outdir, { force: true, recursive: true });
   });
-  const page = fileURLToPath(new URL("virtual/", import.meta.url));
-  const label: Plugin = {
-    name: "label",
-    setup: (esbuild) => {
-      esbuild.onResolve({ filter: forEsbuild(/^virtual:label$/u) }, () => ({
-        namespace: "virtual",
-        path: "label.ts",
-      }));
-      esbuild.onLoad(
-        { filter: forEsbuild(/.*/u), namespace: "virtual" },
-        () => ({
-          contents: 'export const label = "Label";',
-          loader: "ts",
-        })
-      );
-    },
-  };
   await build({
-    absWorkingDir: page,
+    absWorkingDir: virtualPage,
     bundle: true,
     entryPoints: ["page.tsx", "styles.css"],
     format: "esm",
@@ -334,8 +384,12 @@ test("the plugin on its own reads a module another plugin serves and a file the 
     outdir,
     plugins: [
       workerUiExternalsPlugin(),
-      label,
-      consoleBlocksPlugin({ root: page, scope: "virtual", sheetEntry: true }),
+      labelPlugin("console-blocks"),
+      consoleBlocksPlugin({
+        root: virtualPage,
+        scope: "virtual",
+        sheetEntry: true,
+      }),
     ],
   });
   const sheet = await readFile(path.join(outdir, "styles.css"), "utf-8");

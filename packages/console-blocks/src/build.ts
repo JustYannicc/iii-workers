@@ -19,7 +19,10 @@ import { existsSync, realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { buildWorkerUi } from "@iii-dev/console-ui/build-worker-ui";
+import {
+  buildWorkerUi,
+  workerUiExternalsPlugin,
+} from "@iii-dev/console-ui/build-worker-ui";
 import type { BuildWorkerUiOptions } from "@iii-dev/console-ui/build-worker-ui";
 import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
@@ -77,14 +80,13 @@ const RESOLVING = [
   "nodePaths",
   "packages",
   "platform",
-  "plugins",
   "preserveSymlinks",
   "resolveExtensions",
   "target",
   "tsconfig",
   "tsconfigRaw",
 ] as const;
-type Bundling = Pick<BuildOptions, (typeof RESOLVING)[number]>;
+type Bundling = Pick<BuildOptions, (typeof RESOLVING)[number] | "plugins">;
 
 /** The `keys` of `options` that are set. */
 const picked = <Key extends keyof BuildOptions>(
@@ -209,16 +211,35 @@ const rewritten = (file: OutputFile): OutputFile => {
   };
 };
 
-/** The esbuild plugin that builds a page on the kit; buildConsoleBlocksPage passes it. */
-export const consoleBlocksPlugin = ({
-  page = "page.tsx",
-  root,
-  scope,
-  sheetEntry = false,
-  styles = "styles.css",
-}: KitPluginOptions): Plugin => ({
+/** Standalone esbuild callers supply their own resolvers, possibly through a build driver. */
+export const consoleBlocksPlugin = (options: KitPluginOptions): Plugin =>
+  kitPlugin(options);
+
+// Standalone builds can include a driver's output checks. They need the files on disk.
+const forScan = (plugin: Plugin): Plugin => ({
+  name: plugin.name,
+  setup: async (esbuild) => {
+    await plugin.setup({
+      ...esbuild,
+      onEnd() {
+        // Leave output hooks on the real build. The scan writes nothing.
+      },
+    });
+  },
+});
+
+const kitPlugin = (
+  {
+    page = "page.tsx",
+    root,
+    scope,
+    sheetEntry = false,
+    styles = "styles.css",
+  }: KitPluginOptions,
+  scanPlugins?: Plugin[]
+): Plugin => ({
   name: "console-blocks",
-  setup: (esbuild) => {
+  setup: function setup(esbuild) {
     // onEnd finds the sheets it rewrites in the metafile, whoever runs the build.
     esbuild.initialOptions.metafile = true;
     let css = "";
@@ -235,14 +256,13 @@ export const consoleBlocksPlugin = ({
         );
       }
     };
-    // How the page's own build resolves, its plugins but this one and iii's checks, which would
-    // lint and exit on a bundle that writes nothing. The others run there too, with `write: false`.
     const bundling: Bundling = {
       ...picked(esbuild.initialOptions, RESOLVING),
-      plugins: (esbuild.initialOptions.plugins ?? []).filter(
-        (plugin) =>
-          plugin.name !== "console-blocks" && plugin.name !== "worker-ui-checks"
-      ),
+      plugins:
+        scanPlugins ??
+        (esbuild.initialOptions.plugins ?? [])
+          .filter((plugin) => plugin.setup !== setup)
+          .map(forScan),
     };
     esbuild.onStart(async () => {
       ({ css, read } = await kitCss(
@@ -381,6 +401,7 @@ export const buildConsoleBlocksPage = async (
   // The page's folder by its real path: esbuild names what it reads and writes from there, and
   // a folder reached through a symbolic link would otherwise lose the kit's sheet.
   const root = realpathSync(options.root);
+  const plugins = options.plugins ?? [];
   return await buildWorkerUi({
     ...options,
     // iii's checks as they stand, whatever a caller passes: every rule scoped (no selector left
@@ -394,13 +415,17 @@ export const buildConsoleBlocksPage = async (
     root,
     strictTokens: true,
     plugins: [
-      consoleBlocksPlugin({
-        root,
-        scope: options.scope,
-        sheetEntry: true,
-        ...entriesOf(entryPoints),
-      }),
-      ...(options.plugins ?? []),
+      // Only resolution belongs in the scan. Leave the driver's output checks on the real build.
+      kitPlugin(
+        {
+          root,
+          scope: options.scope,
+          sheetEntry: true,
+          ...entriesOf(entryPoints),
+        },
+        [workerUiExternalsPlugin(options.extraExternal), ...plugins]
+      ),
+      ...plugins,
     ],
   });
 };
