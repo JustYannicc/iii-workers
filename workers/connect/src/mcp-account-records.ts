@@ -16,6 +16,8 @@ export const KeptMcpAccount = Schema.Struct({
   // Earlier records were always bare OAuth.
   auth: Schema.optionalKey(McpEntry.fields.auth),
   fingerprint: Schema.String,
+  // Recovery only. Never grants access or authorizes a sign-in.
+  pending_fingerprint: Schema.optionalKey(Schema.String),
   label: Schema.String,
   grant: Schema.optionalKey(
     Schema.Struct({ binding: McpBinding, granted_at: Schema.Finite })
@@ -31,6 +33,14 @@ export type KeptMcpAccountRecord = typeof KeptMcpAccount.Type;
 
 /** The accounts connect added, by their entry's name in mcp-client. */
 export const mcpAccounts = collection("connect.mcp-accounts", KeptMcpAccount);
+
+/** A stale put that stopped before Connect could record the new entry. */
+export const interruptedPut = (
+  record: KeptMcpAccountRecord | undefined,
+  mine: Managed
+) =>
+  mine.stale === true &&
+  (record === undefined || record.pending_fingerprint === mine.fingerprint);
 
 /** A new sign-in supersedes only the unfinished removal seen when it started. */
 export const resumeAccount = (before: KeptMcpAccountRecord | undefined) =>
