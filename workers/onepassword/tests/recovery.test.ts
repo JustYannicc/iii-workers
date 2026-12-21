@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 
 import { RateLimitExceededError } from "@1password/sdk";
-import { Effect, Result } from "effect";
+import { Effect, Fiber, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
 import { StoreFailed, storeOver } from "../src/store.ts";
@@ -184,4 +185,50 @@ test("an expired recovery sign-in does not start a late write even without a suc
   assert.equal(writes, 0);
   await Effect.runPromise(store.remove("v", "b"));
   assert.equal(writes, 1);
+});
+
+test("a read waiting behind four stalled reads times out without using a slot later", async () => {
+  let calls = 0;
+  const full = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const port: Port = {
+    create: async () => await Promise.resolve("item"),
+    items: async () => await Promise.resolve([]),
+    read: async () => await Promise.resolve({ tags: [], value: undefined }),
+    remove: async () => {
+      await Promise.resolve();
+    },
+    vaults: async () => {
+      calls += 1;
+      if (calls === 4) {
+        full.resolve(undefined);
+      }
+      await release.promise;
+      return [];
+    },
+  };
+  const store = storeOver(async () => await Promise.resolve(port));
+  const occupied = Array.from({ length: 4 }, async () => await vaults(store));
+  await full.promise;
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* waiting() {
+        const fifth = yield* Effect.forkChild(Effect.result(store.vaults));
+        yield* TestClock.adjust(1999);
+        assert.equal(fifth.pollUnsafe(), undefined);
+        yield* TestClock.adjust(1);
+        assert.ok(fifth.pollUnsafe(), "the queue wait is bounded");
+        const result = yield* Fiber.join(fifth);
+        assert.ok(Result.isFailure(result));
+        assert.equal(result.failure.kind, "other");
+        assert.equal(store.readLimit(), undefined);
+        assert.equal(calls, 4);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  } finally {
+    release.resolve(undefined);
+    await Promise.all(occupied);
+  }
+  assert.ok(Result.isSuccess(await vaults(store)));
+  assert.equal(calls, 5);
 });
