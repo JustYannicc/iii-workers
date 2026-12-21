@@ -5,6 +5,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { accountFor, publicUrl, suiteOf } from "./accounts.ts";
 import { isOAuth, signInTab } from "./contracts.ts";
+import { DeclaredAttempts } from "./declared-attempts.ts";
 import { BegunOnPage, consented } from "./declared-gate.ts";
 import { signInFailed } from "./failures.ts";
 import { OAuth } from "./oauth.ts";
@@ -41,7 +42,9 @@ export const signInTabLive = implement(signInTab, (input) =>
       input.account !== undefined,
       base,
       input.again === true,
-      yield* consented(service, account, input.replace),
+      consented(service, account, input.replace).pipe(
+        Effect.provideService(DeclaredAttempts, yield* DeclaredAttempts)
+      ),
       input.client_ref,
       input.confirm
     );

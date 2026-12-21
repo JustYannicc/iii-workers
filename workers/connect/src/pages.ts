@@ -319,7 +319,7 @@ export const againPage = (
   );
 
 /** Show the API and its media origins separately without changing the value the form confirms. */
-const movedAddress = (address: string): string => {
+export const movedAddress = (address: string): string => {
   const [api, ...media] = address.split(" ");
   return media.length > 0 &&
     media.every((origin) => origin.startsWith("https://"))
