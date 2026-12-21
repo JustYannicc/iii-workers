@@ -212,5 +212,6 @@ export const deliver = (item: Delivery, config: Target, slot?: string) =>
       : retry;
   }).pipe(
     Effect.timeout("5 seconds"),
+    // Swallowed on purpose: the outbox records the failure and alerts without logging private receiver errors.
     Effect.catchCause(() => Effect.succeed<DeliveryResult>(retry))
   );
