@@ -9,6 +9,8 @@ Reads need two other workers on the same engine, and fail closed with `Unavailab
 - this repository's Connect, which records the person's grants and serves `connect::mcp-grants::list` to this worker alone;
 - iii's mcp-client in a version that offers managed bindings and checks them when it runs a tool, started with `III_MCP_CLIENT_BINDING_READERS='["mcp-access"]'`.
 
+Before anyone can sign in or grant access, set up the managed accounts as [Connect's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#mcp-servers-whose-accounts-are-mcp-client-entries) describes: the Cloudflare service entry, mcp-client's `III_MCP_CLIENT_MANAGERS`, and agent-guard hooked with `mcp::cloudflare-*::*` on its deny list.
+
 After `pnpm install` at the repository root, pack Connect and this worker, then start both bundles on the scratch engine beside the managed mcp-client.
 
 ```sh
