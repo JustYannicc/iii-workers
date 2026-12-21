@@ -1,8 +1,13 @@
 // The account functions: list, sign in (from the vault, else by the person in a tab), check,
 // forget, and the job that keeps every connected session alive.
 import { Clock, Deferred, Effect, Exit, Option } from "effect";
-import { withLogger } from "evlog/effect";
-import { EvlogLogger, implement, sayOnChange, sayingChanges } from "iii-effect";
+import {
+  asUnit,
+  EvlogLogger,
+  implement,
+  sayOnChange,
+  sayingChanges,
+} from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
@@ -435,9 +440,7 @@ export const signInLive = implement(
       yield* Effect.forkDetach(
         byPerson(site, rec, opened, recordResult).pipe(
           Effect.ensuring(finished),
-          withLogger(`${signIn.id}#person`, {
-            fields: { web: { account, site: id } },
-          })
+          asUnit(`${signIn.id}#person`, { web: { account, site: id } })
         )
       );
       const tab = yield* Deferred.await(opened).pipe(
