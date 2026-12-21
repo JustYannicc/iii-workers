@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from managed.host_signals import observing
 from managed.host_task import Progress, SupervisorShutdown, run_locked
-from managed.serving import Failed as ServingFailed, Serving
+from managed.serving import Failed, Serving, require
 from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS
 
 WATCH_SECONDS = 10
@@ -23,12 +23,6 @@ class Stopping(Exception):
     pass
 
 
-class Failed(ServingFailed):
-    def __init__(self, reason, code=None):
-        super().__init__(reason)
-        self.observer_cause = code
-
-
 def writer_seconds(drain_ms):
     seconds = math.ceil(drain_ms / 1000) + WRITER_MARGIN
     if not 0 < drain_ms or (
@@ -36,11 +30,6 @@ def writer_seconds(drain_ms):
     ):
         raise Failed("POOL_DRAIN_MS does not fit the task stop budget")
     return seconds
-
-
-def require(ok, reason, code=None):
-    if not ok:
-        raise Failed(reason, code)
 
 
 class Task:
@@ -212,7 +201,7 @@ def supervise(driver, stopping, drain_ms=90_000):
             success = True
         else:
             task.progress.failure(error)
-            reason = str(error) if isinstance(error, ServingFailed) else "check failed"
+            reason = str(error) if isinstance(error, Failed) else "check failed"
             print(f"Managed task failed during {task.stage}: {reason}", file=sys.stderr)
     finally:
         task.progress.enter("drain", "draining")

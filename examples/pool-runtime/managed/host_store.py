@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import stat
+import time
 
 from managed import host_control, host_schema
 from managed.signals import MAX_BYTES, _unique_object
@@ -37,24 +38,34 @@ def directory(*, create=False):
         yield control, opened("operator", control)
 
 
-def read():
-    with directory() as (control, operator):
-        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
-        with os.fdopen(os.open("host.json", flags, dir_fd=operator), "rb") as file:
-            host_control.private_file(file.fileno())
-            data = file.read(MAX_BYTES + 1)
-            if not 0 < len(data) <= MAX_BYTES:
-                raise ValueError
-        snapshot = host_schema.validate(json.loads(data.decode("ascii"), object_pairs_hook=_unique_object))
-        # A failed initial write must not leave a previous run looking current.
-        record = host_control.read(control)
-        if snapshot["runSequence"] != record["runSequence"]:
+def _snapshot(operator):
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+    with os.fdopen(os.open("host.json", flags, dir_fd=operator), "rb") as file:
+        host_control.private_file(file.fileno())
+        data = file.read(MAX_BYTES + 1)
+        if not 0 < len(data) <= MAX_BYTES:
             raise ValueError
-        if snapshot["lifecycle"] != record["state"]:
-            # Acknowledging a block never rewrites the historical failure.
-            if (snapshot["lifecycle"], record["state"]) != ("blocked", "stopped"):
+    return host_schema.validate(json.loads(data.decode("ascii"), object_pairs_hook=_unique_object))
+
+
+def read():
+    retries = 5
+    with directory() as (control, operator):
+        for attempt in range(retries + 1):
+            snapshot = _snapshot(operator)
+            record = host_control.read(control)
+            # A failed initial write must never make a previous run look current.
+            if snapshot["runSequence"] != record["runSequence"]:
                 raise ValueError
-        return snapshot
+            lifecycle, state = snapshot["lifecycle"], record["state"]
+            # Acknowledging a block preserves the historical failure.
+            if lifecycle == state or (lifecycle, state) == ("blocked", "stopped"):
+                return snapshot
+            # The terminal snapshot and control record are replaced separately.
+            # Either read can straddle shutdown. Never accept an unconfirmed stop.
+            if "active" not in (lifecycle, state) or attempt == retries:
+                raise ValueError
+            time.sleep(0.05)
 
 
 def write(snapshot):

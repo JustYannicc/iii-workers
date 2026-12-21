@@ -304,8 +304,10 @@ def exercise_grace(work, host, tasks):
                 assert exited()
         assert not observe.containers(project)
         value = host_observer.HostObserver(release).blocked(token)
-        database_failure = any(row["cause"] == "database_grace_expired" for row in value["history"])
-        assert database_failure == (reason == "database_grace_expired")
+        failures = [row["cause"] for row in value["history"]
+                    if row["stage"] == "serving" and row["state"] == "failure"]
+        assert failures == ["database_grace_expired" if reason == "database_grace_expired"
+                            else "readiness_grace_expired"]
         print("Grace expiry blocked the independent host and removed readiness")
 
 

@@ -13,7 +13,8 @@ FAILURE_CAUSES = frozenset("""
     service_state_unverified dependency_missing proxy_socket_unverified proxy_liveness_failed
     sockets_unverified unexpected_access generation_unverified generation_changed grant_failed
     registration_missing unexpected_registration readiness_lost readiness_failed startup_timeout stop_unverified
-    cleanup_failed retired_directory_remaining command_timeout command_failed database_grace_expired startup_interrupted
+    cleanup_failed retired_directory_remaining command_timeout command_failed startup_interrupted
+    readiness_grace_expired database_grace_expired
 """.split())
 
 WRITER_EXITS = {

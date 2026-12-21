@@ -8,12 +8,14 @@ SERVING_GRACE = 20
 
 
 class Failed(Exception):
-    pass
+    def __init__(self, reason, code=None):
+        super().__init__(reason)
+        self.observer_cause = code
 
 
-def require(ok, reason):
+def require(ok, reason, code=None):
     if not ok:
-        raise Failed(reason)
+        raise Failed(reason, code)
 
 
 class Serving:
@@ -52,12 +54,12 @@ class Serving:
         return value["ready"]
 
     def observe(self):
-        require(self.driver.live(), "a managed service exited")
+        require(self.driver.live(), "a managed service exited", "service_state_unverified")
         try:
             registered = self.driver.serving_registered()
         except (TimeoutError, subprocess.TimeoutExpired):
             return False, False
-        require(registered, "lost worker registration")
+        require(registered, "lost worker registration", "registration_missing")
         healthy = True
         for role in ("pools", "ledger", "access"):
             if not self.status(role):
@@ -68,12 +70,12 @@ class Serving:
         try:
             generation = self.driver.generation()
         except GenerationLost:
-            raise Failed("lost the task generation") from None
+            raise Failed("lost the task generation", "generation_changed") from None
         except GenerationUnavailable as error:
             return False, error.database_unavailable
         except (TimeoutError, subprocess.TimeoutExpired):
             return False, False
-        require(type(generation) is int and generation == self.token, "lost the task generation")
+        require(type(generation) is int and generation == self.token, "lost the task generation", "generation_changed")
         return healthy, False
 
     def check(self):
@@ -90,12 +92,12 @@ class Serving:
                 # answered the health probes. Recheck before readmission
                 # or attributing an outage to the database.
                 if ((healthy and self.paused) or unavailable) and time.monotonic() < deadline:
-                    require(self.driver.live(), "a managed service exited")
+                    require(self.driver.live(), "a managed service exited", "service_state_unverified")
                     if self.stopping.is_set():
                         return
                 left = deadline - time.monotonic()
                 if left <= 0:
-                    raise Failed("readiness grace expired")
+                    raise Failed("readiness grace expired", "readiness_grace_expired")
                 if healthy:
                     if self.paused:
                         self.driver.admission(self.token)
@@ -108,6 +110,6 @@ class Serving:
                     if unavailable:
                         self.driver.serving_failure = "database_grace_expired"
                         raise Failed("database_grace_expired")
-                    raise Failed("readiness grace expired")
+                    raise Failed("readiness grace expired", "readiness_grace_expired")
         finally:
             self.driver.probe_deadline = None
