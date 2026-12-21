@@ -197,7 +197,11 @@ export const mcpUnder = (services: readonly McpServiceShown[], tab: Tab) => {
       );
     }
     if (notYet !== undefined) {
-      return false;
+      return (
+        tab === "attention" &&
+        row !== undefined &&
+        row.accounts.some((account) => account.removal_incomplete !== undefined)
+      );
     }
     if (tab === "available") {
       return row?.accounts.length === 0 && waitingFor(row) === null;

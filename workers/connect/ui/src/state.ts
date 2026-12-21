@@ -55,6 +55,7 @@ import {
   setDefaultAccount,
   setInput,
   signIn,
+  SignInFailed,
   canSignInHereFn,
   signInHereFn,
   webCanSignInFn,
@@ -1750,6 +1751,19 @@ const mcpCall = <A, E extends Failure, R>(write: Effect.Effect<A, E, R>) =>
     Effect.andThen(() =>
       inWords(
         write.pipe(
+          Effect.catchIf(
+            (failure) =>
+              failure instanceof SignInFailed &&
+              failure.said?.id === "connecting.not-yet",
+            () =>
+              Effect.gen(function* refreshService() {
+                // Only the service list supplies the registered explanation.
+                (yield* AtomRegistry).refresh(snapshot);
+                return yield* new SaidHere({
+                  message: "This service cannot be connected yet.",
+                });
+              })
+          ),
           Effect.mapError((failure) =>
             failure instanceof McpAccountRefused
               ? new SaidHere({ message: refusalWords(failure) })

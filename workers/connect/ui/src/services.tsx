@@ -120,10 +120,11 @@ export const Services = ({
   refused: NonNullable<Snapshot["refused_registrations"]>;
   render: (suite: SuiteRow, start: Start, secondary: boolean) => ReactNode;
   onStart: Start;
-  renderMcp: (service: McpServiceShown) => ReactNode;
+  renderMcp: (service: McpServiceShown, onStart: () => void) => ReactNode;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
 }) => {
   const [tab, setTab] = useState<Tab>("all");
+  const [lastMcpStart, setLastMcpStart] = useState<string>();
   // A new waiting account can change tabs. Keep Continue and Reopen where the person clicked.
   const [keep, setKeep] = useState<ReadonlyMap<string, string>>(new Map());
   const [selected, setSelected] = useState<number>();
@@ -137,6 +138,7 @@ export const Services = ({
   ) {
     setSelected(panelContext.id);
     setTab("all");
+    setLastMcpStart(undefined);
     setKeep(new Map());
   }
   useEffect(() => {
@@ -176,6 +178,15 @@ export const Services = ({
     )
   );
   const counts = countsOf(under, refused.length);
+  // A blocked start can move its row out of the current tab. Keep the reason here,
+  // without counting an unavailable service as available.
+  const moved =
+    lastMcpStart === undefined ||
+    under[tab].some((row) => row.mcp.some((entry) => entry.id === lastMcpStart))
+      ? undefined
+      : services?.find(
+          (entry) => entry.id === lastMcpStart && entry.takes === "mcp_client"
+        );
   return (
     <Card>
       <CardHeader>
@@ -190,6 +201,7 @@ export const Services = ({
             const found = TABS.find((each) => each.value === value);
             if (found !== undefined) {
               setKeep(new Map());
+              setLastMcpStart(undefined);
               setTab(found.value);
             }
           }}
@@ -212,6 +224,11 @@ export const Services = ({
               );
             })}
           </TabsList>
+          {moved?.connecting?.not_yet !== undefined && (
+            <p className="text-destructive text-sm" role="alert">
+              {moved.name} · {moved.connecting.not_yet}
+            </p>
+          )}
           {TABS.map((each) => {
             const listed = withRefusals(
               under[each.value],
@@ -245,7 +262,11 @@ export const Services = ({
                           {row.steps.map((step, index): ReactNode =>
                             renderStep(step, row.suites.length + index > 0)
                           )}
-                          {row.mcp.map(renderMcp)}
+                          {row.mcp.map((entry): ReactNode =>
+                            renderMcp(entry, () => {
+                              setLastMcpStart(entry.id);
+                            })
+                          )}
                           {row.apps.map((app) => (
                             <AppConnection app={app} key={app.worker} />
                           ))}

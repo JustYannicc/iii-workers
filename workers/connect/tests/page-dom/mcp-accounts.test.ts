@@ -6,18 +6,29 @@
 import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
+import { constVoid } from "effect/Function";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { ConsolePage } from "iii-effect-ui/react";
+import { ConsolePage, useAtomValue } from "iii-effect-ui/react";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
 import type { McpAccountRefused } from "../../src/contracts.ts";
+import { GENERIC } from "../../ui/src/failure-words.ts";
 import { McpAccountsCard } from "../../ui/src/mcp-accounts-view.tsx";
+import type { Confirm, OpenTab } from "../../ui/src/mcp-accounts-view.tsx";
 import type { McpRow } from "../../ui/src/mcp-accounts.ts";
+import { catalogue } from "../../ui/src/service-list.ts";
+import { Services } from "../../ui/src/services.tsx";
 import type { Opener, SignInTab } from "../../ui/src/sign-in-tab.ts";
-import { mcpAccountRows, signOutMcpAccount } from "../../ui/src/state.ts";
+import {
+  mcpAccountRows,
+  shown,
+  signOutMcpAccount,
+} from "../../ui/src/state.ts";
+import { service } from "../service-answers.ts";
 
 declare global {
   // React's switch for act() outside a test library.
@@ -85,7 +96,43 @@ const settled = async (check: () => void) => {
 /** How the stand-in console answers a call, as fakeConsole takes it. */
 type Answer = Parameters<typeof fakeConsole>[0];
 
-const draw = (row: McpRow | undefined, answer: Answer, notYet?: string) => {
+const ListedServices = (props: { confirm: Confirm; openTab: OpenTab }) => {
+  const { data } = useAtomValue(shown);
+  const accounts = useAtomValue(mcpAccountRows);
+  if (data === null) {
+    return null;
+  }
+  const { rows } = catalogue(
+    data,
+    [],
+    [],
+    undefined,
+    undefined,
+    AsyncResult.isSuccess(accounts) ? accounts.value.services : []
+  );
+  return createElement(Services, {
+    rows,
+    services: data.services,
+    refused: [],
+    onStart: constVoid,
+    render: () => null,
+    renderStep: () => null,
+    renderMcp: (entry, onStart) =>
+      createElement(McpAccountsCard, {
+        ...props,
+        onStart,
+        key: entry.id,
+        service: entry,
+        row: entry.row,
+      }),
+  });
+};
+
+const draw = (
+  row: McpRow | "listed" | undefined,
+  answer: Answer,
+  notYet?: string
+) => {
   const client = fakeConsole(answer);
   const container = document.createElement("div");
   document.body.append(container);
@@ -99,18 +146,23 @@ const draw = (row: McpRow | undefined, answer: Answer, notYet?: string) => {
   const asked: string[] = [];
   let yes = false;
   const tab = tabStandIn();
+  const confirm: Confirm = async ({ title }) => {
+    asked.push(title);
+    return await Promise.resolve(yes);
+  };
+  const openTab = () => tab.opener;
   act(() => {
     root.render(
       createElement(ConsolePage, {
-        children: createElement(McpAccountsCard, {
-          confirm: async ({ title }) => {
-            asked.push(title);
-            return await Promise.resolve(yes);
-          },
-          openTab: () => tab.opener,
-          row,
-          service: { ...SERVICE, notYet },
-        }),
+        children:
+          row === "listed"
+            ? createElement(ListedServices, { confirm, openTab })
+            : createElement(McpAccountsCard, {
+                confirm,
+                openTab,
+                row,
+                service: { ...SERVICE, notYet },
+              }),
         host: client,
       })
     );
@@ -266,6 +318,116 @@ test("NOT_OWNER on mcp-client's side reads as not set up to let this page manage
     await alertOf(page),
     /isn't set up to let this page manage accounts, or it was just starting\. Try again in a moment\./u
   );
+});
+
+test.each([
+  ["add", "All"],
+  ["sign-in-again", "All"],
+  ["add", "Available"],
+  ["sign-in-again", "Needs attention"],
+])(
+  "a stale %s shows the new service explanation on %s without displaying the failure",
+  async (action, tab) => {
+    const listed = service("cloudflare", "Cloudflare", "mcp_client");
+    const reason = "Waiting for setup.";
+    let blocked = false;
+    const page = draw("listed", (id) => {
+      if (id === `connect::mcp-accounts::${action}`) {
+        blocked = true;
+        throw typedFailure(id, {
+          _tag: "SignInFailed",
+          kind: "not_set_up",
+          reason: "Raw failure",
+          said: { id: "connecting.not-yet", args: { waiting: "raw-argument" } },
+        });
+      }
+      if (id === "connect::services::list") {
+        return {
+          services: [
+            blocked ? { ...listed, connecting: { not_yet: reason } } : listed,
+          ],
+        };
+      }
+      if (id === "connect::mcp-accounts::list") {
+        return {
+          services: [tab === "Available" ? { ...ROW, accounts: [] } : ROW],
+        };
+      }
+      return id === "connect::clients::list"
+        ? { clients: [] }
+        : { accounts: [] };
+    });
+    await settled(() => {
+      assert.equal(page.button("Add account").disabled, false);
+    });
+    const select = (name: string) => {
+      const trigger = [
+        ...page.container.querySelectorAll<HTMLElement>('[role="tab"]'),
+      ].find((item) => item.textContent.startsWith(name));
+      assert.ok(trigger);
+      act(() => {
+        trigger.click();
+      });
+    };
+    if (tab !== "All") {
+      select(tab);
+    }
+    if (action === "add") {
+      page.typeLabel("home");
+      page.submit();
+    } else {
+      page.press("Sign in again to work");
+    }
+    if (tab === "All") {
+      assert.equal(
+        await alertOf(page),
+        "This service cannot be connected yet."
+      );
+    } else {
+      await settled(() => {
+        assert.equal(
+          page.container.querySelector('[role="tab"][aria-selected="true"]')
+            ?.textContent,
+          tab
+        );
+        assert.equal(
+          page.container.querySelector('[role="alert"]')?.textContent,
+          `Cloudflare · ${reason}`
+        );
+      });
+      select("All");
+      assert.equal(page.container.querySelector('[role="alert"]'), null);
+    }
+    assert.ok(page.tab.isClosed());
+    await settled(() => {
+      assert.ok(page.container.textContent.includes(reason));
+    });
+    assert.doesNotMatch(
+      page.container.textContent,
+      /Raw failure|raw-argument/u
+    );
+    assert.equal(page.container.querySelector("form"), null);
+    if (tab === "Available") {
+      return;
+    }
+    assert.equal(page.button("Sign in again to work").disabled, true);
+    assert.equal(page.button("Sign out of work").disabled, false);
+    assert.equal(page.button("Remove work").disabled, false);
+  }
+);
+
+test("an unfamiliar sign-in refusal stays generic", async () => {
+  const page = draw(ROW, (id) => {
+    throw typedFailure(id, {
+      _tag: "SignInFailed",
+      kind: "not_set_up",
+      reason: "Raw failure",
+      said: { id: "connecting.unknown", args: {} },
+    });
+  });
+  page.press("Sign in again to work");
+  assert.equal(await alertOf(page), GENERIC);
+  assert.ok(page.tab.isClosed());
 });
 
 test("a waiting service shows its reason instead of the form and keeps cleanup available", () => {
