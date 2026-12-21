@@ -182,6 +182,10 @@ test("the Health panel's component draws only its model: two labels and no capac
   );
   assert.deepEqual(labels, ["Accounts", "Next reset"]);
   assert.equal(panel.split("panel.value").length - 1, 1);
+  // With no fresh capture the source answers no providers: the panel says so in fixed words
+  // instead of drawing an empty section.
+  assert.match(panel, /model\.providers\.length === 0/u);
+  assert.match(panel, /No current reading of the pool\./u);
   assert.match(panel, /healthModel\(panel\.value\)/u);
   assert.doesNotMatch(
     panel,
