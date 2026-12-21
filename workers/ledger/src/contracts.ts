@@ -97,3 +97,41 @@ export const status = defineFunction({
   }),
   readOnly: true,
 });
+
+/** The largest signed capture the intake reads, in UTF-8 bytes. */
+export const evidenceBytes = 32 * 1024 * 1024;
+
+// Fixed text only: a refusal never carries anything from the input.
+export class EvidenceRefused extends Schema.TaggedError<EvidenceRefused>()(
+  "EvidenceRefused",
+  { reason: Schema.Literals(["invalid", "conflict", "unavailable"]) }
+) {
+  override get message() {
+    return `Evidence refused: ${this.reason}`;
+  }
+}
+
+export const evidencePut = defineFunction({
+  id: "ledger::evidence::put",
+  description:
+    "Store one signed hourly capture of this pool once, after checking it against Ledger's own issuer key, pool and coverage. Only the pools worker's issuer calls it.",
+  internal: true,
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    message: Schema.String.annotate({
+      title: "Signed message",
+      description: `The exact signed telemetry message, at most ${evidenceBytes} UTF-8 bytes.`,
+    }),
+    signature: Schema.String.annotate({
+      title: "Signature",
+      description:
+        "The issuer's Ed25519 signature of the message, 128 lowercase hex digits.",
+    }),
+  }),
+  output: Schema.Struct({
+    duplicate: Schema.Boolean.annotate({
+      description: "True when this exact capture was already stored.",
+    }),
+  }),
+  error: EvidenceRefused,
+});

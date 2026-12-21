@@ -10,6 +10,9 @@ import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
+import { evidencePutLive } from "./evidence-intake.ts";
+import type { Intake } from "./evidence-intake.ts";
+import { trustFromEnvironment } from "./evidence-trust.ts";
 import { restricted } from "./ingest.ts";
 import {
   pricesWhenDue,
@@ -38,24 +41,22 @@ const statusLive = implement(status, () =>
   })
 );
 
-const configuration = () => {
+// The database this pool's processes share, from private files the operator
+// mounts. Throws, with fixed text, when it is missing or not private.
+const transport = () => {
   const pool = process.env.POOL_NAME;
   const database = process.env.POOL_DATABASE_URL_FILE;
-  const owner = process.env.POOL_OWNER_FILE;
   if (
     pool === undefined ||
     database === undefined ||
-    owner === undefined ||
     !pool.trim() ||
     statSync(database).mode % 64 !== 0
   ) {
     throw new Error("Private database configuration required");
   }
-  const task = readFileSync(owner, "utf-8").trim();
   const address = readFileSync(database, "utf-8").trim();
   const url = new URL(address);
   if (
-    !task ||
     !["postgresql:", "postgres:"].includes(url.protocol) ||
     !url.hostname ||
     [...url.searchParams.keys()].some((key) => key !== "sslmode") ||
@@ -65,27 +66,57 @@ const configuration = () => {
   ) {
     throw new Error("Invalid ledger transport");
   }
+  return { pool, url: Redacted.make(address) };
+};
+
+const configuration = () => {
+  const owner = process.env.POOL_OWNER_FILE;
+  const { pool, url } = transport();
+  if (owner === undefined) {
+    throw new Error("Private database configuration required");
+  }
+  const task = readFileSync(owner, "utf-8").trim();
+  if (!task) {
+    throw new Error("Invalid ledger transport");
+  }
   return {
     pool,
     task,
-    url: Redacted.make(address),
+    url,
     days: Number(process.env.LEDGER_INTERVAL_DAYS ?? 181),
     pricing: process.env.LEDGER_PRICING ?? "online",
   };
 };
 
+const databaseLayer = (url: Redacted.Redacted) =>
+  PgClient.layer({
+    url,
+    maxConnections: 1,
+    connectTimeout: "5 seconds",
+    startupParameters: {
+      statement_timeout: "15000",
+      idle_in_transaction_session_timeout: "20000",
+    },
+  });
+
+// The intake trusts only what the operator gives this process: the issuer's
+// public key in a file, the pool, the coverage and the maximum age. Without
+// all of them every call is refused as unavailable.
+const intakeConfiguration = (): Intake | null => {
+  try {
+    const { pool, url } = transport();
+    const trust = trustFromEnvironment(pool, process.env);
+    return trust ? { trust, database: databaseLayer(url) } : null;
+  } catch {
+    return null;
+  }
+};
+const intake = intakeConfiguration();
+
 const scheduled = Layer.unwrap(
   Effect.gen(function* bindTask() {
     const { pool, task, url, days, pricing } = yield* Effect.try(configuration);
-    const database = PgClient.layer({
-      url,
-      maxConnections: 1,
-      connectTimeout: "5 seconds",
-      startupParameters: {
-        statement_timeout: "15000",
-        idle_in_transaction_session_timeout: "20000",
-      },
-    });
+    const database = databaseLayer(url);
     const token = yield* startupGeneration(pool, task).pipe(
       Effect.provide(database),
       restricted
@@ -125,7 +156,7 @@ const scheduled = Layer.unwrap(
   )
 );
 
-const functions = serve(statusLive);
+const functions = serve(statusLive, evidencePutLive(intake));
 runMain(
   (enabled ? Layer.merge(functions, scheduled) : functions).pipe(
     Layer.provide(worker)
