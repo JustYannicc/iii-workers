@@ -29,35 +29,57 @@ const poolModules = [
 ];
 
 // Managed startup and dispatch belong to the separate team entry.
-const managedSources = ["packages/managed-contract", "workers/pools"];
+const managedSources = ["workers/pools"];
 const managedTeam =
   /\/workers\/gateway\/src\/team\/(?:managed|dispatch|runtime\.ts(?:[?#]|$))/u;
-const modules = [...poolModules, "managed-contract", "pools"];
+const modules = [...poolModules, "pools"];
 const blocked = [
   ...poolSources,
   ...managedSources,
   ...modules.map((name) => `node_modules/${name}`),
 ];
 
-const forbidden = (file: string, base: string) => {
+// These packages are contract only, so each new file needs an explicit place here.
+const contracts = [
+  { name: "managed-contract", files: ["src/status.ts", "src/routes.ts"] },
+  {
+    name: "health-contract",
+    files: ["src/status.ts", "src/status-unavailable.ts", "src/view.ts"],
+  },
+];
+const externalModules = [...modules, ...contracts.map(({ name }) => name)];
+
+// Only bundled contracts have a graph we can check, including their transitive imports.
+const forbidden = (file: string, base: string, external: boolean) => {
   const normalized = path.resolve(base, file).replaceAll("\\", "/");
   return (
     managedTeam.test(normalized) ||
+    contracts.some(({ name, files }) =>
+      ["packages", "node_modules"].some((root) => {
+        const dir = `/${root}/${name}/`;
+        return (
+          normalized.includes(dir) &&
+          (external || !files.some((entry) => normalized.endsWith(dir + entry)))
+        );
+      })
+    ) ||
     blocked.some((dir) => `${normalized}/`.includes(`/${dir}/`))
   );
 };
 
 export const checkGatewayBundle = (graph: Metafile, base: string) => {
   const inputs = Object.keys(graph.inputs).filter((file) =>
-    forbidden(file, base)
+    forbidden(file, base, false)
   );
   const imports = Object.entries(graph.outputs).flatMap(([file, output]) =>
     output.imports
       .filter(
         (item) =>
           item.external === true &&
-          (forbidden(item.path, path.dirname(path.resolve(base, file))) ||
-            modules.some((name) => `${item.path}/`.startsWith(`${name}/`)))
+          (forbidden(item.path, path.dirname(path.resolve(base, file)), true) ||
+            externalModules.some((name) =>
+              `${item.path}/`.startsWith(`${name}/`)
+            ))
       )
       .map((item) => item.path)
   );
