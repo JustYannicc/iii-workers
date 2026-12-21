@@ -79,12 +79,14 @@ const countersFor = (
 };
 
 const modelsFor = (pattern: Pattern, at: number, count: number) => {
+  const seen = new Set<string>();
   const models = new Map<string, number>();
+  let active: Pattern["entries"][number] | undefined;
   for (const [i, link] of pattern.links.entries()) {
-    if (link.at !== at) {
+    if (link.windowsAt !== at) {
       continue;
     }
-    if (models.has(link.model) || new Set(link.ids).size !== link.ids.length) {
+    if (seen.has(link.model) || new Set(link.ids).size !== link.ids.length) {
       return refusal.duplicate;
     }
     // The managed proxy tests the entire slot at final admission. If it ever
@@ -92,12 +94,29 @@ const modelsFor = (pattern: Pattern, at: number, count: number) => {
     if (link.ids.length !== count) {
       return refusal.model;
     }
-    models.set(link.model, i);
+    seen.add(link.model);
+    const route = pattern.entries[link.at];
+    if (
+      !route ||
+      !route.s.connected ||
+      route.s.unavailable ||
+      route.s.billing !== "quota"
+    ) {
+      return refusal.unknown;
+    }
+    if (route.s.healthy) {
+      // Two distinct live states cannot establish a common stream count.
+      if (active && active !== route) {
+        return refusal.model;
+      }
+      active = route;
+      models.set(link.model, i);
+    }
   }
-  if (!models.size) {
+  if (!active) {
     return refusal.model;
   }
-  return models;
+  return { models, active };
 };
 
 const layout = (pattern: Pattern) => {
@@ -108,34 +127,32 @@ const layout = (pattern: Pattern) => {
     if (s.provider !== "claude") {
       continue;
     }
+    // Only the first entry owns counters. A later model can have a
+    // different route state while drawing from that same account.
+    if (!s.windows.length && accounts.has(s.account)) {
+      continue;
+    }
     if (accounts.has(s.account)) {
       return refusal.duplicate;
     }
     accounts.add(s.account);
-    if (
-      !s.connected ||
-      !s.healthy ||
-      s.unavailable === true ||
-      s.billing !== "quota"
-    ) {
-      return refusal.unknown;
-    }
     const counters = countersFor({ s, offset }, aliases);
     if ("reason" in counters) {
       return counters;
     }
-    const models = modelsFor(pattern, at, counters.length);
-    if ("reason" in models) {
-      return models;
+    const routes = modelsFor(pattern, at, counters.length);
+    if ("reason" in routes) {
+      return routes;
     }
+    const { models, active } = routes;
     slots.push({
       start: aliases.size - counters.length,
       account: s.account,
       models: [...models.keys()].toSorted(),
       links: [...models.values()],
       counters: counters.toSorted((a, b) => a.name.localeCompare(b.name)),
-      offset,
-      maxStreams: s.maxStreams,
+      offset: active.offset,
+      maxStreams: active.s.maxStreams,
     });
   }
   if (!slots.length) {

@@ -179,3 +179,17 @@ test("independent refills in one minute restore credit in timestamp order", () =
     start + 9999
   );
 });
+
+test("a disabled route supplies neither streams nor an extra balance", () => {
+  const down = { ...route(start, [0, 0]), healthy: false, streams: 1 };
+  const live = route(start, [0, 0], "a", "sonnet");
+  assert.equal(check(down, { ...live, healthy: false }), refusal.model);
+  assert.equal(check({ ...down, healthy: true }, live), refusal.model);
+  assert.equal(check(down, { ...live, model: down.model }), refusal.duplicate);
+  const measured = minutes(2, (at, i) => [
+    { ...route(at, [0, 10 * i]), healthy: false, streams: 1 },
+    route(at, [0, 10 * i], "a", "sonnet"),
+  ]);
+  assert.ok(!("reason" in measured));
+  assert.equal(replayClaude(measured.steps, trial(1, 0), 0), null);
+});
