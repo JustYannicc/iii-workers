@@ -112,8 +112,6 @@ const routes = async (run: Run) => {
 };
 
 const proof = async () => {
-  // The scratch guard reads the full engine config path from procps.
-  process.env.COLUMNS = "4096";
   const scope = new AsyncDisposableStack();
   mkdirSync(runDir, { mode: 0o700 });
   const run = await openRun(
