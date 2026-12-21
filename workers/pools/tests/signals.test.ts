@@ -159,6 +159,47 @@ test("records each exported condition and latches each exported fault", async ()
   }
 });
 
+const modes = [
+  "sampling_off",
+  "sampling_snapshot_only",
+  "sampling_expected",
+] as const;
+
+test.each(modes)(
+  "only %s is current after the writer selects it",
+  async (mode) => {
+    const root = await directory();
+    const file = path.join(root, "operator.json");
+    try {
+      const signals = writerSignals(file);
+      signals.generation(7);
+      signals.record("scheduled_inventory_unavailable");
+      for (const other of modes) {
+        if (other !== mode) {
+          signals.record(other);
+        }
+      }
+      signals.record(mode);
+      signals.record(mode);
+      await signals.close();
+      const snapshot = await readSnapshot(file);
+      assert.equal(snapshot.generation, 7);
+      assert.deepEqual(
+        snapshot.rows.filter((row) => row.current).map((row) => row.code),
+        ["scheduled_inventory_unavailable", mode]
+      );
+      assert.deepEqual(
+        snapshot.rows
+          .filter((row) => row.code.startsWith("sampling_"))
+          .map(({ code, count }) => [code, count]),
+        modes.map((code) => [code, 1])
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
 test("returns from a burst of observations before starting file publication", async () => {
   const root = await directory();
   const file = path.join(root, "operator.json");
