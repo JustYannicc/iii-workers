@@ -17,7 +17,7 @@ import {
 import { onTestFinished, test } from "vitest";
 
 import { accountAudit } from "../src/proxy/account-audit.ts";
-import { serveVault } from "../src/proxy/vault.ts";
+import { claimDigestKey, serveVault } from "../src/proxy/vault.ts";
 import { createRouteState, postgres } from "./team-postgres.ts";
 
 const envelope = () => randomBytes(48).toString("base64url");
@@ -30,7 +30,12 @@ interface FenceFault {
 }
 
 const exercise = (
-  scenario: "unclaimed" | "matching" | "mismatch" | "disconnect",
+  scenario:
+    | "unclaimed"
+    | "matching"
+    | "matching-busy"
+    | "mismatch"
+    | "disconnect",
   fault?: FenceFault
 ) =>
   Effect.gen(function* refresh() {
@@ -223,12 +228,22 @@ const exercise = (
     const claim = {
       phase: "claimed",
       outcome: null,
-      claim_digest: createHmac("sha256", Buffer.from(key, "hex"))
+      claim_digest: createHmac("sha256", claimDigestKey(key))
         .update(claimed)
         .digest("hex"),
     };
     assert.deepEqual(yield* latest, [claim]);
     const initialLocks = locks;
+    if (scenario === "matching-busy") {
+      // The digest matches, but a hold is live when the commit locks the
+      // slot, so the commit must drain and give up rather than swap.
+      busyAfter = initialLocks;
+      assert.deepEqual(yield* send("commit", claimed, envelope()), timeout);
+      assert.ok(locks - initialLocks > 1);
+      assert.equal(swaps, 1);
+      assert.deepEqual(yield* latest, [claim]);
+      return;
+    }
     if (scenario === "mismatch") {
       // The first lock sees zero holds. Only a digest mismatch forces
       // a new poll, which now sees a busy account.
@@ -259,6 +274,7 @@ const exercise = (
 for (const scenario of [
   "unclaimed",
   "matching",
+  "matching-busy",
   "mismatch",
   "disconnect",
 ] as const) {

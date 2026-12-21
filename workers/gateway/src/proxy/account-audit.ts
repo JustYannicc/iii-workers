@@ -250,8 +250,9 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
       disconnected?: AbortSignal
     ) =>
       Effect.gen(function* auditedReplacement() {
-        // An unconfigured journal still accepts the single-step refresh.
-        // Managed writers must identify both halves of a rotation.
+        // A journal without a drain accepts a refresh without steps; the
+        // vault socket always sends one. Managed writers must identify both
+        // halves of a rotation.
         if (
           operation === "refresh"
             ? drain !== undefined && refresh === undefined
