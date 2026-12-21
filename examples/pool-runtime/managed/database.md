@@ -112,6 +112,7 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_writer | gateway_usage_progress | SELECT, INSERT, UPDATE(generation, next_bucket) | Pools | init |
 | pool_writer | gateway_usage_ranges | SELECT, INSERT, UPDATE(finalized_at) | Pools | init |
 | pool_writer | gateway_usage_admissions, ledger_usage_losses | SELECT, INSERT | Pools | init |
+| pool_ledger | gateway_usage_admissions, gateway_usage_ranges, ledger_usage_losses | SELECT, DELETE | Ledger | init |
 | pool_ledger | ledger_attempts, ledger_intervals, ledger_tool_weeks | SELECT, DELETE | Ledger | init |
 | pool_ledger | ledger_rates, ledger_evidence | SELECT, INSERT, DELETE | Ledger | init |
 | pool_tools | ledger_tool_weeks | SELECT | Ledger weekly reader | init |

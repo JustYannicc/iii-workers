@@ -1,10 +1,13 @@
-import { randomBytes } from "node:crypto";
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
+
+import { sweep } from "../../ledger/src/maintenance.ts";
 
 const roles = [
   "pool_owner",
@@ -76,4 +79,151 @@ export const prepare = async (
     })
   );
   return { query, run };
+};
+
+export const checkUsageRetention = async ({
+  query,
+  run,
+}: Awaited<ReturnType<typeof prepare>>) => {
+  const grants = await query(
+    "pool_owner",
+    `SELECT count(*)::int AS tables,
+      bool_and(has_table_privilege('pool_ledger', oid, 'SELECT')
+        AND has_table_privilege('pool_ledger', oid, 'DELETE')
+        AND NOT has_table_privilege('pool_ledger', oid, 'INSERT')
+        AND NOT has_table_privilege('pool_ledger', oid, 'UPDATE')) AS limited,
+      NOT has_table_privilege('pool_ledger', 'public.gateway_usage_progress', 'SELECT')
+        AND NOT has_table_privilege('pool_ledger', 'public.gateway_usage_progress', 'DELETE') AS no_progress_access
+    FROM pg_class WHERE relnamespace='public'::regnamespace AND relname IN
+      ('gateway_usage_admissions','gateway_usage_ranges','ledger_usage_losses')`
+  );
+  assert.deepEqual(grants, [
+    { tables: 3, limited: true, no_progress_access: true },
+  ]);
+  await assert.rejects(
+    query(
+      "pool_ledger",
+      "INSERT INTO gateway_usage_admissions(delivery,bucket) VALUES ('00000000-0000-0000-0000-000000000001',0)"
+    )
+  );
+  await assert.rejects(
+    query(
+      "pool_ledger",
+      "UPDATE gateway_usage_ranges SET through_bucket=0 WHERE false"
+    )
+  );
+
+  const day = 86_400_000;
+  const quarter = 900_000;
+  const nowRows = await query(
+    "pool_owner",
+    "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS millis"
+  );
+  const [clock] = nowRows;
+  assert.ok(clock && "millis" in clock);
+  const now = Number(clock.millis);
+  assert.ok(Number.isSafeInteger(now));
+  const bucket = (days: number) =>
+    Math.floor((now - days * day) / quarter) * quarter;
+  const pendingFirst = bucket(31);
+  const pendingThrough = pendingFirst + quarter;
+  const recentBucket = bucket(90);
+  const expiredBucket = bucket(182);
+  const pendingGeneration = 8_100_001;
+  const recentGeneration = 8_100_002;
+  const expiredGeneration = 8_100_003;
+  const deliveryId = randomUUID();
+  await query(
+    "pool_owner",
+    `INSERT INTO gateway_usage_ranges(generation,first_bucket,through_bucket)
+      VALUES (${pendingGeneration},${pendingFirst},${pendingThrough})`
+  );
+  await query(
+    "pool_owner",
+    `INSERT INTO ledger_usage_losses(bucket,generation) VALUES
+      (${pendingFirst},${pendingGeneration}),(${pendingThrough},${pendingGeneration})`
+  );
+  await query(
+    "pool_owner",
+    `INSERT INTO gateway_usage_admissions(delivery,bucket) VALUES ('${deliveryId}',${pendingFirst})`
+  );
+  await query(
+    "pool_owner",
+    `INSERT INTO gateway_usage_ranges(generation,first_bucket,through_bucket,finalized_at)
+      VALUES (${recentGeneration},${recentBucket},${recentBucket},${recentBucket + quarter}),
+        (${expiredGeneration},${expiredBucket},${expiredBucket},${expiredBucket + quarter})`
+  );
+  await query(
+    "pool_owner",
+    `INSERT INTO ledger_usage_losses(bucket,generation) VALUES
+      (${recentBucket},${recentGeneration}),(${expiredBucket},${expiredGeneration})`
+  );
+  await query(
+    "pool_owner",
+    `INSERT INTO ledger_attempts(delivery,bucket,turn,version,estimate,stale)
+      VALUES ('${deliveryId}',${pendingFirst},'{}',NULL,NULL,false)`
+  );
+
+  await query(
+    "pool_owner",
+    "REVOKE DELETE ON gateway_usage_admissions FROM pool_ledger"
+  );
+  await assert.rejects(run("pool_ledger", sweep(181)));
+  const rolledBack = await query(
+    "pool_owner",
+    `SELECT
+      (SELECT count(*)::int FROM ledger_attempts WHERE delivery='${deliveryId}') AS attempts,
+      (SELECT count(*)::int FROM ledger_usage_losses WHERE generation=${pendingGeneration}) AS pending_losses,
+      (SELECT count(*)::int FROM gateway_usage_admissions WHERE delivery='${deliveryId}') AS admissions`
+  );
+  assert.deepEqual(rolledBack, [
+    { attempts: 1, pending_losses: 2, admissions: 1 },
+  ]);
+  await query(
+    "pool_owner",
+    "GRANT DELETE ON gateway_usage_admissions TO pool_ledger"
+  );
+
+  await run("pool_ledger", sweep(181));
+  await run("pool_ledger", sweep(181));
+  const retained = await query(
+    "pool_owner",
+    `SELECT
+      (SELECT count(*)::int FROM gateway_usage_ranges WHERE generation=${pendingGeneration}) AS tombstone,
+      (SELECT count(*)::int FROM ledger_usage_losses WHERE generation=${pendingGeneration}) AS pending_losses,
+      (SELECT count(*)::int FROM gateway_usage_admissions WHERE delivery='${deliveryId}') AS admissions,
+      (SELECT count(*)::int FROM ledger_attempts WHERE delivery='${deliveryId}') AS attempts,
+      (SELECT count(*)::int FROM gateway_usage_ranges WHERE generation=${recentGeneration}) AS recent_range,
+      (SELECT count(*)::int FROM ledger_usage_losses WHERE generation=${recentGeneration}) AS recent_loss,
+      (SELECT count(*)::int FROM gateway_usage_ranges WHERE generation=${expiredGeneration}) AS expired_range,
+      (SELECT count(*)::int FROM ledger_usage_losses WHERE generation=${expiredGeneration}) AS expired_loss`
+  );
+  assert.deepEqual(retained, [
+    {
+      tombstone: 1,
+      pending_losses: 0,
+      admissions: 0,
+      attempts: 0,
+      recent_range: 1,
+      recent_loss: 1,
+      expired_range: 0,
+      expired_loss: 0,
+    },
+  ]);
+  await query(
+    "pool_owner",
+    `DELETE FROM ledger_usage_losses WHERE generation IN (${pendingGeneration},${recentGeneration},${expiredGeneration})`
+  );
+  await query(
+    "pool_owner",
+    `DELETE FROM gateway_usage_ranges WHERE generation IN (${pendingGeneration},${recentGeneration},${expiredGeneration})`
+  );
+  await query(
+    "pool_owner",
+    `DELETE FROM gateway_usage_admissions WHERE delivery='${deliveryId}'`
+  );
+  await query(
+    "pool_owner",
+    `DELETE FROM ledger_attempts WHERE delivery='${deliveryId}'`
+  );
 };

@@ -19,15 +19,20 @@ import {
   release,
 } from "iii-effect-adapters/generation";
 import { quarter } from "ledger/contracts";
+import { initialize } from "ledger/ingest";
 import { test } from "vitest";
 
 import { recover } from "../src/team/managed-recovery.ts";
 import { runTeam, statusHolder } from "../src/team/runtime.ts";
+import {
+  initializeUsageStorage,
+  UsageStorageMismatch,
+} from "../src/team/usage-storage.ts";
 import { postgres } from "./team-postgres.ts";
 import { start } from "./team-usage-writer.ts";
 import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
 
-const history = (active: boolean) =>
+const history = (active: boolean, tracking = false) =>
   Effect.gen(function* replaceWriter() {
     const config = { ...configFor(yield* directory), ttlMs: 10 * quarter };
     const { backend } = yield* vaultFixture;
@@ -41,6 +46,10 @@ const history = (active: boolean) =>
     yield* sql`SET search_path TO public, fixture, pg_catalog`;
     yield* TestClock.setTime(now);
     yield* createLeaseTable;
+    if (tracking) {
+      yield* initialize;
+      yield* initializeUsageStorage;
+    }
     const token = yield* acquire(config.pool, randomUUID(), config.ttlMs);
     const { outbox: writer } = yield* recover(config, token).pipe(
       Effect.scoped,
@@ -95,8 +104,10 @@ const history = (active: boolean) =>
       )
     );
     yield* Effect.raceFirst(Deferred.await(opened), Fiber.join(service));
+    assert.equal(status.restartTracking, tracking);
     assert.deepEqual(logs, [
       [["usage_coverage_gap"], { generation: 2, quarter: start }, []],
+      [[tracking ? "Restart tracking on" : "Restart tracking off"], {}, []],
     ]);
     assert.deepEqual(
       yield* sql`SELECT pool, generation::int, quarter::float8 FROM gateway_usage_takeovers`,
@@ -128,4 +139,52 @@ const history = (active: boolean) =>
 test("a takeover logs the same gap with or without a caller and a drain seals only whole quarters", async () => {
   const idle = await Effect.runPromise(history(false));
   assert.deepEqual(await Effect.runPromise(history(true)), idle);
+});
+
+test("a provisioned writer reports tracking without changing the takeover warning", async () => {
+  await Effect.runPromise(history(false, true));
+});
+
+test("a partial tracking installation refuses recovery with the table and setup command only", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* incompleteSetup() {
+      const config = { ...configFor(yield* directory), ttlMs: 10 * quarter };
+      const { backend } = yield* vaultFixture;
+      const sql = yield* SqlClient.SqlClient;
+      yield* createLeaseTable;
+      yield* initialize;
+      yield* initializeUsageStorage;
+      yield* sql`DROP TABLE gateway_usage_admissions`;
+      const token = yield* acquire(config.pool, randomUUID(), config.ttlMs);
+      const logs: unknown[] = [];
+      const marker = randomUUID();
+      const loggers = new Set([
+        Logger.make(({ message, fiber }) => {
+          logs.push([
+            message,
+            fiber.getRef(References.CurrentLogAnnotations),
+            fiber.getRef(References.CurrentLogSpans),
+          ]);
+        }),
+      ]);
+      const failure = yield* recover(config, token, loggers).pipe(
+        Effect.scoped,
+        Effect.provide(backend),
+        Effect.annotateLogs({ caller: marker }),
+        Effect.withLogSpan(marker),
+        Effect.flip
+      );
+      assert.ok(failure instanceof UsageStorageMismatch);
+      assert.equal(failure.table, "gateway_usage_admissions");
+      assert.deepEqual(logs, [
+        [
+          [
+            "Restart tracking refused: check gateway_usage_admissions. Restore missing history before running node workers/pools/src/setup/database.ts init.",
+          ],
+          {},
+          [],
+        ],
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
 });
