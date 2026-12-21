@@ -8,6 +8,7 @@ import type { Generation } from "iii-effect-adapters/generation";
 import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import {
+  grantPhases,
   migrateGrantStore,
   recoverGrantAttempts,
   sweepGrantDrains,
@@ -76,7 +77,8 @@ export const wireGrants = (
           Effect.andThen(Clock.currentTimeMillis),
           Effect.flatMap((at) => runtime.run(sweepGrantDrains(lease, at))),
           privateSql,
-          // Swallowed on purpose: the next tick sweeps again, and a log line
+          // Swallowed on purpose (privateSql has made a defect a failure, so
+          // the loop outlives it): the next tick sweeps again, and a log line
           // would say when a drain's bound passed.
           Effect.ignore,
           Effect.forever
@@ -85,7 +87,9 @@ export const wireGrants = (
       );
     const wiring: GrantWiring = {
       feed: watchExclusions({ pool: lease.pool, generation: lease.generation }),
-      restored: Effect.void,
+      // Readiness reads the store as routing finds it, beside the route
+      // state and without row security, discarding what it read.
+      restored: grantPhases(lease.pool).pipe(Effect.asVoid),
       recover,
       sweep,
       drain: {

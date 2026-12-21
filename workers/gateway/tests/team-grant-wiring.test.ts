@@ -198,6 +198,7 @@ test("routing refuses when either the journal or the grant feed cannot answer", 
       // The feed's table gone: Watch's source refuses, so routing does.
       yield* grantSide.sql`ALTER TABLE watch_grant_feed RENAME TO watch_grant_feed_moved`;
       assert.equal(yield* capacity(grantSide.admit), "unavailable");
+      assert.equal(yield* Effect.isFailure(grantSide.grants.restored), true);
       yield* grantSide.sql`ALTER TABLE watch_grant_feed_moved RENAME TO watch_grant_feed`;
       assert.equal((yield* grantSide.admit).account, account);
     })
@@ -229,7 +230,7 @@ test("a grant store outside the route state's schema refuses startup", async () 
   );
 });
 
-test("the sweep runs each pass through the runtime's run and stops when the runtime stops", async () => {
+test("the sweep runs each pass through the runtime's run, outlives a defect and stops when the runtime stops", async () => {
   await run(
     Effect.gen(function* sweepStops() {
       const { grants } = yield* arrange(true);
@@ -237,27 +238,31 @@ test("the sweep runs each pass through the runtime's run and stops when the runt
       let runs = 0;
       const sweeping = yield* Effect.forkChild(
         grants.sweep({
+          // The first pass dies; the loop must carry on.
           run: (body) =>
             Effect.suspend(() => {
               runs += 1;
-              return body;
+              return runs === 1 ? Effect.die("first pass") : body;
             }),
           stopped: Deferred.await(stop),
         })
       );
-      yield* TestClock.adjust(SWEEP_MS);
-      yield* Effect.gen(function* firstPass() {
-        for (;;) {
-          if (runs > 0) {
-            return;
+      const passes = (n: number) =>
+        Effect.gen(function* awaitPasses() {
+          yield* TestClock.adjust(SWEEP_MS);
+          for (;;) {
+            if (runs >= n) {
+              return;
+            }
+            yield* Effect.yieldNow;
           }
-          yield* Effect.yieldNow;
-        }
-      });
+        });
+      yield* passes(1);
+      yield* passes(2);
       yield* Deferred.succeed(stop, undefined);
       yield* Fiber.join(sweeping);
       yield* TestClock.adjust(SWEEP_MS * 2);
-      assert.equal(runs, 1);
+      assert.equal(runs, 2);
     })
   );
 });
