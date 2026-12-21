@@ -33,6 +33,7 @@ const actions = [
   "link-enrollment",
   "grant-sampling",
   "grant-restart-coverage",
+  "rebaseline-enrollment",
 ];
 const responses = new Map<string, ReturnType<typeof run>>();
 beforeAll(() => {
@@ -63,12 +64,12 @@ test("setup accepts only a named command and never echoes unexpected input", () 
   assert.equal(response.stdout, "");
   assert.equal(
     response.stderr,
-    "Choose init, migrate-grants, grant-enrollment, link-enrollment, grant-sampling or grant-restart-coverage.\n"
+    "Choose init, migrate-grants, grant-enrollment, link-enrollment, grant-sampling, grant-restart-coverage or rebaseline-enrollment.\n"
   );
 });
 
 test.each(actions)(
-  "setup command %s refuses a missing database file",
+  "setup command %s refuses missing private inputs",
   (command) => {
     const response = responses.get(command);
     assert.equal(response?.status, 1);
