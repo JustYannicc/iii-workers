@@ -116,6 +116,9 @@ class _Cluster:
                 "ssl_cert_file = 'server.crt'\n"
                 "ssl_key_file = 'server.key'\n"
                 "password_encryption = 'scram-sha-256'\n"
+                "shared_preload_libraries = 'pg_stat_statements'\n"
+                "pg_stat_statements.track_utility = off\n"
+                "pg_stat_statements.save = off\n"
                 "log_statement = 'none'\n"
                 "log_min_error_statement = 'panic'\n"
             )
@@ -130,9 +133,9 @@ class _Cluster:
               "-l", str(log), "-w", "-t", "30", "start"], timeout=40)
         self.started = True
 
-    def admin(self, sql):
-        return _run(["runuser", "-u", "postgres", "--", str(PG_BIN / "psql"), "-X", "-q", "-v",
-                     "ON_ERROR_STOP=1", "-h", str(self.sockets), "-p", str(self.port), "-d", "postgres"],
+    def admin(self, sql, db="postgres"):
+        return _run(["runuser", "-u", "postgres", "--", str(PG_BIN / "psql"), "-XAtq", "-v",
+                     "ON_ERROR_STOP=1", "-h", str(self.sockets), "-p", str(self.port), "-d", db],
                     input=sql.encode())
 
     def stop(self):
@@ -158,7 +161,7 @@ def _setup(release, provision, alias):
 
 @contextmanager
 def provision(host: Path, release: Path, ca: Path):
-    """Start PostgreSQL, initialize the packaged schema, and yield Access's URL."""
+    """Start PostgreSQL, initialize the packaged schema, and yield Access's URL and the test cluster."""
     if os.geteuid() != 0 or not PG_BIN.joinpath("initdb").is_file():
         raise RuntimeError("The hosted proof requires root and PostgreSQL 18.")
     host, release, ca = Path(host), Path(release), Path(ca)
@@ -182,6 +185,7 @@ def provision(host: Path, release: Path, ca: Path):
     try:
         server_cert, server_key = _server_certificate(ca, temp, address)
         cluster.start(server_cert, server_key)
+        cluster.admin("CREATE EXTENSION pg_stat_statements;")
         passwords = {role: secrets.token_hex(24) for role in ROLES}
         statements = [
             f"CREATE ROLE {role} LOGIN PASSWORD '{passwords[role]}';"
@@ -200,7 +204,7 @@ def provision(host: Path, release: Path, ca: Path):
             _write(inputs / filename, (urls[role] + "\n").encode())
         _write(provision_files / "sampler.dsn", (urls["pool_sampler"] + "\n").encode())
         _setup(release, provision_files, inputs / "watch-alias.key")
-        yield urls["pool_access"]
+        yield urls["pool_access"], cluster
     finally:
         try:
             cluster.stop()
@@ -225,7 +229,7 @@ def compete(task: Path):
          cwd=checkout / "workers" / "pools", timeout=20)
 
 
-def check_routes(task, at):
+def check_routes(task, at, *, held=False):
     """Use Watch's authenticated reader for the exact stored capture."""
     dsn = urlsplit((task / "watch.dsn").read_text().strip())
     assert dsn.username == "pool_watch" and dsn.path == "/managed" and dsn.password
@@ -233,7 +237,7 @@ def check_routes(task, at):
     source = Path(__file__).with_name("reading.mjs").read_text()
     env = os.environ.copy()
     env.update(POOL_NAME=POOL, POOL_WATCH_ALIAS_FILE=str(task / "watch-alias.key"),
-               PROOF_DSN_FILE=str(task / "watch.dsn"), PROOF_AT=str(at))
+               PROOF_DSN_FILE=str(task / "watch.dsn"), PROOF_AT=str(at), PROOF_HELD="yes" if held else "no")
     checkout = Path(__file__).resolve().parents[5]
     result = _run(["node", "--input-type=module", "-e", source], env=env,
                   cwd=checkout / "workers" / "pools", timeout=20)

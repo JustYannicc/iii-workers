@@ -21,9 +21,10 @@ def status(release, task):
     return reply.stdout.decode().strip()
 
 
-def observations(container, expected):
+def observations(container, expected, *, since=0, until=0, once=False):
     result = subprocess.run(
-        ["docker", "exec", "-i", container, "python3", "-IBS", "-", expected],
+        ["docker", "exec", "-i", container, "python3", "-IBS", "-", expected,
+         str(since), str(until), "once" if once else "wait"],
         input=Path(__file__).with_name("snapshot.py").read_bytes(),
         capture_output=True, check=True, timeout=105)
     assert result.stdout.strip() == b"Snapshot verified"
@@ -49,6 +50,17 @@ def review(path, start, end):
     assert json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
+def draft_command(project, start, end):
+    return [sys.executable, "-IBS", "managed/installed.py", "draft-inventory", "--project", project,
+            "--valid-from", str(start), "--valid-until", str(end)]
+
+
+def check_draft(release, command):
+    checked = subprocess.run([*command, "--check"], cwd=release, capture_output=True, check=True, timeout=60)
+    assert checked.stdout == b"Draft checks passed. No file written.\n"
+    assert not checked.stderr
+
+
 def bootstrap(host, release, project, task, container):
     inputs = host / "inputs"
     assert status(release, task) == "Sampling off: snapshot-only mode."
@@ -66,8 +78,7 @@ def bootstrap(host, release, project, task, container):
     start = time.time_ns() // 1_000_000
     end = start + 7 * 86_400_000
     draft = inputs / "draft.json"
-    command = [sys.executable, "-IBS", "managed/installed.py", "draft-inventory", "--project", project,
-               "--valid-from", str(start), "--valid-until", str(end)]
+    command = draft_command(project, start, end)
     for args in (["--check"], ["--output", draft]):
         refused = subprocess.run([*command, *args], cwd=release, capture_output=True, timeout=60)
         assert refused.returncode == 1 and not refused.stdout and not os.path.lexists(draft)
@@ -77,9 +88,8 @@ def bootstrap(host, release, project, task, container):
     # Change only the synthetic response. Wait for the next passive publication.
     (state / "publish-both").touch(exist_ok=False)
     observations(container, "complete")
-    checked = subprocess.run([*command, "--check"], cwd=release, capture_output=True, check=True, timeout=60)
-    assert checked.stdout == b"Draft checks passed. No file written.\n"
-    assert not checked.stderr and not os.path.lexists(draft)
+    check_draft(release, command)
+    assert not os.path.lexists(draft)
     print("Packaged check passed on the same task without creating a file")
     accepted = subprocess.run([*command, "--output", draft], cwd=release,
                               capture_output=True, check=True, timeout=60)
@@ -92,16 +102,21 @@ def bootstrap(host, release, project, task, container):
     print("Both connected slots supplied their windows. Reviewed and installed the private draft")
 
 
-def capture(reply):
-    match = re.fullmatch(r"Sampling recorded: regular reading at ([0-9]+) \(([0-9]+) ms old\)\.", reply)
+def capture(reply, *, since=0):
+    match = re.fullmatch(r"Sampling (recorded|unavailable): regular reading at ([0-9]+) \(([0-9]+) ms old\)\.", reply)
     if not match:
         return None
-    at, age = map(int, match.groups())
+    state, timestamp, elapsed = match.groups()
+    at, age = int(timestamp), int(elapsed)
     assert 0 <= age < 120_000
+    if state == "unavailable":
+        if at >= since:
+            raise AssertionError("Unavailable regular capture during measurement")
+        print("Packaged status reported an unavailable minute before measurement")
     return at, age
 
 
-def verify_history(host, release, task, verify_routes):
+def verify_history(host, release, task, verify_routes, *, since=0):
     for source, name in (("sampler.dsn", "sampler.dsn"), ("expected-inventory.json", "inventory/expected.json")):
         private_file(task / name, 10002)
         assert (task / name).read_bytes() == (host / "inputs" / source).read_bytes()
@@ -110,16 +125,13 @@ def verify_history(host, release, task, verify_routes):
     deadline = time.monotonic() + 175
     while time.monotonic() < deadline:
         reply = status(release, task)
-        row = capture(reply)
+        row = capture(reply, since=since)
         if row is None:
-            if reply.startswith("Sampling unavailable:"):
-                print("Packaged status reported an unavailable minute")
-                raise AssertionError
             assert reply.startswith("Sampling absent:")
         else:
             at, age = row
             assert at >= ready
-            if at != previous:
+            if at >= since and at != previous:
                 verify_routes(at)
                 print("Verified regular capture for both slots at", at, "age ms", age)
                 if previous is not None:

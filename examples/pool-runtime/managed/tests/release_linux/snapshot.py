@@ -8,7 +8,7 @@ import sys
 import time
 
 
-def published(expected):
+def published(expected, since=0, until=0):
     client = http.client.HTTPConnection("localhost")
     client.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     client.sock.settimeout(3)
@@ -32,6 +32,8 @@ def published(expected):
         cap = caps[slot]
         if not 0 <= now - cap["observedAt"] < 120_000:
             return False
+        if cap["observedAt"] < since or (until and cap["observedAt"] > until):
+            return False
         complete = slot == "a1" or expected == "complete"
         if cap["status"] != ("connected" if complete else "unknown_quota"):
             return False
@@ -42,7 +44,10 @@ def published(expected):
 
 if __name__ == "__main__":
     deadline = time.monotonic() + 95
-    while not published(sys.argv[1]):
+    expected, since, until, mode = sys.argv[1:]
+    while not published(expected, int(since), int(until)):
+        assert mode != "once"
+        assert not int(until) or time.time_ns() // 1_000_000 < int(until)
         assert time.monotonic() < deadline
         time.sleep(0.5)
     print("Snapshot verified")
