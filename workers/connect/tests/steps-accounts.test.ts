@@ -13,7 +13,9 @@ import {
   stepsRename,
   stepsStep,
 } from "../src/contracts.ts";
+import { getAccountLive } from "../src/functions.ts";
 import { defineService } from "../src/kit.ts";
+import { PinnedOwners } from "../src/service-owners.ts";
 import { accountKey, stepAccounts } from "../src/steps-records.ts";
 import { PUBLIC_URL } from "./harness.ts";
 import {
@@ -311,15 +313,18 @@ test("forget removes the account from both reads", async () => {
   assert.deepEqual(missing.available, []);
 });
 
-const ordinary = (service: string, account = "main") =>
-  saveAccount({
+const ordinaryRecord = (service: string, account = "main") =>
+  ({
     account,
     connected_at: "2026-01-01T00:00:00.000Z",
     identity: { id: "ordinary", name: "Ordinary" },
     scopes: [],
     service,
     status: "connected",
-  });
+  }) as const;
+
+const ordinary = (service: string, account?: string) =>
+  saveAccount(ordinaryRecord(service, account));
 
 test("a shared label appears once in service order and the registered sign-in decides which record wins", async () => {
   const steps = opened();
@@ -403,6 +408,57 @@ test("an ordinary suite still lists by the stored suite id alone", async () => {
   const chosen = await get(steps, undefined, member.id);
   assert.equal(chosen.account, "main");
 });
+
+test.each(["alpha", "zulu"])(
+  "get requires a registered service and returns only its website when %s is linked",
+  async (linked) => {
+    const steps = opened();
+    const suite = "office";
+    const member = mail(suite);
+    const accountId = "17c8f989-bb2f-4b1b-9b66-f56b05e7a64a";
+    const scenario = Effect.gen(function* readSuite() {
+      yield* services.set(member.id, member);
+      yield* services.set(linked, { ...member, id: linked, name: "Files" });
+      yield* services.set("website", {
+        api: { base_url: "https://site.example.com" },
+        auth: { site: "website", type: "web_session" },
+        connecting: { part_of: linked },
+        id: "website",
+        name: "Files website",
+      });
+      yield* saveAccount({
+        ...ordinaryRecord(suite),
+        account_id: accountId,
+        on: { [member.id]: member.api.base_url, [linked]: member.api.base_url },
+      });
+      yield* saveAccount({
+        ...ordinaryRecord("website", "work"),
+        web_app: { account_id: accountId, service: linked },
+      });
+      for (const label of [undefined, "main"]) {
+        const files = yield* getAccountLive.handler(ref(label, linked));
+        const inbox = yield* getAccountLive.handler(ref(label, member.id));
+        assert.deepEqual(files.web_accounts, { website: "work" });
+        assert.equal(inbox.web_accounts, undefined);
+        const failure = yield* Effect.flip(
+          getAccountLive.handler(ref(label, suite))
+        );
+        assert.equal(failure._tag, "UnknownService");
+        assert.equal(failure.service, suite);
+      }
+    });
+    success(
+      await steps.run(
+        scenario.pipe(
+          Effect.provideService(PinnedOwners, {
+            [linked]: "files",
+            website: "files",
+          })
+        )
+      )
+    );
+  }
+);
 
 test("a member and its suite list the same worker sign-in that get selects", async () => {
   const steps = opened();

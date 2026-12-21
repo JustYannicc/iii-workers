@@ -9,6 +9,7 @@ import {
   chosenDefault,
   defaultFrom,
   findAccount,
+  findService,
   findSuite,
   keyOf,
   missingAccount,
@@ -139,7 +140,8 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
   const found =
     suite === input.service ? direct : yield* findStepService(suite);
   if (Option.isNone(found)) {
-    return yield* getRegular(suite, input.account, service.id);
+    const named = yield* findService(input.service);
+    return yield* getRegular(suiteOf(named), input.account, named.id);
   }
 
   const [peers, ordinary, chosen] = yield* Effect.all(
