@@ -1,9 +1,9 @@
 // Tailscale Serve supplies the authenticated login. Never bind this listener to the network.
 import { once } from "node:events";
 import { createServer } from "node:http";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
-import { Data, Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import type { Item } from "./contracts.ts";
@@ -15,6 +15,10 @@ import {
 } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
 import { downloadLimits, downloads } from "./downloads.ts";
+import { ListenerFailed, listenerPlace } from "./place.ts";
+import type { Place } from "./place.ts";
+import { bindSocket, releaseSocket, SocketRefused } from "./socket.ts";
+import type { Bound } from "./socket.ts";
 import {
   audioBytes,
   originalRef,
@@ -176,34 +180,56 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
     );
   });
 
-class ListenerBindFailed extends Data.TaggedError("ListenerBindFailed")<{
-  readonly port: number;
-}> {}
+/** Listen at `place`; a socket another listener holds, or in a folder others may write, is refused. */
+export const listen = (server: Server, place: Place) =>
+  Effect.acquireRelease(
+    Effect.tryPromise({
+      catch: (error) =>
+        error instanceof SocketRefused
+          ? error
+          : new ListenerFailed({
+              detail:
+                place.kind === "socket"
+                  ? place.socket
+                  : `127.0.0.1:${place.port}`,
+              reason: "bind",
+            }),
+      try: async (): Promise<Bound | undefined> => {
+        if (place.kind === "socket") {
+          const bound = await bindSocket(server, place.socket, place.mode);
+          if (bound instanceof SocketRefused) {
+            throw bound;
+          }
+          return bound;
+        }
+        server.listen(place.port, "127.0.0.1");
+        await once(server, "listening");
+        return undefined;
+      },
+    }),
+    (bound) =>
+      Effect.gen(function* closeDeviceListener() {
+        // Remove our name while still listening, so a new start cannot mistake
+        // this socket for a stale one. Always close even if the directory changed.
+        if (place.kind === "socket" && bound !== undefined) {
+          yield* Effect.tryPromise(
+            async () => await releaseSocket(place.socket, bound)
+          ).pipe(
+            Effect.catch(() =>
+              Effect.logWarning("Could not remove the Capture listener socket.")
+            )
+          );
+        }
+        server.close();
+        server.closeAllConnections();
+      })
+  );
 
 export const deviceListener = Layer.effectDiscard(
   Effect.gen(function* bindDevices() {
-    const login = process.env.CAPTURE_ALLOWED_LOGIN?.trim();
-    if (login === undefined || login === "") {
-      return;
+    const place = yield* listenerPlace(process.env);
+    if (place !== undefined) {
+      yield* listen(yield* makeListener(place.login), place);
     }
-    const port = Number(process.env.CAPTURE_PORT);
-    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-      return yield* Effect.die(new Error("CAPTURE_PORT must be a TCP port"));
-    }
-    const server = yield* makeListener(login);
-    yield* Effect.acquireRelease(
-      Effect.tryPromise({
-        try: async () => {
-          server.listen(port, "127.0.0.1");
-          await once(server, "listening");
-        },
-        catch: () => new ListenerBindFailed({ port }),
-      }),
-      () =>
-        Effect.sync(() => {
-          server.close();
-          server.closeAllConnections();
-        })
-    );
   })
 );

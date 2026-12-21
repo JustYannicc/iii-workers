@@ -5,6 +5,8 @@ import { once } from "node:events";
 import { connect } from "node:net";
 import type { Socket } from "node:net";
 
+import { Predicate } from "effect";
+
 const HEAD_END = "\r\n\r\n";
 const DATE_LINE = /^Date: .*$/mu;
 const LENGTH_LINE = /^content-length: *(?<length>\d+)$/imu;
@@ -34,8 +36,10 @@ const complete = (buffered: Buffer): number | undefined => {
 const shown = (bytes: Buffer) =>
   bytes.toString("latin1").replace(DATE_LINE, "Date: <date>");
 
-export const open = async (port: number): Promise<Connection> => {
-  const socket = connect(port, "127.0.0.1");
+export const open = async (at: number | string): Promise<Connection> => {
+  const socket = Predicate.isNumber(at)
+    ? connect(at, "127.0.0.1")
+    : connect({ path: at });
   await once(socket, "connect");
   // Whole answers wait here until asked for. Chunks are joined once per arrival, only while an
   // answer is incomplete: joining each chunk onto one growing buffer would be quadratic.
@@ -132,7 +136,7 @@ export const request = (
 
 /** One request on a fresh connection, and its answer. */
 export const exchange = async (
-  port: number,
+  port: number | string,
   bytes: Uint8Array
 ): Promise<string> => {
   const connection = await open(port);
