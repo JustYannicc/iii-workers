@@ -332,7 +332,7 @@ Connect compares the whole entry with the template for that prefix and checks th
 
 Changing the document URL or scopes changes the entry's fingerprint. Update both configurations and restart both workers. Choose **Sign in again** on each affected account. Connect checks the guard and replaces only the matching stale entry, then approves the new fingerprint. A retry after an interruption checks the saved entry again. The previous sign-in does not carry over. A different server address or an entry set up by hand cannot be replaced this way.
 
-Two changes require **Remove** followed by **Add account**. If the first add stopped before Connect saved its record and the template then changed, Connect can remove the stale entry using the fingerprint mcp-client kept. If the operator removes the explicit scope list to return to plain OAuth, Connect also requires removal first. Check which permissions the server requests before adding that account again.
+Two changes require **Remove** followed by **Add account**. If an add or a replacement stopped before Connect saved the result and the template then changed, Connect can remove the stale entry. For a replacement it first checks that the entry matches the fingerprint recorded before the interrupted write. If the operator removes the explicit scope list to return to plain OAuth, Connect also requires removal first. Check which permissions the server requests before adding that account again.
 
 The page calls `connect::mcp-accounts::*` with `service` and `label` for writes. An entry name is `<service>-<label>`, at most 24 characters. A label starts with a lowercase letter or digit and may also contain dashes. For Cloudflare that leaves 13 characters. Another service's name or prefix is reserved.
 
@@ -669,7 +669,7 @@ The account becomes `needs_sign_in` with a reason, `connect::accounts::on-change
 | Sign-ins in progress | Memory, for `sign_in_minutes`. A restart means clicking Connect again |
 | Services whose worker signs them in, and their accounts | iii's `state` worker, scopes `connect.step-services` (id, name, the worker) and `connect.step-accounts` (the account's name, the identity the network gave, its state and connect's reason). No secret: the session stays where the worker keeps it |
 | Their sign-ins in progress | Memory, as ids only, for 30 minutes from their start at most. A restart forgets them, and the page says to start again |
-| MCP accounts connect added (`mcp_client`) | iii's `state` worker, scope `connect.mcp-accounts`, by the entry's name: the service, the label, the entry's address, public OAuth settings and fingerprint, when it was added, the step a removal stopped at and any agent grant with its decision revision. No credential: mcp-client keeps the session |
+| MCP accounts connect added (`mcp_client`) | iii's `state` worker, scope `connect.mcp-accounts`, by the entry's name: the service, the label, the entry's address, public OAuth settings and fingerprint, any pending replacement fingerprint, when it was added, the step a removal stopped at and any agent grant with its decision revision. No credential: mcp-client keeps the session |
 
 Connect keeps everything secret in iii's own `secrets` worker, through four of its functions; [`src/token-store.ts`](src/token-store.ts) is that and nothing more (its interface exists so tests can stand in for the worker):
 

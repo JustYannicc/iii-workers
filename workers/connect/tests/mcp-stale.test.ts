@@ -85,3 +85,41 @@ test("dropping all pinned scopes requires removing the account before a plain OA
   assert.ok(Exit.isSuccess(await run(remove)));
   assert.ok(Exit.isSuccess(await run(add)));
 });
+
+test("after an interrupted replacement and a second change only the pending entry can be removed", async () => {
+  const world = mcpWorld();
+  const { mcp, run } = world;
+  configure(world, { scopes: ["first"] });
+  assert.ok(Exit.isSuccess(await run(add)));
+  configure(world, { scopes: ["second"] });
+  mcp.onPut = () => {
+    mcp.breaks.set("mcp-client::managed::list", "down");
+  };
+  assert.equal(refusalOf(await run(again)).code, "cant_check");
+  const pending = mcp.servers.get(server);
+  assert.ok(pending);
+  mcp.breaks.clear();
+  delete mcp.onPut;
+  configure(world, { scopes: ["third"] });
+  mcp.calls.length = 0;
+  assert.equal(refusalOf(await run(again)).code, "changed");
+  assert.equal(
+    refusalOf(await run(mcpAccountsSignOutLive.handler(account))).code,
+    "changed"
+  );
+  mcp.servers.set(server, { ...pending, fingerprint: "f".repeat(64) });
+  assert.equal(refusalOf(await run(remove)).code, "changed");
+  mcp.servers.set(server, pending);
+  mcp.conflicts.add(server);
+  assert.equal(refusalOf(await run(remove)).code, "set_up_by_hand");
+  mcp.conflicts.clear();
+  assert.ok(!mcp.calls.includes("mcp-client::managed::remove"));
+  const listed = await run(mcpAccountsListLive.handler({}));
+  assert.ok(Exit.isSuccess(listed));
+  assert.ok(Exit.isSuccess(await run(remove)));
+  assert.equal(listed.value.services[0]?.accounts[0]?.state, "remove_and_add");
+  assert.ok(!mcp.calls.includes("mcp-client::login::sign-out"));
+  assert.ok(!mcp.calls.includes("mcp-client::managed::put"));
+  assert.ok(Exit.isSuccess(await run(add)));
+  assert.deepEqual(mcp.servers.get(server)?.entry.auth.scopes, ["third"]);
+});

@@ -21,6 +21,7 @@ import type { McpRemovalStep } from "./contracts.ts";
 import {
   entryOf,
   findManaged,
+  interruptedPut,
   mcpAccounts,
   mcpService,
   resumeAccount,
@@ -30,7 +31,11 @@ import type {
   KeptMcpAccountRecord,
   McpService,
 } from "./mcp-account-records.ts";
-import { keepAccount, prepareSignIn } from "./mcp-account-write.ts";
+import {
+  keepAccount,
+  markReplacement,
+  prepareSignIn,
+} from "./mcp-account-write.ts";
 import {
   approve,
   guardAnswer,
@@ -122,9 +127,10 @@ const start = Effect.fn("connect.mcpStart")(function* start(
   yield* guarded(service.id);
   let { record } = prepared;
   if (prepared.write) {
-    yield* put(server, prepared.entry, prepared.fingerprint);
+    const marked = yield* markReplacement(prepared);
+    yield* put(server, marked.entry, marked.fingerprint);
     log.set({ connect: { mcp_step: "put" } });
-    record = yield* keepAccount(service.id, input.label, server, prepared);
+    record = yield* keepAccount(service.id, input.label, server, marked);
     yield* approve(server, prepared.fingerprint);
     log.set({ connect: { mcp_step: "approved" } });
   }
@@ -200,9 +206,8 @@ export const owned = Effect.fn("connect.mcpOwned")(function* owned(
   ) {
     return yield* refused("changed");
   }
-  // An interrupted first put can leave the only copy of the old fingerprint in
-  // mcp-client's list for this caller. Use it solely to remove that stale entry.
-  if (mine.stale === true && record === undefined) {
+  // A stale first put or a known unfinished replacement can only be removed.
+  if (interruptedPut(record, mine)) {
     if (
       action !== "remove" ||
       templates === undefined ||

@@ -16,6 +16,7 @@ import type {
 import {
   entryOf,
   findManaged,
+  interruptedPut,
   mcpAccounts,
   mcpServices,
   serviceIds,
@@ -122,7 +123,8 @@ const accountsOf = (
             if (mine?.stale !== true || mine.conflict) {
               return stateOf(servers.get(name));
             }
-            return record === undefined || service.auth.scopes === undefined
+            return interruptedPut(record, mine) ||
+              service.auth.scopes === undefined
               ? "remove_and_add"
               : "sign_in_again";
           },

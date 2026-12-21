@@ -124,13 +124,41 @@ export const prepareSignIn = Effect.fn("connect.mcpPrepareSignIn")(
   }
 );
 
+type Prepared = Effect.Success<ReturnType<typeof prepareSignIn>>;
+
+/**
+ * Remember the checked replacement before put. If another template change interrupts
+ * recovery, Remove can still identify the entry without accepting an unknown fingerprint.
+ */
+export const markReplacement = Effect.fn("connect.mcpMarkReplacement")(
+  function* markReplacement(prepared: Prepared) {
+    const { record, fingerprint } = prepared;
+    if (
+      record === undefined ||
+      record.fingerprint === fingerprint ||
+      record.pending_fingerprint === fingerprint
+    ) {
+      return prepared;
+    }
+    const marked = yield* mcpAccounts.modify(record.server, (saved) =>
+      isDeepStrictEqual(saved, record)
+        ? Option.some({ ...saved, pending_fingerprint: fingerprint })
+        : Option.none()
+    );
+    if (Option.isNone(marked)) {
+      return yield* refused("changed");
+    }
+    return { ...prepared, record: marked.value.after };
+  }
+);
+
 /** Never carry the old sign-in's state onto a replacement or overwrite a concurrent change. */
 export const keepAccount = Effect.fn("connect.mcpKeepAccount")(
   function* keepAccount(
     service: string,
     label: string,
     server: string,
-    prepared: Effect.Success<ReturnType<typeof prepareSignIn>>
+    prepared: Prepared
   ) {
     const { entry, fingerprint, record } = prepared;
     const kept = yield* current(service, server, entry);
