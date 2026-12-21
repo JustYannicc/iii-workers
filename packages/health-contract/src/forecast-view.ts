@@ -1,0 +1,75 @@
+// Safe to import into a page. These schemas carry no engine function identifiers.
+// The capacity forecast as Watch's planner computes it: per provider, the
+// accounts current enrolment and each asked team size need. Only people who
+// can reach iii see it, and all of them are administrators.
+import * as Schema from "effect/Schema";
+
+const amount = Schema.NullOr(Schema.Finite);
+const time = Schema.NullOr(Schema.Int);
+
+/** Ascending, distinct team sizes to plan for beyond current enrolment. */
+export const ForecastInput = Schema.Struct({
+  teamSizes: Schema.Array(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
+  ).check(
+    Schema.isMaxLength(8),
+    Schema.makeFilter((sizes) =>
+      sizes.every((size, at) => at === 0 || size > (sizes[at - 1] ?? 0))
+    )
+  ),
+});
+
+/** The planner's own reasons, word for word: fixed text that carries no figure. */
+export const ForecastReason = Schema.Literals([
+  "A required peak-window limit is unknown",
+  "A required quota limit is unknown",
+  "Blocked work is not quantified",
+  "Current enrollment is unavailable",
+  "Fewer than two complete comparable periods are available",
+  "Monthly provider costs are incomplete",
+  "No feasible account count was verified within the replay bound",
+  "Project spend cannot be priced by key count",
+  "Quota readings are stale",
+  "Quota reset boundaries are ambiguous",
+  "Quota windows for the same model cannot be compared",
+  "Restore disconnected accounts before sizing more capacity",
+  "Shared quota needs a limit review",
+  "The capacity reserve is invalid",
+]);
+
+/**
+ * One provider at one stage. `baseline`, `demand`, `weeklyGap`, `peakGap` and `bindingAt` are
+ * derived from measured usage; Watch decides in one place whether they are published, and sends
+ * null while they are not.
+ */
+export const ForecastProvider = Schema.Struct({
+  provider: Schema.String,
+  paid: Schema.Int,
+  healthy: Schema.Int,
+  quality: Schema.Literals(["learning", "ready", "review"]),
+  reason: Schema.NullOr(ForecastReason),
+  required: amount,
+  additional: amount,
+  monthlyUsd: amount,
+  baseline: amount,
+  demand: amount,
+  weeklyGap: amount,
+  peakGap: amount,
+  bindingAt: time,
+});
+
+export const ForecastStage = Schema.Struct({
+  headcount: Schema.Int,
+  monthEndUsd: amount,
+  incrementalMonthlyUsd: amount,
+  annualUsd: amount,
+  providers: Schema.Array(ForecastProvider),
+});
+
+/** Stage one is current enrolment; each later stage adds the next asked size. */
+export const ForecastView = Schema.Struct({
+  asOf: time,
+  enrolled: amount,
+  stages: Schema.Array(ForecastStage).check(Schema.isMaxLength(9)),
+});
+export type Forecast = typeof ForecastView.Type;

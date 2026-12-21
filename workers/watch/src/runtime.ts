@@ -9,7 +9,10 @@ import { LeaseLost, lookup } from "iii-effect-adapters/generation";
 // operator destination, a generation owner, or the file read by the alarm.
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import { forecastLive } from "./capacity-forecast.ts";
 import { WatchUnavailable } from "./failure.ts";
+import { threadRead } from "./forecast-thread.ts";
+import type { SpawnForecast } from "./forecast-thread.ts";
 import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
 import { parseWatchConfig } from "./policy-config.ts";
@@ -115,7 +118,7 @@ export const startupGeneration = (pool: string, owner: string) =>
     return yield* lookup(pool, owner);
   });
 
-export const monitoring = (file: string) =>
+export const monitoring = (file: string, spawn: SpawnForecast) =>
   Layer.unwrap(
     Effect.gen(function* bindPrivateTask() {
       const config = yield* Effect.try(() => load(file));
@@ -147,9 +150,11 @@ export const monitoring = (file: string) =>
             ...config.options,
           };
           yield* setup(task);
-          return Layer.merge(
+          return Layer.mergeAll(
             monitor(task),
-            serve(statusLive(readPageStatus()))
+            serve(statusLive(readPageStatus())),
+            // Off this thread: one read holds a thread for seconds.
+            serve(forecastLive(threadRead(config.database, spawn)))
           );
         }).pipe(privateSql)
       ).pipe(

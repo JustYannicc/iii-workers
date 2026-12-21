@@ -4,6 +4,12 @@ import { defineFunction } from "iii-effect/contract";
 import { ProviderStatus } from "./report.ts";
 
 export { status, StatusRefused } from "health-contract/status";
+export {
+  forecast,
+  ForecastBusy,
+  ForecastRefused,
+  ForecastUnavailable,
+} from "health-contract/forecast";
 
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
