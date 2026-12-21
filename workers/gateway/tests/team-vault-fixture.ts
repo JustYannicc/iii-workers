@@ -143,9 +143,16 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
           return Effect.succeed({ key: { ok: true } });
         }
         case "secrets::get": {
+          // A retry can need a second slot's metadata. Only the first
+          // fixture record supports resolution and replacement.
+          const record = Schema.is(
+            Schema.Struct({ name: Schema.Literal("pool.two") })
+          )(payload)
+            ? "pool.two"
+            : name;
           return Effect.succeed({
-            name,
-            ref: `secret://${name}`,
+            name: record,
+            ref: `secret://${record}`,
             store: "vault",
             backend: "fixture",
             consumers: ["pools"],
