@@ -95,8 +95,8 @@ test("four and eight models share observations, never their tie order or counter
     assert.equal(windows?.[2]?.claudeWindow, "seven_day_opus");
     assert.equal(windows?.[2]?.models.length, count);
   }
-  assert.equal(planningWarning(reopen(multi(19, 1))), null);
-  for (const count of [23, 30]) {
+  assert.equal(planningWarning(reopen(multi(20, 1))), null);
+  for (const count of [21, 30]) {
     assert.equal(planningWarning(reopen(multi(count, 1))), "windows");
   }
 });
