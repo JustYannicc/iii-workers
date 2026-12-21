@@ -105,17 +105,15 @@ const seedTables = Effect.gen(function* seedTables() {
   yield* savePolicy({ ...policy, failureRate: 0.05, reserve: 0.2 });
 });
 
-const seedHistory = Effect.gen(function* seedHistory() {
+const used = new Map<string, number>();
+let nextReading = start;
+let nextQuarter = start;
+const appendHistory = Effect.gen(function* appendHistory() {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`DELETE FROM watch_readings`;
-  yield* sql`INSERT INTO ledger_intervals(bucket, certificate, cells)
-    SELECT t, jsonb_build_object('bucket',t,'poolSafe',false,'teams','[]'::jsonb), '[]'::jsonb
-    FROM generate_series(${start}::bigint,${Math.floor(now / 900_000) * 900_000 - 900_000}::bigint,900000) t`;
   const names = yield* aliases;
-  const used = new Map<string, number>();
   const samples: { at: number; payload: string; proof: string }[] = [];
-  let rows = 0;
-  for (let at = start; at <= latest(); at += minute) {
+  while (nextReading <= latest()) {
+    const at = nextReading;
     const weekStart = Math.floor((at - monday) / week) * week + monday;
     const routes = providers.flatMap(({ provider, rate }) =>
       accounts.map((account) => {
@@ -162,14 +160,27 @@ const seedHistory = Effect.gen(function* seedHistory() {
         routes.map((_, rank) => rank)
       ),
     });
-    if (samples.length === 1000 || at + minute > latest()) {
+    nextReading += minute;
+    if (samples.length === 1000 || nextReading > latest()) {
       yield* sql`INSERT INTO watch_readings(at_ms,payload,proof)
         SELECT (sample->>'at')::bigint,sample->>'payload',sample->>'proof'
         FROM jsonb_array_elements(${JSON.stringify(samples)}::jsonb) sample`;
-      rows += samples.length;
       samples.length = 0;
     }
   }
+  const quarter = Math.floor(Date.now() / 900_000) * 900_000;
+  if (nextQuarter < quarter) {
+    yield* sql`INSERT INTO ledger_intervals(bucket, certificate, cells)
+      SELECT t, jsonb_build_object('bucket',t,'poolSafe',false,'teams','[]'::jsonb), '[]'::jsonb
+      FROM generate_series(${nextQuarter}::bigint,${quarter - 900_000}::bigint,900000) t`;
+    nextQuarter = quarter;
+  }
+});
+
+const seedHistory = Effect.gen(function* seedHistory() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM watch_readings`;
+  yield* appendHistory;
   yield* savePolicy({
     reserve: 0.2,
     failureRate: 0.05,
@@ -185,7 +196,7 @@ const seedHistory = Effect.gen(function* seedHistory() {
       fixedMonthlyUsd: 0,
     })),
   });
-  return rows;
+  return (nextReading - start) / minute;
 });
 
 const createReader = Effect.gen(function* createReader() {
@@ -319,16 +330,21 @@ assert.equal(alpha.reservePercent, 20);
 // A later timing trial can time out under load. Keep the result of the
 // independent gauge assertions visible even in that case.
 process.stderr.write(`Gauge checks passed in ${gaugeMs} ms\n`);
-const ready = await Effect.runPromise(sameAsPlanner([8, 12]));
-assert.equal(ready.stages.length, 3);
-assert.ok(
-  ready.stages.some((stage) =>
-    stage.providers.some((row) => row.quality !== "learning")
-  ),
-  `the seeded history sizes at least one provider: ${JSON.stringify(
-    ready.stages[0]?.providers.map((row) => row.reason)
-  )}`
-);
+const additions = [8, 12];
+const assertReady = (answer: typeof forecast.output.Type) => {
+  assert.equal(answer.asOf, nextReading - minute);
+  assert.equal(answer.stages.length, additions.length + 1);
+  for (const stage of answer.stages) {
+    assert.equal(stage.providers.length, providers.length);
+    for (const row of stage.providers) {
+      assert.equal(row.quality, "ready", row.reason ?? row.provider);
+    }
+  }
+};
+const refreshHistory = appendHistory.pipe(Effect.provide(owner));
+await Effect.runPromise(refreshHistory);
+const ready = await Effect.runPromise(sameAsPlanner(additions));
+assertReady(ready);
 
 // How long one read holds the loop, with the loop sampled every millisecond.
 // How long reads hold this thread, sampled every millisecond: five through
@@ -338,15 +354,17 @@ const timed = (via: "thread" | "loop") =>
   Effect.gen(function* timeReads() {
     const delay = monitorEventLoopDelay({ resolution: 1 });
     const taken: number[] = [];
-    delay.enable();
     for (let run = 0; run < 5; run += 1) {
+      yield* refreshHistory;
+      delay.enable();
       const begun = performance.now();
-      yield* asGateway([8, 12], via);
+      const answer = yield* asGateway(additions, via);
       const elapsed = Math.round(performance.now() - begun);
+      delay.disable();
+      assertReady(answer);
       taken.push(elapsed);
       process.stderr.write(`Forecast via ${via} in ${elapsed} ms\n`);
     }
-    delay.disable();
     return {
       readMs: taken,
       loopDelayMs: {
