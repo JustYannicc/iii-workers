@@ -11,7 +11,7 @@ import { implement } from "iii-effect";
 
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
-import { personLabel } from "./display.ts";
+import { directoryName } from "./display.ts";
 import { attachmentsBucket, fileIn, keep, mostBytes } from "./files.ts";
 import { listHistory } from "./history-away.ts";
 import { availability, historyIsOn, stored } from "./history-state.ts";
@@ -214,7 +214,13 @@ export const peopleSearchLive = implement(c.peopleSearch, (input) =>
   Effect.gen(function* searching() {
     const { answer } = yield* via("account", input, (b) => b.people);
     yield* note({ found: answer.people.length });
-    return { ...answer, people: answer.people.map(personLabel) };
+    return {
+      ...answer,
+      people: answer.people.map((person) => ({
+        ...person,
+        name: directoryName(person),
+      })),
+    };
   })
 );
 

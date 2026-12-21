@@ -36,6 +36,22 @@ export const personLabel = (person: Person): Person => {
   return identity;
 };
 
+/** A search result must supply the name a write will check, even for an id-only contact. */
+export const UNNAMED = "a contact";
+export const directoryName = (person: Person, fallback = UNNAMED) =>
+  displayName(person.name, person.id) ?? fallback;
+
+export const clipped = (words: string, most: number) => {
+  // Code points, as approval-gate counts them.
+  const points = words.match(/./gsu) ?? [];
+  return points.length <= most
+    ? words
+    : `${points.slice(0, most - 1).join("")}…`;
+};
+
+// The approval card shows at most 256 code points per argument.
+const TITLE_LIMIT = 256;
+
 export const titleOf = (
   chat: Pick<Chat, "id" | "network" | "participants" | "title">
 ) => {
@@ -52,5 +68,5 @@ export const titleOf = (
       (person) =>
         displayName(person.name, person.id) ?? `a ${chat.network} contact`
     );
-  return others.join(", ") || chat.network;
+  return clipped(others.join(", ") || chat.network, TITLE_LIMIT);
 };

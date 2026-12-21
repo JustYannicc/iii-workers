@@ -131,7 +131,7 @@ export const describeSendLive = implementDescription(
       sendWhat(input),
       ...(input.reply_to === undefined
         ? []
-        : [`replying to message ${input.reply_to}`]),
+        : [`replying to message ${reference(input.reply_to)}`]),
       inChatOf(input),
     ].join(", ")
 );
@@ -139,19 +139,19 @@ export const describeSendLive = implementDescription(
 export const describeEditLive = implementDescription(
   describeEdit,
   (input: In<typeof edit>) =>
-    `Change message ${input.message} ${inChatOf(input)} to say ${quoted(input.text)}`
+    `Change message ${reference(input.message)} ${inChatOf(input)} to say ${quoted(input.text)}`
 );
 
 export const describeRemoveLive = implementDescription(
   describeRemove,
   (input: In<typeof remove>) =>
-    `Delete message ${input.message} ${inChatOf(input)}, ${input.for_everyone === false ? "only the person's own copy" : "for everyone"}`
+    `Delete message ${reference(input.message)} ${inChatOf(input)}, ${input.for_everyone === false ? "only the person's own copy" : "for everyone"}`
 );
 
 export const describeReactLive = implementDescription(
   describeReact,
   (input: In<typeof react>) =>
-    `${input.remove === true ? "Take away the reaction" : "React with"} ${quoted(input.reaction)} ${input.remove === true ? "from" : "to"} message ${input.message} ${inChatOf(input)}`
+    `${input.remove === true ? "Take away the reaction" : "React with"} ${quoted(input.reaction)} ${input.remove === true ? "from" : "to"} message ${reference(input.message)} ${inChatOf(input)}`
 );
 
 export const describeMembersLive = implementDescription(
@@ -168,7 +168,7 @@ export const describeLeaveLive = implementDescription(
 export const describePinLive = implementDescription(
   describePin,
   (input: In<typeof pin>) =>
-    `${input.pinned ? "Pin" : "Unpin"} message ${input.message} ${inChatOf(input)}`
+    `${input.pinned ? "Pin" : "Unpin"} message ${reference(input.message)} ${inChatOf(input)}`
 );
 
 export const describePollLive = implementDescription(
@@ -185,16 +185,11 @@ export const describeCallLive = implementDescription(
 
 export const describeStartLive = implementDescription(
   describeStart,
-  (input: In<typeof chatsStart>) => {
-    const { person } = input;
-    const handle =
-      person.id ?? person.phone ?? person.email ?? person.username ?? "";
-    const target = handle === "" ? person.name : `${person.name} (${handle})`;
-    return [
-      `Open a direct chat with ${recipientLabel(input.network, target)} ${asAccountOf(input)}`,
+  (input: In<typeof chatsStart>) =>
+    [
+      `Open a direct chat with ${named(input.network, input.person)} ${asAccountOf(input)}`,
       ...(input.text === undefined ? [] : [`sending ${quoted(input.text)}`]),
-    ].join(", ");
-  }
+    ].join(", ")
 );
 
 export const describeCreateLive = implementDescription(
@@ -256,7 +251,7 @@ export const describeUpdateLive = implementDescription(
 export const describeMarkReadLive = implementDescription(
   describeMarkRead,
   (input: In<typeof markRead>) =>
-    `Mark read ${inChatOf(input)}${input.message === undefined ? "" : `, up to message ${input.message}`}; the others may see it was read`
+    `Mark read ${inChatOf(input)}${input.message === undefined ? "" : `, up to message ${reference(input.message)}`}; the others may see it was read`
 );
 
 export const describeTypingLive = implementDescription(
@@ -280,13 +275,13 @@ export const describeAdminsLive = implementDescription(
 export const describeReportLive = implementDescription(
   describeReport,
   (input: In<typeof report>) =>
-    `Report ${input.message === undefined ? "the chat itself" : `message ${input.message}`} to ${input.network}'s moderators, ${inChatOf(input)}`
+    `Report ${input.message === undefined ? "the chat itself" : `message ${reference(input.message)}`} to ${input.network}'s moderators, ${inChatOf(input)}`
 );
 
 export const describeForwardLive = implementDescription(
   describeForward,
   (input: In<typeof forward>) =>
-    `Forward message ${input.message} of chat ${reference(input.from_chat)} to ${chatOf(input)}`
+    `Forward message ${reference(input.message)} of chat ${reference(input.from_chat)} to ${chatOf(input)}`
 );
 
 export const descriptions = [

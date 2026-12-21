@@ -130,6 +130,7 @@ const ME = "+15550199";
 const FROM = `${ME} (alpha:acc)`;
 /** While `now`, the stand-in backends' accounts lists fail, as a backend that cannot say. */
 const accountsDown = { now: false };
+const contactId = "cccccccc-1111-4000-8000-333333333333";
 const me = { id: "me", is_self: true, name: "Me" };
 const signalId = "aaaaaaaa-0000-4000-8000-111111111111";
 const signalUser = `@signal_${signalId}:example.org`;
@@ -170,6 +171,18 @@ const chatAt = (id: string): Chat => {
       network: "Signal",
       participants: [me, { id: signalUser, name: signalId }],
       title: signalId,
+    };
+  }
+  if (id === "large-group") {
+    const others = Array.from({ length: 9 }, (_, index) => ({
+      id: `member-${index}`,
+      name: `Example member with full name ${index}`,
+    }));
+    return {
+      ...base,
+      kind: "group",
+      participant_count: others.length + 1,
+      participants: [me, ...others],
     };
   }
   if (id.includes("self-grown")) {
@@ -285,8 +298,11 @@ const backend = (name: string, failing = false) => {
     }),
     implement(
       b.people,
-      seen(b.people.id, () => ({
-        people: [{ id: "ada", name: "Ada" }],
+      seen(b.people.id, (input: { query: string }) => ({
+        people:
+          input.query.toLowerCase() === contactId
+            ? [{ id: contactId, name: contactId }]
+            : [{ id: "ada", name: "Ada" }],
       }))
     ),
     implement(
@@ -1614,6 +1630,48 @@ test("UUID labels distinguish recipients on every network and leave quoted conte
   );
 });
 
+test("a generated group title fits the approval card and passes the send check", async () => {
+  gate.clear();
+  const room = "alpha:large-group";
+  const { result } = await run(call(chatsGet, { chat: room }));
+  assert.ok(result._tag === "Success");
+  const { chat: group, shown } = result.success;
+  assert.equal(group.title, shown.to);
+  const input = { ...shown, chat: room, text: "hello" };
+  gate.allow(send, input, "s_1");
+  const sent = await run(call(send, input, fromSession), asHarness);
+  assert.equal(sent.result._tag, "Success", JSON.stringify(sent.result));
+  assert.match(group.title, /^Example member.*…$/u);
+  assert.ok(group.title.length <= 256);
+  assert.equal(reached("::send"), 1);
+});
+
+test("approvals use the same short reference for every mention of a message id", async () => {
+  const target = { ...ada, message: contactId };
+  const { result } = await run(
+    Effect.all([
+      call(describeSend, { arguments: { ...toAda, reply_to: contactId } }),
+      call(contracts.describeEdit, { arguments: { ...target, text: "hello" } }),
+      call(describeRemove, { arguments: target }),
+      call(contracts.describeReact, {
+        arguments: { ...target, reaction: "👍" },
+      }),
+      call(contracts.describePin, { arguments: { ...target, pinned: true } }),
+      call(contracts.describeMarkRead, { arguments: target }),
+      call(describeReport, { arguments: target }),
+      call(describeForward, {
+        arguments: { ...target, from_chat: "alpha:other" },
+      }),
+    ])
+  );
+  assert.ok(result._tag === "Success");
+  const short = `#${createHash("sha256").update(contactId).digest("hex").slice(0, 12)}`;
+  for (const { summary } of result.success) {
+    assert.ok(!summary.includes(contactId), summary);
+    assert.ok(summary.includes(`message ${short}`), summary);
+  }
+});
+
 test("approval descriptions hide UUIDs even in supplied chat and member labels", async () => {
   const uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
   const person = { id: `@contact_${uuid}:example.org`, name: uuid };
@@ -1792,6 +1850,57 @@ const writeCase = <I>(
 });
 const asAda = { account: "alpha:acc", from: FROM, network: "WhatsApp" };
 const adaNamed = { id: "ada", name: "Ada" };
+
+test("a search result with only a UUID supplies a usable name for starting a chat", async () => {
+  gate.clear();
+  const { result } = await run(
+    call(contracts.peopleSearch, { account: asAda.account, query: contactId })
+  );
+  assert.ok(result._tag === "Success");
+  const [person] = result.success.people;
+  assert.equal(person?.id, contactId);
+  const input = {
+    ...asAda,
+    person: { id: person.id, name: person.name ?? "a contact" },
+  };
+  gate.allow(contracts.chatsStart, input, "s_1");
+  const started = await run(
+    call(contracts.chatsStart, input, fromSession),
+    asHarness
+  );
+  assert.equal(started.result._tag, "Success", JSON.stringify(started.result));
+  assert.equal(person.name, "a contact");
+  assert.equal(reached("::start"), 1);
+  const wrong = {
+    ...input,
+    person: { ...input.person, id: contactId.toUpperCase() },
+  };
+  gate.allow(contracts.chatsStart, wrong, "s_1");
+  const refused = await run(
+    call(contracts.chatsStart, wrong, fromSession),
+    asHarness
+  );
+  assert.ok(
+    refused.result._tag === "Failure" &&
+      refused.result.failure instanceof NotWhatWasShown &&
+      refused.result.failure.field === "person"
+  );
+  assert.equal(reached("::start"), 0);
+});
+
+test("a phone number can be both the name and handle in a direct chat approval", async () => {
+  const phone = "+15550100";
+  const { result } = await run(
+    call(contracts.describeStart, {
+      arguments: { ...asAda, person: { name: phone, phone } },
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(
+    result.success.summary,
+    "Open a direct chat with +15550100 (+15550100) as account alpha:acc (+15550199) on WhatsApp"
+  );
+});
 
 // Another account's id, the number beside another account's id, and another number beside its own.
 for (const from of [

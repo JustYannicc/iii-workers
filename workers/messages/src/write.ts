@@ -74,7 +74,12 @@ export const inChat = <
 ) =>
   Effect.gen(function* writing() {
     const target = yield* checkedChat(shown);
-    yield* checkedPeople(target.backend, target.account, people);
+    yield* checkedPeople(
+      target.backend,
+      target.account,
+      target.network,
+      people
+    );
     const asked = yield* native;
     yield* paced(seen, target.network, tag(target.backend).id(target.account));
     const answer = yield* ask(target.backend, pick, {
@@ -124,7 +129,7 @@ export const asAccount = <
 ) =>
   Effect.gen(function* writing() {
     const target = yield* checkedAccount(shown);
-    yield* checkedPeople(target.backend, target.native, people);
+    yield* checkedPeople(target.backend, target.native, target.network, people);
     const asked = yield* native;
     yield* pace(target.network, tag(target.backend).id(target.native));
     const answer = yield* ask(target.backend, pick, {

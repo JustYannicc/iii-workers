@@ -10,10 +10,11 @@
 // What the worker binds: a JSON number as an integer, a string as text, an array or object as
 // JSON. So times are epoch milliseconds in BIGINT columns, bound as numbers (never bigints, Dates
 // or decimal strings), and nothing is bytea. BIGINT comes back as a decimal string.
-import { Effect, Schema } from "effect";
+import { Effect, flow, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
+import { personLabel } from "./display.ts";
 import { split } from "./ids.ts";
 import { Message } from "./model.ts";
 import type { Chat, Person } from "./model.ts";
@@ -101,7 +102,11 @@ const timeOf = (at: string) => {
 export const Exact = Schema.NumberFromString.check(Schema.isInt());
 
 const encodeBody = Schema.encodeEffect(Message);
-export const decodeBody = Schema.decodeUnknownEffect(Message);
+// Older rows can predate display-name filtering at the backend boundary.
+export const decodeBody = flow(
+  Schema.decodeUnknownEffect(Message),
+  Effect.map((message) => ({ ...message, sender: personLabel(message.sender) }))
+);
 
 /** A transaction PostgreSQL gave up on for another's sake: run again whole, never in part. */
 const conflicted = (error: SqlError.SqlError | Schema.SchemaError) =>
