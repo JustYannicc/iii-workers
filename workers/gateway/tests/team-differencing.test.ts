@@ -15,15 +15,15 @@ import { audit } from "./differencing/audit.ts";
 import type { Figure } from "./differencing/audit.ts";
 import { answers, calls, callsFile } from "./differencing/drill.ts";
 import type { Seen } from "./differencing/drill.ts";
+import { levelsLeak } from "./differencing/levels.ts";
 import {
   ALONE,
   basePool,
   idle,
   scaled,
   withDraw,
-} from "./differencing/fixture.ts";
-import type { Pool } from "./differencing/fixture.ts";
-import { levelsLeak } from "./differencing/levels.ts";
+} from "./differencing/pool.ts";
+import type { Pool } from "./differencing/pool.ts";
 import {
   certifiedQuarterFigures,
   owners,
@@ -31,6 +31,7 @@ import {
   readingFigure,
 } from "./differencing/readings.ts";
 import type { Gate } from "./differencing/readings.ts";
+import { rulesLeak } from "./differencing/rules-leak.ts";
 
 const here = (file: string) => new URL(file, import.meta.url);
 const sha256 = (bytes: Buffer | string) =>
@@ -178,6 +179,29 @@ test("case 29: what the availability level alone tells about one active member, 
     ["0.50", "0.30", "0.50"]
   );
   assert.equal(measured.bitsPerWindow.toFixed(1), "24.7");
+});
+
+test("case 29 again, under the source-owned level rules: rate against reset, hysteresis, two agreeing closes", () => {
+  const before = levelsLeak();
+  const now = rulesLeak();
+  process.stdout.write(
+    [
+      `case 29 under the level rules: ${now.runs} simulated windows of 300 min, read every minute, one member active`,
+      `  level changes per window: mean ${now.meanChanges.toFixed(2)}, max ${now.maxChanges} (thresholds on what is left: mean ${before.meanChanges.toFixed(2)}, max ${before.maxChanges})`,
+      `  bracket on the member's cumulative draw: median ${now.bracket.median.toFixed(2)}, p10 ${now.bracket.p10.toFixed(2)}, p90 ${now.bracket.p90.toFixed(2)} (before: median ${before.bracket.median.toFixed(2)}, p10 ${before.bracket.p10.toFixed(2)}, p90 ${before.bracket.p90.toFixed(2)})`,
+      `  timing: at most ${now.bitsPerChange.toFixed(1)} bits per change, ${now.bitsPerWindow.toFixed(1)} bits per window (before: ${before.bitsPerChange.toFixed(1)} and ${before.bitsPerWindow.toFixed(1)})`,
+      "",
+    ].join("\n")
+  );
+  assert.equal(now.meanChanges.toFixed(2), "0.48");
+  assert.equal(now.maxChanges, 4);
+  assert.deepEqual(
+    [now.bracket.median, now.bracket.p10, now.bracket.p90].map((share) =>
+      share.toFixed(2)
+    ),
+    ["0.50", "0.10", "0.85"]
+  );
+  assert.equal(now.bitsPerWindow.toFixed(1), "17.0");
 });
 
 // Case 36, the residual accepted under v1: live levels beside a true day total can pin the draw of

@@ -66,6 +66,31 @@ test("a provider shows its level, its account counts and its next reset, and not
   );
   // Windows that start on first use publish no reset: nothing is drawn in its place.
   assert.equal(unknown.nextReset, null);
+  const drawn = healthModel(
+    {
+      incidents: [],
+      providers: [
+        {
+          healthy: 0,
+          level: "unknown",
+          nextResetAt: null,
+          paid: 0,
+          provider: "x",
+        },
+      ],
+    },
+    UTC
+  );
+  const [only] = drawn.providers;
+  assert.equal(only?.nextReset, null);
+  // Every word the model holds, as JSON: no placeholder stands where the reset would be.
+  const text = JSON.stringify(drawn);
+  for (const placeholder of ["", "Unavailable", "—", "–", "-", "n/a"]) {
+    assert.ok(
+      !text.includes(JSON.stringify(placeholder)),
+      `drew ${JSON.stringify(placeholder)} in ${text}`
+    );
+  }
 });
 
 test("no capacity figure reaches what the panel draws, even from a view that carries one", () => {
