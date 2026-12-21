@@ -1,11 +1,11 @@
 """Only fixed labels may leave the private fixture, even on startup failure."""
-import json
 from pathlib import Path
 
 
 def label(output):
     for needle, description in (
         (b"Invalid scratch engine", "scratch engine ownership check"),
+        (b"Could not identify", "scratch engine process identity"),
         (b"did not come up", "engine compose startup"),
         (b"did not register compose", "compose registration"),
         (b"Adding package://secrets", "stock secrets startup"),
@@ -35,30 +35,9 @@ def label(output):
     return "fixture process"
 
 
-def ownership():
-    root = Path("/mnt/proxy/engine/.iii/engine")
-    marker = root / "engine.json"
-    if not marker.is_file():
-        return "missing engine marker"
-    pid = int(json.loads(marker.read_bytes())["pid"])
-    process = Path("/proc") / str(pid)
-    if not process.is_dir():
-        return "engine process absent"
-    if (process / "comm").read_text().strip() != "iii":
-        return "engine process name mismatch"
-    args = (process / "cmdline").read_bytes().split(b"\x00")
-    if not args[0].endswith(b"/iii") and args[0] != b"iii":
-        return "engine executable name mismatch"
-    if args[1:2] != [b"--config"]:
-        return "engine config argument position"
-    if not args[2].startswith(bytes(root / ".iii/compose") + b"/"):
-        return "engine config directory mismatch"
-    return "engine marker, process listing or listener mismatch"
-
-
 def failure():
     output = Path("/mnt/fixture.log").read_bytes()
     engine = Path("/mnt/fixture/run/engine.log")
     if engine.exists():
         output += engine.read_bytes()
-    return "FAIL " + (ownership() if b"Invalid scratch engine" in output else label(output))
+    return "FAIL " + label(output)
