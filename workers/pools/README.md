@@ -4,7 +4,7 @@ This opt-in worker verifies team requests with Access, admits them against pool 
 
 ## Install
 
-Run `pnpm install` at the repository root. Install the Access, Ledger and Events workers from this repository before starting Pools. Use a dedicated operating system account, a private PostgreSQL database for the pool and CLIProxyAPI.
+Pools requires a Linux host with `/usr/bin/python3` and Unix socket peer credentials. Run `pnpm install` at the repository root. Install the Access, Ledger and Events workers from this repository before starting Pools. Use a dedicated operating system account, a private PostgreSQL database for the pool and CLIProxyAPI.
 
 Pools needs stock `secrets` **0.2.6** with a **worker backend** (`backend: { provider: worker, worker: <name> }`). The vault check reads each record's `backend` and requires an exclusive grant to `pools`. A plain `pnpm engine` starts `secrets` 0.2.4, so Pools cannot become ready.
 
@@ -16,14 +16,23 @@ pnpm engine --with '{"worker":"package://secrets","version":"0.2.6","config_over
 
 `pnpm engine stop` removes the override. The next plain start uses the shared 0.2.4 pin again.
 
-To load the bundle on a configured scratch engine, run these commands from the repository root.
+Give the Pools process its own `environment` in Compose. Include `POOLS_SOCKET`, `POOLS_PEER_UID`, `POOLS_PEER_GID` and the team variables under [Configuration](#configuration). Use strings for all values, including numeric IDs. Pass paths to secret files and keep their contents out of Compose.
+
+The following commands load only the Pools bundle on a scratch engine whose dependencies are already running. Run them from the repository root with `POOLS_ENV_JSON` pointing to a private JSON file containing the environment object. Compose passes that object to the worker when it starts.
 
 ```sh
+: "${POOLS_ENV_JSON:?path to the Pools environment JSON}"
 bundle="$(pnpm pack-worker pools)"
 dir="$(mktemp -d)"
 mkdir "$dir/pools"
 tar -xzf "$bundle" -C "$dir/pools"
-pnpm engine --with "$dir/pools"
+pools_container() {
+  node -e '
+    const environment = JSON.parse(require("node:fs").readFileSync(process.env.POOLS_ENV_JSON, "utf8"));
+    console.log(JSON.stringify({ worker: process.argv[1], environment }));
+  ' "$1"
+}
+pnpm engine --with "$(pools_container "$dir/pools")"
 ```
 
 The packaged worker requires Linux peer credentials. Before binding or registering, `requirePeerSupport()` checks that `/usr/bin/python3` can read `SO_PEERCRED`. Each new connection stays paused until `verifyPeer` confirms the Gateway's identity. A failure or timeout closes it. No environment switch enables unverified traffic. The isolated test entry under `tests/` accepts any peer and must stay out of a deployment.
@@ -32,19 +41,21 @@ A frozen owner can retain the `pools` name after its database lease expires. Unt
 
 ## Quickstart
 
-With the worker configured on a scratch engine, check its control response.
+On a configured Linux host, check the worker's control response on the scratch engine. During startup you may see this response.
 
 ```sh
 pnpm call pools::status '{}'
 # { "protocol": 1, "ready": false, "reason": "starting" }
 ```
 
+Once ready, the worker returns `{ "protocol": 1, "ready": true }`.
+
 ## Configuration
 
 The machine supplies these values before the worker starts.
 
 - Set `POOLS_SOCKET` to an unused absolute path in a directory only the worker can write. The socket is created with mode 0660 and removed on shutdown.
-- Set `POOLS_PEER_UID` and `POOLS_PEER_GID` to the Gateway's decimal user and group ids. Use distinct dedicated non-root user ids and the same dedicated primary group. See [unix-peer](https://github.com/JustYannicc/iii-workers/tree/main/packages/unix-peer) for socket directory permissions and mount requirements.
+- Set `POOLS_PEER_UID` and `POOLS_PEER_GID` to the Gateway's decimal user and group ids. Use distinct dedicated non-root user ids and the same dedicated primary group with no other groups. See [unix-peer](https://github.com/JustYannicc/iii-workers/tree/main/packages/unix-peer) for socket directory permissions and mount requirements.
 - Supply the pool files, sockets, origin, backend and limits in [the team configuration](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/src/team/config.ts). Leave `POOL_LISTEN` and `GATEWAY_MODE` unset. `POOL_DRAIN_MS` defaults to 90000 and must be below 120000. See [vault recovery](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md) before replacing a writer.
 - Keep trace payloads disabled. The private listener returns HTTP 404 for Access and console requests.
 

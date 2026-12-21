@@ -69,11 +69,15 @@ test("startup refuses a supplementary group outside the peer group", () => {
     peerOptions(env, 10, linuxPeer(10, 30, [30])),
     peerOptions(env, 10, host)
   );
-  assert.throws(() => peerOptions(env, 10, linuxPeer(10, 30, [30, 31])));
+  assert.throws(() => peerOptions(env, 10, linuxPeer(10, 30, [30, 31])), {
+    message: "Invalid pools peer configuration",
+  });
 });
 
 test("startup refuses an unavailable group list", () => {
-  assert.throws(() => peerOptions(env, 10, { ...host, groups: undefined }));
+  assert.throws(() => peerOptions(env, 10, { ...host, groups: undefined }), {
+    message: "Invalid pools peer configuration",
+  });
 });
 
 test.each([

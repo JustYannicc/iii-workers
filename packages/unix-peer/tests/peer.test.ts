@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import {
   connectManaged,
   requirePeerSupport,
+  validPeerOptions,
   verifyPeer,
 } from "../src/index.ts";
 import type { AcceptPeer } from "../src/index.ts";
@@ -18,6 +19,19 @@ const options = {
 };
 
 const accept: AcceptPeer = async (socket) => await verifyPeer(socket, options);
+
+it("allows only the peer group in the supplementary group list", () => {
+  const uid = 10_002;
+  const gid = 10_004;
+  const peer = { ...options, localUid: uid, expectUid: 10_003, expectGid: gid };
+  const valid = (groups: number[] | undefined) =>
+    validPeerOptions(peer, { platform: "linux", uid, gid, groups });
+  expect(valid([])).toBe(true);
+  expect(valid([gid])).toBe(true);
+  expect(valid([gid, gid])).toBe(true);
+  expect(valid([gid, gid + 1])).toBe(false);
+  expect(valid(undefined)).toBe(false);
+});
 
 it("requires a working Linux peer probe at managed startup", () => {
   let failure: unknown;
