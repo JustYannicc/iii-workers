@@ -18,6 +18,7 @@ import binds
 import build
 import database
 import fixtures
+import host_observer
 import observe
 import renewals
 import routes
@@ -75,10 +76,11 @@ def wait_ready(child, task, log):
 
 
 @contextmanager
-def supervise(host, release, task, mode):
+def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True):
     log = host / (task.name + ".log")
     command = [sys.executable, "-IBSu", "managed/installed.py", "start", "--engine", host / "engine",
-               "--limits", host / "limits.json", "--inputs", host / "inputs", "--task", task,
+               "--limits", host / "limits.json", "--inputs",
+               inputs if inputs is not None else host / "inputs", "--task", task,
                "--pool", "proof", "--origin", "https://console.example.org", mode]
     with log.open("xb") as output:
         child = subprocess.Popen(command, cwd=release, stdout=output, stderr=subprocess.STDOUT,
@@ -89,7 +91,7 @@ def supervise(host, release, task, mode):
             if child.poll() is None:
                 child.terminate()
             result = child.wait(timeout=270)
-            if result:
+            if result and diagnose:
                 for line in log.read_text().splitlines():
                     if line in ("Pools watchdog exit 81 writer_fault", "Pools watchdog exit 82 freshness_expired",
                                 "Pools watchdog exit 83 shutdown_timeout"):
@@ -101,16 +103,20 @@ def supervise(host, release, task, mode):
                     # No service was started. Trace only the checks on a fresh task.
                     subprocess.run([sys.executable, "-IBSu", HERE / "preflight.py", host,
                                     task.with_name("diagnostic"), mode], cwd=release, check=False, timeout=60)
-            assert result == 0 and not (task / "ready").exists()
+            assert result == expected_result and not (task / "ready").exists()
 
 
-def generation(host, release, images, task, revision, previous, check, cluster, *, test_hold=False):
+def generation(host, release, images, task, revision, previous, check, cluster, *,
+               test_hold=False, previous_run_sequence=None):
     before = renewals.counts(cluster)
     mode = "--snapshot-only" if previous == 0 else "--sampling-inputs"
+    host_reader = host_observer.HostObserver(release)
     with supervise(host, release, task, mode) as (child, log):
         project, token = wait_ready(child, task, log)
         assert token > previous
         container = observe.verify(project, images, task, revision, host / "engine", previous != 0)
+        run_sequence = host_reader.active(token, previous_run_sequence, observe.processes(project))
+        print("Private host heartbeat advanced for generation", token)
         if previous == 0:
             sampling.bootstrap(host, release, project, task, container)
             after = 0
@@ -134,7 +140,48 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
         assert project + "_" + volume not in run("docker", "volume", "ls", "-q").splitlines()
     shutil.rmtree(task)
     print("Observer project and disposable task retired")
-    return token
+    host_reader.terminal(token, run_sequence)
+    print("Host observer retained writer exit and stopped run")
+    return token, run_sequence
+
+
+def writer_identity_refusal(host, release, tasks, previous_run_sequence):
+    source = host / "inputs"
+    inputs = host / "inputs-invalid-routing"
+    task = tasks / "invalid-routing"
+    marker = "private_routing_key_diagnostic_must_not_be_published"
+    shutil.copytree(source, inputs, copy_function=shutil.copy2)
+    inputs.chmod(0o700)
+    routing = inputs / "routing.key"
+    routing.write_text(marker, encoding="ascii")
+    routing.chmod(0o600)
+    try:
+        with supervise(host, release, task, "--snapshot-only", inputs=inputs,
+                       expected_result=1, diagnose=False) as (child, log):
+            assert child.wait(timeout=270) == 1
+        log_text = log.read_text()
+        host_observer.require(marker not in log_text,
+                              "Supervisor output exposed the synthetic routing key")
+        project_lines = [line for line in log_text.splitlines()
+                         if re.fullmatch(r"Managed task project managed-[0-9a-f]{24}", line)]
+        assert project_lines
+        project = project_lines[0].split()[-1]
+        assert not observe.containers(project)
+        assert not run("docker", "volume", "ls", "-q", "--filter",
+                       "label=com.docker.compose.project=" + project)
+        task_plan = json.loads((task / "task.json").read_bytes())
+        for service in task_plan["services"].values():
+            for mount in service["volumes"]:
+                source_path = Path(mount["source"])
+                assert not host_observer.overlaps_operator(source_path)
+                assert not host_observer.overlaps_operator(source_path.resolve())
+                assert not host_observer.overlaps_operator(mount["target"])
+        observer = host_observer.HostObserver(release)
+        observer.writer_refusal(72, "writer_identity_refused", previous_run_sequence, marker)
+        print("Malformed synthetic routing key produced only writer identity refusal 72")
+    finally:
+        shutil.rmtree(inputs, ignore_errors=True)
+        shutil.rmtree(task, ignore_errors=True)
 
 
 def node_trust(host, ca):
@@ -194,15 +241,27 @@ def exercise(work, host, tasks):
             "ACCESS_CONFIG_FILE": str(inputs / "access.json")})
         assert "Both logins reach public.events_admin_outbox." in result
         print("Packaged two-login outbox check passed")
-        token = generation(host, release, first, tasks / "initial", 1, 0, check, cluster)
+        token, run_sequence = generation(
+            host, release, first, tasks / "initial", 1, 0, check, cluster,
+        )
         print("Enabling sampling from the same unpacked release with a fresh task")
-        token = generation(host, release, first, tasks / "enabled", 1, token, check, cluster)
+        token, run_sequence = generation(
+            host, release, first, tasks / "enabled", 1, token, check, cluster,
+            previous_run_sequence=run_sequence,
+        )
         replacement, second = install(work, host, approved[1], 2, 2)
         assert all(second[role] != ref for role, ref in first.items())
-        token = generation(host, replacement, second, tasks / "replacement", 2, token, check, cluster)
+        token, run_sequence = generation(
+            host, replacement, second, tasks / "replacement", 2, token, check, cluster,
+            previous_run_sequence=run_sequence,
+        )
         rollback, previous = install(work, host, approved[0], 1, 3)
         assert previous == first
-        generation(host, rollback, previous, tasks / "rollback", 1, token, check, cluster, test_hold=True)
+        token, run_sequence = generation(
+            host, rollback, previous, tasks / "rollback", 1, token, check, cluster,
+            test_hold=True, previous_run_sequence=run_sequence,
+        )
+        writer_identity_refusal(host, replacement, tasks, run_sequence)
 
 
 def main():
