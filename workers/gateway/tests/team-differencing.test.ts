@@ -181,29 +181,35 @@ test("case 29: what the availability level alone tells about one active member, 
   assert.equal(measured.bitsPerWindow.toFixed(1), "24.7");
 });
 
-test("case 29 again, under the source-owned level rules: rate against reset, hysteresis, two agreeing closes", () => {
+test("case 29 again, under the Watch worker's own level rules: rate against reset, hysteresis, two agreeing closes", () => {
   const before = levelsLeak();
   const now = rulesLeak();
   process.stdout.write(
     [
-      `case 29 under the level rules: ${now.runs} simulated windows of 300 min, read every minute, one member active`,
+      `case 29 under the Watch worker's level rules: ${now.runs} simulated windows of 300 min, read every minute, one member active`,
       `  level changes per window: mean ${now.meanChanges.toFixed(2)}, max ${now.maxChanges} (thresholds on what is left: mean ${before.meanChanges.toFixed(2)}, max ${before.maxChanges})`,
       `  bracket on the member's cumulative draw: median ${now.bracket.median.toFixed(2)}, p10 ${now.bracket.p10.toFixed(2)}, p90 ${now.bracket.p90.toFixed(2)} (before: median ${before.bracket.median.toFixed(2)}, p10 ${before.bracket.p10.toFixed(2)}, p90 ${before.bracket.p90.toFixed(2)})`,
       `  timing: at most ${now.bitsPerChange.toFixed(1)} bits per change, ${now.bitsPerWindow.toFixed(1)} bits per window (before: ${before.bitsPerChange.toFixed(1)} and ${before.bitsPerWindow.toFixed(1)})`,
       "",
     ].join("\n")
   );
-  assert.equal(now.meanChanges.toFixed(2), "0.48");
+  assert.equal(now.meanChanges.toFixed(2), "0.32");
   assert.equal(now.maxChanges, 4);
   assert.deepEqual(
     [now.bracket.median, now.bracket.p10, now.bracket.p90].map((share) =>
       share.toFixed(2)
     ),
-    ["0.50", "0.10", "0.85"]
+    ["0.55", "0.17", "0.95"]
   );
   assert.equal(now.bitsPerWindow.toFixed(1), "17.0");
 });
 
+// The replay cutoff, the second residual accepted under v1: each read replays at most the latest
+// 192 quarter closes (48 hours) and starts at unknown. If a provider's candidate alternates for
+// longer than that without two consecutive closes agreeing, the last confirming pair falls out of
+// the replay and the newest close alone can decide the level, or leave it unknown, so a single
+// threshold crossing can show at one close without the usual two-close confirmation.
+//
 // Case 36, the residual accepted under v1: live levels beside a true day total can pin the draw of
 // a window where one member worked alone. Two reset windows that each start full and each hit the
 // same threshold, with a day total equal to twice that threshold, admit exactly one split of the

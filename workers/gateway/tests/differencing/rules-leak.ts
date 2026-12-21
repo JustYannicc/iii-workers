@@ -1,20 +1,27 @@
-// What an observer learns of one active member's draw from the level the source-owned rules
-// publish (level-rules.ts), in the same model as levels.ts: the pool's limit is 1 per reset window
-// of 300 minutes, which opens at minute 0; exactly one member draws, with the same bursty sessions
-// from the same seed; the observer reads the level every minute and knows nobody else is active.
-// The level is evaluated only at quarter closes and changes only when two consecutive closes agree.
+// What an observer learns of one active member's draw from the level the Watch worker publishes,
+// by its own rules (its view builder `pageStatus` and window projection, run as they are), in the
+// same model as levels.ts: one account with one window of 300 minutes that opens at minute 0 and
+// starts full; exactly one member draws, with the same bursty sessions from the same seed; one
+// regular capture at every quarter close; the observer reads the level every minute and knows
+// nobody else is active.
 //
-// Per window it reports the level changes seen, the bracket on the member's cumulative draw, and
-// the information in the changes' timing. The bracket at a close is the set of cumulative draws,
-// at or above what earlier changes ruled out, for which the rules give the published level; it
-// ignores the slack a single disagreeing close leaves, so it can only overstate what is learned.
-import { afterClose, windowLevel } from "./level-rules.ts";
-import type { Level, Published } from "./level-rules.ts";
+// Per window it reports the level changes seen after the first confirmed level (each window's
+// replay starts at unknown and confirms on two agreeing closes), the bracket on the member's
+// cumulative draw, and the information in the changes' timing. The bracket at a close is the set
+// of cumulative draws, at or above what earlier changes ruled out, for which Watch's projection
+// gives the published level (all of them while it is still unknown); it ignores the slack a
+// single disagreeing close leaves, so it can only overstate what is learned.
+import { projection } from "../../../watch/src/page-quarters.ts";
+import { pageStatus } from "../../../watch/src/page-status.ts";
+import type { Reading } from "../../../watch/src/readings.ts";
 
 const WINDOW_MINUTES = 300;
 const CLOSE_MINUTES = 15;
 const MINUTE = 60_000;
-const GRID = 1000;
+const LIMIT = 1_000_000;
+const GRID = 100;
+// A quarter boundary: the window opens here.
+const OPENS = Date.UTC(2026, 0, 5, 0, 0);
 
 /** A reproducible sequence: the same seed, the same windows, as levels.ts. */
 const generator = (start: number) => {
@@ -55,30 +62,57 @@ const drawOver = (random: () => number) => {
   return draw;
 };
 
-const levelFor = (drawn: number, close: number, previous?: Level) =>
-  windowLevel(
-    {
-      drawn,
-      kind: "active",
-      remaining: 1 - drawn,
-      sinceReset: close * MINUTE,
-      toReset: (WINDOW_MINUTES - close) * MINUTE,
-    },
-    previous
-  );
+/** The capture at a close, `drawn` being the share of the limit used since the window opened. */
+const captureAt = (close: number, drawn: number): Reading => {
+  const at = OPENS + close * MINUTE;
+  return {
+    at,
+    regular: true,
+    routes: [
+      {
+        account: "only",
+        billing: "quota",
+        connected: true,
+        healthy: true,
+        maxStreams: 4,
+        model: "model-a",
+        observedAt: at,
+        provider: "p",
+        streams: 0,
+        windows: [
+          {
+            bucket: "window",
+            cadence: "fixed",
+            kind: "quota",
+            limit: LIMIT,
+            observedAt: at,
+            periodMs: WINDOW_MINUTES * MINUTE,
+            remaining: Math.max(0, Math.round((1 - drawn) * LIMIT)),
+            reserved: 0,
+            resetAt: OPENS + WINDOW_MINUTES * MINUTE,
+            shared: false,
+            unit: "tokens",
+          },
+        ],
+      },
+    ],
+  };
+};
 
-/** The draws from `low` up for which the rules give `level` at `close`: their extent. */
-const consistent = (
-  level: Level,
-  close: number,
-  previous: Level | undefined,
-  low: number
-) => {
+/** The draws from `low` up for which Watch's projection gives `level` at `close`: their extent. */
+const consistent = (level: string, close: number, low: number) => {
+  if (level === "unknown") {
+    return { max: 1, min: low };
+  }
+  const adverse = level === "tight" || level === "exhausted";
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (let step = Math.ceil(low * GRID); step <= GRID; step += 1) {
     const drawn = step / GRID;
-    if (levelFor(drawn, close, previous) === level) {
+    const at = OPENS + close * MINUTE;
+    if (
+      projection("p", captureAt(close, drawn), at, adverse, new Map()) === level
+    ) {
       min = Math.min(min, drawn);
       max = Math.max(max, drawn);
     }
@@ -87,8 +121,8 @@ const consistent = (
 };
 
 const observe = (draw: readonly number[]) => {
-  let state: Published | undefined;
-  let windowBefore: Level | undefined;
+  const history: Reading[] = [];
+  let before: string | undefined;
   let changes = 0;
   let low = 0;
   const widths: number[] = [];
@@ -97,15 +131,17 @@ const observe = (draw: readonly number[]) => {
     close < WINDOW_MINUTES;
     close += CLOSE_MINUTES
   ) {
-    const before = state?.level;
-    const candidate = levelFor(draw[close] ?? 0, close, windowBefore);
-    windowBefore = candidate;
-    state = afterClose(state, candidate);
-    const changed = before !== undefined && state.level !== before;
+    history.push(captureAt(close, draw[close] ?? 0));
+    const now = OPENS + close * MINUTE;
+    const level =
+      pageStatus({ history, incidents: [], now }).providers[0]?.level ??
+      "unknown";
+    const changed =
+      before !== undefined && before !== "unknown" && level !== before;
     if (changed) {
       changes += 1;
     }
-    const seen = consistent(state.level, close, before, low);
+    const seen = consistent(level, close, low);
     if (changed && Number.isFinite(seen.min)) {
       low = Math.max(low, seen.min);
     }
@@ -114,6 +150,7 @@ const observe = (draw: readonly number[]) => {
     for (let minute = 0; minute < CLOSE_MINUTES; minute += 1) {
       widths.push(width);
     }
+    before = level;
   }
   return { changes, widths };
 };

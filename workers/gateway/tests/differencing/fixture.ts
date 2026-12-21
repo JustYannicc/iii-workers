@@ -1,27 +1,24 @@
-// A stand-in for watch::status that answers from the synthetic pool (pool.ts) as v1 does. It
-// publishes per provider the level, by the source-owned rules (level-rules.ts) at quarter closes,
-// the account counts, the next reset (a calendar window's, which depends on the calendar only; a
-// window that starts on first use publishes none) and incidents from independent checks, and no
-// exact capacity figure: `deficit`, `exhaustionAt`, `exactAt` and `unit` are always null.
-// readings.ts says where a gated exact reading would fall, for the audit's controls.
+// The synthetic pool (pool.ts) as the Watch worker records it: one regular capture at every
+// quarter close (and one at the moment asked, between closes), each route with its window's
+// balance, so Watch's own view builder (`pageStatus`) and handler (`statusLive`) answer from it.
+// Nothing here decides a level, a reset or a count: Watch does, by its own rules.
+import { Effect } from "effect";
+
+// The Watch worker's own view builder and handler, run as they are; its package exports neither,
+// so they are read from its source.
+import type { PageReading } from "../../../watch/src/page-status.ts";
+import { pageStatus } from "../../../watch/src/page-status.ts";
 import type {
-  IncidentView,
-  ProviderView,
-  StatusView,
-} from "../../src/team/panels-contract.ts";
-import {
-  accountLevel,
-  afterClose,
-  providerLevel,
-  windowLevel,
-} from "./level-rules.ts";
-import type { Level, Published, WindowEvidence } from "./level-rules.ts";
+  Reading,
+  RouteReading,
+  WindowReading,
+} from "../../../watch/src/readings.ts";
+import { statusLive } from "../../../watch/src/status.ts";
 import {
   activeIn,
   certified,
   DAY,
   drawsOn,
-  END,
   PROVIDERS,
   QUARTER,
   quarters,
@@ -81,65 +78,137 @@ export const windowAt = (pool: Pool, name: string, at: number) => {
   );
 };
 
-const evidenceAt = (
-  pool: Pool,
-  name: string,
-  provider: Provider,
-  close: number
-): WindowEvidence => {
-  const window = windowAt(pool, name, close);
-  if (window === null) {
-    return { kind: "idle" };
-  }
+const drawnIn = (pool: Pool, name: string, from: number, to: number) => {
   let drawn = 0;
   for (const draw of draws(pool, name)) {
-    if (draw.at >= window.start && draw.at < close) {
+    if (draw.at >= from && draw.at < to) {
       drawn += draw.amount;
     }
   }
+  return drawn;
+};
+
+/** The provider's window as a capture at `at` would observe it. */
+const windowReading = (
+  pool: Pool,
+  name: string,
+  provider: Provider,
+  at: number
+): WindowReading => {
+  const base = {
+    bucket: `${name}-limit`,
+    kind: "quota",
+    limit: provider.limit,
+    observedAt: at,
+    reserved: 0,
+    shared: provider.accounts.length > 1,
+    unit: "tokens",
+  } as const;
+  const window = windowAt(pool, name, at);
+  if (provider.reset.kind === "calendar-day" && window !== null) {
+    return {
+      ...base,
+      cadence: "calendar_day",
+      periodMs: DAY,
+      remaining: Math.max(
+        0,
+        provider.limit - drawnIn(pool, name, window.start, at)
+      ),
+      resetAt: window.end,
+      timeZone: "UTC",
+    };
+  }
+  const period =
+    provider.reset.kind === "first-use" ? provider.reset.period : DAY;
+  if (window === null) {
+    // Not started, or expired: the last reset that passed, if any.
+    const passed = firstUseWindows(pool, name).findLast(
+      (each) => each.end <= at
+    );
+    return {
+      ...base,
+      cadence: "fixed",
+      periodMs: period,
+      remaining: provider.limit,
+      resetAt: passed?.end ?? null,
+    };
+  }
   return {
-    drawn,
-    kind: "active",
-    remaining: provider.limit - drawn,
-    sinceReset: close - window.start,
-    toReset: window.end - close,
+    ...base,
+    cadence: "fixed",
+    periodMs: period,
+    remaining: Math.max(
+      0,
+      provider.limit - drawnIn(pool, name, window.start, at)
+    ),
+    resetAt: window.end,
   };
 };
 
-const timelines = new WeakMap<Pool, Map<string, ReadonlyMap<number, Level>>>();
+const captureAt = (pool: Pool, at: number): Reading => ({
+  at,
+  regular: true,
+  routes: [...PROVIDERS].flatMap(([name, provider]) => {
+    const windows = [windowReading(pool, name, provider, at)];
+    return provider.accounts.map((account): RouteReading => ({
+      account,
+      billing: "quota",
+      connected: true,
+      healthy: true,
+      maxStreams: 4,
+      model: "model-a",
+      observedAt: at,
+      provider: name,
+      streams: 0,
+      windows,
+    }));
+  }),
+});
 
-/** The published level at every quarter close of the pool's span, for one provider. */
-const timeline = (pool: Pool, name: string) => {
-  const known =
-    timelines.get(pool) ?? new Map<string, ReadonlyMap<number, Level>>();
-  timelines.set(pool, known);
-  const cached = known.get(name);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const levels = new Map<number, Level>();
-  const provider = PROVIDERS.get(name);
-  let state: Published | undefined;
-  let windowBefore: Level | undefined;
-  for (const close of quarters(START + QUARTER, END + QUARTER)) {
-    if (provider !== undefined) {
-      // One account with one window per provider here.
-      const window = windowLevel(
-        evidenceAt(pool, name, provider, close),
-        windowBefore
-      );
-      windowBefore = window;
-      state = afterClose(state, providerLevel([accountLevel([window])]));
-      levels.set(close, state.level);
-    }
-  }
-  known.set(name, levels);
-  return levels;
+const captures = new WeakMap<Pool, Map<number, Reading>>();
+
+const captured = (pool: Pool, at: number) => {
+  const known = captures.get(pool) ?? new Map<number, Reading>();
+  captures.set(pool, known);
+  const found = known.get(at) ?? captureAt(pool, at);
+  known.set(at, found);
+  return found;
 };
 
-/** The level the rules publish for a provider at `now`: as of the last quarter close. */
-export const levelAt = (pool: Pool, name: string, now: number): Level =>
-  timeline(pool, name).get(floorQuarter(now)) ?? "unknown";
+// From an independent health check, with no member's requests behind it.
+const HEARTBEAT = {
+  kind: "heartbeat",
+  openedAt: START,
+  provider: "codex",
+  severity: "warning",
+  updatedAt: START,
+} as const;
+
+/** What Watch reads for a page at `now`: every quarter close's capture since the pool began. */
+export const pageReadingAt = (pool: Pool, now: number): PageReading => {
+  const closes = quarters(START + QUARTER, floorQuarter(now) + QUARTER).map(
+    (close) => captured(pool, close)
+  );
+  return {
+    history:
+      now === floorQuarter(now) ? closes : [...closes, captured(pool, now)],
+    incidents: [HEARTBEAT],
+    now,
+  };
+};
+
+/** What Watch's view builder answers at `now`. */
+export const statusAt = (pool: Pool, now: number) =>
+  pageStatus(pageReadingAt(pool, now));
+
+/** The level Watch's rules publish for a provider at `now`. */
+export const levelAt = (pool: Pool, name: string, now: number) =>
+  statusAt(pool, now).providers.find((provider) => provider.provider === name)
+    ?.level ?? "unknown";
+
+/** Watch's own handler, reading the pool at the clock it is handed. */
+export const watchHandler = (pool: Pool, clock: { readonly now: number }) =>
+  statusLive(Effect.sync(() => pageReadingAt(pool, clock.now)));
 
 /** The quarters since the provider's window opened, up to `now`'s quarter. */
 const quartersSinceReset = (pool: Pool, name: string, now: number) => {
@@ -162,44 +231,3 @@ export const fewestActive = (pool: Pool, name: string, now: number) =>
       (quarter) => activeIn(pool, name, quarter).length
     )
   );
-
-// Healthy counts accounts by connection and health-check state only: quota exhaustion, rate-limit
-// holds and saturation never change it, so it is fixed per provider here.
-const providerAt = (
-  pool: Pool,
-  name: string,
-  provider: Provider,
-  now: number
-): ProviderView => ({
-  deficit: null,
-  exactAt: null,
-  exhaustionAt: null,
-  healthy: provider.healthy,
-  level: levelAt(pool, name, now),
-  // A first-use window publishes no reset; a calendar window's depends on the calendar only.
-  nextResetAt:
-    provider.reset.kind === "calendar-day"
-      ? (windowAt(pool, name, now)?.end ?? null)
-      : null,
-  paid: provider.paid,
-  provider: name,
-  unit: null,
-});
-
-// From an independent health check, with no member's requests behind it.
-const HEARTBEAT: IncidentView = {
-  kind: "heartbeat",
-  openedAt: null,
-  provider: "codex",
-  severity: "warning",
-  updatedAt: null,
-};
-
-/** What the stand-in answers at `now`: no usage incident, since no exact figure is published. */
-export const statusAt = (pool: Pool, now: number): StatusView => ({
-  asOf: floorQuarter(now),
-  incidents: [HEARTBEAT],
-  providers: [...PROVIDERS].map(([name, provider]) =>
-    providerAt(pool, name, provider, now)
-  ),
-});

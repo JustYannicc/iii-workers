@@ -1,23 +1,23 @@
-// The gateway's team panels against a stand-in for the Watch worker: two workers on one memory
-// state, the gateway calling watch::status through the engine as it would on a real one, and the
+// The gateway's team panels against the Watch worker's handler or a stand-in for it: two workers on
+// one memory state, the gateway calling watch::status through the engine as it would on a real one, and the
 // page calling the gateway under a console tab's name.
-import { Effect, Exit, Layer, Schema, Scope } from "effect";
-import type { Context } from "effect";
+import { Context, Effect, Exit, Layer, Schema, Scope } from "effect";
 import {
   call,
-  CallFailed,
   CurrentInvocation,
   memoryState,
   serve,
   testLayer,
 } from "iii-effect";
-import type { FunctionSpec, IIIWorker, Implementation } from "iii-effect";
+import type { EvlogLogger, FunctionSpec, Implementation } from "iii-effect";
+import { IIIWorker } from "iii-effect/client";
 import { onTestFinished } from "vitest";
+import { status } from "watch/contracts";
 
 import { teamHealthLive } from "../src/team/panel-health.ts";
 import { teamHealth } from "../src/team/panels-contract.ts";
 import type { StatusView } from "../src/team/panels-contract.ts";
-import { TeamPool, watchStatus } from "../src/team/pending-sources.ts";
+import { TeamPool } from "../src/team/pending-sources.ts";
 
 const asSent = Schema.toCodecJson(Schema.Unknown);
 
@@ -56,19 +56,22 @@ export interface World {
  * whether the gateway serves a team pool.
  */
 export const worldOf = async <I, O, E>(
-  source: Implementation<I, O, E, never>,
-  pool: Layer.Layer<TeamPool>
+  source: Implementation<I, O, E, EvlogLogger>,
+  pool: Layer.Layer<TeamPool>,
+  // The name the engine gives the gateway at the Watch worker; another worker's, to see a refusal.
+  callerName = "gateway"
 ): Promise<World> => {
   const state = memoryState();
   const watch: Context.Context<IIIWorker> = await build(
     serve(source).pipe(
       Layer.provideMerge(
-        testLayer({ caller: { worker: "gateway" }, name: "watch", state })
+        testLayer({ caller: { worker: callerName }, name: "watch", state })
       )
     )
   );
-  // The engine hands the call to the Watch worker as it was sent.
-  const decodeInput = Schema.decodeUnknownEffect(watchStatus.json.input);
+  // The engine hands the call to the Watch worker as it was sent, and its answer or failure back
+  // as the Watch worker sent it.
+  const watchWorker = Context.get(watch, IIIWorker);
   const sourceAsked: string[] = [];
   const gateway: Context.Context<IIIWorker> = await build(
     serve(teamHealthLive).pipe(
@@ -77,25 +80,22 @@ export const worldOf = async <I, O, E>(
         testLayer({
           caller: { worker: "browser:console-1" },
           intercept: ({ functionId, payload }, proceed) =>
-            functionId === watchStatus.id
+            functionId === status.id
               ? Effect.sync(() => {
                   sourceAsked.push(JSON.stringify(payload));
                 }).pipe(
-                  Effect.andThen(decodeInput(payload)),
-                  Effect.mapError(
-                    (issue) =>
-                      new CallFailed({
-                        code: "invalid_input",
-                        functionId,
-                        message: issue.message,
-                      })
-                  ),
-                  Effect.flatMap((input) =>
-                    call(undecoded(watchStatus), input)
+                  Effect.andThen(
+                    watchWorker.invoke({
+                      dispatch: "remote",
+                      functionId,
+                      metadata: undefined,
+                      namespace: undefined,
+                      payload,
+                      timeout: undefined,
+                    })
                   ),
                   // Arriving at the Watch worker from the gateway, as the engine names it.
-                  Effect.provideService(CurrentInvocation, undefined),
-                  Effect.provide(watch)
+                  Effect.provideService(CurrentInvocation, undefined)
                 )
               : proceed,
           name: "gateway",
@@ -109,7 +109,6 @@ export const worldOf = async <I, O, E>(
     healthSent: () =>
       call(undecoded(teamHealth), {}).pipe(Effect.provide(gateway)),
     sourceAsked,
-    sourceSent: () =>
-      call(undecoded(watchStatus), {}).pipe(Effect.provide(watch)),
+    sourceSent: () => call(undecoded(status), {}).pipe(Effect.provide(watch)),
   };
 };

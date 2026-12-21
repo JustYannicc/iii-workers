@@ -4,13 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { Effect, Schema } from "effect";
-import { implement } from "iii-effect";
-import type { Implementation } from "iii-effect";
+import type { EvlogLogger, Implementation } from "iii-effect";
+import { status } from "watch/contracts";
+import type { StatusView } from "watch/report";
 
-import type { StatusView } from "../../src/team/panels-contract.ts";
-import { watchStatus } from "../../src/team/pending-sources.ts";
 import { configured, worldOf } from "../team-world.ts";
-import { levelAt, statusAt } from "./fixture.ts";
+import { levelAt, watchHandler } from "./fixture.ts";
 import { CLOCKS } from "./pool.ts";
 import type { Pool } from "./pool.ts";
 
@@ -32,24 +31,24 @@ export const calls = Schema.decodeUnknownSync(Schema.fromJsonString(Calls))(
   callsFile
 );
 
-const health = calls.filter((call) => call.fn === watchStatus.id);
+const health = calls.filter((call) => call.fn === status.id);
 
 /** What watch::status is asked: nothing. */
-export type Asked = (typeof watchStatus.json.input)["Type"];
+export type Asked = (typeof status.json.input)["Type"];
+
+/** How watch::status fails, as the Watch worker declares it. */
+export type Refused = NonNullable<typeof status.json.error>["Type"];
 
 /** A source of watch::status that reads the clock it is handed. */
 export type Source<I, O, E> = (clock: {
   readonly now: number;
-}) => Implementation<I, O, E, never>;
+}) => Implementation<I, O, E, EvlogLogger>;
 
-/**
- * What answers watch::status behind the gateway: the stand-in over the synthetic pool, as v1
- * answers. Swap this line for the Watch worker's own handler once it lands.
- */
+/** What answers watch::status behind the gateway: the Watch worker's own handler, over the pool. */
 export const watchStatusSource =
-  (pool: Pool): Source<Asked, StatusView, never> =>
+  (pool: Pool): Source<Asked, StatusView, Refused> =>
   (clock) =>
-    implement(watchStatus, () => Effect.sync(() => statusAt(pool, clock.now)));
+    watchHandler(pool, clock);
 
 /** Every watch::status call of the list, through gateway::team::health, by clock. */
 export const answersFrom = async <I, O, E>(source: Source<I, O, E>) => {
