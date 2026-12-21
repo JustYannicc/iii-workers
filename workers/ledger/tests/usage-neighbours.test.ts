@@ -107,10 +107,8 @@ test("identical usage needs a pool certificate and separate team evidence", () =
   };
   rows.set(bucket, { certificate, cells });
   const released = answer().current;
-  assert.deepEqual(released.pool, { requests: 6, tokens: 607 });
-  assert.deepEqual(released.teams, [
-    { team: "blue", totals: { requests: 3, tokens: 307 } },
-  ]);
+  assert.deepEqual(released.pool, { tokens: 607 });
+  assert.deepEqual(released.teams, [{ team: "blue", totals: { tokens: 307 } }]);
   const poolOnly = { ...certificate, teams: [] };
   rows.set(bucket, { certificate: poolOnly, cells });
   assert.deepEqual(answer().current, { ...released, teams: [] });
@@ -160,8 +158,8 @@ test.each(days)(
     changed.cells.push(cell("blue", 1));
     rows.set(bucket, changed);
     assert.notEqual(JSON.stringify(answer()), reference);
-    assert.equal(answer().current.pool?.requests, 11);
-    assert.equal(answer().current.teams[0]?.totals.requests, 7);
+    assert.equal(answer().current.pool?.tokens, 1100);
+    assert.equal(answer().current.teams[0]?.totals.tokens, 700);
     assert.deepEqual(answer(false).current.teams, []);
   }
 );
@@ -173,7 +171,7 @@ test.each([7, 30, 90] as const)(
     const bucket = now - fullDay;
     rows.set(bucket - fullDay, certified(bucket - fullDay));
     const reference = answer().current;
-    assert.equal(reference.pool?.requests, 10);
+    assert.equal(reference.pool?.tokens, 1000);
     assert.equal(reference.tokensPerPersonPerDay, 1000 / (9 * length));
     for (const i of [0, 1, 95]) {
       const start = bucket + i * quarter;
@@ -189,7 +187,7 @@ test("only observed idle days show zero, including when the final seal certifies
   const { rows, answer } = history(1);
   const bucket = now - fullDay;
   const idle = answer().current;
-  assert.equal(idle.pool?.requests, 0);
+  assert.equal(idle.pool?.tokens, 0);
   assert.equal(idle.state, "complete");
   rows.delete(bucket);
   const missing = answer().current;
@@ -218,7 +216,7 @@ test("team figures exclude days without their own quarter certificate", () => {
       JSON.stringify(answer().current.teams),
       JSON.stringify(before.teams)
     );
-    assert.equal(answer().current.pool?.requests, 14 + requests);
+    assert.equal(answer().current.pool?.tokens, (14 + requests) * 100);
   }
 });
 
@@ -251,7 +249,7 @@ test("a team's excluded quarter cannot move its daily figure even in a certified
     },
     cells: [cell("blue", 1), cell("green", 4)],
   });
-  assert.equal(answer().current.pool?.requests, 15);
+  assert.equal(answer().current.pool?.tokens, 1500);
   assert.equal(
     JSON.stringify(answer().current.teams),
     JSON.stringify(reference.teams)
@@ -278,10 +276,8 @@ test("a second model's public rate cannot turn cost and input into a lone member
     cells: [first, second, cell("green", 3)],
   });
   const { pool, teams } = answer().current;
-  assert.deepEqual(teams, [
-    { team: "blue", totals: { requests: 4, tokens: 57 } },
-  ]);
-  assert.deepEqual(pool, { requests: 7, tokens: 357 });
+  assert.deepEqual(teams, [{ team: "blue", totals: { tokens: 57 } }]);
+  assert.deepEqual(pool, { tokens: 357 });
   assert.deepEqual(Object.keys(answer().current).toSorted(), [
     "from",
     "pool",
@@ -308,8 +304,8 @@ test("admission-only seals cannot certify a day or a team", () => {
   assert.equal(answer().current.state, "missing");
   assert.deepEqual(summedQuarters([legacy], "all"), []);
   rows.set(bucket - quarter, certified(bucket - quarter));
-  assert.equal(answer().current.pool?.requests, 10);
-  assert.equal(answer().current.teams[0]?.totals.requests, 6);
+  assert.equal(answer().current.pool?.tokens, 1000);
+  assert.equal(answer().current.teams[0]?.totals.tokens, 600);
 });
 
 test("an unknown token measurement cannot turn into a smaller published sum", () => {
@@ -322,29 +318,24 @@ test("an unknown token measurement cannot turn into a smaller published sum", ()
   assert.equal(answer().current.state, "missing");
 });
 
-test("tokens per request is derived only from complete group sums", () => {
+test("the pool average scales the same total and the team remainder stays whole", () => {
   const { rows, answer } = history(1);
   const bucket = now - quarter;
-  const previous = certified(bucket - fullDay);
   const current = certified(bucket);
   const [blue, green] = current.cells;
   assert.ok(blue && green);
   blue.summary.input = 60;
-  green.summary.input = 100;
+  green.summary.input = 102;
   rows.set(bucket, current);
-  rows.set(bucket - fullDay, previous);
+  rows.set(bucket - fullDay, certified(bucket - fullDay));
   const report = answer();
-  const { pool } = report.current;
+  const { pool, tokensPerPersonPerDay } = report.current;
   const team = report.current.teams[0]?.totals;
-  const before = report.previous.pool;
-  assert.ok(pool && team && before);
-  assert.equal(pool.tokens / pool.requests, 16);
-  assert.equal(before.tokens / before.requests, 100);
-  assert.equal(team.tokens / team.requests, 10);
-  // The remainder is the whole certified green group. The previous
-  // period has no shared requests with either team today.
-  assert.equal(
-    (pool.tokens - team.tokens) / (pool.requests - team.requests),
-    25
-  );
+  assert.ok(pool && team);
+  assert.equal(pool.tokens, 162);
+  assert.equal(tokensPerPersonPerDay, 18);
+  assert.equal(team.tokens, 60);
+  assert.equal(pool.tokens - team.tokens, 102);
+  assert.equal(report.previous.pool?.tokens, 1000);
+  assert.equal(report.previous.tokensPerPersonPerDay, 1000 / 9);
 });

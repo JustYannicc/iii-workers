@@ -50,33 +50,6 @@ A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exc
 - `ledger::maintain` runs only on the scheduled tick when enabled. A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
 - `ledger::usage::report` is an internal read for the gateway. It compares the last 1, 7, 30 or 90 complete local days with the preceding period of the same length.
 
-## Dashboard usage
-
-**This report requires seals written after the gateway switched to certifying completed usage.** A `witnessVersion: 1` certificate requires at least three distinct people who each completed a final, non-denied request with known positive token usage in the certified group. Older seals count admissions and cannot certify usage for this report.
-
-Set one fixed `LEDGER_ZONE` for the dataset, shared by sealing and reading. Each comparison ends at local midnight. A clock change can give the periods different elapsed lengths (`unequalExposure`). Only `days` is a request parameter.
-
-The report uses `POOL_DATABASE_URL_FILE` even with maintenance off. A reporting role needs only SELECT on `ledger_intervals`. Each call opens a read-only session. The gateway name check is routing hygiene. Worker names do not authenticate callers. Ledger applies all withholding before returning a result.
-
-The pool and each released team show only logical `requests` and total `tokens`. Each final attempt counts as one request. Tokens include input and output from every attempt in the released group, including known partial usage from non-final attempts. Cache reads and writes are already included in input. The pool alone includes `tokensPerPersonPerDay`, the released token total divided by enrolled person-days. A zero denominator gives null.
-
-**The day total covers certified quarters only.** It undercounts by what one or two people used alone. In a small pool many days can be unavailable because at least three people must share a quarter-hour. The day certificate changes no published number in this mode. The internal `all` mode can use that certificate on the final seal to sum the whole day. No published function or setting selects it.
-
-A sealed idle day shows zero. Missing seals, incomplete token measurements in a selected quarter and activity without an eligible quarter all give `missing` with no figures. Longer windows add only available days. A window with no eligible activity shows zero only if every day was observed idle.
-
-When breakdowns are enabled, a team contributes only in quarters certified for that team. Ledger always holds back one certified team per day, chosen by name, even if every team qualified. Subtracting the visible teams from the pool therefore leaves at least one certified group. A team held back on any day stays hidden for the window.
-
-Ledger sends the same full local days to `access::enrollment::daily`, at most 180 in one call. The pool's denominator sums the closing enrollment for every day in the period. No team headcount is available. A missing or mismatched history, database failure or refused caller gives `UsageUnavailable` with a fixed message.
-
-| Withheld | Reason |
-| --- | --- |
-| Failures, blocked requests and throttles | One person can account for every event in a category. |
-| Attempts and retries | Subtracting logical requests from attempts gives retries. |
-| Input, output and cache splits | A sparse category can be read directly or recovered by subtraction. |
-| Estimated and actual charges, cache costs and savings | Public rates and token totals can isolate one model's usage. |
-| Peaks, percentiles and speed | A single request can determine the result. |
-| Provider and model breakdowns | These remain a known gap. Crossed with teams or pool totals, a small group can be isolated. |
-
 ## Weekly tool counts
 
 `ledger::tools::report {}` returns `clients` (the supported counting methods) and four Monday–Sunday `weeks`, oldest first. The window moves at Tuesday 00:00 UTC after a day for late uploads, by the database clock. A caller cannot select dates, a team or a client. A missing week and a withheld week look identical. Both have the Monday date, null `count`, `recognized` and `failures`, and empty `actions`. Null never means zero. The same applies to an unreadable release. A failed read returns `ToolsUnavailable`.
@@ -109,6 +82,38 @@ CREATE TABLE ledger_evidence (
 ```
 
 `pnpm exec node live/evidence-intake.ts`, with `LEDGER_TEST_PORT` and `LEDGER_TEST_PASSWORD` for a fresh disposable database, races identical and conflicting puts and checks one row each time.
+
+## Dashboard usage
+
+**This report requires seals written after the gateway switched to certifying completed usage.** A `witnessVersion: 1` certificate requires at least three distinct people who each completed a final, non-denied request with known positive token usage in the certified group. Older seals count admissions and cannot certify usage for this report.
+
+Set one fixed `LEDGER_ZONE` for the dataset, shared by sealing and reading. Each comparison ends at local midnight. A clock change can give the periods different elapsed lengths (`unequalExposure`). Only `days` is a request parameter.
+
+The report uses `POOL_DATABASE_URL_FILE` even with maintenance off. A reporting role needs only SELECT on `ledger_intervals`. Each call opens a read-only session. The gateway name check is routing hygiene. Worker names do not authenticate callers. Ledger applies all withholding before returning a result.
+
+The pool and each released team show total `tokens` only. Tokens include input and output from every attempt in the released group, including known partial usage from non-final attempts. Cache reads and writes are already included in input. The pool alone includes `tokensPerPersonPerDay`, the released token total divided by enrolled person-days. A zero denominator gives null.
+
+**The day total covers certified quarters only.** It undercounts by what one or two people used alone. In a small pool many days can be unavailable because at least three people must share a quarter-hour. The day certificate changes no published number in this mode. The internal `all` mode can use that certificate on the final seal to sum the whole day. No published function or setting selects it.
+
+A sealed idle day shows zero. Missing seals, incomplete token measurements in a selected quarter and activity without an eligible quarter all give `missing` with no figures. Longer windows add only available days. A window with no eligible activity shows zero only if every day was observed idle.
+
+When breakdowns are enabled, a team contributes only in quarters certified for that team. Ledger always holds back one certified team per day, chosen by name, even if every team qualified. Subtracting the visible teams from the pool therefore leaves at least one certified group. A team held back on any day stays hidden for the window.
+
+Ledger sends the same full local days to `access::enrollment::daily`, at most 180 in one call. The pool's denominator sums the closing enrollment for every day in the period. No team headcount is available. A missing or mismatched history, database failure or refused caller gives `UsageUnavailable` with a fixed message.
+
+| Withheld | Reason |
+| --- | --- |
+| Logical requests (`requests`) | Four final requests and three tokens in a certified group reveal exactly one zero-token request. |
+| Failures, blocked requests and throttles | One person can account for every event in a category. |
+| Attempts and retries | A single person can account for all retries, and attempts can include zero-token activity. |
+| Input, output and cache splits | A sparse category can be read directly or recovered by subtraction. |
+| Estimated and actual charges, cache costs and savings | Public rates and token totals can isolate one model's usage. |
+| Peaks, percentiles and speed | A single request can determine the result. |
+| Provider and model breakdowns | These remain a known gap. Crossed with teams or pool totals, a small group can be isolated. |
+
+### Limits of the dashboard report
+
+A certified group with exactly three tokens has exactly three positive contributors. Each used one token. The threshold protects against isolating a group of one or two by subtraction, but at this minimum it reveals the usage of all three positive contributors. The report does not name them.
 
 ## Recording usage
 
