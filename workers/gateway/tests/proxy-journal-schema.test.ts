@@ -41,7 +41,7 @@ test("a vault intent must resolve beside the route state locked by liveHolds", a
       assert.ok(
         result._tag === "Failure" && result.failure instanceof AccountBlocked
       );
-      assert.equal(calls(), 1);
+      assert.equal(calls(), 0);
       assert.deepEqual(yield* rows, []);
 
       yield* sql`ALTER TABLE vault.pool_account_audit SET SCHEMA routing`;
@@ -71,8 +71,37 @@ test("a managed reservation refuses a shadow journal without writing either tabl
           })
         )
       );
-      assert.equal(calls(), 1);
+      assert.equal(calls(), 0);
       assert.equal(swaps, 0);
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof AccountBlocked
+      );
+      assert.deepEqual(yield* sql`SELECT * FROM shadow.pool_account_audit`, []);
+      assert.deepEqual(yield* sql`SELECT * FROM public.pool_account_audit`, []);
+    })
+  );
+});
+
+test("a managed reservation refuses a shadow journal appearing after the route lock", async () => {
+  await run(
+    Effect.gen(function* lateShadow() {
+      const { token, drain, calls } = yield* arrange(false);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE SCHEMA shadow`;
+      yield* sql`CREATE TABLE shadow.pool_account_audit (LIKE public.pool_account_audit INCLUDING ALL)`;
+      const audit = yield* accountAudit(token, {
+        ...drain,
+        liveHolds: (lease, target) =>
+          drain
+            .liveHolds(lease, target)
+            .pipe(
+              Effect.tap(() => sql`SET LOCAL search_path TO shadow, public`)
+            ),
+      });
+      const result = yield* Effect.result(
+        audit.perform(account, "account.sign_in", Effect.die("unexpected swap"))
+      );
+      assert.equal(calls(), 1);
       assert.ok(
         result._tag === "Failure" && result.failure instanceof AccountBlocked
       );

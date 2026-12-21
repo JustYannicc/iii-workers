@@ -119,7 +119,10 @@ export const arrange = Effect.fnUntraced(function* setup(
     router,
     audit,
     rows,
-    exclusions,
+    // A direct observation needs the same row lock as router admission.
+    exclusions: sql.withTransaction(
+      countHolds(token, account).pipe(Effect.andThen(exclusions))
+    ),
     takeover,
     poll,
     drain,
