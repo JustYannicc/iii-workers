@@ -78,6 +78,40 @@ export const acquire = (pool: string, owner: string, ttlMs: number) =>
     return yield* tokenFrom(pool, owner, rows);
   });
 
+/** Replace only the expected expired lease. Never fall back to acquire on failure. */
+export const takeOver = (previous: Generation, owner: string, ttlMs: number) =>
+  Effect.gen(function* replaceLease() {
+    const { pool, generation } = previous;
+    if (
+      !validTtl(ttlMs) ||
+      !pool.trim() ||
+      !previous.owner.trim() ||
+      !owner.trim() ||
+      owner === previous.owner ||
+      !Number.isSafeInteger(generation) ||
+      generation < 1 ||
+      generation >= Number.MAX_SAFE_INTEGER
+    ) {
+      return yield* lost;
+    }
+    const sql = yield* SqlClient.SqlClient;
+    // A renewal can commit while we wait. Lock the predecessor first and
+    // check its current expiry, even if an earlier probe saw it expire.
+    const rows = yield* sql<Row>`
+      WITH held AS MATERIALIZED (
+        SELECT pool, expires_at FROM pool_leases
+        WHERE pool = ${pool} AND owner = ${previous.owner}
+          AND generation = ${generation}::bigint FOR UPDATE
+      )
+      UPDATE pool_leases AS lease
+      SET owner = ${owner}, generation = lease.generation + 1,
+        expires_at = clock_timestamp() + ${ttlMs}::bigint * interval '1 millisecond'
+      FROM held WHERE lease.pool = held.pool AND held.expires_at <= clock_timestamp()
+      RETURNING lease.generation::text`;
+    const token = yield* tokenFrom(pool, owner, rows);
+    return token.generation === generation + 1 ? token : yield* lost;
+  });
+
 // Check time *after* acquiring the lock. A heartbeat blocked behind a
 // transaction must not resurrect an expired lease when that transaction ends.
 const extend = (token: Generation, ttlMs: number) =>
