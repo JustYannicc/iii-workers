@@ -26,6 +26,7 @@ import {
   uiContentId,
 } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
+import { gatewayBundle } from "./gateway-bundle.ts";
 import { settingsAsset } from "./settings-asset.ts";
 import { isOwnId } from "./stock-workers.ts";
 import { tarball } from "./tarball.ts";
@@ -273,6 +274,8 @@ const wasmBeside: Plugin = {
   },
 };
 
+const guards = name === "gateway" ? [gatewayBundle] : [];
+
 // One self-contained file, so the bundle needs no install step.
 await build({
   banner: {
@@ -283,7 +286,7 @@ await build({
   define: {
     __IIIEFFECT_VIEWS__: JSON.stringify(views),
     "import.meta.settingsScript": JSON.stringify(
-      configurable ? await settingsAsset() : ""
+      configurable ? await settingsAsset(guards) : ""
     ),
   },
   entryPoints: [path.join(dir, "src/index.ts")],
@@ -292,7 +295,7 @@ await build({
   format: "esm",
   outfile: path.join(out, "dist/index.js"),
   platform: "node",
-  plugins: [wasmBeside],
+  plugins: [wasmBeside, ...guards],
   target: "node24",
 });
 for (const [file, from] of wasmFiles) {

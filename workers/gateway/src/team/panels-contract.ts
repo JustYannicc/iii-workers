@@ -2,14 +2,14 @@
 // The team panels' reads: what the gateway's page in a managed team pool may show, and nothing
 // more. Safe to import into the page: it names no other worker's functions.
 import * as Schema from "effect/Schema";
+import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
-import { StatusView } from "watch/report";
 
-// The page-safe view watch::status answers, as the Watch worker defines it (`watch/report` holds
-// no function ids, so the page may import it). In v1 it carries no exact capacity figure:
+// The page shares the view with Watch without importing the function id.
 // `deficit`, `exhaustionAt`, `exactAt` and `unit` are null-only, incident kinds are the three
 // independent health checks, and the gateway refuses any answer that breaks that shape.
-export { StatusView } from "watch/report";
+export { StatusView } from "health-contract/view";
+export type StatusView = typeof healthView.Type;
 export type ProviderView = StatusView["providers"][number];
 export type IncidentView = StatusView["incidents"][number];
 
@@ -32,6 +32,6 @@ export const teamHealth = defineFunction({
   id: "gateway::team::health",
   input: Schema.Struct({}),
   internal: true,
-  output: StatusView,
+  output: healthView,
   readOnly: true,
 });

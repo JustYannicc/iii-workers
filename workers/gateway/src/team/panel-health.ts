@@ -3,10 +3,10 @@
 // gateway reads for it, adding nothing and keeping nothing.
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { status } from "health-contract/status";
+import { StatusView } from "health-contract/view";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { status } from "watch/contracts";
-import { StatusView } from "watch/report";
 
 import {
   TeamNotConfigured,
