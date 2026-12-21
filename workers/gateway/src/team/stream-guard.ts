@@ -1,5 +1,3 @@
-import { AccessVerificationError } from "access/client";
-
 // A stale writer cannot validate a key. A replacement key would not help.
 export class StaleOwnerError extends Error {
   override readonly name = "StaleOwnerError";
@@ -39,24 +37,9 @@ export const monitor = (auth: StreamAuthority, stop: AbortController) => {
   let pending: Promise<void> | undefined;
   const check = async (periodic: boolean): Promise<void> => {
     await confirmFresh(auth, signal);
-    try {
-      await auth.recheck(
-        periodic ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : signal
-      );
-    } catch (error) {
-      if (
-        signal.aborted ||
-        !auth.waitForConfirmation ||
-        auth.fresh?.() !== false ||
-        (error instanceof AccessVerificationError &&
-          error.reason !== "unavailable")
-      ) {
-        throw error;
-      }
-      // A suspension interrupted a read. Reverify after renewal. Never
-      // retry a denial or a credential exchange.
-      await check(periodic);
-    }
+    await auth.recheck(
+      periodic ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : signal
+    );
   };
   const interval = setInterval(() => {
     if (pending) {

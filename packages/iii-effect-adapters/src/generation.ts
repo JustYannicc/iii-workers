@@ -202,6 +202,11 @@ export const check = (token: Generation) => {
         return yield* lost;
       }
       yield* inspect;
+      // The statement released its lock. A positive answer that arrived
+      // during suspension cannot authorize a continuation on its own.
+      if (!guard.fresh() && !(yield* guard.wait)) {
+        return yield* lost;
+      }
       return guard.fresh() ? undefined : yield* lost;
     }
     const level = active.value;
