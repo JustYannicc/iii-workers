@@ -123,6 +123,8 @@ Manager Plus records each proxy attempt, including front-door traffic. The impor
 
 ## Team usage certificates
 
+A team writer restart leaves a gap in daily usage even on a clean drain. See [restarts and daily usage](TEAM.md#restarts-and-daily-usage) for the warning and the effect on comparisons.
+
 Only the team outbox tracks contributors. Each writer serves one pool. Set the same fixed `LEDGER_ZONE` on the writer and the Ledger report service (default UTC). Ledger supplies the local midnight boundaries, including short and long days.
 
 With `witnessVersion: 1`, a certified quarter guarantees at least three distinct owners in the certified group each had a final, non-denied attempt admitted in that quarter with known input and output and a positive token total. The pool, each team and each team/provider/model cell qualify independently. Each needs three witnesses with the same directory revision and history. Re-enrollment can give one person a new owner ID, so witnesses from different directories never count together. Once a group qualifies, its total includes all measured tokens in that group for the quarter, including those from other revisions. Those tokens cannot remove any of the three positive contributions. A certificate says nothing about how many owners contributed to a particular breakdown such as cache reads or failures. Older seals without the version counted admissions alone. Readers requiring completed usage must ignore their certificates, including a true day flag.

@@ -2,6 +2,23 @@
 
 Keep the Gateway and PostgreSQL hosts synchronized to within one second. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
 
+## Restarts and daily usage
+
+Batch planned restarts. Even a clean restart during an idle quarter costs the usage figure for that local day. The replacement can cover only whole quarters after it opens. It cannot reconstruct the previous writer’s in-memory proof of deliveries and witnesses. Every unsealed quarter through takeover leaves a gap. A gap across local midnight costs both days. A longer outage can cost more.
+
+A database operator can check for a takeover even when nobody used the service. The quarter is the PostgreSQL time at the start of recovery, rounded down to 15 minutes. Read it in the reporting zone (`LEDGER_ZONE`). Check the previous shutdown time for earlier gaps. Too few contributors alone never produce a takeover record.
+
+```sql
+SELECT generation, to_timestamp(quarter / 1000) AS takeover_quarter
+FROM gateway_usage_takeovers ORDER BY generation DESC;
+```
+
+Each generation after the first warns `usage_coverage_gap` on the managed worker’s console with the generation and quarter in Unix milliseconds. Anyone who can read that output can see the warning. The bundled supervisor discards child output. The worker also creates `gateway_usage_takeovers` on first use and appends the pool, generation and quarter. Give the worker creation rights in its own schema for setup. Once provisioned, this table needs only insert access from the worker. Restore the table with the other pool tables. No function reads it or relies on it for recovery. A database fault or missing permission can leave the history incomplete. The lease expiry changes on renewal and cannot tell you when the writer started.
+
+On a planned stop the writer closes admission and waits for active calls. It spends the remaining `POOL_DRAIN_MS` flushing and sealing quarters already closed when the drain began. In the first second of a quarter it also skips the preceding quarter because the database clock may still be there. A call that exhausts the budget prevents the last pass and leaves its quarter unsealed. The next writer still reports the takeover. A crash or uncertain write can also leave earlier quarters unsealed. Committed seals survive.
+
+Committed usage and quota charges survive independently of the daily figure. The replacement delivers outstanding receipts without resending requests. An interrupted request can have unknown usage. The report cannot verify a provider’s bill. The `ledger/queries` comparison requires every seal and returns the affected period as missing. A report that sums only certified quarters and skips incomplete days omits the whole day but keeps its enrollment in the denominator. With a gap and no other certified usage, that period also reads missing.
+
 ## Vault
 
 The managed worker journals every account change before sending it to the vault. On an existing journal, run the first startup as the table owner to add the phase, digest and abandoned outcome. Give the worker exclusive access to each configured record. A change takes the slot out of selection while existing turns finish. The journal keeps the phase separate from the outcome.

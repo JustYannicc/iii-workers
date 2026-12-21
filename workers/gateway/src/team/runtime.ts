@@ -17,6 +17,7 @@ import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { serviceProbe } from "./readiness.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
+import { reportTakeover } from "./usage-takeover.ts";
 
 export { managedExclusions, TeamUnavailable } from "./managed-recovery.ts";
 
@@ -146,8 +147,12 @@ export const runTeam = (
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
       drainMs: config.drainMs,
+      beforeRelease: Deferred.await(ready).pipe(
+        Effect.flatMap((state) => state.drain)
+      ),
       recover: (token) =>
-        recover(config, token).pipe(
+        reportTakeover(token, loggers, config.renewMs).pipe(
+          Effect.andThen(recover(config, token)),
           Effect.flatMap((state) => Deferred.succeed(ready, state)),
           Effect.asVoid
         ),
@@ -234,7 +239,7 @@ export const runTeam = (
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         status.draining = true;
-      }).pipe(Effect.andThen(runtime.drain))
+      }).pipe(Effect.andThen(outbox.beginDrain), Effect.andThen(runtime.drain))
     );
     return yield* Effect.raceFirst(
       failed,
