@@ -367,7 +367,7 @@ func TestCallback(t *testing.T) {
 		t.Error("replay")
 	}
 	cb = start(t, a)
-	a.pending.until = time.Now().Add(-time.Second)
+	a.pending.Load().until = time.Now().Add(-time.Second)
 	if a.complete(t.Context(), session, cb) == nil {
 		t.Error("expired")
 	}
@@ -415,7 +415,7 @@ func TestRefresh(t *testing.T) {
 			if restarted.probe(t.Context()).Connected || f.grants.Load() != 3 {
 				t.Fatal("retried uncertain exchange")
 			}
-			if _, err := restarted.start(t.Context(), session); err == nil || restarted.pending != nil {
+			if _, err := restarted.start(t.Context(), session); err == nil || restarted.pending.Load() != nil {
 				t.Fatal("offered sign-in over an unresolved refresh claim")
 			}
 			f.store.mu.Lock()

@@ -195,8 +195,9 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	if errors.Is(err, notRotated) {
 		return "", notRotated
 	}
+	// The write was sent: without "swapped" nobody knows whether it landed.
 	if err != nil || result != "swapped" {
-		return "", unavailable
+		return "", unconfirmed
 	}
 	a.reading = reading{}
 	return value, nil
