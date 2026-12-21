@@ -19,8 +19,8 @@ import {
   signInLive,
 } from "../src/functions.ts";
 import { suites } from "../src/kit.ts";
+import { keepClientSecretLive } from "../src/oauth-client-functions.ts";
 import { callbackPageLive, startPageLive } from "../src/routes.ts";
-import { keepClientSecretLive } from "../src/services.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
