@@ -163,6 +163,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | [container-job](packages/container-job) | A worker can share work between calls and, when needed, run tools in rootless Podman. |
 | [device-contracts](packages/device-contracts) | These are schemas and pure functions for evaluating device reports. |
 | [google-suite](packages/google-suite) | What every Google service worker (`gmail`, `google-drive`, `google-sheets`, `google-calendar` and the rest) shares beyond connect's kit. |
+| [health-contract](packages/health-contract) | Watch and Gateway share the team Health panel's contract without importing each other's runtime. |
 | [iii-effect](packages/iii-effect) | Write iii workers in Effect 4, with one evlog wide event per function invocation. |
 | [iii-effect-adapters](packages/iii-effect-adapters) | Parts of Effect 4.2.1 that run on an iii engine. |
 | [iii-effect-flow](packages/iii-effect-flow) | An automation as a declared **flow**. |
