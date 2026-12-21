@@ -1,6 +1,9 @@
 import { Clock, Context, Effect, References } from "effect";
+import { constUndefined } from "effect/Function";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
+
+import { WriterSignals } from "./writer-signals.ts";
 
 const minute = 60_000;
 const phase = 35_000;
@@ -11,7 +14,12 @@ export const nextProbe = (now: number) =>
 
 // Only a read started by this task inherits the guard. Joining a read
 // already started by a request cannot change that request's authority.
-export const ScheduledProbe = Context.Reference<(() => boolean) | null>(
+interface Probe {
+  readonly current: () => boolean;
+  checkingLease: boolean;
+}
+
+export const ScheduledProbe = Context.Reference<Probe | null>(
   "gateway/ScheduledProbe",
   { defaultValue: () => null }
 );
@@ -26,30 +34,43 @@ export const idleProbe = (
   stopping: () => boolean,
   ledger: { readonly healthy: boolean },
   loggers: (typeof References.CurrentLoggers)["Service"]
-) =>
-  Effect.gen(function* maintainAccounts() {
-    const stopped = () => stopping() || runtime.isStopped();
+) => {
+  const stopped = () => stopping() || runtime.isStopped();
+  const current = () => !stopped() && runtime.fresh();
+  return Effect.gen(function* maintainAccounts() {
+    const signals = yield* WriterSignals;
     // The first Ledger flush starts alongside the listener. Until it
     // succeeds, runtime.run cannot admit even the initial probe.
     while (!ledger.healthy && !stopped()) {
       yield* Effect.sleep(100);
     }
-    const current = () => !stopped() && runtime.fresh();
-    const attempt = runtime
-      .run(
-        Effect.suspend(() =>
-          current()
-            ? inventory.read.pipe(
-                Effect.provideService(ScheduledProbe, current)
-              )
-            : Effect.fail("stopped")
-        )
-      )
-      .pipe(privateSql, Effect.isSuccess);
     let previous: boolean | undefined;
     const tick = Effect.gen(function* checkInventory() {
-      const ok = yield* attempt;
-      if (ok !== previous && !stopped()) {
+      const probe = { current, checkingLease: false };
+      const ok = yield* runtime
+        .run(
+          Effect.suspend(() =>
+            current()
+              ? inventory.read.pipe(
+                  Effect.provideService(ScheduledProbe, probe),
+                  Effect.isSuccess
+                )
+              : Effect.fail("stopped")
+          )
+        )
+        .pipe(privateSql, Effect.orElseSucceed(constUndefined));
+      if (stopped()) {
+        return;
+      }
+      if (ok === undefined || probe.checkingLease) {
+        // A refused start or failed lease check never reached the proxy.
+        signals?.record("scheduled_inventory_skipped");
+        return;
+      }
+      signals?.record(
+        ok ? "scheduled_inventory_available" : "scheduled_inventory_unavailable"
+      );
+      if (ok !== previous) {
         previous = ok;
         yield* (
           ok
@@ -68,12 +89,23 @@ export const idleProbe = (
     }
     while (!stopped()) {
       const now = yield* Clock.currentTimeMillis;
+      // A previous read can span a scheduled start. Never replay the gap.
+      if (now >= nextProbe(last)) {
+        signals?.record("scheduled_inventory_skipped");
+        last = now;
+      }
       const due = nextProbe(Math.max(last, now));
       yield* Effect.sleep(due - now);
       const at = yield* Clock.currentTimeMillis;
-      if (!stopped() && at >= due && at < due + 5000) {
-        last = due;
+      if (stopped() || at < due) {
+        continue;
+      }
+      last = at;
+      if (at < due + 5000) {
         yield* tick;
+      } else {
+        signals?.record("scheduled_inventory_skipped");
       }
     }
   });
+};

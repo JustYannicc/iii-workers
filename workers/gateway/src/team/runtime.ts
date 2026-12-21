@@ -22,6 +22,8 @@ import { toolGate } from "./tool-gate.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
 import { reportTakeover } from "./usage-takeover.ts";
+import { WriterSignals } from "./writer-signals.ts";
+import type { OpenSignals, WriterRecorder } from "./writer-signals.ts";
 
 export { managedExclusions, TeamUnavailable } from "./managed-recovery.ts";
 
@@ -80,16 +82,20 @@ export const statusHolder = (): StatusHolder => ({
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
 
-export const stopOnFault = (
-  runtime: Pick<StartedPoolRuntime, "isStopped" | "fault">,
-  loggers: Loggers
-) => {
-  let claimed = false;
-  return (phase: Unresolved) =>
+export const stopOnFault =
+  (
+    runtime: Pick<StartedPoolRuntime, "isStopped" | "fault">,
+    loggers: Loggers,
+    signals?: WriterRecorder
+  ) =>
+  (phase: Unresolved) =>
     Effect.uninterruptible(
       Effect.suspend(() => {
-        const first = !claimed && !runtime.isStopped();
-        claimed = true;
+        // Latch before fault closes the gate. The watchdog can stop the
+        // process while another fiber is still unwinding.
+        // isStopped also covers a planned cut. Its interrupted settlement
+        // can still fail, independently of the request to stop.
+        const first = signals?.fault(phase) ?? !runtime.isStopped();
         return runtime.fault.pipe(
           Effect.andThen(
             first
@@ -103,7 +109,6 @@ export const stopOnFault = (
         );
       })
     );
-};
 
 type Recovered = Effect.Success<ReturnType<typeof recover>>;
 
@@ -147,6 +152,7 @@ export const runTeam = (
   heartbeat?: SqlClient.SqlClient
 ) =>
   Effect.gen(function* manageTeam() {
+    const signals = yield* WriterSignals;
     const ready = yield* Deferred.make<Recovered>();
     const uploads = toolGate();
     const runtime = yield* startRuntime({
@@ -165,12 +171,14 @@ export const runTeam = (
           uploads.empty.pipe(Effect.andThen(state.drain))
         )
       ),
-      recover: (token) =>
-        reportTakeover(token, loggers, config.renewMs).pipe(
+      recover: (token) => {
+        signals?.generation(token.generation);
+        return reportTakeover(token, loggers, config.renewMs).pipe(
           Effect.andThen(recover(config, token, loggers)),
           Effect.flatMap((state) => Deferred.succeed(ready, state)),
           Effect.asVoid
-        ),
+        );
+      },
       probe: () =>
         Deferred.await(ready).pipe(Effect.flatMap((state) => state.probe)),
     });
@@ -245,7 +253,7 @@ export const runTeam = (
       access: control.access,
       console: control.console,
       authorize: authorization({
-        fault: stopOnFault(runtime, loggers),
+        fault: stopOnFault(runtime, loggers, signals),
         stopped: runtime.isStopped,
         fresh: runtime.fresh,
         ...(wait &&
@@ -307,7 +315,8 @@ export const managedLayer = <C extends TeamConfig>(
   read: (env: NodeJS.ProcessEnv) => C,
   opener: (config: C) => Opener,
   status: StatusHolder,
-  service?: PoolService
+  service?: PoolService,
+  observe?: OpenSignals
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* managed() {
@@ -341,10 +350,17 @@ export const managedLayer = <C extends TeamConfig>(
                 service,
                 heartbeat
               );
-            })
-          ).pipe(
-            Effect.provide(
-              PgClient.layer({ url: config.database, connectTimeout: 5000 })
+            }).pipe(
+              Effect.scoped,
+              Effect.provide(
+                PgClient.layer({ url: config.database, connectTimeout: 5000 })
+              ),
+              Effect.provideServiceEffect(
+                WriterSignals,
+                observe
+                  ? observe(config.operatorHealth)
+                  : Effect.succeed(undefined)
+              )
             )
           )
         ),

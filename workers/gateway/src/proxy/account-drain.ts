@@ -23,6 +23,7 @@ const blocked = Effect.fail(new AccountBlocked());
 export type LiveHolds = typeof liveHolds;
 
 export interface Drain {
+  readonly onAbandonFailure?: () => void;
   readonly accounts: readonly string[];
   readonly liveHolds: LiveHolds;
   readonly grantPhases?: typeof grantPhases | undefined;
@@ -234,9 +235,10 @@ export const reserveAndDrain = <E>(
                     Math.min(25, Math.floor((drain?.drainMs ?? 500) / 20))
                   ),
                 }),
-                Effect.tapCause(() =>
-                  Effect.logWarning("drain_abandon_failed")
-                ),
+                Effect.tapCause(() => {
+                  drain?.onAbandonFailure?.();
+                  return Effect.logWarning("drain_abandon_failed");
+                }),
                 Effect.ignoreCause
               )
             : Effect.void

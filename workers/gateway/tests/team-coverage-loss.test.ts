@@ -28,9 +28,11 @@ import {
   initializeUsageStorage,
   UsageStorageMismatch,
 } from "../src/team/usage-storage.ts";
+import { WriterSignals } from "../src/team/writer-signals.ts";
 import { postgres } from "./team-postgres.ts";
 import { start } from "./team-usage-writer.ts";
 import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
+import { collectSignals } from "./writer-signals.ts";
 
 const history = (active: boolean, tracking = false) =>
   Effect.gen(function* replaceWriter() {
@@ -70,6 +72,7 @@ const history = (active: boolean, tracking = false) =>
     const logs: unknown[] = [];
     const opened = yield* Deferred.make<undefined>();
     const status = statusHolder();
+    const { signals, events, generations } = collectSignals();
     const scheduler = yield* TestClock.make();
     const wall = yield* Clock.Clock;
     const service = yield* Effect.forkChild(
@@ -94,6 +97,7 @@ const history = (active: boolean, tracking = false) =>
       ).pipe(
         Effect.scoped,
         Effect.provide(backend),
+        Effect.provideService(WriterSignals, signals),
         Effect.provideService(Clock.Clock, {
           ...scheduler,
           currentTimeMillis: wall.currentTimeMillis,
@@ -105,6 +109,8 @@ const history = (active: boolean, tracking = false) =>
     );
     yield* Effect.raceFirst(Deferred.await(opened), Fiber.join(service));
     assert.equal(status.restartTracking, tracking);
+    assert.deepEqual(generations, [2]);
+    assert.deepEqual(events, ["usage_coverage_gap"]);
     assert.deepEqual(logs, [
       [["usage_coverage_gap"], { generation: 2, quarter: start }, []],
       [[tracking ? "Restart tracking on" : "Restart tracking off"], {}, []],
@@ -145,46 +151,59 @@ test("a provisioned writer reports tracking without changing the takeover warnin
   await Effect.runPromise(history(false, true));
 });
 
-test("a partial tracking installation refuses recovery with the table and setup command only", async () => {
-  await Effect.runPromise(
-    Effect.gen(function* incompleteSetup() {
-      const config = { ...configFor(yield* directory), ttlMs: 10 * quarter };
-      const { backend } = yield* vaultFixture;
-      const sql = yield* SqlClient.SqlClient;
-      yield* createLeaseTable;
-      yield* initialize;
-      yield* initializeUsageStorage;
-      yield* sql`DROP TABLE gateway_usage_admissions`;
-      const token = yield* acquire(config.pool, randomUUID(), config.ttlMs);
-      const logs: unknown[] = [];
-      const marker = randomUUID();
-      const loggers = new Set([
-        Logger.make(({ message, fiber }) => {
-          logs.push([
-            message,
-            fiber.getRef(References.CurrentLogAnnotations),
-            fiber.getRef(References.CurrentLogSpans),
-          ]);
-        }),
-      ]);
-      const failure = yield* recover(config, token, loggers).pipe(
-        Effect.scoped,
-        Effect.provide(backend),
-        Effect.annotateLogs({ caller: marker }),
-        Effect.withLogSpan(marker),
-        Effect.flip
-      );
-      assert.ok(failure instanceof UsageStorageMismatch);
-      assert.equal(failure.table, "gateway_usage_admissions");
-      assert.deepEqual(logs, [
-        [
+test.each([
+  ["gateway_usage_progress", "tracking_refused_progress"],
+  ["gateway_usage_ranges", "tracking_refused_ranges"],
+  ["gateway_usage_admissions", "tracking_refused_admissions"],
+  ["ledger_usage_losses", "tracking_refused_losses"],
+] as const)(
+  "a partial tracking installation refuses recovery with %s",
+  async (table, code) => {
+    await Effect.runPromise(
+      Effect.gen(function* incompleteSetup() {
+        const config = { ...configFor(yield* directory), ttlMs: 10 * quarter };
+        const { backend } = yield* vaultFixture;
+        const sql = yield* SqlClient.SqlClient;
+        yield* createLeaseTable;
+        yield* initialize;
+        yield* initializeUsageStorage;
+        const { signals, events } = collectSignals();
+        yield* table === "gateway_usage_admissions"
+          ? sql`DROP TABLE gateway_usage_admissions`
+          : sql`ALTER TABLE ${sql(table)} ADD COLUMN unexpected integer`;
+        const token = yield* acquire(config.pool, randomUUID(), config.ttlMs);
+        const logs: unknown[] = [];
+        const marker = randomUUID();
+        const loggers = new Set([
+          Logger.make(({ message, fiber }) => {
+            logs.push([
+              message,
+              fiber.getRef(References.CurrentLogAnnotations),
+              fiber.getRef(References.CurrentLogSpans),
+            ]);
+          }),
+        ]);
+        const failure = yield* recover(config, token, loggers).pipe(
+          Effect.provideService(WriterSignals, signals),
+          Effect.scoped,
+          Effect.provide(backend),
+          Effect.annotateLogs({ caller: marker }),
+          Effect.withLogSpan(marker),
+          Effect.flip
+        );
+        assert.ok(failure instanceof UsageStorageMismatch);
+        assert.equal(failure.table, table);
+        assert.deepEqual(events, [code]);
+        assert.deepEqual(logs, [
           [
-            "Restart tracking refused: check gateway_usage_admissions. Restore missing history before running node workers/pools/src/setup/database.ts init.",
+            [
+              `Restart tracking refused: check ${table}. Restore missing history before running node workers/pools/src/setup/database.ts init.`,
+            ],
+            {},
+            [],
           ],
-          {},
-          [],
-        ],
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(postgres))
-  );
-});
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(postgres))
+    );
+  }
+);

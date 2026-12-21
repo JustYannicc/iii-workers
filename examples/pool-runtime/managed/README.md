@@ -10,6 +10,27 @@ This is a layout and connector example. The ordinary Gateway must support manage
 
 For a running release, follow [Observe and stop](supervisor.md#4-observe-and-stop). The independent readers see the private health files. In the Pools reader, also check `/health/usage.json`. Alarm if it is missing, malformed, dated in the future, more than 90 seconds old by `checkedAt` (Unix milliseconds), or reports `expiredPending: true`. That flag stays set for the generation once the writer observes expired pending usage. Check delivery receipts and coverage across replacements. Never replay expired deliveries.
 
+## Read the writer with service logs off
+
+From the installed release directory, run this as the host administrator. Use the absolute task path passed to the supervisor.
+
+```sh
+python3 -IBS managed/signals.py --writer-health "$TASK/pools-health"
+```
+
+The Pools reader can run the same script with `--writer-health /health` if its image includes the script and Python 3.10 or newer. The launcher sets `POOLS_OPERATOR_HEALTH` to `/run/pool/state/operator.json` for Pools alone. The reader sees `/health/operator.json` read-only. Keep both the file and the checker's single JSON line private.
+
+Poll every five seconds from writer startup through verified exit. Monitor the poller independently. Allow 30 seconds for the first file. Alarm on a nonzero exit, no reply, a falling sequence or a generation that disagrees with the supervisor once acquired. Exit 1 includes missing, unreadable, invalid, future or over-30-second-old snapshots. Exit 2 means incorrect arguments. Exit 0 means the snapshot is recent. Check readiness, audit, usage and Watch separately. After exit, keep the last valid snapshot as history even when stale.
+
+Times are Unix milliseconds. Compare counts within one launch only. For a state, `current` marks the latest result, `lastAt` its last transition, `observedAt` its last observation and `count` the number of times the writer entered it. For an event, `current` is false and the count increases on each occurrence. A count can increase between polls even if the state has already cleared. Unknown launch counters or generation appear as null.
+
+- Check `inventoryEvidence` after readiness. `available` means the scheduled active inventory read succeeded, even if some slots are unhealthy. `unavailable` means the read failed. Check the proxy and its private connection. `skipped` means a missed window or refused start. Check the writer and scheduling. `missing` means no result. The age measures the latest observation, including a skip. Alarm on `overdue` after the first 120 seconds of readiness. Only a completed read resets that deadline. A fresh snapshot says nothing about quota sampling.
+- On startup, `tracking_refused_progress`, `tracking_refused_ranges`, `tracking_refused_admissions` and `tracking_refused_losses` identify respectively `gateway_usage_progress`, `gateway_usage_ranges`, `gateway_usage_admissions` and `ledger_usage_losses`. Check the named table and restore missing history before setup. Read the tracking mode on the private Pools status event.
+- `usage_coverage_gap` warns that a takeover can leave quarters unsealed even when idle. Check coverage independently. The warning can precede the journal commit. For `tool_week_conflict`, preserve Ledger's existing week and verify the signed recovery cut. For `drain_abandon_failed`, inspect outstanding account holds in the private journal after recovery. A cleanup failure alone cannot tell you whether a hold remains.
+- `firstFault` records the first unresolved write phase. `admission_unknown` and `retry_unknown` mean a write may have committed. `settlement_failed` means settlement failed. `admission_deadline`, `retry_deadline` and `settlement_deadline` name the phase that ran out of time. Keep traffic closed and reconcile before replacement. Never replay a request on this evidence.
+
+`stopRequested` records receipt of TERM or INT independently of a fault. A forced exit or failed publication can lose either observation. `first_fault_unknown` cannot rule out a fault. A watchdog exit alone cannot identify the phase. A startup refusal can precede publication. Never use this file to authorize a restart or clear a lease.
+
 ## Select the profile
 
 [Prepare the database](database.md) before starting the managed workers. With a prepared base and local images, [run the managed supervisor](supervisor.md) to start and stop one generation. The manual checks below describe the socket layout it uses. Only direct commands print the socket publisher and verification messages shown below. The packaged supervisor runs these checks itself and reports the failed stage on the host. It disables Docker service logging and discards the output of Pools and the proxy.

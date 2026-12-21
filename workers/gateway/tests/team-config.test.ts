@@ -214,6 +214,32 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       );
     }
 
+    const operator = path.join(dir, "operator.json");
+    assert.equal(
+      managedConfig({ ...managed, POOLS_OPERATOR_HEALTH: operator })
+        .operatorHealth,
+      operator
+    );
+    for (const conflict of [
+      { POOL_USAGE_HEALTH: operator },
+      { POOL_AUDIT_HEALTH: operator },
+      { POOLS_SOCKET: operator },
+      { POOL_SUPERVISION_FILE: operator },
+      { POOL_WATCH_ALIAS_FILE: operator },
+      { POOLS_OPERATOR_HEALTH: env.POOL_OWNER_FILE },
+      { POOLS_OPERATOR_HEALTH: "operator.json" },
+    ]) {
+      assert.throws(
+        () =>
+          managedConfig({
+            ...managed,
+            POOLS_OPERATOR_HEALTH: operator,
+            ...conflict,
+          }),
+        TeamConfigInvalidError
+      );
+    }
+
     const captureDir = path.join(dir, "captures");
     const nested = path.join(captureDir, "hour");
     const captureAlias = path.join(dir, "hour-alias");
@@ -250,6 +276,7 @@ test("only explicit service slots can use paid capacity, with separate secrets a
     assert.equal(managedConfig(expected).samplerDatabaseFile, sampler);
     assert.equal(managedConfig(expected).expectedInventoryFile, signing);
     for (const output of [
+      { POOLS_OPERATOR_HEALTH: secondName },
       { POOL_USAGE_HEALTH: secondName },
       { POOL_AUDIT_HEALTH: signing },
       { POOL_PROXY_SOCKET: signing },
@@ -286,6 +313,7 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       {
         POOL_AUDIT_HEALTH: path.join(dir, path.basename(signing).toUpperCase()),
       },
+      { POOLS_OPERATOR_HEALTH: path.join(captureDir, "challenge") },
       { POOL_AUDIT_HEALTH: path.join(captureDir, "challenge") },
       { POOL_USAGE_HEALTH: path.join(captureAlias, "arm") },
       { POOLS_SOCKET: path.join(nested, "reset") },

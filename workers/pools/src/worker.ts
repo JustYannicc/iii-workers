@@ -6,6 +6,7 @@ import { layer, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { issuer, submit } from "./capture/issuer.ts";
+import { observeWriter } from "./observe-writer.ts";
 import { withQuota } from "./quota.ts";
 import { statusLive } from "./status.ts";
 
@@ -29,11 +30,14 @@ export const poolsWorker = (
       );
       const observations = withQuota(capture, entry);
       const audit = auditService(engine);
-      const team = managedTeam(door, (owner, config) =>
-        Effect.all([observations(owner, config), audit(owner, config)], {
-          concurrency: "unbounded",
-          discard: true,
-        })
+      const team = managedTeam(
+        door,
+        (owner, config) =>
+          Effect.all([observations(owner, config), audit(owner, config)], {
+            concurrency: "unbounded",
+            discard: true,
+          }),
+        observeWriter
       );
       return Layer.mergeAll(serve(statusLive(team)), team.layer);
     })

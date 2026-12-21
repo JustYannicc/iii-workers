@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Read the private, bounded operator snapshot from a managed Pools task."""
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import time
+from typing import Any
+
+MAX_SAFE_INTEGER = 9_007_199_254_740_991
+MAX_BYTES = 131_072
+SNAPSHOT_MAX_AGE_MS = 30_000
+INVENTORY_MAX_AGE_MS = 120_000
+WRITER_UID = 10002
+
+FAULT_CODES = frozenset("admission_unknown admission_deadline retry_unknown retry_deadline settlement_failed settlement_deadline freshness_expired renewal_unconfirmed lease_lost writer_defect".split())
+INVENTORY_CODES = frozenset("scheduled_inventory_available scheduled_inventory_unavailable scheduled_inventory_skipped".split())
+OCCURRENCE_CODES = frozenset("tracking_refused_progress tracking_refused_ranges tracking_refused_admissions tracking_refused_losses usage_coverage_gap tool_week_conflict drain_abandon_failed".split())
+SAMPLING_CODES = frozenset("sampling_off sampling_snapshot_only sampling_expected".split())
+RECONCILIATION_CODES = frozenset("reconciliation_required_codex reconciliation_required_claude reconciliation_required_gemini_api".split())
+STATE_CODES = INVENTORY_CODES | SAMPLING_CODES | RECONCILIATION_CODES
+ROW_CODES = STATE_CODES | OCCURRENCE_CODES
+TOP_FIELDS = frozenset("version source runSequence launchOrdinal generation startedAt checkedAt sequence firstFault stopRequested rows".split())
+ROW_FIELDS = frozenset("code lastAt observedAt count current".split())
+
+
+class InvalidSnapshot(ValueError):
+    """The file is unreadable as the closed public format."""
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise InvalidSnapshot()
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value):
+    raise InvalidSnapshot()
+
+
+def _safe_integer(value, *, minimum=1):
+    return type(value) is int and minimum <= value <= MAX_SAFE_INTEGER
+
+
+def decode_snapshot(data: bytes) -> dict[str, Any]:
+    try:
+        value = json.loads(
+            data.decode("utf-8", errors="strict"),
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, InvalidSnapshot, RecursionError):
+        raise InvalidSnapshot() from None
+
+    if type(value) is not dict or set(value) != TOP_FIELDS:
+        raise InvalidSnapshot()
+    if type(value["version"]) is not int or value["version"] != 1:
+        raise InvalidSnapshot()
+    if value["source"] != "writer" or type(value["source"]) is not str:
+        raise InvalidSnapshot()
+    checked_at = value["checkedAt"]
+    started_at = value["startedAt"]
+    sequence = value["sequence"]
+    if not all(_safe_integer(item) for item in (started_at, checked_at, sequence)):
+        raise InvalidSnapshot()
+    if started_at > checked_at:
+        raise InvalidSnapshot()
+
+    run_sequence = value["runSequence"]
+    launch_ordinal = value["launchOrdinal"]
+    if run_sequence is None and launch_ordinal is None:
+        pass
+    elif not (
+        _safe_integer(run_sequence)
+        and _safe_integer(launch_ordinal, minimum=0)
+    ):
+        raise InvalidSnapshot()
+
+    generation = value["generation"]
+    if generation is not None and not _safe_integer(generation):
+        raise InvalidSnapshot()
+    if type(value["stopRequested"]) is not bool:
+        raise InvalidSnapshot()
+
+    first_fault = value["firstFault"]
+    if first_fault is not None:
+        if type(first_fault) is not dict or set(first_fault) != {"code", "at"}:
+            raise InvalidSnapshot()
+        if type(first_fault["code"]) is not str or first_fault["code"] not in FAULT_CODES:
+            raise InvalidSnapshot()
+        if not _safe_integer(first_fault["at"]) or not started_at <= first_fault["at"] <= checked_at:
+            raise InvalidSnapshot()
+
+    rows = value["rows"]
+    if type(rows) is not list or len(rows) > len(ROW_CODES):
+        raise InvalidSnapshot()
+    found = set()
+    output_rows = []
+    for row in rows:
+        if type(row) is not dict or set(row) != ROW_FIELDS:
+            raise InvalidSnapshot()
+        code = row["code"]
+        if type(code) is not str or code not in ROW_CODES or code in found:
+            raise InvalidSnapshot()
+        found.add(code)
+        last_at = row["lastAt"]
+        observed_at = row["observedAt"]
+        count = row["count"]
+        current = row["current"]
+        if not all(_safe_integer(item) for item in (last_at, observed_at, count)):
+            raise InvalidSnapshot()
+        if not started_at <= last_at <= observed_at <= checked_at or type(current) is not bool:
+            raise InvalidSnapshot()
+        if code in OCCURRENCE_CODES and (current or last_at != observed_at):
+            raise InvalidSnapshot()
+        output_rows.append({key: row[key] for key in ("code", "lastAt", "observedAt", "count", "current")})
+    for group in (INVENTORY_CODES, SAMPLING_CODES):
+        history = [row for row in output_rows if row["code"] in group]
+        if not history:
+            continue
+        active = [row for row in history if row["current"]]
+        if len(active) != 1 or any(
+            row["observedAt"] > active[0]["lastAt"] for row in history if not row["current"]
+        ):
+            raise InvalidSnapshot()
+    if any(
+        row["code"] in RECONCILIATION_CODES and not row["current"]
+        for row in output_rows
+    ):
+        raise InvalidSnapshot()
+
+    output_rows.sort(key=lambda row: row["code"])
+    return {
+        "version": 1,
+        "source": "writer",
+        "runSequence": run_sequence,
+        "launchOrdinal": launch_ordinal,
+        "generation": generation,
+        "startedAt": started_at,
+        "checkedAt": checked_at,
+        "sequence": sequence,
+        "firstFault": first_fault,
+        "stopRequested": value["stopRequested"],
+        "rows": output_rows,
+    }
+
+
+def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
+    path = Path(health_directory)
+    if not path.is_absolute():
+        raise InvalidSnapshot()
+    parts = path.parts[1:]
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        raise InvalidSnapshot()
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    directory_flags = flags | getattr(os, "O_DIRECTORY", 0)
+    directory_fd = os.open("/", directory_flags)
+    try:
+        for part in parts:
+            next_fd = os.open(part, directory_flags, dir_fd=directory_fd)
+            os.close(directory_fd)
+            directory_fd = next_fd
+        directory_stat = os.fstat(directory_fd)
+        if (
+            not stat.S_ISDIR(directory_stat.st_mode)
+            or directory_stat.st_uid != expected_uid
+            or stat.S_IMODE(directory_stat.st_mode) != 0o700
+        ):
+            raise InvalidSnapshot()
+        file_fd = os.open(
+            "operator.json",
+            flags | getattr(os, "O_NONBLOCK", 0),
+            dir_fd=directory_fd,
+        )
+        try:
+            before = os.fstat(file_fd)
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_uid != expected_uid
+                or stat.S_IMODE(before.st_mode) != 0o600
+                or before.st_nlink != 1
+                or before.st_size < 1
+                or before.st_size > MAX_BYTES
+            ):
+                raise InvalidSnapshot()
+            chunks = []
+            remaining = MAX_BYTES + 1
+            while remaining:
+                chunk = os.read(file_fd, min(remaining, 16_384))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            data = b"".join(chunks)
+            after = os.fstat(file_fd)
+            if (
+                len(data) > MAX_BYTES
+                or len(data) != before.st_size
+                or before.st_dev != after.st_dev
+                or before.st_ino != after.st_ino
+                or after.st_size != before.st_size
+            ):
+                raise InvalidSnapshot()
+            return data
+        finally:
+            os.close(file_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def describe_snapshot(snapshot: dict[str, Any], *, now_ms: int) -> dict[str, Any]:
+    checked_at = snapshot["checkedAt"]
+    if checked_at > now_ms:
+        status = "future_snapshot"
+    elif now_ms - checked_at > SNAPSHOT_MAX_AGE_MS:
+        status = "stale_snapshot"
+    else:
+        status = "fresh_snapshot"
+
+    # A missed slot can be recent even when no read has finished for hours.
+    last_read = max((row["observedAt"] for row in snapshot["rows"]
+                     if row["code"] in INVENTORY_CODES
+                     and row["code"] != "scheduled_inventory_skipped"), default=None)
+    active_inventory = next(
+        (row for row in snapshot["rows"] if row["code"] in INVENTORY_CODES and row["current"]),
+        None,
+    )
+    if active_inventory is None:
+        inventory = {"state": "missing", "ageMs": None, "overdue": True}
+    else:
+        age = max(0, now_ms - active_inventory["observedAt"])
+        state = active_inventory["code"].removeprefix("scheduled_inventory_")
+        inventory = {
+            "state": state,
+            "ageMs": age,
+            "overdue": last_read is None or now_ms - last_read > INVENTORY_MAX_AGE_MS,
+        }
+    return {
+        "status": status,
+        "checkedAt": checked_at,
+        "runSequence": snapshot["runSequence"],
+        "launchOrdinal": snapshot["launchOrdinal"],
+        "generation": snapshot["generation"],
+        "sequence": snapshot["sequence"],
+        "stopRequested": snapshot["stopRequested"],
+        "firstFault": snapshot["firstFault"] if snapshot["firstFault"] is not None else "first_fault_unknown",
+        "firstFaultStatus": (
+            "recorded" if snapshot["firstFault"] is not None
+            else "unknown_publication_may_have_been_interrupted"
+        ),
+        "inventoryEvidence": inventory,
+        "rows": snapshot["rows"],
+    }
+
+
+def check_writer(
+    health_directory, *, expected_uid: int = WRITER_UID, now_ms: int
+) -> tuple[dict[str, Any], int]:
+    try:
+        snapshot = decode_snapshot(read_private_snapshot(health_directory, expected_uid=expected_uid))
+    except FileNotFoundError:
+        return _alarm("missing_snapshot")
+    except PermissionError:
+        return _alarm("unreadable_snapshot")
+    except (OSError, InvalidSnapshot, ValueError):
+        return _alarm("invalid_snapshot")
+    result = describe_snapshot(snapshot, now_ms=now_ms)
+    return result, (0 if result["status"] == "fresh_snapshot" else 1)
+
+
+def _alarm(reason):
+    return {
+        "status": "alarm",
+        "reason": reason,
+        "firstFault": "first_fault_unknown",
+        "firstFaultStatus": "unknown_publication_may_have_been_interrupted",
+    }, 1
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    if len(args) != 2 or args[0] != "--writer-health" or not Path(args[1]).is_absolute():
+        print(json.dumps({"status": "usage", "reason": "invalid_arguments"}, separators=(",", ":")))
+        return 2
+    result, code = check_writer(args[1], now_ms=time.time_ns() // 1_000_000)
+    print(json.dumps(result, separators=(",", ":")))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
