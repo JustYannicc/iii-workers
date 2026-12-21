@@ -124,6 +124,9 @@ func (v *vault) exchange(ctx context.Context, account, expected, value string, o
 	}
 	if operation != "" {
 		name, step := operation.wire()
+		if id, ok := ctx.Value(finalRetry{}).(string); operation == refreshClaim && ok {
+			req.Header.Set(finalRetryHeader, id)
+		}
 		req.Header.Set("X-Pool-Operation", name)
 		if step != "" {
 			req.Header.Set("X-Pool-Step", step)
@@ -137,6 +140,9 @@ func (v *vault) exchange(ctx context.Context, account, expected, value string, o
 	if res.StatusCode == http.StatusConflict && operation == refreshClaim {
 		data, err := io.ReadAll(io.LimitReader(res.Body, int64(len(drainRefusal))+1))
 		if err == nil && string(data) == drainRefusal {
+			if ids := res.Header.Values(finalRetryHeader); len(ids) == 1 && retryID.MatchString(ids[0]) {
+				return "", retryOffer{id: ids[0]}
+			}
 			return "", notRotated
 		}
 		return "", unavailable
@@ -201,7 +207,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	value := base64.RawURLEncoding.EncodeToString(a.vault.cipher.Seal(nonce, nonce, plain, a.binding()))
 	result, err := a.vault.exchange(ctx, a.Account, expected, value, operation, "")
 	if errors.Is(err, notRotated) {
-		return "", notRotated
+		return "", err
 	}
 	// The write was sent: without "swapped" nobody knows whether it landed.
 	if err != nil || result != "swapped" {
@@ -261,7 +267,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		// floor; probes report the rotation's reading until the gate opens.
 		a.failed = ""
 		a.claimAfter = time.Now().Add(min(claimBackoff, time.Until(c.Expires)/4))
-		if a.liveCount() > 0 {
+		if _, offered := errors.AsType[retryOffer](err); offered || a.liveCount() > 0 {
 			a.limitBackoff(c.Expires)
 		}
 		a.refused = raw

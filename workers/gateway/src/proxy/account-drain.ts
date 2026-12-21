@@ -1,4 +1,4 @@
-import { Clock, Effect, Exit, Schedule, Schema } from "effect";
+import { Clock, Context, Effect, Exit, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { LeaseLost } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
@@ -11,6 +11,11 @@ export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()(
   "DrainTimeout",
   {}
 ) {}
+
+export const RefreshDrain = Context.Reference<{
+  readonly reserved: Effect.Effect<void, DrainTimeout>;
+  readonly timedOut: () => void;
+} | null>("gateway/RefreshDrain", { defaultValue: () => null });
 
 const blocked = Effect.fail(new AccountBlocked());
 
@@ -105,8 +110,6 @@ const move = (
     }
   });
 
-// The polling deadline starts before the draining row commits. A blocked
-// lock or a late commit can delay the answer, never authorize a late swap.
 export const waitForIdle = (
   token: Generation,
   account: string,
@@ -119,7 +122,12 @@ export const waitForIdle = (
   disconnected?: AbortSignal
 ) =>
   Effect.gen(function* drainSlot() {
-    const deadline = started + BigInt(drain.drainMs) * 1_000_000n;
+    const refresh = yield* RefreshDrain;
+    const excluded = refresh ? yield* Clock.monotonicTimeNanos : started;
+    const deadline = excluded + BigInt(drain.drainMs) * 1_000_000n;
+    if (refresh && disconnected?.aborted !== true) {
+      yield* refresh.reserved;
+    }
     const remaining = Clock.monotonicTimeNanos.pipe(
       Effect.map((now) => Number(deadline - now) / 1_000_000)
     );
@@ -128,7 +136,7 @@ export const waitForIdle = (
         const count = yield* lockSlot(token, account, drain);
         if (disconnected?.aborted === true || (yield* remaining) <= 0) {
           yield* move(token, id, "abandoned");
-          return "abandoned" as const;
+          return count > 0 ? ("busy" as const) : ("abandoned" as const);
         }
         if (count > 0) {
           return "draining" as const;
@@ -141,7 +149,10 @@ export const waitForIdle = (
       const phase = yield* poll.pipe(
         Effect.mapError(() => new AccountBlocked())
       );
-      if (phase === "abandoned") {
+      if (phase === "busy" && disconnected?.aborted !== true) {
+        refresh?.timedOut();
+      }
+      if (phase === "abandoned" || phase === "busy") {
         return yield* Effect.fail(new DrainTimeout());
       }
       if (phase === "pending") {

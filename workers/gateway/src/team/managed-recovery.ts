@@ -19,6 +19,7 @@ import { anyExclusion } from "../routing/exclusions.ts";
 import { makeRouter } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
 import type { TeamConfig } from "./config.ts";
+import { activeDispatches } from "./dispatch-attempt.ts";
 import { wireGrants } from "./grant-wiring.ts";
 import type { GrantWiring } from "./grant-wiring.ts";
 import { usageReporter } from "./health-file.ts";
@@ -89,7 +90,10 @@ export const recover = (config: TeamConfig, token: Generation) =>
       Effect.provideService(SqlClient.SqlClient, sql),
       privateSql
     );
-    const proxy = proxyClient(config.proxySocket, key, config.slots);
+    const proxy = {
+      ...proxyClient(config.proxySocket, key, config.slots),
+      active: activeDispatches(),
+    };
     const inventory = Effect.tryPromise({
       try: async (signal) => {
         const routes = await proxy.inventory(signal);
@@ -157,6 +161,7 @@ export const recover = (config: TeamConfig, token: Generation) =>
       Effect.gen(function* startVault() {
         const { verify } = yield* serveVault({
           consumer: "pools",
+          snapshot: proxy.active.snapshot,
           ttlMs: config.ttlMs,
           expectedBackend: config.expectedBackend,
           readiness: proxy.vaultReady,

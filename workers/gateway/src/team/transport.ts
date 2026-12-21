@@ -39,7 +39,11 @@ export type Output = { readonly signal: AbortSignal } & (
   | { readonly sendEvent: (json: string) => void; readonly write?: never }
   | {
       readonly sendEvent?: never;
-      readonly write: (bytes: Uint8Array, stream: boolean) => Promise<void>;
+      readonly write: (
+        bytes: Uint8Array,
+        stream: boolean,
+        attempt?: AbortSignal
+      ) => Promise<void>;
     }
 );
 
@@ -142,15 +146,15 @@ const monitor = (auth: Authorized, stop: AbortController) => {
 
 const httpOutput = (res: ServerResponse, signal: AbortSignal): Output => ({
   signal,
-  write: async (bytes, stream) => {
-    signal.throwIfAborted();
+  write: async (bytes, stream, attempt = signal) => {
+    attempt.throwIfAborted();
     if (!res.headersSent) {
       res.writeHead(200, {
         "content-type": stream ? "text/event-stream" : "application/json",
       });
     }
     if (!res.write(bytes)) {
-      await once(res, "drain", { signal });
+      await once(res, "drain", { signal: attempt });
     }
   },
 });

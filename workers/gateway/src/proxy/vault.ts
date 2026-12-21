@@ -2,10 +2,10 @@
 // gateway never creates a secret or changes the operator's consumer grants.
 // Parsing, answering, swapping and retiring stay in one file: each step's
 // checks depend on the one before it, and splitting them would hide that.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync } from "node:fs";
 import { createServer } from "node:http";
-import type { IncomingMessage, Server } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import pathsNode from "node:path";
 
 import { Clock, Effect, identity, Redacted, Schema } from "effect";
@@ -15,7 +15,7 @@ import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import type { AccountAudit, VaultOperation } from "./account-audit.ts";
-import { DrainTimeout } from "./account-drain.ts";
+import { DrainTimeout, RefreshDrain } from "./account-drain.ts";
 import { probeReads } from "./vault-probes.ts";
 import {
   denied,
@@ -53,6 +53,7 @@ export const swapLeaseMs = (ttlMs: number) =>
   swapTimeout(ttlMs) + swapMarginMs(ttlMs);
 
 interface VaultOptions extends VaultPolicy {
+  readonly snapshot?: (account: string) => () => void;
   readonly audit: AccountAudit;
   readonly ttlMs: number;
   readonly readiness: (signal: AbortSignal, ticket: string) => Promise<boolean>;
@@ -256,11 +257,86 @@ const authorizeRead = (
     yield* options.audit.isAvailable(account);
   });
 
+const retryHeader = "x-pool-final-retry";
+
+interface RefreshAttempt {
+  readonly record: string;
+  retry?: { readonly id: string; readonly interrupt: () => void };
+}
+
+const refreshClaims = (options: Options) => {
+  const slots = new Map<string, RefreshAttempt>();
+  const prepare = (
+    account: string,
+    expected: string,
+    retryId: string | undefined,
+    response: ServerResponse
+  ) =>
+    Effect.gen(function* prepareClaim() {
+      const previous = slots.get(account);
+      const record = createHmac("sha256", claimDigestKey(options.key))
+        .update(expected)
+        .digest("hex");
+      const retry = previous?.retry;
+      if (
+        retryId !== undefined &&
+        (previous?.record !== record || retry?.id !== retryId)
+      ) {
+        return yield* Effect.fail(new DrainTimeout());
+      }
+      const attempt: RefreshAttempt = { record };
+      slots.set(account, attempt);
+      let interrupt: (() => void) | undefined;
+      return {
+        reserved: Effect.suspend(() => {
+          if (slots.get(account) !== attempt) {
+            return Effect.fail(new DrainTimeout());
+          }
+          if (retryId === undefined) {
+            interrupt = options.snapshot?.(account);
+          } else {
+            retry?.interrupt();
+          }
+          return Effect.void;
+        }),
+        timedOut: () => {
+          if (
+            interrupt &&
+            slots.get(account) === attempt &&
+            !response.destroyed
+          ) {
+            attempt.retry = { id: randomUUID(), interrupt };
+            response.setHeader(retryHeader, attempt.retry.id);
+          }
+        },
+      };
+    });
+  return { prepare, forget: (account: string) => slots.delete(account) };
+};
+
+const operationOf = (request: IncomingMessage, expected: string) => {
+  const operation = request.headers["x-pool-operation"];
+  const step = request.headers["x-pool-step"];
+  const retry = request.headers[retryHeader];
+  if (
+    (retry !== undefined &&
+      (step !== "claim" || !Schema.is(Schema.String)(retry))) ||
+    (step !== undefined && step !== "claim" && step !== "commit") ||
+    (operation === "refresh") !== (step !== undefined) ||
+    (expected === "" && operation !== undefined)
+  ) {
+    return Effect.fail(denied());
+  }
+  return Effect.succeed({ operation, step, retry } as const);
+};
+
 const respond = (
   options: Options,
   token: Buffer,
   request: IncomingMessage,
   probes: ReturnType<typeof probeReads>,
+  claims: ReturnType<typeof refreshClaims>,
+  response: ServerResponse,
   disconnected: AbortSignal
 ) =>
   Effect.gen(function* handleVaultRequest() {
@@ -271,17 +347,7 @@ const respond = (
     if (!options.accounts.includes(account)) {
       return yield* Effect.fail(denied());
     }
-    const operation = request.headers["x-pool-operation"];
-    const step = request.headers["x-pool-step"];
-    if (step !== undefined && step !== "claim" && step !== "commit") {
-      return yield* Effect.fail(denied());
-    }
-    if (
-      (operation === "refresh") !== (step !== undefined) ||
-      (expected === "" && operation !== undefined)
-    ) {
-      return yield* Effect.fail(denied());
-    }
+    const { operation, step, retry } = yield* operationOf(request, expected);
     yield* options.check;
     // The journal checks the open claim under its generation fence.
     // No probe ticket can authorize a write.
@@ -313,11 +379,22 @@ const respond = (
       yield* options.check;
       return secret;
     }
-    return yield* changeRecord(options, operation, step, disconnected, {
+    const change = changeRecord(options, operation, step, disconnected, {
       account,
       expected,
       value,
     });
+    if (step !== "claim") {
+      claims.forget(account);
+      return yield* change;
+    }
+    if (options.consumer !== "pools" || !options.snapshot) {
+      return retry === undefined
+        ? yield* change
+        : yield* Effect.fail(new DrainTimeout());
+    }
+    const claim = yield* claims.prepare(account, expected, retry, response);
+    return yield* change.pipe(Effect.provideService(RefreshDrain, claim));
   }).pipe(options.consumer === "pools" ? options.run : identity);
 
 // Retiring a service slot invalidates only its encrypted activation, never
@@ -384,6 +461,7 @@ export const serveVault = (options: Options) =>
     }
     const context = yield* Effect.context<IIIWorker>();
     const probes = probeReads(options);
+    const claims = refreshClaims(options);
     const policy = Effect.gen(function* verifyRecords() {
       yield* options.check;
       yield* Effect.forEach(
@@ -415,7 +493,15 @@ export const serveVault = (options: Options) =>
             });
             // Bound the entire plain read, including admission and all record
             // checks. Probe tickets and journalled writes have their own bounds.
-            const response = respond(options, token, req, probes, peer.signal);
+            const response = respond(
+              options,
+              token,
+              req,
+              probes,
+              claims,
+              res,
+              peer.signal
+            );
             const plain =
               req.headers["x-pool-operation"] === undefined &&
               req.headers["x-pool-probe"] === undefined;
