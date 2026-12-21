@@ -1366,7 +1366,11 @@ test("an account's link keeps its site and uses its suite when nothing is on", (
   );
   assert.equal(
     renewalFor(base, { ...record, on: {} }, [files]).sign_in_url,
-    `${base}/connect/start?service=office`
+    `${base}/connect/start?suite=office`
+  );
+  assert.equal(
+    renewalFor("bad address", { ...record, on: {} }, [files]).sign_in_url,
+    ""
   );
 });
 
