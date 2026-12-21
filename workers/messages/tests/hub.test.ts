@@ -130,6 +130,8 @@ const FROM = `${ME} (alpha:acc)`;
 /** While `now`, the stand-in backends' accounts lists fail, as a backend that cannot say. */
 const accountsDown = { now: false };
 const me = { id: "me", is_self: true, name: "Me" };
+const signalId = "aaaaaaaa-0000-4000-8000-111111111111";
+const signalUser = `@signal_${signalId}:example.org`;
 /**
  * What the stand-in backends say a chat is. Ids that say self are the person's own; the
  * lookalikes look like it too, each the way a backend can mislead: a group whose new member
@@ -142,6 +144,14 @@ const chatAt = (id: string): Chat => {
     ...chat(id, "2026-12-01"),
     account: id.includes("acc2") ? "acc2" : "acc",
   };
+  if (id === "signal") {
+    return {
+      ...base,
+      network: "Signal",
+      participants: [me, { id: signalUser, name: signalId }],
+      title: signalId,
+    };
+  }
   if (id.includes("self-grown")) {
     const ada = { id: "ada", name: "Ada" };
     return {
@@ -1396,6 +1406,107 @@ test("messages::notes::send takes no chat from its call: one given is not where 
       input: { account: "acc", chat: "self", text: "x" },
     },
   ]);
+});
+
+test("Signal approval labels a phone-less recipient but checks the original recipient", async () => {
+  gate.clear();
+  const room = "alpha:signal";
+  const read = await run(call(chatsGet, { chat: room }));
+  assert.ok(read.result._tag === "Success");
+  const { shown } = read.result.success;
+  assert.equal(shown.to, signalId);
+  assert.equal(shown.recipients, `${signalId} (${signalUser})`);
+  const input = { ...shown, chat: room, text: "hello" };
+  const line = await run(call(describeSend, { arguments: input }));
+  assert.ok(line.result._tag === "Success");
+  const { summary } = line.result.success;
+  assert.ok(!summary.includes(signalId), summary);
+  assert.ok(
+    summary.endsWith("seen by Signal user #69b26a8a71ab on example.org)"),
+    summary
+  );
+
+  gate.allow(send, input, "s_1");
+  const changed = { ...input, recipients: "Signal user #69b26a8a71ab" };
+  const denied = await run(call(send, changed, fromSession), asHarness);
+  assert.equal(reasonOf(denied.result), "arguments_changed");
+  assert.ok(wroteNothing());
+  const sent = await run(call(send, input, fromSession), asHarness);
+  assert.ok(sent.result._tag === "Success");
+  assert.deepEqual(sends(), [
+    {
+      id: "messages-alpha::send",
+      input: { account: "acc", chat: "signal", text: "hello" },
+    },
+  ]);
+  gate.allow(send, changed, "s_1");
+  const mismatch = await run(call(send, changed, fromSession), asHarness);
+  assert.ok(
+    mismatch.result._tag === "Failure" &&
+      mismatch.result.failure instanceof NotWhatWasShown
+  );
+  assert.equal(mismatch.result.failure.field, "recipients");
+  assert.ok(wroteNothing());
+});
+
+test("Signal labels distinguish recipients and leave quoted content and other networks alone", async () => {
+  const other = "bbbbbbbb-0000-4000-8000-222222222222";
+  const account = { account: "alpha:acc", from: FROM, network: "Signal" };
+  const person = { id: signalUser, name: "Ada" };
+  const input = { ...toAda, recipients: signalUser, to: signalUser };
+  const lines = await run(
+    Effect.all([
+      call(contracts.describeStart, {
+        arguments: { ...account, person, text: signalId },
+      }),
+      call(describeCreate, {
+        arguments: {
+          ...account,
+          people: [person, { id: other, name: "Ada" }],
+          title: signalId,
+        },
+      }),
+      call(describeSend, { arguments: { ...input, network: " signal " } }),
+      call(describeSend, { arguments: input }),
+      call(describeSend, { arguments: { ...input, network: "X" } }),
+      call(describeMembers, {
+        arguments: {
+          ...input,
+          add: [person],
+          network: "Signal",
+          recipients: `a group of 2 besides the account: ${signalUser}, Ada (${other.toUpperCase()})`,
+          to: "Family",
+        },
+      }),
+    ])
+  );
+  assert.ok(lines.result._tag === "Success");
+  const [start, create, signal, whatsapp, x, group] = lines.result.success;
+  assert.ok(start.summary.includes(`sending "${signalId}"`));
+  assert.ok(
+    start.summary.includes("Ada (Signal user #69b26a8a71ab on example.org)")
+  );
+  assert.ok(
+    create.summary.includes(
+      `Create the group "${signalId}" with Ada (Signal user #69b26a8a71ab on example.org), Ada (Signal user #f8a61aad9b0f)`
+    )
+  );
+  assert.ok(!signal.summary.includes(signalId), signal.summary);
+  assert.equal(
+    whatsapp.summary,
+    `Send "hello", in chat alpha:room (${signalUser}, WhatsApp, from ${FROM}, seen by ${signalUser})`
+  );
+  assert.equal(x.summary, whatsapp.summary.replace("WhatsApp", "X"));
+  assert.ok(
+    group.summary.startsWith(
+      "Add Ada (Signal user #69b26a8a71ab on example.org)"
+    )
+  );
+  assert.ok(
+    group.summary.endsWith(
+      "seen by a group of 2 besides the account: Signal user #69b26a8a71ab on example.org, Ada (Signal user #f8a61aad9b0f))"
+    )
+  );
 });
 
 test("the describe line says what a held write would do and who receives it, from its arguments alone", async () => {
