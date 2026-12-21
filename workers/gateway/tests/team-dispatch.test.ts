@@ -57,6 +57,7 @@ const proveDispatch = Effect.gen(function* exercise() {
   const guard = check(token);
   const outbox = yield* openOutbox(token);
   const witnesses: unknown[] = [];
+  const settlements: [string, string | undefined, string | undefined][] = [];
   let checks = 0;
   let drift: "credential" | "team" | "caller" | undefined;
   let evidence = true;
@@ -147,7 +148,11 @@ const proveDispatch = Effect.gen(function* exercise() {
         assert.ok(!JSON.stringify(args).includes(principal.credential));
         return outbox.begin(...args);
       },
-      finish: outbox.finish,
+      finish: (...args) => {
+        const [, status, , stage, owner] = args;
+        settlements.push([status, stage, owner]);
+        return outbox.finish(...args);
+      },
     },
     restored: router.snapshot.pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -207,6 +212,11 @@ const proveDispatch = Effect.gen(function* exercise() {
   assert.equal(requests.length, 2);
   assert.notEqual(requests[0], requests[1]);
   assert.equal(sent.length, 1);
+  assert.deepEqual(settlements, [
+    ["throttled", "reselecting", undefined],
+    ["throttled", "retried", undefined],
+    ["ok", "terminal", principal.caller],
+  ]);
   assert.deepEqual(
     witnesses,
     [2, 4].map((directoryRevision) => ({
@@ -313,6 +323,11 @@ const proveDispatch = Effect.gen(function* exercise() {
   assert.equal(yield* outbox.flush, 0);
   assert.equal(requests.length, 3);
   rejection = undefined;
+  for (const [status, , owner] of settlements) {
+    if (status === "denied" || status === "throttled") {
+      assert.equal(owner, undefined);
+    }
+  }
   yield* release(token);
   assert.equal((yield* submit)?.status, 503);
   assert.equal(requests.length, 3);

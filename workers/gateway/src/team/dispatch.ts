@@ -136,6 +136,9 @@ const dispatch = (
       basis_points: reserve.basisPoints,
     },
   };
+  // Only the caller verified inside admission can witness this ticket.
+  // Keep the binding local to this request, including a possible retry.
+  const owners = new Map<string, string>();
   // Each possibly-writing phase has its own deadline and outcome. Once
   // begin is entered, admission may have committed whatever Routing answers,
   // a typed "unavailable" included.
@@ -146,6 +149,7 @@ const dispatch = (
         return yield* Effect.fail(unavailable());
       }
       yield* arm(fault, state, "admission_deadline");
+      owners.set(ticket.id, verified.caller);
       return yield* outbox.begin(
         ticket,
         verified.team,
@@ -324,7 +328,15 @@ const dispatch = (
       yield* settle(
         ticket,
         result.outcome,
-        outbox.finish(ticket.id, result.status, result.usage)
+        result.usage
+          ? outbox.finish(
+              ticket.id,
+              result.status,
+              result.usage,
+              "terminal",
+              owners.get(ticket.id)
+            )
+          : outbox.finish(ticket.id, result.status)
       ).pipe(Effect.mapError(unavailable));
       return result.failure;
     })
