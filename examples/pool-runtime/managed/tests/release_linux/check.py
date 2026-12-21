@@ -90,6 +90,9 @@ def supervise(host, release, task, mode):
             result = child.wait(timeout=270)
             if result:
                 for line in log.read_text().splitlines():
+                    if line in ("Pools watchdog exit 81 writer_fault", "Pools watchdog exit 82 freshness_expired",
+                                "Pools watchdog exit 83 shutdown_timeout"):
+                        print(line)
                     if line.startswith(("Preflight failed checking ", "Managed task failed during ", "Managed task did not stop",
                                         "Task cleanup failed.", "Check the release,")):
                         print(line)
@@ -124,6 +127,7 @@ def generation(host, release, images, task, revision, previous, check):
     for volume in ("managed-socket", "inbound", "outbound"):
         assert project + "_" + volume not in run("docker", "volume", "ls", "-q").splitlines()
     shutil.rmtree(task)
+    print("Observer project and disposable task retired")
     return token
 
 
@@ -140,6 +144,31 @@ def node_trust(host, ca):
     os.environ["PATH"] = str(binary) + os.pathsep + os.environ["PATH"]
 
 
+def check_private_ca(host, release, tasks):
+    # The inherited shell CA works for direct calls but is dropped in
+    # DockerTask.setup. Run preflight only, so a surprise pass starts nothing.
+    plain = host / "plain"
+    plain.mkdir(mode=0o700)
+    os.link(host / "bin/node-real", plain / "node")
+    environment = {**os.environ, "PATH": str(plain) + os.pathsep + os.environ["PATH"]}
+    inputs = host / "inputs"
+    direct = run("node", "commands/outbox.mjs", cwd=release, env={
+        **environment, "POOL_DATABASE_URL_FILE": str(inputs / "writer.dsn"),
+        "ACCESS_CONFIG_FILE": str(inputs / "access.json")})
+    assert direct == "Both logins reach public.events_admin_outbox."
+    for variant, env in (("shell", environment), ("launcher", os.environ)):
+        task = tasks / ("trust-" + variant)
+        result = subprocess.run([sys.executable, "-IBSu", HERE / "preflight.py", host, task, "--snapshot-only"],
+                                cwd=release, env=env, capture_output=True, timeout=60)
+        if variant == "shell":
+            assert result.returncode == 1
+            assert b"Preflight failed checking shared audit outbox for writer and Access." in result.stderr
+        else:
+            assert result.returncode == 0 and b"Separate diagnostic preflight passed" in result.stdout
+        shutil.rmtree(task)
+    print("Private CA verified directly. Supervisor setup refused shell-only trust and passed with the PATH launcher.")
+
+
 def exercise(work, host, tasks):
     ca = work / "ca"
     node_trust(host, ca)
@@ -152,6 +181,7 @@ def exercise(work, host, tasks):
     with database.provision(host, release, ca) as dsn, routes.issuer(host, ca, dsn) as check:
         print("Packaged database init passed with restricted PostgreSQL 18 logins")
         fixtures.prepare(host, ca)
+        check_private_ca(host, release, tasks)
         inputs = host / "inputs"
         result = run("node", "commands/outbox.mjs", cwd=release, env={
             "PATH": os.environ["PATH"], "POOL_DATABASE_URL_FILE": str(inputs / "writer.dsn"),
@@ -159,6 +189,8 @@ def exercise(work, host, tasks):
         assert "Both logins reach public.events_admin_outbox." in result
         print("Packaged two-login outbox check passed")
         token = generation(host, release, first, tasks / "initial", 1, 0, check)
+        print("Enabling sampling from the same unpacked release with a fresh task")
+        token = generation(host, release, first, tasks / "enabled", 1, token, check)
         replacement, second = install(work, host, approved[1], 2, 2)
         assert all(second[role] != ref for role, ref in first.items())
         token = generation(host, replacement, second, tasks / "replacement", 2, token, check)
