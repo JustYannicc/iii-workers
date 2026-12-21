@@ -37,6 +37,7 @@ import {
   webContinueLive,
   webSignInLive,
 } from "../src/web-sign-in.ts";
+import { expectWaiting, expectEnded } from "./attempt-checks.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
 
 const first = "https://shop.example.com";
@@ -152,7 +153,11 @@ const exercise = async (
         accounts = [{ site, account: input.account, state: "signing_in" }];
         return immediate
           ? { state: "connected" as const }
-          : { state: "signing_in" as const, tab: "tab" };
+          : {
+              state: "signing_in" as const,
+              tab: "tab",
+              sign_in_id: `tab-${starts.length}`,
+            };
       })
     ),
     implement(webContinue, ({ account }) =>
@@ -166,7 +171,13 @@ const exercise = async (
   const finish = (time: string) => {
     assert.ok(continued);
     accounts = [
-      { site, account: "work", state: "connected", checked_at: time },
+      {
+        site,
+        account: "work",
+        state: "connected",
+        checked_at: time,
+        sign_ins: [{ id: `tab-${starts.length}`, state: "connected" }],
+      },
     ];
   };
   const exit = await run(
@@ -215,6 +226,7 @@ test("a website belongs to the chosen app id through Continue, reconnect, rename
       const before = yield* getAccountLive.handler(work);
       const start = yield* webSignInLive.handler(chosen);
       assert.equal(start.state, "signing_in");
+      yield* expectWaiting(start.attempt, site);
       yield* read();
       assert.equal(
         (yield* getAccountLive.handler(work)).web_accounts,
@@ -222,6 +234,7 @@ test("a website belongs to the chosen app id through Continue, reconnect, rename
       );
       yield* webContinueLive.handler(web);
       yield* read();
+      yield* expectWaiting(start.attempt, site);
       assert.equal(
         (yield* getAccountLive.handler(work)).web_accounts,
         undefined
@@ -259,7 +272,13 @@ test("a website belongs to the chosen app id through Continue, reconnect, rename
       assert.deepEqual((yield* getAccountLive.handler(renamed)).web_accounts, {
         shop: "work",
       });
-      yield* webSignInLive.handler({ ...web, origin: first, again: true });
+      const retry = yield* webSignInLive.handler({
+        ...web,
+        origin: first,
+        again: true,
+      });
+      assert.notEqual(retry.attempt, start.attempt);
+      yield* expectWaiting(retry.attempt, site);
       assert.equal(
         (yield* getAccountLive.handler(web)).status,
         "needs_sign_in"
@@ -275,8 +294,10 @@ test("a website belongs to the chosen app id through Continue, reconnect, rename
         (yield* getAccountLive.handler(renamed)).web_accounts,
         undefined
       );
+      yield* expectWaiting(retry.attempt, site);
       finish("2026-01-03T00:00:00Z");
       yield* read();
+      yield* expectEnded(retry.attempt, site, { account: "work" });
       assert.deepEqual((yield* getAccountLive.handler(renamed)).web_accounts, {
         shop: "work",
       });
