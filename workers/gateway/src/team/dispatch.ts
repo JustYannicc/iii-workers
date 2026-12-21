@@ -346,7 +346,7 @@ export const authorization =
       checkFresh(services);
       // A stopped owner asks Access nothing more, on any path.
       if (services.stopped()) {
-        throw new Error("Pool owner stopped");
+        throw new StaleOwnerError();
       }
       const { directoryHistory, directoryRevision, ...principal } =
         await services.access.verify(key, abort);
@@ -374,10 +374,11 @@ export const authorization =
       },
       // A stopped owner reads no catalog; the door answers unavailable.
       discover: async (abort) => {
+        checkFresh(services);
         if (services.stopped()) {
-          throw new Error("This owner has stopped.");
+          throw new StaleOwnerError();
         }
-        return await services.run(
+        const models = await services.run(
           services.restored.pipe(
             Effect.flatMap((ready) =>
               ready && !services.stopped()
@@ -387,6 +388,8 @@ export const authorization =
           ),
           abort
         );
+        checkFresh(services);
+        return models;
       },
       dispatch: async (input, output) => {
         const verify = Effect.tryPromise({

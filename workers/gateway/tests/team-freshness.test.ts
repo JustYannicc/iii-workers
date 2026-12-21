@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 
 import { test } from "vitest";
+import { WebSocket } from "ws";
 
 import { parseInference } from "../src/team/request.ts";
 import { teamDoor } from "../src/team/transport.ts";
@@ -13,11 +15,18 @@ const body = JSON.stringify({ model: route.model });
 const unexpected = (): never => {
   throw new Error("Unexpected control route");
 };
-test.each(["authorize", "recheck"])(
-  "a stale owner at %s answers 503 without another Access read",
-  async (phase) => {
-    const { authorize, calls } = fixture(undefined, undefined, {
-      fresh: (seen) => phase === "recheck" && seen.length === 0,
+test.each([
+  ["authorize", undefined, []],
+  ["recheck", undefined, ["authorize"]],
+  ["during recheck", undefined, ["authorize", "admission"]],
+  ["stopped initially", "before", []],
+  ["stopped before recheck", "authorize", ["authorize", "stop"]],
+] as const)(
+  "owner unavailable (%s) answers 503 without another Access read",
+  async (_, stop, expected) => {
+    const { authorize, calls } = fixture(stop, undefined, {
+      // A stopped owner can still be inside the freshness window.
+      fresh: (seen) => stop !== undefined || seen.length < expected.length,
     });
     const door = teamDoor({
       authorize,
@@ -40,7 +49,7 @@ test.each(["authorize", "recheck"])(
       assert.deepEqual(await response.json(), {
         error: { code: "unavailable", message: "unavailable" },
       });
-      assert.deepEqual(calls, phase === "authorize" ? [] : ["authorize"]);
+      assert.deepEqual(calls, expected);
     } finally {
       door.close();
     }
@@ -157,3 +166,48 @@ test("freshness lost after the last write prevents a completed settlement", asyn
   assert.equal(fresh, false);
   assert.deepEqual(calls.slice(-2), ["interrupted", "interrupted"]);
 });
+
+test("a stale WebSocket upgrade returns 503 before asking Access", async () => {
+  const { authorize, calls } = fixture(undefined, undefined, {
+    fresh: () => false,
+  });
+  const door = teamDoor({
+    authorize,
+    access: unexpected,
+    console: unexpected,
+    health: unexpected,
+    totalMs: 60_000,
+  });
+  try {
+    const port = await listen(door.server);
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`, {
+      headers: { authorization: `Bearer ${randomUUID()}` },
+    });
+    const errors: unknown[] = await once(socket, "error");
+    assert.match(String(errors[0]), /503/u);
+    assert.deepEqual(calls, []);
+  } finally {
+    door.close();
+  }
+});
+
+test.each(["before", "during"])(
+  "the owner goes stale %s discovery",
+  async (phase) => {
+    const { authorize, calls } = fixture(undefined, undefined, {
+      fresh: (seen) =>
+        phase === "before"
+          ? seen.length === 0
+          : !seen.includes("initial inventory"),
+    });
+    const { signal } = new AbortController();
+    const session = await authorize(randomUUID(), signal);
+    await assert.rejects(session.discover(signal), { name: "StaleOwnerError" });
+    assert.deepEqual(
+      calls,
+      phase === "before"
+        ? ["authorize"]
+        : ["authorize", "readiness", "catalog", "initial inventory"]
+    );
+  }
+);

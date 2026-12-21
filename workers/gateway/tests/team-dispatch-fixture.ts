@@ -61,6 +61,7 @@ const run = async <A, E>(
   );
 
 export type Stop =
+  | "before"
   | "authorize"
   | "admission"
   | "readiness"
@@ -79,7 +80,7 @@ export const fixture = (
     response?: () => Response;
   }
 ) => {
-  let stopped = false;
+  let stopped = stop === "before";
   const calls: (string | Refusal)[] = [];
   const record = async (step: string | Refusal) => {
     calls.push(step);
