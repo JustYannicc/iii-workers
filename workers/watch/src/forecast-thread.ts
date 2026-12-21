@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { ForecastView } from "health-contract/forecast-view";
 import { GaugeView } from "health-contract/gauges";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { published } from "./capacity-forecast.ts";
@@ -59,6 +60,18 @@ export const isForecastData = Schema.is(ThreadData);
 /** Starts the worker's own bundle again as a forecast thread. */
 export type SpawnForecast = (data: ForecastData) => Worker;
 
+// Keep the snapshot budget above both page and scheduled read limits.
+export const planningDatabase = (url: Redacted.Redacted) =>
+  managedSession(PgClient, 30_000, {
+    url,
+    connectTimeout: "5 seconds",
+    startupParameters: {
+      default_transaction_read_only: "on",
+      statement_timeout: "15000",
+      transaction_timeout: "30000",
+    },
+  });
+
 /** The thread's side: one read, one reply carrying nothing of a failure. */
 export const runForecastThread = (data: ForecastData, port: MessagePort) => {
   Effect.runFork(
@@ -73,17 +86,7 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
         Effect.flatMap(published)
       );
     }).pipe(
-      Effect.provide(
-        PgClient.layer({
-          url: Redacted.make(data.database),
-          connectTimeout: "5 seconds",
-          maxConnections: 1,
-          startupParameters: {
-            default_transaction_read_only: "on",
-            statement_timeout: "15000",
-          },
-        })
-      ),
+      Effect.provide(planningDatabase(Redacted.make(data.database))),
       privateSql,
       Effect.match({
         onFailure: (failure) => {

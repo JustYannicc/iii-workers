@@ -106,9 +106,14 @@ The following jobs open one connection per run. A deadline covers a standalone s
 | Ledger maintenance and usage reads | 5 s | 30 s |
 | Ledger evidence intake and tool reports | 5 s | 20 s |
 | Capture guard and snapshot reader | 1 s each | 0.5 s for the guard, 3 s for the reader |
+| Watch read-only planning snapshot | 5 s | 30 s, subject to the shorter reader and caller limits below |
 | Quota sampling | 1 s | 3.5 s, with a 3 s PostgreSQL transaction limit |
 
 A timeout closes that session. No statement or transaction is replayed. The next independent run opens a fresh connection. The sampler must repeat its two-login check before writing on another connection. A missed reading stays missing. Keep traffic closed if a startup check fails. For a failed installation or grant, check ownership, schema and privileges before proceeding. A missing COMMIT reply can mean the write succeeded. Never assume the command made no change. A stopped server may retain locks until it resumes and processes the disconnect.
+
+Watch shares a separate pool for status, monitoring and delivery. Checkout, including connection, waits up to 5 s. PostgreSQL limits a statement to 15 s, an idle transaction to 20 s and a transaction to 30 s. After 30 s without socket activity the client closes that connection, even if PostgreSQL cannot run its timers. Traffic restarts the inactivity timer. A later checkout can open a replacement. Failed status reads return unavailable. Check the monitor heartbeat for missed evaluations or stalled delivery.
+
+The 36-day plan uses its own read-only connection. The 15 s statement limit, 14 s input deadlines and 20 s page and 25 s scheduled read limits still apply. The parent terminates the thread before releasing its slot.
 
 These limits require no new privileges or role settings. Repeat `init` with the workers stopped as described in step 2.
 
