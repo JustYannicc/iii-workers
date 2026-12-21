@@ -68,12 +68,10 @@ const group = (
   return compact(attempts);
 };
 
-const report = (
-  denials: number,
+const read = (
+  interval: Interval,
   breakdown: boolean,
-  positive = 3,
-  days: 1 | 7 | 30 | 90 = 1,
-  extra?: Partial<Turn>
+  days: 1 | 7 | 30 | 90
 ) => {
   const range = usageWindow(Date.UTC(2026, 0, 20), days, zone);
   const rows = new Map<number, Interval>();
@@ -83,15 +81,7 @@ const report = (
       cells: [],
     });
   }
-  const sealer = new Contributions();
-  const cells = group(sealer, "blue", positive, denials, extra);
-  if (breakdown) {
-    cells.push(...group(sealer, "green", 3, 0));
-  }
-  const certificate = decodeSeal(sealer.certificate(bucket));
-  assert.equal(certificate.witnessVersion, 1);
-  assert.equal(certificate.teams.includes("blue"), positive >= 3);
-  rows.set(bucket, { certificate, cells });
+  rows.set(bucket, interval);
   return usageAnswer({
     window: range,
     zone,
@@ -100,6 +90,24 @@ const report = (
     breakdown,
     enrollment: range.ranges.map((day) => ({ ...day, total: 7 })),
   });
+};
+
+const report = (
+  denials: number,
+  breakdown: boolean,
+  positive = 3,
+  days: 1 | 7 | 30 | 90 = 1,
+  extra?: Partial<Turn>
+) => {
+  const sealer = new Contributions(bucket);
+  const cells = group(sealer, "blue", positive, denials, extra);
+  if (breakdown) {
+    cells.push(...group(sealer, "green", 3, 0));
+  }
+  const certificate = decodeSeal(sealer.certificate(bucket));
+  assert.equal(certificate.witnessVersion, 1);
+  assert.equal(certificate.teams.includes("blue"), positive >= 3);
+  return read({ certificate, cells }, breakdown, days);
 };
 
 test.each([1, 7] as const)(
@@ -127,7 +135,7 @@ test.each([1, 2])(
 
 test("four requests and three tokens would identify one zero-token final request", () => {
   assert.equal(
-    group(new Contributions(), "blue", 3, 1)[0]?.summary.requests,
+    group(new Contributions(bucket), "blue", 3, 1)[0]?.summary.requests,
     4
   );
   for (const breakdown of [false, true]) {
@@ -178,6 +186,87 @@ test.each([1, 7, 30, 90] as const)(
           baseline
         );
       }
+    }
+  }
+);
+
+const directoryChange = (first: boolean, extra?: "denied" | "unmeasured") => {
+  const sealer = new Contributions(bucket);
+  const attempts: Priced[] = [];
+  const record = (
+    caller: string,
+    revision: number,
+    input: number | null,
+    denied = false
+  ) => {
+    const turn: Turn = {
+      bucket,
+      team: "blue",
+      provider: "example",
+      model: "basic",
+      final: true,
+      status: denied ? "denied" : "ok",
+      input,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      latencyMs: null,
+      waitMs: null,
+      generationMs: null,
+      peakStreams: null,
+      actualUsd: null,
+    };
+    const delivery = { deliveryId: randomUUID(), turn };
+    assert.equal(
+      sealer.admit(delivery, caller, {
+        ...directory,
+        directoryRevision: revision,
+      }),
+      true
+    );
+    assert.equal(sealer.complete(delivery, caller), caller !== "fourth");
+    attempts.push({ turn, cost: null, estimate: null, stale: false });
+  };
+  const fourth = () => {
+    if (extra) {
+      record(
+        "fourth",
+        first ? 7 : 8,
+        extra === "denied" ? 0 : null,
+        extra === "denied"
+      );
+    }
+  };
+  if (first) {
+    fourth();
+  }
+  for (const input of [100, 101, 102]) {
+    record(`member-${input}`, first ? 8 : 7, input);
+  }
+  if (!first) {
+    fourth();
+  }
+  return {
+    certificate: decodeSeal(sealer.certificate(bucket)),
+    cells: compact(attempts),
+  };
+};
+
+test.each([
+  { first: true, extra: "denied" },
+  { first: false, extra: "denied" },
+  { first: true, extra: "unmeasured" },
+  { first: false, extra: "unmeasured" },
+] as const)(
+  "directory change preserves 303 tokens for a fourth request ($extra, first=$first)",
+  ({ first, extra }) => {
+    const baseline = directoryChange(first);
+    const changed = directoryChange(first, extra);
+    for (const days of [1, 7, 30, 90] as const) {
+      const before = read(baseline, true, days);
+      const after = encode(read(changed, true, days));
+      assert.deepEqual(before.current.pool, { tokens: 303 });
+      assert.deepEqual(after, encode(before));
     }
   }
 );
