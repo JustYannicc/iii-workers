@@ -44,7 +44,12 @@ const contracts = [
   { name: "managed-contract", files: ["src/status.ts", "src/routes.ts"] },
   {
     name: "health-contract",
-    files: ["src/status.ts", "src/status-unavailable.ts", "src/view.ts"],
+    files: [
+      "src/status.ts",
+      "src/status-unavailable.ts",
+      "src/usage.ts",
+      "src/view.ts",
+    ],
   },
 ];
 const externalModules = [...modules, ...contracts.map(({ name }) => name)];

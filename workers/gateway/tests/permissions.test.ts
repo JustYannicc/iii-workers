@@ -7,6 +7,7 @@ import { parse } from "yaml";
 
 import { expectedRegistrations } from "../../../scripts/registration.ts";
 import { isRecord, matches, ruleOf } from "../../../scripts/worker-shape.ts";
+import { teamUsage } from "../src/contracts.ts";
 import { teamHealth, teamPool } from "../src/team/panels-contract.ts";
 
 test("agent permissions name every personal and team gateway function", async () => {
@@ -26,7 +27,7 @@ test("agent permissions name every personal and team gateway function", async ()
   );
 
   // The first matching rule wins, even if a later rule names the function explicitly.
-  for (const panel of [teamHealth, teamPool]) {
+  for (const panel of [teamHealth, teamPool, teamUsage]) {
     const first = rules.find(
       (rule) => rule !== undefined && matches(rule.pattern, panel.id)
     );

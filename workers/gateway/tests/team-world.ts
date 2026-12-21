@@ -32,7 +32,7 @@ export const configured = Layer.succeed(TeamPool, {
   current: Effect.succeed({ configured: true, ready: true } as const),
 });
 
-const build = async <A>(layer: Layer.Layer<A>) => {
+export const build = async <A>(layer: Layer.Layer<A>) => {
   const scope = await Effect.runPromise(Scope.make());
   onTestFinished(async () => {
     await Effect.runPromise(Scope.close(scope, Exit.void));

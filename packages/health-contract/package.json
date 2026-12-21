@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./status": "./src/status.ts",
+    "./usage": "./src/usage.ts",
     "./view": "./src/view.ts",
     "./forecast": "./src/forecast.ts",
     "./forecast-view": "./src/forecast-view.ts"

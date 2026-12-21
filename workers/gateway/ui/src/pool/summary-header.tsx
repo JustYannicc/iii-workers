@@ -16,7 +16,7 @@ import type {
   SummaryBounds,
 } from "./summary-range.ts";
 
-const Choice = function Choice<T extends string | number>({
+export const Choice = function Choice<T extends string | number>({
   label,
   value,
   options,
@@ -78,6 +78,13 @@ const sinceLabel = function sinceLabel(
     : `Since ${formatMonth(first, month, bounds.timeZone)}`;
 };
 
+export const UsageTitle = ({ updating }: { updating: boolean }) => (
+  <div className="pool-summary-title-line">
+    <h1 className="pool-summary-title">How much are we using?</h1>
+    {updating && <output className="pool-caption">Updating…</output>}
+  </div>
+);
+
 export const Header = function Header({
   controls,
   updating,
@@ -114,10 +121,7 @@ export const Header = function Header({
     <section className="pool-summary-header">
       {/* A grid item sizes to its content by default; min-w-0 keeps the switches within a phone. */}
       <div className="pool-summary-header-line">
-        <div className="pool-summary-title-line">
-          <h1 className="pool-summary-title">How much are we using?</h1>
-          {updating && <output className="pool-caption">Updating…</output>}
-        </div>
+        <UsageTitle updating={updating} />
         <div className="pool-summary-choices">
           <Choice
             fill
