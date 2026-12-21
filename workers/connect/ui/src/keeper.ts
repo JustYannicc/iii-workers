@@ -160,7 +160,7 @@ export const keeperRow = (answer: KeeperAnswer): KeeperRow => {
 // A plain read asks no keeper anything new; Check now may wait on one request to 1Password.
 const READ = { timeout: "20 seconds" } as const;
 
-const changed = consoleRuntime.atom(
+const observed = consoleRuntime.atom(
   changes([
     accountChanged,
     storeChanged,
@@ -169,6 +169,9 @@ const changed = consoleRuntime.atom(
   ])
 );
 
+// Closing Settings may change an app without an observed keeper event. Refresh
+// this marker on close too, so the earlier check stops overriding the listing.
+const changed = Atom.make((get) => ({ event: get(observed) }));
 const returned = consoleRuntime.atom(changes([]));
 const refresh = Atom.make((get) => ({
   changed: get(changed),
@@ -194,7 +197,7 @@ export const keeperRead = Atom.readable(
       : current;
   },
   (again) => {
-    again(refresh);
+    again(changed);
   }
 );
 export const keeperShown = keeperRead;
