@@ -233,6 +233,13 @@ const exercise = (
         .digest("hex"),
     };
     assert.deepEqual(yield* latest, [claim]);
+    // The stored digest is never keyed with the socket's bearer key.
+    assert.notEqual(
+      claim.claim_digest,
+      createHmac("sha256", Buffer.from(key, "hex"))
+        .update(claimed)
+        .digest("hex")
+    );
     const initialLocks = locks;
     if (scenario === "matching-busy") {
       // The digest matches, but a hold is live when the commit locks the
