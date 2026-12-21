@@ -415,7 +415,7 @@ test("editing a bound client keeps its ID, shows redirects and never reads back 
   assert.doesNotMatch(container.textContent, /keep the saved secret/u);
   assert.match(container.textContent ?? "", /Now/u);
   assert.match(container.textContent ?? "", /After the move/u);
-  assert.match(container.textContent ?? "", /Recorded when given to Connect/u);
+  assert.match(container.textContent ?? "", /Sign-in address at setup/u);
   assert.match(container.textContent ?? "", /Open the app settings\./u);
 
   act(() => {

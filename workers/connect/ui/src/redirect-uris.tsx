@@ -8,16 +8,17 @@ type CopyControl = AppControls["Copy"];
 const copyLabels = {
   Now: "Copy the redirect address",
   "After the move": "Copy the planned redirect address",
-  "Recorded when set up": "Copy the recorded redirect address",
-  "Recorded when given to Connect": "Copy the recorded redirect address",
+  "Sign-in address at setup": "Copy the recorded redirect address",
 };
 
 const Address = ({
   label,
+  note,
   uri,
   Copy,
 }: {
   label: keyof typeof copyLabels;
+  note?: string;
   uri: string;
   Copy: CopyControl;
 }) => (
@@ -29,21 +30,14 @@ const Address = ({
       </code>
       {Copy !== undefined && <Copy label={copyLabels[label]} value={uri} />}
     </dd>
-    {label === "Recorded when set up" && (
-      <dd className={QUIET}>
-        Recorded when this app was given to Connect. Check the app to see which
-        addresses it allows.
-      </dd>
-    )}
+    {note !== undefined && <dd className={QUIET}>{note}</dd>}
   </div>
 );
 
 export const RedirectUris = ({
   app,
-  editing = false,
   Copy,
 }: {
-  editing?: boolean;
   app: AppRedirects;
   Copy: CopyControl;
 }) => (
@@ -73,15 +67,9 @@ export const RedirectUris = ({
         </dl>
       </>
     )}
-    {app.changed === true && (
-      <p className="text-sm">
-        The redirect URI has changed since setup. Check the allowed addresses on
-        this client.
-      </p>
-    )}
     {app.recorded !== undefined && (
       <dl>
-        <RecordedRedirect app={app} Copy={Copy} named={editing} />
+        <RecordedRedirect app={app} Copy={Copy} />
       </dl>
     )}
   </div>
@@ -90,17 +78,20 @@ export const RedirectUris = ({
 export const RecordedRedirect = ({
   app,
   Copy,
-  named = true,
 }: {
   app: AppRedirects;
   Copy: CopyControl;
-  named?: boolean;
 }) =>
   app.recorded === undefined ? null : (
     <Address
-      label={named ? "Recorded when given to Connect" : "Recorded when set up"}
+      label="Sign-in address at setup"
       uri={app.recorded}
       Copy={Copy}
+      note={
+        app.changed === true
+          ? "The sign-in address has since changed. If the app already allows the new address, no edit is needed."
+          : "Check the app settings to see which addresses it allows."
+      }
     />
   );
 

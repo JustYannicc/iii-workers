@@ -9,7 +9,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished } from "vitest";
 
-import { services, suiteName } from "../../src/accounts.ts";
+import { PublicUrl, services, suiteName } from "../../src/accounts.ts";
 import { addClient, updateClient, removeClient } from "../../src/contracts.ts";
 import type { Service } from "../../src/contracts.ts";
 import { listAccountsLive } from "../../src/functions.ts";
@@ -39,6 +39,7 @@ export const draw = async (service: Service, more: Service[] = []) => {
   );
   assert.ok(Exit.isSuccess(start), String(start));
   const other = answers([]);
+  let origin = address;
   type Answer = Parameters<typeof fakeConsole>[0];
   const call = (id: string, payload: Parameters<Answer>[1]) => {
     switch (id) {
@@ -46,7 +47,12 @@ export const draw = async (service: Service, more: Service[] = []) => {
         return listServicesLive.handler({});
       }
       case "connect::clients::list": {
-        return listClientsLive.handler({});
+        return listClientsLive.handler({}).pipe(
+          Effect.provideService(PublicUrl, {
+            get: Effect.succeed(origin),
+            tailnet: Effect.succeed(""),
+          })
+        );
       }
       case addClient.id: {
         return addClientLive.handler(
@@ -110,5 +116,9 @@ export const draw = async (service: Service, more: Service[] = []) => {
     container.textContent.includes(suiteName(service)),
     container.textContent
   );
-  return { host, container, run };
+  const move = async () => {
+    origin = next;
+    await host.fire("connect::services::register");
+  };
+  return { host, container, run, move };
 };
