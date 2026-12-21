@@ -31,9 +31,9 @@ type ToolPayload = Parameters<ToolAcceptor>[1];
 // What the intake tells the collector about a claim Access has consumed.
 // One claim's hold on the weeks it could affect.
 export interface Reservation {
-  // The claim will not be counted: withhold what it could affect.
+  // Discard only this claim's staged counters.
   readonly invalidate: () => void;
-  // The claim is settled, counted or reported lost.
+  // Apply a staged batch once, unless it was discarded.
   readonly release: () => void;
 }
 
@@ -44,11 +44,10 @@ interface ClaimWatch<R extends Reservation> {
 
 // A claim can commit even if its reply is lost. Never retry a claim or
 // forward the key to the counter service. The collector reserves the claim's
-// week before Access is asked, so a claim committed just before a cutoff
-// cannot miss its week however late the reply. The reservation ends without
-// loss only when Access says it consumed nothing; any other outcome, a batch
-// the collector refused, or a caller gone before counting reports the loss,
-// once, before the reservation ends.
+// week before Access is asked, until the claim settles or the deadline
+// discards its staged batch. The reservation ends without
+// loss on a definite refusal or a successful count. Invalidate uncertain,
+// rejected or interrupted claims before release so no partial batch is added.
 export const toolIntake =
   <R extends Reservation>(
     access: Pick<ReturnType<typeof boundAccessClient>, "consumeTools">,

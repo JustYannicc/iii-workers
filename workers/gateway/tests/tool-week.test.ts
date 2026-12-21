@@ -30,7 +30,7 @@ test.each([
   "service",
   "next-week service",
   "returning",
-])("only a stable reserved week releases (%s)", async (scenario) => {
+])("preserve qualified rows (%s)", async (scenario) => {
   const db = databaseInMemory();
   const layer = Layer.merge(Sql.layer(), db.layer).pipe(
     Layer.provideMerge(testLayer())
@@ -116,7 +116,7 @@ test.each([
   const report = await run(tools.report());
   const result = report.weeks.at(-1);
   const stored = db.main.prepare("SELECT payload FROM pool_tool_weeks").all();
-  if (scenario === "stable" || scenario === "next-week service") {
+  if (scenario !== "legacy" && scenario !== "returning") {
     assert.deepEqual(result, {
       week,
       count: 6,

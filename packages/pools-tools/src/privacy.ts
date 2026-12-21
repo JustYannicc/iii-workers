@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 
 import type { Counter } from "./catalog.ts";
-import { compareActions } from "./report.ts";
+import { compareActions, summarizeWeek } from "./report.ts";
 import type { ToolWeek } from "./report.ts";
 
 // Occupancy is a lower bound on distinct callers. Each caller sets exactly one
@@ -38,16 +38,14 @@ const bucket = () => {
   const succeeded = threshold();
   let count = 0;
   let failures = 0;
-  let complete = true;
   return {
     add(caller: string, row: Counter) {
       all.add(caller);
-      complete &&= row.failures !== undefined;
       const errors = row.failures ?? 0;
       if (errors > 0) {
         failed.add(caller);
       }
-      if (row.count > errors) {
+      if (row.failures !== undefined && row.count > errors) {
         succeeded.add(caller);
       }
       count += row.count;
@@ -58,72 +56,78 @@ const bucket = () => {
         count,
         failures,
         safe: all.safe(),
-        outcomesSafe:
-          complete &&
-          (failures === 0 || failed.safe()) &&
-          (count === failures || succeeded.safe()),
+        // Missing evidence counts toward neither side. Even a measured
+        // zero must look like one or two people reporting that outcome.
+        outcomesSafe: failed.safe() && succeeded.safe(),
       };
     },
   };
 };
 
+// A returning person can get a new ID. Only compare callers within one
+// directory snapshot. Keep up to eight snapshots per action, without eviction.
+const directoryLimit = 8;
+
+const actionTotals = () => {
+  const groups = new Map<string, ReturnType<typeof bucket>>();
+  return {
+    add(directory: string, caller: string, row: Counter) {
+      let group = groups.get(directory);
+      if (!group) {
+        if (groups.size >= directoryLimit) {
+          return;
+        }
+        group = bucket();
+        groups.set(directory, group);
+      }
+      group.add(caller, row);
+    },
+    read() {
+      let count = 0;
+      let failures = 0;
+      for (const group of groups.values()) {
+        const part = group.read();
+        if (part.safe) {
+          count += part.count;
+          if (part.outcomesSafe) {
+            failures += part.failures;
+          }
+        }
+      }
+      return { count, failures: failures || null };
+    },
+  };
+};
+
 export const aggregate = (week: string) => {
-  const pool = bucket();
   const cells = new Map<
     string,
-    { connector: string; action: string; totals: ReturnType<typeof bucket> }
+    {
+      connector: string;
+      action: string;
+      totals: ReturnType<typeof actionTotals>;
+    }
   >();
   return {
-    add(caller: string, row: Counter) {
+    add(caller: string, row: Counter, directory: string) {
       const { connector, action } = row;
       const key = `${connector}/${action}`;
-      const cell = cells.get(key) ?? { connector, action, totals: bucket() };
+      const cell = cells.get(key) ?? {
+        connector,
+        action,
+        totals: actionTotals(),
+      };
       cells.set(key, cell);
-      pool.add(caller, row);
-      cell.totals.add(caller, row);
+      cell.totals.add(directory, caller, row);
     },
     release(): ToolWeek | undefined {
-      const totals = pool.read();
-      if (!totals.safe || !Number.isSafeInteger(totals.count)) {
-        return;
-      }
-      const rows = [...cells.values()].map(
-        ({ action, connector, totals: cell }) => ({
-          action,
-          connector,
-          ...cell.read(),
+      const actions = [...cells.values()]
+        .flatMap(({ action, connector, totals }) => {
+          const part = totals.read();
+          return part.count > 0 ? [{ connector, action, ...part }] : [];
         })
-      );
-      // All counts, including the unnamed remainder, must qualify before
-      // showing any action or recognition coverage.
-      if (!rows.every((row) => row.safe)) {
-        return {
-          week,
-          count: totals.count,
-          failures: null,
-          recognized: null,
-          actions: [],
-        };
-      }
-      // A weekly total could reveal a hidden outcome by subtraction. A
-      // named action's own split does not depend on any other outcome.
-      const publishFailures = rows.every((row) => row.outcomesSafe);
-      const recognized = rows.filter((row) => row.connector !== "unknown");
-      const actions = recognized
-        .map((row) => ({
-          connector: row.connector,
-          action: row.action,
-          count: row.count,
-          failures: row.outcomesSafe ? row.failures : null,
-        }))
         .toSorted(compareActions);
-      return {
-        week,
-        count: totals.count,
-        failures: publishFailures ? totals.failures : null,
-        recognized: actions.reduce((sum, row) => sum + row.count, 0),
-        actions,
-      };
+      return summarizeWeek(week, actions);
     },
   };
 };
