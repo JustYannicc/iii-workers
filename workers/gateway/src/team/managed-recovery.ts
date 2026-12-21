@@ -218,7 +218,10 @@ export const recover = (
     );
     // Bind the vault only after recovery has returned a runtime. Its
     // requests must share the same admission and drain as model traffic.
-    const activate = (runtime: StartedPoolRuntime) =>
+    const activate = (
+      runtime: StartedPoolRuntime,
+      stopping = runtime.isStopped
+    ) =>
       Effect.gen(function* startVault() {
         const { verify } = yield* serveVault({
           consumer: "pools",
@@ -240,6 +243,7 @@ export const recover = (
               privateSql
             ),
           run: runtime.run,
+          stopping,
         });
         const restored = grants.restored.pipe(
           Effect.timeout(1000),

@@ -15,6 +15,7 @@ export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()(
 export const RefreshDrain = Context.Reference<{
   readonly reserved: Effect.Effect<void, DrainTimeout>;
   readonly timedOut: () => void;
+  readonly stopping?: () => boolean;
 } | null>("gateway/RefreshDrain", { defaultValue: () => null });
 
 const blocked = Effect.fail(new AccountBlocked());
@@ -110,6 +111,12 @@ const move = (
     }
   });
 
+export const abandonUnsent = (
+  token: Generation,
+  id: string,
+  mode: "route" | "lease"
+) => move(token, id, "abandoned", "pending", mode);
+
 export const waitForIdle = (
   token: Generation,
   account: string,
@@ -125,7 +132,9 @@ export const waitForIdle = (
     const refresh = yield* RefreshDrain;
     const excluded = refresh ? yield* Clock.monotonicTimeNanos : started;
     const deadline = excluded + BigInt(drain.drainMs) * 1_000_000n;
-    if (refresh && disconnected?.aborted !== true) {
+    const cancelled = () =>
+      refresh?.stopping?.() === true || disconnected?.aborted === true;
+    if (refresh && !cancelled()) {
       yield* refresh.reserved;
     }
     const remaining = Clock.monotonicTimeNanos.pipe(
@@ -134,7 +143,7 @@ export const waitForIdle = (
     const poll = transaction(
       Effect.gen(function* advance() {
         const count = yield* lockSlot(token, account, drain);
-        if (disconnected?.aborted === true || (yield* remaining) <= 0) {
+        if (cancelled() || (yield* remaining) <= 0) {
           yield* move(token, id, "abandoned");
           return count > 0 ? ("busy" as const) : ("abandoned" as const);
         }
@@ -149,14 +158,14 @@ export const waitForIdle = (
       const phase = yield* poll.pipe(
         Effect.mapError(() => new AccountBlocked())
       );
-      if (phase === "busy" && disconnected?.aborted !== true) {
+      if (phase === "busy" && !cancelled()) {
         refresh?.timedOut();
       }
       if (phase === "abandoned" || phase === "busy") {
         return yield* Effect.fail(new DrainTimeout());
       }
       if (phase === "pending") {
-        if (disconnected?.aborted === true || (yield* remaining) <= 0) {
+        if (cancelled() || (yield* remaining) <= 0) {
           // We received the commit but have not entered the swap yet.
           yield* transaction(
             lockSlot(token, account, drain).pipe(

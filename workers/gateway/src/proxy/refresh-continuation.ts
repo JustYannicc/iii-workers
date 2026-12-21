@@ -1,0 +1,80 @@
+import type { ServerResponse } from "node:http";
+
+import { Deferred, Effect, Exit } from "effect";
+
+import { denied } from "./vault-records.ts";
+
+interface Replacement {
+  readonly value: string;
+  readonly disconnected: AbortSignal;
+}
+
+interface Waiting {
+  readonly claim: string;
+  readonly next: Deferred.Deferred<Replacement>;
+  readonly finished: Deferred.Deferred<boolean>;
+}
+
+// One map per vault listener. Only the original runtime.run can execute the
+// commit. A second HTTP request supplies its input and waits for the result.
+export const refreshContinuations = () => {
+  const waiting = new Map<string, Waiting>();
+
+  const hold = <E, R>(
+    account: string,
+    claim: string,
+    response: ServerResponse,
+    commit: (replacement: Replacement) => Effect.Effect<string, E, R>
+  ) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const entry: Waiting = {
+          claim,
+          next: Deferred.makeUnsafe(),
+          finished: Deferred.makeUnsafe(),
+        };
+        waiting.set(account, entry);
+        return entry;
+      }),
+      (entry) =>
+        Effect.gen(function* finishRefresh() {
+          response.end("swapped");
+          // Even a delayed claim reply must arrive inside the proxy's 150 s
+          // deadline. It then has 12 s for usage and 45 s to finish. The
+          // runtime's drain cut and lease loss interrupt this wait earlier.
+          const replacement = yield* Deferred.await(entry.next).pipe(
+            Effect.timeout(210_000)
+          );
+          return yield* commit(replacement);
+        }),
+      (entry, exit) =>
+        Effect.suspend(() => {
+          if (waiting.get(account) === entry) {
+            waiting.delete(account);
+          }
+          return Deferred.succeed(entry.finished, Exit.isSuccess(exit));
+        })
+    );
+
+  const submit = (
+    account: string,
+    expected: string,
+    replacement: Replacement
+  ) =>
+    Effect.gen(function* submitCommit() {
+      const entry = waiting.get(account);
+      if (
+        !entry ||
+        entry.claim !== expected ||
+        !(yield* Deferred.succeed(entry.next, replacement))
+      ) {
+        return yield* Effect.fail(denied());
+      }
+      if (!(yield* Deferred.await(entry.finished))) {
+        return yield* Effect.fail(denied());
+      }
+      return "swapped";
+    });
+
+  return { hold, submit };
+};

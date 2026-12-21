@@ -17,7 +17,12 @@ import { snapshotPerStatement } from "../routing/drain.ts";
 import { anyProvider } from "../routing/types.ts";
 import type { RouterOptions, Slot } from "../routing/types.ts";
 import { AccountBlocked } from "./account-blocked.ts";
-import { journalTable, lockSlot, reserveAndDrain } from "./account-drain.ts";
+import {
+  abandonUnsent,
+  journalTable,
+  lockSlot,
+  reserveAndDrain,
+} from "./account-drain.ts";
 import type { Drain } from "./account-drain.ts";
 import { checkGrant } from "./grant-check.ts";
 
@@ -259,7 +264,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
     const perform = <E, R>(
       account: string,
       operation: VaultOperation,
-      swap: Effect.Effect<"applied" | "failed" | "denied", E, R>,
+      swap: Effect.Effect<"applied" | "failed" | "denied" | "abandoned", E, R>,
       refresh?: RefreshStep,
       disconnected?: AbortSignal
     ) =>
@@ -324,7 +329,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
         );
         // A defect can contain the private payload too. An interruption
         // leaves the committed intent for the next generation to recover.
-        const outcome: Outcome | "denied" = yield* swap.pipe(
+        const outcome: Outcome | "denied" | "abandoned" = yield* swap.pipe(
           Effect.withTracerEnabled(false),
           Effect.provideService(References.CurrentLoggers, new Set()),
           Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set()),
@@ -334,6 +339,10 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
               : Effect.succeed("uncertain" as const)
           )
         );
+        if (outcome === "abandoned") {
+          yield* transaction(abandonUnsent(token, id, mode));
+          return yield* blocked;
+        }
         yield* transaction(
           Effect.gen(function* resolveIntent() {
             const journal = yield* journalTable(mode);

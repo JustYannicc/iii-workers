@@ -173,7 +173,10 @@ export const runTeam = (
     const state = yield* Deferred.await(ready);
     const { router, proxy, outbox, token, access } = state;
     status.restartTracking = outbox.restartTracking;
-    const { restored, available } = yield* state.activate(runtime);
+    const { restored, available } = yield* state.activate(
+      runtime,
+      () => status.draining
+    );
     yield* Effect.forkScoped(state.tick);
     yield* Effect.forkScoped(state.weekTick);
     const stopService = service
