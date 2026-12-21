@@ -303,7 +303,10 @@ test("a client only its owner uses is delivered to no other worker, and one allo
   const refused = await world();
   const exit = await refused.run(deliverAndAsk);
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.match(exit.value.refused ?? "", /read by its own worker alone/u);
+  assert.equal(
+    exit.value.refused,
+    "Only Fleet's own worker can use this client. Connect mints tokens for it and never hands out the client secret."
+  );
   assert.equal(refused.made.secrets.has("FLEET_TOKEN"), false);
   assert.equal(exit.value.token, null);
   // Allowed while any worker could have it, then the description says read_by: owner.

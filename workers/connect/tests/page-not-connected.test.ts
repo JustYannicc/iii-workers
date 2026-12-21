@@ -1,6 +1,6 @@
 // The page's writes that carry something pasted (ui/src/state.ts), while the console's own
-// connection is down: each is refused at once, sends nothing, leaves the pasted value in its holder
-// and says so in the page's words; once the connection is back, pressing again sends it as before.
+// connection is down. Nothing is sent. Keys must be pasted again after reconnecting.
+// The other writes can still send the value in their holder.
 import assert from "node:assert/strict";
 
 import * as Cause from "effect/Cause";
@@ -107,7 +107,21 @@ interface Pasted {
   ) => Promise<void>;
 }
 
-const PASTED: readonly Pasted[] = [
+const KEY: Pasted = {
+  name: "a key",
+  suite: "notes",
+  value: "k-pasted-notes-key",
+  write: async (registry, key) => {
+    registry.set(linkKeyHere, {
+      key,
+      service: "notes",
+      suite: suite("notes"),
+    });
+    await settled(registry, linkKeyHere);
+  },
+};
+
+const RETAINED: readonly Pasted[] = [
   {
     name: "an app's client secret",
     suite: "zendesk",
@@ -119,19 +133,6 @@ const PASTED: readonly Pasted[] = [
         suite: suite("zendesk"),
       });
       await settled(registry, saveApp);
-    },
-  },
-  {
-    name: "a key",
-    suite: "notes",
-    value: "k-pasted-notes-key",
-    write: async (registry, key) => {
-      registry.set(linkKeyHere, {
-        key,
-        service: "notes",
-        suite: suite("notes"),
-      });
-      await settled(registry, linkKeyHere);
     },
   },
   {
@@ -170,7 +171,12 @@ const PASTED: readonly Pasted[] = [
   },
 ];
 
-test("while the console is not connected, a pasted value is refused at once, sent nowhere and kept in its holder", async () => {
+const PASTED = [KEY, ...RETAINED];
+
+const offlineProblem = (each: Pasted) =>
+  each === KEY ? `${NOT_CONNECTED} Paste the key again.` : NOT_CONNECTED;
+
+test("while the console is not connected, every paste is refused and keys are cleared", async () => {
   const states = [...DOWN, "Connected", 42, null];
   await Promise.all(
     states.flatMap((state) =>
@@ -182,10 +188,10 @@ test("while the console is not connected, a pasted value is refused at once, sen
         await each.write(registry, holder);
         const at = `${each.name}, ${JSON.stringify(state)}`;
         assert.deepEqual(console.calls, [], at);
-        assert.equal(holder.value, each.value, at);
+        assert.equal(holder.value, each === KEY ? undefined : each.value, at);
         assert.deepEqual(
           registry.get(problems),
-          { [each.suite]: NOT_CONNECTED },
+          { [each.suite]: offlineProblem(each) },
           at
         );
         assert.equal(registry.get(announcement), null, at);
@@ -204,17 +210,41 @@ test("before the console has said anything, a pasted value is refused too", asyn
       const holder = pastedOnce(each.value);
       await each.write(registry, holder);
       assert.deepEqual(console.calls, [], each.name);
-      assert.equal(holder.value, each.value, each.name);
+      assert.equal(
+        holder.value,
+        each === KEY ? undefined : each.value,
+        each.name
+      );
       assert.deepEqual(registry.get(problems), {
-        [each.suite]: NOT_CONNECTED,
+        [each.suite]: offlineProblem(each),
       });
     })
   );
 });
 
-test("once the console is back, pressing again sends the same holder's value once, and empties it", async () => {
+test("after reconnecting only a fresh paste can send a key", async () => {
+  const console = consoleIn("reconnecting");
+  const registry = console.registry();
+  const holder = pastedOnce(KEY.value);
+  await KEY.write(registry, holder);
+  console.connection("connected");
+  await KEY.write(registry, holder);
+  assert.equal(console.calls.length, 0);
+  assert.equal(registry.get(problems)[KEY.suite], "Paste the key again.");
+
+  const fresh = crypto.randomUUID();
+  const replacement = pastedOnce(fresh);
+  await KEY.write(registry, replacement);
+  const sent = console.calls.filter(({ functionId }) => WRITES.has(functionId));
+  assert.equal(sent.length, 1);
+  assert.ok(JSON.stringify(sent[0]?.payload).includes(fresh));
+  assert.ok(replacement.value === undefined);
+  assert.equal(registry.get(problems)[KEY.suite], undefined);
+});
+
+test("after reconnecting, app and input writes send the retained value once and empty its holder", async () => {
   await Promise.all(
-    PASTED.map(async (each) => {
+    RETAINED.map(async (each) => {
       const console = consoleIn("reconnecting");
       const registry = console.registry();
       const holder = pastedOnce(each.value);
