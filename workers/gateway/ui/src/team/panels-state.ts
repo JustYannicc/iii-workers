@@ -56,7 +56,7 @@ export const usageRead = Atom.make((get) =>
 );
 
 // The forecast for current enrolment, and for one addition of people the administrator asks for
-// (0: none). Each addition is its own read, so switching back never shows an older answer.
+// (0: none). Each addition is its own read, so an answer shown is always for the size asked.
 export const forecastAdded = Atom.make(0);
 export const forecastFor = Atom.family((added: number) =>
   freshRead(

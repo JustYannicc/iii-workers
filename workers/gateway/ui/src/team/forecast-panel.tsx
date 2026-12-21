@@ -13,7 +13,8 @@ import { ForecastShown } from "./forecast-table.tsx";
 import { addedPeople, forecastModel } from "./forecast-words.ts";
 import { forecastAdded, forecastFor } from "./panels-state.ts";
 
-const AddPeople = () => {
+// Plan waits while a read runs: Watch reads one forecast at a time, so a second would be busy.
+const AddPeople = ({ reading }: { reading: boolean }) => {
   const [added, setAdded] = useAtom(forecastAdded);
   const [text, setText] = useState(added === 0 ? "" : String(added));
   const people = addedPeople(text);
@@ -35,7 +36,7 @@ const AddPeople = () => {
           value={text}
         />
       </label>
-      <Button disabled={people === null} size="sm" type="submit">
+      <Button disabled={people === null || reading} size="sm" type="submit">
         Plan
       </Button>
       {added !== 0 && (
@@ -76,7 +77,7 @@ export const ForecastPanel = () => {
           The pool&apos;s planner, for the people enrolled now and any you add
         </span>
       </div>
-      <AddPeople />
+      <AddPeople reading={panel.kind === "reading"} />
       {panel.kind === "reading" && <p>Reading the forecast…</p>}
       {panel.kind === "failed" && (
         <div role="alert">

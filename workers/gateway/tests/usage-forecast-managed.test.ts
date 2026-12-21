@@ -1,7 +1,8 @@
 // gateway::usage::forecast in a managed pool is still the ordinary Gateway's own usage forecast:
-// a median over the history file this Gateway imports. Nothing it can reach reads a pool's data,
-// so a team member can never learn the team's usage or capacity through it, whatever mode the
-// Gateway is in. Held by what the handler's module can reach at all.
+// a median over the history file this Gateway imports. Its code reaches no pool source and no team
+// module, so it cannot hand on a pool's capacity or its members' usage. What the history file
+// holds is the deployment's choice of usage manager; who can call it is iii's access model
+// (administrators only) and the agent deny. Held here by what the handler's module can reach.
 import assert from "node:assert/strict";
 
 import { build } from "esbuild";
