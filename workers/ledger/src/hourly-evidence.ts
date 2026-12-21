@@ -25,8 +25,9 @@ export interface Commitments {
   readonly coverage: Coverage;
 }
 
-// pool-restore's signed telemetry payload, with its coverage checks.
-const decodePayload = Schema.decodeUnknownOption(
+// pool-restore's signed telemetry payload, with its coverage checks. The
+// intake decodes a capture with the same schema before storing it.
+export const decodePayload = Schema.decodeUnknownOption(
   Schema.Struct({
     version: Schema.Literal(1),
     coverage: Schema.Struct({

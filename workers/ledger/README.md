@@ -32,6 +32,9 @@ No settings in the console. The operator supplies startup policy and private fil
 | `LEDGER_INTERVAL_DAYS` | Worker | Retain interval summaries for 30 to 366 elapsed days. The default of 181 covers two 90-day periods in UTC. A longer local day can leave the previous period incomplete. |
 | `LEDGER_RATE_PROVIDERS` | Worker | Optional JSON array of provider mappings such as `[{"provider":"hosted","catalog":"example"}]`. A mapping only copies exact model IDs into the next snapshot. It cannot replace an existing catalog provider. |
 | `LEDGER_ZONE` | Report service | IANA business calendar, default UTC. Keep the calendar fixed for the dataset. |
+| `LEDGER_ISSUER_KEY_FILE` | Worker | Owner-only file holding the capture issuer's Ed25519 public key as hex DER (SPKI). A file with any group or other permission is refused, as the database URL file is. With the three below and the database variables, it enables `ledger::evidence::put`. |
+| `LEDGER_COVERAGE_FIRST_BUCKET` | Worker | The first UTC quarter (Unix milliseconds, digits only) a capture must say it covers, the same value the hourly read is given. |
+| `LEDGER_EVIDENCE_MAX_AGE_MS` | Worker | How old a capture's fence may be when it arrives, 1 ms to 7 days in digits only, the same maximum age the hourly read is given. Also the intake's retention. |
 | `LEDGER_BREAKDOWN` | Report service | Only `enabled` permits independently certified team and model groups. Default pooled only. |
 
 Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused. Recording and closing a quarter share a transaction lock against cleanup and check expiry against PostgreSQL’s clock after waiting, as cleanup does. Keep the database clock accurate.
@@ -41,7 +44,29 @@ A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exc
 ## Functions
 
 - `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last run.
+- `ledger::evidence::put` stores one signed hourly capture of the pool, internal, for the pools worker's issuer. See [Signed captures](#signed-captures).
 - `ledger::maintain` runs only on the scheduled tick when enabled. A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
+
+## Signed captures
+
+`ledger::evidence::put` takes `{ message, signature }`: the exact UTF-8 text of a `telemetryMessage` from `pool-restore/telemetry`, at most 32 MiB, and the issuer's Ed25519 signature of it in 128 lowercase hex digits. Before anything reaches the database it checks, against this process's own configuration and never against the database or the caller: the signature with the issuer key; the `telemetry` domain; the scope of the configured `POOL_NAME`; the signed coverage equal to `LEDGER_COVERAGE_FIRST_BUCKET` and `LEDGER_INTERVAL_DAYS`; a capture time no later than now; a fence within `LEDGER_EVIDENCE_MAX_AGE_MS`; and the canonical form pool-restore signs. Any failure is `EvidenceRefused` with reason `invalid`, the same for every check.
+
+A capture is stored once per cutoff id. The same bytes again answer `{ duplicate: true }`, so an issuer that lost an answer retries with the same id and bytes. Other bytes under a stored id are refused as `conflict` and never replace it. Each new capture removes stored captures fenced more than the maximum age plus an hour ago, since no read can use them. `unavailable` means the intake is not configured, another capture is being stored at that moment (one store runs at a time, so replays cannot each take a database connection), or the database did not answer; the capture may or may not be stored, and the same bytes again settle it.
+
+Any worker on the engine can call any function, and a caller's name is not authenticated, so the caller check (`pools` only) routes and does not protect. The signature does: without the issuer's key a caller cannot store, replace or remove a capture, and since nothing reads the database before the signature checks out, every refusal answers the same whether an id is stored or not. A flood of unsigned calls costs one bounded signature check each and writes nothing. A replayed genuine capture past the maximum age is refused, and each stored capture removes the expired ones, so after every store the table holds only captures from the last maximum age plus an hour; if captures stop arriving, the last of them stay until the next one. Availability is not protected: a worker on the engine that floods the function can still slow the issuer's calls. Refusals carry fixed text, the wide event records only `duplicate` or the refusal's reason, and the store runs untraced, so neither the bytes nor the id appear in an answer, an event or a span.
+
+Nothing here decides which capture is the latest. The hourly read takes its cutoff id from a separately protected record and looks up the stored capture with that id. A stored row's own id is never the latest.
+
+A database this worker does not provision itself needs the table, readable and writable (SELECT, INSERT, DELETE) by the worker's role:
+
+```sql
+CREATE TABLE ledger_evidence (
+  cutoff_id text PRIMARY KEY CHECK (cutoff_id ~ '^[0-9a-f]{64}$'),
+  captured bigint NOT NULL, fenced bigint NOT NULL, digest text NOT NULL,
+  message text NOT NULL, signature text NOT NULL);
+```
+
+`pnpm exec node live/evidence-intake.ts`, with `LEDGER_TEST_PORT` and `LEDGER_TEST_PASSWORD` for a fresh disposable database, races identical and conflicting puts and checks one row each time.
 
 ## Recording usage
 
