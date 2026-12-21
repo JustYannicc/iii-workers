@@ -1,7 +1,7 @@
 import { Clock, Effect, Option, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
-import { fenced } from "iii-effect-adapters/generation";
+import { check, fenced } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { bucketTime, quarter } from "ledger/contracts";
@@ -12,6 +12,8 @@ import { onRouteRetry } from "../routing/transaction.ts";
 import { admissionQuarter, boundarySkewMs } from "./admission-quarter.ts";
 import type { AnswerUsage } from "./answer.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
+import { openToolUsage } from "./tool-intake.ts";
+import { deliverWeeks, enqueueWeek } from "./tool-outbox.ts";
 import { coverage } from "./usage-coverage.ts";
 import {
   completed,
@@ -44,13 +46,17 @@ const recover = (token: Generation) =>
       delivery uuid PRIMARY KEY, bucket bigint NOT NULL, turn jsonb NOT NULL,
       ready boolean NOT NULL DEFAULT false)`;
     yield* sql`CREATE INDEX IF NOT EXISTS gateway_pending ON gateway_outbox(bucket,ready)`;
-    yield* sql`UPDATE gateway_outbox SET ready=true WHERE NOT ready`;
+    yield* sql`UPDATE gateway_outbox SET ready=true WHERE NOT ready AND turn->>'kind' IS DISTINCT FROM 'tool_week'`;
     // The replacement clock can lag its predecessor. Do not reconstruct
     // contributor evidence from inherited deliveries or Ledger rows.
-    const [prior] = yield* sql<{ latest: number }>`SELECT greatest(0,
-      (SELECT max(bucket) FROM gateway_outbox),
+    const [prior] = yield* sql<{
+      latest: number;
+      pendingWeeks: boolean;
+    }>`SELECT greatest(0,
+      (SELECT max(bucket) FROM gateway_outbox WHERE turn->>'kind' IS DISTINCT FROM 'tool_week'),
       (SELECT max(bucket) FROM ledger_attempts),
-      (SELECT max(bucket) FROM ledger_intervals))::float8 AS latest`;
+      (SELECT max(bucket) FROM ledger_intervals))::float8 AS latest,
+      EXISTS (SELECT 1 FROM gateway_outbox WHERE turn->>'kind'='tool_week') AS "pendingWeeks"`;
     if (
       !prior ||
       prior.latest % quarter !== 0 ||
@@ -58,10 +64,13 @@ const recover = (token: Generation) =>
     ) {
       return yield* invalid;
     }
-    return Math.max(prior.latest, bucketTime(yield* retentionTime)) + quarter;
+    return {
+      first: Math.max(prior.latest, bucketTime(yield* retentionTime)) + quarter,
+      pendingWeeks: prior.pendingWeeks,
+    };
   });
 
-export const openOutbox = (generation: Generation) =>
+export const openOutbox = (generation: Generation, toolsEnabled = false) =>
   Effect.gen(function* openUsageWriter() {
     const token = { ...generation };
     const sql = yield* SqlClient.SqlClient;
@@ -86,7 +95,17 @@ export const openOutbox = (generation: Generation) =>
         return yield* hook ? transaction : serial.withPermits(1)(transaction);
       }).pipe(privateSql);
 
-    const history = coverage(yield* run(false, recover(token)));
+    const { first, pendingWeeks } = yield* run(false, recover(token));
+    const history = coverage(first);
+    const tools = yield* openToolUsage(
+      { tools: toolsEnabled, pool: token.pool },
+      check(token),
+      enqueueWeek(token.pool)
+    );
+    const flushWeeks =
+      tools || pendingWeeks
+        ? run(false, deliverWeeks(token.pool))
+        : Effect.succeed({ delivered: 0, conflict: false });
     const { record, seal } = ingestion(history.observe);
     const lock = (bucket: number) =>
       sql`SELECT pg_advisory_xact_lock(173046, ${bucket / quarter}::integer)`;
@@ -168,7 +187,7 @@ export const openOutbox = (generation: Generation) =>
           Math.min(now, yield* Clock.currentTimeMillis)
         );
         const removed = yield* sql<{ bucket: number }>`WITH removed AS (
-        DELETE FROM gateway_outbox WHERE bucket < ${now - retention} RETURNING bucket
+        DELETE FROM gateway_outbox WHERE turn->>'kind' IS DISTINCT FROM 'tool_week' AND bucket < ${now - retention} RETURNING bucket
       ) SELECT DISTINCT bucket::float8 FROM removed`;
         for (const { bucket } of removed) {
           history.lose(bucket);
@@ -184,7 +203,7 @@ export const openOutbox = (generation: Generation) =>
         }
         const batch =
           yield* sql<PendingRow>`SELECT delivery,bucket::float8,turn FROM gateway_outbox
-        WHERE ready AND bucket <= ${cutoff} ORDER BY bucket,delivery LIMIT 64 FOR UPDATE`;
+        WHERE ready AND turn->>'kind' IS DISTINCT FROM 'tool_week' AND bucket <= ${cutoff} ORDER BY bucket,delivery LIMIT 64 FOR UPDATE`;
         for (const row of batch) {
           yield* record(yield* readPending(row));
           yield* sql`DELETE FROM gateway_outbox WHERE delivery=${row.delivery}`;
@@ -213,7 +232,7 @@ export const openOutbox = (generation: Generation) =>
         }
         yield* lock(bucket);
         const pending =
-          yield* sql`SELECT 1 FROM gateway_outbox WHERE bucket=${bucket} LIMIT 1`;
+          yield* sql`SELECT 1 FROM gateway_outbox WHERE bucket=${bucket} AND turn->>'kind' IS DISTINCT FROM 'tool_week' LIMIT 1`;
         const now = yield* history.time;
         if (
           (drainQuarter !== undefined && bucket >= drainQuarter) ||
@@ -259,5 +278,14 @@ export const openOutbox = (generation: Generation) =>
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.catch(() => Effect.succeed(undefined))
     );
-    return { begin, finish, flush, certify, expiredPending, beginDrain };
+    return {
+      begin,
+      finish,
+      flush,
+      certify,
+      expiredPending,
+      beginDrain,
+      tools,
+      flushWeeks,
+    };
   }).pipe(privateSql);

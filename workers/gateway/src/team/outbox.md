@@ -14,11 +14,19 @@ Use the original client and the router's generation checks through the enclosing
 
 ## Delivery and coverage
 
-Run `flush` regularly. It delivers up to 64 ready rows per transaction. Ledger deduplicates identical deliveries and refuses conflicting ones. The database clock controls the 30-day retention cutoff. After a committed flush, `expiredPending` supplies the generation's expiry reading. An unknown outcome or lost lease withholds the reading.
+Run `flush` regularly. It delivers up to 64 ready model turns per transaction. Ledger deduplicates identical deliveries and refuses conflicting ones. The database clock controls the 30-day retention cutoff. After a committed flush, `expiredPending` supplies the generation's expiry reading. An unknown outcome or lost lease withholds the reading.
 
 The Ledger insert and outbox delete commit together. [Gateway](outbox.ts#L163-L194) calls `record` and deletes each delivered row inside [one fenced transaction](outbox.ts#L71-L87), opened by [`fenced`](../../../../packages/iii-effect-adapters/src/generation.ts#L105-L118). [Ledger's `record`](../../../ledger/src/ingest.ts#L225-L229) wraps [the insert](../../../ledger/src/ingest.ts#L127-L157) in `withTransaction` on the same SQL client. Effect uses a savepoint for that nested call. There is no point where the insert has committed and the matching delete is still pending. The writer can still lose the reply to the outer commit.
 
 Run `certify` after flushing. A true return means the cursor advanced one quarter, including when it left a gap. A false return means it is waiting for both clocks or outstanding rows. Start coverage after the opening quarter and any later inherited data. A fully observed idle quarter can be sealed. When PostgreSQL rejects a routing transaction with a serialization failure, the next attempt releases the previous attempt's pending reservation after it rechecks the same lease. A rollback without a retry, unconfirmed admission, expired delivery or mismatch with Ledger leaves a gap. Missing or inconsistent directory evidence withholds contributor groups. An interval certificate alone establishes neither authorization nor provider billing.
+
+## Weekly releases
+
+With `openOutbox(generation, true)` the managed writer also opens a tool collector. Its flush queues only a newly released week, in the same fenced transaction as the local insert. An existing delivery or Ledger receipt vetoes a new version. The writer never reconstructs a delivery from local reports.
+
+The `turn` column holds an envelope with `kind: "tool_week"`, the Monday and the exact compact release as text. The delivery ID is a UUIDv8 derived from the pool and Monday. The bucket is the Tuesday close after grace. Run `flushWeeks` to deliver up to eight weeks in a separate fenced transaction, including inherited releases. The model cursor, certification and 30-day attempt sweep ignore these rows. Ledger refuses expired releases after its 181-day window. A pending delivery holds offline restore verification. See [weekly tool counts](../../../pools/README.md#weekly-tool-counts).
+
+## PostgreSQL checks
 
 For the PostgreSQL check, run `node tests/live-usage.ts` from the Gateway folder with `OUTBOX_TEST_PORT` and `OUTBOX_TEST_PASSWORD` set for an empty disposable database on a random loopback port. The check uses the postgres database and role and leaves its tables there. Discard the database afterwards.
 
