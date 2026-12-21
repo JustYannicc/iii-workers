@@ -111,6 +111,12 @@ The first instance is the default. The front door uses its `trafficUrl` or the o
 
 **A private certificate authority:** Node's process-wide trust options (`NODE_OPTIONS=--use-system-ca` or `NODE_EXTRA_CA_CERTS=<file>`) affect every HTTPS client in the worker. When only the Manager Plus history source uses a private CA, set `GATEWAY_HISTORY_CA_FILE` to the path of a PEM file containing its one root certificate. Only the history client trusts that certificate; it does not add Node's bundled or system roots. The front door and other clients keep Node's default trust. If the variable is unset, history uses today's default behavior. If the file is missing, unreadable or invalid, history sync returns `HistoryReadFailure` and warns once; model traffic keeps running.
 
+## Weekly tool usage
+
+In team mode the Models page calls `gateway::team::tools {}` for [Ledger’s released tool counts](../ledger/README.md#weekly-tool-counts). Expand a week to see the connector and action rows behind its totals. Weeks run Monday through Sunday in UTC. The four-week window advances on Tuesday at 00:00 UTC. The report covers Codex successes and Claude Code successes and reported failures. Recognized calls exclude the unknown action. Reported failures include only released failure counts.
+
+“No counts released” covers both missing and withheld weeks. “Not released” is never a zero. A failed or unexpected answer clears the figures and offers a retry. The section stays hidden without a configured team pool. Personal mode makes no tool report call.
+
 ## Usage history
 
 Set an instance's optional `history.url` to the CPA Manager Plus panel base URL and grant `gateway` access to the secret named by `history.adminKey`. The secret holds the Manager Plus admin key. After a 401 or 403, the gateway remembers the refusal in memory until the setting or secret value changes or the worker restarts.
@@ -373,7 +379,7 @@ Writes: `PATCH /auth-files/status` (`set-enabled`), `DELETE /auth-files?name=<on
 
 ## Permissions
 
-The default policy in `agent-guard` allows reads and the pure `gateway::balance::shares` rule. The account list, usage drilldown and balancing explanation show account labels to agents and other workers. The Models page offers account changes and sign-in. The gateway's own policy denies agents access to internal functions, including `gateway::pool::mode`, `gateway::team::health`, `gateway::team::pool` and `gateway::team::forecast`.
+The default policy in `agent-guard` allows reads and the pure `gateway::balance::shares` rule. The account list, usage drilldown and balancing explanation show account labels to agents and other workers. The Models page offers account changes and sign-in. The gateway's own policy denies agents access to internal functions, including `gateway::pool::mode`, `gateway::team::health`, `gateway::team::pool`, `gateway::team::tools` and `gateway::team::forecast`.
 
 ## Observability
 

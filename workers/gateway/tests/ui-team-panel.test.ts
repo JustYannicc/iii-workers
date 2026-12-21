@@ -144,6 +144,7 @@ test("only a gateway reporting team mode mounts a team panel", () => {
     "pool",
     "health",
     "usage",
+    "tools",
     "forecast",
   ]);
   assert.deepEqual(teamPanelsFor(pageFor(AsyncResult.initial(true))), []);
@@ -168,6 +169,7 @@ test("the personal page's own source names no team panel", () => {
     "HealthPanel",
     "PoolStatus",
     "UsagePanel",
+    "ToolsPanel",
     "ForecastPanel",
     "teamPanelsFor",
     "team/",

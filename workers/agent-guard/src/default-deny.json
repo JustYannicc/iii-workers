@@ -540,6 +540,10 @@
     "why": "Only the gateway's console page checks whether the team pool can serve requests."
   },
   {
+    "glob": "gateway::team::tools",
+    "why": "Only the gateway's console page reads weekly tool counts."
+  },
+  {
     "glob": "gateway::team::usage",
     "why": "Only the gateway's console page reads the team's usage totals."
   },

@@ -7,6 +7,7 @@
   "exports": {
     "./status": "./src/status.ts",
     "./dashboard-input": "./src/dashboard-input.ts",
+    "./tools": "./src/tools.ts",
     "./usage": "./src/usage.ts",
     "./view": "./src/view.ts",
     "./forecast": "./src/forecast.ts",

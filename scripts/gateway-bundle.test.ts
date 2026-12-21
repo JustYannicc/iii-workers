@@ -108,6 +108,7 @@ const contractInput = async (sourcefile: string, contents: string) =>
 for (const file of [
   "packages/managed-contract/src/routes.ts",
   "packages/managed-contract/src/status.ts",
+  "packages/health-contract/src/tools.ts",
   "packages/health-contract/src/view.ts",
   "packages/health-contract/src/status.ts",
   "packages/health-contract/src/status-unavailable.ts",

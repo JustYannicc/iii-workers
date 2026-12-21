@@ -49,6 +49,7 @@ export {
   teamForecast,
   teamHealth,
   teamPool,
+  teamTools,
   UnexpectedTeamAnswer,
 } from "./team/panels-contract.ts";
 export { Turn, turn } from "./turn-contract.ts";

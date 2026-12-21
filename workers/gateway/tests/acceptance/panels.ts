@@ -9,12 +9,14 @@ import { teamUsage } from "../../src/contracts.ts";
 import { teamForecastLive } from "../../src/team/panel-forecast.ts";
 import { teamHealthLive } from "../../src/team/panel-health.ts";
 import { teamPoolLive } from "../../src/team/panel-pool.ts";
+import { teamToolsLive } from "../../src/team/panel-tools.ts";
 import { teamUsageLive } from "../../src/team/panel-usage.ts";
 import {
   TeamNotConfigured,
   teamForecast,
   teamHealth,
   teamPool,
+  teamTools,
 } from "../../src/team/panels-contract.ts";
 import { notConfigured } from "../../src/team/pending-sources.ts";
 import { scratch } from "./scratch.ts";
@@ -24,6 +26,7 @@ const { url } = await scratch(scope, {});
 const gateway = serve(
   teamPoolLive,
   teamHealthLive,
+  teamToolsLive,
   teamUsageLive,
   teamForecastLive
 ).pipe(
@@ -46,6 +49,7 @@ const failures = await Effect.runPromise(
   Effect.all([
     Effect.flip(call(teamPool, {}, remote)),
     Effect.flip(call(teamHealth, {}, remote)),
+    Effect.flip(call(teamTools, {}, remote)),
     Effect.flip(call(teamUsage, { days: 7 }, remote)),
     Effect.flip(call(teamForecast, { teamSizes: [8] }, remote)),
   ]).pipe(Effect.provide(gateway))

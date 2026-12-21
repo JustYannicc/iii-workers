@@ -10,6 +10,7 @@ import {
   ForecastInput,
   ForecastView as forecastView,
 } from "health-contract/forecast-view";
+import { ToolsView } from "health-contract/tools";
 import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
@@ -76,6 +77,17 @@ export const teamPool = defineFunction({
   input: EmptyDashboardInput,
   internal: true,
   output: poolStatus,
+  readOnly: true,
+});
+
+export const teamTools = defineFunction({
+  callers: "app",
+  description: "Read released pool tool counts for four closed UTC weeks.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::tools",
+  input: EmptyDashboardInput,
+  internal: true,
+  output: ToolsView,
   readOnly: true,
 });
 
