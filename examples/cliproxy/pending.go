@@ -168,11 +168,23 @@ func (a *slot) whileRotating(ctx context.Context, r *rotation) reading {
 // never cuts it short.
 func (a *slot) readAgain(r *rotation) chan struct{} {
 	out := make(chan struct{})
+	g := &a.gate
+	g.mu.Lock()
+	if g.view != r {
+		// The probe obtained this view before leave. It no longer
+		// authorizes another read, even if the claim was refused.
+		g.mu.Unlock()
+		close(out)
+		return out
+	}
+	ctx, finish := g.trackRead(context.Background())
+	g.mu.Unlock()
 	r.reading = out
 	version, c, held := r.version, r.cred, r.shown.notRotated
 	order := a.beginObservation()
 	go func() {
-		next := a.observe(context.Background(), version, c, held)
+		defer finish()
+		next := a.observe(ctx, version, c, held)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		// A claim answered meanwhile keeps the reading taken after its answer,

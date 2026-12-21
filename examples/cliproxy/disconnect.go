@@ -15,6 +15,24 @@ func retired(raw string) bool {
 
 func vacant(raw string) bool { return raw == "empty" || retired(raw) }
 
+// Called under the gate lock. A read can outlive the rotation that
+// started it. Keep it reachable until its transport has returned.
+func (g *activity) trackRead(parent context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(parent)
+	if g.reads == nil {
+		g.reads = make(map[chan struct{}]context.CancelFunc)
+	}
+	done := make(chan struct{})
+	g.reads[done] = cancel
+	return ctx, func() {
+		cancel()
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		delete(g.reads, done)
+		close(done)
+	}
+}
+
 // The writer has excluded the slot. Wait for the current rotation or login
 // to leave before forgetting its local state. Only the writer clears the
 // vault, and only after this reader acknowledges the versioned format.
@@ -27,7 +45,13 @@ func (a *slot) forget(ctx context.Context) bool {
 		g.mu.Lock()
 		wait := g.done
 		if wait == nil {
-			g.cancelObservation()
+			g.done, g.changing = make(chan struct{}), true
+			defer g.leave()
+			var reads []chan struct{}
+			for done, cancel := range g.reads {
+				cancel()
+				reads = append(reads, done)
+			}
 			a.pending.Store(nil)
 			a.reading = reading{}
 			a.refused, a.failed = "", ""
@@ -37,6 +61,13 @@ func (a *slot) forget(ctx context.Context) bool {
 			}
 			g.mu.Unlock()
 			a.end("", "changed", time.Now())
+			for _, done := range reads {
+				select {
+				case <-done:
+				case <-ctx.Done():
+					return false
+				}
+			}
 			return true
 		}
 		g.mu.Unlock()

@@ -16,6 +16,7 @@ type activity struct {
 	// until leave (pending.go). A sign-in or enrolment sets none.
 	view     *rotation
 	observer *observer
+	reads    map[chan struct{}]context.CancelFunc
 }
 
 func (g *activity) enter(ctx context.Context, change bool) bool {

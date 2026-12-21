@@ -309,7 +309,7 @@ const authorizeRead = (
     // A failed audit query still closes readiness. A successful query
     // reporting a busy or quarantined slot only blocks normal operations.
     yield* options.audit.isAvailable(account);
-    return;
+    return "probe" as const;
   });
 
 const retryHeader = "x-pool-final-retry";
@@ -481,6 +481,7 @@ const respond = (
     if (options.stopping()) {
       return yield* Effect.fail(denied());
     }
+    const hold = rotations.prepare(account);
     const claim = yield* claims.prepare(account, expected, retry, response);
     yield* change.pipe(
       Effect.provideService(RefreshDrain, {
@@ -489,7 +490,7 @@ const respond = (
       })
     );
     claims.forget(account);
-    return yield* rotations.hold(account, value, response, (replacement) =>
+    return yield* hold(value, response, (replacement) =>
       options.check.pipe(
         Effect.andThen(
           changeRecord(options, "refresh", "commit", replacement.disconnected, {

@@ -1,6 +1,8 @@
 import "iii-effect/private";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { ServerResponse, IncomingMessage } from "node:http";
+import { Socket } from "node:net";
 import { inspect } from "node:util";
 
 import { Effect, Redacted } from "effect";
@@ -9,6 +11,7 @@ import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
 import { accountAudit } from "../src/proxy/account-audit.ts";
+import { refreshContinuations } from "../src/proxy/refresh-continuation.ts";
 import { emptyMarker } from "../src/proxy/vault-disconnect.ts";
 import { serveVault } from "../src/proxy/vault.ts";
 import { createRouteState, postgres } from "./team-postgres.ts";
@@ -207,4 +210,30 @@ test("a restored old record cannot serve behind a disconnected journal, and retr
       assert.ok(emptyMarker(backend.current()));
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
+});
+
+test("simultaneous disconnects recheck the slot after the preceding clear", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* retries() {
+      const { actor, backend, cut, disconnect, records } = yield* setup;
+      const results = yield* Effect.all([disconnect(), disconnect()], {
+        concurrency: 2,
+      });
+      assert.deepEqual(results, ["disconnected", "disconnected"]);
+      assert.equal(backend.swaps(), 1);
+      assert.deepEqual(cut, ["one"]);
+      assert.deepEqual(records, [actor]);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test("a clear between the claim and registration refuses the late continuation before acknowledging it", async () => {
+  const rotations = refreshContinuations();
+  const hold = rotations.prepare("one");
+  rotations.cancel("one");
+  const response = new ServerResponse(new IncomingMessage(new Socket()));
+  await Effect.runPromise(
+    Effect.flip(hold(envelope(), response, () => Effect.die("late commit")))
+  );
+  assert.equal(response.writableEnded, false);
 });

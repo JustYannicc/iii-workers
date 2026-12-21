@@ -57,7 +57,7 @@ export interface DisconnectWork<R> {
   readonly account: string;
   readonly actor: string;
   readonly stopping: () => boolean;
-  readonly pending: boolean;
+  readonly pending: Effect.Effect<boolean, unknown, R>;
   readonly cut: () => void;
   readonly forget: Effect.Effect<void, unknown, R>;
   readonly clear: Effect.Effect<void, unknown, R>;
@@ -92,34 +92,35 @@ export const disconnectJournal = (
       }
       return { table: journal.table, count, sql: yield* SqlClient.SqlClient };
     });
-    const reserve = transaction(
-      Effect.gen(function* reserve() {
-        const { table, sql } = yield* locked;
-        const rows = yield* sql<{ id: string; phase: string }>`
+    const reserve = (pending: boolean) =>
+      transaction(
+        Effect.gen(function* reserveSlot() {
+          const { table, sql } = yield* locked;
+          const rows = yield* sql<{ id: string; phase: string }>`
       SELECT id,phase FROM ${table}
       WHERE pool=${token.pool} AND account=${account}
       AND (phase='disconnected' OR outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))
       FOR UPDATE`;
-        const open = rows.find((row) => row.phase === "disconnecting");
-        if (open) {
-          return open.id;
-        }
-        if (
-          !work.pending &&
-          rows.length === 1 &&
-          rows[0]?.phase === "disconnected"
-        ) {
-          return;
-        }
-        const id = randomUUID();
-        yield* sql`INSERT INTO ${table}
+          const open = rows.find((row) => row.phase === "disconnecting");
+          if (open) {
+            return open.id;
+          }
+          if (
+            !pending &&
+            rows.length === 1 &&
+            rows[0]?.phase === "disconnected"
+          ) {
+            return;
+          }
+          const id = randomUUID();
+          yield* sql`INSERT INTO ${table}
       (id,pool,generation,account,operation,phase,disconnect_actor)
       VALUES (${id},${token.pool},${token.generation},${account},'account.retire','disconnecting',${actor})`;
-        return id;
-      })
-    );
+          return id;
+        })
+      );
     return Effect.gen(function* disconnect() {
-      const id = yield* reserve;
+      const id = yield* reserve(yield* work.pending);
       if (id === undefined) {
         return "disconnected" as const;
       }
