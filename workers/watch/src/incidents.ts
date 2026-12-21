@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
+import { projectNotice, Publishing, waitingForReceipt } from "./notice.ts";
 import { enqueue, initialize as initializeOutbox } from "./outbox.ts";
 
 const REPEAT_AFTER_MS = 6 * 60 * 60 * 1000;
@@ -112,7 +113,8 @@ const latestOpen = (provider: string, kind: string, key: string) =>
     const sql = yield* SqlClient.SqlClient;
     const found = yield* rows(
       sql`SELECT * FROM watch_incidents WHERE provider = ${provider}
-        AND kind = ${kind} AND signal_key = ${key} AND state = 'open' LIMIT 1`,
+        AND kind = ${kind} AND signal_key = ${key} AND state = 'open' LIMIT 1
+        ${(yield* Publishing) ? sql`FOR UPDATE` : sql``}`,
       IncidentRow
     );
     return found[0];
@@ -140,28 +142,30 @@ const writeIncidentEvent = (input: {
   readonly severity: "warning" | "critical";
   readonly details: string;
   readonly at: number;
-}) => {
-  const id = eventId();
-  return enqueue({
-    at: input.at,
-    dedupeKey: `incident:${input.incidentId}:${input.revision}`,
-    deliveryId: id,
-    incidentId: input.incidentId,
-    kind: input.action === "recovered" ? "recovery" : "incident",
-    payload: {
-      action: input.action,
-      details: input.details,
-      eventId: id,
+}) =>
+  Effect.gen(function* queueRevision() {
+    const id = eventId();
+    const notice = yield* projectNotice(input);
+    return yield* enqueue({
+      at: input.at,
+      dedupeKey: `${notice ? "notice:" : ""}incident:${input.incidentId}:${input.revision}`,
+      deliveryId: id,
       incidentId: input.incidentId,
-      key: "",
-      kind: input.kind,
-      openedAt: input.action === "opened" ? input.at : null,
-      provider: input.provider,
-      severity: input.severity,
-      updatedAt: input.at,
-    },
+      kind: input.action === "recovered" ? "recovery" : "incident",
+      payload: notice ?? {
+        action: input.action,
+        details: input.details,
+        eventId: id,
+        incidentId: input.incidentId,
+        key: "",
+        kind: input.kind,
+        openedAt: input.action === "opened" ? input.at : null,
+        provider: input.provider,
+        severity: input.severity,
+        updatedAt: input.at,
+      },
+    });
   });
-};
 
 const createIncident = (signal: Signal, at: number) =>
   Effect.gen(function* openIncident() {
@@ -189,7 +193,8 @@ const updateIncident = (row: IncidentRecord, signal: Signal, at: number) =>
     const details = boundedText(signal.details);
     const severityChanged = row.severity !== signal.severity;
     const due = at - row.last_notified_at >= REPEAT_AFTER_MS;
-    const notify = severityChanged || due;
+    const notify =
+      severityChanged || (due && !(yield* waitingForReceipt(row.incident_id)));
     const revision = row.revision + (notify ? 1 : 0);
     yield* sql`UPDATE watch_incidents SET severity = ${signal.severity}, details = ${details},
       updated_at = ${at}, healthy_samples = 0, revision = ${revision},

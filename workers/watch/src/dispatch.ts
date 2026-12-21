@@ -1,0 +1,191 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect, Layer, Option } from "effect";
+import { SqlClient } from "effect/sql";
+import { CurrentInvocation } from "iii-effect";
+import {
+  check,
+  fenced,
+  heldFor,
+  LeaseLost,
+} from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
+import { privateSql } from "iii-effect-adapters/private-sql";
+
+import { heartbeat } from "./alarms.ts";
+import { aliases } from "./aliases.ts";
+import { lockDestination } from "./delivery-gate.ts";
+import { deliver, slotFor } from "./delivery.ts";
+import type { Target } from "./notice.ts";
+import { acknowledge, claim } from "./outbox.ts";
+import type { Delivery, DeliveryResult } from "./outbox.ts";
+
+const nowMs = Effect.gen(function* databaseClock() {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    at: number;
+  }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::float8 AS at`;
+  if (!row || !Number.isSafeInteger(row.at)) {
+    return yield* new LeaseLost();
+  }
+  return row.at;
+});
+
+// Never redirect an existing queue, including live threads after a restart.
+export const bindDestination = (target: Target) =>
+  Effect.gen(function* bind() {
+    const sql = yield* SqlClient.SqlClient;
+    const names = yield* aliases;
+    const pin = `notice:${names.policy(
+      "destination",
+      JSON.stringify([target.functionId, target.channel])
+    )}`;
+    yield* lockDestination;
+    const prior = yield* sql<{
+      version: string;
+    }>`SELECT version FROM watch_migrations WHERE version LIKE 'notice:%'`;
+    if (prior.length === 0) {
+      if (
+        (yield* sql`SELECT 1 FROM watch_outbox WHERE dedupe_key LIKE 'notice:%' LIMIT 1`)
+          .length
+      ) {
+        return yield* new LeaseLost();
+      }
+      yield* sql`INSERT INTO watch_migrations(version) VALUES (${pin})`;
+    } else if (prior.length !== 1 || prior[0]?.version !== pin) {
+      return yield* new LeaseLost();
+    }
+  });
+
+const take = (token: Generation) =>
+  fenced(
+    token,
+    Effect.gen(function* lease() {
+      yield* lockDestination;
+      return yield* claim({
+        notices: true,
+        owner: randomUUID(),
+        leaseMs: 30_000,
+        now: yield* nowMs,
+      });
+    })
+  );
+
+// Count waits against both leases. A delayed database reply cannot extend
+// the five seconds available to the receiver.
+const authorized = (token: Generation, item: Delivery) =>
+  Effect.gen(function* beforeCall() {
+    const sql = yield* SqlClient.SqlClient;
+    const deadline = performance.now() + 1000;
+    yield* heldFor(token, 6500);
+    const rows =
+      yield* sql`SELECT 1 FROM watch_outbox WHERE delivery_id=${item.eventId}
+    AND status='claimed' AND lease_owner=${item.owner} AND attempts=${item.attempt}
+    AND lease_until>extract(epoch FROM clock_timestamp())*1000+6500`;
+    if (rows.length !== 1 || performance.now() >= deadline) {
+      return yield* new LeaseLost();
+    }
+  }).pipe(Effect.timeout(1000));
+
+export const settle = (
+  token: Generation,
+  item: Delivery,
+  result: DeliveryResult
+) =>
+  fenced(
+    token,
+    Effect.gen(function* finish() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* lockDestination;
+      yield* sql`SELECT 1 FROM watch_outbox WHERE delivery_id=${item.eventId} FOR UPDATE`;
+      const now = yield* nowMs;
+      const accepted = yield* acknowledge({ ...item, now, result });
+      if (accepted && item.incidentId !== null && result.kind === "sent") {
+        yield* sql`UPDATE watch_incidents SET last_notified_at=GREATEST(last_notified_at,${now})
+        WHERE incident_id=${item.incidentId}`;
+      }
+      if (accepted && (yield* nowMs) >= item.leaseUntil) {
+        return yield* new LeaseLost();
+      }
+      return accepted;
+    })
+  );
+
+export const dispatchOne = (token: Generation, target: Target) =>
+  Effect.gen(function* dispatch() {
+    const sql = yield* SqlClient.SqlClient;
+    if (
+      sql.driver !== "pg" ||
+      (yield* CurrentInvocation) !== undefined ||
+      Option.isSome(yield* Effect.serviceOption(sql.transactionService))
+    ) {
+      return yield* new LeaseLost();
+    }
+    const item = yield* take(token);
+    if (!item) {
+      return;
+    }
+    const slot = yield* slotFor(item);
+    yield* authorized(token, item);
+    const result = yield* deliver(item, target, slot);
+    yield* settle(token, item, result);
+  }).pipe(privateSql);
+
+export const deliveryFailed = Effect.gen(function* inspect() {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* nowMs;
+  const rows =
+    yield* sql`SELECT 1 FROM watch_outbox WHERE dedupe_key LIKE 'notice:%' AND status<>'sent'
+    AND (failed_at IS NOT NULL OR status='dead' OR (status='claimed' AND lease_until<=${now})
+      OR created_at<=${now - 30_000}) LIMIT 1`;
+  return rows.length > 0;
+});
+
+// Keep the sampling timestamp even when the sender is still running.
+// Neither a stuck destination nor a dead sampler can fake a fresh reading.
+export const deliveryService = (
+  token: Generation,
+  target: Target,
+  file: string
+) => {
+  let polled = Number.NEGATIVE_INFINITY;
+  let sample: { checkedAt: number; healthy: boolean } | undefined;
+  const send = dispatchOne(token, target).pipe(
+    Effect.tap(() =>
+      Effect.sync(() => {
+        polled = performance.now();
+      })
+    ),
+    Effect.ignoreCause,
+    Effect.andThen(Effect.sleep(1000)),
+    Effect.forever,
+    Effect.forkScoped
+  );
+  const publish = Effect.gen(function* publishHealth() {
+    const current = sample;
+    if (!current) {
+      return;
+    }
+    const failed = yield* deliveryFailed.pipe(
+      Effect.timeout(1000),
+      Effect.catchCause(() => Effect.succeed(true))
+    );
+    yield* check(token);
+    yield* heartbeat(file, {
+      ...current,
+      deliveryFailed: failed || performance.now() - polled >= 30_000,
+    });
+  }).pipe(
+    privateSql,
+    Effect.ignoreCause,
+    Effect.andThen(Effect.sleep(5000)),
+    Effect.forever,
+    Effect.forkScoped
+  );
+  return {
+    layer: Layer.effectDiscard(Effect.all([send, publish])),
+    observe: (reading: { checkedAt: number; healthy: boolean }) => {
+      sample = reading;
+    },
+  };
+};

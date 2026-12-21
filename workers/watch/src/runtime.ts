@@ -10,6 +10,7 @@ import { LeaseLost, lookup } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { forecastLive } from "./capacity-forecast.ts";
+import { deliveryService } from "./dispatch.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { threadRead } from "./forecast-thread.ts";
 import type { SpawnForecast } from "./forecast-thread.ts";
@@ -84,6 +85,9 @@ const load = (file: string) => {
       process.env.POOL_AUDIT_HEALTH,
     ]),
     healthFile: healthPath(healthFile, [
+      ...(config.delivery && process.env.POOL_WATCH_ROSTER_FILE !== undefined
+        ? [process.env.POOL_WATCH_ROSTER_FILE]
+        : []),
       file,
       POOL_OWNER_FILE,
       POOL_DATABASE_URL_FILE,
@@ -143,7 +147,11 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
             // Bound the wait for the gateway lease at startup.
             Effect.timeout("2 minutes")
           );
+          const service = config.options.delivery
+            ? deliveryService(token, config.options.delivery, config.healthFile)
+            : null;
           const task = {
+            observe: service?.observe,
             token,
             healthFile: config.healthFile,
             availabilityFile: config.availabilityFile,
@@ -152,6 +160,7 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
           yield* setup(task);
           return Layer.mergeAll(
             monitor(task),
+            service?.layer ?? Layer.empty,
             serve(statusLive(readPageStatus())),
             // Off this thread: one read holds a thread for seconds.
             serve(forecastLive(threadRead(config.database, spawn)))

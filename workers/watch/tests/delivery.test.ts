@@ -8,229 +8,261 @@ import type { TestLayerOptions } from "iii-effect";
 import { test } from "vitest";
 
 import { deliver } from "../src/delivery.ts";
+import { closedWeek, serviceWeek } from "../src/digest.ts";
+import type { Target } from "../src/notice.ts";
 import type { Delivery } from "../src/outbox.ts";
+import { parseWatchConfig } from "../src/policy-config.ts";
 
-const SentPayload = Schema.Struct({
-  channel: Schema.String,
-  client_msg_id: Schema.String,
-  link_names: Schema.Boolean,
-  mrkdwn: Schema.Boolean,
-  parse: Schema.String,
-  text: Schema.String,
-  thread_ts: Schema.NullOr(Schema.String),
-  unfurl_links: Schema.Boolean,
-  unfurl_media: Schema.Boolean,
-});
-const SlackResponse = Schema.Struct({
-  ok: Schema.Boolean,
-  ts: Schema.optionalKey(Schema.String),
-});
-const response = Schema.decodeUnknownSync(SlackResponse)({
-  ok: true,
+const config: Target = {
+  functionId: "slack::chat::post-message",
   channel: "C01234567",
-  ts: "1710000000.000200",
-});
-
-const config = {
-  channel: "C01234567",
-  modelsUrl: "https://example.org/pools",
-  owner: "Ops Team",
+  owner: "Operations",
+  signInUrl: "https://example.org/sign-in",
   runbookUrl: "https://example.org/runbook",
+  providers: ["example"],
 };
-
-const incidentDelivery = (overrides: Partial<Delivery> = {}): Delivery => {
-  const eventId = overrides.eventId ?? randomUUID();
-  return {
-    attempt: 1,
-    eventId,
-    incidentId: randomUUID(),
-    kind: "incident",
-    leaseUntil: 1_800_000_000_000,
-    owner: "task-a",
-    payload: JSON.stringify({
-      action: "opened",
-      details: "Do not post account 01234567 or a user name",
-      eventId,
-      incidentId: "opaque-incident",
-      key: "private-account-key",
-      kind: "capacity",
-      openedAt: 1_700_000_000_000,
-      provider: "example",
-      severity: "warning",
-      updatedAt: 1_700_000_060_000,
-    }),
-    threadTs: null,
-    ...overrides,
-  };
+const response = { ok: true, channel: config.channel, ts: "1710000000.000200" };
+const notice = {
+  action: "opened",
+  kind: "disconnected",
+  severity: "critical",
+  provider: "example",
+  additional: null,
+  reset: null,
 };
-
+const item = (payload: Schema.JsonObject = notice): Delivery => ({
+  attempt: 1,
+  eventId: randomUUID(),
+  incidentId: randomUUID(),
+  kind: "incident",
+  leaseUntil: 1_800_000_000_000,
+  owner: "task-a",
+  payload: JSON.stringify(payload),
+  threadTs: null,
+});
 const run = async (
-  item: Delivery,
-  intercept: NonNullable<TestLayerOptions["intercept"]>
+  input: Delivery,
+  intercept: NonNullable<TestLayerOptions["intercept"]>,
+  slot?: string
 ) => {
   const events: WideEvent[] = [];
-  const effect = deliver(item, config).pipe(
-    Effect.provide(
-      testLayer({
-        name: "watch",
-        intercept,
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
+  const result = await Effect.runPromise(
+    deliver(input, config, slot).pipe(
+      Effect.provide(
+        testLayer({
+          name: "watch",
+          intercept,
+          onEvent: (event) => {
+            events.push(event);
+          },
+        })
+      )
     )
   );
-  return { events, result: await Effect.runPromise(effect) };
+  assert.doesNotMatch(JSON.stringify(events), /slot-a|private-marker/u);
+  return result;
 };
+const sent = Schema.decodeUnknownSync(
+  Schema.Struct({
+    channel: Schema.String,
+    text: Schema.String,
+    thread_ts: Schema.optionalKey(Schema.String),
+  }),
+  { onExcessProperty: "error" }
+);
 
-test("posts a plain incident through the stock function with stable retry id", async () => {
+test("uses only the stock fields, stable ids, a configured slot and a static sign-in link", async () => {
+  const input = item();
   const calls: unknown[] = [];
-  const item = incidentDelivery();
-  const { events, result } = await run(
-    item,
-    ({ functionId, payload: sent }) => {
-      assert.equal(functionId, "slack::chat::post-message");
-      calls.push(sent);
+  const result = await run(
+    input,
+    ({ functionId, payload }) => {
+      assert.equal(functionId, config.functionId);
+      calls.push(payload);
       return Effect.succeed(response);
-    }
+    },
+    "slot-a"
   );
-
-  assert.deepEqual(result, { kind: "sent", threadTs: "1710000000.000200" });
+  assert.deepEqual(result, { kind: "sent", threadTs: response.ts });
   assert.equal(calls.length, 1);
-  const sent = Schema.decodeUnknownSync(SentPayload)(calls[0]);
-  assert.equal(sent.channel, config.channel);
-  assert.equal(sent.client_msg_id, item.eventId);
-  assert.equal(sent.mrkdwn, false);
-  assert.equal(sent.link_names, false);
-  assert.equal(sent.unfurl_links, false);
-  assert.equal(sent.unfurl_media, false);
-  assert.equal(sent.thread_ts, null);
-  assert.equal(sent.text.includes("private-account-key"), false);
-  assert.equal(sent.text.includes("01234567"), false);
-  assert.equal(sent.text.includes("Do not post"), true);
-  assert.equal(sent.text.includes("On-call: Ops Team"), true);
-  assert.equal(sent.text.includes("<https://"), false);
-  assert.equal(JSON.stringify(events).includes("private-account-key"), false);
+  const message = sent(calls[0]);
+  assert.deepEqual(Object.keys(message).toSorted(), ["channel", "text"]);
+  assert.equal(message.channel, config.channel);
+  for (const value of [
+    input.incidentId,
+    input.eventId,
+    "slot-a",
+    config.signInUrl,
+    config.runbookUrl,
+    config.owner,
+  ]) {
+    assert.ok(value !== null && message.text.includes(value));
+  }
 });
 
-test("replies to the stored root thread and returns the Slack reply timestamp", async () => {
-  const calls: unknown[] = [];
-  const item = incidentDelivery({
-    kind: "recovery",
-    payload: JSON.stringify({
-      action: "recovered",
-      eventId: randomUUID(),
-      kind: "capacity",
-      provider: "example",
-      severity: "warning",
-    }),
+test("replies to the original thread, missing roster means an unnamed slot", async () => {
+  const input = {
+    ...item({ ...notice, action: "recovered" }),
+    kind: "recovery" as const,
     threadTs: "1710000000.000001",
-  });
-  const payload = JSON.stringify({
-    action: "recovered",
-    eventId: item.eventId,
-    kind: "capacity",
-    provider: "example",
-    severity: "warning",
-  });
-  const { result } = await run({ ...item, payload }, ({ payload: sent }) => {
-    calls.push(sent);
-    return Effect.succeed(response);
-  });
-
-  const sent = Schema.decodeUnknownSync(SentPayload)(calls[0]);
-  assert.equal(sent.thread_ts, item.threadTs);
-  assert.deepEqual(result, { kind: "sent", threadTs: "1710000000.000200" });
-});
-
-test("sanitizes digest text and suppresses Slack mention and link expansion", async () => {
+  };
   const calls: unknown[] = [];
-  const item = incidentDelivery({
-    kind: "digest",
-    payload: JSON.stringify({
-      kind: "digest",
-      text: "Usage <@U123456789> user@example.com https://example.net/path",
-    }),
-  });
-  const { result } = await run(item, ({ payload: sent }) => {
-    calls.push(sent);
+  const result = await run(input, ({ payload }) => {
+    calls.push(payload);
     return Effect.succeed(response);
   });
-
-  const sent = Schema.decodeUnknownSync(SentPayload)(calls[0]);
-  assert.equal(sent.mrkdwn, false);
-  assert.equal(sent.unfurl_links, false);
-  assert.equal(sent.link_names, false);
-  assert.equal(sent.text.includes("U123456789"), false);
-  assert.equal(sent.text.includes("user@example.com"), false);
-  assert.equal(sent.text.includes("example.net"), false);
-  assert.deepEqual(result, { kind: "sent", threadTs: "1710000000.000200" });
+  assert.equal(result.kind, "sent");
+  const message = sent(calls[0]);
+  assert.equal(message.thread_ts, input.threadTs);
+  assert.match(message.text, /Slot reconnected/u);
 });
 
-test("returns permanent failures for unsafe payloads and configuration", async () => {
+test("capacity has no invented calendar return or purchase suggestion", async () => {
+  const calls: unknown[] = [];
+  const post: NonNullable<TestLayerOptions["intercept"]> = ({ payload }) => {
+    calls.push(payload);
+    return Effect.succeed(response);
+  };
+  await run(item({ ...notice, kind: "capacity" }), post);
+  await run(
+    item({
+      ...notice,
+      kind: "capacity",
+      severity: "warning",
+      additional: 2,
+      reset: 1_800_000_000_000,
+    }),
+    post
+  );
+  assert.match(sent(calls[0]).text, /exhausted or near exhaustion/u);
+  assert.doesNotMatch(sent(calls[0]).text, /reset|additional|cooldown/u);
+  assert.match(
+    sent(calls[1]).text,
+    /low.*additional accounts: 2.*calendar reset/u
+  );
+});
+
+test("never relays free text, legacy payloads or unconfigured providers", async () => {
   let calls = 0;
-  const invalid = incidentDelivery({
-    payload: JSON.stringify({ action: "opened" }),
-  });
-  const intercept: NonNullable<TestLayerOptions["intercept"]> = () => {
+  const post = () => {
     calls += 1;
     return Effect.succeed(response);
   };
-  const invalidResult = await Effect.runPromise(
-    deliver(invalid, config).pipe(
-      Effect.provide(testLayer({ name: "watch", intercept }))
-    )
+  const invalid = [
+    item({ ...notice, details: "private-marker" }),
+    item({ ...notice, provider: "private-marker" }),
+    item({ ...notice, kind: "failures" }),
+    item({ ...notice, kind: "budget" }),
+    {
+      ...item({ kind: "digest", text: "private-marker" }),
+      kind: "digest" as const,
+      incidentId: null,
+    },
+  ];
+  const results = await Promise.all(
+    invalid.map(async (input) => await run(input, post))
   );
-  assert.deepEqual(invalidResult, { failure: "permanent", kind: "failed" });
+  assert.ok(results.every((r) => r.kind === "failed"));
   assert.equal(calls, 0);
 });
 
-test("does not acknowledge a Slack response without ok and a valid message timestamp", async () => {
-  const item = incidentDelivery();
-  const refused = Schema.decodeUnknownSync(SlackResponse)({
-    ok: false,
-    error: "channel_not_found",
-  });
-  const missingTs = Schema.decodeUnknownSync(SlackResponse)({ ok: true });
-  const refusedResult = await run(item, () => Effect.succeed(refused));
-  const missingTsResult = await run(item, () => Effect.succeed(missingTs));
-  assert.deepEqual(refusedResult.result, {
-    failure: "permanent",
-    kind: "failed",
-  });
-  assert.deepEqual(missingTsResult.result, {
-    failure: "permanent",
-    kind: "failed",
-  });
+test("wrong channel, unreadable replies and errors all retry", async () => {
+  const retry = { kind: "failed", failure: "transient" };
+  const answers = [
+    { ok: true },
+    { ...response, ok: false },
+    { ...response, channel: "COTHER" },
+    { ...response, ts: "invalid" },
+  ];
+  const results = await Promise.all(
+    answers.map(
+      async (answer) => await run(item(), () => Effect.succeed(answer))
+    )
+  );
+  for (const result of results) {
+    assert.deepEqual(result, retry);
+  }
+  assert.deepEqual(
+    await run(item(), ({ functionId }) =>
+      Effect.fail(
+        new CallFailed({
+          functionId,
+          code: "invocation_failed",
+          message: "private-marker channel_not_found",
+        })
+      )
+    ),
+    retry
+  );
 });
 
-test("classifies throttling as retryable and channel refusal as permanent", async () => {
-  const throttled = incidentDelivery();
-  const throttledResult = await run(throttled, ({ functionId }) =>
-    Effect.fail(
-      new CallFailed({
-        code: "invocation_failed",
-        functionId,
-        message: "slack chat.postMessage failed: ratelimited",
-      })
-    )
-  );
-  assert.deepEqual(throttledResult.result, {
-    failure: "transient",
-    kind: "failed",
-  });
+test("only a private, closed channel configuration can enable delivery", () => {
+  const policy = {
+    annualLimit: null,
+    otherMonthlyUsd: 0,
+    prices: [],
+    zone: "UTC",
+    weekStartsOn: 1,
+  };
+  const parse = (change: Readonly<Record<string, Schema.Json>>) =>
+    parseWatchConfig(
+      JSON.stringify({ delivery: { ...config, ...change }, policy })
+    );
+  assert.deepEqual(parse({})?.delivery, config);
+  for (const change of [
+    { functionId: "another::send" },
+    { channel: "D12345" },
+    { providers: ["pool"] },
+    { providers: ["example", "example"] },
+    { signInUrl: "https://example.org/?token=private" },
+    { owner: "<@user>" },
+    { token: "invalid" },
+  ]) {
+    assert.equal(parse(change), null);
+  }
+});
 
-  const deniedResult = await run(throttled, ({ functionId }) =>
-    Effect.fail(
-      new CallFailed({
-        code: "invocation_failed",
-        functionId,
-        message: "slack chat.postMessage failed: channel_not_found",
-      })
-    )
-  );
-  assert.deepEqual(deniedResult.result, {
-    failure: "permanent",
-    kind: "failed",
+test("the local Monday schedule crosses both clock changes", () => {
+  const zone = "Europe/Paris";
+  for (const [date, hours] of [
+    ["2026-03-30T07:00Z", 167],
+    ["2026-10-26T08:00Z", 169],
+  ] as const) {
+    const now = Date.parse(date);
+    assert.equal(closedWeek(now - 1, zone), undefined);
+    const range = closedWeek(now, zone);
+    assert.ok(range);
+    assert.equal(range.to - range.from, hours * 3_600_000);
+    assert.deepEqual(closedWeek(now + 86_400_000, zone), range);
+  }
+});
+
+const compare = (busy: boolean) => {
+  const summary = serviceWeek(["example", "missing"]);
+  const route = {
+    provider: "example",
+    model: "private-marker",
+    account: "slot-a",
+    observedAt: 0,
+    connected: true,
+    healthy: !busy,
+    streams: Number(busy),
+    maxStreams: 1,
+    billing: "quota" as const,
+    windows: [],
+  };
+  summary.observe({ at: 0, regular: true, routes: [route] });
+  summary.observe({
+    at: 1,
+    regular: false,
+    routes: [{ ...route, connected: false }],
   });
+  return summary.report(1);
+};
+test("only regular connection evidence contributes to weekly verdicts", () => {
+  assert.deepEqual(compare(true), compare(false));
+  assert.deepEqual(compare(true), [
+    { provider: "example", coverage: "complete", disconnected: false },
+    { provider: "missing", coverage: "unknown", disconnected: false },
+  ]);
 });
