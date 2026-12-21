@@ -66,6 +66,7 @@ test("one of a hundred accounts needs attention and reconnects by its own name",
             onStart: (_, action) => {
               starts.push(action);
             },
+            renderMcp: () => null,
             renderStep: () => null,
             render: (suite, onStart) =>
               createElement(
