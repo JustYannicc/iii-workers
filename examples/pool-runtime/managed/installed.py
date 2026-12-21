@@ -1,0 +1,123 @@
+"""Run a verified managed release on a dedicated Linux ARM64 host."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from managed import launch
+from managed.task_files import UID, bind, require
+from supervise import unique_fields
+
+SERVICES = (*UID, "gateway")
+REPOSITORY = r"[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+"
+PIN = REPOSITORY + r"@sha256:[a-f0-9]{64}"
+
+
+def read_json(path):
+    return json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+
+
+def engine_mounts(root, backend):
+    require(root.is_absolute() and root.resolve(strict=True) == root
+            and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(root))
+            and root.is_dir() and root.stat().st_uid == os.geteuid()
+            and stat.S_IMODE(root.stat().st_mode) == 0o700)
+    mounts = []
+    for name, target in (("state", "/run/pool/state"), ("vault", "/run/pool/vault"),
+                         ("config", "/opt/pool/project/config"), ("data", "/opt/pool/project/data")):
+        source = root / name
+        meta = source.lstat()
+        require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == UID["engine"]
+                and stat.S_IMODE(meta.st_mode) == 0o700)
+        mounts.append(bind(source, target, False))
+    vault = (root / "vault/vault.json").lstat()
+    require(stat.S_ISREG(vault.st_mode) and vault.st_nlink == 1 and vault.st_size
+            and vault.st_uid == UID["engine"] and stat.S_IMODE(vault.st_mode) == 0o600)
+    files = {"secrets.key": "secrets.key", "tailscale.yaml": "tailscale.yaml"}
+    if backend == "onepassword":
+        files["bootstrap"] = "onepassword/bootstrap"
+    for name, target in files.items():
+        source = root / name
+        meta = source.lstat()
+        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_size
+                and meta.st_uid == UID["engine"] and stat.S_IMODE(meta.st_mode) in (0o400, 0o600))
+        mounts.append(bind(source, "/private/" + target))
+    return mounts
+
+
+def base(images, backend, root, origin, limits):
+    url = urlsplit(origin)
+    require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
+    port = "" if url.port in (None, 443) else f":{url.port}"
+    require(origin == f"{url.scheme}://{url.hostname}{port}" and url.port != 0)
+    require(set(limits) == set(SERVICES))
+    services = {}
+    for name in SERVICES:
+        size = limits[name]
+        require(set(size) == {"cpus", "memoryMiB"}
+                and type(size["cpus"]) in (int, float) and 0.01 <= size["cpus"] <= 1024
+                and type(size["memoryMiB"]) is int and size["memoryMiB"] > 0)
+        service = {"init": True, "cpus": size["cpus"], "mem_limit": str(size["memoryMiB"]) + "m",
+                   "logging": {"driver": "none"}}
+        services[name] = service
+        if name == "pools":
+            # compose.yaml supplies the digest, identity and capabilities.
+            service["environment"] = {"POOL_SECRETS_BACKEND": backend, "POOL_CONSOLE_ORIGIN": origin}
+            continue
+        service.update(image=images[name], read_only=True, cap_drop=["ALL"],
+                       security_opt=["no-new-privileges:true"])
+        if name not in ("proxy", "gateway"):
+            service["user"] = "10001:10001"
+    services["engine"].update(
+        volumes=engine_mounts(root, backend),
+        # Compose locks its cache and materializes the pinned executables in the project.
+        tmpfs=[path + ":uid=10001,gid=10001,mode=0700,nosuid,nodev,exec"
+               for path in ("/run/pool/home", "/opt/pool/project/.iii", "/tmp")],
+    )
+    return {"services": services}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True, dest="action")
+    commands.add_parser("pull")
+    start = commands.add_parser("start")
+    for key in ("engine", "limits", "task", "inputs"):
+        start.add_argument("--" + key, type=Path, required=True)
+    start.add_argument("--pool", required=True)
+    start.add_argument("--origin", required=True)
+    start.add_argument("--drain-ms", type=int, default=90000)
+    start.add_argument("--sampling-inputs", action="store_true")
+    args = parser.parse_args()
+    manifest = read_json(HERE.parent / "release.json")
+    images = manifest["images"]
+    require(set(images) == set(SERVICES) and all(re.fullmatch(PIN, pin) for pin in images.values()))
+    if args.action == "pull":
+        for name in SERVICES:
+            subprocess.run(["docker", "pull", "--platform", "linux/arm64", images[name]], check=True)
+        return 0
+    require(subprocess.check_output(["node", "--version"]).strip() == b"v26.15.0")
+    plan = base(images, manifest["backend"], args.engine, args.origin, read_json(args.limits))
+    os.environ["POOLS_IMAGE"] = images["pools"]
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "base.json"
+        path.write_text(json.dumps(plan))
+        return launch.main(["--base", str(path), "--inputs", str(args.inputs), "--task", str(args.task),
+                            "--pool", args.pool, "--drain-ms", str(args.drain_ms),
+                            *(["--sampling-inputs"] if args.sampling_inputs else [])])
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        sys.exit(main())
+    except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
+        sys.exit("Check the release, local runtime, engine file owners and modes, origin and service limits.")

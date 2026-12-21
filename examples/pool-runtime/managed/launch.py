@@ -199,7 +199,7 @@ def supervise(driver, stopping, drain_ms=90_000):
     return 0 if success and clean else 1
 
 
-def main():
+def main(argv=None):
     import argparse
     import os
     from managed.docker_task import DockerTask
@@ -212,7 +212,7 @@ def main():
     parser.add_argument("--drain-ms", type=int, default=90_000)
     parser.add_argument("--sampling-inputs", action="store_true",
                         help="supply sampling inputs to compatible images after initial setup")
-    options = parser.parse_args()
+    options = parser.parse_args(argv)
     stopping = Shutdown()
     signal.signal(signal.SIGINT, stopping.begin)
     signal.signal(signal.SIGTERM, stopping.begin)

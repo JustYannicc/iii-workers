@@ -4,6 +4,8 @@ This opt-in worker verifies team requests with Access, admits them against pool 
 
 ## Install
 
+[Install the managed release](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/release.md), verify the archive, run the packaged database commands and start the supervisor. Expect a ready generation with Gateway stopped.
+
 For a managed installation, [prepare the PostgreSQL roles and tables](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/database.md) before starting any worker.
 
 For a prepared Linux release, [start the private managed task](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/supervisor.md). The supervisor verifies recovery, binds Access to the live generation and starts Ledger and Watch before reporting ready.

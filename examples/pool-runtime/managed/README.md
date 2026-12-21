@@ -4,6 +4,10 @@ This optional **Docker Compose** overlay runs the managed worker (`pools`) under
 
 This is a layout and connector example. The ordinary Gateway must support managed mode before it can hand off a request. It requires a compatible ordinary Gateway and managed worker. The personal-only Gateway rejects `GATEWAY_MODE=managed`. The two-container Fargate example in the parent directory launches Gateway as the engine user. It cannot use this overlay. Do not add the socket to that container or either proxy volume.
 
+## Pack and start a release
+
+[Build or install the managed release](release.md). Verify its digest, initialize the database with the packaged commands and run the supervisor. Expect a verified generation with Gateway stopped. The release guide includes replacement and rollback.
+
 ## Select the profile
 
 [Prepare the database](database.md) before starting the managed workers. With a prepared base and local images, [run the managed supervisor](supervisor.md) to start and stop one generation. The manual checks below describe the socket layout it uses.
