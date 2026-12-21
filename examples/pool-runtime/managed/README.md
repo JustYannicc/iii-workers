@@ -18,7 +18,7 @@ From the installed release directory, run this as the host administrator. Use th
 python3 -IBS managed/signals.py --writer-health "$TASK/pools-health"
 ```
 
-The Pools reader can run the same script with `--writer-health /health` if its image includes the script and Python 3.10 or newer. The launcher sets `POOLS_OPERATOR_HEALTH` to `/run/pool/state/operator.json` for Pools alone. The reader sees `/health/operator.json` read-only. Keep both the file and the checker's single JSON line private.
+The Pools reader can run the same script with `--writer-health /health` if its image includes the script and Python 3.10 or newer. The launcher sets `POOLS_OPERATOR_HEALTH` to `/run/pool/state/operator.json` for Pools alone. The reader sees `/health/operator.json` read-only. Keep both the file and the checker's single JSON line private. This file is for the operator. Do not mount it in Watch or use it to pass state between services.
 
 Poll every five seconds from writer startup through verified exit. Monitor the poller independently. Allow 30 seconds for the first file. Alarm on a nonzero exit, no reply, a falling sequence or a generation that disagrees with the supervisor once acquired. Exit 1 includes missing, unreadable, invalid, future or over-30-second-old snapshots. Exit 2 means incorrect arguments. Exit 0 means the snapshot is recent. Check readiness, audit, usage and Watch separately. After exit, keep the last valid snapshot as history even when stale.
 
