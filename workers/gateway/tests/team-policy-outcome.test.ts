@@ -17,7 +17,7 @@ import { makeRouter, shareInventory } from "../src/routing/router.ts";
 import { setEnabledStep } from "../src/team/managed-models.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { ADMIN, principal } from "./team-managed-admin-fixture.ts";
-import { postgres, postgresWithCommitLoss } from "./team-postgres.ts";
+import { postgres, postgresWithFaults } from "./team-postgres.ts";
 
 test("row 11 reports only committed revisions across slow reads and lost runtime replies", async () => {
   await Effect.runPromise(
@@ -135,18 +135,30 @@ test.each([
   "final lease check",
   "serialization at commit",
   "deferred trigger rejection",
+  "cancellation before commit",
+  "cancellation during rollback cleanup",
   "zero-row update",
   "lost COMMIT reply",
 ])("row 11 distinguishes rollback from uncertainty on %s", async (fault) => {
   let drop = false;
   let lost = 0;
-  const db = postgresWithCommitLoss(() => {
-    if (!drop) {
-      return false;
-    }
-    drop = false;
-    lost += 1;
-    return true;
+  const deadline = new AbortController();
+  const cancel = fault === "cancellation during rollback cleanup";
+  const beforeCommit = fault === "cancellation before commit";
+  const db = postgresWithFaults({
+    beforeRollbackReply: () => {
+      if (cancel) {
+        deadline.abort();
+      }
+    },
+    loseCommit: () => {
+      if (!drop) {
+        return false;
+      }
+      drop = false;
+      lost += 1;
+      return true;
+    },
   });
   await Effect.runPromise(
     Effect.gen(function* prove() {
@@ -162,6 +174,10 @@ test.each([
         ...token,
         check: Effect.suspend(() => {
           checks += 1;
+          if (initialized && beforeCommit && checks === 2) {
+            deadline.abort();
+            return Effect.never;
+          }
           return initialized && fault === "final lease check" && checks === 2
             ? check({ ...token, generation: token.generation + 1 })
             : check(token);
@@ -198,6 +214,12 @@ test.each([
         yield* sql`CREATE CONSTRAINT TRIGGER collide AFTER INSERT ON gateway_policy_audit
           DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION collide()`;
       }
+      if (cancel) {
+        yield* sql`CREATE FUNCTION reject_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN RAISE EXCEPTION 'failed check' USING ERRCODE='23514'; END $$`;
+        yield* sql`CREATE CONSTRAINT TRIGGER reject_at_commit AFTER INSERT ON gateway_policy_audit
+          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_at_commit()`;
+      }
       if (fault === "deferred trigger rejection") {
         yield* sql`CREATE FUNCTION reject_change() RETURNS trigger LANGUAGE plpgsql AS $$
           BEGIN RAISE EXCEPTION 'refused'; END $$`;
@@ -229,7 +251,7 @@ test.each([
               enabled: false,
               revision: 0,
             },
-            signal,
+            AbortSignal.any([signal, deadline.signal]),
             () => 15_000
           )
       );
@@ -240,6 +262,7 @@ test.each([
       const expected = ambiguous
         ? { status: 502, code: "outcome_unknown" }
         : known;
+      assert.equal(deadline.signal.aborted, cancel || beforeCommit);
       assert.deepEqual(result, { answer: expected, journal: true });
       assert.equal(reads, 1);
       assert.equal(lost, Number(ambiguous));

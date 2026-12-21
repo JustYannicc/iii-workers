@@ -14,7 +14,15 @@ export const createRouteState = Effect.gen(function* routeTable() {
   yield* sql`CREATE TABLE gateway_route_state(pool text PRIMARY KEY, body text NOT NULL)`;
 });
 
-const stream = (db: PGlite, loseCommit?: () => boolean) => {
+interface WireFaults {
+  readonly loseCommit?: () => boolean;
+  readonly beforeRollbackReply?: () => void;
+}
+
+const stream = (
+  db: PGlite,
+  { loseCommit, beforeRollbackReply }: WireFaults
+) => {
   let startup = true;
   const wire = new Duplex({
     read() {
@@ -35,6 +43,9 @@ const stream = (db: PGlite, loseCommit?: () => boolean) => {
         return;
       }
       const response = Buffer.from(db.execProtocolRawSync(chunk));
+      if (beforeRollbackReply && response.includes("ROLLBACK\0")) {
+        beforeRollbackReply();
+      }
       // PostgreSQL has executed COMMIT. Disconnect before PgClient sees
       // CommandComplete. A new connection still observes the same database.
       if (loseCommit && response.includes("COMMIT\0") && loseCommit()) {
@@ -48,7 +59,7 @@ const stream = (db: PGlite, loseCommit?: () => boolean) => {
   return wire;
 };
 
-export const postgresWithCommitLoss = (loseCommit?: () => boolean) =>
+export const postgresWithFaults = (faults: WireFaults) =>
   Layer.unwrap(
     Effect.acquireRelease(
       Effect.promise(async () => await PGlite.create()),
@@ -59,7 +70,7 @@ export const postgresWithCommitLoss = (loseCommit?: () => boolean) =>
     ).pipe(
       Effect.map((db) =>
         PgClient.layer({
-          stream: () => stream(db, loseCommit),
+          stream: () => stream(db, faults),
           ssl: false,
           minConnections: 1,
           maxConnections: 1,
@@ -68,4 +79,4 @@ export const postgresWithCommitLoss = (loseCommit?: () => boolean) =>
     )
   );
 
-export const postgres = postgresWithCommitLoss();
+export const postgres = postgresWithFaults({});
