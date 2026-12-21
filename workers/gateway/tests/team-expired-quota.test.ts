@@ -16,7 +16,10 @@ import { initialize, readings } from "watch/collector";
 
 import { makeRouter } from "../src/routing/router.ts";
 import { makeStore } from "../src/routing/store.ts";
-import { sampleCheckedQuota } from "../src/team/checked-quota-sampling.ts";
+import {
+  operatorBalanceCurrent,
+  sampleCheckedQuota,
+} from "../src/team/checked-quota-sampling.ts";
 import { nextCapture } from "../src/team/scheduled-quota.ts";
 import { meter } from "./routing-meter.ts";
 import { route } from "./team-dispatch-fixture.ts";
@@ -125,4 +128,21 @@ test("a snapshot from the previous Gemini minute costs one regular capture", asy
     vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a passive subscription balance must still be open on both clocks", () => {
+  const resetAt = 180_000;
+  const observedAt = resetAt - 5000;
+  const subscription = {
+    ...route,
+    provider: "codex",
+    observedAt,
+    windows: route.windows.map((w) => ({ ...w, observedAt, resetAt })),
+  };
+  assert.ok(subscription.windows.length > 0);
+  const fresh = (capture: number, database: number) =>
+    operatorBalanceCurrent(subscription, capture, database, 120_000);
+  assert.ok(fresh(resetAt - 1, resetAt - 1));
+  assert.ok(!fresh(resetAt, resetAt - 1));
+  assert.ok(!fresh(resetAt - 1, resetAt));
 });
