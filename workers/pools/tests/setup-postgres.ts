@@ -36,6 +36,7 @@ import {
   checkRestartGrants,
   checkWriterClaimWithoutCreate,
 } from "./setup-restart.ts";
+import { firstSamplingMode, nextSamplingMode } from "./setup-sampling-mode.ts";
 import { checkSampling } from "./setup-sampling.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "pool-db-"));
@@ -198,10 +199,13 @@ const proof = async (port: number, username: string, password: string) => {
   assert.deepEqual(claimOwner, [{ tableowner: "pool_owner" }]);
   await checkWriterClaimWithoutCreate(db, token);
   const firstGeneration = token.generation;
+  const initial = token;
+  await firstSamplingMode(db, initial, dir);
   await run("pool_writer", release(token));
   command("pool_owner", "init");
   token = await run("pool_writer", writer);
   assert.equal(token.generation, firstGeneration + 1);
+  await nextSamplingMode(db, initial, token);
   command("pool_owner", "init", false);
   command("pool_owner", "migrate-grants", false);
   await run(
