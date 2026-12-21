@@ -3,10 +3,14 @@
 // which of the person's accounts sends it (its own number or handle beside its id, else its id),
 // who receives it, every word it would send, quoted, and every file by name, type and size. Built
 // from the call's arguments alone: nothing is looked up, and nothing changes.
-import { createHash } from "node:crypto";
-
 import { implementDescription } from "person-approval";
 
+import {
+  named,
+  namesOf,
+  recipientLabel,
+  senderLabel,
+} from "./approval-labels.ts";
 import {
   describeAdmins,
   describeBlock,
@@ -61,14 +65,6 @@ type In<S extends { readonly input: { readonly Type: unknown } }> =
 /** Words as they would be sent: quoted, a line break shown as `\n`. */
 const quoted = (text: string) => JSON.stringify(text);
 
-// Show a stable reference for UUIDs in sender fields so equally named accounts remain
-// distinguishable. The approval and dispatch checks still use the full, unmodified id.
-const senderLabel = (value: string) =>
-  value.replaceAll(
-    /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu,
-    (uuid) => `#${createHash("sha256").update(uuid).digest("hex").slice(0, 12)}`
-  );
-
 /**
  * A chat as the call names it: its id, its title, its network, which of the person's accounts it
  * is written from, and who receives what is written.
@@ -79,8 +75,14 @@ const chatOf = (input: {
   readonly network: string;
   readonly recipients?: string;
   readonly to: string;
-}) =>
-  `chat ${input.chat} (${input.to}, ${input.network}, from ${senderLabel(input.from)}${input.recipients === undefined ? "" : `, seen by ${input.recipients}`})`;
+}) => {
+  const title = recipientLabel(input.network, input.to);
+  const seen =
+    input.recipients === undefined
+      ? ""
+      : `, seen by ${recipientLabel(input.network, input.recipients)}`;
+  return `chat ${input.chat} (${title}, ${input.network}, from ${senderLabel(input.from)}${seen})`;
+};
 const inChatOf = (input: Parameters<typeof chatOf>[0]) => `in ${chatOf(input)}`;
 
 const asAccountOf = (input: {
@@ -92,14 +94,6 @@ const asAccountOf = (input: {
   const { name } = fromParts(input.from);
   return `as account ${senderLabel(input.account)}${name === undefined ? "" : ` (${senderLabel(name)})`} on ${input.network}`;
 };
-
-const named = (person: { readonly id: string; readonly name: string }) =>
-  `${person.name} (${person.id})`;
-
-/** People a call names, or nobody. */
-const namesOr = (
-  people: readonly { readonly id: string; readonly name: string }[] = []
-) => people.map(named).join(", ") || "nobody";
 
 /** A size as a person reads it. */
 const sizeOf = (bytes: number) => {
@@ -159,7 +153,7 @@ export const describeReactLive = implementDescription(
 export const describeMembersLive = implementDescription(
   describeMembers,
   (input: In<typeof chatsMembers>) =>
-    `Add ${namesOr(input.add)}, remove ${namesOr(input.remove)} ${inChatOf(input)}`
+    `Add ${namesOf(input.network, input.add)}, remove ${namesOf(input.network, input.remove)} ${inChatOf(input)}`
 );
 
 export const describeLeaveLive = implementDescription(
@@ -191,8 +185,9 @@ export const describeStartLive = implementDescription(
     const { person } = input;
     const handle =
       person.id ?? person.phone ?? person.email ?? person.username ?? "";
+    const target = handle === "" ? person.name : `${person.name} (${handle})`;
     return [
-      `Open a direct chat with ${person.name}${handle === "" ? "" : ` (${handle})`} ${asAccountOf(input)}`,
+      `Open a direct chat with ${recipientLabel(input.network, target)} ${asAccountOf(input)}`,
       ...(input.text === undefined ? [] : [`sending ${quoted(input.text)}`]),
     ].join(", ");
   }
@@ -202,7 +197,7 @@ export const describeCreateLive = implementDescription(
   describeCreate,
   (input: In<typeof chatsCreate>) =>
     [
-      `Create the group ${quoted(input.title)} with ${input.people.map(named).join(", ")} ${asAccountOf(input)}`,
+      `Create the group ${quoted(input.title)} with ${namesOf(input.network, input.people, "")} ${asAccountOf(input)}`,
       ...(input.text === undefined ? [] : [`sending ${quoted(input.text)}`]),
     ].join(", ")
 );
@@ -210,7 +205,7 @@ export const describeCreateLive = implementDescription(
 export const describeBlockLive = implementDescription(
   describeBlock,
   (input: In<typeof peopleBlock>) =>
-    `${input.blocked ? "Block" : "Unblock"} ${named(input.person)} ${asAccountOf(input)}`
+    `${input.blocked ? "Block" : "Unblock"} ${named(input.network, input.person)} ${asAccountOf(input)}`
 );
 
 export const describeProfileLive = implementDescription(
@@ -275,7 +270,7 @@ export const describeLocationLive = implementDescription(
 export const describeAdminsLive = implementDescription(
   describeAdmins,
   (input: In<typeof chatsAdmins>) =>
-    `Make ${namesOr(input.add)} admins, and ${namesOr(input.remove)} plain members again, ${inChatOf(input)}`
+    `Make ${namesOf(input.network, input.add)} admins, and ${namesOf(input.network, input.remove)} plain members again, ${inChatOf(input)}`
 );
 
 export const describeReportLive = implementDescription(
