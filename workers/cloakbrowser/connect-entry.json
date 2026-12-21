@@ -1,0 +1,26 @@
+{
+  "owner": "cloakbrowser",
+  "kind": "one_time",
+  "description": {
+    "api": { "base_url": "https://cloakbrowser.dev" },
+    "auth": {
+      "in": "header",
+      "name": "Authorization",
+      "prefix": "Bearer ",
+      "type": "api_key"
+    },
+    "connecting": {
+      "key_from": {
+        "how": "Paste your CloakBrowser licence key, the one that starts with cb_, from CloakHQ's email or your account there.",
+        "url": "https://cloakbrowser.dev"
+      }
+    },
+    "id": "cloakbrowser",
+    "name": "CloakBrowser"
+  },
+  "store_as": {
+    "readers": ["cloakbrowser"],
+    "secret": "CLOAKBROWSER_LICENSE_KEY"
+  },
+  "value": { "characters": "alphanumeric_dash", "prefix": "cb_" }
+}

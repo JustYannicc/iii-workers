@@ -70,6 +70,7 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `audible-app` | — | Simple Icons | — |
 | `aws` | — | — | Yes |
 | `chatgpt` | — | — | Yes |
+| `cloakbrowser` | — | — | Yes |
 | `cloudflare` | `cloudflare.svg` | Simple Icons | — |
 | `confluence` | — | Simple Icons | — |
 | `dropout` | — | — | Yes |

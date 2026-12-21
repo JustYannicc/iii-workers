@@ -22,6 +22,7 @@ export const SERVICES = {
   audible: { icon: "audible", title: "Audible" },
   aws: { letters: "AWS", title: "AWS" },
   chatgpt: { title: "ChatGPT" },
+  cloakbrowser: { title: "CloakBrowser" },
   cloudflare: { icon: "cloudflare", title: "Cloudflare" },
   confluence: { icon: "confluence", title: "Confluence" },
   dropout: { title: "Dropout" },
