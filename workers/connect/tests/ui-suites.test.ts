@@ -12,6 +12,7 @@ import {
   clientsAt,
   importClientId,
   secretName,
+  signInsOf,
   suitesOf,
   tidyName,
 } from "../ui/src/suites.ts";
@@ -59,6 +60,23 @@ test("only suites of listed services show, by name, an account of none left out"
   assert.equal(
     suites.some((each) => each.id === "retired"),
     false
+  );
+});
+
+test("signInsOf keeps only ordinary accounts in a suite with worker-driven sign-ins", () => {
+  const rows = signInsOf(sample.services, [
+    ...sample.accounts,
+    {
+      account: "travel",
+      display_name: "Travel",
+      service: "google",
+      status: "connected",
+    },
+  ]);
+  const google = rows.find((row) => row.id === "google");
+  assert.deepEqual(
+    google?.accounts.map((row) => row.account),
+    ["main", "work"]
   );
 });
 
