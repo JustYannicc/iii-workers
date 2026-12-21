@@ -1,0 +1,46 @@
+name: Pool runtime Python tests
+on: pull_request
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Pool runtime (Python ${{ matrix.python }}, PyYAML ${{ matrix.pyyaml }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+        pyyaml: ["6.0.3"]
+        include:
+          - python: "3.10"
+            pyyaml: "6.0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: |
+          python -m pip install --only-binary=:all: --no-deps "PyYAML==${{ matrix.pyyaml }}"
+      - name: Check assembly, offline stock, runtime and managed layout
+        run: |
+          status=0
+          for file in test_assemble.py test_offline_stock.py test_runtime.py test_managed_layout.py; do
+            echo "Running $file"
+            test -f "examples/pool-runtime/$file" || exit 1
+            python -IB -m unittest discover -v -s examples/pool-runtime -p "$file" || status=1
+          done
+          exit "$status"
+      - name: Check supervisor shutdown without site packages
+        if: success() || failure()
+        run: |
+          test -f examples/pool-runtime/test_shutdown.py
+          python -IBS -m unittest discover -v -s examples/pool-runtime -p test_shutdown.py
