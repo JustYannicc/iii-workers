@@ -332,6 +332,8 @@ Connect compares the whole entry with the template for that prefix and checks th
 
 Changing the document URL or scopes changes the entry's fingerprint. Update both configurations and restart both workers. Choose **Sign in again** on each affected account. Connect checks the guard and replaces only the matching stale entry, then approves the new fingerprint. A retry after an interruption checks the saved entry again. The previous sign-in does not carry over. A different server address or an entry set up by hand cannot be replaced this way.
 
+Two changes require **Remove** followed by **Add account**. If the first add stopped before Connect saved its record and the template then changed, Connect can remove the stale entry using the fingerprint mcp-client kept. If the operator removes the explicit scope list to return to plain OAuth, Connect also requires removal first. Check which permissions the server requests before adding that account again.
+
 The page calls `connect::mcp-accounts::*` with `service` and `label` for writes. An entry name is `<service>-<label>`, at most 24 characters. A label starts with a lowercase letter or digit and may also contain dashes. For Cloudflare that leaves 13 characters. Another service's name or prefix is reserved.
 
 - **Add account** checks for name collisions. For the Cloudflare example, it calls `mcp-client::config::validate` on exactly `{"type":"http","url":"https://mcp.cloudflare.com/mcp","auth":{"type":"oauth"}}`. After the guard check, `managed::put` keeps that entry. Connect verifies ownership, calls `servers::approve` with the server name and validated fingerprint, then opens the link from `login::start`. If approval stopped, add the same label again to resume.

@@ -20,7 +20,10 @@ import {
   mcpServices,
   serviceIds,
 } from "./mcp-account-records.ts";
-import type { KeptMcpAccountRecord } from "./mcp-account-records.ts";
+import type {
+  KeptMcpAccountRecord,
+  McpService,
+} from "./mcp-account-records.ts";
 import {
   guardAnswer,
   managedSnapshot,
@@ -85,7 +88,7 @@ const byOf = (
 
 /** One service's accounts: those connect added, and those set up by hand in mcp-client. */
 const accountsOf = (
-  service: string,
+  service: McpService,
   ids: readonly string[],
   records: readonly KeptMcpAccountRecord[],
   listed: Option.Option<ReadonlyMap<string, string>>,
@@ -100,7 +103,7 @@ const accountsOf = (
     }),
   ]);
   return [...names]
-    .filter((name) => ofService(name, service, ids))
+    .filter((name) => ofService(name, service.id, ids))
     .toSorted()
     .map((name): Shown => {
       const record = records.find(({ server }) => server === name);
@@ -111,14 +114,18 @@ const accountsOf = (
           record,
           Option.exists(listed, (servers) => servers.has(name))
         ),
-        label: record?.label ?? labelOf(name, service),
+        label: record?.label ?? labelOf(name, service.id),
         server: name,
         state: Option.match(listed, {
           onNone: (): McpAccountState => "unknown",
-          onSome: (servers) =>
-            mine?.stale === true && !mine.conflict
-              ? "sign_in_again"
-              : stateOf(servers.get(name)),
+          onSome: (servers) => {
+            if (mine?.stale !== true || mine.conflict) {
+              return stateOf(servers.get(name));
+            }
+            return record === undefined || service.auth.scopes === undefined
+              ? "remove_and_add"
+              : "sign_in_again";
+          },
         }),
       };
       const withRemoval =
@@ -183,7 +190,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       const issue = problem === "changed" ? "not_managing" : problem;
       const kept = snapshot?.servers ?? [];
       const local = records.filter((record) => record.service === service.id);
-      const shown = accountsOf(service.id, ids, local, answerOf(listed), kept);
+      const shown = accountsOf(service, ids, local, answerOf(listed), kept);
       // Bound the entire batch. Slow binding reads must leave sign-in and Stop available.
       const checked = yield* Effect.forEach(
         shown,

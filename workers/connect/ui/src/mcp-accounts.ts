@@ -34,6 +34,7 @@ const STATE_WORDS: Readonly<Record<McpAccountState, string>> = {
   connecting: "Connecting",
   disabled: "Turned off in mcp-client",
   not_listed: "Not in mcp-client's list",
+  remove_and_add: "Settings changed. Remove this account and add it again.",
   sign_in_again: "Sign in again",
   unapproved: "Not finished: add it again to finish",
   unavailable: "The server can't be reached right now",
