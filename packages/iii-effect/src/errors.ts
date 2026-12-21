@@ -103,8 +103,8 @@ const ReporterSeverity = Schema.Literals([
 const isReporterSeverity = Schema.is(ReporterSeverity);
 
 /** Copy only the safe ErrorReporter controls, never arbitrary domain attributes. */
-const reporterAnnotationsOf = (
-  failure: FailureIdentitySource
+export const reporterAnnotationsOf = (
+  failure: unknown
 ): ReporterAnnotations => {
   try {
     const ignored =

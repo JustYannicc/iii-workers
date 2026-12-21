@@ -1,8 +1,8 @@
 // The worker's Effect tracer: OpenTelemetry's, with every span's failure cleaned before it is
 // recorded. A failed span records `exception.stacktrace`, and Effect adds each span's call site,
 // with this host's absolute paths. Cleaned here, it holds for every span in the worker, including
-// a handler's own `Effect.withSpan`: an expected failure is recorded with its tag and message and
-// no stack; a defect keeps its stack, without this host's paths.
+// a handler's own `Effect.withSpan`: an expected failure keeps only its tag. A defect keeps
+// its diagnostics without host paths only with payloads on.
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
 import { Cause, Effect, Exit, Layer, Option, Schema, Tracer } from "effect";
 

@@ -43,7 +43,7 @@ const recordExit = (
     return;
   }
   logger.set({ outcome: "failure" });
-  // Raw here: the event's error loses this host's paths once, when the event is prepared.
+  // With payloads on, event preparation takes host paths out of the remaining diagnostics.
   logger.error(defectOf(Cause.squash(exit.cause)));
 };
 

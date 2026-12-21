@@ -1,12 +1,17 @@
 // What `serve` hands the `ErrorReporter`s in its context when an invocation fails, as Effect's
 // `HttpEffect` does for a request: every reason of the cause but the caller's own (invalid input)
 // and the rules' decisions (denied, held). Reporters skip interruptions themselves.
-import { Cause, Effect, ErrorReporter, Schema } from "effect";
+import { Cause, Effect, ErrorReporter, Predicate, Schema } from "effect";
 
-import { isExpectedError, isReportedError, reportedError } from "./errors.ts";
+import {
+  isExpectedError,
+  isReportedError,
+  reportedError,
+  reporterAnnotationsOf,
+} from "./errors.ts";
 import { CallFailed } from "./failures.ts";
 import { payloadsOffTraces } from "./payloads-off.ts";
-import { Denied, Held, InvalidInput } from "./wire.ts";
+import { defectOf, Denied, Held, InvalidInput } from "./wire.ts";
 
 // Answers to the caller, not failures of the worker: `HttpEffect` leaves out its 400s the same way.
 // `InvalidInput`'s message is the input schema's issue, which a check may write with the input in it.
@@ -20,31 +25,61 @@ const withheldSchemaError = (functionId: string): Error => {
     `${functionId}: a value did not match its schema (the issue is withheld: payloads are off)`
   );
   error.name = "SchemaError";
+  Reflect.deleteProperty(error, "stack");
   return error;
 };
 
-/** With payloads off, what a reason becomes so that it holds no value of the person's. */
-const privateReason = (
+// A defect may imitate a tagged failure. Keep only codes the framework itself uses.
+const knownCallCodes = new Set([
+  "denied",
+  "held",
+  "interrupted",
+  "invalid_input",
+  "invalid_output",
+  "invocation_failed",
+  "redacted_failure",
+  "rules_unavailable",
+  "undecodable_failure",
+  "FORBIDDEN",
+  "TIMEOUT",
+  "function_not_found",
+]);
+
+const privateDefects = new WeakMap<object, Error>();
+
+const privateDefect = (
   functionId: string,
-  reason: Cause.Reason<unknown>
-): Cause.Reason<unknown> => {
-  if (reason._tag === "Fail" && reason.error instanceof CallFailed) {
-    return Cause.makeFailReason(reportedError(reason.error));
+  reason: Cause.Die | Cause.Fail<unknown>
+): Error => {
+  const defect = reason._tag === "Die" ? reason.defect : reason.error;
+  if (!Predicate.isObject(defect)) {
+    return defectOf(defect);
   }
-  if (reason._tag !== "Die") {
-    return reason;
+  const existing = privateDefects.get(defect);
+  if (existing !== undefined) {
+    return existing;
   }
-  const { defect } = reason;
-  if (defect instanceof CallFailed) {
-    return Cause.makeDieReason(reportedError(defect));
+  let error = defectOf(defect);
+  try {
+    if (defect instanceof CallFailed) {
+      const { code } = defect;
+      if (knownCallCodes.has(code)) {
+        error = reportedError({ _tag: "CallFailed", code });
+      }
+    } else if (
+      Schema.isSchemaError(defect) ||
+      (defect instanceof Error && Schema.isSchemaError(defect.cause))
+    ) {
+      error = withheldSchemaError(functionId);
+    }
+  } catch {
+    // Reading a thrown object's properties can itself throw. Keep the fixed description.
   }
-  // Also one wrapped once, as a defect made from a schema error's `cause`.
-  const schemaError =
-    Schema.isSchemaError(defect) ||
-    (defect instanceof Error && Schema.isSchemaError(defect.cause));
-  return schemaError
-    ? Cause.makeDieReason(withheldSchemaError(functionId))
-    : reason;
+  Object.assign(error, reporterAnnotationsOf(defect));
+  // Explicit and automatic reports of the same error must still deduplicate.
+  privateDefects.set(defect, error);
+  privateDefects.set(error, error);
+  return error;
 };
 
 const isTaggedError = Schema.is(Schema.Struct({ _tag: Schema.String }));
@@ -96,14 +131,19 @@ export const reportable = (
         !notTheWorkers.some((kind) => reason.error instanceof kind)
     )
     .map((reason) => {
+      if (off && reason._tag === "Die") {
+        return Cause.makeDieReason(privateDefect(functionId, reason));
+      }
       const tagged = taggedReason(reason);
-      if (tagged !== reason) {
-        return tagged;
+      if (
+        off &&
+        tagged === reason &&
+        reason._tag === "Fail" &&
+        !(reason.error instanceof Error && isReportedError(reason.error))
+      ) {
+        return Cause.makeFailReason(privateDefect(functionId, reason));
       }
-      if (off) {
-        return privateReason(functionId, reason);
-      }
-      return reason;
+      return tagged;
     });
   const same =
     reasons.length === cause.reasons.length &&

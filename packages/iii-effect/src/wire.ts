@@ -23,6 +23,7 @@ import {
 import { currentFailureWireMode } from "./failure-wire-mode.ts";
 import type { FailureWireMode } from "./failure-wire-mode.ts";
 import { cleanPaths } from "./host-paths.ts";
+import { payloadsOffTraces } from "./payloads-off.ts";
 import {
   ENVELOPE_KEY,
   ENVELOPE_START,
@@ -104,15 +105,14 @@ const redactedBuiltInMessage = (code: string): string => {
   }
 };
 
-const expected = (message: string): Error => {
+const stackless = (message: string): Error => {
   const error = new Error(message);
-  // An expected failure carries no stack: it says nothing useful and names paths on this host.
   Reflect.deleteProperty(error, "stack");
   return error;
 };
 
 const envelope = (origin: string, body: Record<string, unknown>) =>
-  expected(JSON.stringify({ [ENVELOPE_KEY]: FORMAT, origin, ...body }));
+  stackless(JSON.stringify({ [ENVELOPE_KEY]: FORMAT, origin, ...body }));
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json);
 const tagOfJson = (value: Schema.Json | undefined): string => {
@@ -154,9 +154,11 @@ const redactedEnvelope = (
     : envelope(origin, { ...body, reference });
 };
 
+const WITHHELD = "[redacted]";
+
 const redactedUnknownFailure = (origin: string): Error =>
   envelope(origin, {
-    error: { code: "invocation_failed", message: "[redacted]" },
+    error: { code: "invocation_failed", message: WITHHELD },
   });
 
 /** The declared failure as JSON, when the contract can encode it. */
@@ -182,8 +184,11 @@ export const encodedDeclaredFailure = (
   );
 };
 
-/** A defect as an Error: its name, message and stack as thrown, read without ever throwing. */
+/** The event, span and legacy wire share this boundary. With payloads off, read no fields. */
 export const defectOf = (defect: unknown): Error => {
+  if (payloadsOffTraces()) {
+    return stackless(WITHHELD);
+  }
   const error = new Error(messageOf(defect));
   error.name = nameOf(defect);
   const stack = stackOf(defect);
