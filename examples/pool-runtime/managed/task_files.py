@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from managed.check_layout import check_bind, validate
 from managed.host_control import outside_control
+from managed.supervision import TARGET
 from supervise import unique_fields, watch_zone
 
 WORKERS = ("pools", "access", "watch", "ledger")
@@ -111,7 +112,7 @@ def sampling_inputs(inputs, task, writer, uid, env, volumes):
     volumes.extend([bind(task / "sampler.dsn", "/identity/sampler.dsn"), bind(directory, "/inventory")])
 
 
-def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
+def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None):
     require(not (sampling and snapshot_only))
     require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool))
     canonical(task.parent, "task parent")
@@ -178,6 +179,11 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
             env["POOL_PROXY_SNAPSHOT"] = "1"
         if role == "ledger":
             env.update(LEDGER_MAINTENANCE="enabled", LEDGER_PRICING="offline")
+        if role == "pools" and supervision is not None:
+            source = task / "supervision.json"
+            write(source, supervision.encode(), uid)
+            env["POOL_SUPERVISION_FILE"] = TARGET
+            volumes.append(bind(source, TARGET))
         if role == "pools":
             env.update(POOL_DRAIN_MS=str(drain_ms), POOL_AUDIT_HEALTH=STATE + "/audit.json",
                        POOL_USAGE_HEALTH=STATE + "/usage.json")
@@ -217,14 +223,18 @@ def check_pause_setting(services):
                     and env.get("POOL_RENEW_MS", "5000") == "5000")
 
 
-def check_storage(plan):
+def check_storage(plan, task=None):
     # A local volume driver can bind a host directory too. Only the three
     # socket volumes validated by check_layout are known to be private tmpfs.
     sockets = {"inbound", "outbound", "managed-socket"}
     for role, service in plan["services"].items():
         for mount in service.get("volumes", []):
             if mount["type"] == "bind":
-                require(outside_control(Path(mount["source"])))
+                source = Path(mount["source"]).resolve()
+                require(outside_control(source))
+                if task is not None and role != "pools":
+                    protected = task / "supervision.json"
+                    require(source != protected and source not in protected.parents)
             elif role == "engine":
                 require(mount["type"] == "tmpfs" and not mount.get("source"))
             else:
@@ -233,7 +243,7 @@ def check_storage(plan):
 
 def check_plan(plan, additions, task):
     validate(plan)
-    check_storage(plan)
+    check_storage(plan, task)
     services = plan["services"]
     require(set(services) == {*UID, "gateway"})
     check_pause_setting(services)
@@ -245,7 +255,7 @@ def check_plan(plan, additions, task):
                 and "no-new-privileges:true" in service["security_opt"]
                 and re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", service["image"]))
         require(not service.get("secrets") and not service.get("configs"))
-        for setting in ("POOLS_SAMPLER_DATABASE_URL_FILE", "POOLS_EXPECTED_INVENTORY_FILE",
+        for setting in ("POOL_SUPERVISION_FILE", "POOLS_SAMPLER_DATABASE_URL_FILE", "POOLS_EXPECTED_INVENTORY_FILE",
                         "POOL_PROXY_SNAPSHOT"):
             if setting in service.get("environment", {}):
                 require(setting in additions.get(role, {}).get("environment", {}))

@@ -10,6 +10,7 @@ import sys
 import time
 
 from managed.check_layout import BindLayoutError
+from managed import supervision
 from managed.task_files import MANAGER, WORKERS, TaskPathError, VaultKeyError, check_plan, prepare
 from supervise import validate_report_zone
 
@@ -59,6 +60,9 @@ class DockerTask:
         self.created = False
         self.release_blocked = False
         self.watchdog_reported = False
+        self.supervision = None
+        self.writer_evidence = None
+        self.writer_terminal = None
         self.probe_stop = None
         self.backend = None
         self.project = "managed-" + secrets.token_hex(12)
@@ -90,7 +94,8 @@ class DockerTask:
     def preflight(self):
         try:
             step = "private inputs and task permissions"
-            additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling, self.snapshot_only)
+            additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling,
+                                self.snapshot_only, supervision=self.supervision)
             step = "reporting time zone"
             validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
             step = "Docker Compose configuration"
@@ -128,10 +133,16 @@ class DockerTask:
         print("Private inputs, socket declarations and audit table verified.", flush=True)
 
     def start(self, name):
+        if self.supervision is None:
+            raise ValueError("Missing managed launch counters")
+        launched_at = supervision.now_ms()
         self.created = True
         self.dc("up", "-d", "--no-deps", "--no-build", "--no-recreate", "--pull", "never",
                 name, timeout=30)
         self.started[name] = self.container(name)
+        if name == "pools":
+            self.writer_evidence = supervision.WriterEvidence(
+                self.supervision, self.task / "pools-health", self.started[name], launched_at)
 
     def container(self, name):
         ident = self.dc("ps", "-aq", name).decode("ascii")
@@ -144,7 +155,10 @@ class DockerTask:
             return True
         rows = self.docker("inspect", "--format", "{{.State.Status}} {{.RestartCount}}",
                            *self.started.values()).splitlines()
-        return rows == [b"running 0"] * len(self.started)
+        live = rows == [b"running 0"] * len(self.started)
+        if live and self.writer_evidence:
+            self.writer_evidence.observe()
+        return live
 
     def call(self, function, *args):
         try:
@@ -204,6 +218,8 @@ class DockerTask:
     def admission(self, generation):
         with (self.task / "ready").open("x", encoding="ascii") as ready:
             ready.write(str(generation) + "\n")
+        if self.writer_evidence:
+            self.writer_evidence.admitted(generation)
         if self.snapshot_only:
             print("Sampling off: snapshot-only mode. Draft and review inventory before replacement.", flush=True)
         print(f"Managed pool ready at generation {generation}. Gateway remains stopped.", flush=True)
@@ -213,7 +229,10 @@ class DockerTask:
         if self.created:
             (self.task / "ready").unlink(missing_ok=True)
 
-    def report_writer_exit(self, result):
+    def report_writer_exit(self, result, ident):
+        self.writer_terminal = None
+        if self.writer_evidence and re.fullmatch(rb"exited [0-9]+ false", result):
+            self.writer_terminal = self.writer_evidence.terminal(ident)
         # An unsuccessful stop can be followed by a second inspection after KILL.
         reason = WRITER_EXITS.get(result)
         if reason and not self.watchdog_reported:
@@ -229,7 +248,7 @@ class DockerTask:
             result = self.docker("inspect", "--format", EXIT_STATE, ident,
                                  timeout=min(2, deadline - time.monotonic()))
             if name == "pools":
-                self.report_writer_exit(result)
+                self.report_writer_exit(result, ident)
             return result == b"exited 0 false"
         except (OSError, subprocess.SubprocessError):
             self.docker("kill", ident, timeout=2)
@@ -246,7 +265,7 @@ class DockerTask:
         result = self.docker("inspect", "--format", EXIT_STATE, ident)
         if not re.fullmatch(rb"exited [0-9]+ (true|false)", result):
             raise RuntimeError
-        self.report_writer_exit(result)
+        self.report_writer_exit(result, ident)
         self.release_blocked = False
 
     def cleanup(self):
