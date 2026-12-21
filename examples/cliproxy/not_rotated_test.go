@@ -233,3 +233,31 @@ func TestRevokedCredentialOutranksNotRotated(t *testing.T) {
 		t.Fatal("a revoked credential reported", got)
 	}
 }
+
+// not_rotated stands only in place of connected. A quota read that fails
+// still says unknown_quota, as it would without the refused drain, so the
+// gateway never sees not_rotated without the balances it checks.
+func TestStaleQuotaOutranksNotRotated(t *testing.T) {
+	var failing atomic.Bool
+	var f *lab
+	f = setupWithHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failing.Load() && r.URL.Path == "/backend-api/wham/usage" {
+			w.WriteHeader(503)
+			return
+		}
+		f.vendor(w, r)
+	}))
+	a := f.slots["one"]
+	loginSlot(t, a)
+	plant(t, a, "old", time.Time{}, time.Hour)
+	refuseDrains(f, drainRefusal, "")
+	failing.Store(true)
+	if got := statusOfOne(t, f); got != "unknown_quota" {
+		t.Fatal("a refused drain with an unread quota reported", got)
+	}
+	failing.Store(false)
+	a.reading.ObservedAt = 0
+	if got := statusOfOne(t, f); got != "not_rotated" {
+		t.Fatal("a refused drain with a fresh quota reported", got)
+	}
+}
