@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
+import { Parser } from "htmlparser2";
 
 import { accountAttemptLive } from "../src/attempts.ts";
 import type { signIn } from "../src/contracts.ts";
@@ -35,9 +36,31 @@ export const posted = (input: typeof signIn.input.Type) =>
       query_params: query,
     });
     assert.ok(form.body.includes(attempt));
+    const fields = new URLSearchParams();
+    new Parser({
+      onopentag(tag, attrs) {
+        if (
+          tag === "input" &&
+          attrs.type === "hidden" &&
+          attrs.name !== undefined
+        ) {
+          fields.append(attrs.name, attrs.value ?? "");
+        }
+      },
+    }).end(form.body);
+    assert.equal(fields.get("track"), attempt);
+    assert.equal(fields.get("client_ref"), input.client_ref ?? null);
+    const body = fields.toString();
     const page = yield* startPageLive.handler({
       ...POSTED,
-      query_params: query,
+      headers: { ...POSTED.headers, "content-length": String(body.length) },
+      query_params: {},
+      request_body: {
+        text: async () => {
+          await Promise.resolve();
+          return body;
+        },
+      },
     });
     return { attempt, page, query };
   });

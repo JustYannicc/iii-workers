@@ -157,6 +157,9 @@ export const signInHereOf = (
   }
   const { account, again, service, site } = action.input;
   const input: Mutable<SignInHereInput> = { service };
+  if (action.input.client_ref !== undefined) {
+    input.client_ref = action.input.client_ref;
+  }
   if (account !== undefined) {
     input.account = account;
   }

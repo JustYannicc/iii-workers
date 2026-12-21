@@ -30,6 +30,7 @@ import {
   labelAccount,
   linkKey,
   linkNewKey,
+  addClient,
   listClients,
   listConnections,
   keeperSettingsChanged,
@@ -52,7 +53,8 @@ import {
   removeService,
   renameAccount,
   replaceConsent,
-  keepClientSecretFn,
+  updateClient,
+  removeClient,
   setClient,
   setDefaultAccount,
   setInput,
@@ -107,7 +109,13 @@ import type {
   WebSignIns,
 } from "./sign-in-tab.ts";
 import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
-import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
+import type {
+  Action,
+  AppInput,
+  Mutable,
+  Snapshot,
+  SuiteRow,
+} from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState, Waiting } from "./waiting.ts";
 import { webBlock } from "./web-readiness.ts";
@@ -147,6 +155,7 @@ export const CHANGES = [
   registerService,
   removeService,
   setClient,
+  removeClient,
   linkKey,
   linkNewKey,
   setInput,
@@ -1282,63 +1291,99 @@ const takeOnce = (pasted: PastedOnce) => {
   return value;
 };
 
-/**
- * The OAuth app a suite needs, given on the page, its secret as pasted into a masked field: it
- * goes once to connect::clients::keep-secret, which keeps it and sets the app in one step, is
- * observed by nobody, and is never shown again.
- */
-export interface AppGiven {
+/** The atom keeps its last argument. It must never keep a plain secret. */
+export interface AppGiven extends Omit<AppInput, "secret"> {
   readonly suite: SuiteRow;
-  readonly clientId: string;
   readonly secret?: PastedOnce;
-  readonly site?: string;
 }
 
 const PASTE_AGAIN = "Paste the client secret again.";
 
-/**
- * Gives connect a suite's OAuth app: with a pasted secret through connect::clients::keep-secret,
- * which keeps it and sets the app together; without one through connect::clients::set.
- */
+const writeApp = ({
+  clientId,
+  clientRef,
+  makeDefault,
+  name,
+  secret,
+  site,
+  suite,
+}: AppGiven): Effect.Effect<
+  typeof updateClient.output.Type,
+  Failure,
+  IIIWorker
+> => {
+  const value = secret === undefined ? undefined : takeOnce(secret);
+  if (secret !== undefined && value === undefined) {
+    return Effect.fail(new SaidHere({ message: PASTE_AGAIN }));
+  }
+  const base: Mutable<
+    Pick<typeof updateClient.input.Type, "suite" | "secret" | "make_default">
+  > = { suite: suite.id };
+  if (value !== undefined) {
+    base.secret = { pasted: value };
+  }
+  if (makeDefault) {
+    base.make_default = true;
+  }
+  if (clientRef === undefined) {
+    const input: Mutable<typeof addClient.input.Type> = {
+      ...base,
+      name,
+      client_id: clientId,
+    };
+    if (site !== undefined) {
+      input.site = site;
+    }
+    return call(addClient, input, { timeout: WRITE_TIMEOUT });
+  }
+  const current = suite.clients?.find((client) => client.ref === clientRef);
+  const update: Mutable<typeof updateClient.input.Type> = {
+    ...base,
+    client_ref: clientRef,
+  };
+  if (current?.name !== name) {
+    update.name = name;
+  }
+  if (current?.clientId !== clientId) {
+    update.client_id = clientId;
+  }
+  return call(updateClient, update, { timeout: WRITE_TIMEOUT });
+};
+
 export const saveApp = consoleRuntime.fn<AppGiven>()(
-  whileConnected(({ clientId, secret, site, suite }) => {
-    const sited = site === undefined ? {} : { site };
-    if (secret === undefined) {
-      return forSuite(
-        suite,
-        call(
-          setClient,
-          { client_id: clientId, service: suite.id, ...sited },
-          { timeout: WRITE_TIMEOUT }
-        ),
-        `${suite.name} has its app. Connect an account now.`
-      );
-    }
-    const value = takeOnce(secret);
-    if (value === undefined) {
-      return forSuite(
-        suite,
-        Effect.fail(new SaidHere({ message: PASTE_AGAIN })),
-        ""
-      );
-    }
-    return forSuite(
-      suite,
-      call(
-        keepClientSecretFn,
-        { client_id: clientId, secret: value, service: suite.id, ...sited },
-        { timeout: WRITE_TIMEOUT }
-      ).pipe(
-        // Nobody observes keep-secret, so CHANGES never sees it: the lists are read again here.
+  whileConnected((given: AppGiven) =>
+    forSuiteSaying(
+      given.suite,
+      writeApp(given).pipe(
+        // Neither write can be observed because its input can contain a secret.
         Effect.tap(() =>
-          Effect.gen(function* readAgain() {
+          Effect.gen(function* readClients() {
             (yield* AtomRegistry).refresh(snapshot);
           })
         )
       ),
-      `${suite.name} has its app. Connect an account now.`
-    );
-  }),
+      (client) => `Saved ${client.name} for ${given.suite.name}.`,
+      given.secret === undefined ? undefined : PASTE_AGAIN
+    )
+  ),
+  { concurrent: true }
+);
+
+export const removeApp = consoleRuntime.fn<{
+  readonly suite: SuiteRow;
+  readonly ref: string;
+}>()(
+  whileConnected(({ suite, ref }) =>
+    forSuite(
+      suite,
+      call(
+        removeClient,
+        { suite: suite.id, client_ref: ref },
+        { timeout: WRITE_TIMEOUT }
+      ),
+      `Removed the OAuth client from ${suite.name}.`
+    )
+  ),
   { concurrent: true }
 );
 

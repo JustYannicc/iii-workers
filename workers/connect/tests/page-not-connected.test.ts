@@ -40,7 +40,7 @@ const suite = (id: string): SuiteRow => {
 
 /** The writes that carry a pasted value. */
 const WRITES = new Set([
-  "connect::clients::keep-secret",
+  "connect::clients::add",
   "connect::accounts::link-new-key",
   "connect::inputs::set",
 ]);
@@ -50,14 +50,14 @@ const DOWN = ["disconnected", "connecting", "reconnecting", "failed"] as const;
 /** What connect answers each write with, by function. */
 const ANSWERS = new Map<string, unknown>([
   [
-    "connect::clients::keep-secret",
+    "connect::clients::add",
     {
       accounts_bound: [],
       client_id: "zd-app",
-      client_ref: "legacy",
+      client_ref: "c123",
       default: true,
       secret_set: true,
-      name: "Zendesk",
+      name: "Office",
       redirect_uri: "https://engine.example.com:3111/connect/callback",
       services: ["zendesk"],
       state: "set",
@@ -133,6 +133,7 @@ const RETAINED: readonly Pasted[] = [
     write: async (registry, secret) => {
       registry.set(saveApp, {
         clientId: "zd-app",
+        name: "Office",
         secret,
         suite: suite("zendesk"),
       });
@@ -272,7 +273,11 @@ test("a key saved on the page before, or an app without a secret, is refused wit
   const registry = console.registry();
   registry.set(linkKeyHere, { service: "notes", suite: suite("notes") });
   await settled(registry, linkKeyHere);
-  registry.set(saveApp, { clientId: "zd-app", suite: suite("zendesk") });
+  registry.set(saveApp, {
+    clientId: "zd-app",
+    name: "Office",
+    suite: suite("zendesk"),
+  });
   await settled(registry, saveApp);
   assert.deepEqual(console.calls, []);
   assert.deepEqual(registry.get(problems), {

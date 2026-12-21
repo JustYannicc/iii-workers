@@ -2,7 +2,6 @@
 // share (a suite), each with its accounts, their state, the one action each offers, and what the
 // suite still needs before anyone can connect it (an OAuth app the instance has not been given). Stored
 // descriptions without a running worker stay separate, even in a suite that still has a sign-in.
-import { GOOGLE_REDIRECT } from "../../src/callback-words.ts";
 import { canConnect, notYetOf } from "../../src/connection-status.ts";
 import type {
   Account,
@@ -12,6 +11,7 @@ import type {
   signIn,
 } from "../../src/contracts.ts";
 import { accountNames, readable } from "./account-name.ts";
+import { appOf } from "./oauth-client-rows.ts";
 import type { Installation } from "./page-lists.ts";
 import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
 
@@ -207,15 +207,40 @@ export interface DeclaredRow {
   readonly keptUnknown?: true;
 }
 
+/** What the app form takes, the client secret as pasted. */
+export interface AppInput {
+  readonly name: string;
+  readonly clientId: string;
+  readonly clientRef?: string;
+  readonly secret?: string;
+  readonly site?: string;
+  readonly makeDefault?: true;
+}
+
 export interface AppRedirects {
   readonly redirect: string;
   readonly next?: string;
   readonly recorded?: string;
   readonly changed?: true;
   readonly from?: GetItRow;
+  readonly site?: string;
+}
+
+export interface OAuthApp {
+  /** The validated host or label. redirects.site is the form prompt. */
+  readonly site?: string | undefined;
+  readonly ref: string;
+  readonly clientId: string;
+  readonly name: string;
+  readonly isDefault: boolean;
+  readonly accounts: readonly string[];
+  readonly secretSet: boolean;
+  readonly redirects: AppRedirects;
+  readonly usable: boolean;
 }
 
 export interface SuiteRow {
+  readonly clients?: readonly OAuthApp[];
   /** Separate sign-ins on this row, each keeping its own accounts and actions. */
   readonly otherWays?: readonly SuiteRow[];
   readonly alternative?: true;
@@ -246,9 +271,11 @@ export interface SuiteRow {
    * The OAuth app nobody can sign in without, while the instance has none: where the app sends
    * people back, to register at the service, and the site it belongs to when apps are per site.
    */
-  readonly needsApp?: AppRedirects & { readonly site?: string };
-  /** The app already given, including a client saved before callbacks were recorded. */
+  readonly needsApp?: AppRedirects;
+  /** Active and planned callbacks shared by configured clients. */
   readonly givenApp?: AppRedirects;
+  /** Register another client or supply one instead of automatic registration. */
+  readonly newApp?: AppRedirects;
   /**
    * Why nobody can connect it yet and what it waits for: the row offers no form while it is set.
    */
@@ -270,7 +297,9 @@ export interface SuiteRow {
    * instance was given, the one an imported refresh token must have been issued to, and what its
    * site is called when apps are per site.
    */
-  readonly importHere?: { readonly clientId: string; readonly site?: string };
+  readonly importHere?:
+    | { readonly clientId: string; readonly site?: never }
+    | { readonly site: string; readonly clientId?: never };
   /**
    * For a suite used through a site's own pages: why its sign-in cannot start now, in connect's
    * words (connect::accounts::web-can-sign-in). The row offers no sign-in while it is set.
@@ -402,91 +431,27 @@ const accountRow = (
   return row;
 };
 
-const appLink = (from: GetItRow | undefined): GetItRow | undefined =>
-  from?.url === undefined ? undefined : { url: from.url };
-
-/** Where to add the callbacks, for both a new app and one already given. */
-const appRedirects = (
-  client: ClientEntry,
-  own: readonly ServiceEntry[]
-): AppRedirects => {
-  const setup = agreedAppFrom(own);
-  // Registration steps can ask for a fresh secret. An existing app only needs its callback edited.
-  const from =
-    client.state === "set" && client.suite !== "google"
-      ? appLink(setup)
-      : setup;
-  const app: Mutable<AppRedirects> = { redirect: client.redirect_uri };
-  if (client.next_redirect_uri !== undefined) {
-    app.next = client.next_redirect_uri;
-  }
-  if (client.registered_redirect_uri !== undefined) {
-    app.recorded = client.registered_redirect_uri;
-    if (client.redirect_changed === true) {
-      app.changed = true;
-    }
-  }
+/** Site-scoped apps are offered only after the person gives the site, or on its own account. */
+export const clientsAt = (suite: SuiteRow, site?: string) => {
+  const address = site?.trim().toLowerCase();
+  // A site form owns its picker. Do not also offer a suite-wide choice above it.
   if (
-    client.suite === "google" &&
-    from?.how?.includes("Authorized redirect URIs") !== true
+    suite.asksSite !== undefined &&
+    (address === undefined || address === "")
   ) {
-    app.from = {
-      ...from,
-      how:
-        from?.how === undefined || client.state === "set"
-          ? GOOGLE_REDIRECT
-          : `${GOOGLE_REDIRECT} ${from.how}`,
-    };
-  } else if (from !== undefined) {
-    app.from = from;
+    return [];
   }
-  return app;
-};
-
-/** Setup is offered only for a missing app. An existing one can still need a new callback. */
-const appOf = (
-  clients: readonly ClientEntry[] | undefined,
-  first: ServiceEntry,
-  own: readonly ServiceEntry[]
-): Pick<SuiteRow, "needsApp" | "givenApp" | "importHere"> => {
-  const client =
-    clients?.find((entry) => entry.state === "set" && entry.default) ??
-    clients?.[0];
-  if (
-    client === undefined ||
-    client.state === "registers_itself" ||
-    first.takes !== "sign_in"
-  ) {
-    return {};
-  }
-  const app = appRedirects(client, own);
-  const site = first.site === undefined ? {} : { site: first.site };
-  if (client.state === "needed") {
-    return { needsApp: { ...app, ...site } };
-  }
-  if (client.client_id === undefined) {
-    return { givenApp: app };
-  }
-  return {
-    givenApp: app,
-    importHere: { clientId: client.client_id, ...site },
-  };
-};
-
-/**
- * Where a suite's app is registered, only when every service that says says the same: a suite of
- * several workers (Google) shows no link one of them alone chose.
- */
-const agreedAppFrom = (own: readonly ServiceEntry[]): GetItRow | undefined => {
-  const said = own.flatMap(({ connecting }) =>
-    connecting?.app_from === undefined ? [] : [connecting.app_from]
+  return (
+    suite.clients?.filter(
+      (client) =>
+        client.usable && (client.site === undefined || client.site === address)
+    ) ?? []
   );
-  const [one] = said;
-  return one !== undefined &&
-    said.every((each) => JSON.stringify(each) === JSON.stringify(one))
-    ? one
-    : undefined;
 };
+
+export const importClientId = (suite: SuiteRow, site: string) =>
+  suite.importHere?.clientId ??
+  clientsAt(suite, site).find((app) => app.isDefault)?.clientId;
 
 /**
  * The services a suite's row is drawn from: those of the worker that owns the suite (the owner of
@@ -615,6 +580,13 @@ export const signInsOf = (
         })),
         takes: first.takes,
       };
+      if (row.needsApp !== undefined) {
+        row.accounts = row.accounts.map((account) => ({
+          ...account,
+          again: undefined,
+          turnOn: [],
+        }));
+      }
       const notYet = notYetOf(own);
       if (notYet !== undefined) {
         row.notYet = notYet;

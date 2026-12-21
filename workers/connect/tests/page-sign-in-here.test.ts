@@ -290,6 +290,24 @@ test("signInHereOf and openSignInHere: only a sign-in click that can open there,
     ),
     undefined
   );
+  assert.deepEqual(
+    signInHereOf(
+      {
+        input: { account: "work", client_ref: "other", service: "gmail" },
+        kind: "sign-in",
+        replace: "consent-for-this-account",
+      },
+      true,
+      true
+    ),
+    {
+      account: "work",
+      client_ref: "other",
+      private: true,
+      replace: "consent-for-this-account",
+      service: "gmail",
+    }
+  );
   // A renewal stays one in iii's browser.
   assert.deepEqual(
     signInHereOf(

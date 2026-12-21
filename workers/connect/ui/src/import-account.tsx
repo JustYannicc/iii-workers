@@ -17,7 +17,7 @@ import { useId, useState } from "react";
 
 import type { ImportChecked, Manage } from "./manage.tsx";
 import type { ImportGiven } from "./state.ts";
-import { labelsOf, tidyName } from "./suites.ts";
+import { importClientId, labelsOf, tidyName } from "./suites.ts";
 import type { Mutable, SuiteRow } from "./suites.ts";
 
 /** One labelled field of the import form. */
@@ -140,6 +140,7 @@ export const ImportAccount = ({
   const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
   const [checked, setChecked] = useState<{
     readonly for: Typed;
+    readonly clientId: string;
     readonly answer: ImportChecked;
   } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -159,8 +160,12 @@ export const ImportAccount = ({
     }
     setOpen(next);
   };
-  const ready = checked?.for === typed && checked.answer.ready;
-  const given = () => givenOf(suite, importHere.clientId, typed);
+  const clientId = importClientId(suite, typed.site);
+  const current =
+    checked?.for === typed && checked.clientId === clientId
+      ? checked.answer
+      : undefined;
+  const ready = current?.ready === true;
   /** Runs one step of the form, busy meanwhile, its refusal kept as the form's problem. */
   const run = async (step: () => Promise<void>) => {
     setBusy(true);
@@ -178,14 +183,22 @@ export const ImportAccount = ({
       setProblem("Give the reference the sign-in was exported to.");
       return;
     }
+    if (clientId === undefined) {
+      setProblem("Enter a site with a default OAuth client.");
+      return;
+    }
     const asked = typed;
     void run(async () => {
-      setChecked({ answer: await manage.checkImport(given()), for: asked });
+      const answer = await manage.checkImport(givenOf(suite, clientId, asked));
+      setChecked({ answer, clientId, for: asked });
     });
   };
   const bringIn = () => {
+    if (!ready || clientId === undefined) {
+      return;
+    }
     void run(async () => {
-      await manage.bringIn(given());
+      await manage.bringIn(givenOf(suite, clientId, typed));
       setOpen(false);
     });
   };
@@ -251,9 +264,7 @@ export const ImportAccount = ({
             placeholder="personal, work"
             value={typed.labels}
           />
-          {checked !== null && checked.for === typed && (
-            <DryRun checked={checked.answer} />
-          )}
+          {current !== undefined && <DryRun checked={current} />}
           {problem !== null && <FieldError>{problem}</FieldError>}
         </div>
       </FormSheet>

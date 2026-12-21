@@ -106,10 +106,17 @@ test("a double click on the app form sends the secret once, and the button waits
       },
     })
   );
-  const clientId = container.querySelector("input:not([type=password])");
+  const clientName = container.querySelector(
+    'input[placeholder="For example, personal or work"]'
+  );
+  const clientId = container.querySelector(
+    'input[placeholder="The app\'s client ID"]'
+  );
+  assert.ok(clientName instanceof HTMLInputElement);
   assert.ok(clientId instanceof HTMLInputElement);
   const secret = masked(container);
   act(() => {
+    type(clientName, "Work");
     type(clientId, "zd-app");
     type(secret, MARKER);
   });
@@ -120,7 +127,9 @@ test("a double click on the app form sends the secret once, and the button waits
   });
   click();
 
-  assert.deepEqual(saved, [{ clientId: "zd-app", secret: MARKER }]);
+  assert.deepEqual(saved, [
+    { clientId: "zd-app", name: "Work", secret: MARKER },
+  ]);
   assert.equal(button.disabled, true, "inert until connect answers");
   assert.equal(secret.value, MARKER, "a second paste is not taken meanwhile");
 });

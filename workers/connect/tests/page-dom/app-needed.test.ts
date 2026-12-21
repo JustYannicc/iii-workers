@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
 import { sample } from "../../ui/fixtures/sample.ts";
-import { AppNeeded } from "../../ui/src/app-needed.tsx";
+import { AppForm, AppNeeded } from "../../ui/src/app-needed.tsx";
 import type {
   AppControls,
   AppInput,
@@ -20,7 +20,7 @@ import type {
   ControlInputProps,
 } from "../../ui/src/app-needed.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
-import type { SuiteRow } from "../../ui/src/suites.ts";
+import type { OAuthApp, SuiteRow } from "../../ui/src/suites.ts";
 
 declare global {
   // React's switch for act() outside a test library.
@@ -33,8 +33,14 @@ const MARKER = "zd-pasted-secret-7f3a";
 const PlainButton = ({ children, type, onClick }: ControlButtonProps) =>
   createElement("button", { onClick, type }, children);
 
-const PlainInput = ({ id, onChange, placeholder, value }: ControlInputProps) =>
-  createElement("input", { id, onChange, placeholder, value });
+const PlainInput = ({
+  disabled,
+  id,
+  onChange,
+  placeholder,
+  value,
+}: ControlInputProps) =>
+  createElement("input", { disabled, id, onChange, placeholder, value });
 
 const controls: AppControls = { Button: PlainButton, Input: PlainInput };
 
@@ -103,7 +109,7 @@ const fibersReach = (container: HTMLElement, needle: string) => {
   return { reached: false, walked };
 };
 
-const render = (suite: SuiteRow, idleMs?: number) => {
+const render = (suite: SuiteRow, idleMs?: number, client?: OAuthApp) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -121,7 +127,17 @@ const render = (suite: SuiteRow, idleMs?: number) => {
       props.idleMs = idleMs;
     }
     act(() => {
-      root.render(createElement(AppNeeded, props));
+      root.render(
+        client === undefined
+          ? createElement(AppNeeded, props)
+          : createElement(AppForm, {
+              controls,
+              client,
+              name: next.name,
+              needs: client.redirects,
+              onSave: props.onSave,
+            })
+      );
     });
   };
   draw(suite);
@@ -140,14 +156,32 @@ const render = (suite: SuiteRow, idleMs?: number) => {
     assert.ok(input instanceof HTMLInputElement);
     return input;
   };
-  const submit = () => {
+  const submit = async () => {
     const button = container.querySelector("button[type=submit]");
     assert.ok(button instanceof HTMLButtonElement);
-    act(() => {
+    await act(async () => {
       button.click();
+      await Promise.resolve();
     });
   };
   return { container, draw, field, saved, submit };
+};
+
+const existingClient: OAuthApp = {
+  accounts: ["work"],
+  clientId: "zd-work-client",
+  isDefault: false,
+  name: "Work",
+  redirects: {
+    changed: true,
+    from: { how: "Open the app settings.", url: "https://example.com/apps" },
+    next: "https://auth.example.com/connect/callback",
+    recorded: "https://old.example.com/connect/callback",
+    redirect: "https://engine.example.com/connect/callback",
+  },
+  ref: "app123",
+  secretSet: false,
+  usable: true,
 };
 
 /** Every input in the document holds something else. */
@@ -156,17 +190,18 @@ const nowhereInTheDom = (needle: string) =>
     (each) => !each.value.includes(needle)
   );
 
-test("a refusal here blanks the pasted secret, sends nothing, and no fiber holds it", () => {
+test("a refusal here blanks the pasted secret, sends nothing, and no fiber holds it", async () => {
   const { container, field, saved, submit } = render(needing);
   const secret = field("Client secret");
   assert.equal(secret.type, "password");
   assert.equal(secret.autocomplete, "off");
   act(() => {
+    type(field("Client name"), "Work");
     type(secret, MARKER);
   });
   assert.equal(secret.value, MARKER, "the field took what was typed");
 
-  submit();
+  await submit();
 
   assert.equal(saved.length, 0);
   assert.match(
@@ -180,30 +215,56 @@ test("a refusal here blanks the pasted secret, sends nothing, and no fiber holds
   assert.ok(walked > 50, `the walk went through React's tree (${walked})`);
 });
 
-test("a saved app hands the secret on once and blanks the field, and no fiber holds it", () => {
+test("a saved app hands the secret on once and blanks the field, and no fiber holds it", async () => {
   const { container, field, saved, submit } = render(needing);
   const secret = field("Client secret");
   act(() => {
+    type(field("Client name"), "Work");
     type(field("Client ID"), "zd-app");
     type(secret, MARKER);
   });
 
-  submit();
+  await submit();
 
-  assert.deepEqual(saved, [{ clientId: "zd-app", secret: MARKER }]);
+  assert.deepEqual(saved, [
+    { clientId: "zd-app", name: "Work", secret: MARKER },
+  ]);
   assert.equal(secret.value, "");
-  assert.equal(field("Client ID").value, "");
+  assert.equal(field("Client ID").value, "zd-app");
   assert.ok(nowhereInTheDom(MARKER));
   assert.equal(
     fibersReach(container, MARKER).reached,
     false,
     "React's tree holds the secret"
   );
-  // The walk does find what the form still holds: the client ID it was given, until it is cleared.
+  // The walk does find the client ID the form keeps so a failed save can be retried.
   act(() => {
     type(field("Client ID"), "zd-app-typed");
   });
   assert.equal(fibersReach(container, "zd-app-typed").reached, true);
+});
+
+test("new clients need a name that follows the allowed characters", async () => {
+  const { container, field, saved, submit } = render(needing);
+  act(() => {
+    type(field("Client ID"), "zd-app");
+  });
+
+  await submit();
+  assert.equal(
+    container.querySelector("[role=alert]")?.textContent,
+    "Give this client a name."
+  );
+
+  act(() => {
+    type(field("Client name"), "Work/");
+  });
+  await submit();
+  assert.match(
+    container.querySelector("[role=alert]")?.textContent ?? "",
+    /Use 1–48 letters/u
+  );
+  assert.deepEqual(saved, []);
 });
 
 test("the form goes when the app is set in another tab, and takes the pasted secret with it", () => {
@@ -261,16 +322,17 @@ test("a pasted secret left with nothing typed is blanked after a while", async (
   assert.ok(nowhereInTheDom(MARKER));
 });
 
-test("a save after the page blanked an unsent secret asks for it again and sends nothing", () => {
+test("a save after the page blanked an unsent secret asks for it again and sends nothing", async () => {
   const { container, field, saved, submit } = render(needing);
   const secret = field("Client secret");
   act(() => {
+    type(field("Client name"), "Work");
     type(field("Client ID"), "zd-app");
     type(secret, MARKER);
   });
   hideTab();
 
-  submit();
+  await submit();
 
   assert.deepEqual(saved, []);
   assert.equal(
@@ -281,20 +343,23 @@ test("a save after the page blanked an unsent secret asks for it again and sends
   act(() => {
     type(secret, MARKER);
   });
-  submit();
-  assert.deepEqual(saved, [{ clientId: "zd-app", secret: MARKER }]);
+  await submit();
+  assert.deepEqual(saved, [
+    { clientId: "zd-app", name: "Work", secret: MARKER },
+  ]);
 });
 
-test("a save refused on the page blanks the secret, and the next save asks for it again", () => {
+test("a save refused on the page blanks the secret, and the next save asks for it again", async () => {
   const { container, field, saved, submit } = render(needing);
   act(() => {
+    type(field("Client name"), "Work");
     type(field("Client secret"), MARKER);
   });
-  submit();
+  await submit();
   act(() => {
     type(field("Client ID"), "zd-app");
   });
-  submit();
+  await submit();
   assert.deepEqual(saved, []);
   assert.equal(
     container.querySelector("[role=alert]")?.textContent,
@@ -302,12 +367,94 @@ test("a save refused on the page blanks the secret, and the next save asks for i
   );
 });
 
-test("an app saved without a secret, the field never typed in, is sent as it is", () => {
+test("an app saved without a secret, the field never typed in, is sent as it is", async () => {
   const { field, saved, submit } = render(needing);
   act(() => {
+    type(field("Client name"), "Work");
     type(field("Client ID"), "zd-app");
   });
   hideTab();
-  submit();
-  assert.deepEqual(saved, [{ clientId: "zd-app" }]);
+  await submit();
+  assert.deepEqual(saved, [{ clientId: "zd-app", name: "Work" }]);
+});
+
+test("a site app add sends the entered site and leaves the first client default to the service", async () => {
+  const siteSuite: SuiteRow = {
+    ...needing,
+    needsApp: {
+      redirect: "https://engine.example.com/connect/callback",
+      site: "Your Zendesk subdomain",
+    },
+  };
+  const { field, saved, submit } = render(siteSuite);
+  act(() => {
+    type(field("Client name"), "Work");
+    type(field("Client ID"), "zd-app");
+    type(field("Your Zendesk subdomain"), "acme");
+  });
+
+  await submit();
+  assert.deepEqual(saved, [{ clientId: "zd-app", name: "Work", site: "acme" }]);
+});
+
+test("editing a bound client keeps its ID, shows redirects and never reads back its secret", async () => {
+  const { container, field, saved, submit } = render(
+    zendesk,
+    undefined,
+    existingClient
+  );
+  const clientId = field("Client ID");
+  assert.equal(clientId.value, "zd-work-client");
+  assert.equal(clientId.disabled, true);
+  assert.equal(field("Client name").value, "Work");
+  assert.equal(field("Replace client secret").value, "");
+  assert.match(
+    container.textContent ?? "",
+    /No secret saved\. You can add one here\./u
+  );
+  assert.doesNotMatch(container.textContent, /keep the saved secret/u);
+  assert.match(container.textContent ?? "", /Now/u);
+  assert.match(container.textContent ?? "", /After the move/u);
+  assert.match(container.textContent ?? "", /Recorded when given to Connect/u);
+  assert.match(container.textContent ?? "", /Open the app settings\./u);
+
+  act(() => {
+    type(field("Client name"), "Company");
+  });
+  await submit();
+
+  assert.deepEqual(saved, [
+    {
+      clientId: "zd-work-client",
+      clientRef: "app123",
+      name: "Company",
+    },
+  ]);
+  assert.equal(field("Replace client secret").value, "");
+});
+
+test("editing a client can make it the default without changing its secret", async () => {
+  const { container, saved, submit } = render(zendesk, undefined, {
+    ...existingClient,
+    secretSet: true,
+  });
+  assert.match(container.textContent, /Leave blank to keep the saved secret/u);
+  const checkbox = [...container.querySelectorAll("label")].find((each) =>
+    each.textContent?.includes("Make default for new sign-ins")
+  );
+  assert.ok(checkbox, "a non-default client can become the default");
+  const input = checkbox.querySelector("input");
+  assert.ok(input instanceof HTMLInputElement);
+  act(() => {
+    input.click();
+  });
+  await submit();
+  assert.deepEqual(saved, [
+    {
+      clientId: "zd-work-client",
+      clientRef: "app123",
+      makeDefault: true,
+      name: "Work",
+    },
+  ]);
 });

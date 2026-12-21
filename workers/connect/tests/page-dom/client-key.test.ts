@@ -72,6 +72,7 @@ const ClientRow = () => {
       await link(keyForPage(service, input));
     },
     pending: () => false,
+    removeApp: unused,
     saveApp: unused,
   };
   return createElement(ConnectionRow, {

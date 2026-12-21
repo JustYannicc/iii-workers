@@ -1,0 +1,255 @@
+import { Button } from "console-blocks/ui/button";
+import { FieldError } from "console-blocks/ui/field";
+import { useContext, useState } from "react";
+
+import { appSend } from "./actions.ts";
+import type { Give } from "./actions.ts";
+import { AppForm } from "./app-needed.tsx";
+import { QUIET } from "./look.ts";
+import { PaneContext } from "./pane-visible.ts";
+import { RecordedRedirect, RedirectRow } from "./redirect-uris.tsx";
+import { FormFrame, idleFor, KIT_CONTROLS } from "./sheets.tsx";
+import type { AppRedirects, OAuthApp, SuiteRow } from "./suites.ts";
+
+interface Props {
+  suite: SuiteRow;
+  give: Give;
+  problem: string | null;
+}
+
+const ClientRow = ({
+  client,
+  pending,
+  showHistory,
+  onEdit,
+  onRemove,
+}: {
+  client: OAuthApp;
+  pending: boolean;
+  showHistory: boolean;
+  onEdit: () => void;
+  onRemove: () => void;
+}) => {
+  const [confirming, setConfirming] = useState(false);
+  const bound = client.accounts.length > 0;
+  return (
+    <li className="flex min-w-0 flex-col gap-2 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 basis-40 [overflow-wrap:anywhere]">
+          <span className="text-sm font-medium">{client.name}</span>
+          {client.isDefault && (
+            <span className={QUIET}>
+              {client.site === undefined ? " · Default" : " · Site default"}
+            </span>
+          )}
+          {client.site !== undefined && <p className={QUIET}>{client.site}</p>}
+          <p className={QUIET}>
+            Client ID <code>{client.clientId}</code>
+          </p>
+        </div>
+        <Button
+          aria-label={`Edit ${client.name}`}
+          disabled={pending}
+          onClick={onEdit}
+          size="sm"
+          variant="outline"
+        >
+          Edit
+        </Button>
+        {!bound && !confirming && (
+          <Button
+            aria-label={`Remove ${client.name}`}
+            disabled={pending}
+            onClick={() => {
+              setConfirming(true);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            Remove
+          </Button>
+        )}
+      </div>
+      <p className={QUIET}>
+        {bound
+          ? `Used by ${client.accounts.join(", ")}`
+          : "No accounts use this client."}
+      </p>
+      {!client.secretSet && (
+        <p className="text-sm">
+          {client.ref === "legacy"
+            ? "No secret stored (older client): add one with Edit"
+            : "No secret saved. Use Edit to add one."}
+        </p>
+      )}
+      {!client.usable && (
+        <p className={QUIET}>
+          This client belongs to a previous sign-in address.
+        </p>
+      )}
+      {showHistory && client.redirects.recorded !== undefined && (
+        <dl className="min-w-0">
+          <RecordedRedirect app={client.redirects} Copy={KIT_CONTROLS.Copy} />
+          {client.redirects.changed && (
+            <div className={QUIET}>
+              <dt>Redirect URI changed</dt>
+              <dd>Add the address under Now to this client.</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {!bound && confirming && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>
+            Remove {client.name} from this list? Its saved secret will remain on
+            the server.
+          </span>
+          <Button
+            disabled={pending}
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setConfirming(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={pending}
+            size="sm"
+            variant="destructive"
+            onClick={() => {
+              setConfirming(false);
+              onRemove();
+            }}
+          >
+            Remove client
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+};
+
+type Editor = { kind: "add" } | { kind: "edit"; ref: string };
+
+const ClientManager = ({
+  suite,
+  give,
+  problem,
+  setup,
+}: Props & { setup: AppRedirects }) => {
+  const pane = useContext(PaneContext);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [answered, setAnswered] = useState<Editor | null>(null);
+  const { clients = [] } = suite;
+  const [first] = clients;
+  const client =
+    editor?.kind === "edit"
+      ? clients.find((item) => item.ref === editor.ref)
+      : undefined;
+  if (answered !== null) {
+    setAnswered(null);
+    if (answered === editor && problem === null) {
+      setEditor(null);
+    }
+  }
+  if (editor?.kind === "edit" && client === undefined) {
+    setEditor(null);
+  }
+  const pending = give.pending(appSend(suite));
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {first === undefined ? (
+          <span className={QUIET}>
+            You can sign in without adding a client. Add one to use your own
+            OAuth app for new sign-ins.
+          </span>
+        ) : (
+          <span className="text-sm font-medium">OAuth clients</span>
+        )}
+        {suite.newApp !== undefined && (
+          <Button
+            disabled={pending}
+            onClick={() => {
+              setEditor({ kind: "add" });
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {first === undefined ? "Add client" : "Add another client"}
+          </Button>
+        )}
+      </div>
+      {first !== undefined && (
+        <ul className="divide-y">
+          {clients.map((item) => (
+            <ClientRow
+              key={item.ref}
+              client={item}
+              showHistory={clients.length > 1}
+              pending={pending}
+              onEdit={() => {
+                setEditor({ kind: "edit", ref: item.ref });
+              }}
+              onRemove={() => {
+                void give.removeApp(suite, item.ref);
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      <FormFrame
+        open={editor !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditor(null);
+          }
+        }}
+        title={
+          client === undefined
+            ? `Add a client for ${suite.name}`
+            : `Edit ${client.name}${client.site === undefined ? "" : ` at ${client.site}`}`
+        }
+      >
+        <AppForm
+          key={
+            client === undefined
+              ? "new"
+              : JSON.stringify([client.ref, client.name, client.clientId])
+          }
+          client={client}
+          firstClient={suite.givenApp === undefined}
+          controls={KIT_CONTROLS}
+          idleMs={idleFor(pane)}
+          name={suite.name}
+          needs={client?.redirects ?? setup}
+          pending={pending}
+          footer={problem === null ? null : <FieldError>{problem}</FieldError>}
+          onSave={async (app) => {
+            await give.saveApp(suite, app);
+            setAnswered(editor);
+          }}
+        />
+      </FormFrame>
+    </>
+  );
+};
+
+export const OAuthApps = (props: Props) => {
+  const { suite } = props;
+  const first = suite.clients?.[0];
+  const setup = suite.newApp ?? first?.redirects;
+  return (
+    <>
+      {setup !== undefined &&
+        (first !== undefined || suite.notYet === undefined) && (
+          <div className="flex min-w-0 flex-col gap-2 pb-4 @md:pl-13">
+            <ClientManager {...props} setup={setup} />
+          </div>
+        )}
+      <RedirectRow suite={suite} Copy={KIT_CONTROLS.Copy} />
+    </>
+  );
+};

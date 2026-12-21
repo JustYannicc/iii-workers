@@ -36,6 +36,7 @@ const draw = (suite: SuiteRow) => {
           giveInput: unexpected,
           linkKey: unexpected,
           pending: () => false,
+          removeApp: unexpected,
           saveApp: unexpected,
         },
         manage: {

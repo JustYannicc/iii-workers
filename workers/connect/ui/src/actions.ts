@@ -40,6 +40,7 @@ export interface Give {
   /** Whether a send keyed so (keySend, appSend, inputSend) is in flight on the page. */
   readonly pending: (key: string) => boolean;
   /** Each send settles when connect has answered, so the form that sent it can wait for it. */
+  readonly removeApp: (suite: SuiteRow, ref: string) => Promise<void>;
   readonly saveApp: (suite: SuiteRow, app: AppInput) => Promise<void>;
   readonly linkKey: (suite: SuiteRow, key: KeyInput) => Promise<void>;
   /**
