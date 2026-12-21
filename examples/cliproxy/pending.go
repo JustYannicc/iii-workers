@@ -74,9 +74,11 @@ func (a *slot) answered(ctx context.Context, r *rotation, err error) {
 	r.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, lastReadCap)
 	defer cancel()
+	order := a.beginObservation()
 	last := a.observe(ctx, version, c, held)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	a.rememberDuring(last, r, order)
 	r.shown = settle(r.shown, last)
 	if r.reading == out {
 		r.reading = nil
@@ -168,6 +170,7 @@ func (a *slot) readAgain(r *rotation) chan struct{} {
 	out := make(chan struct{})
 	r.reading = out
 	version, c, held := r.version, r.cred, r.shown.notRotated
+	order := a.beginObservation()
 	go func() {
 		next := a.observe(context.Background(), version, c, held)
 		r.mu.Lock()
@@ -177,6 +180,7 @@ func (a *slot) readAgain(r *rotation) chan struct{} {
 		// the one in force. A refusal that came meanwhile still marks the slot.
 		if r.open || r.reading != nil && r.reading != out {
 			next.notRotated = next.notRotated || r.shown.notRotated
+			a.rememberDuring(next, r, order)
 			r.shown = next
 		}
 		if r.reading == out {

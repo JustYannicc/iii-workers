@@ -180,6 +180,12 @@ func (a *slot) readRecord(ctx context.Context, ticket string) (string, credentia
 	if err != nil {
 		return "", c, err
 	}
+	a.stopObservationUnless(raw)
+	return a.decodeRecord(raw)
+}
+
+func (a *slot) decodeRecord(raw string) (string, credential, error) {
+	var c credential
 	if raw == "empty" {
 		return raw, c, nil
 	}
@@ -205,6 +211,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	nonce := make([]byte, a.vault.cipher.NonceSize())
 	rand.Read(nonce)
 	value := base64.RawURLEncoding.EncodeToString(a.vault.cipher.Seal(nonce, nonce, plain, a.binding()))
+	a.stopObservationUnless("")
 	result, err := a.vault.exchange(ctx, a.Account, expected, value, operation, "")
 	if errors.Is(err, notRotated) {
 		return "", err
@@ -214,6 +221,15 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 		return "", unconfirmed
 	}
 	a.reading = reading{}
+	// A confirmed local replacement is the new reference for any polls
+	// still to come during this gate holder's work.
+	if o := a.gate.observer; o != nil {
+		a.gate.mu.Lock()
+		if a.gate.done != nil {
+			o.checking = value
+		}
+		a.gate.mu.Unlock()
+	}
 	// The gateway drained the slot first, so on the normal path nothing is
 	// live here. Anything that is was authorized under the old record.
 	a.end(value, "changed", time.Now())
@@ -227,6 +243,9 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		return a.serviceKey(ctx)
 	}
 	raw, c, err := a.read(ctx)
+	if err != nil {
+		a.stopObservationUnless("")
+	}
 	if err == nil && raw == "empty" {
 		return raw, credential{}, unavailable
 	}
@@ -253,7 +272,10 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	if blank {
 		a.reading = reading{Windows: []window{}}
 	} else {
-		a.reading = settle(a.reading, a.observe(detached, raw, c, a.refused == raw))
+		order := a.beginObservation()
+		next := a.observe(detached, raw, c, a.refused == raw)
+		a.rememberDuring(next, nil, order)
+		a.reading = settle(a.reading, next)
 	}
 	view := newRotation(raw, c, a.reading)
 	if blank {

@@ -106,10 +106,16 @@ func (a *slot) probe(ctx context.Context) reading {
 	version, c, err := a.current(ctx, true)
 	if err != nil {
 		a.reading = reading{empty: version == "empty", Windows: []window{}}
+		if ctx.Err() == nil || a.reading.empty {
+			a.remember(a.reading)
+		}
 		return a.reading
 	}
 	if a.meter != nil {
 		a.reading = a.serviceReading(ctx, version, c)
+		if ctx.Err() == nil || a.reading.Healthy {
+			a.remember(a.reading)
+		}
 		return a.reading
 	}
 	return a.look(ctx, version, c)
@@ -124,12 +130,19 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 		a.reading.notRotated = held
 		return a.reading
 	}
+	order := a.beginObservation()
 	a.reading = a.observe(ctx, version, c, held)
+	// A detached rotation can finish after its caller left. An aborted
+	// follow-up is no evidence against the rotation's provider answer.
+	if ctx.Err() == nil || a.reading.Healthy || !a.reading.Connected {
+		a.rememberDuring(a.reading, nil, order)
+	}
 	return a.reading
 }
 
-// observe reads the provider's usage with c. It changes nothing on the slot,
-// so a probe may call it while a refresh holds the gate (pending.go).
+// observe never writes admission state. A probe may call it while a
+// refresh holds the gate (pending.go). Provider pauses affect only the
+// optional scheduled reader.
 func (a *slot) observe(ctx context.Context, version string, c credential, held bool) reading {
 	r := reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
@@ -151,6 +164,9 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		return r
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		a.deferObservation(res.Header.Get("Retry-After"), res.StatusCode)
+	}
 	r.denied = res.StatusCode == 403
 	if res.StatusCode == 401 || res.StatusCode == 403 {
 		r.Connected = false
@@ -343,6 +359,10 @@ collect:
 			break collect
 		}
 	}
+	return p.routes(observed, snapshot)
+}
+
+func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 	routes := make([]route, 0, len(p.slots))
 	for _, a := range p.slots {
 		r := observed[a.Account]
@@ -405,7 +425,10 @@ func (p *pool) observeCapabilities(ctx context.Context, probe observeSlot) []cap
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	rows := p.collectInventory(ctx, probe, ctx.Done())
-	now := time.Now().UnixMilli()
+	return p.describe(rows, time.Now().UnixMilli())
+}
+
+func (p *pool) describe(rows []route, now int64) []capability {
 	var caps []capability
 	for _, r := range rows {
 		if len(caps) > 0 && caps[len(caps)-1].Account == r.Account {
@@ -429,7 +452,7 @@ func (p *pool) observeCapabilities(ctx context.Context, probe observeSlot) []cap
 		case !r.Connected:
 			c.Method = "unavailable"
 			c.Status = "unavailable"
-		case !r.fresh(now):
+		case !r.Healthy || now != 0 && !r.fresh(now):
 			c.Status = "unknown_quota"
 		case r.notRotated:
 			// Only in place of connected: a fresh reading on the old credential,
