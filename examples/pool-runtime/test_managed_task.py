@@ -253,6 +253,58 @@ class TaskFiles(unittest.TestCase):
             with self.assertRaises(ValueError):
                 files.check_plan(bad, additions, self.task)
 
+    def test_preflight_names_linked_directories_before_compose(self):
+        link = self.root / "private-name"
+        link.symlink_to(self.root, target_is_directory=True)
+        for inputs, task, role in ((link / "inputs", self.task, "input directory"),
+                                   (self.inputs, link / "task", "task parent")):
+            driver = docker.DockerTask(self.base, inputs, task, "example", 90000)
+            output = StringIO()
+            with redirect_stderr(output), patch.object(driver, "dc") as dc, self.assertRaises(files.TaskPathError):
+                driver.preflight()
+            dc.assert_not_called()
+            self.assertEqual(output.getvalue().strip(), f"Preflight failed checking {role}. "
+                             "Supply an existing canonical absolute path without symlinks.")
+            self.assertFalse(self.task.exists())
+
+    def test_sampler_preflight_names_the_input_without_disclosing_a_path(self):
+        self.driver.sampling = True
+        for name in ("expected-inventory.json", "sampler.dsn"):
+            (self.inputs / name).write_bytes(b"private")
+        for name, role in (("expected-inventory.json", "expected inventory"),
+                           ("watch-alias.key", "Watch alias"), ("sampler.dsn", "sampler login")):
+            target = self.inputs / name
+            hidden = self.root / "private-file"
+            target.rename(hidden)
+            target.symlink_to(hidden)
+            output = StringIO()
+            with redirect_stderr(output), self.assertRaises(files.TaskPathError):
+                self.driver.preflight()
+            self.assertEqual(output.getvalue(), f"Preflight failed checking {role}. "
+                             "Supply an existing canonical absolute path without symlinks.\n")
+            self.assertFalse(self.driver.created)
+            self.assertFalse(self.task.exists())
+            target.unlink()
+            hidden.rename(target)
+
+    def test_snapshot_only_can_bootstrap_before_sampler_inputs_exist(self):
+        self.driver.snapshot_only = True
+        output = StringIO()
+        with patch("os.fchown"), patch("os.chown"):
+            services = files.prepare(self.inputs, self.task, "example", 90000, snapshot_only=True)
+            with self.assertRaises(ValueError):
+                files.prepare(self.inputs, self.root / "both", "example", 90000, True, True)
+        for role, service in services.items():
+            env = service["environment"]
+            self.assertEqual(env.get("POOL_PROXY_SNAPSHOT"), "1" if role == "proxy" else None)
+            self.assertNotIn("POOLS_EXPECTED_INVENTORY_FILE", env)
+            self.assertNotIn("POOLS_SAMPLER_DATABASE_URL_FILE", env)
+        self.assertFalse((self.task / "sampler.dsn").exists())
+        self.assertFalse((self.task / "inventory").exists())
+        with patch("sys.stdout", output):
+            self.driver.admission(1)
+        self.assertIn("Sampling off: snapshot-only", output.getvalue())
+
     def test_sampling_is_opt_in_and_private(self):
         services = self.prepare()
         self.assertNotIn("POOLS_SAMPLER_DATABASE_URL_FILE", services["pools"]["environment"])

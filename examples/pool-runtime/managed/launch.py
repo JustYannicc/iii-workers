@@ -199,6 +199,14 @@ def supervise(driver, stopping, drain_ms=90_000):
     return 0 if success and clean else 1
 
 
+def sampling_options(parser):
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--snapshot-only", action="store_true",
+                      help="publish proxy snapshots for drafting without starting the sampler")
+    mode.add_argument("--sampling-inputs", action="store_true",
+                      help="start sampling on a replacement with a reviewed declaration")
+
+
 def main(argv=None):
     import argparse
     import os
@@ -210,8 +218,7 @@ def main(argv=None):
     parser.add_argument("--task", required=True, type=Path)
     parser.add_argument("--pool", required=True)
     parser.add_argument("--drain-ms", type=int, default=90_000)
-    parser.add_argument("--sampling-inputs", action="store_true",
-                        help="supply sampling inputs to compatible images after initial setup")
+    sampling_options(parser)
     options = parser.parse_args(argv)
     stopping = Shutdown()
     signal.signal(signal.SIGINT, stopping.begin)
@@ -220,7 +227,7 @@ def main(argv=None):
     try:
         writer_seconds(options.drain_ms)
         driver = DockerTask(options.base.resolve(strict=True), options.inputs, options.task,
-                            options.pool, options.drain_ms, options.sampling_inputs)
+                            options.pool, options.drain_ms, options.sampling_inputs, options.snapshot_only)
     except (Failed, KeyError, ValueError, OSError):
         sys.exit("Check the base file, POOLS_IMAGE and drain budget.")
     driver.probe_stop = stopping

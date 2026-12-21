@@ -1,7 +1,13 @@
 """Check the isolated host command bundle and its failure behavior."""
+from http.server import BaseHTTPRequestHandler
 import json
+import os
 from pathlib import Path
+import socketserver
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -20,7 +26,55 @@ class ManagedCommands(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         self.context = self.root / "commands"
 
-    def test_stages_only_five_private_standalone_commands(self):
+    @unittest.skipUnless(os.environ.get("LINUX_NODE"), "Linux peer CI has the pinned build tools")
+    def test_detached_draft_reads_only_the_passive_snapshot(self):
+        path = self.root
+        pack_commands.stage_commands(self.context)
+        # Docker exec supplies the reader on stdin in the worker's dist directory.
+        # No source tree, installed dependencies or active proxy probes.
+        slot = {"provider": "codex", "account": "one"}
+        accounts, key = path / "accounts", path / "key"
+        accounts.write_text(json.dumps([slot]))
+        key.write_text("a" * 64)
+        requests = []
+
+        class Snapshot(BaseHTTPRequestHandler):
+            def do_POST(self):
+                requests.append(self.path)
+                now = time.time_ns() // 1000000
+                windows = [dict(bucket="plan-" + suffix, cadence="fixed", unit="basis_points",
+                                shared=False, kind="quota", remaining=9000, limit=10000,
+                                observedAt=now, periodMs=length, resetAt=now + length)
+                           for suffix, length in (("primary", 18000000), ("secondary", 604800000))]
+                route = dict(slot, aliases=[], billing="quota", connected=True, healthy=True,
+                             maxStreams=2, model="example", restriction=None, observedAt=now, windows=windows)
+                capability = dict(slot, method="loopback", status="connected", observedAt=now)
+                self.send_response_only(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(dict(inventory=[route], capabilities=[capability])).encode())
+
+        with tempfile.TemporaryDirectory(dir="/tmp") as sockets:
+            socket = sockets + "/proxy"
+            with socketserver.UnixStreamServer(socket, Snapshot) as server:
+                thread = threading.Thread(target=server.serve_forever)
+                thread.start()
+                try:
+                    start = time.time_ns() // 1000000
+                    result = subprocess.run(
+                        [os.environ["LINUX_NODE"], "--input-type=module", "-", str(start), str(start + 600000)],
+                        input=(self.context / "draft-inventory.mjs").read_bytes(), cwd=self.context,
+                        env={"PATH": os.defpath, "POOL_NAME": "sample", "POOL_PROXY_SOCKET": socket,
+                             "POOL_ACCOUNTS_FILE": str(accounts), "POOL_PROXY_KEY_FILE": str(key)},
+                        capture_output=True, timeout=15, check=True)
+                finally:
+                    server.shutdown()
+                    thread.join()
+        self.assertEqual(requests, ["/snapshot"])
+        self.assertEqual(json.loads(result.stdout)["accounts"][0]["bucket"], "plan")
+        self.assertNotIn(key.read_bytes(), result.stdout + result.stderr)
+
+    def test_stages_only_private_standalone_commands(self):
         self.assertEqual(
             set(pack_commands.ENTRIES),
             {
@@ -28,6 +82,8 @@ class ManagedCommands(unittest.TestCase):
                 "generation.mjs",
                 "outbox.mjs",
                 "scope.mjs",
+                "draft-inventory.mjs",
+                "sampling-status.mjs",
                 "restore.mjs",
             },
         )
@@ -87,7 +143,7 @@ class ManagedCommands(unittest.TestCase):
             )["version"]
         })
         self.assertEqual((self.root / "package.json").stat().st_mode & 0o777, 0o444)
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), len(pack_commands.ENTRIES))
         for args, options in calls:
             self.assertIn("--bundle", args)
             self.assertIn("--format=esm", args)

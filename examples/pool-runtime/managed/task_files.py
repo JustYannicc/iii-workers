@@ -42,6 +42,19 @@ INPUTS = {
 }
 
 
+class TaskPathError(ValueError):
+    pass
+
+
+def canonical(source, role):
+    try:
+        if source.is_absolute() and source.resolve(strict=True) == source:
+            return
+    except (OSError, RuntimeError):
+        pass
+    raise TaskPathError(role)
+
+
 class VaultKeyError(ValueError):
     pass
 
@@ -97,13 +110,17 @@ def sampling_inputs(inputs, task, writer, uid, env, volumes):
     volumes.extend([bind(task / "sampler.dsn", "/identity/sampler.dsn"), bind(directory, "/inventory")])
 
 
-def prepare(inputs, task, pool, drain_ms, sampling=False):
+def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
+    require(not (sampling and snapshot_only))
     require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool))
-    require(task.is_absolute() and task.parent.resolve(strict=True) == task.parent
-            and task.parent.stat().st_uid == os.geteuid()
-            and not task.parent.stat().st_mode & 0o022)
-    require(inputs.is_absolute() and inputs.resolve(strict=True) == inputs and
-            inputs.stat().st_uid == os.geteuid() and stat.S_IMODE(inputs.stat().st_mode) == 0o700)
+    canonical(task.parent, "task parent")
+    canonical(inputs, "input directory")
+    require(task.parent.stat().st_uid == os.geteuid() and not task.parent.stat().st_mode & 0o022)
+    require(inputs.stat().st_uid == os.geteuid() and stat.S_IMODE(inputs.stat().st_mode) == 0o700)
+    canonical(inputs / "watch-alias.key", "Watch alias")
+    if sampling:
+        canonical(inputs / "expected-inventory.json", "expected inventory")
+        canonical(inputs / "sampler.dsn", "sampler login")
     task.mkdir(mode=0o700)
     require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)))
     values = {name: private(inputs / name)
@@ -156,7 +173,7 @@ def prepare(inputs, task, pool, drain_ms, sampling=False):
             env["LEDGER_ZONE"] = zone
         if sampling and role == "pools":
             sampling_inputs(inputs, task, writer, uid, env, volumes)
-        if sampling and role == "proxy":
+        if (sampling or snapshot_only) and role == "proxy":
             env["POOL_PROXY_SNAPSHOT"] = "1"
         if role == "ledger":
             env.update(LEDGER_MAINTENANCE="enabled", LEDGER_PRICING="offline")

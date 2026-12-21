@@ -2,6 +2,8 @@
 
 The release is one archive with a SHA-256 digest. It contains the host commands, supervisor, guides and seven image references pinned by registry digest. The image layers stay in the registry. Keep the registry objects for every supported release, including the previous one. This procedure starts a private pool through a verified lease generation. **Gateway remains stopped.** Its ordinary bundle includes the dashboard and its tools panel. Handing off model traffic requires a compatible ordinary Gateway and separate proof. Never open admission on the strength of this check.
 
+Use **canonical absolute paths** for every file and directory you supply. Use the real directory names throughout, without symlinks or `..`. Check the physical path with `realpath` on each existing input and on the parent of each new destination. A preflight refusal names the affected role, such as the input directory, task parent, Watch alias, sampler login or expected inventory.
+
 ## 1. Prepare the release on a trusted builder
 
 Skip to step 2 if you received an approved archive. Use a clean Linux ARM64 GNU checkout at one reviewed commit with the locked dependencies installed. Use the pinned Node 26.15.0, Python 3.10 or newer, the proxy module's Go toolchain, a static C toolchain and BuildKit with Buildx. Use absolute physical paths without links. Set these inputs before running the commands.
@@ -101,7 +103,56 @@ python3 -IBS managed/installed.py start --engine "$ENGINE" --limits "$LIMITS" \
   --inputs "$INPUTS" --task "$TASK" --pool "$POOL_NAME" --origin "$ORIGIN"
 ```
 
-Record the project and generation. Confirm `restartTracking` is true on the private `pools::status` wide event in the engine logs before relying on restart history. The status reply omits this field. Expect the engine dependencies first, then proxy liveness, Pools recovery, Access readiness, startup grants, Ledger and Watch, then `Managed pool ready at generation N. Gateway remains stopped.` The foreground supervisor closes readiness on loss. Follow [supervisor step 4](supervisor.md#4-observe-and-stop) from a separate terminal for independent observers, alarms, TERM, deadlines and failure cleanup. Confirm a missing or stale reading and a reported delivery failure reach the alarm destination. Watch reports capacity and delivery separately. The bundle includes the sender. The Slack worker and its destination are external prerequisites for actual posts. Start with `delivery` set to `null` until you have provisioned and checked them as in `guides/watch.md`. A false `deliveryFailed` flag alone does not confirm a post. Only add `--sampling-inputs` on a subsequent generation after verifying sampler support, applying the grants and reviewing the inventory described in the supervisor guide.
+Record the project and generation. Confirm `restartTracking` is true on the private `pools::status` wide event in the engine logs before relying on restart history. The status reply omits this field. Expect the engine dependencies first, then proxy liveness, Pools recovery, Access readiness, startup grants, Ledger and Watch, then `Managed pool ready at generation N. Gateway remains stopped.` The foreground supervisor closes readiness on loss. Follow [supervisor step 4](supervisor.md#4-observe-and-stop) from a separate terminal for independent observers, alarms, TERM, deadlines and failure cleanup. Confirm a missing or stale reading and a reported delivery failure reach the alarm destination. Watch reports capacity and delivery separately. The bundle includes the sender. The Slack worker and its destination are external prerequisites for actual posts. Start with `delivery` set to `null` until you have provisioned and checked them as in `guides/watch.md`. A false `deliveryFailed` flag alone does not confirm a post. For minute quota history follow the procedure below.
+
+### Turn on minute sampling
+
+Run the following from the unpacked release. Keep admission closed. Leave both switches off if you do not want snapshots or sampling. Use only one switch at a time.
+
+1. **Prepare the accounts and grants.** For each authorized account put its local slot name, provider, models, restrictions and plan settings in `$INPUTS/accounts.json` following `guides/proxy.md`. Include quota buckets and sharing, and metered limits for service slots. Verify the corresponding vault records and grants before starting. Create the `pool_sampler` login alongside the other PostgreSQL roles in step 3. Owner initialization creates Watch history and grants the sampler its history and lease privileges. Reserve one additional connection. Do not put an owner login on the runtime host.
+
+2. **Start the first generation with snapshots only.** Use this instead of the ordinary start above. It needs neither a declaration nor a sampler URL file. After routing and Access are ready the supervisor runs `grant-sampling` as `pool_writer`, granting the route read and `MAINTAIN` on the policy audit table. Keep the supervisor running.
+
+```sh
+python3 -IBS managed/installed.py start --engine "$ENGINE" --limits "$LIMITS" \
+  --inputs "$INPUTS" --task "$TASK" --pool "$POOL_NAME" --origin "$ORIGIN" --snapshot-only
+```
+
+Expect `Sampling off: snapshot-only mode` and a ready generation. **Watch reports unhealthy until sampling is on.** This is a false alarm during setup. Watch still expects regular captures and can open a missing-inventory incident. Keep delivery off during first setup. Investigate other alarms separately. The snapshot cannot supply Watch history by itself.
+
+3. **Draft in a second terminal.** Set `PROJECT` to the exact `managed-…` name printed by the running supervisor. Use the same absolute `TASK` and `INPUTS` paths. The writer checks inventory at startup and at second 35 of each UTC minute. Allow one complete observation round. The status command should say `Sampling off: snapshot-only mode`. This example requests seven days from now. Use Unix milliseconds and at most 30 days.
+
+```sh
+set -eu
+umask 077
+node commands/sampling-status.mjs "$TASK"
+validFrom=$(node -p 'Date.now()')
+validUntil=$((validFrom + 7 * 86400000))
+python3 -IBS managed/installed.py draft-inventory --project "$PROJECT" \
+  --valid-from "$validFrom" --valid-until "$validUntil" --output "$INPUTS/draft.json"
+```
+
+The command runs the bundled reader in the running Pools container. It uses that task's pinned accounts, pool name and private proxy snapshot. A failed draft can mean the snapshot is still cold or a subscription has no usable windows. Check the project, account setup and dates, then retry after a successful observation. It never falls back to a live provider call.
+
+4. **Review privately.** The new file is owned by the host administrator, mode 0600 inside the 0700 input directory. The command refuses an existing output. It prints a confirmation and never logs the draft. The file contains the schema, pool name, validity interval, local account and provider identifiers, service and inactive flags, model names and restriction flags, bucket names, sharing, Claude window names and unsupported flags where applicable. It contains no credentials or balances. Compare every entry against the authorized plans, including shared limits and optional Claude windows. Retain unsupported slots. Do not approve a draft just because it matches the proxy.
+
+5. **Enable on a replacement.** Only after review, rename the file as shown. Stage `$INPUTS/sampler.dsn` separately, a private 0600 file for `pool_sampler` using the writer's database host, port and path. Stop the first task and its observers as in [supervisor step 4](supervisor.md#4-observe-and-stop). Confirm shutdown and choose a new unused `TASK` path. Keep all other inputs stable. The launcher reapplies the sampler grant before starting services.
+
+```sh
+mv "$INPUTS/draft.json" "$INPUTS/expected-inventory.json"
+python3 -IBS managed/installed.py start --engine "$ENGINE" --limits "$LIMITS" \
+  --inputs "$INPUTS" --task "$TASK" --pool "$POOL_NAME" --origin "$ORIGIN" --sampling-inputs
+```
+
+6. **Verify from the second terminal.** Set `TASK` there to the new task path too. Wait for the higher ready generation and the next UTC minute at second 1, then run the check. Repeat after the next minute and confirm the capture time advanced. Readiness alone proves nothing about sampling. Service logs are disabled.
+
+```sh
+node commands/sampling-status.mjs "$TASK"
+```
+
+Only `Sampling recorded` with a recent age in milliseconds confirms a regular capture. This does not guarantee every account has usable quota. `Sampling unavailable` means the sampler recorded a failed minute. `Sampling absent` means no recent regular reading since readiness. Check the declaration dates and contents, login and grants, proxy observations and clock synchronization. A stalled sampler restarts after a delay and waits for a future minute. Never replay a write. Watch drops stale readings at 120 seconds. A failed status command cannot establish the state. Check the current task path, private files and live lease.
+
+**When adding an account**, stop the task with admission closed. Provision the new vault record and grant, update `accounts.json` and required egress hosts, then repeat steps 2–6 with fresh task paths and the new project name. A running task still has the old pinned accounts. For a validity renewal with unchanged accounts you can draft from the current sampling task. Review and update the persistent input and the [running copy](supervisor.md#optional-sampler-inputs) before expiry.
 
 ## 5. Rehearse replacement and rollback
 
