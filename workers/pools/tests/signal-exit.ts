@@ -1,10 +1,10 @@
 // A real worker teardown without an engine or a database.
 import { Effect, Layer } from "effect";
-import { runMain } from "iii-effect";
+import { WriterLifetime } from "iii-effect-adapters/pool-runtime";
 
-import { observeWriter } from "../src/observe-writer.ts";
+import { runWriter } from "../src/writer-main.ts";
 
-runMain(
+runWriter((observeWriter) =>
   Layer.effectDiscard(
     Effect.gen(function* exercise() {
       const signals = yield* observeWriter(process.env.POOLS_OPERATOR_HEALTH);
@@ -15,8 +15,13 @@ runMain(
         process.kill(process.pid, action);
         return yield* Effect.never;
       }
-      signals.fault("settlement_failed");
+      signals.fault("admission_deadline");
       signals.fault("writer_defect");
+      if (action === "watchdog") {
+        const lifetime = yield* WriterLifetime;
+        lifetime?.fault();
+        return yield* Effect.never;
+      }
       return yield* Effect.fail("stopped");
     })
   )

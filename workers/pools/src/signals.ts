@@ -151,6 +151,7 @@ export const writerSignals = (
       generation = value;
       changed();
     },
+    faulted: () => firstFault !== null,
     fault(code: WriterFault) {
       if (
         closeComplete ||

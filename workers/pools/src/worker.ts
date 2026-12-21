@@ -20,7 +20,8 @@ export const worker = layer({
 
 export const poolsWorker = (
   door: ManagedDoor,
-  entry = new URL("index.ts", import.meta.url)
+  entry = new URL("index.ts", import.meta.url),
+  observe = observeWriter
 ) =>
   Layer.unwrap(
     Effect.gen(function* startTeam() {
@@ -37,7 +38,7 @@ export const poolsWorker = (
             concurrency: "unbounded",
             discard: true,
           }),
-        observeWriter
+        observe
       );
       return Layer.mergeAll(serve(statusLive(team)), team.layer);
     })
