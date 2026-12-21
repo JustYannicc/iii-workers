@@ -67,7 +67,23 @@ The ordinary Gateway hands over the closed table of identity and administration 
 
 - Device sign-in (`/access/v1/device/start`, `/access/v1/device/poll`), keys (`/access/v1/keys/issue`, `/access/v1/keys/rotate`), `/access/v1/logout` and administrator sign-in (`/access/v1/admin/start`, `/access/v1/admin/complete`) go once through Access's owner-bound exchange. Access's answer passes on a 200; a refusal passes only as one of that row's fixed codes. Anything else answers `502 {"error":"outcome_unknown"}`, or `503 {"error":"managed_unavailable"}` when nothing reached Access.
 - `/access/v1/device/start` also has a worker-wide limit of 120 a minute, answering 429. Per-peer limits, connection caps and the failed-verification limit are the ordinary Gateway's.
-- `/access/v1/tools` and the administrator rows (`/access/v1/keys/list`, `/access/v1/keys/revoke`, everything under `/pool/v1/`) answer 404 until they are served.
+- Administrator rows need a session from administrator sign-in (`/access/v1/admin/complete`), at most 15 minutes old. The worker verifies the session with Access, reads the body, verifies the session again, then acts. A device session gets `403 {"error":"access_denied"}`, and a session that does not verify gets `401`. Nothing reaches Access's key administration or the router before both checks pass.
+  - `/access/v1/keys/list` `{offset}` and `/access/v1/keys/revoke` `{credential}` go to Access's key administration, which checks the session again and records both in `access_audit`. A key that does not exist is `404 {"error":"key_missing"}`.
+  - `/pool/v1/models/policy` `{}` answers `{revision, models: [{provider, model, enabled}]}` for the models the administrator is entitled to, with no account names.
+  - `/pool/v1/models/set-enabled` `{provider, model, enabled, revision}` changes one model and answers `{revision}`. A stale revision is `409 {"error":"conflict"}`, and a pair the administrator cannot set is `400 {"error":"model_unavailable"}`.
+- `/access/v1/tools`, `/pool/v1/sign-in/start`, `/pool/v1/sign-in/complete` and `/pool/v1/sign-in/status` answer 404 until they are served.
+
+### Administrator audit
+
+`pool_admin_audit` records administrator steps in the pool's database, beside the route state. Each row holds the pool, the Access caller id, the action, the account slot where the step names one, the outcome (`ok`, `refused`, `blocked` or `uncertain`) and the time. It holds no session, key, request body, URL or token.
+
+- The worker's own database role creates the table on its first administrator step and writes it under the pool lease. No other role needs access to it.
+- A row is written after the second session check, with the step's outcome. A session that verified but was refused gets a `refused` row, on the administrator rows that write rows as well as the rest.
+  - Reads (`models.read`) and refusals are recorded.
+  - A confirmed key list or revocation is recorded by Access instead.
+  - A model change that took effect is recorded by the router in `gateway_policy_audit`.
+- If the row cannot be written, the worker withholds the answer. It answers `503`, or `502` when the step may already have applied.
+- Restore it with the other pool tables, from the same backup. It is an audit trail: nothing reads it at runtime. An operator reads it with `access_audit` and `gateway_policy_audit` to see what administrators did in a window.
 
 Each request writes one log line, `managed_access`, carrying the row number, status, duration and a fixed phase, and nothing of the request.
 

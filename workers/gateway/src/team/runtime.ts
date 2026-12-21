@@ -12,8 +12,7 @@ import { handoverRoute } from "managed-contract/routes";
 
 import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
-import { managedAccess } from "./managed-http.ts";
-import type { Observed } from "./managed-http.ts";
+import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { serviceProbe } from "./readiness.ts";
 import type { DoorOptions } from "./transport.ts";
@@ -75,22 +74,6 @@ export const statusHolder = (): StatusHolder => ({
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
 
-// One line per identity request: its row, status, duration and fixed phase.
-// Annotations and spans are cleared so nothing of the caller's rides along.
-export const observeAccess = (loggers: Loggers) => (event: Observed) => {
-  Effect.runSync(
-    Effect.logInfo("managed_access").pipe(
-      Effect.provideService(References.CurrentLogAnnotations, {
-        row: event.row,
-        status: event.status,
-        ms: event.ms,
-        phase: event.phase,
-      }),
-      Effect.provideService(References.CurrentLogSpans, []),
-      Effect.provideService(References.CurrentLoggers, loggers)
-    )
-  );
-};
 export const stopOnFault = (
   runtime: Pick<StartedPoolRuntime, "isStopped" | "fault">,
   loggers: Loggers
@@ -200,13 +183,17 @@ export const runTeam = (
           privateSql
         )
       )) && !runtime.isStopped();
+    const control = controlRoutes({
+      access,
+      router,
+      run,
+      token,
+      serving: () => !runtime.isStopped() && !status.draining,
+      loggers,
+    });
     const failed = yield* open({
-      access: managedAccess({
-        exchange: access.exchange,
-        serving: () => !runtime.isStopped() && !status.draining,
-        observe: observeAccess(loggers),
-      }),
-      console: closedControl,
+      access: control.access,
+      console: control.console,
       authorize: authorization({
         fault: stopOnFault(runtime, loggers),
         stopped: runtime.isStopped,

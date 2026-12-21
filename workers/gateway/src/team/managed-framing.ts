@@ -4,6 +4,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { finished } from "node:stream/promises";
 
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { handoverRoute } from "managed-contract/routes";
 
 export type Row = NonNullable<ReturnType<typeof handoverRoute>>;
@@ -19,6 +21,9 @@ export type Code =
   | "authorization_pending"
   | "slow_down"
   | "expired_token"
+  | "key_missing"
+  | "conflict"
+  | "model_unavailable"
   | "outcome_unknown"
   | "managed_unavailable";
 
@@ -95,11 +100,26 @@ export const frame = (req: IncomingMessage, row: Row): Framed => {
     : { ok: true, session: key };
 };
 
-const isObject = (value: unknown): value is object =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+export type JsonObject = Schema.JsonObject;
+const decodeObject = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.JsonObject)
+);
+
+// A JSON object in strict UTF-8, a byte-order mark refused, or undefined.
+export const parseObject = (body: Buffer): JsonObject | undefined => {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      body
+    );
+  } catch {
+    return undefined;
+  }
+  return Option.getOrUndefined(decodeObject(text));
+};
 
 export type Body =
-  | { readonly ok: true; readonly bytes: Buffer; readonly value: object }
+  | { readonly ok: true; readonly bytes: Buffer; readonly value: JsonObject }
   | { readonly ok: false };
 
 // Reads exactly the declared body, a JSON object in strict UTF-8.
@@ -132,14 +152,8 @@ export const readBody = async (
     return { ok: false };
   }
   const bytes = Buffer.concat(chunks, size);
-  try {
-    const value: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)
-    );
-    return isObject(value) ? { ok: true, bytes, value } : { ok: false };
-  } catch {
-    return { ok: false };
-  }
+  const value = parseObject(bytes);
+  return value === undefined ? { ok: false } : { ok: true, bytes, value };
 };
 
 const write = (
@@ -194,14 +208,3 @@ export const unknown: Answer = { status: 502, code: "outcome_unknown" };
 
 export const routeOf = (req: IncomingMessage) =>
   req.method === "POST" ? handoverRoute(req.url) : undefined;
-
-export const parseObject = (body: Buffer): object | undefined => {
-  try {
-    const value: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body)
-    );
-    return isObject(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
-};
