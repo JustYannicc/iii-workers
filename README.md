@@ -62,6 +62,7 @@ Layers and tools beside iii's own workers.
 | [onepassword](workers/onepassword) | Keeps the values of iii's secrets worker as 1Password items, as its vault backend. |
 | [package-updates](workers/package-updates) | Explains pending registry and engine updates from a deployment's update report. |
 | [photos](workers/photos) | One photo library for every caller, whatever library is behind it. |
+| [pools](workers/pools) | Serves team model traffic for Account Pools on a private socket, behind the ordinary Gateway. |
 | [provider-edge](workers/provider-edge) | Microsoft Edge's online read-aloud voices as a speech provider behind llm-router's router::speak. |
 | [provider-nemo](workers/provider-nemo) | Transcribe speech with a local NeMo-Speech.cpp recognizer. |
 | [provider-sherpa](workers/provider-sherpa) | Local text-to-speech on sherpa-onnx (Supertonic, Piper, Kokoro, Kitten) behind the model router. |
