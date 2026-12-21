@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { Clock, Effect } from "effect";
+import { Clock, Deferred, Effect, Exit, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordAdminAudit } from "events/admin";
 import { consistentBuckets } from "pool-routing";
@@ -40,6 +40,83 @@ import type {
   Ticket,
 } from "./types.ts";
 
+interface InventoryRead {
+  readonly result: Deferred.Deferred<readonly Route[], unknown>;
+  users: number;
+  worker?: Fiber.Fiber<void>;
+  ready: boolean;
+}
+
+// Subscription and selection are one operation. Even a caller suspended
+// before awaiting the answer keeps the same read alive. The last caller
+// cancels the worker if the observation hasn't already finished.
+export const shareInventory = (source: RouterOptions["inventory"]) => {
+  let pending: InventoryRead | undefined;
+  let completed: number | undefined;
+  const subscribe = Effect.gen(function* subscribeReader() {
+    while (pending?.users === 0 && pending.worker) {
+      const leaving = pending;
+      yield* Fiber.await(pending.worker);
+      if (pending === leaving) {
+        pending = undefined;
+      }
+    }
+    if (pending) {
+      pending.users += 1;
+      return pending;
+    }
+    const batch: InventoryRead = {
+      result: Deferred.makeUnsafe(),
+      users: 1,
+      ready: false,
+    };
+    pending = batch;
+    batch.worker = yield* Effect.forkDetach(
+      source.pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            // Clear before waking anyone. A later read must not inherit
+            // this one's place in the fair rotation.
+            if (pending === batch) {
+              pending = undefined;
+              if (Exit.isSuccess(exit)) {
+                batch.ready = true;
+                completed = Date.now();
+              }
+            }
+            Deferred.doneUnsafe(batch.result, exit);
+          })
+        ),
+        Effect.ignoreCause
+      ),
+      { startImmediately: true, uninterruptible: false }
+    );
+    return batch;
+  });
+  const unsubscribe = (batch: InventoryRead) =>
+    Effect.suspend(() => {
+      batch.users -= 1;
+      if (batch.users === 0 && pending === batch && batch.worker) {
+        return Fiber.interrupt(batch.worker);
+      }
+      return Effect.void;
+    });
+  const join = (selected?: (ready: () => boolean) => void) =>
+    Effect.acquireUseRelease(
+      subscribe,
+      (batch) => {
+        selected?.(() => batch.ready);
+        return Deferred.await(batch.result);
+      },
+      unsubscribe
+    );
+  return { join, read: join(), lastSuccessAt: () => completed };
+};
+
+type AdmissionOptions = RouterOptions & {
+  readonly joinInventory?: ReturnType<typeof shareInventory>["join"];
+};
+
 export {
   RoutingError,
   type Ticket,
@@ -54,6 +131,17 @@ type Change = Model & { readonly enabled: boolean; readonly revision: number };
 // The exclusion wildcard is never a provider of its own.
 const wildcardFree = (routes: readonly Route[]) =>
   routes.every((r) => r.provider !== anyProvider);
+
+const validated = (read: RouterOptions["inventory"]) =>
+  guarded(
+    read.pipe(
+      Effect.flatMap((routes) =>
+        wildcardFree(routes)
+          ? Effect.succeed(routes)
+          : Effect.fail(refusal("unavailable"))
+      )
+    )
+  );
 
 const inventoryValid = (
   routes: readonly Route[],
@@ -118,13 +206,13 @@ const samePrincipal = (
 const advertises = (route: Route, name: string) =>
   route.model === name || route.aliases.includes(name);
 
-export const makeRouter = (options: RouterOptions) =>
+export const makeRouter = (options: AdmissionOptions) =>
   routerWithStore(options, makeStore(options));
 
 /** Offline comparisons supply a virtual clock and an isolated state store.
  * The listener always uses makeRouter and its fenced PostgreSQL store. */
 export const routerWithStore = (
-  options: RouterOptions,
+  options: AdmissionOptions,
   db: ReturnType<typeof makeStore>
 ) => {
   const { grantExclusions, admissionCheck } = options;
@@ -136,15 +224,7 @@ export const routerWithStore = (
   });
   const inactive = new Set(options.inactiveAccounts);
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
-  const inventory = guarded(
-    options.inventory.pipe(
-      Effect.flatMap((routes) =>
-        wildcardFree(routes)
-          ? Effect.succeed(routes)
-          : Effect.fail(refusal("unavailable"))
-      )
-    )
-  );
+  const inventory = validated(options.inventory);
   const validProvider = (
     routes: readonly Route[],
     provider: string,
@@ -305,9 +385,23 @@ export const routerWithStore = (
     });
 
   const admit = (request: Request, onDispatch: Dispatch, previous?: Ticket) =>
-    queue(
-      request.principal,
-      Effect.gen(function* admitTurn() {
+    Effect.suspend(() => {
+      let prepared: readonly Route[] | undefined;
+      let isReady: (() => boolean) | undefined;
+      const { joinInventory } = options;
+      const prepare = joinInventory
+        ? {
+            read: Effect.gen(function* readBeforeTurn() {
+              prepared = yield* validated(
+                joinInventory((ready) => {
+                  isReady = ready;
+                })
+              );
+            }),
+            ready: () => isReady?.() === true,
+          }
+        : undefined;
+      const turn = Effect.gen(function* admitTurn() {
         const principal = yield* authenticate(request.verify);
         const initial = request.principal;
         if (
@@ -318,7 +412,7 @@ export const routerWithStore = (
         ) {
           return yield* refusal("forbidden");
         }
-        const routes = yield* inventory;
+        const routes = prepared ?? (yield* inventory);
         return yield* db.update<Ticket>((state, now) =>
           Effect.gen(function* reserveTurn() {
             if (!verified(principal, now)) {
@@ -396,9 +490,9 @@ export const routerWithStore = (
             return [decision.state, decision.ticket] as const;
           })
         );
-      }),
-      request.signal
-    );
+      });
+      return queue(request.principal, turn, request.signal, prepare);
+    });
 
   const finish = (
     ticket: Ticket,
