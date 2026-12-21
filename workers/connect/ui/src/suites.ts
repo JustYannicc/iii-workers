@@ -122,6 +122,7 @@ export interface AccountRow {
    * they allow it on the Allow page, at `url`; without one, only from the tailnet.
    */
   readonly review?: { readonly url?: string };
+  readonly reviewUnknown?: true;
 }
 
 /** Who an account is at the service, when the service said: never connect's placeholder. */
@@ -645,6 +646,7 @@ export const signInsOf = (
         row.declared = declaredRowOf(first.declared);
         const waiting = new Set(first.declared.kept_elsewhere_accounts);
         const again = new Set(first.declared.sign_in_again_accounts);
+        const unchecked = new Set(first.declared.review_unknown_accounts);
         const review = new Map(
           (first.declared.review_accounts ?? []).map(({ account, url }) => [
             account,
@@ -654,6 +656,9 @@ export const signInsOf = (
         row.accounts = row.accounts.map((account) => {
           if (again.has(account.account)) {
             return { ...account, signInAgain: true as const };
+          }
+          if (unchecked.has(account.account)) {
+            return { ...account, reviewUnknown: true as const };
           }
           const reviewed = review.get(account.account);
           if (reviewed !== undefined) {

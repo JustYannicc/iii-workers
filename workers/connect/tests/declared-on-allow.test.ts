@@ -765,8 +765,10 @@ test("a failed Allow for a pasted key grants no later write", async () => {
       const account = "key-example-com";
       assert.deepEqual((yield* rowOf)?.review_accounts, [reviewFor(account)]);
       assert.equal(made.secrets.has(FIXED), false);
+      const page = yield* ask(account);
+      assert.equal(page.status_code, 200);
       made.failNextWrite = true;
-      const failed = yield* allow(account);
+      const failed = yield* answer(page.offer);
       assert.equal(failed.status_code, 503);
       assert.ok(!failed.body.includes(FIXED));
       yield* syncDeclared();

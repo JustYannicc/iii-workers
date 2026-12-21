@@ -16,9 +16,8 @@ import { offer } from "./delivery-offers.ts";
 import type { Offer } from "./delivery-offers.ts";
 import { sameTarget } from "./delivery-rules.ts";
 import type { Target } from "./delivery-rules.ts";
-import { scopeStamp } from "./grant.ts";
 import * as pages from "./pages.ts";
-import { scopesForReview } from "./review-scopes.ts";
+import { reviewStamp, scopesForReview } from "./review-scopes.ts";
 
 /** The account a copy on allow may be allowed for now: one the copy is for, signed in on the page. */
 const allowable = Effect.fn("connect.allowable")(function* allowable(
@@ -51,7 +50,12 @@ const allowable = Effect.fn("connect.allowable")(function* allowable(
       why: "Connect could not check all the permissions granted to this account. Choose Reconnect in the account menu on the Connections page, then review it again.",
     } as const;
   }
-  return { accountId, record, scopes: scopes.value };
+  return {
+    accountId,
+    record,
+    scopes: scopes.value,
+    stamp: yield* reviewStamp(service, record, scopes.value),
+  };
 });
 
 /** What the copy hands over for an account: its name, the suite, and the one reader. */
@@ -84,10 +88,14 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
   const found = yield* allowable(service, declared.handover, account).pipe(
     Effect.catchTag("ServiceUnavailable", () =>
       Effect.succeed({
-        why: "Connect cannot check this account right now. Try again later.",
+        unavailable:
+          "Connect cannot check this account right now. Try again later.",
       })
     )
   );
+  if ("unavailable" in found) {
+    return pages.failedPage(base, 503, found.unavailable);
+  }
   if ("why" in found) {
     return pages.failedPage(base, 400, found.why);
   }
@@ -97,7 +105,7 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
     account_id: accountId,
     identity: record.identity.id,
     template: declared.handover.secret,
-    scopes: scopeStamp(found.scopes),
+    scopes: found.stamp,
   });
   return pages.deliverPage(base, {
     account: record.account,
@@ -141,7 +149,7 @@ export const confirmOnAllow = Effect.fn("connect.confirmOnAllow")(
         `This ${suiteName(service)} account was signed in again as someone else, or made again, since it was shown. Look at it again before allowing it.`
       );
     }
-    if (shown.scopes !== scopeStamp(found.scopes)) {
+    if (shown.scopes !== found.stamp) {
       return changed;
     }
     const put = yield* writeReviewed(service, handover, record, shown);
