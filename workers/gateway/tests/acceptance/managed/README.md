@@ -42,7 +42,7 @@ Each launch gets its own supervision counters and private `operator.json`. The h
 | --- | --- |
 | Normal stop, including both `drain` generations and final successors | Exit 0 after a requested stop, fresh matching snapshot, stop recorded and no recorded fault. A forced stop always fails. |
 | Intentional crash in `d4`, `d5` or `renewal` | SIGKILL, no numeric code. The last snapshot must be fresh. The cause is unknown to the writer because it cannot publish after SIGKILL. |
-| Expired lease in `d5b` | Exit 1 and a recorded `lease_lost` fault. |
+| Expired lease in `d5b` | Exit 81 and a recorded `lease_lost` fault, even when cleanup finishes before the watchdog fires. |
 | Frozen owner in `d5b` | Exit 82 on resume beyond the four-second freshness deadline. The last snapshot may be stale. No first fault was published while stopped. |
 | Refused contender in `d5b` | Exit 1 with an engine namespace conflict and unchanged lease generation. Any snapshot must show no generation and no fault. |
 
