@@ -86,6 +86,19 @@ test("a tab can fail without an account event, and a read failure leaves the fal
   assert.equal(attemptWords("unknown.failure", "AWS"), GENERIC);
 });
 
+test("a blocked sign-in points to the tab without repeating the attempt's text", async () => {
+  const { registry, start, settled } = page(() => ({
+    ...failed,
+    reason: { key: "connecting.not-yet", text: "never show this" },
+  }));
+  start("first");
+  await settled();
+  const message =
+    "This service cannot be connected yet. Check the sign-in tab to see why.";
+  assert.deepEqual(registry.get(problems), { aws: message });
+  assert.equal(registry.get(announcement)?.text, message);
+});
+
 test("gone stops waiting quietly, including an MCP handoff", async () => {
   const { registry, start, settled } = page(() => ({
     service: "",

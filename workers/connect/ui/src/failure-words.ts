@@ -713,6 +713,10 @@ const ATTEMPT = new Map<string, string>([
     key.startsWith("web-accounts.reason.")
   ),
   [
+    "connecting.not-yet",
+    "This service cannot be connected yet. Check the sign-in tab to see why.",
+  ],
+  [
     "sign-in.declined",
     "Access to {{suite}} was declined. Try again to allow access.",
   ],
