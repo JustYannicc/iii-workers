@@ -204,6 +204,9 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
   if (source.stale || source.paid !== source.healthy || source.paid === 0) {
     return unavailable;
   }
+  if (source.unavailableReason !== undefined) {
+    return { ...unavailable, reason: source.unavailableReason };
+  }
   const weeks = source.periods.filter((week) => week.complete).length;
   if (weeks < 2) {
     return { provider, state: "learning", observedAt };
@@ -250,7 +253,7 @@ export const freshGauges = (view: Gauges, now: number): Gauges => ({
   providers: view.providers.map((row) =>
     ("expiresAt" in row && now >= row.expiresAt) ||
     (row.state === "unavailable" &&
-      row.accounts !== undefined &&
+      (row.accounts !== undefined || row.reason !== undefined) &&
       row.observedAt !== null &&
       now - row.observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS)
       ? { provider: row.provider, state: "stale", observedAt: row.observedAt }

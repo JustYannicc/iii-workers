@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
+import { quotaReasons } from "health-contract/forecast-view";
 import { gauges } from "health-contract/gauge-source";
 import type { Gauges } from "health-contract/gauges";
 import { call, CallFailed, serve, testLayer } from "iii-effect";
@@ -51,10 +52,11 @@ const view: Gauges = {
 
 const world = (
   pool: typeof configured,
-  override?: Effect.Effect<unknown, CallFailed>
+  override?: Effect.Effect<unknown, CallFailed>,
+  answer: Gauges = view
 ) => {
   const asked: unknown[] = [];
-  const layer = serve(teamGaugesLive, gaugesLive(Effect.succeed(view))).pipe(
+  const layer = serve(teamGaugesLive, gaugesLive(Effect.succeed(answer))).pipe(
     Layer.provide(pool),
     Layer.provideMerge(
       testLayer({
@@ -84,6 +86,32 @@ test("the console gets the same projection and withheld rows as the current pool
   assert.equal(internal, true);
   assert.deepEqual(await Effect.runPromise(read), view);
   assert.deepEqual(asked, [{}]);
+});
+
+test("only unavailable rows carry a known explanation and older answers need none", async () => {
+  const rows = Object.values(quotaReasons).map((reason) => ({
+    provider: "claude",
+    observedAt: null,
+    state: "unavailable" as const,
+    reason,
+  }));
+  await Promise.all(
+    [{ providers: rows }, view].map(async (answer) => {
+      const { read } = world(configured, undefined, answer);
+      assert.deepEqual(await Effect.runPromise(read), answer);
+    })
+  );
+  await Promise.all(
+    [
+      { ...rows[0], reason: "unrecognized text" },
+      { ...estimate, reason: quotaReasons.model },
+    ].map(async (row) => {
+      const { read } = world(configured, Effect.succeed({ providers: [row] }));
+      const failure = await Effect.runPromise(Effect.flip(read));
+      assert.ok(failure instanceof UnexpectedTeamAnswer);
+      assert.ok(!JSON.stringify(failure).includes("unrecognized text"));
+    })
+  );
 });
 
 test("a personal gateway reads no gauges", async () => {

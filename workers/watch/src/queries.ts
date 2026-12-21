@@ -6,17 +6,13 @@ import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { gaugeView } from "./gauge-projection.ts";
-import { aggregateHistory, currentHistory } from "./history.ts";
-import type { EnrollmentTimeline } from "./history.ts";
 import { openIncidents } from "./incidents.ts";
 import { monitorReadings } from "./monitor-readings.ts";
 import { boundary, firstClose, minute } from "./page-quarters.ts";
-import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { planningEvidence, PlanTimeout } from "./planning-inputs.ts";
+import { prepareCapacity } from "./prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
-import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
-import { makeReplay } from "./replay.ts";
 import { ProjectInput } from "./report.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 
@@ -144,16 +140,6 @@ export interface PlanningCutoff {
   readonly capture: number | null;
 }
 
-const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
-  let total = 0;
-  for (const row of roster.intervals) {
-    if (row.from <= at && (row.to === null || row.to > at)) {
-      total += row.enrolled;
-    }
-  }
-  return total;
-};
-
 const prepare = (
   input: ProjectInput,
   view: View | "gauges",
@@ -199,103 +185,11 @@ const prepare = (
       selected.at(-1)?.at === capture
         ? selected
         : selected.filter((row) => row.at <= capture);
-    const options = {
-      now,
-      periodCount: 4,
-      sinceLastGap: gauge,
-      providers: policy.prices,
-      timezone: policy.zone,
-      weekStartsOn: policy.weekStartsOn,
-      otherMonthlyUsd: policy.otherMonthlyUsd,
-      enrollment: roster,
-      operations: counters,
-    };
-    // Keep current inventory, enrollment and pricing. Compute demand only
-    // from closed readings: a quota cycle can span the week boundary and
-    // otherwise spread the next debit back across the last minute.
-    const aggregate = currentHistory({ ...options, readings: history });
-    const cutoff = aggregate.currentWeek.from;
-    const closed = history.filter((row) => row.at < cutoff);
-    const training = aggregateHistory({ ...options, readings: closed });
-    const inventoryNow = history.at(-1);
-    const end = closed.at(-1);
-    const checks = new Map<string, ProjectionReplay>();
-    const providers = aggregate.providers.map((current) => {
-      const prior = training.providers.find(
-        (p) => p.provider === current.provider
-      );
-      const start = prior && training.periods.at(-prior.periods.length)?.from;
-      // Check the source timestamps as well as the poll. A window may
-      // reset exactly at the cutoff, but its observation must still be fresh.
-      if (
-        !inventoryNow ||
-        !end ||
-        !prior ||
-        !prior.periods.length ||
-        start === undefined ||
-        current.stale ||
-        prior.unknownLimit ||
-        prior.resetsAmbiguous ||
-        prior.periods.some((period) => !period.complete) ||
-        !freshAtClose(current.provider, end, cutoff)
-      ) {
-        return { ...current, periods: [], unknownLimit: true };
-      }
-      const provider = { ...current, periods: prior.periods };
-      const replaySamples = closed.filter((row) => row.at >= start);
-      const reference = policy.prices.find(
-        (p) => p.provider === provider.provider
-      )?.equivalentAccount;
-      const eligible = inventoryNow.routes.some(
-        (r) =>
-          r.provider === provider.provider &&
-          r.account === reference &&
-          r.billing === "quota" &&
-          r.healthy &&
-          r.connected
-      );
-      const template = eligible ? reference : undefined;
-      if (
-        !compatibleInventory(
-          provider.provider,
-          end,
-          history[closed.length],
-          inventoryNow,
-          template
-        )
-      ) {
-        return { ...provider, unknownLimit: true };
-      }
-      const replay = makeReplay(
-        provider,
-        replaySamples,
-        enrolledAt(roster),
-        template,
-        inventoryNow,
-        gauge ? start : undefined
-      );
-      if (!replay) {
-        return { ...provider, unknownLimit: true };
-      }
-      checks.set(provider.provider, replay);
-      return provider;
-    });
-    const request: ProjectionInput = {
-      asOf: inventoryNow?.at ?? null,
-      enrolled: aggregate.currentEnrolled,
-      reserve: policy.reserve,
-      otherMonthlyUsd: aggregate.otherMonthlyUsd,
+    return prepareCapacity(
+      { now, policy, roster, counters, history },
       teamSizes,
-      providers,
-    };
-    const verify: ProjectionReplay = (trial) =>
-      checks.get(trial.provider)?.(trial) ?? {
-        feasible: false,
-        weeklyGap: 0,
-        peakGap: 0,
-        bindingAt: null,
-      };
-    return { request, verify, inventoryNow, now };
+      gauge
+    );
   });
 
 export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(

@@ -1,6 +1,10 @@
 // A snapshot for the dashboard. No worker identifiers or raw quota windows.
 import * as Schema from "effect/Schema";
 
+import { quotaReasons } from "./forecast-view.ts";
+
+export const GaugeReason = Schema.Literals(Object.values(quotaReasons));
+
 const percent = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 100 })
 );
@@ -30,6 +34,7 @@ export const GaugeRow = Schema.Union([
     provider,
     state: Schema.Literal("unavailable"),
     observedAt: Schema.NullOr(count),
+    reason: Schema.optionalKey(GaugeReason),
     accounts: Schema.optionalKey(
       Schema.Struct({
         measured: count,

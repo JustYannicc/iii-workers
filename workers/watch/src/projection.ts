@@ -1,6 +1,7 @@
 import { BigDecimal, Rational } from "effect";
 
 import type { BoundaryUsage } from "./boundary-usage.ts";
+import type { Refusal } from "./claude-inventory.ts";
 import type { Projection } from "./report.ts";
 import { supply } from "./window-capacity.ts";
 import type { FixedLimits } from "./window-capacity.ts";
@@ -17,6 +18,7 @@ export interface ProjectionInput {
 }
 
 export interface ProjectionProvider {
+  readonly unavailableReason?: Refusal["reason"];
   readonly provider: string;
   /** Weekly demand is project spend in USD micros, independent of key count. */
   readonly metered?: boolean;
@@ -714,6 +716,9 @@ const incomparable = (provider: ProjectionProvider) =>
   provider.periods.some((period) => period.incomparable === true);
 
 const learningReason = (provider: ProjectionProvider): string | null => {
+  if (provider.unavailableReason !== undefined) {
+    return provider.unavailableReason;
+  }
   const periods = completedPeriods(provider);
   if (
     provider.metered === true &&

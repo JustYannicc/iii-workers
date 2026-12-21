@@ -1,0 +1,148 @@
+import { inventory, limit, refusal } from "./claude-inventory.ts";
+import type { Frame, Refusal } from "./claude-inventory.ts";
+import { replayClaude } from "./claude-replay.ts";
+import { measureUsage } from "./claude-usage.ts";
+import { enrollmentExposure } from "./history.ts";
+import type { HistoryAggregate, EnrollmentTimeline } from "./history.ts";
+import {
+  measurePeaks,
+  usageOf,
+  weeklyShortfall,
+  weightedTotal,
+  withWeeklyRate,
+} from "./projection.ts";
+import type { ProjectionProvider, ProjectionReplay } from "./projection.ts";
+import type { Reading } from "./readings.ts";
+
+interface Plan {
+  readonly provider: ProjectionProvider;
+  readonly replay?: ProjectionReplay;
+}
+interface Inputs {
+  readonly latest: Reading;
+  readonly samples: readonly Reading[];
+  readonly training: HistoryAggregate;
+  readonly roster: EnrollmentTimeline;
+  readonly enrolledAt: (at: number) => number;
+  readonly template: string | undefined;
+}
+
+const replayFor = (
+  provider: ProjectionProvider,
+  frames: readonly Frame[],
+  usage: Exclude<ReturnType<typeof measureUsage>, Refusal>,
+  reference: string | undefined
+): ProjectionReplay => {
+  const slots = frames[0]?.slots ?? [];
+  const template = slots.findIndex((s) => s.account === reference);
+  const models = slots[template]?.models;
+  return (trial) => {
+    const extra = trial.accountCount - provider.paid;
+    const weeklyGap =
+      weeklyShortfall(
+        usageOf(trial),
+        provider,
+        trial.reserve,
+        provider,
+        extra,
+        template === -1 ? [] : [limit]
+      ) ?? 0;
+    const measure = measurePeaks(provider, false, trial.reserve, extra);
+    let peakGap = 0;
+    let bindingAt: number | null = null;
+    let missing = false;
+    for (const peak of trial.peaks) {
+      const matches =
+        peak.models?.some((model) => models?.includes(model) === true) === true;
+      const { gap, at } = measure(peak, peak.capacityPerAccount, matches);
+      if (gap > 0 && !matches) {
+        missing = true;
+      }
+      if (gap > peakGap) {
+        peakGap = gap;
+        bindingAt = at;
+      }
+    }
+    if (weeklyGap > 0 || peakGap > 0 || (extra > 0 && template === -1)) {
+      const result = { feasible: false, weeklyGap, peakGap, bindingAt };
+      return missing || template === -1
+        ? { ...result, blocked: "template" }
+        : result;
+    }
+    const miss = replayClaude(usage.steps, trial, template);
+    const result = {
+      feasible: miss === null,
+      weeklyGap,
+      peakGap,
+      bindingAt: miss?.at ?? null,
+    };
+    return miss?.blocked ? { ...result, blocked: miss.blocked } : result;
+  };
+};
+
+export const claudePlan = (
+  current: ProjectionProvider,
+  { latest, samples, training, roster, enrolledAt, template }: Inputs
+): Plan => {
+  const decline = ({ reason: unavailableReason }: Refusal): Plan => ({
+    provider: { ...current, unavailableReason, unknownLimit: true },
+  });
+  const inspect = inventory(latest);
+  if ("reason" in inspect) {
+    return decline(inspect);
+  }
+  const now = inspect(latest, 1);
+  if ("reason" in now) {
+    return decline(now);
+  }
+  const frames: Frame[] = [];
+  for (const sample of samples) {
+    const enrolled = enrolledAt(sample.at);
+    if (!Number.isSafeInteger(enrolled) || enrolled <= 0) {
+      return decline(refusal.enrollment);
+    }
+    const frame = inspect(sample, enrolled);
+    if ("reason" in frame) {
+      return decline(frame);
+    }
+    frames.push(frame);
+  }
+  const ranges = training.periods.slice(-current.periods.length);
+  const usage = measureUsage(frames, ranges, enrolledAt);
+  if ("reason" in usage) {
+    return decline(usage);
+  }
+  const weeklyLimits = now.slots.map(() => limit);
+  const periods = current.periods.map((period, i) => {
+    const range = ranges[i];
+    const data = usage.weeks[i];
+    if (!data || !range) {
+      throw new RangeError("Missing quota week");
+    }
+    const burn = weightedTotal();
+    burn.add(data.burn, 1, 1);
+    const days = weightedTotal();
+    enrollmentExposure(roster, range.from, range.to, training.timezone, days);
+    return withWeeklyRate(
+      {
+        ...period,
+        ...data,
+        weeklyLimits,
+        incomparable: false,
+        resetsAmbiguous: false,
+      },
+      { days, burn }
+    );
+  });
+  const provider = {
+    ...current,
+    periods,
+    incomparable: false,
+    resetsAmbiguous: false,
+    unknownLimit: false,
+    weeklyLimits,
+    weeklyCapacityPerAccount: limit,
+    weeklyByAccount: new Map(now.slots.map((s) => [s.account, [limit]])),
+  };
+  return { provider, replay: replayFor(provider, frames, usage, template) };
+};
