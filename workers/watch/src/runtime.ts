@@ -150,6 +150,8 @@ export const monitorDatabase = (url: Redacted.Redacted, silenceMs = 30_000) => {
       return socket;
     },
     startupParameters: {
+      // The incident check needs a fresh snapshot after the mode lock.
+      default_transaction_isolation: "read committed",
       statement_timeout: "15000",
       idle_in_transaction_session_timeout: "20000",
       transaction_timeout: "30000",

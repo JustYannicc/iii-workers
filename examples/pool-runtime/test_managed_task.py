@@ -325,6 +325,7 @@ class TaskFiles(unittest.TestCase):
         for role, service in services.items():
             env = service["environment"]
             self.assertEqual(env.get("POOL_PROXY_SNAPSHOT"), "1" if role == "proxy" else None)
+            self.assertEqual(env.get("POOLS_SAMPLING_MODE"), "snapshot_only" if role == "pools" else None)
             self.assertNotIn("POOLS_EXPECTED_INVENTORY_FILE", env)
             self.assertNotIn("POOLS_SAMPLER_DATABASE_URL_FILE", env)
         self.assertFalse((self.task / "sampler.dsn").exists())
@@ -335,6 +336,7 @@ class TaskFiles(unittest.TestCase):
 
     def test_sampling_is_opt_in_and_private(self):
         services = self.prepare()
+        self.assertEqual(services["pools"]["environment"]["POOLS_SAMPLING_MODE"], "off")
         self.assertNotIn("POOLS_SAMPLER_DATABASE_URL_FILE", services["pools"]["environment"])
         self.assertNotIn("POOL_PROXY_SNAPSHOT", services["proxy"]["environment"])
         self.assertFalse((self.task / "sampler.dsn").exists())
@@ -355,6 +357,7 @@ class TaskFiles(unittest.TestCase):
             services = files.prepare(self.inputs, task, "example", 90000, True)
         for role, service in services.items():
             env = service["environment"]
+            self.assertEqual(env.get("POOLS_SAMPLING_MODE"), "expected" if role == "pools" else None)
             self.assertEqual("POOLS_EXPECTED_INVENTORY_FILE" in env, role == "pools")
             self.assertEqual("POOLS_SAMPLER_DATABASE_URL_FILE" in env, role == "pools")
             self.assertEqual(env.get("POOL_PROXY_SNAPSHOT"), "1" if role == "proxy" else None)

@@ -267,6 +267,14 @@ export const layout = new Map([
     }),
   ],
   [
+    "public.pool_sampling_mode",
+    relation("pool_owner", {
+      data: "pool:text owner:text mode:text singleton:bool",
+      order: "generation:int8",
+      ms: "since_ms:int8",
+    }),
+  ],
+  [
     "public.pool_tool_calendar",
     relation("pool_writer", { data: "pool:text", calendar: "week:text" }),
   ],
