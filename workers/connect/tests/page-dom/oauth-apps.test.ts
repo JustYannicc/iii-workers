@@ -137,7 +137,7 @@ test("two clients keep their own accounts and callback history, with setup instr
   const personal = button("Edit Personal").closest("li");
   assert.ok(work && personal);
   assert.match(work.textContent, /Used by main, work/u);
-  assert.match(work.textContent, /Recorded when given to Connect/u);
+  assert.match(work.textContent, /Sign-in address at setup/u);
   assert.ok(work.textContent.includes(recorded));
   assert.ok(!personal.textContent.includes(recorded));
   assert.equal(work.querySelector('[aria-label="Remove Work"]'), null);
@@ -259,7 +259,7 @@ test.each(["needed", "registers_itself"] as const)(
     assert.match(container.textContent, /previous sign-in address/u);
     assert.doesNotMatch(
       container.textContent,
-      /default|Recorded when|has changed/iu
+      /default|Sign-in address at setup|has since changed/iu
     );
     act(() => {
       button("Edit Previous").click();

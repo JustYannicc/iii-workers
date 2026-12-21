@@ -108,7 +108,7 @@ test.each(["needed", "set"] as const)(
     assert.ok(row.textContent.includes(GOOGLE));
     assert.doesNotMatch(
       row.textContent,
-      /After the move|Recorded when|has changed/u
+      /After the move|Sign-in address at setup|has since changed/u
     );
     await copy(row, "Now", NOW);
   }
@@ -118,8 +118,8 @@ test("a matching record is visible without a move warning", () => {
   const row = rowOf(
     google({ client_id: "app", registered_redirect_uri: NOW, state: "set" })
   );
-  assert.match(row.textContent, /Recorded when set up/u);
-  assert.doesNotMatch(row.textContent, /has changed|After the move/u);
+  assert.match(row.textContent, /Sign-in address at setup/u);
+  assert.doesNotMatch(row.textContent, /has since changed|After the move/u);
 });
 
 test("a move distinguishes the active, planned and recorded callbacks without claiming what Google allows", async () => {
@@ -134,10 +134,10 @@ test("a move distinguishes the active, planned and recorded callbacks without cl
   );
   assert.deepEqual(
     [...row.querySelectorAll("dt")].map((term) => term.textContent),
-    ["After the move", "Now", "Recorded when set up"]
+    ["After the move", "Now", "Sign-in address at setup"]
   );
-  assert.match(row.textContent, /Recorded when this app was given to Connect/u);
-  assert.match(row.textContent, /redirect URI has changed/u);
+  assert.match(row.textContent, /no edit is needed/u);
+  assert.match(row.textContent, /sign-in address has since changed/u);
   assert.match(row.textContent, /Sign-ins still use the address below/u);
   assert.doesNotMatch(
     row.textContent,

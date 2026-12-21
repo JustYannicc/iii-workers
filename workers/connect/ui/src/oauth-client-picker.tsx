@@ -134,7 +134,7 @@ export const OAuthClientPicker = ({
           <p className="text-sm [overflow-wrap:anywhere]">
             {selected.name} · Client ID <code>{selected.clientId}</code>
           </p>
-          <RedirectUris app={selected.redirects} Copy={CopyButton} editing />
+          <RedirectUris app={selected.redirects} Copy={CopyButton} />
         </div>
       )}
     </Field>

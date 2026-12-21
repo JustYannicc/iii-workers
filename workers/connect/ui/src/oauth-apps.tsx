@@ -90,12 +90,6 @@ const ClientRow = ({
       {showHistory && client.redirects.recorded !== undefined && (
         <dl className="min-w-0">
           <RecordedRedirect app={client.redirects} Copy={KIT_CONTROLS.Copy} />
-          {client.redirects.changed && (
-            <div className={QUIET}>
-              <dt>Redirect URI changed</dt>
-              <dd>Check the redirect URI to add below.</dd>
-            </div>
-          )}
         </dl>
       )}
       {!bound && confirming && (

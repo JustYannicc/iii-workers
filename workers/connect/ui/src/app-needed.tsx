@@ -228,11 +228,7 @@ export const AppForm = ({
             This client belongs to a previous sign-in address.
           </p>
         ) : (
-          <RedirectUris
-            app={client?.redirects ?? needs}
-            Copy={Copy}
-            editing={client !== undefined}
-          />
+          <RedirectUris app={client?.redirects ?? needs} Copy={Copy} />
         )}
         <div className="flex flex-col gap-2">
           <label className={LABEL} htmlFor={`${id}-name`}>
