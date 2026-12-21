@@ -103,6 +103,19 @@ export const CONFLICT_PAUSE_MS = 250;
 /** A usable token, or why there is none. */
 export type TokenState = "present" | "token_missing" | "token_file_exposed";
 
+const quotaOutcome = (
+  failure: StoreFailed,
+  error: Error,
+  signingIn: boolean
+) => {
+  if (failure.kind === "rate_limited") {
+    return { message: error.message, signingIn };
+  }
+  return failure.kind === "other" || failure.kind === "token_changed"
+    ? "inconclusive"
+    : undefined;
+};
+
 /**
  * The store over a port. `connect` makes the client (and signs in). It is asked again after a
  * failed sign-in, after 1Password refuses the token (revoked or expired), and when `stale` says
@@ -138,7 +151,7 @@ export const storeOver = (
       });
     }
     if (expected !== tag()) {
-      throw new StoreFailed({ kind: "auth" });
+      throw new StoreFailed({ kind: "token_changed" });
     }
     if (credential !== expected || (client !== undefined && stale())) {
       client = undefined;
@@ -157,7 +170,7 @@ export const storeOver = (
       const each = await used;
       signingIn = false;
       if (client !== used || expected !== tag() || stale()) {
-        throw new StoreFailed({ kind: "auth" });
+        throw new StoreFailed({ kind: "token_changed" });
       }
       const answer = await f(each);
       finish();
@@ -171,11 +184,7 @@ export const storeOver = (
       if (client === used && (signingIn || failure.kind === "auth")) {
         client = undefined;
       }
-      finish(
-        failure.kind === "rate_limited"
-          ? { message: error.message, signingIn }
-          : undefined
-      );
+      finish(quotaOutcome(failure, error, signingIn));
       throw failure;
     }
   };
