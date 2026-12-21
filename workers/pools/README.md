@@ -100,6 +100,8 @@ First set `POOL_PROXY_SNAPSHOT=1` on the proxy and let it complete its first obs
 
 ### Draft and review the expected inventory
 
+Every pinned slot must use `codex`, `claude` or `gemini-api`. The proxy also accepts placeholder slots for `google-ultra`, `meta` and `xai`. A pool with any of those slots cannot enable sampling. Leaving a slot out of the declaration fails the completeness check.
+
 From the source checkout, use the pinned Node version, the same `POOL_NAME`, `POOL_ACCOUNTS_FILE`, `POOL_PROXY_SOCKET` and `POOL_PROXY_KEY_FILE` as Pools and a private working directory for the draft. Supply the inclusive start and exclusive end as Unix milliseconds. Choose a short interval that covers the planned configuration. The maximum is 30 days so even an unchanged plan needs a monthly review.
 
 ```sh
