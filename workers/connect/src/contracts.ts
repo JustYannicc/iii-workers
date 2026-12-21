@@ -1911,8 +1911,10 @@ export type StepAccountRow = typeof StepRow.Type & {
 };
 const StepAccountRow: Schema.Codec<StepAccountRow> = StepRow;
 
+export const ListedAccount = Schema.Union([Account, StepAccountRow]);
+
 export const isServiceAccount = (
-  row: Account | StepAccountRow
+  row: typeof ListedAccount.Type
 ): row is Account => row.services !== undefined;
 
 export const listAccounts = defineFunction({
@@ -1924,7 +1926,7 @@ export const listAccounts = defineFunction({
     service: Schema.optionalKey(ServiceId),
   }),
   output: Schema.Struct({
-    accounts: Schema.Array(Schema.Union([Account, StepAccountRow])),
+    accounts: Schema.Array(ListedAccount),
   }),
   readOnly: true,
 });
