@@ -173,20 +173,18 @@ const memberOf = (each: RoomEvent) =>
   }));
 
 /** Members' names, by their Matrix ids, from member state events. */
-export const namesOf = (state: readonly RoomEvent[], network: string) => {
+export const namesOf = (state: readonly RoomEvent[]) => {
   const names = new Map<string, string>();
   for (const each of state) {
-    const name = memberOf(each).displayname ?? undefined;
-    if (
-      each.type === "m.room.member" &&
-      each.state_key !== undefined &&
-      name !== undefined &&
-      name !== ""
-    ) {
-      names.set(
-        each.state_key,
-        displayName(name, each.state_key) ?? `a ${networkName(network)} contact`
-      );
+    if (each.type !== "m.room.member" || each.state_key === undefined) {
+      continue;
+    }
+    const name = displayName(
+      memberOf(each).displayname ?? undefined,
+      each.state_key
+    );
+    if (name !== undefined) {
+      names.set(each.state_key, name);
     }
   }
   return names;
@@ -231,7 +229,7 @@ export const chatOf = (room: {
   readonly last: Message | undefined;
 }): Chat => {
   const state = room.joined.state?.events ?? [];
-  const names = namesOf(state, room.info.network);
+  const names = namesOf(state);
   const members = state
     .filter(
       (each) =>

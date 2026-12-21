@@ -127,3 +127,13 @@ test("an unnamed member with a long UUID username keeps its masked bridge prefix
   );
   assert.equal(summary.split(": ")[1]?.length, 98);
 });
+
+test("a dashed username that cannot be a UUID stays visible", () => {
+  const label = "Ada (@telegram_cafe-babe…";
+  assert.equal(seenBy("Telegram", label), label);
+});
+
+test("a clipped Signal handle in a WhatsApp chat keeps its digits", () => {
+  const label = "Ada (@signal_12345678…";
+  assert.equal(seenBy("WhatsApp", label), label);
+});
