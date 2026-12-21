@@ -66,6 +66,17 @@ const drill = async (cluster: Cluster) => {
   const admin = async (sql: string) => await query("postgres", sql);
   const source = async (sql: string) => await query("managed", sql);
   const stop = await startSource(dir, db);
+  await db.query(
+    "pool_writer",
+    `CREATE TABLE pool_tool_weeks (
+    pool text NOT NULL, week text NOT NULL, payload text NOT NULL, PRIMARY KEY(pool,week))`
+  );
+  await db.query(
+    "pool_writer",
+    "CREATE TABLE pool_tool_calendar(pool text PRIMARY KEY, week text NOT NULL)"
+  );
+  await source(`INSERT INTO pool_tool_calendar VALUES ('example',
+    (date_trunc('week',clock_timestamp() AT TIME ZONE 'UTC')::date+7)::text)`);
   await db.run(
     "proof",
     Effect.gen(function* createReader() {
@@ -221,6 +232,14 @@ const drill = async (cluster: Cluster) => {
   );
   run("capture", "managed", "after_cutoff");
   await source("DELETE FROM watch_readings");
+  await source(`INSERT INTO pool_tool_weeks SELECT pool,week,
+    jsonb_build_object('version',2,'report',jsonb_build_object('week',week))::text FROM pool_tool_calendar`);
+  run("capture", "managed", "after_cutoff");
+  await source("DELETE FROM pool_tool_weeks");
+  await source(`INSERT INTO ledger_tool_weeks SELECT (week::date-21)::text,'{}',
+    extract(epoch FROM (week::date-13)::timestamp)*1000-1 FROM pool_tool_calendar`);
+  run("capture", "managed", "incomplete_read");
+  await source("DELETE FROM ledger_tool_weeks");
   fencedAtMs = Date.now();
   run("capture", "managed");
   const clone = async () => {
@@ -319,6 +338,9 @@ const drill = async (cluster: Cluster) => {
       },
     })
   );
+  await source(`INSERT INTO pool_tool_weeks SELECT pool,(week::date-21)::text,
+    jsonb_build_object('version',2,'report',jsonb_build_object('week',(week::date-21)::text))::text
+    FROM pool_tool_calendar`);
   rmSync(file("EVIDENCE"));
   fencedAtMs = Date.now();
   await source(
@@ -330,6 +352,9 @@ const drill = async (cluster: Cluster) => {
   run("capture", "managed");
   await clone();
   run("check", "restored");
+  await target("DROP TABLE pool_tool_weeks");
+  run("check", "restored", "managed_content_changed");
+  await clone();
   await target("DROP TABLE ledger_tool_weeks");
   run("check", "restored", "missing_table");
   await admin("ALTER ROLE pool_restore NOLOGIN");
