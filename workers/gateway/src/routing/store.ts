@@ -3,8 +3,9 @@
 import { createHmac } from "node:crypto";
 
 import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
-import { SqlClient, SqlError } from "effect/sql";
+import { SqlClient } from "effect/sql";
 
+import { transaction as runTransaction } from "./transaction.ts";
 import { RoutingError, refusal } from "./types.ts";
 import type { RouterOptions } from "./types.ts";
 
@@ -103,29 +104,7 @@ export const makeStore = (options: RouterOptions) => {
     grantExclusions === undefined ? original : `grants:v1:${original}`;
   const lock = Semaphore.makeUnsafe(1);
   const transaction = <A>(work: Work<A>) =>
-    guarded(
-      Effect.gen(function* run() {
-        const sql = yield* SqlClient.SqlClient;
-        return yield* sql
-          .withTransaction(
-            Effect.gen(function* fenced() {
-              yield* check;
-              const result = yield* work;
-              yield* check;
-              return result;
-            })
-          )
-          .pipe(
-            Effect.retry({
-              times: 3,
-              while: (error) =>
-                SqlError.isSqlError(error) &&
-                error.reason._tag === "SerializationError",
-            }),
-            lock.withPermits(1)
-          );
-      })
-    );
+    guarded(lock.withPermits(1)(runTransaction(options, work)));
 
   const read = (mode: "read" | "write" | "initialize") =>
     Effect.gen(function* load() {

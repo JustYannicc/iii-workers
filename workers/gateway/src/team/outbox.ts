@@ -8,6 +8,7 @@ import { bucketTime, quarter } from "ledger/contracts";
 import type { Turn } from "ledger/contracts";
 import { day, ingestion, initialize, retentionTime } from "ledger/ingest";
 
+import { onRouteRetry } from "../routing/transaction.ts";
 import { admissionQuarter } from "./admission-quarter.ts";
 import type { AnswerUsage } from "./answer.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
@@ -116,7 +117,12 @@ export const openOutbox = (generation: Generation) =>
         Effect.gen(function* admit() {
           const bucket = yield* chooseQuarter;
           const delivery = yield* provisional(ticket, team, bucket, waitMs);
-          const confirm = history.reserve(delivery, caller, evidence);
+          const confirm = history.reserve(
+            delivery,
+            caller,
+            evidence,
+            yield* onRouteRetry(token)
+          );
           yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
           VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)`;
           yield* sql.afterCommit(confirm);
