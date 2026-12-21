@@ -64,6 +64,8 @@ type store struct {
 	drain, drainStep string
 	// When set, a claim waits for it to close before it is answered.
 	hold chan struct{}
+	// When set, a commit closes commitReached, then waits for commitHold.
+	commitHold, commitReached chan struct{}
 	// Plain record reads, as the watch makes them: never answered (a frozen
 	// gateway), answered late, closed unanswered, or refused (a drain).
 	silent, refuse atomic.Bool
@@ -168,6 +170,16 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(409)
 			return
 		}
+	}
+	if hold := s.commitHold; hold != nil && r.Header.Get("X-Pool-Step") == "commit" {
+		s.commitHold = nil
+		close(s.commitReached)
+		s.mu.Unlock()
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+		}
+		s.mu.Lock()
 	}
 	if s.drain != "" && (s.drainStep == "" || s.drainStep == r.Header.Get("X-Pool-Step")) {
 		w.WriteHeader(409)

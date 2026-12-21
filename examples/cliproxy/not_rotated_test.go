@@ -9,9 +9,42 @@ import (
 	"time"
 )
 
+// Read slot one's settled status: a call whose probe makes a refresh claim
+// answers at once from the rotation's reading, so when the call sent a claim,
+// wait for the gate to open and ask again. Use only with no rotation out.
+func statusOfOne(t *testing.T, f *lab) string {
+	t.Helper()
+	a := f.slots["one"]
+	writes := func() int {
+		f.store.mu.Lock()
+		defer f.store.mu.Unlock()
+		return f.store.writes
+	}
+	before := writes()
+	status := capabilityNowOfOne(t, f)
+	deadline := time.Now().Add(10 * time.Second)
+	// A rotation ends only after its claim was answered, so once the gate
+	// holds none, every claim this call sent has reached the vault.
+	for a.gate.during() != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("a rotation did not end")
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if writes() == before {
+		return status
+	}
+	// What the rotation left, as the next probe reports it.
+	return capabilityNowOfOne(t, f)
+}
+
 // Read slot one's row from the loopback /capabilities answer. The row must
 // carry the four public fields and nothing else.
-func statusOfOne(t *testing.T, f *lab) string {
+func capabilityNowOfOne(t *testing.T, f *lab) string {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), "POST", "/capabilities", nil)
 	r.Header.Set("Authorization", "Bearer "+f.key)

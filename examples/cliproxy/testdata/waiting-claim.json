@@ -1,0 +1,18 @@
+{
+  "waiting": {
+    "method": "loopback",
+    "status": "connected",
+    "connected": true,
+    "healthy": true,
+    "windows": true,
+    "observedAt": "the reading's own time"
+  },
+  "refused": {
+    "method": "loopback",
+    "status": "not_rotated",
+    "connected": true,
+    "healthy": true,
+    "windows": true,
+    "observedAt": "the reading's own time"
+  }
+}
