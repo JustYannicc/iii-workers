@@ -11,6 +11,12 @@ import type { Route, Snapshot } from "pool-routing";
 
 import { aliases, invalidHistory } from "./aliases.ts";
 import type { Aliases } from "./aliases.ts";
+import {
+  captureBytes,
+  counterName,
+  encodeCapture,
+  modelLimit,
+} from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { minute, quarter } from "./page-quarters.ts";
@@ -21,7 +27,13 @@ import { verifyReading } from "./stored-reading.ts";
 export { initializeHistory as initialize } from "./aliases.ts";
 export { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 
-const serialize = Schema.encodeEffect(Schema.fromJsonString(RecordedMinute));
+const validate = Schema.encodeEffect(RecordedMinute);
+const serialize = (sample: typeof RecordedMinute.Type) =>
+  validate(sample).pipe(Effect.map(encodeCapture));
+const refuseCapture = (reason: string) =>
+  Effect.logWarning(`watch_capture_refused: ${reason}`).pipe(
+    Effect.andThen(Effect.fail(new WatchUnavailable({ message: reason })))
+  );
 
 interface Capability {
   readonly provider: string;
@@ -45,6 +57,9 @@ const insert = (
   Effect.gen(function* saveReading() {
     const sql = yield* SqlClient.SqlClient;
     const proof = names.order.seal(at, payload, order);
+    if (Buffer.byteLength(payload) + proof.length > captureBytes) {
+      return yield* refuseCapture("capture_bytes");
+    }
     const inserted =
       yield* sql`INSERT INTO watch_readings(at_ms, payload, proof) VALUES (${at}, ${payload}, ${proof})
       ON CONFLICT (at_ms) DO NOTHING RETURNING 1`;
@@ -279,6 +294,10 @@ export const capture = (
       streams: [],
       charges: snapshot.charges.filter((charge) => charge.settledAt !== null),
     };
+    const limit = modelLimit(available);
+    if (limit) {
+      return yield* refuseCapture(limit);
+    }
     const payload = yield* serialize({
       at,
       ...timing(cadence),
@@ -304,6 +323,7 @@ export const capture = (
           windows: route.windows.map((w) => {
             const remaining = spendable(route.provider, w, settled);
             const sample = {
+              ...counterName(route.provider, w.bucket),
               bucket: names.bucket(route.provider, w.bucket),
               kind: w.kind,
               limit: w.limit,

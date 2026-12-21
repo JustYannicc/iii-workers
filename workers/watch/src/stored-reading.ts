@@ -3,7 +3,10 @@ import { SqlClient } from "effect/sql";
 
 import { aliases, invalidHistory } from "./aliases.ts";
 import type { Aliases } from "./aliases.ts";
-import { RecordedMinute } from "./contracts.ts";
+import { openCapture, patternOf } from "./capture-format.ts";
+import { captureBytes, decodeCapture } from "./capture-layout.ts";
+import type { LayoutCache } from "./capture-layout.ts";
+import type { RecordedMinute } from "./contracts.ts";
 import { withPosition } from "./reading-order.ts";
 
 interface Stored {
@@ -12,16 +15,22 @@ interface Stored {
   readonly proof: string;
 }
 
-const decode = Schema.decodeUnknownSync(Schema.fromJsonString(RecordedMinute));
-
 export const verifyReading = (
   names: Aliases,
   row: Stored,
-  labels?: Map<string, string>
+  layouts?: LayoutCache
 ) => {
   const at = Number(row.at_ms);
   const order = names.order.open(at, row.payload, row.proof);
-  const sample = decode(row.payload);
+  const raw = decodeCapture(row.payload, { onExcessProperty: "error" });
+  if ("v" in raw) {
+    const minute = openCapture(raw, order, layouts);
+    if (minute.at !== at) {
+      throw invalidHistory();
+    }
+    return minute;
+  }
+  const sample = raw;
   if (
     !Number.isSafeInteger(at) ||
     sample.at !== at ||
@@ -34,28 +43,9 @@ export const verifyReading = (
     if (rank === undefined || rank >= order.length) {
       throw invalidHistory();
     }
-    if (labels) {
-      Object.assign(route, { account: intern(labels, route.account) });
-      for (const w of route.windows) {
-        Object.assign(w, { bucket: intern(labels, w.bucket) });
-      }
-    }
     withPosition(route, rank);
   }
   return sample;
-};
-
-// Share long aliases only within this read. A changing inventory must not
-// make the dictionary itself grow with every observation.
-const intern = (labels: Map<string, string>, value: string) => {
-  const match = labels.get(value);
-  if (match !== undefined) {
-    return match;
-  }
-  if (labels.size < 4096) {
-    labels.set(value, value);
-  }
-  return value;
 };
 
 export class PlanTooLarge extends Schema.TaggedError<PlanTooLarge>()(
@@ -64,9 +54,11 @@ export class PlanTooLarge extends Schema.TaggedError<PlanTooLarge>()(
 ) {}
 
 const pageSize = 128;
-const captureBytes = 128 * 1024;
+
 const captures = 45 * 1440;
-const observations = 40 * (36 * 1440 + 15);
+const minutes = 36 * 1440 + 15;
+const accountBudget = 40;
+const windowBudget = 80;
 
 // Only inside the planner's repeatable-read snapshot. The primary key
 // orders extra observations as well as scheduled minutes. Reject an
@@ -75,7 +67,7 @@ export const planningReadings = (from: number, through: number) =>
   Effect.gen(function* readPages() {
     const sql = yield* SqlClient.SqlClient;
     const names = yield* aliases;
-    const labels = new Map<string, string>();
+    const layouts: LayoutCache = new Map();
     const history: (typeof RecordedMinute.Type)[] = [];
     let routes = 0;
     let windows = 0;
@@ -99,14 +91,18 @@ export const planningReadings = (from: number, through: number) =>
           return yield* new PlanTooLarge();
         }
         const sample = yield* Effect.try({
-          try: () => verifyReading(names, { at_ms, payload, proof }, labels),
+          try: () => verifyReading(names, { at_ms, payload, proof }, layouts),
           catch: invalidHistory,
         });
-        routes += sample.routes.length;
-        for (const route of sample.routes) {
-          windows += route.windows.length;
-        }
-        if (routes > observations || windows > observations) {
+        const pattern = patternOf(sample);
+        routes += pattern?.accounts ?? sample.routes.length;
+        windows +=
+          pattern?.windows ??
+          sample.routes.reduce((n, r) => n + r.windows.length, 0);
+        if (
+          routes > accountBudget * minutes ||
+          windows > windowBudget * minutes
+        ) {
           return yield* new PlanTooLarge();
         }
         history.push(sample);

@@ -17,6 +17,14 @@ const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
 const label = Schema.NonEmptyString.check(Schema.isMaxLength(128));
 
+export const ClaudeWindow = Schema.Literals([
+  "five_hour",
+  "seven_day",
+  "seven_day_opus",
+  "seven_day_sonnet",
+  "seven_day_oauth_apps",
+  "seven_day_cowork",
+]);
 const window = Schema.Struct({
   bucket: label,
   cadence: Schema.optionalKey(
@@ -46,17 +54,21 @@ const route = Schema.Struct({
   streams: count,
   windows: Schema.Array(window).check(Schema.isMaxLength(12)),
 });
+export const recordedWindow = Schema.Struct({
+  ...window.fields,
+  claudeWindow: Schema.optionalKey(ClaudeWindow),
+});
+export const recordedRoute = Schema.Struct({
+  ...route.fields,
+  windows: Schema.Array(recordedWindow).check(Schema.isMaxLength(12)),
+  unavailable: Schema.optionalKey(Schema.Literal(true)),
+});
 export const RecordedMinute = Schema.Struct({
   at: count,
   regular: Schema.optionalKey(Schema.Boolean),
   unmeasured: Schema.optionalKey(Unmeasured),
   unavailable: Schema.optionalKey(Schema.Literal(true)),
-  routes: Schema.Array(
-    Schema.Struct({
-      ...route.fields,
-      unavailable: Schema.optionalKey(Schema.Literal(true)),
-    })
-  ),
+  routes: Schema.Array(recordedRoute),
 });
 const minute = Schema.Struct({
   at: count,
