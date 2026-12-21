@@ -111,7 +111,10 @@ const quotaOutcome = (
   if (failure.kind === "rate_limited") {
     return { message: error.message, signingIn };
   }
-  return failure.kind === "other" || failure.kind === "token_changed"
+  return failure.kind === "other" ||
+    failure.kind === "token_changed" ||
+    failure.kind === "token_missing" ||
+    failure.kind === "token_file_exposed"
     ? "inconclusive"
     : undefined;
 };
@@ -135,7 +138,23 @@ export const storeOver = (
   const writes = Semaphore.makeUnsafe(1);
   let credential: string | undefined;
   let limits = cooldowns(now);
-  let client: Promise<Port> | undefined;
+  interface Session {
+    readonly port: Promise<Port>;
+    pendingUntil: number;
+  }
+  let client: Session | undefined;
+  const signIn = (
+    start: () => Promise<Port>,
+    recovering: boolean,
+    deadline: number
+  ) => {
+    // Replace a stalled sign-in only when a new probe is due. A late answer
+    // from the old session must never dispatch its pending operation.
+    if (client === undefined || (recovering && now() >= client.pendingUntil)) {
+      client = { port: start(), pendingUntil: deadline };
+    }
+    return client;
+  };
 
   // Check again inside the permit, including on each conflict retry. A queued write
   // must never move to a replacement account.
@@ -158,22 +177,25 @@ export const storeOver = (
       credential = expected;
       limits = cooldowns(now);
     }
-    const finish = limits.begin(operation);
-    if (!finish) {
+    const probe = limits.begin(operation);
+    if (!probe) {
       throw new StoreFailed({ kind: "rate_limited" });
     }
     let signingIn = true;
-    let used: Promise<Port> | undefined;
+    let used: Session | undefined;
     try {
-      client ??= connect();
-      used = client;
-      const each = await used;
+      used = signIn(connect, probe.recovering, probe.deadline);
+      const each = await used.port;
       signingIn = false;
       if (client !== used || expected !== tag() || stale()) {
         throw new StoreFailed({ kind: "token_changed" });
       }
+      used.pendingUntil = Number.POSITIVE_INFINITY;
+      if (!probe.current()) {
+        throw new StoreFailed({ kind: "other" });
+      }
       const answer = await f(each);
-      finish();
+      probe.finish();
       return answer;
     } catch (error_) {
       const error =
@@ -184,7 +206,7 @@ export const storeOver = (
       if (client === used && (signingIn || failure.kind === "auth")) {
         client = undefined;
       }
-      finish(quotaOutcome(failure, error, signingIn));
+      probe.finish(quotaOutcome(failure, error, signingIn));
       throw failure;
     }
   };
@@ -194,11 +216,9 @@ export const storeOver = (
   const use = <A>(operation: Operation, f: (each: Port) => Promise<A>) =>
     Effect.suspend(() => {
       const expected = tag();
-      if (
-        credential === expected &&
-        limits.status(operation)?.blocked === true &&
-        state() === "present"
-      ) {
+      const limit =
+        credential === expected ? limits.status(operation) : undefined;
+      if (limit?.blocked === true && state() === "present") {
         return Effect.fail(new StoreFailed({ kind: "rate_limited" }));
       }
       const call = Effect.tryPromise({
@@ -208,9 +228,6 @@ export const storeOver = (
             : new StoreFailed({ kind: "other" }),
         try: async () => await attempt(operation, expected, f),
       });
-      if (operation === "read") {
-        return call.pipe(Effect.uninterruptible, reads.withPermits(1));
-      }
       const write = (count: number): Effect.Effect<A, StoreFailed> =>
         call.pipe(
           Effect.catchIf(
@@ -222,7 +239,23 @@ export const storeOver = (
               )
           )
         );
-      return write(1).pipe(Effect.uninterruptible, writes.withPermits(1));
+      const permits = operation === "read" ? reads : writes;
+      const request = Effect.uninterruptible(
+        operation === "read" ? call : write(1)
+      );
+      if (!limit) {
+        return permits.withPermit(request);
+      }
+      // A probe must not queue behind a stalled SDK call and run after its caller gave up.
+      return request.pipe(
+        permits.withPermitsIfAvailable(1),
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.fail(new StoreFailed({ kind: "other" })),
+            onSome: Effect.succeed,
+          })
+        )
+      );
     });
   return {
     create: ({ value, ...item }) =>
