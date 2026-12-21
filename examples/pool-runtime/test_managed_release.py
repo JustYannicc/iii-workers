@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from managed import installed, release
+from managed import docker_task, installed, release
 from managed.check_layout import BindLayoutError
 from managed.task_files import UID, check_plan
 import test_managed_task
@@ -311,7 +311,7 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
         images = {name: RUNTIME for name in NAMES}
         fixture.base.write_text(json.dumps(render(self.engine, images)))
         fixture.driver.host["POOLS_IMAGE"] = images["pools"]
-        config = json.loads(fixture.driver.dc("config", "--format", "json", timeout=15))
+        config = json.loads(fixture.driver.dc("config", "--format", "json", timeout=docker_task.COMPOSE_CONFIG_SECONDS))
         self.assertEqual(check_plan(config, additions, fixture.task), "onepassword")
         for name in NAMES:
             self.assertEqual(config["services"][name]["image"], images[name])
