@@ -32,7 +32,7 @@ export interface SignInTab {
 
 /**
  * Opens the sign-in for `action` in a new tab. Resolves, once the tab is on its way, to the
- * account the sign-in is for when it is known; rejects with a sentence for the person, a SaidHere
+ * account and the attempt to follow; rejects with a sentence for the person, a SaidHere
  * (failure-words.ts), and with whatever the browser or `api` threw otherwise, which the caller
  * does not show.
  */
@@ -40,7 +40,7 @@ export const openSignIn = async (
   action: Action,
   api: SignInLinks,
   browser: Opener
-): Promise<string | undefined> => {
+): Promise<Pick<typeof signIn.output.Type, "account" | "attempt">> => {
   const tab = browser.open("", "_blank");
   if (tab === null) {
     throw new SaidHere({
@@ -61,7 +61,7 @@ export const openSignIn = async (
       });
     }
     tab.location.replace(where.href);
-    return link.account;
+    return { account: link.account, attempt: link.attempt };
   } catch (error) {
     tab.close();
     throw error;

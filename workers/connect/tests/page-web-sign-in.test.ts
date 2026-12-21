@@ -209,6 +209,7 @@ test("a web sign-in asks connect, opens the Browser panel on its tab, opens no t
   assert.deepEqual(registry.get(waitState).waiting, [
     {
       account: "home",
+      attempt: "example-attempt",
       inBrowser: { service: "network" },
       name: "Network",
       suite: "network",

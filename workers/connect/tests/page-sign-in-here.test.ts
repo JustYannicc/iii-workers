@@ -166,7 +166,12 @@ test("a click asks connect for the sign-in here, opens the Browser panel on its 
     { context: { sessionId: "tab-7" }, pageId: "browser" },
   ]);
   assert.deepEqual(registry.get(waitState).waiting, [
-    { account: "work", name: "Todoist", suite: "todoist" },
+    {
+      account: "work",
+      attempt: "example-attempt",
+      name: "Todoist",
+      suite: "todoist",
+    },
   ]);
   assert.deepEqual(registry.get(problems), {});
 });

@@ -62,7 +62,7 @@ test("a sign-in connect links to opens in a tab cut from the console", async () 
     api(`${BASE}/connect/start?service=todoist&account=main`, seen),
     at
   );
-  assert.equal(account, "main");
+  assert.deepEqual(account, { account: "main", attempt: "example-attempt" });
   assert.deepEqual(seen, [{ service: "todoist" }]);
   assert.equal(at.tabs.length, 1);
   assert.equal(at.tabs[0]?.opener, null);

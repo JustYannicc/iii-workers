@@ -29,7 +29,8 @@ import {
   stepsStep,
   stepsWorkersChanged,
 } from "../../src/contracts.ts";
-import { inWords, NOT_CONNECTED } from "./failure-words.ts";
+import { untilEnded } from "./attempt-state.ts";
+import { attemptWords, inWords, NOT_CONNECTED } from "./failure-words.ts";
 import { stepsForPage, withStepNames } from "./page-lists.ts";
 import { announcement } from "./state.ts";
 import { IDLE, keepsAsking, phaseOf, signInOf } from "./steps.ts";
@@ -112,6 +113,7 @@ export const renameProblems = Atom.make<Readonly<Record<string, string>>>(
  * Mounted by the rows; a reload starts with nothing said.
  */
 export const rowsSettle = Atom.make((get) => {
+  get.mount(stepAttempts);
   let seen: Readonly<Record<string, string>> = {};
   get.subscribe(
     stepRows,
@@ -471,3 +473,50 @@ export const renameStepAccount = consoleRuntime.fn<RenameAsked>()(
     }),
   { concurrent: true }
 );
+
+// A worker can stop an attempt while the page is waiting for a person. Only the
+// step driver advances it with sign_in_id. The attempt read never submits a step.
+const followStep = Atom.family(
+  ({ service, attempt }: { service: string; attempt: string }) =>
+    consoleRuntime
+      .atom((get) =>
+        Effect.gen(function* followingStep() {
+          const answer = yield* untilEnded(attempt);
+          const phase = get.once(phases)[service];
+          if (
+            phase === undefined ||
+            !("attempt" in phase) ||
+            phase.attempt !== attempt
+          ) {
+            return;
+          }
+          get.set(driveOf(service), Atom.Interrupt);
+          if (answer.state === "failed") {
+            const rows = Option.getOrUndefined(
+              AsyncResult.value(get.once(stepRows))
+            );
+            const name =
+              rows?.services.find((row) => row.id === service)?.name ??
+              "This service";
+            yield* setPhase(service, {
+              kind: "stopped",
+              why: attemptWords(answer.reason.key, name),
+            });
+            return;
+          }
+          yield* setPhase(service, IDLE);
+          if (answer.state === "done") {
+            get.refresh(stepRows);
+          }
+        })
+      )
+      .pipe(Atom.setIdleTTL(0))
+);
+
+const stepAttempts = Atom.make((get) => {
+  for (const [service, phase] of Object.entries(get(phases))) {
+    if ("attempt" in phase && phase.attempt !== undefined) {
+      get.mount(followStep({ service, attempt: phase.attempt }));
+    }
+  }
+});

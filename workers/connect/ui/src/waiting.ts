@@ -2,11 +2,12 @@
 // connect's published page, or for a web account in iii's Browser panel, where the person presses
 // Continue on the row once signed in; when it finishes (an account connected, a key linked, or one left
 // needing a person) connect raises connect::accounts::on-changed with the suite and the account.
-// That event, and nothing else (a renewal raises none), ends the wait.
+// The page also follows the attempt itself, including failures that raise no account event.
 import type { AccountEvent } from "../../src/contracts.ts";
 import type { Action } from "./suites.ts";
 
 export interface Waiting {
+  readonly attempt?: string;
   readonly retry?: Action;
   readonly suite: string;
   readonly name: string;
@@ -36,11 +37,16 @@ export const stopWaiting = (
 export const nameWaiting = (
   waiting: readonly Waiting[],
   suite: string,
-  account: string
+  account: string,
+  attempt: string
 ): readonly Waiting[] =>
   waiting.map((each) =>
-    each.suite === suite && each.account === undefined
-      ? { ...each, account }
+    each.suite === suite
+      ? {
+          ...each,
+          account: each.account ?? account,
+          attempt,
+        }
       : each
   );
 
@@ -57,10 +63,13 @@ export const inBrowserWaiting = (
   waiting: readonly Waiting[],
   suite: string,
   account: string,
-  service: string
+  service: string,
+  attempt: string
 ): readonly Waiting[] =>
   waiting.map((each) =>
-    each.suite === suite ? { ...each, account, inBrowser: { service } } : each
+    each.suite === suite
+      ? { ...each, account, attempt, inBrowser: { service } }
+      : each
   );
 
 /**
@@ -98,14 +107,21 @@ export interface WaitState {
 
 export type WaitAction =
   | { readonly type: "start"; readonly entry: Waiting }
-  | { readonly type: "name"; readonly suite: string; readonly account: string }
+  | {
+      readonly type: "name";
+      readonly attempt: string;
+      readonly suite: string;
+      readonly account: string;
+    }
   | {
       readonly type: "in-browser";
+      readonly attempt: string;
       readonly suite: string;
       readonly account: string;
       readonly service: string;
     }
   | { readonly type: "continued"; readonly wait: Waiting }
+  | { readonly type: "done"; readonly suite: string }
   | { readonly type: "stop"; readonly suite: string }
   | {
       readonly type: "event";
@@ -152,7 +168,12 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
     case "name": {
       return {
         ...state,
-        waiting: nameWaiting(state.waiting, action.suite, action.account),
+        waiting: nameWaiting(
+          state.waiting,
+          action.suite,
+          action.account,
+          action.attempt
+        ),
       };
     }
     case "in-browser": {
@@ -162,12 +183,20 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
           state.waiting,
           action.suite,
           action.account,
-          action.service
+          action.service,
+          action.attempt
         ),
       };
     }
     case "continued": {
       return withUndo(state, action.wait);
+    }
+    case "done": {
+      return {
+        ...state,
+        undo: withoutUndo(state, action.suite),
+        waiting: stopWaiting(state.waiting, action.suite),
+      };
     }
     case "stop": {
       return { ...state, waiting: stopWaiting(state.waiting, action.suite) };

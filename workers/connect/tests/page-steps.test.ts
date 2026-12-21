@@ -599,3 +599,50 @@ test("a new account's name and a Rename are checked as connect takes them", () =
   );
   assert.equal(whyNotStepTitle(ROW, unnamed, "Personal"), null);
 });
+
+test("a step waiting for input stops if the account was removed elsewhere", async ({
+  onTestFinished,
+}) => {
+  const console = fakeConsole((id) => {
+    if (id === "connect::steps::list") {
+      return { services: [ROW] };
+    }
+    if (id === "connect::steps::step") {
+      return {
+        account: "work",
+        ask: [{ kind: "code", label: "Code", name: "code" }],
+        attempt: "step-attempt",
+        sign_in_id: "si-2",
+      };
+    }
+    assert.equal(id, "connect::accounts::attempt");
+    return {
+      state: "failed",
+      service: SERVICE,
+      reason: { key: "steps.removed", text: "not the page's words" },
+    };
+  });
+  const registry = console.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(rowsSettle);
+  await Effect.runPromise(AtomRegistry.getResult(registry, stepRows));
+  const stopped = Promise.withResolvers<true>();
+  onTestFinished(
+    registry.subscribe(phases, (current) => {
+      if (current[SERVICE]?.kind === "stopped") {
+        stopped.resolve(true);
+      }
+    })
+  );
+  await drive(registry, { kind: "start", account: "work" });
+  await stopped.promise;
+  assert.deepEqual(asked(console, "connect::accounts::attempt"), [
+    { attempt: "step-attempt" },
+  ]);
+  assert.deepEqual(phaseIn(registry), {
+    kind: "stopped",
+    why: "The Chat account was removed.",
+  });
+});

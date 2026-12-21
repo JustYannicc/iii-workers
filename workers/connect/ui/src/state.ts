@@ -57,8 +57,10 @@ import {
 } from "../../src/contracts.ts";
 import { identityName } from "./account-name.ts";
 import { agentAdded, agentRevoked } from "./agents.ts";
+import { untilEnded } from "./attempt-state.ts";
 import { vouched, withNext } from "./declared.ts";
 import {
+  attemptWords,
   causeWords,
   GENERIC,
   inWords,
@@ -342,6 +344,10 @@ const whoIn = (
   return found === undefined ? undefined : identityName(found);
 };
 
+// Account events identify an account, not which tab finished. Use them as a fallback
+// when the page cannot follow the specific attempt.
+const unreadable = Atom.family((_attempt: string) => Atom.make(false));
+
 /**
  * Connect's account events, each handed to the waits, for as long as the waits are shown. The
  * stream is folded here rather than held in an atom, which keeps only the last of a burst.
@@ -350,6 +356,20 @@ const accountEvents = consoleRuntime.atom((get) =>
   events(accountChanged).pipe(
     Stream.runForEach((event) =>
       Effect.sync(() => {
+        const wait = get
+          .once(currentWaits)
+          .waiting.find(
+            (entry) =>
+              entry.suite === event.service && entry.account === event.account
+          );
+        if (
+          event.status !== "removed" &&
+          wait?.attempt !== undefined &&
+          !get.once(unreadable(wait.attempt))
+        ) {
+          get.refresh(followAttempt(wait.attempt));
+          return;
+        }
         const who = whoIn(get.once(snapshot), event.service, event.account);
         get.set(
           waitState,
@@ -362,6 +382,8 @@ const accountEvents = consoleRuntime.atom((get) =>
   )
 );
 
+const currentWaits = Atom.make(noWaits);
+
 /**
  * Sign-ins started here and not yet finished. Set it with a WaitAction (waiting.ts); connect's
  * account events end the waits they finish, and what they end is said out loud.
@@ -369,12 +391,12 @@ const accountEvents = consoleRuntime.atom((get) =>
 export const waitState: Atom.Writable<WaitState, WaitAction> = Atom.writable(
   (get) => {
     get.mount(signInOutcomes);
-    return noWaits;
+    return get(currentWaits);
   },
   (ctx, change) => {
     const before = ctx.get(waitState);
     const after = waits(before, change);
-    ctx.setSelf(after);
+    ctx.set(currentWaits, after);
     if (after.said !== null && after.said !== before.said) {
       ctx.set(
         announcement,
@@ -466,7 +488,7 @@ const signInInPanel = (
             [suite.id]: message,
           });
         },
-        onSuccess: ({ account, state }) => {
+        onSuccess: ({ account, state, attempt }) => {
           const who = whoIn(registry.get(snapshot), suite.id, account);
           const said =
             state === "connected"
@@ -478,6 +500,7 @@ const signInInPanel = (
               ? { suite: suite.id, type: "stop" }
               : {
                   account,
+                  attempt,
                   service: input.service,
                   suite: suite.id,
                   type: "in-browser",
@@ -588,11 +611,71 @@ const signInEndings = consoleRuntime.atom((get) =>
   )
 );
 
+// One read at a time for this exact wait. Changing the list keeps other rows' polls
+// alive. A late answer after Stop or Try again has no row to update.
+const followAttempt = Atom.family((attempt: string) =>
+  consoleRuntime
+    .atom((get) =>
+      Effect.gen(function* follow() {
+        const wait = get
+          .once(currentWaits)
+          .waiting.find((entry) => entry.attempt === attempt);
+        if (wait === undefined) {
+          return;
+        }
+        const { suite, name } = wait;
+        const fallback = unreadable(attempt);
+        get.mount(fallback);
+        const answer = yield* untilEnded(attempt, (available) => {
+          get.set(fallback, !available);
+        });
+        if (!get.once(currentWaits).waiting.includes(wait)) {
+          return;
+        }
+        if (answer.state === "failed") {
+          if (wait.inBrowser !== undefined) {
+            get.set(waitState, { type: "continued", wait });
+          }
+          const message = attemptWords(answer.reason.key, name);
+          get.set(problems, { ...get.once(problems), [suite]: message });
+          if (get.once(hereTabs)[suite] !== undefined) {
+            get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
+          }
+          get.set(
+            announcement,
+            nextAnnouncement(get.once(announcement), message)
+          );
+        }
+        if (answer.state === "done") {
+          const who = whoIn(get.once(snapshot), suite, answer.account);
+          get.refresh(snapshot);
+          get.set(
+            announcement,
+            nextAnnouncement(
+              get.once(announcement),
+              `${who === undefined ? name : `${name}: ${who}`} is connected.`
+            )
+          );
+        }
+        get.set(waitState, {
+          type: answer.state === "done" ? "done" : "stop",
+          suite,
+        });
+      })
+    )
+    .pipe(Atom.setIdleTTL(0))
+);
+
 // Sources that settle a waiting row. Mounting keeps each event stream alive without
 // resetting the waits whenever an event arrives.
 const signInOutcomes = Atom.make((get) => {
   get.mount(accountEvents);
   get.mount(signInEndings);
+  for (const wait of get(currentWaits).waiting) {
+    if (wait.attempt !== undefined) {
+      get.mount(followAttempt(wait.attempt));
+    }
+  }
 });
 
 /**
@@ -664,9 +747,14 @@ const signInHerePanel = (
       refused(notHereWords(answer.success.why) ?? GENERIC);
       return Option.none<HereOpened>();
     }
-    const { account, expires_at: expiresAt, tab } = answer.success;
+    const { account, attempt, expires_at: expiresAt, tab } = answer.success;
     registry.set(hereTabs, { ...registry.get(hereTabs), [suite.id]: tab });
-    registry.set(waitState, { account, suite: suite.id, type: "name" });
+    registry.set(waitState, {
+      account,
+      attempt,
+      suite: suite.id,
+      type: "name",
+    });
     // Connect may have said it ended before this answer came: that ending is this attempt's.
     const { [tab]: early, ...stillEarly } = registry.get(endedEarly);
     if (early !== undefined) {
@@ -843,14 +931,13 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
               [suite.id]: message,
             });
           },
-          onSuccess: (account) => {
-            if (account !== undefined) {
-              registry.set(waitState, {
-                account,
-                suite: suite.id,
-                type: "name",
-              });
-            }
+          onSuccess: ({ account, attempt }) => {
+            registry.set(waitState, {
+              account,
+              attempt,
+              suite: suite.id,
+              type: "name",
+            });
             registry.set(
               announcement,
               nextAnnouncement(

@@ -73,6 +73,7 @@ export type Phase =
       readonly signInId: string | undefined;
     }
   | (Showing & {
+      readonly attempt?: string;
       readonly account: string;
       readonly signInId: string;
     })
@@ -125,7 +126,9 @@ export const phaseOf = (shown: StepShown): Answered => {
       },
     };
   }
-  const at = { account: shown.account, signInId: shown.sign_in_id };
+  const step = { account: shown.account, signInId: shown.sign_in_id };
+  const at =
+    shown.attempt === undefined ? step : { ...step, attempt: shown.attempt };
   if ("ask" in shown) {
     return { phase: { ...at, fields: shown.ask, kind: "ask" } };
   }
