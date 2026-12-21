@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { beforeAll, test } from "vitest";
+
+// Run pick against a local origin. Only GitHub's API is simulated. The second read
+// happens after Git has returned a different commit for the pull ref.
+const gh = String.raw`#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const calls = fs.readFileSync("calls", "utf8").split("\n");
+const call = args.join(" ");
+fs.appendFileSync("calls", call + "\n");
+const again = calls.includes(call);
+const heads = JSON.parse(process.env.HEADS);
+const at = process.env.NOW;
+const comment = (n) => ({
+  id: n, by: "writer", body: "Queued to land at " + heads[n] + ".", at, updatedAt: at
+});
+const send = value => console.log(JSON.stringify(value));
+if (args.includes("graphql")) {
+  const nodes = Object.keys(heads).map(Number).map(number => ({
+    __typename: "PullRequest", number, state: "OPEN", updatedAt: at,
+    headRefOid: heads[number], baseRefName: "main", isDraft: false,
+    comments: { pageInfo: { hasPreviousPage: false }, nodes: [{
+      author: { login: "writer" }, authorAssociation: "OWNER", databaseId: number,
+      body: comment(number).body, createdAt: at, updatedAt: at
+    }] }
+  }));
+  send({ data: { repository: { pullRequests: {
+    nodes, pageInfo: { hasNextPage: false, endCursor: null }
+  } } } });
+} else if (call.includes("/permission")) {
+  console.log("write");
+} else if (call.includes("/comments?")) {
+  const n = Number(call.match(/issues\/(\d+)/)[1]);
+  send(comment(n));
+  if (again && n === 3) {
+    send({ ...comment(n), id: 30, body: "Not landed at " + heads[n] + ": cancelled." });
+  }
+} else if (args[0] === "pr") {
+  const n = Number(args[2]);
+  if (again && n === 10) {
+    console.error("gh: API rate limit exceeded (HTTP 403)");
+    process.exitCode = 1;
+  } else if (again && n === 4) {
+    console.error("gh: Internal Server Error (HTTP 500)");
+    process.exitCode = 1;
+  } else {
+    send({ baseRefName: "main", isDraft: false, state: again && n === 5 ? "CLOSED" : "OPEN",
+      headRefOid: again && n === 2 ? process.env.MOVED : heads[n] });
+  }
+} else if (call.includes("/statuses?")) {
+  send({ context: "build", state: again && call.includes(heads[6]) ? "pending" : "success" });
+}
+`;
+
+const pick = () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "lander-head-"));
+  const origin = path.join(directory, "origin");
+  const checkout = path.join(directory, "checkout");
+  const env = {
+    GIT_ALLOW_PROTOCOL: "file",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    HOME: directory,
+    PATH: [directory, path.dirname(process.execPath), process.env.PATH].join(
+      path.delimiter
+    ),
+  };
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Writer",
+        "-c",
+        "user.email=writer@example.org",
+        ...args,
+      ],
+      {
+        cwd,
+        env,
+        encoding: "utf-8",
+      }
+    ).trim();
+  const remote = (...args: string[]) => git(origin, ...args);
+  try {
+    mkdirSync(origin);
+    mkdirSync(checkout);
+    remote("init", "-q", "-b", "main");
+    remote("commit", "-qm", "base", "--allow-empty");
+    const base = remote("rev-parse", "HEAD");
+    const commit = (name: string, file = name) => {
+      remote("switch", "-qc", name, base);
+      writeFileSync(path.join(origin, file), name);
+      remote("add", file);
+      remote("commit", "-qm", name);
+      return remote("rev-parse", "HEAD");
+    };
+    const stale = commit("old");
+    const head = commit("topic");
+    const normal = commit("normal");
+    const missing = "f".repeat(40);
+    mkdirSync(path.join(origin, ".github/workflows"), { recursive: true });
+    const workflow = commit("workflow", ".github/workflows/ci.yml");
+    const heads = {
+      1: missing,
+      2: head,
+      3: head,
+      4: head,
+      5: head,
+      6: commit("pending"),
+      7: head,
+    };
+    for (const number of Object.keys(heads)) {
+      remote("update-ref", `refs/pull/${number}/head`, stale);
+    }
+    remote("update-ref", "refs/pull/8/head", normal);
+    remote("update-ref", "refs/pull/9/head", stale);
+    remote("update-ref", "refs/pull/10/head", stale);
+    git(checkout, "init", "-q", "-b", "main");
+    git(checkout, "remote", "add", "origin", origin);
+    writeFileSync(path.join(directory, "gh"), gh, { mode: 0o755 });
+    const read = (file: string) =>
+      readFileSync(path.join(checkout, file), "utf-8");
+    const run = (queued: Record<number, string>) => {
+      for (const file of ["calls", "summary", "output"]) {
+        writeFileSync(path.join(checkout, file), "");
+      }
+      const log = execFileSync(
+        process.execPath,
+        [path.resolve("scripts/lander.ts"), "pick"],
+        {
+          cwd: checkout,
+          encoding: "utf-8",
+          env: {
+            ...env,
+            GITHUB_OUTPUT: path.join(checkout, "output"),
+            GITHUB_REPOSITORY: "owner/repo",
+            GITHUB_RUN_ID: "42",
+            GITHUB_STEP_SUMMARY: path.join(checkout, "summary"),
+            HEADS: JSON.stringify(queued),
+            MOVED: stale,
+            NOW: new Date().toISOString(),
+          },
+        }
+      );
+      const tree = remote(
+        "for-each-ref",
+        "--format=%(tree)",
+        "refs/heads/land-queue/train-42-1"
+      );
+      return {
+        calls: read("calls"),
+        log,
+        output: read("output"),
+        summary: read("summary"),
+        tree,
+      };
+    };
+    const ordinary = run({ 8: normal });
+    const limited = run({ 8: normal, 10: head });
+    const blocked = run({ 9: workflow });
+    const recovered = run(heads);
+    return {
+      blocked,
+      head,
+      limited,
+      missing,
+      normal,
+      ordinary,
+      recovered,
+      stale,
+      tree: remote("rev-parse", `${head}^{tree}`),
+      workflow,
+    };
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+let result: ReturnType<typeof pick>;
+beforeAll(() => {
+  result = pick();
+});
+
+test("a matching pull ref needs only the usual candidate read", () => {
+  const { normal, ordinary } = result;
+  assert.equal(ordinary.calls.match(/pr view 8 /gu)?.length, 1);
+  assert.ok(ordinary.output.includes(`"head":"${normal}","number":8`));
+});
+
+test("a stale pull ref proves the queued commit and pushes its tree", () => {
+  const { recovered, head, tree, stale } = result;
+  assert.ok(
+    recovered.output.includes(`"head":"${head}","number":7`),
+    recovered.log
+  );
+  assert.ok(recovered.output.includes(`"tree":"${tree}"`));
+  assert.equal(recovered.tree, tree);
+  assert.ok(!recovered.output.includes(stale));
+});
+
+test("a missing commit is visible and does not block the next entry", () => {
+  const { recovered, missing } = result;
+  assert.match(recovered.log, /::warning.*#1 /u);
+  assert.ok(recovered.summary.includes(missing));
+  assert.match(recovered.log, /#7: .*prefix-1/u);
+});
+
+test("movement, cancellation, a failed read, closure and pending CI cannot use a stale ref", () => {
+  const { recovered } = result;
+  assert.match(recovered.log, /#2 .*moved/u);
+  assert.equal(recovered.calls.match(/issues\/3\/comments\?/gu)?.length, 2);
+  for (const number of [2, 4, 5, 6, 7]) {
+    assert.equal(
+      recovered.calls.match(new RegExp(`pr view ${number} `, "gu"))?.length,
+      2
+    );
+  }
+  assert.doesNotMatch(recovered.calls, /body=Not landed/u);
+  assert.doesNotMatch(recovered.output, /"number":[1-6]/u);
+});
+
+test("a workflow change behind a stale ref still needs a manual merge", () => {
+  const { blocked, workflow } = result;
+  assert.ok(
+    blocked.calls.includes(
+      `body=Not landed at ${workflow}: it changes GitHub workflows`
+    )
+  );
+  assert.equal(blocked.tree, "");
+  assert.equal(blocked.output, "");
+});
+
+test("a rate limit during fallback pauses before cleanup or staging any ready head", () => {
+  const { limited, ordinary } = result;
+  assert.equal(limited.output, "paused=true\n");
+  assert.equal(limited.tree, ordinary.tree);
+  assert.match(limited.log, /git_push=0/u);
+  assert.doesNotMatch(limited.calls, /body=Not landed/u);
+});
