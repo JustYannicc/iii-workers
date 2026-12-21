@@ -196,8 +196,9 @@ const close = (input: Seal, observe?: Observe) =>
     const decoded = yield* decodeSeal(input).pipe(Effect.mapError(invalid));
     const { bucket } = decoded;
     if (
-      decoded.poolDaySafe !== undefined &&
-      usageDay(bucket)?.to !== bucket + quarter
+      (decoded.poolDaySafe === true && decoded.witnessVersion !== 1) ||
+      (decoded.poolDaySafe !== undefined &&
+        usageDay(bucket)?.to !== bucket + quarter)
     ) {
       return yield* invalid();
     }

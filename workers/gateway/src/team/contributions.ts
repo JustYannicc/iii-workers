@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 import type { Principal } from "access/client";
 import { Schema } from "effect";
-import type { Seal, Turn } from "ledger/contracts";
+import type { Delivery, Seal, Turn } from "ledger/contracts";
 
 export interface DirectoryEvidence {
   readonly directoryRevision: Principal["directoryRevision"];
@@ -68,13 +68,15 @@ export const dayContributions = (range: { from: number; to: number }) => {
   let pool: Witnesses | undefined = group();
   return {
     ...range,
-    add(caller: string, checked: DirectoryEvidence | undefined) {
+    observe(checked: DirectoryEvidence | undefined) {
       const current = checked && mark(checked);
       if (!current || (directory && current !== directory)) {
         pool = undefined;
         return;
       }
       directory = current;
+    },
+    add(caller: string) {
       pool?.add(caller);
     },
     get enough() {
@@ -83,10 +85,32 @@ export const dayContributions = (range: { from: number; to: number }) => {
   };
 };
 
-// Count committed admissions from checked turns, independently of their
-// eventual outcome. Keep one instance per quarter and discard it at close.
+// Bind each settlement to its admission without retaining a caller per
+// delivery. Even two admissions by the same owner have unrelated tags.
+const binding = (
+  key: Uint8Array,
+  { deliveryId, turn }: Delivery,
+  caller: string
+) =>
+  createHmac("sha256", key)
+    .update(
+      JSON.stringify([
+        deliveryId.toLowerCase(),
+        turn.bucket,
+        turn.team,
+        turn.provider,
+        turn.model,
+        caller,
+      ])
+    )
+    .digest("hex");
+
+const cellKey = ({ team, provider, model }: Turn) =>
+  JSON.stringify([team, provider, model]);
 export class Contributions {
   #interval: (DirectoryEvidence & { readonly bucket: number }) | undefined;
+  readonly #key = randomBytes(32);
+  readonly #pending = new Map<string, string>();
   private withheld = false;
   private readonly pool = group();
   private readonly teams = new Map<string, Witnesses>();
@@ -95,7 +119,8 @@ export class Contributions {
     { target: Pick<Turn, "team" | "provider" | "model">; members: Witnesses }
   >();
 
-  add(turn: Turn, caller: string, evidence?: DirectoryEvidence) {
+  admit(delivery: Delivery, caller: string, evidence?: DirectoryEvidence) {
+    const { turn, deliveryId } = delivery;
     // Re-enrollment can assign a new owner ID to the same person. Never
     // combine witnesses across directory changes, even after reaching three.
     const { bucket, team, provider, model } = turn;
@@ -121,17 +146,43 @@ export class Contributions {
       directoryRevision: revision,
       directoryHistory: history,
     };
-    this.pool.add(caller);
+    // A cell containing only denials or retries still needs coverage.
+    this.#pending.set(
+      deliveryId.toLowerCase(),
+      binding(this.#key, delivery, caller)
+    );
     const members = this.teams.get(team) ?? group();
-    members.add(caller);
     this.teams.set(team, members);
-    const key = JSON.stringify([team, provider, model]);
+    const key = cellKey(turn);
     const cell = this.cells.get(key) ?? {
       target: { team, provider, model },
       members: group(),
     };
-    cell.members.add(caller);
     this.cells.set(key, cell);
+    return true;
+  }
+
+  complete(delivery: Delivery, caller: string) {
+    const id = delivery.deliveryId.toLowerCase();
+    const tag = this.#pending.get(id);
+    this.#pending.delete(id);
+    const { turn } = delivery;
+    if (
+      this.withheld ||
+      tag === undefined ||
+      !validCaller(caller) ||
+      tag !== binding(this.#key, delivery, caller) ||
+      !turn.final ||
+      turn.status === "denied" ||
+      turn.input === null ||
+      turn.output === null ||
+      turn.input + turn.output <= 0
+    ) {
+      return false;
+    }
+    this.pool.add(caller);
+    this.teams.get(turn.team)?.add(caller);
+    this.cells.get(cellKey(turn))?.members.add(caller);
     return true;
   }
 
@@ -147,10 +198,18 @@ export class Contributions {
 
   certificate(bucket: number): Seal {
     if (this.withheld || (this.#interval && this.#interval.bucket !== bucket)) {
-      return { bucket, poolSafe: false, teams: [], segments: false, cells: [] };
+      return {
+        bucket,
+        witnessVersion: 1,
+        poolSafe: false,
+        teams: [],
+        segments: false,
+        cells: [],
+      };
     }
     return {
       bucket,
+      witnessVersion: 1,
       cells: [...this.cells.values()].flatMap(({ target, members }) =>
         members.enough ? [{ ...target }] : []
       ),

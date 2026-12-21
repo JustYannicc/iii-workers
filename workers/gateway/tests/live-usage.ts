@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import {
@@ -13,7 +13,8 @@ import {
   fenced,
   release,
 } from "iii-effect-adapters/generation";
-import type { Turn } from "ledger/contracts";
+import { bucketTime, quarter } from "ledger/contracts";
+import type { Seal, Turn } from "ledger/contracts";
 import { day, record, retentionTime } from "ledger/ingest";
 
 import { openOutbox } from "../src/team/outbox.ts";
@@ -28,13 +29,14 @@ assert.ok(
     password !== undefined &&
     password.length > 0
 );
-const pg = PgClient.layer({
+const connection = {
   database: "postgres",
   host: "127.0.0.1",
   port,
   username: "postgres",
   password: Redacted.make(password),
-});
+};
+const pg = PgClient.layer(connection);
 const ticket = () => ({
   id: randomUUID(),
   provider: "lab",
@@ -161,5 +163,115 @@ const program = Effect.gen(function* proveUsage() {
   assert.deepEqual(yield* sql`SELECT * FROM gateway_outbox`, []);
   assert.equal(yield* recovered.flush, 0);
   assert.equal(yield* recovered.expiredPending, true);
+  yield* release(replacement);
 });
 await Effect.runPromise(program.pipe(Effect.provide(pg)));
+
+// Give this one session a controllable database clock. The outbox, locks,
+// commit callbacks, delivery and seal all run on PostgreSQL.
+const certificates = Effect.gen(function* proveCertificates() {
+  const sql = yield* SqlClient.SqlClient;
+  const first = bucketTime(yield* retentionTime) + 2 * quarter;
+  yield* sql`CREATE SCHEMA fixture`;
+  yield* sql`CREATE TABLE fixture.instant (millis bigint)`;
+  yield* sql`INSERT INTO fixture.instant VALUES (${first - quarter})`;
+  yield* sql`CREATE FUNCTION fixture.clock_timestamp() RETURNS timestamptz
+    LANGUAGE sql AS 'SELECT to_timestamp(millis / 1000.0) FROM fixture.instant'`;
+  yield* sql`SET search_path TO public, fixture, pg_catalog`;
+  const token = yield* acquire("example", randomUUID(), 6 * quarter);
+  const writer = yield* openOutbox(token);
+  const setTime = (millis: number) =>
+    Effect.andThen(
+      sql`UPDATE fixture.instant SET millis=${millis}`,
+      TestClock.setTime(millis)
+    );
+  const evidence = { directoryRevision: 1, directoryHistory: "a".repeat(64) };
+  const answer = {
+    input: 1,
+    output: 0,
+    cacheRead: null,
+    cacheWrite: null,
+    firstTokenMs: null,
+    generationMs: null,
+    failed: false,
+  };
+  const people = [randomUUID(), randomUUID(), randomUUID()];
+  for (const qualifies of [false, true]) {
+    const bucket = qualifies ? first + quarter : first;
+    yield* setTime(bucket + 1000);
+    for (const [index, caller] of people.entries()) {
+      const attempt = ticket();
+      yield* fenced(token, writer.begin(attempt, "team", caller, 0, evidence));
+      const finish = writer.finish(
+        attempt.id,
+        "ok",
+        answer,
+        "terminal",
+        caller
+      );
+      if (!qualifies && index === 2) {
+        assert.equal(
+          yield* Effect.flip(
+            fenced(token, Effect.andThen(finish, Effect.fail("rollback")))
+          ),
+          "rollback"
+        );
+        yield* fenced(
+          token,
+          writer.finish(attempt.id, "throttled", answer, "reselecting", caller)
+        );
+        yield* fenced(token, writer.finish(attempt.id, "denied"));
+      } else {
+        yield* fenced(token, finish);
+      }
+    }
+    const pending = yield* sql`SELECT to_jsonb(o) FROM gateway_outbox o`;
+    assert.equal(yield* writer.flush, 3);
+    yield* setTime(bucket + quarter);
+    assert.equal(yield* writer.certify, true);
+    const [row] = yield* sql<{
+      certificate: Seal;
+    }>`SELECT certificate, cells FROM ledger_intervals WHERE bucket=${bucket}`;
+    assert.equal(row?.certificate.witnessVersion, 1);
+    assert.equal(row.certificate.poolSafe, qualifies);
+    const attempts = yield* sql`SELECT to_jsonb(a) FROM ledger_attempts a`;
+    for (const caller of people) {
+      assert.ok(!JSON.stringify([pending, attempts, row]).includes(caller));
+    }
+  }
+
+  // A replacement must skip its opening quarter, even with three completions.
+  const partial = first + 2 * quarter;
+  yield* setTime(partial + 1000);
+  yield* release(token);
+  const next = yield* acquire("example", randomUUID(), 2 * quarter);
+  const replacement = yield* openOutbox(next);
+  for (const caller of people) {
+    const attempt = ticket();
+    yield* fenced(
+      next,
+      replacement.begin(attempt, "team", caller, 0, evidence)
+    );
+    yield* fenced(
+      next,
+      replacement.finish(attempt.id, "ok", answer, "terminal", caller)
+    );
+  }
+  assert.equal(yield* replacement.flush, 3);
+  yield* setTime(partial + quarter);
+  assert.equal(yield* replacement.certify, false);
+  assert.deepEqual(
+    yield* sql`SELECT 1 FROM ledger_intervals WHERE bucket=${partial}`,
+    []
+  );
+});
+await Effect.runPromise(
+  certificates.pipe(
+    Effect.provide(
+      Layer.merge(
+        TestClock.layer(),
+        PgClient.layer({ ...connection, maxConnections: 1 })
+      )
+    )
+  )
+);

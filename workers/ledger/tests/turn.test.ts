@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { test } from "vitest";
 
 import { accumulate, empty, merge, totals } from "../src/aggregate.ts";
-import { bucketTime, latencyBucket, quarter } from "../src/contracts.ts";
+import { bucketTime, latencyBucket, quarter, Seal } from "../src/contracts.ts";
 import type { Turn } from "../src/contracts.ts";
 import { validate } from "../src/ingest.ts";
 import { comparePrices, estimate, snapshot } from "../src/prices.ts";
@@ -241,5 +241,16 @@ test("the pinned comparison aggregates across retries and fails closed for a los
     assert.equal(merged.allFreshUsd, null);
     assert.equal(merged.cacheSavingsUsd, null);
     assert.ok(merged.estimatedUsd !== null);
+  }
+});
+
+test("strict seal decoding preserves legacy evidence without upgrading it", () => {
+  const read = Schema.decodeUnknownSync(Seal, { onExcessProperty: "error" });
+  const legacy = { bucket: 0, poolSafe: true, poolDaySafe: true, teams: [] };
+  assert.deepEqual(read(legacy), legacy);
+  const current = { ...legacy, witnessVersion: 1 };
+  assert.deepEqual(read(current), current);
+  for (const witnessVersion of [0, 2, null, "1", true]) {
+    assert.throws(() => read({ ...legacy, witnessVersion }));
   }
 });
