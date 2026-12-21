@@ -53,6 +53,7 @@ const constraint = (binding: ProjectionReplayResult | undefined) => {
 // be classified, for example when it is disconnected.
 const missingAccounts = (
   capture: Reading,
+  unsupported: number,
   routes: readonly RouteReading[],
   now: number
 ) => {
@@ -94,6 +95,9 @@ const missingAccounts = (
       return;
     }
   }
+  if (unsupported > 0) {
+    return { measured, unsupported, unknown };
+  }
   return unknown > 0 ? { measured, unknown } : undefined;
 };
 
@@ -105,7 +109,11 @@ const observation = (
     return { provider, state: "waiting", observedAt: null };
   }
   const routes = inventoryNow.routes.filter((r) => r.provider === provider);
+  const unsupported =
+    inventoryNow.unmeasured?.find((row) => row.provider === provider)?.slots ??
+    0;
   if (
+    unsupported > 0 ||
     inventoryNow.unavailable === true ||
     !routes.length ||
     routes.some(
@@ -116,7 +124,7 @@ const observation = (
         !r.windows.length
     )
   ) {
-    const accounts = missingAccounts(inventoryNow, routes, now);
+    const accounts = missingAccounts(inventoryNow, unsupported, routes, now);
     return accounts
       ? {
           provider,
