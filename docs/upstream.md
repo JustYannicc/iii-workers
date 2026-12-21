@@ -52,7 +52,9 @@ Status: **pr** to evloghq/evlog (`packages/evlog/src/effect`, with a test).
 
 Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), merged as `c93f222`.
 
-The Node SDK builds a handler's failure body itself (`handlerErrorBody`, `observable.ts:95-102`): `{ code: "invocation_failed", message, stacktrace }`, whatever was thrown, so a typed failure's code is lost and its stack reaches the caller. `deliverErrorBody` (`:109-120`) already keeps the code of a thrown `InvocationError`; the Go (`client.go:1904-1915`) and Rust (`dispatch.rs:278-300`) SDKs keep a typed error's code, and Go's comment says Node does too. Keeping it in Node and Python brings them level. A structured `data` field needs the protocol's `ErrorBody` (`engine/src/protocol.rs:1463`) and belongs in an issue (#2634 adds a `details` field for another reason). Removes most of `iii-effect`'s `src/wire.ts`, the JSON-in-the-message convention.
+The Node and Python SDKs on `main` preserve the code of an `InvocationError` thrown by a handler. The Node releases `0.28.0` and `0.28.1-rc.1` still return `invocation_failed` for that case.
+
+A code alone cannot carry a typed failure's fields. [The wire tests](../packages/iii-effect/tests/wire.test.ts) round-trip a failure with its numeric limit using the JSON envelope in `iii-effect`. [iii-hq/iii#2749](https://github.com/iii-hq/iii/pull/2749) added optional JSON `error.details` to `feat/effects`. The envelope remains necessary until the engine and SDKs in use can carry those fields end to end.
 
 ### Say which namespace an invocation runs in
 
@@ -70,13 +72,15 @@ The Node SDK reconnects and replays registrations by itself but reports neither 
 
 Status: **pr** to iii-hq/iii (`sdk/packages/node/iii/src/iii.ts`), opened with a short issue first: it adds public API.
 
-A `FUNCTION_NAMESPACE_CONFLICT` refusal is only logged with `logWarn` (`iii.ts:2523-2531`) and leaves the worker connected, so a worker whose functions were all refused looks healthy; there is no per-function state. A refusal callback or a per-function state would replace `iii-effect`'s `src/ownership.ts`, which asks `engine::functions::list` after each connection. Separately, an unknown refusal code is fatal (`:2547-2548`), which is right, and its message could say to upgrade the SDK.
+The Node SDK tells the function's observer machinery about `FUNCTION_NAMESPACE_CONFLICT`, logs a warning and keeps the worker connected. The worker needs a public way to learn which registration failed. [The ownership check](../packages/iii-effect/src/ownership.ts) reports an ID listed under another worker but accepts a missing ID. That check alone cannot demonstrate delivery of a refusal event.
 
 ### The first call on a new connection arrives without its caller's name
 
 Status: **pr** to iii-hq/iii (engine), once checked on the current release.
 
 A call a worker makes within milliseconds of connecting arrives with `caller = { worker_id }` and no `worker_name`. The Node SDK sends the name in an `engine::workers::register` call when the socket opens, then flushes its queued calls at once. The engine holds a new connection's registrations until that register call resolves (`NamespaceState`, `begin_namespace_resolution` in `engine/src/engine/mod.rs`), but dispatches its invocations at once. `InvocationCtx::from_connection` (`engine/src/observer/context.rs`) stamps `worker_name` from the registry entry, which has no name yet.
+
+[The connection tests](../packages/iii-effect/tests/connection-name.test.ts) use a fake engine that delays the name until the test releases it. They cover the first call with and without the gate and the wait after a reconnect.
 
 Measured on iii 0.27.1 with Node `iii-sdk` 0.27.1, 30 fresh connections per case:
 
@@ -109,11 +113,13 @@ Status: **pr** to iii-hq/iii, Node SDK first (`iii.ts` close handler rejects pen
 
 A call in flight when the engine died returned only after its full timeout (`TIMEOUT` after 60004 ms, 0.27.1), while a call whose callee's worker was killed failed within milliseconds. The socket close handler schedules a reconnect and leaves pending calls waiting (`iii.ts:2269-2281`); only `shutdown` rejects them. The Rust, Python and Go SDKs do the same. Rejecting them at once with a distinct code (`connection_lost`) lets a caller retry or give up knowing the outcome is unknown. Related: #2640, #1927.
 
+[The session tests](../packages/iii-effect/tests/session-faults.test.ts) model writes that took effect before their replies were lost. They illustrate why a disconnect leaves the outcome uncertain. They do not exercise a live socket disconnect.
+
 ### Keep a function's payloads out of traces
 
 Status: **filed** [iii-hq/iii#2744](https://github.com/iii-hq/iii/pull/2744), open.
 
-It covers the Rust SDK: `RegisterFunction::trace_payloads(false)` and `trace_payloads_when(|input| …)` keep a function's payloads off its own `execute` span. The Node, Python and Go SDKs still have only `III_DISABLE_TRACE_PAYLOADS`.
+The pull request lets a function in the Rust, Node, Python and Go SDKs keep input and output off its own `execute` span for every call or decide per call based on the input. `III_DISABLE_TRACE_PAYLOADS` still takes precedence for the whole process.
 
 The Node SDK records every handler's input and output on its `execute` span unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process (`iii.ts:689-726`; Rust `dispatch.rs:157-171`), and redacts by key name only (`helpers/.../payload.ts:23-44`; the engine the same, #2564). `observable: false` is documented for "one whose payloads carry credentials" (`iii-types.ts:339-343`) yet does not stop capture. A `Schema.Redacted` field crosses a call as its plaintext like any other string, so the key rule decides whether it reaches the trace store (`iii-effect/tests/across-call-redacted.test.ts`). Upstream's own `secrets` worker turns payloads off for its whole process (`secrets/src/main.rs:35`), as `connect` here does; the harness, a Rust worker, records the user's message on `harness::send`'s span, kept 30 days. `llm-router`, `session-manager` and `database` keep payloads on (only `database`'s connection functions are `observable: false`), so a worker that embeds a person's text (`router::embed`), stores it as conversation entries, or writes and reads it through `database::execute` and `query` puts it in their spans however careful it is itself; `chat-history` keeps its index in a SQLite file of its own and leaves search by meaning off by default for that reason. Honouring `observable: false` in capture, or a per-function switch, and redacting fields a schema marks `writeOnly` or `format: "password"`, would keep payloads where they are safe. Related: #2563, #2564, #2627.
 
@@ -183,13 +189,51 @@ Status: **pr** to iii-hq/iii (`sdk/packages/node/iii`, channels).
 
 A channel is pumped after the invocation's result is sent (iii-sdk 0.27.1), so the writer's invocation and wide event close before the reader reads anything, and nothing reports whether the stream then finished, lost its reader or aborted: every writer's event said `success` in 0 to 7 ms in all three cases (`iii-effect-adapters/live/map-stream-backpressure.ts`). A promise or callback on a returned stream, settled with how its channel closed, would let a wrapper record the stream's end on a second event.
 
+## To iii: SDKs for apps
+
+### Keep an incoming trace across a Node handler
+
+Status: **filed** [iii-hq/iii#2835](https://github.com/iii-hq/iii/pull/2835), open.
+
+With SDK tracing disabled, the Node SDK can lose the caller's trace ID or change its sampling decision. The proposed change carries a valid version `00` W3C `traceparent` through asynchronous handlers and outgoing SDK calls without recording a span.
+
+### Reject duplicate function IDs in an interface file
+
+Status: **filed** [iii-hq/iii#2836](https://github.com/iii-hq/iii/pull/2836), open against `feat/effects`.
+
+When two entries in `interface.json` name the same function, their order decides which effects and schemas the SDK uses. The proposed Node, Go, Python and Rust readers warn once and register functions without metadata from the invalid file.
+
+### Run the Node SDK in an Electron app
+
+Status: **filed** [iii-hq/iii#2830](https://github.com/iii-hq/iii/pull/2830), open.
+
+The example runs `iii-sdk` in Electron's main process. A sandboxed preload exposes five typed methods to the renderer. The main process checks the calling frame, reads the native theme, observes results and streams a grayscale ramp in bounded chunks.
+
+### Generate typed worker clients from a function catalog
+
+Status: **filed** [iii-hq/iii#2833](https://github.com/iii-hq/iii/pull/2833), open.
+
+The proposed generator reads a saved `engine::functions::info` batch and produces TypeScript clients for Node and browsers, plus Swift and Kotlin clients for the bindings proposed in [#2821](https://github.com/iii-hq/iii/pull/2821). Its `--check` mode reports missing or stale files without rewriting them.
+
+### Swift and Kotlin bindings for the Rust SDK
+
+Status: **filed** [iii-hq/iii#2821](https://github.com/iii-hq/iii/pull/2821), open.
+
+The proposed SDKs use UniFFI to expose the Rust SDK to Swift and Kotlin applications, so both can share its implementation of the engine protocol.
+
+### Bound React Native streams and show how Expo handles app state
+
+Status: **filed** [iii-hq/iii#2827](https://github.com/iii-hq/iii/pull/2827), open.
+
+On React Native sockets without a finite `bufferedAmount`, the proposed `iii-browser-sdk` change limits each writer to 1 MiB or 1,024 frames over its lifetime. Each reader has the same limits on unread data. The Expo example shows how to close a connection when the app enters the background and reconnect when it returns.
+
 ## To iii: the engine
 
 ### Bind worker names to authenticated RBAC sessions
 
-Status: **filed** [iii-hq/iii#2763](https://github.com/iii-hq/iii/issues/2763), open.
+Status: **filed** [iii-hq/iii#2822](https://github.com/iii-hq/iii/pull/2822), open. Addresses [#2763](https://github.com/iii-hq/iii/issues/2763).
 
-A worker name is leased to one live connection, but an RBAC auth function can grant namespaces and a function-ID prefix, not names. The issue proposes an optional worker-name constraint in the auth result, checked when `engine::workers::register` grants the lease, unchanged when not configured.
+The proposed `worker_names` field lists the exact names an RBAC session may register. The engine checks the name it will store before granting a lease or waiting for one. An empty list permits no name. Omitting the field or returning `null` preserves current behaviour.
 
 ### Give each console page its own realm and connection
 
@@ -207,7 +251,9 @@ An optional `writers` list on a configuration entry; while it is set, `configura
 
 Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open.
 
-The write-up is [below](#logs-filter-by-attribute-keep-more-than-1000); it is also where every engine change wide events need is grouped.
+The [original request](#logs-filter-by-attribute-keep-more-than-1000) covers filters, eviction reporting, a cursor and disk retention. Filters and eviction reporting have merged. [#2825](https://github.com/iii-hq/iii/pull/2825) adds the cursor.
+
+**Disk retention remains open.** Should the engine offer opt-in log storage with independent age and byte limits, or should a worker archive what it reads? A cursor can reveal a gap, but a worker cannot recover unread records lost when the engine restarts. An engine archive would need bounded writes, a clear operation that also accounts for pending writes, and tests for restarts, disk limits and gaps.
 
 ### Filter `engine::logs::list` by attribute and service name
 
@@ -229,9 +275,9 @@ Part of #2697. The response counts the records the store evicted or cleared (`ev
 
 ### A cursor on `engine::logs::list`
 
-Status: **pr** to iii-hq/iii (`engine/src/workers/observability/otel.rs`, `mod.rs`).
+Status: **filed** [iii-hq/iii#2825](https://github.com/iii-hq/iii/pull/2825), open.
 
-Part of #2697. A sequence number on each record and `after: <sequence>`, so a reader can ask for everything since it last looked without paging over a store that shifts.
+Part of #2697. A reader can pass `after` to resume in arrival order from the last `sequence` it processed. The response includes `store_id` to detect a new store and `newest_evicted_sequence` to tell whether unread records might have been lost.
 
 ### Keep SDK metrics beyond the engine's memory
 
@@ -325,9 +371,11 @@ Status: **pr** to iii-hq/iii (`engine/src/cli`): a version argument on `iii upda
 
 ### `compose::update`: a dry run
 
-Status: **pr** to iii-hq/iii (`crates/iii-compose`): prepared as `compose::update-check` on the fork branch `feat/compose-update-check`, not filed yet.
+Status: **filed** [iii-hq/iii#2826](https://github.com/iii-hq/iii/pull/2826), open.
 
-`compose::update` cannot say what it would change without changing it, so a host that wants to see or log what an update would move before running it resolves versions itself. The change adds `compose::update-check` beside it, as `compose::engine-check` sits beside `compose::engine-update`: it takes the update's `file`, `worker` and `workers`, runs the update's own resolution (one shared function, not a second resolver), and answers for each worker the locked version, the version it would get, the selector the file would declare, and why it stays (`current`, `pinned`, `path`, `not_requested`, `unreached`), writing, downloading and restarting nothing. Checked again at iii `ccc8151`: no dry run, plan or check exists for workers; `compose::engine-check` covers only the engine. A bare `compose::update` declares `latest` for every package it selects: only a named worker stays inside the selector the file declares.
+At [`3e1e4e9`](https://github.com/iii-hq/iii/blob/3e1e4e9b839ad076488dbe52233e36aaa3b08986/crates/iii-compose/src/remote.rs#L2198), `compose::engine-check` previews an engine update. There is no equivalent for workers. A host that wants to preview a worker update has to repeat Compose's selection and version resolution. For example, a bare update selects `latest` for ordinary package roots, while a named worker without a version keeps its declared selector. The sandbox adapter follows its own version range.
+
+The proposed check takes the same `file`, `worker` and `workers` as `compose::update` and shares its resolver. It would report the locked and proposed versions, the resulting selector and why a worker would stay put, without downloading packages, writing files or restarting workers.
 
 ### Publish dates, and a minimum age on `compose::update`
 
@@ -348,6 +396,12 @@ Status: **pr** to iii-hq/iii (`engine/src/cli/cli_call`).
 `iii call` prints the result but not the trace id of the call it made, so finding that call's logs and spans takes a time-window search. `scripts/call.ts` here exists only to print it; printing it (on stderr, or with a flag) would let it go.
 
 ## To iii-hq/workers, by worker
+
+### Compare a worker's permission rules with its captured function IDs
+
+Status: **pr** to iii-hq/workers (opt-in report).
+
+A renamed function can leave a stale rule in `iii-permissions.yaml`. The interface collector checks schemas, and the approval gate tests specific policies. A worker could opt into a report that uses the gate's parser to flag exact IDs in its own namespace missing from its captured interface. Allow explicit exceptions for dynamic registrations. Global policies, cross-worker rules and patterns need separate treatment.
 
 ### A released worker reports the previous release's version
 
@@ -727,6 +781,24 @@ Status: **issue** to iii-hq/workers (`memory`).
 
 `memory` searches only what it stores (`config.rs:26`: `data_dir` is its only store setting), so a person's own notes cannot take part without being copied in, where extraction and consolidation may retire them. In the shape `judge` uses: a source registers `memory-<source>::recall { query, limit }` answering cited hits; `memory::recall` and its hook fan out and merge them, read-only. `obsidian` here would offer `memory-obsidian::recall`.
 
+### `ade`: let a configuration form ask Settings to close
+
+Status: **filed** [iii-hq/workers#2434](https://github.com/iii-hq/workers/pull/2434), open.
+
+A form that opens its worker's page can leave the new pane hidden behind Settings. The proposed `requestCloseSettings` callback lets a form request the same check for unsaved changes as the workspace's Close button.
+
+### `ade`: tell a worker page when its pane is visible
+
+Status: **filed** [iii-hq/workers#2436](https://github.com/iii-hq/workers/pull/2436), open.
+
+Switching tabs inside a pane leaves inactive pages mounted. The proposed `PageRenderProps.visible` lets a page dismiss a dialog or pause work when its tab or column disappears, independently of browser focus.
+
+### `ade`: focus a page that loads after its pane
+
+Status: **filed** [iii-hq/workers#2437](https://github.com/iii-hq/workers/pull/2437), open.
+
+PageDown can do nothing after a reload until someone clicks inside the page. The proposed fix waits for the saved layout and the visible page's `data-autofocus` target, leaving focus alone if the user has already moved it.
+
 ### `ade`: a form from the schema
 
 Status: **issue** to iii-hq/workers (`ade`).
@@ -859,9 +931,15 @@ Status: **filed** [iii-hq/workers#2383](https://github.com/iii-hq/workers/pull/2
 
 ### Choose which gateway tools `mcp-server` offers
 
-Status: **filed** [iii-hq/workers#2254](https://github.com/iii-hq/workers/issues/2254), open.
+Status: **filed** [iii-hq/workers#2417](https://github.com/iii-hq/workers/pull/2417), open. Addresses [#2254](https://github.com/iii-hq/workers/issues/2254), also open.
 
-The issue asks for a list of gateway tools to offer and an `allow_void` switch to disable fire-and-forget calls. Discovery and dispatch should honour the same settings.
+The proposed `tools` setting selects the gateway tools a client can discover and call. Omitting it keeps all tools available. Setting `allow_void: false` disables fire-and-forget calls. The same settings apply to initialization instructions, discovery and dispatch.
+
+### Limit `mcp-server` reads per client
+
+Status: **filed** [iii-hq/workers#2418](https://github.com/iii-hq/workers/pull/2418), open.
+
+The proposed `--restricted` mode gives each client a read-only set of functions on a loopback HTTP endpoint. Search, describe and call use the client's current grant. The default gateway is unchanged.
 
 ### `mcp-client`: keep MCP Apps views and typed results
 
@@ -876,6 +954,12 @@ Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2
 Review (11 December): the maintainer comment taken: the README says the callback needs a private network, not an exposed port (`0c46c6a53`).
 
 `III_MCP_CLIENT_PUBLIC_URL` puts the redirect URI where browsers reach the http worker, so a sign-in from another machine comes back to the engine.
+
+### `mcp-client`: request offline access during OAuth sign-in
+
+Status: **filed** [iii-hq/workers#2438](https://github.com/iii-hq/workers/pull/2438), open.
+
+Google requires `access_type=offline` to issue a refresh token. An OAuth scope alone cannot request it. The proposed `authorize_params` field accepts only `access_type` with `offline` and `prompt` with `consent`, `select_account` or both. The settings page preserves those options on save. A mock authorization server exercises token expiry with and without offline access.
 
 ### `mcp-client`: sign requests per call through a credential provider
 
@@ -902,6 +986,36 @@ When a harness turn requests JSON without a schema, the harness falls back to `s
 Status: **filed** [iii-hq/workers#2412](https://github.com/iii-hq/workers/pull/2412), open.
 
 A reader can highlight each word as it plays. The change adds optional word timings and per-request voice settings to `provider::elevenlabs::speak`, reports audio duration and billed characters, lists available voices through `provider::elevenlabs::voices` and adds Eleven v4.
+
+### List voices and return speech timings through the router
+
+Status: **filed** [iii-hq/workers#2423](https://github.com/iii-hq/workers/pull/2423), open.
+
+`router::voices::list` gathers voices from providers that offer them. The proposed change also lets `router::speak` forward voice settings and return timing and billing information when available.
+
+### Pass language and speed through `voice::speak`
+
+Status: **filed** [iii-hq/workers#2413](https://github.com/iii-hq/workers/pull/2413), open.
+
+The proposed change forwards the caller's optional language and speed to `router::speak`. A caller that omits both sends the same request as before.
+
+### Choose a speech preset for each language
+
+Status: **filed** [iii-hq/workers#2414](https://github.com/iii-hq/workers/pull/2414), open. Depends on #2413.
+
+Named speech presets and the choice of preset for each language live in one `voice` configuration entry, so callers can share the same settings.
+
+### Manage speech presets on the voice page
+
+Status: **filed** [iii-hq/workers#2415](https://github.com/iii-hq/workers/pull/2415), open. Depends on #2414.
+
+The proposed Voices section lets a person choose presets, voices by language and playback speed on the worker's console page.
+
+### Use a dictionary for recognition and pronunciation
+
+Status: **filed** [iii-hq/workers#2416](https://github.com/iii-hq/workers/pull/2416), open.
+
+When a worker offers `dictionary::list`, `voice` can use its entries to hint at likely words, correct transcription mistakes and respell words before speaking.
 
 ### Let a provider's upstream request carry its trace
 
@@ -974,6 +1088,12 @@ Status: **issue** to iii-hq/workers.
 Nothing in iii searches the web as a function: `web` fetches, `browser` drives a page, and search exists only inside model providers. iii's own agentic material already uses `search::web` as an example id. A stock `search` worker with `search::web` (query, count, sites, dates, and per result nothing, passages or text) and providers behind it chosen per engine (`search-exa`, `search-firecrawl`, a SearXNG one that needs no key). Our `exa` would become its Exa provider and keep `exa::*` for answers with citations.
 
 ## To iii: docs
+
+### Clarify scan coverage, Rust path dependencies and read grants
+
+Status: **filed** [iii-hq/iii#2824](https://github.com/iii-hq/iii/pull/2824), open against `feat/effects`.
+
+The reference explains which local Rust dependencies the scanner follows and when incomplete coverage yields `unknown` or `declared`. A credential example shows why permission to read a resource does not by itself grant permission to receive the result.
 
 ### Docs that disagree with the engine
 
@@ -1091,7 +1211,7 @@ Status: **ours**. A wide event for a unit wider than an invocation, kept in iii'
 
 ### Sessions delete by compare-and-set
 
-Status: **ours**. Compare-and-set to `null` is a conditional delete today, so `src/session-lane.ts` can drop its 90-second hold after a lost delete answer without waiting for `state` (see the `state` entry).
+Status: **ours**. [The session lane](../packages/iii-effect/src/session-lane.ts) still waits up to 90 seconds per check after an unanswered delete when the closing record remains. [The fault tests](../packages/iii-effect/tests/session-faults.test.ts) model a delete arriving 30 seconds late. Compare-and-set to `null` could avoid that wait but would leave a key in the listing. See [conditional delete](#state-a-delete-that-only-removes-what-its-writer-last-saw).
 
 ### Cleaned span failures
 
