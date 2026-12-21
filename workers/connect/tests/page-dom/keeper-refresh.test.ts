@@ -100,10 +100,11 @@ test("a normal refresh after a failed retry cannot override the app's reported s
     registry.dispose();
   });
   registry.mount(installations);
+  registry.mount(checkInstalledVault);
   await Effect.runPromise(AtomRegistry.getResult(registry, installed));
   const check = async (source?: "settings") => {
     registry.set(checkInstalledVault, source);
-    await Effect.runPromise(
+    const succeeded = await Effect.runPromise(
       AtomRegistry.getResult(registry, checkInstalledVault, {
         suspendOnWaiting: true,
       })
@@ -111,6 +112,7 @@ test("a normal refresh after a failed retry cannot override the app's reported s
     await Effect.runPromise(
       AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
     );
+    assert.equal(succeeded, !fail);
     return registry.get(installations).apps[0]?.status?.state;
   };
   assert.equal(await check(), "working");
@@ -121,6 +123,7 @@ test("a normal refresh after a failed retry cannot override the app's reported s
   assert.equal(registry.get(installations).apps[0]?.status?.state, "working");
   fail = true;
   assert.equal(await check(), "needs_attention");
+  assert.equal(await check("settings"), "needs_attention");
   fail = false;
   assert.equal(await check("settings"), "needs_attention");
   assert.equal(await check(), "working");
@@ -130,6 +133,6 @@ test("a normal refresh after a failed retry cannot override the app's reported s
     client.calls
       .filter(({ functionId }) => functionId === "connect::keeper::status")
       .map(({ payload }) => payload),
-    [{ fresh: true }, {}, { fresh: true }, {}, { fresh: true }, {}]
+    [{ fresh: true }, {}, { fresh: true }, {}, {}, { fresh: true }, {}]
   );
 });
