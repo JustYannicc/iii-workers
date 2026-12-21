@@ -189,6 +189,8 @@ test("the front door relays model routes and answers 404 to the proxy's other ro
         for (const path of [
           "/",
           "/healthz",
+          "/livez",
+          "/readyz",
           "/anthropic/callback?code=x&state=y",
           "/codex/callback?code=x&state=y",
           "/v0/management/config",
@@ -201,6 +203,28 @@ test("the front door relays model routes and answers 404 to the proxy's other ro
           );
           assert.equal(statusOf(answer), 404, path);
           assert.match(answer, /only model routes/u);
+        }
+        for (const path of [
+          "/access/v1/device/start",
+          "/access/v1/device/poll",
+          "/access/v1/keys/issue",
+          "/access/v1/keys/rotate",
+          "/access/v1/logout",
+          "/access/v1/tools",
+          "/access/v1/keys/list",
+          "/access/v1/keys/revoke",
+          "/pool/v1/sign-in/start",
+          "/pool/v1/sign-in/complete",
+          "/pool/v1/models/set-enabled",
+          "/pool/v1/models/policy",
+          "/access/v1/admin/start",
+          "/access/v1/admin/complete",
+          "/pool/v1/sign-in/status",
+        ]) {
+          const answer = yield* Effect.promise(
+            async () => await raw(port, path, "Content-Length: 0\r\n", "POST")
+          );
+          assert.equal(statusOf(answer), 404, path);
         }
         const refusedUpgrade = yield* Effect.promise(
           async () =>

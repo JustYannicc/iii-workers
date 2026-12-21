@@ -17,8 +17,6 @@ import { ToolsView } from "health-contract/tools";
 import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
-import { Reason } from "./pending-sources.ts";
-
 // The page shares the view with Watch without importing the function id.
 // `deficit`, `exhaustionAt`, `exactAt` and `unit` are null-only, incident kinds are the three
 // independent health checks, and the gateway refuses any answer that breaks that shape.
@@ -71,6 +69,13 @@ export const teamHealth = defineFunction({
 
 // The source module also defines its function id. Keep that out of the page
 // and check the incoming answer against the source's Status in panel-pool.
+const Reason = Schema.Literals([
+  "starting",
+  "access_unavailable",
+  "ledger_unavailable",
+  "draining",
+  "stopped",
+]);
 const poolFields = Schema.Struct({
   protocol: Schema.Literal(1),
   ready: Schema.Boolean,

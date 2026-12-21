@@ -31,6 +31,7 @@
     "ledger": "workspace:*",
     "managed-contract": "workspace:*",
     "pool-routing": "workspace:*",
+    "unix-peer": "workspace:*",
     "watch": "workspace:*",
     "ws": "8.23.1"
   },

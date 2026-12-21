@@ -15,6 +15,8 @@ import type { ReadForecast } from "../../watch/src/capacity-forecast.ts";
 import { WatchUnavailable } from "../../watch/src/failure.ts";
 import { readSlot } from "../../watch/src/read-slot.ts";
 import type { Projection } from "../../watch/src/report.ts";
+import { notConfigured } from "../src/team-pool.ts";
+import type { TeamPool } from "../src/team-pool.ts";
 import { teamForecastLive } from "../src/team/panel-forecast.ts";
 import {
   ForecastRetry,
@@ -22,8 +24,6 @@ import {
   teamForecast,
   UnexpectedTeamAnswer,
 } from "../src/team/panels-contract.ts";
-import { notConfigured } from "../src/team/pending-sources.ts";
-import type { TeamPool } from "../src/team/pending-sources.ts";
 import { configured, undecoded } from "./team-world.ts";
 
 const MARKER = "planted-forecast-marker-5e2";

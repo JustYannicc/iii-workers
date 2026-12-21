@@ -25,8 +25,8 @@ import {
   TeamNotConfigured,
   UnexpectedTeamAnswer,
 } from "../src/contracts.ts";
+import { notConfigured } from "../src/team-pool.ts";
 import { teamToolsLive, toolsSource } from "../src/team/panel-tools.ts";
-import { notConfigured } from "../src/team/pending-sources.ts";
 import { configured, undecoded } from "./team-world.ts";
 
 const marker = "planted-tool-reply";

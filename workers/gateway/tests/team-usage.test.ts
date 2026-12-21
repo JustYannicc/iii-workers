@@ -21,8 +21,8 @@ import {
   teamUsage,
   UnexpectedTeamAnswer,
 } from "../src/contracts.ts";
+import { notConfigured, TeamPool } from "../src/team-pool.ts";
 import { teamUsageLive, usageSource } from "../src/team/panel-usage.ts";
-import { notConfigured, TeamPool } from "../src/team/pending-sources.ts";
 import { build, undecoded } from "./team-world.ts";
 
 test("the dashboard contract matches Ledger's window and complete report", () => {
