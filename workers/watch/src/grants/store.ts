@@ -2,9 +2,12 @@ import { Effect } from "effect";
 import * as Schema from "effect/Schema";
 import { SqlClient } from "effect/sql";
 
+import { locate } from "./fence.ts";
 import type { GrantDecision, GrantProviderSnapshot } from "./policy.ts";
 
 export type GrantAttemptState =
+  | "draining"
+  | "abandoned"
   | "prepared"
   | "started"
   | "pending_reconciliation"
@@ -15,6 +18,9 @@ export type GrantAttemptState =
 
 export interface GrantAttempt {
   readonly attemptId: string;
+  /** The router pool and lease generation that last moved the row; null on a row from before. */
+  readonly pool: string | null;
+  readonly generation: number | null;
   readonly accountId: string;
   readonly grantId: string;
   readonly provider: string;
@@ -71,27 +77,38 @@ const ProviderSnapshotSchema = Schema.Struct({
 
 const parseSnapshot = Schema.decodeUnknownSync(ProviderSnapshotSchema);
 
+/** States that keep an account out of routing on every provider until they end. */
+export const ACTIVE_STATES = [
+  "draining",
+  "prepared",
+  "started",
+  "pending_reconciliation",
+  "uncertain",
+  "quarantined",
+] as const satisfies readonly GrantAttemptState[];
+
+const STATES =
+  "'draining', 'abandoned', 'prepared', 'started', 'pending_reconciliation', 'uncertain', 'reconciled', 'not_applied', 'quarantined'";
+const ACTIVE = ACTIVE_STATES.map((state) => `'${state}'`).join(", ");
+
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS watch_grant_attempts (
     attempt_id TEXT PRIMARY KEY,
+    pool TEXT,
+    generation BIGINT,
     account_id TEXT NOT NULL,
     grant_id TEXT NOT NULL,
     provider TEXT NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('prepared', 'started', 'pending_reconciliation', 'uncertain', 'reconciled', 'not_applied', 'quarantined')),
+    state TEXT NOT NULL,
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
+    drain_deadline TIMESTAMPTZ,
     redemption_outcome TEXT CHECK (redemption_outcome IN ('accepted', 'rejected', 'uncertain')),
     reconciliation TEXT CHECK (reconciliation IN ('applied', 'not_applied', 'unknown')),
     quarantine_reason TEXT,
     before_state TEXT NOT NULL,
-    expected_state TEXT NOT NULL,
-    UNIQUE (provider, account_id, grant_id)
+    expected_state TEXT NOT NULL
   )`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS watch_grant_one_active_per_account
-    ON watch_grant_attempts (provider, account_id)
-    WHERE state IN ('prepared', 'started', 'pending_reconciliation', 'uncertain', 'quarantined')`,
-  `CREATE INDEX IF NOT EXISTS watch_grant_attempts_recovery
-    ON watch_grant_attempts (state, updated_at)`,
   `CREATE TABLE IF NOT EXISTS watch_grant_decisions (
     decision_id TEXT PRIMARY KEY,
     recorded_at BIGINT NOT NULL,
@@ -105,21 +122,79 @@ const SCHEMA = [
     blocked_demand_after REAL NOT NULL,
     expected_blocked_events INTEGER NOT NULL
   )`,
+  // The newest generation whose router read this store's exclusions. A drain refuses without
+  // its own generation here: otherwise routers might admit onto a draining account.
+  `CREATE TABLE IF NOT EXISTS watch_grant_feed (
+    pool TEXT PRIMARY KEY,
+    generation BIGINT NOT NULL
+  )`,
 ] as const;
 
-/** Creates the append-only decision audit and once-only attempt ledger. */
+// A table from before draining had a plain grant key and no owner. Bring it to the current
+// shape once; the index created last marks it done.
+const UPGRADE = [
+  `ALTER TABLE watch_grant_attempts
+    ADD COLUMN IF NOT EXISTS pool TEXT,
+    ADD COLUMN IF NOT EXISTS generation BIGINT,
+    ADD COLUMN IF NOT EXISTS drain_deadline TIMESTAMPTZ,
+    DROP CONSTRAINT IF EXISTS watch_grant_attempts_provider_account_id_grant_id_key,
+    DROP CONSTRAINT IF EXISTS watch_grant_attempts_state_check,
+    DROP CONSTRAINT IF EXISTS watch_grant_attempts_owner_check,
+    ADD CONSTRAINT watch_grant_attempts_state_check CHECK (state IN (${STATES})),
+    ADD CONSTRAINT watch_grant_attempts_owner_check CHECK (
+      (pool IS NULL) = (generation IS NULL)
+      AND (state <> 'draining' OR (pool IS NOT NULL AND drain_deadline IS NOT NULL))
+    )`,
+  "DROP INDEX IF EXISTS watch_grant_one_active_per_account",
+  // One active attempt per account, on any provider: routing excludes the whole account, so a
+  // second drain would count no holds while the first one's call is in flight. Slot names
+  // belong to a pool: the same name in another pool is another account.
+  `CREATE UNIQUE INDEX IF NOT EXISTS watch_grant_attempts_one_active
+    ON watch_grant_attempts (pool, account_id) WHERE state IN (${ACTIVE})`,
+  `CREATE INDEX IF NOT EXISTS watch_grant_attempts_recovery
+    ON watch_grant_attempts (state, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS watch_grant_attempts_pool
+    ON watch_grant_attempts (pool, state)`,
+  // An abandoned attempt never reached the provider, so the same grant may be tried again.
+  `CREATE UNIQUE INDEX watch_grant_attempts_grant_once
+    ON watch_grant_attempts (pool, provider, account_id, grant_id) WHERE state <> 'abandoned'`,
+] as const;
+
+/**
+ * Creates the append-only decision audit and once-only attempt ledger, PostgreSQL only. Run it
+ * before routing starts with grants: the exclusion feed refuses while the table is missing.
+ */
 export const migrateGrantStore = Effect.gen(function* migrateGrantStoreRun() {
   const sql = yield* SqlClient.SqlClient;
-  for (const statement of SCHEMA) {
-    yield* sql.unsafe(statement);
-  }
+  yield* sql.withTransaction(
+    Effect.gen(function* migrateInTransaction() {
+      // Two starting writers would race on IF NOT EXISTS.
+      yield* sql`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('watch_grant_attempts'))`;
+      for (const statement of SCHEMA) {
+        yield* sql.unsafe(statement);
+      }
+      const [done] = yield* sql<{ done: boolean }>`SELECT
+        pg_catalog.to_regclass('watch_grant_attempts_grant_once') IS NOT NULL AS done`;
+      if (done?.done === true) {
+        return;
+      }
+      for (const statement of UPGRADE) {
+        yield* sql.unsafe(statement);
+      }
+    })
+  );
 });
 
-const auditInsert = (audit: GrantDecisionAudit) =>
+/** Appends one decision. `schema` is PostgreSQL's own quoting of the schema to write in. */
+export const auditInsert = (audit: GrantDecisionAudit, schema?: string) =>
   Effect.gen(function* auditInsertRun() {
     const sql = yield* SqlClient.SqlClient;
+    const table =
+      schema === undefined
+        ? sql`watch_grant_decisions`
+        : sql`${sql.literal(schema)}.watch_grant_decisions`;
     yield* sql`
-      INSERT INTO watch_grant_decisions (
+      INSERT INTO ${table} (
         decision_id, recorded_at, decision, reason, account_id, grant_id,
         provider, redeem_at, blocked_demand_before, blocked_demand_after,
         expected_blocked_events
@@ -143,7 +218,7 @@ export const recordGrantDecisionAudit = (audit: GrantDecisionAudit) =>
 const AttemptTime = Schema.Union([Schema.BigInt, Schema.Int, Schema.String]);
 const isAttemptTime = Schema.is(AttemptTime);
 
-const attemptTime = (value: typeof AttemptTime.Type) => {
+export const attemptTime = (value: typeof AttemptTime.Type) => {
   if (isAttemptTime(value)) {
     const time = Number(value);
     if (Number.isSafeInteger(time) && String(time) === String(value)) {
@@ -153,8 +228,10 @@ const attemptTime = (value: typeof AttemptTime.Type) => {
   throw new RangeError("Invalid grant attempt timestamp");
 };
 
-interface AttemptRow {
+export interface AttemptRow {
   readonly attempt_id: string;
+  readonly pool: string | null;
+  readonly generation: typeof AttemptTime.Type | null;
   readonly account_id: string;
   readonly grant_id: string;
   readonly provider: string;
@@ -166,8 +243,10 @@ interface AttemptRow {
   readonly quarantine_reason: string | null;
 }
 
-const mapAttempt = (row: AttemptRow): GrantAttempt => ({
+export const mapAttempt = (row: AttemptRow): GrantAttempt => ({
   accountId: row.account_id,
+  pool: row.pool,
+  generation: row.generation === null ? null : attemptTime(row.generation),
   attemptId: row.attempt_id,
   createdAt: attemptTime(row.created_at),
   grantId: row.grant_id,
@@ -179,8 +258,19 @@ const mapAttempt = (row: AttemptRow): GrantAttempt => ({
   updatedAt: attemptTime(row.updated_at),
 });
 
-/** Reads the unique attempt for an account and provider grant. */
+export const ATTEMPT_COLUMNS =
+  "attempt_id, pool, generation, account_id, grant_id, provider, state, created_at, updated_at, before_state, expected_state, quarantine_reason";
+
+// Reads find the table as writes and routers do, beside the route state.
+const attempts = Effect.gen(function* attemptTable() {
+  const sql = yield* SqlClient.SqlClient;
+  const schema = yield* locate("beside");
+  return sql`${sql.literal(schema)}.watch_grant_attempts`;
+});
+
+/** Reads the pool's attempt for an account and provider grant that was not abandoned, if any. */
 export const findGrantAttempt = (
+  pool: string,
   provider: string,
   accountId: string,
   grantId: string
@@ -188,127 +278,26 @@ export const findGrantAttempt = (
   Effect.gen(function* findGrantAttemptRun() {
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql<AttemptRow>`
-      SELECT attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
-             before_state, expected_state, quarantine_reason
-      FROM watch_grant_attempts
-      WHERE provider = ${provider} AND account_id = ${accountId} AND grant_id = ${grantId}
+      SELECT ${sql.literal(ATTEMPT_COLUMNS)}
+      FROM ${yield* attempts}
+      WHERE pool = ${pool} AND provider = ${provider} AND account_id = ${accountId}
+        AND grant_id = ${grantId} AND state <> 'abandoned'
     `;
     const [row] = rows;
     return row === undefined ? undefined : mapAttempt(row);
   });
 
-/** Reads the account-wide in-flight grant, if one must finish before another may begin. */
-export const findActiveGrantAttempt = (provider: string, accountId: string) =>
+/** Reads the account's in-flight grant on any provider, which must finish before another begins. */
+export const findActiveGrantAttempt = (pool: string, accountId: string) =>
   Effect.gen(function* findActiveGrantAttemptRun() {
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql<AttemptRow>`
-      SELECT attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
-             before_state, expected_state, quarantine_reason
-      FROM watch_grant_attempts
-      WHERE provider = ${provider} AND account_id = ${accountId}
-        AND state IN ('prepared', 'started', 'pending_reconciliation', 'uncertain', 'quarantined')
+      SELECT ${sql.literal(ATTEMPT_COLUMNS)}
+      FROM ${yield* attempts}
+      WHERE pool = ${pool} AND account_id = ${accountId}
+        AND state IN ${sql.in(ACTIVE_STATES)}
       ORDER BY created_at, attempt_id LIMIT 1
     `;
     const [row] = rows;
     return row === undefined ? undefined : mapAttempt(row);
   });
-
-/**
- * Persists an attempt as `prepared` before the external redemption boundary. The caller moves it
- * to `started` immediately before making the one permitted provider call. The unique account/grant
- * key prevents a second attempt after a restart. A partial account index blocks another grant
- * attempt while any earlier attempt is active or quarantined.
- */
-export const prepareGrantAttempt = (input: PrepareGrantAttempt) =>
-  Effect.gen(function* prepareGrantAttemptRun() {
-    const sql = yield* SqlClient.SqlClient;
-    return yield* sql.withTransaction(
-      Effect.gen(function* prepareInTransaction() {
-        const createdAt = attemptTime(input.createdAt);
-        yield* auditInsert(input.audit);
-        const inserted = yield* sql<AttemptRow>`
-          INSERT INTO watch_grant_attempts (
-            attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
-            before_state, expected_state
-          ) VALUES (
-            ${input.attemptId}, ${input.accountId}, ${input.grantId}, ${input.provider},
-            'prepared', ${createdAt}, ${createdAt},
-            ${JSON.stringify(input.before)}, ${JSON.stringify(input.expected)}
-          ) ON CONFLICT DO NOTHING
-          RETURNING attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
-                    before_state, expected_state, quarantine_reason
-        `;
-        if (inserted[0] !== undefined) {
-          return { attempt: mapAttempt(inserted[0]), created: true };
-        }
-        const rows = yield* sql<AttemptRow>`
-          SELECT attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
-                 before_state, expected_state, quarantine_reason
-          FROM watch_grant_attempts
-          WHERE provider = ${input.provider} AND account_id = ${input.accountId}
-            AND (grant_id = ${input.grantId} OR state IN ('prepared', 'started', 'pending_reconciliation', 'uncertain', 'quarantined'))
-          ORDER BY CASE WHEN grant_id = ${input.grantId} THEN 0 ELSE 1 END, created_at
-          LIMIT 1
-        `;
-        const existing =
-          rows[0] === undefined ? undefined : mapAttempt(rows[0]);
-        if (existing === undefined) {
-          return yield* Effect.die(
-            new Error("Grant attempt conflict had no existing row")
-          );
-        }
-        return { attempt: existing, created: false };
-      })
-    );
-  });
-
-/** Records one monotone attempt state transition and the provider's non-sensitive outcome. */
-export const transitionGrantAttempt = (
-  attemptId: string,
-  from: readonly GrantAttemptState[],
-  to: GrantAttemptState,
-  at: number,
-  redemptionOutcome: "accepted" | "rejected" | "uncertain" | null = null,
-  reconciliation: Reconciliation | null = null,
-  quarantineReason: string | null = null
-) =>
-  Effect.gen(function* transitionGrantAttemptRun() {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ attempt_id: string }>`
-      UPDATE watch_grant_attempts
-      SET state = ${to}, updated_at = ${attemptTime(at)},
-          redemption_outcome = COALESCE(${redemptionOutcome}, redemption_outcome),
-          reconciliation = COALESCE(${reconciliation}, reconciliation)
-          , quarantine_reason = CASE WHEN ${to} = 'quarantined' THEN ${quarantineReason} ELSE NULL END
-          WHERE attempt_id = ${attemptId} AND state IN ${sql.in(from)}
-      RETURNING attempt_id
-    `;
-    return rows.length > 0;
-  });
-
-/** Removes only a prepared row whose external call has not started, while its account fence is held. */
-export const clearPreparedGrantAttempt = (attemptId: string) =>
-  Effect.gen(function* clearPreparedGrantAttemptRun() {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ attempt_id: string }>`
-      DELETE FROM watch_grant_attempts
-      WHERE attempt_id = ${attemptId} AND state = 'prepared'
-      RETURNING attempt_id
-    `;
-    return rows.length > 0;
-  });
-
-/** Lists work that needs reconciliation after a restart. */
-export const listGrantAttemptsForRecovery = Effect.gen(
-  function* listGrantAttemptsForRecoveryRun() {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<AttemptRow>`
-    SELECT attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
-           before_state, expected_state, quarantine_reason
-    FROM watch_grant_attempts
-    WHERE state IN ('started', 'pending_reconciliation', 'uncertain', 'quarantined')
-    ORDER BY updated_at, attempt_id
-  `;
-    return rows.map(mapAttempt);
-  }
-);

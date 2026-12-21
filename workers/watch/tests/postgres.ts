@@ -39,7 +39,7 @@ import { readProject, readStatus } from "../src/queries.ts";
 import { startupGeneration } from "../src/runtime.ts";
 import { settings } from "../src/settings.ts";
 import { verifyCutoff } from "./postgres-cutoff.ts";
-import { verifyRecovery } from "./postgres-grants.ts";
+import { verifyGrantRace, verifyRecovery } from "./postgres-grants.ts";
 import { verifyInventoryHead } from "./postgres-inventory-head.ts";
 import { verifyReadiness } from "./postgres-readiness.ts";
 
@@ -450,6 +450,8 @@ await Effect.runPromise(
 );
 
 await Effect.runPromise(verifyRecovery.pipe(Effect.provide(db)));
+
+await Effect.runPromise(verifyGrantRace(db).pipe(Effect.provide(db)));
 
 // Seed two completed calendar weeks in the same layout as the minute collector.
 // Sealed idle ledger quarters distinguish absent telemetry from zero blocked work.
