@@ -1,55 +1,20 @@
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  openSync,
-  readFileSync,
-} from "node:fs";
-
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
 import { writerSignals } from "./signals.ts";
+import { readLaunch } from "./supervision.ts";
 
-const supervision = Schema.fromJsonString(
-  Schema.Struct({
-    version: Schema.Literal(1),
-    runSequence: Schema.Int.check(Schema.isGreaterThan(0)),
-    launchOrdinal: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  })
-);
-
-// The supervisor owns predecessor validation. Only the two counters cross
-// this boundary. Unverified attribution is never grounds for a restart.
+// Observations contain the counters alone. Startup separately requires a
+// valid launch file before it can acquire the lease.
 export const readSupervision = (file: string | undefined) => {
   if (file === undefined) {
     return;
   }
   let counters;
   try {
-    const fd = openSync(
-      file,
-      constants.O_RDONLY + constants.O_NOFOLLOW + constants.O_NONBLOCK
-    );
-    try {
-      const info = fstatSync(fd);
-      if (
-        !info.isFile() ||
-        info.uid !== process.geteuid?.() ||
-        info.nlink !== 1 ||
-        info.mode % 4096 !== 0o400 ||
-        info.size > 4096
-      ) {
-        return;
-      }
-      const { runSequence, launchOrdinal } = Schema.decodeUnknownSync(
-        supervision
-      )(readFileSync(fd, "utf-8"));
-      counters = { runSequence, launchOrdinal };
-    } finally {
-      closeSync(fd);
-    }
+    const { runSequence, launchOrdinal } = readLaunch(file);
+    counters = { runSequence, launchOrdinal };
   } catch {
-    // Missing attribution leaves both counters unknown.
+    // Leave attribution unknown when no observation can be verified.
   }
   return counters;
 };

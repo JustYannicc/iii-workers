@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from managed import docker_task, launch
 from test_managed_launch import Driver
@@ -23,6 +23,8 @@ class ServingDriver(Driver):
         self.pause_enabled = True
         self.probe_stop = self.stopping
         self.probe_deadline = None
+        self.startup_deadline = None
+        self.recovery = None
         self.serving_failure = None
         self.now = 0
         self.results = iter(results)
@@ -105,6 +107,30 @@ class ServingGrace(unittest.TestCase):
             self.assertIsNone(driver.probe_deadline)
             self.assertIsNone(driver.probe_stop)
             return driver, errors.getvalue()
+
+    def test_pause_interrupts_the_budget_even_when_readiness_returns_in_one_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            driver = ServingDriver(Path(folder), [{}, {"generation": 75}, {}])
+            driver.health, driver.run_files, driver.observer = Mock(), Mock(), Mock()
+            with patch.object(driver.stopping, "wait", driver.wait), \
+                    patch("time.monotonic", lambda: driver.now), redirect_stdout(StringIO()):
+                self.assertEqual(launch.supervise(driver, driver.stopping), 0)
+            self.assertEqual(driver.trace.count("ready"), 2)
+            # The fixture requests a stop on readmission. No fresh interval can start.
+            self.assertEqual(driver.health.mock_calls, [call.verified(), call.verified(), call.interrupted()])
+
+    def test_both_deadlines_limit_commands_and_neither_leaks_into_shutdown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            driver = ServingDriver(Path(folder), [])
+            driver.observer = Mock(failed=False)
+            with patch("time.monotonic", return_value=100):
+                driver.startup_deadline = 102
+                driver.probe_deadline = 104
+                self.assertEqual(driver.bounded(7), 2)
+                driver.startup_deadline = 106
+                self.assertEqual(driver.bounded(7), 4)
+                driver.close_admission()
+                self.assertEqual(driver.bounded(7), 7)
 
     def test_full_recovery_only_after_every_check_and_same_generation(self):
         driver, errors = self.exercise([

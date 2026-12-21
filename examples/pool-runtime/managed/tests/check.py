@@ -280,7 +280,9 @@ def exercise(managed, digest):
 def main():
     if not __debug__:
         raise SystemExit("run with assertions enabled")
-    tests = ("test_managed_supervision.py", "test_managed_launch.py", "test_managed_grace.py",
+    tests = ("test_managed_restart.py", "test_managed_restart_files.py",
+             "test_managed_restart_loop.py", "test_managed_restart_stop.py",
+             "test_managed_supervision.py", "test_managed_launch.py", "test_managed_grace.py",
              "test_managed_entry.py", "test_managed_task.py", "test_managed_apps.py", "test_managed_engine.py",
              "test_managed_commands.py", "test_managed_release.py", "test_managed_host_control.py", "test_managed_signals.py")
     excluded = {

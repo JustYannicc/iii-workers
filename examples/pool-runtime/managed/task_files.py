@@ -97,8 +97,14 @@ def bind(source, target, readonly=True):
             "read_only": readonly, "bind": {"create_host_path": False, "propagation": "rprivate"}}
 
 
-def sampling_inputs(inputs, task, writer, uid, env, volumes):
-    address = private(inputs / "sampler.dsn")
+def input_values(inputs, sampling):
+    names = {"writer.dsn", *(name for group in INPUTS.values() for name in group.values())}
+    if sampling:
+        names.add("sampler.dsn")
+    return {name: private(inputs / name) for name in names}
+
+
+def sampling_inputs(inputs, address, task, writer, uid, env, volumes):
     require(target(address, "sampler") == writer)
     inventory = private(inputs / "expected-inventory.json")
     require(len(inventory) <= 1_048_576)
@@ -112,7 +118,7 @@ def sampling_inputs(inputs, task, writer, uid, env, volumes):
     volumes.extend([bind(task / "sampler.dsn", "/identity/sampler.dsn"), bind(directory, "/inventory")])
 
 
-def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None):
+def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None, run_files=None):
     require(not (sampling and snapshot_only))
     require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool))
     canonical(task.parent, "task parent")
@@ -124,14 +130,16 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
         canonical(inputs / "expected-inventory.json", "expected inventory")
         canonical(inputs / "sampler.dsn", "sampler login")
     task.mkdir(mode=0o700)
+    if run_files:
+        run_files.created(task)
     require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)))
-    values = {name: private(inputs / name)
-              for name in {"writer.dsn", *(n for files in INPUTS.values() for n in files.values())}}
+    values = input_values(inputs, sampling)
+    if run_files:
+        run_files.pin(values)
     if not re.fullmatch(rb"[0-9a-f]{64}", values["vault.key"]):
         raise VaultKeyError
     access = json.loads(values["access.json"], object_pairs_hook=unique_fields)
-    zone = watch_zone(inputs / "watch.json")
-    require(isinstance(zone, str) and zone and isinstance(access["databaseUrl"], str))
+    require(isinstance(access["databaseUrl"], str))
     writer = target(values["writer.dsn"], "writer")
     for role in ("watch", "ledger", "tools"):
         require(target(values[role + ".dsn"], role) == writer)
@@ -171,10 +179,8 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             files["POOL_PROXY_KEY_FILE"] = "proxy.key"
             service["entrypoint"] = [*SOCKET_ENTRY, role]
             service["command"] = []
-        if role in ("pools", "ledger"):
-            env["LEDGER_ZONE"] = zone
         if sampling and role == "pools":
-            sampling_inputs(inputs, task, writer, uid, env, volumes)
+            sampling_inputs(inputs, values["sampler.dsn"], task, writer, uid, env, volumes)
         if (sampling or snapshot_only) and role == "proxy":
             env["POOL_PROXY_SNAPSHOT"] = "1"
         if role == "ledger":
@@ -191,9 +197,10 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
         if role == "watch":
             env["POOL_WATCH_HEALTH"] = STATE + "/watch.json"
         if role in ("pools", "watch"):
-            directory = task / (role + "-health")
-            directory.mkdir(mode=0o700)
-            os.chown(directory, uid, -1)
+            directory = (run_files.root if run_files else task) / (role + "-health")
+            if directory.parent == task:
+                directory.mkdir(mode=0o700)
+                os.chown(directory, uid, -1)
             volumes.append(bind(directory, STATE, False))
             # Each independent reader sees a directory, so atomic replacement
             # of the file remains visible without remounting it.
@@ -208,6 +215,11 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             write(source, values[name], uid)
             env[setting] = "/identity/" + name
             volumes.append(bind(source, env[setting]))
+    # Derive the shared zone from the copy Watch will read.
+    zone = watch_zone(task / "watch-watch.json")
+    require(isinstance(zone, str) and zone)
+    for role in ("pools", "ledger"):
+        services[role]["environment"]["LEDGER_ZONE"] = zone
     write(task / "observers.json", json.dumps({"services": observers}).encode(), os.geteuid())
     write(task / "task.json", json.dumps({"services": services}).encode(), os.geteuid())
     return services
