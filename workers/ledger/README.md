@@ -46,10 +46,10 @@ A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exc
 
 ## Functions
 
-- `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last run.
+- `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last completed run. During a scheduled connection retry the previous state remains visible.
 - `ledger::tools::report` reads the last four closed UTC weeks for the gateway. See [Weekly tool counts](#weekly-tool-counts).
 - `ledger::evidence::put` stores one signed hourly capture of the pool, internal, for the pools worker's issuer. See [Signed captures](#signed-captures).
-- `ledger::maintain` runs only on the scheduled tick when enabled. A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
+- `ledger::maintain` runs only on the scheduled tick when enabled. A scheduled run can retry opening its database connection twice, with 250 ms between attempts. Each attempt allows five seconds and the whole connection step allows 16 seconds. Startup keeps its single connection attempt. No retry repeats a transaction or a price request. If the connection budget runs out, maintenance reports unavailable until a later successful run. An overlapping tick is skipped. A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
 - `ledger::usage::report` is an internal read for the gateway. It compares the last 1, 7, 30 or 90 complete local days with the preceding period of the same length.
 
 ## Weekly tool counts

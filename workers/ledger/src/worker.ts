@@ -4,6 +4,7 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer } from "effect";
 import type { Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
+import type { SqlClient } from "effect/sql";
 import { EvlogLogger, implement, serve } from "iii-effect";
 import type { layer } from "iii-effect";
 import { fenced } from "iii-effect-adapters/generation";
@@ -12,7 +13,7 @@ import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
-import { databaseUrl } from "./database.ts";
+import { databaseUrl, tickDatabase } from "./database.ts";
 import { evidencePutLive } from "./evidence-intake.ts";
 import type { Intake } from "./evidence-intake.ts";
 import { trustFromEnvironment } from "./evidence-trust.ts";
@@ -126,16 +127,14 @@ export const ledger = (connect: typeof layer, enabled: boolean) => {
         if (prices !== null) {
           yield* fenced(token, savePrices(prices));
         }
-      }).pipe(
-        Effect.provide(Layer.merge(FetchHttpClient.layer, database)),
-        restricted
-      );
-      const run = Effect.gen(function* refresh() {
-        state = (yield* Effect.isSuccess(maintenance))
-          ? "ready"
-          : "unavailable";
-      });
-      yield* run;
+      }).pipe(Effect.provide(FetchHttpClient.layer));
+      const run = (session: Layer.Layer<SqlClient.SqlClient, unknown>) =>
+        Effect.gen(function* refresh() {
+          const attempt = maintenance.pipe(Effect.provide(session), restricted);
+          state = (yield* Effect.isSuccess(attempt)) ? "ready" : "unavailable";
+        });
+      yield* run(database);
+      const scheduledRun = run(tickDatabase(database));
       const tick = schedule(
         {
           id: `${manifest.name}::maintain`,
@@ -145,7 +144,7 @@ export const ledger = (connect: typeof layer, enabled: boolean) => {
         },
         () =>
           Effect.gen(function* runTick() {
-            yield* run;
+            yield* scheduledRun;
             (yield* EvlogLogger).set({ ledger: { state } });
           })
       );
