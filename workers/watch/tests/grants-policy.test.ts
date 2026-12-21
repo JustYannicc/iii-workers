@@ -2,22 +2,20 @@
 // connecting to any provider account.
 import assert from "node:assert/strict";
 
-import { Cause, Effect, Layer, Semaphore } from "effect";
+import { Cause, Effect, Semaphore } from "effect";
 import type { SqlClient } from "effect/sql";
-import { testLayer } from "iii-effect";
-import { layer as sqlClient } from "iii-effect-adapters/sql-client";
-import { databaseInMemory } from "iii-effect-adapters/testing/database";
-import { test } from "vitest";
+import { afterAll, test } from "vitest";
 
-import {
-  classifyGrantReconciliation,
-  makeGrantCoordinator,
+import { beginGrantDrain, stepGrantDrain } from "../src/grants/drain.ts";
+import { makeGrantCoordinator } from "../src/grants/executor.ts";
+import type {
+  GrantCoordinatorOptions,
+  GrantFence,
 } from "../src/grants/executor.ts";
 import type {
-  GrantFence,
   GrantIntegration,
   RedemptionResult,
-} from "../src/grants/executor.ts";
+} from "../src/grants/lifecycle.ts";
 import {
   evaluateGrantPolicy,
   grantSnapshots,
@@ -28,14 +26,17 @@ import type {
   GrantForecast,
   GrantProviderObservation,
 } from "../src/grants/policy.ts";
-import {
-  findActiveGrantAttempt,
-  listGrantAttemptsForRecovery,
-  migrateGrantStore,
-  prepareGrantAttempt,
-  transitionGrantAttempt,
-} from "../src/grants/store.ts";
+import { classifyGrantReconciliation } from "../src/grants/reconcile.ts";
+import { findActiveGrantAttempt } from "../src/grants/store.ts";
 import type { GrantDecisionAudit } from "../src/grants/store.ts";
+import { arrangeRouting, onCopy } from "./support/grant-routing.ts";
+import type { Routing } from "./support/grant-routing.ts";
+import { startPostgres } from "./support/pglite.ts";
+
+const template = await startPostgres();
+afterAll(async () => {
+  await template.close();
+});
 
 const hour = 60 * 60 * 1000;
 const day = 24 * hour;
@@ -101,18 +102,23 @@ const activeFence = (keys: string[]) => {
   return fence;
 };
 
+const accounts = ["synthetic-account", "same-account", "slot"];
+
+// Each test gets its own database, a router lease and route state to drain against.
 const withGrantStore = async <A, E>(
-  effect: Effect.Effect<A, E, SqlClient.SqlClient>
-) => {
-  const database = databaseInMemory();
-  const client = Layer.merge(sqlClient({}), database.layer).pipe(
-    Layer.provideMerge(testLayer({ name: "watch" }))
-  );
-  const store = Layer.effectDiscard(migrateGrantStore).pipe(
-    Layer.provideMerge(client)
-  );
-  return await Effect.runPromise(Effect.result(Effect.provide(effect, store)));
-};
+  run: (routing: Routing) => Effect.Effect<A, E, SqlClient.SqlClient>
+) =>
+  await onCopy(template, Effect.result(Effect.flatMap(arrangeRouting(), run)));
+
+const coordinatorFor = (
+  routing: Routing,
+  options: Omit<GrantCoordinatorOptions, "lease" | "drain">
+) =>
+  makeGrantCoordinator({
+    ...options,
+    drain: { ...routing.drain, accounts },
+    lease: routing.lease(),
+  });
 
 const syntheticProvider = (
   initialForecast: GrantForecast,
@@ -358,7 +364,7 @@ test("waits until the selected redemption time, then redeems once and verifies a
   assert.equal(planned.redeemAt, 2 * day);
 
   const provider = syntheticProvider(initial);
-  const coordinator = makeGrantCoordinator({
+  const options: Omit<GrantCoordinatorOptions, "lease" | "drain"> = {
     fence: activeFence(keys),
     newId: (() => {
       let id = 0;
@@ -368,10 +374,11 @@ test("waits until the selected redemption time, then redeems once and verifies a
       };
     })(),
     now: () => currentTime,
-  });
+  };
 
-  const result = await withGrantStore(
+  const result = await withGrantStore((routing) =>
     Effect.gen(function* executeWithWait() {
+      const coordinator = coordinatorFor(routing, options);
       const before = yield* coordinator.execute(planned, provider.integration);
       currentTime = 2 * day;
       provider.setForecast(
@@ -423,17 +430,18 @@ test("rejects a colliding account and grant id from another provider", async () 
     inspect: () =>
       Effect.succeed(forecast([bankedGrant({ provider: "another-provider" })])),
   };
-  const coordinator = makeGrantCoordinator({
+  const options: Omit<GrantCoordinatorOptions, "lease" | "drain"> = {
     fence: activeFence([]),
     newId: () => "colliding-attempt",
     now: () => 0,
-  });
+  };
 
-  const result = await withGrantStore(
+  const result = await withGrantStore((routing) =>
     Effect.gen(function* checkProvider() {
+      const coordinator = coordinatorFor(routing, options);
       const execution = yield* coordinator.execute(decision, collidingProvider);
       const active = yield* findActiveGrantAttempt(
-        "synthetic-provider",
+        routing.pool,
         grant.accountId
       );
       return { active, execution };
@@ -448,7 +456,7 @@ test("rejects a colliding account and grant id from another provider", async () 
   assert.equal(synthetic.calls, 0);
 });
 
-test("clears a prepared attempt when permission changes before the external call", async () => {
+test("abandons a prepared attempt when permission changes before the external call", async () => {
   const initialGrant = bankedGrant();
   const initial = forecast([initialGrant]);
   const decision = evaluateGrantPolicy(initial);
@@ -469,17 +477,18 @@ test("clears a prepared attempt when permission changes before the external call
       return Effect.succeed(current);
     },
   };
-  const coordinator = makeGrantCoordinator({
+  const options: Omit<GrantCoordinatorOptions, "lease" | "drain"> = {
     fence: activeFence([]),
     newId: () => "permission-changed",
     now: () => 0,
-  });
+  };
 
-  const result = await withGrantStore(
+  const result = await withGrantStore((routing) =>
     Effect.gen(function* checkPermission() {
+      const coordinator = coordinatorFor(routing, options);
       const execution = yield* coordinator.execute(decision, changedPermission);
       const active = yield* findActiveGrantAttempt(
-        "synthetic-provider",
+        routing.pool,
         initialGrant.accountId
       );
       return { active, execution };
@@ -494,7 +503,7 @@ test("clears a prepared attempt when permission changes before the external call
   assert.equal(synthetic.calls, 0);
 });
 
-test("clears a prepared attempt when provider quota changes before the external call", async () => {
+test("abandons a prepared attempt when provider quota changes before the external call", async () => {
   const initialGrant = bankedGrant();
   const initial = forecast([initialGrant]);
   const decision = evaluateGrantPolicy(initial);
@@ -525,17 +534,18 @@ test("clears a prepared attempt when provider quota changes before the external 
       );
     },
   };
-  const coordinator = makeGrantCoordinator({
+  const options: Omit<GrantCoordinatorOptions, "lease" | "drain"> = {
     fence: activeFence([]),
     newId: () => "balance-changed",
     now: () => 0,
-  });
+  };
 
-  const result = await withGrantStore(
+  const result = await withGrantStore((routing) =>
     Effect.gen(function* checkBalance() {
+      const coordinator = coordinatorFor(routing, options);
       const execution = yield* coordinator.execute(decision, changedBalance);
       const active = yield* findActiveGrantAttempt(
-        "synthetic-provider",
+        routing.pool,
         initialGrant.accountId
       );
       return { active, execution };
@@ -550,7 +560,7 @@ test("clears a prepared attempt when provider quota changes before the external 
   assert.equal(synthetic.calls, 0);
 });
 
-test("quarantines uncertain provider state durably and reconciles it without retrying redemption", async () => {
+test("holds an unknown provider answer as uncertain for an operator and never retries it", async () => {
   const keys: string[] = [];
   const fable = bankedGrant();
   const scenario = forecast([fable]);
@@ -563,11 +573,11 @@ test("quarantines uncertain provider state durably and reconciles it without ret
     result: "unknown",
     unknownAfterCall: true,
   });
-  const coordinator = makeGrantCoordinator({
+  const options: Omit<GrantCoordinatorOptions, "lease" | "drain"> = {
     fence: activeFence(keys),
     newId: () => "attempt-uncertain",
     now: () => 0,
-  });
+  };
 
   const otherGrant = bankedGrant({ grantId: "synthetic-grant-two" });
   const otherDecision = evaluateGrantPolicy(forecast([otherGrant]));
@@ -575,8 +585,9 @@ test("quarantines uncertain provider state durably and reconciles it without ret
   if (otherDecision.kind !== "redeem") {
     throw new Error("Expected a second candidate");
   }
-  const result = await withGrantStore(
+  const result = await withGrantStore((routing) =>
     Effect.gen(function* recoverAfterUncertain() {
+      const coordinator = coordinatorFor(routing, options);
       const first = yield* coordinator.execute(decision, provider.integration);
       const blocked = yield* coordinator.execute(
         otherDecision,
@@ -584,16 +595,24 @@ test("quarantines uncertain provider state durably and reconciles it without ret
       );
       provider.observeExpected();
       const recovered = yield* coordinator.recover(provider.integration);
-      return { blocked, first, recovered };
+      const repeated = yield* coordinator.execute(
+        decision,
+        provider.integration
+      );
+      const admitted = yield* routing.admit(fable.accountId);
+      return { admitted, blocked, first, recovered, repeated };
     })
   );
   assert.equal(result._tag, "Success");
   if (result._tag !== "Success") {
     return;
   }
-  assert.equal(result.success.first.kind, "quarantined");
-  assert.equal(result.success.blocked.kind, "quarantined");
-  assert.equal(result.success.recovered[0]?.kind, "confirmed");
+  assert.equal(result.success.first.kind, "uncertain");
+  assert.equal(result.success.blocked.kind, "uncertain");
+  assert.equal(result.success.repeated.kind, "uncertain");
+  // Only a takeover's recovery or an operator moves it; this generation's recovery leaves it.
+  assert.deepEqual(result.success.recovered, []);
+  assert.equal(result.success.admitted, "capacity");
   assert.equal(provider.calls, 1);
 });
 
@@ -608,18 +627,19 @@ test("invalid attempt times cannot create or advance a grant", async () => {
     grantId: "offer",
     provider: "synthetic-provider",
   };
-  const result = await withGrantStore(
+  const result = await withGrantStore((routing) =>
     Effect.gen(function* invalidAttemptTimes() {
+      const drain = { ...routing.drain, accounts };
       const start = yield* Effect.exit(
-        prepareGrantAttempt({
+        beginGrantDrain(routing.lease(), drain, {
           ...input,
           createdAt: Number.MAX_SAFE_INTEGER + 1,
         })
       );
-      const original = yield* prepareGrantAttempt(input);
+      const original = yield* beginGrantDrain(routing.lease(), drain, input);
       assert.equal(original.created, true);
       const advance = yield* Effect.exit(
-        transitionGrantAttempt("clock", ["prepared"], "started", 1.5)
+        stepGrantDrain(routing.lease(), drain, original.attempt, 1.5)
       );
       for (const exit of [start, advance]) {
         assert.equal(exit._tag, "Failure");
@@ -628,7 +648,7 @@ test("invalid attempt times cannot create or advance a grant", async () => {
         assert.equal(error.message, "Invalid grant attempt timestamp");
       }
       assert.deepEqual(
-        yield* findActiveGrantAttempt(input.provider, input.accountId),
+        yield* findActiveGrantAttempt(routing.pool, input.accountId),
         original.attempt
       );
     })
@@ -650,21 +670,29 @@ test("the database allows one in-flight grant per provider account across differ
     provider: "synthetic-provider",
   });
 
-  const result = await withGrantStore(
+  const result = await withGrantStore((routing) =>
     Effect.gen(function* conflictingStarts() {
+      const drain = { ...routing.drain, accounts };
       const attempts = yield* Effect.all(
         [
-          prepareGrantAttempt(makeInput("offer-a", "attempt-a", "audit-a")),
-          prepareGrantAttempt(makeInput("offer-b", "attempt-b", "audit-b")),
+          beginGrantDrain(
+            routing.lease(),
+            drain,
+            makeInput("offer-a", "attempt-a", "audit-a")
+          ),
+          beginGrantDrain(
+            routing.lease(),
+            drain,
+            makeInput("offer-b", "attempt-b", "audit-b")
+          ),
         ],
         { concurrency: "unbounded" }
       );
       const active = yield* findActiveGrantAttempt(
-        "synthetic-provider",
+        routing.pool,
         "same-account"
       );
-      const pending = yield* listGrantAttemptsForRecovery;
-      return { active, attempts, pending };
+      return { active, attempts };
     })
   );
   assert.equal(result._tag, "Success");
@@ -675,8 +703,7 @@ test("the database allows one in-flight grant per provider account across differ
     result.success.attempts.filter(({ created }) => created).length,
     1
   );
-  assert.ok(result.success.active);
-  assert.equal(result.success.pending.length, 0);
+  assert.equal(result.success.active?.state, "draining");
 });
 
 test("reconciliation checks the grant count, exact affected balances and refill timestamps", () => {
@@ -690,7 +717,9 @@ test("reconciliation checks the grant count, exact affected balances and refill 
     before: snapshots.before,
     createdAt: 0,
     expected: snapshots.expected,
+    generation: null,
     grantId: grant.grantId,
+    pool: null,
     provider: grant.provider,
     quarantineReason: null,
     state: "started",

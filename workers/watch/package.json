@@ -10,7 +10,8 @@
     "./queries": "./src/queries.ts",
     "./collector": "./src/collector.ts",
     "./testing": "./src/testing.ts",
-    "./inventory": "./src/inventory-publisher.ts"
+    "./inventory": "./src/inventory-publisher.ts",
+    "./grants": "./src/grants/coordinator.ts"
   },
   "scripts": {
     "calendar-spend": "node src/check-calendar-spend.ts",

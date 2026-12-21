@@ -55,3 +55,41 @@ WHERE pool = '<pool>' AND reconciled_at IS NULL
    Exactly one row should change. If none changes, check the phase. Leave a draining row for the next writer to recover.
 
 4. Restart the writer. A reconciled retirement runs again at startup. A reset slot needs a fresh sign-in or enrolment.
+
+## Grants
+
+A capacity grant changes an account at the provider, so its redemption waits for the account to be idle, as a vault swap does. The attempts live in Watch's `watch_grant_attempts`, beside the route state. Run Watch's `migrateGrantStore` as the table owner before the router starts with grants: routing reads the table under its pool lock and refuses every admission while it is missing. Each router generation records in `watch_grant_feed` that it reads the table, and a drain refuses until its own generation has. Give the router's role SELECT on `watch_grant_attempts` and SELECT, INSERT and UPDATE on `watch_grant_feed`, and keep both tables beside the route state without row security, or every admission refuses. A drain also counts holds through routing's `liveHolds`, which needs the vault journal (`pool_account_audit`) beside the route state. No redemption is wired yet, so no attempt passes `prepared`.
+
+| Phase | Meaning | Routing | Recovery |
+| --- | --- | --- | --- |
+| `draining` | Waiting for the last live request on the account. Nothing was sent. | Excluded on every provider | Abandoned. Past its bound (90 seconds by default, two minutes at most) a drain is abandoned by its next step, the next grant execution on the account, or the runtime's sweep (`sweepGrantDrains`). |
+| `prepared` | The account was idle when the drain ended. Nothing was sent. | Excluded on every provider | Abandoned. |
+| `started` | The one provider call may have been made. | Excluded on every provider | Becomes `uncertain`. Never retried. |
+| `pending_reconciliation` | The provider answered. Its state is being checked. | Excluded on every provider | The replacement checks it again. |
+| `uncertain`, `quarantined` | The outcome is unknown, or the check was inconclusive. | Excluded on every provider | Wait for an operator. |
+| `abandoned`, `reconciled`, `not_applied` | Finished. | Eligible | None. |
+
+An uncertain or quarantined attempt keeps its account out of selection on every provider, and keeps another grant from starting on it on any provider, until an operator reconciles it. An active row from before attempts recorded their pool has no owner: it keeps every pool's routing closed until an operator settles it with the steps below, matching on `pool IS NULL`. To inspect held slots, read only the slot and phase.
+
+```sql
+SELECT DISTINCT account_id AS slot, state AS phase FROM watch_grant_attempts
+WHERE pool = '<pool>'
+  AND state IN ('draining', 'prepared', 'started', 'pending_reconciliation', 'uncertain', 'quarantined');
+```
+
+### Reconciling a held grant
+
+1. Stop every writer for the pool and confirm all have stopped. Leave `draining`, `prepared` and `started` rows for the next writer's recovery.
+2. For each `uncertain` or `quarantined` slot, read the attempt's `provider` and check with that provider whether the grant was applied: the account's remaining grants and the balance of the window it refills. Never redeem it again to find out.
+3. As the table owner, record what you found. `reconciled` means applied, `not_applied` means the account is unchanged.
+
+   ```sql
+   UPDATE watch_grant_attempts
+   SET state = 'reconciled', reconciliation = 'applied', quarantine_reason = NULL
+   WHERE pool = '<pool>' AND account_id = '<slot>' AND provider = '<provider>'
+     AND state IN ('uncertain', 'quarantined');
+   ```
+
+   Exactly one row should change. Use `state = 'not_applied', reconciliation = 'not_applied'` when the grant was not applied.
+
+4. Restart the writer. The slot is eligible for selection again.
