@@ -37,6 +37,16 @@ export const personLabel = (person: Person): Person => {
   return identity;
 };
 
+// The card shows at most 256 code points per string. Keep every part of a
+// long directory query visible and covered by the approval receipt.
+const CARD_LIMIT = 256;
+const LOOKUP_PARTS = new RegExp(`.{1,${CARD_LIMIT}}`, "gsu");
+
+const lookupForCard = (query: string) => {
+  const parts = query.match(LOOKUP_PARTS);
+  return parts !== null && parts.length > 1 ? parts : query;
+};
+
 /** Only a generated name needs the original directory query to find the person again. */
 export const directoryEntry = (
   person: Person,
@@ -44,7 +54,7 @@ export const directoryEntry = (
 ): Person & NamedContact => {
   const name = displayName(person.name, person.id);
   return name === undefined
-    ? { ...person, name: "a contact", name_lookup: query }
+    ? { ...person, name: "a contact", name_lookup: lookupForCard(query) }
     : { ...person, name };
 };
 
@@ -55,9 +65,6 @@ export const clipped = (words: string, most: number) => {
     ? words
     : `${points.slice(0, most - 1).join("")}…`;
 };
-
-// The approval card shows at most 256 code points per argument.
-const TITLE_LIMIT = 256;
 
 export const titleOf = (
   chat: Pick<Chat, "id" | "network" | "participants" | "title">
@@ -75,5 +82,5 @@ export const titleOf = (
       (person) =>
         displayName(person.name, person.id) ?? `a ${chat.network} contact`
     );
-  return clipped(others.join(", ") || chat.network, TITLE_LIMIT);
+  return clipped(others.join(", ") || chat.network, CARD_LIMIT);
 };

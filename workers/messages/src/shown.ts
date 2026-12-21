@@ -2,7 +2,9 @@
 // done: the chat's title, network and who it reaches, which of the person's accounts sends it, the
 // account's network, and each person's name under the id the call names. A mismatch is refused with NotWhatWasShown. Each check only
 // reads.
-import { Effect } from "effect";
+import { isDeepStrictEqual } from "node:util";
+
+import { Effect, Predicate } from "effect";
 
 import { ask } from "./backends.ts";
 import type { NamedContact } from "./contracts.ts";
@@ -76,7 +78,8 @@ export const checkedPeople = (
   Effect.all(
     people.map((person) =>
       Effect.gen(function* checking() {
-        const query = person.name_lookup ?? person.name;
+        const lookup = person.name_lookup ?? person.name;
+        const query = Predicate.isString(lookup) ? lookup : lookup.join("");
         const { people: found } = yield* ask(backend, (b) => b.people, {
           account,
           query,
@@ -86,7 +89,7 @@ export const checkedPeople = (
           match === undefined ? undefined : directoryEntry(match, query);
         if (
           current === undefined ||
-          current.name_lookup !== person.name_lookup
+          !isDeepStrictEqual(current.name_lookup, person.name_lookup)
         ) {
           return yield* new NotWhatWasShown({
             actual: current?.name ?? "nobody of that id",

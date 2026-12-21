@@ -81,7 +81,7 @@ import type { FileBuckets } from "../src/environment.ts";
 import { functions } from "../src/functions.ts";
 import { historyLayer, historyReady } from "../src/history-state.ts";
 import { ROUTE_LEAD } from "../src/model.ts";
-import type { Chat, Message } from "../src/model.ts";
+import type { Chat, Message, Person } from "../src/model.ts";
 import { OwnChats } from "../src/own.ts";
 import { recipientsOf } from "../src/recipients.ts";
 import { settings } from "../src/settings.ts";
@@ -260,7 +260,11 @@ const done = () => ({ done: true as const });
  */
 const grown = new Set<string>();
 
-const backend = (name: string, failing = false) => {
+const backend = (
+  name: string,
+  failing = false,
+  contacts?: readonly Person[]
+) => {
   const b = backendContracts(name);
   // A failing backend answers nothing: each of its functions dies, as an engine reports a crash.
   const seen =
@@ -315,7 +319,7 @@ const backend = (name: string, failing = false) => {
     implement(
       b.people,
       seen(b.people.id, (input: { query: string }) => ({
-        people: directory(input.query),
+        people: contacts ?? directory(input.query),
       }))
     ),
     implement(
@@ -504,6 +508,7 @@ const run = async <A, E>(
   options: {
     /** The worker the engine names as the caller of the test's calls; none unless given. */
     readonly caller?: string;
+    readonly contacts?: readonly Person[];
     readonly guarded?: boolean;
     /** What the engine answers instead of running a function, by its id. */
     readonly engineFails?: Readonly<Record<string, string>>;
@@ -547,7 +552,7 @@ const run = async <A, E>(
   };
   const served = serve(
     ...functions,
-    ...backend("alpha"),
+    ...backend("alpha", false, options.contacts),
     ...backend("beta"),
     ...backend("gamma", true),
     implement(listing, () =>
@@ -1638,7 +1643,7 @@ test("UUID labels distinguish recipients on every network and leave quoted conte
   );
   assert.ok(
     group.summary.endsWith(
-      "seen by a group of 2 besides the account: Signal user #69b26a8a71ab on example.org, Ada (Signal user #f8a61aad9b0f))"
+      "seen by a group of 2 besides the account: Signal user #69b26a8a71ab on example.org, Ada (Signal user #2c639b4065e7))"
     )
   );
 });
@@ -1863,6 +1868,90 @@ const writeCase = <I>(
 });
 const asAda = { account: "alpha:acc", from: FROM, network: "WhatsApp" };
 const adaNamed = { id: "ada", name: "Ada" };
+
+const foundContact = async (query: string, contact: Person) => {
+  const { result } = await run(
+    call(contracts.peopleSearch, { account: asAda.account, query }),
+    { contacts: [contact] }
+  );
+  assert.ok(result._tag === "Success");
+  const [person] = result.success.people;
+  assert.equal(person?.id, contact.id);
+  return { ...asAda, person };
+};
+
+const startFound = async (
+  input: Awaited<ReturnType<typeof foundContact>>,
+  contact: Person
+) => {
+  gate.clear();
+  gate.allow(contracts.chatsStart, input, "s_1");
+  return await run(call(contracts.chatsStart, input, fromSession), {
+    ...asHarness,
+    contacts: [contact],
+  });
+};
+
+const approvalFor = async (id: string) => {
+  const contact = { id, name: "Ada" };
+  const input = await foundContact(contact.name, contact);
+  const line = await run(call(contracts.describeStart, { arguments: input }));
+  assert.ok(line.result._tag === "Success");
+  const started = await startFound(input, contact);
+  assert.equal(started.result._tag, "Success");
+  assert.deepEqual(asked.find((each) => each.id.endsWith("::start"))?.input, {
+    account: "acc",
+    person: contact,
+  });
+  return line.result.success.summary;
+};
+
+test("a Matrix handle hides UUIDs in both the prefix and the contact id", async () => {
+  const summary = await approvalFor(`@${signalId}_${contactId}:example.org`);
+  assert.ok(!summary.includes(signalId), summary);
+  assert.ok(!summary.includes(contactId), summary);
+  assert.match(summary, /@#[a-f0-9]{12}_#[a-f0-9]{12}:example\.org/u);
+});
+
+test("approvals distinguish same-named contacts with case-distinct UUIDs", async () => {
+  const lower = await approvalFor(contactId);
+  const upper = await approvalFor(contactId.toUpperCase());
+  assert.notEqual(lower, upper);
+  assert.ok(!upper.toLowerCase().includes(contactId));
+});
+
+test("a long directory search fits the card and repeats the entire lookup", async () => {
+  const query = `${"x".repeat(255)}🌙z`;
+  const contact = { id: contactId, name: contactId };
+  const input = await foundContact(query, contact);
+  assert.deepEqual(input.person.name_lookup, [`${"x".repeat(255)}🌙`, "z"]);
+  const started = await startFound(input, contact);
+  assert.equal(started.result._tag, "Success", JSON.stringify(started.result));
+  assert.deepEqual(
+    asked.find((each) => each.id.endsWith("::people::search"))?.input,
+    { account: "acc", query }
+  );
+  assert.equal(reached("::start"), 1);
+  assert.ok(!eventText(started.events).includes(query));
+});
+
+for (const generated of [true, false]) {
+  test(`a change from a ${generated ? "generated" : "real"} contact name refuses dispatch even when the words match`, async () => {
+    const real = { id: contactId, name: "A Contact" };
+    const unnamed = { id: contactId, name: contactId };
+    const input = await foundContact(real.name, generated ? unnamed : real);
+    const { result } = await startFound(input, generated ? real : unnamed);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotWhatWasShown
+    );
+    assert.equal(result.failure.field, "person");
+    assert.equal(
+      result.failure.actual.toLowerCase(),
+      result.failure.shown.toLowerCase()
+    );
+    assert.ok(wroteNothing());
+  });
+}
 
 for (const [query, expected] of [
   [unnamedPhone, byPhone],

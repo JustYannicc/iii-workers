@@ -258,19 +258,28 @@ export const notesSend = defineFunction({
 // Only the hub needs the search that found an unnamed person. A backend write
 // still receives the same person fields as before.
 const nameLookup = optional(
-  said(
-    "When people::search supplies a display label, pass its name_lookup unchanged so the hub can repeat the directory search."
-  )
+  Schema.Union([
+    Schema.String,
+    Schema.Array(Schema.String).check(Schema.isMinLength(2)),
+  ]).annotate({
+    description:
+      "Pass name_lookup from people::search unchanged. Long search terms are in ordered parts so the approval card can show the full query.",
+  })
 );
 const namedContact = Schema.Struct({
   ...op.Named.fields,
   name_lookup: nameLookup,
 });
 export type NamedContact = typeof namedContact.Type;
-const memberChanges = {
-  add: optional(Schema.Array(namedContact)),
-  remove: optional(Schema.Array(namedContact)),
-};
+const descriptionOf = (schema: Schema.Top) => ({
+  description: Schema.resolveAnnotations(schema)?.description,
+});
+const memberChanges = (fields: typeof op.MembersInput.fields) => ({
+  add: optional(Schema.Array(namedContact).annotate(descriptionOf(fields.add))),
+  remove: optional(
+    Schema.Array(namedContact).annotate(descriptionOf(fields.remove))
+  ),
+});
 
 export const chatsStart = defineFunction({
   ...sends("messages::chats::start"),
@@ -281,7 +290,7 @@ export const chatsStart = defineFunction({
     person: Schema.Struct({
       ...op.ChatsStartInput.fields.person.fields,
       name_lookup: nameLookup,
-    }),
+    }).annotate(descriptionOf(op.ChatsStartInput.fields.person)),
   }),
   output: op.ChatsStartOutput,
 });
@@ -443,7 +452,9 @@ export const chatsCreate = defineFunction({
     "Creates a group on one account with the people named, and sends a first message if given.",
   input: onNetwork({
     ...op.ChatsCreateInput.fields,
-    people: Schema.Array(namedContact),
+    people: Schema.Array(namedContact).annotate(
+      descriptionOf(op.ChatsCreateInput.fields.people)
+    ),
   }),
   output: op.ChatsCreateOutput,
 });
@@ -451,7 +462,10 @@ export const chatsCreate = defineFunction({
 export const chatsMembers = defineFunction({
   ...sends("messages::chats::members"),
   description: "Adds people to a group or removes them.",
-  input: shown({ ...op.MembersInput.fields, ...memberChanges }),
+  input: shown({
+    ...op.MembersInput.fields,
+    ...memberChanges(op.MembersInput.fields),
+  }),
   output: op.Done,
 });
 
@@ -529,7 +543,10 @@ export const locationsShare = defineFunction({
 export const chatsAdmins = defineFunction({
   ...sends("messages::chats::admins"),
   description: "Makes members of a group its admins, or plain members again.",
-  input: shown({ ...op.AdminsInput.fields, ...memberChanges }),
+  input: shown({
+    ...op.AdminsInput.fields,
+    ...memberChanges(op.AdminsInput.fields),
+  }),
   output: op.Done,
 });
 
