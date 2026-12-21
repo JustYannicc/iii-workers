@@ -16,10 +16,10 @@ import { proxyClient } from "../proxy/client.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
-import { makeRouter } from "../routing/router.ts";
+import { makeRouter, shareInventory } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
 import type { TeamConfig } from "./config.ts";
-import { activeDispatches } from "./dispatch-attempt.ts";
+import { activeDispatches, inventoryDeadlineMs } from "./dispatch-attempt.ts";
 import { wireGrants } from "./grant-wiring.ts";
 import type { GrantWiring } from "./grant-wiring.ts";
 import { usageReporter } from "./health-file.ts";
@@ -128,16 +128,20 @@ export const recover = (
       ...proxyClient(config.proxySocket, key, config.slots),
       active: activeDispatches(),
     };
-    const inventory = Effect.tryPromise({
-      try: async (signal) => {
-        const routes = await proxy.inventory(signal);
-        if (!matchesInventory(config.slots, routes, false)) {
-          throw unavailable();
-        }
-        return routes;
-      },
-      catch: unavailable,
-    }).pipe(Effect.timeout(10_000));
+    // Only concurrent readers share a probe. Even the next dispatch check
+    // must ask the sidecar again, including after a failed or cancelled read.
+    const inventory = shareInventory(
+      Effect.tryPromise({
+        try: async (signal) => {
+          const routes = await proxy.inventory(signal);
+          if (!matchesInventory(config.slots, routes, false)) {
+            throw unavailable();
+          }
+          return routes;
+        },
+        catch: unavailable,
+      }).pipe(Effect.timeout(inventoryDeadlineMs))
+    );
     const routerOptions = { pool: config.pool, generation: token.generation };
     // Before routing initializes: it reads the grant store's feed then.
     const grants = yield* wireGrants(token, {
@@ -164,7 +168,8 @@ export const recover = (
       ...routerOptions,
       check: guard,
       key: config.routing,
-      inventory,
+      inventory: inventory.read,
+      joinInventory: inventory.join,
       maxAgeMs: config.maxAgeMs,
       maxQueue: config.maxQueue,
       maxWaitMs: config.maxWaitMs,
@@ -252,6 +257,10 @@ export const recover = (
     return {
       token,
       proxy,
+      inventory: {
+        read: inventory.read,
+        lastSuccessAt: inventory.lastSuccessAt,
+      },
       router,
       outbox,
       activate,

@@ -46,7 +46,11 @@ const recordDenial = (
     const { router, outbox } = services;
     const check = leaseCheck(services);
     const principal = yield* request.verify;
-    const target = yield* router.resolveAuthorized(principal, request.model);
+    // A denied request only needs a label. Keep its shorter wait even
+    // when it joins a longer read already in progress for admission.
+    const target = yield* router
+      .resolveAuthorized(principal, request.model)
+      .pipe(Effect.timeout(10_000));
     // An owner stopped while the target was resolved opens no transaction.
     if (services.stopped()) {
       return yield* Effect.fail(unavailable());

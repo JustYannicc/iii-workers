@@ -16,6 +16,10 @@ import type { Output, Refusal } from "./transport.ts";
 import type { Fault } from "./unresolved.ts";
 import { verificationFailure } from "./verification.ts";
 
+// Allow the sidecar's full probe budget and one second to deliver the rows.
+export const inventoryDeadlineMs = 20_000 + 1000;
+const verificationMs = 5000;
+
 export const activeDispatches = () => {
   const live = new Map<string, Map<string, AbortController>>();
   const track = ({ account, id }: Ticket) => {
@@ -251,6 +255,10 @@ export const send = (
               services.stopped() ? Effect.fail(unavailable()) : verify
             )
           ),
+          Effect.timeoutOrElse({
+            duration: verificationMs,
+            orElse: () => Effect.fail(unavailable()),
+          }),
           // Nor does it read the inventory once Access has answered.
           Effect.flatMap((current) =>
             services.stopped()
@@ -258,7 +266,7 @@ export const send = (
               : services.router.checkDispatch(ticket, current, requestedModel)
           ),
           Effect.timeoutOrElse({
-            duration: 5000,
+            duration: verificationMs + inventoryDeadlineMs,
             orElse: () => Effect.fail(unavailable()),
           })
         )

@@ -1,13 +1,17 @@
 import { Deferred, Effect } from "effect";
 
 import { refusal } from "./types.ts";
-import type { Principal } from "./types.ts";
+import type { Principal, RoutingError } from "./types.ts";
 
 interface Waiter {
+  readonly eligible: () => boolean;
   readonly caller: string;
   readonly team: string;
   readonly ready: Deferred.Deferred<void>;
 }
+
+const alwaysReady = () => true;
+const ready = (queue: Waiter[]) => queue[0]?.eligible() === true;
 
 /** One admission decision at a time, never a permit held while streaming.
  * Rotate waiting teams, then callers within each team, preserving each caller's FIFO. */
@@ -34,14 +38,16 @@ export const fairQueue = (limit: number, waitMs: number) => {
       teams.delete(entry.team);
     }
   };
-  const release = (entry: Waiter) => {
-    if (running !== entry) {
-      remove(entry);
+  // Never hand the decision to a later batch still waiting for inventory.
+  // Only the first request of each caller can take a turn.
+  const advance = () => {
+    if (running) {
       return;
     }
-    running = undefined;
-    const callers = teams.values().next().value;
-    const queue = callers?.values().next().value;
+    const callers = [...teams.values()].find((team) =>
+      [...team.values()].some(ready)
+    );
+    const queue = callers && [...callers.values()].find(ready);
     const next = queue?.[0];
     if (next && callers) {
       remove(next);
@@ -60,13 +66,23 @@ export const fairQueue = (limit: number, waitMs: number) => {
   return <A, E, R>(
     { caller, team }: Principal,
     work: Effect.Effect<A, E, R>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    prepare?: { read: Effect.Effect<void, RoutingError>; ready: () => boolean }
   ) =>
     Effect.suspend(() => {
-      if (signal?.aborted === true || (running && size >= limit)) {
+      if (
+        signal?.aborted === true ||
+        size + Number(running !== undefined) > limit
+      ) {
         return Effect.fail(refusal("queue_full"));
       }
-      const entry: Waiter = { caller, team, ready: Deferred.makeUnsafe() };
+      const entry: Waiter = {
+        caller,
+        team,
+        ready: Deferred.makeUnsafe(),
+        eligible: prepare?.ready ?? alwaysReady,
+      };
+      const aborted = Deferred.makeUnsafe<never, RoutingError>();
       let wait: Effect.Effect<void, ReturnType<typeof refusal>> = Effect.void;
       // A retry waits inside the settlement mask. Wake just the waiter,
       // leaving an admission that already owns the turn to commit or fail.
@@ -74,10 +90,11 @@ export const fairQueue = (limit: number, waitMs: number) => {
         // Remove it before waking the fiber. It may yield while another
         // admission hands off, costing its team a turn in the rotation.
         remove(entry);
+        Deferred.doneUnsafe(aborted, Effect.fail(refusal("queue_full")));
         Deferred.doneUnsafe(entry.ready, Effect.void);
       };
-      if (running) {
-        signal?.addEventListener("abort", cancel, { once: true });
+      signal?.addEventListener("abort", cancel, { once: true });
+      if (running || size > 0) {
         const callers = teams.get(team) ?? new Map<string, Waiter[]>();
         const queue = callers.get(caller) ?? [];
         queue.push(entry);
@@ -93,7 +110,16 @@ export const fairQueue = (limit: number, waitMs: number) => {
       } else {
         running = entry;
       }
-      return wait.pipe(
+      // Count the place before joining the read. Only the wait for other
+      // decisions spends the fair queue budget. Never interrupt a write.
+      const prepared = prepare
+        ? Effect.raceFirst(prepare.read, Deferred.await(aborted)).pipe(
+            Effect.interruptible,
+            Effect.tap(() => Effect.sync(advance))
+          )
+        : Effect.void;
+      return prepared.pipe(
+        Effect.andThen(wait),
         Effect.andThen(() =>
           signal?.aborted === true
             ? Effect.fail(refusal("queue_full"))
@@ -103,7 +129,12 @@ export const fairQueue = (limit: number, waitMs: number) => {
         Effect.ensuring(
           Effect.sync(() => {
             signal?.removeEventListener("abort", cancel);
-            release(entry);
+            if (running === entry) {
+              running = undefined;
+            } else {
+              remove(entry);
+            }
+            advance();
           })
         )
       );
