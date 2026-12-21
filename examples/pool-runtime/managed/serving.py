@@ -53,7 +53,11 @@ class Serving:
 
     def observe(self):
         require(self.driver.live(), "a managed service exited")
-        require(self.driver.serving_registered(), "lost worker registration")
+        try:
+            registered = self.driver.serving_registered()
+        except (TimeoutError, subprocess.TimeoutExpired):
+            return False, False
+        require(registered, "lost worker registration")
         healthy = True
         for role in ("pools", "ledger", "access"):
             if not self.status(role):
