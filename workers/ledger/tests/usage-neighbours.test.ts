@@ -116,9 +116,9 @@ test("identical usage needs a pool certificate and separate team evidence", () =
   assert.deepEqual(answer().current, {
     from: now - fullDay,
     to: now,
-    state: "missing",
-    pool: null,
-    tokensPerPersonPerDay: null,
+    state: "complete",
+    pool: { tokens: 0 },
+    tokensPerPersonPerDay: 0,
     teams: [],
   });
 });
@@ -183,7 +183,7 @@ test.each([7, 30, 90] as const)(
   }
 );
 
-test("only observed idle days show zero, including when the final seal certifies a busy day alone", () => {
+test("fully sealed days without a certified quarter look idle, even with a day certificate", () => {
   const { rows, answer } = history(1);
   const bucket = now - fullDay;
   const idle = answer().current;
@@ -197,7 +197,7 @@ test("only observed idle days show zero, including when the final seal certifies
   for (const i of [0, 1, 95]) {
     const start = bucket + i * quarter;
     rows.set(start, solo(start, i === 95));
-    assert.deepEqual(answer().current, missing);
+    assert.deepEqual(answer().current, idle);
   }
 });
 
@@ -230,7 +230,7 @@ test("a short quarter cannot release pool or team totals on its flag alone", () 
     teams: ["blue", "red"],
   };
   rows.set(bucket, { certificate, cells: [cell("blue", 2)] });
-  assert.equal(answer().current.state, "missing");
+  assert.deepEqual(answer().current.pool, { tokens: 0 });
   rows.set(bucket, { certificate, cells: [cell("blue", 2), cell("red", 5)] });
   assert.deepEqual(answer().current.teams, []);
 });
@@ -301,7 +301,7 @@ test("admission-only seals cannot certify a day or a team", () => {
     cells: [cell("blue", 6), cell("green", 5)],
   };
   rows.set(bucket, legacy);
-  assert.equal(answer().current.state, "missing");
+  assert.deepEqual(answer().current.pool, { tokens: 0 });
   assert.deepEqual(summedQuarters([legacy], "all"), []);
   rows.set(bucket - quarter, certified(bucket - quarter));
   assert.equal(answer().current.pool?.tokens, 1000);

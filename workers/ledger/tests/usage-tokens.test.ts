@@ -59,16 +59,23 @@ const group = (
   return { team, model: "basic", provider: "example", summary };
 };
 
-const report = (denials: number, breakdown: boolean, positive = 3) => {
+const report = (
+  denials: number,
+  breakdown: boolean,
+  positive = 3,
+  days: 1 | 7 = 1
+) => {
+  const range = usageWindow(Date.UTC(2026, 0, 20), days, zone);
   const rows = new Map<number, Interval>();
-  for (let start = window.from; start < window.to; start += quarter) {
+  for (let start = range.from; start < range.to; start += quarter) {
     rows.set(start, {
       certificate: { bucket: start, poolSafe: false, teams: [] },
       cells: [],
     });
   }
   const sealer = new Contributions();
-  const cells = [group(sealer, "blue", positive, denials)];
+  const cells =
+    positive + denials === 0 ? [] : [group(sealer, "blue", positive, denials)];
   if (breakdown) {
     cells.push(group(sealer, "green", 3, 0));
   }
@@ -77,23 +84,31 @@ const report = (denials: number, breakdown: boolean, positive = 3) => {
   assert.equal(certificate.teams.includes("blue"), positive >= 3);
   rows.set(bucket, { certificate, cells });
   return usageAnswer({
-    window,
+    window: range,
     zone,
-    days: 1,
+    days,
     rows,
     breakdown,
-    enrollment: window.ranges.map((range) => ({ ...range, total: 7 })),
+    enrollment: range.ranges.map((day) => ({ ...day, total: 7 })),
   });
 };
+
+test.each([1, 7] as const)(
+  "denials alone leave an idle %i-day report unchanged",
+  (days) => {
+    const idle = encode(report(0, false, 0, days));
+    for (const denials of [1, 2, 97]) {
+      assert.deepEqual(encode(report(denials, false, 0, days)), idle);
+    }
+  }
+);
 
 test.each([1, 2])(
   "denials cannot certify a pool or team with %i positive callers",
   (positive) => {
     const denials = 3 - positive;
     const withheld = report(denials, false, positive).current;
-    assert.equal(withheld.state, "missing");
-    assert.equal(withheld.pool, null);
-    assert.equal(withheld.tokensPerPersonPerDay, null);
+    assert.deepEqual(withheld, report(0, false, 0).current);
     assert.deepEqual(withheld.teams, []);
     const mixed = report(denials, true, positive).current;
     assert.deepEqual(mixed.pool, { tokens: positive + 3 });
