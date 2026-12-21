@@ -24,6 +24,8 @@ BUILDKIT = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e2
 
 def run(*args, **kwargs):
     result = subprocess.run(args, capture_output=True, check=False, **kwargs)
+    if re.search(rb"(?m)^#[0-9]+ [0-9.]+ Node requires missing libatomic$", result.stderr):
+        print("Confirmed missing libatomic.so.1 before installing libatomic1")
     if result.returncode:
         # No raw subprocess output. Keep anonymous rate limits distinguishable.
         for cause in (b"http 429", b"error: 429", b"toomanyrequests", b"rate limit", b"no matching manifest",
@@ -31,7 +33,10 @@ def run(*args, **kwargs):
                       b"not found", b"timed out", b"unauthorized", b"checksum mismatch",
                       b"failed to resolve", b"invalid reference", b"not supported", b"exec format",
                       b"no such file", b"read-only file system", b"frozen", b"cache is unavailable",
-                      b"failed to solve", b"no such host", b"dockerfile:", b"failed to authorize"):
+                      b"failed to solve", b"no such host", b"dockerfile:", b"failed to authorize",
+                      b"libatomic.so.1", b"libstdc++.so.6", b"libssl.so.3", b"libcrypto.so.3",
+                      b"error while loading shared libraries", b"cannot open shared object file",
+                      b"operation not permitted", b"invalid argument", b"no matching platform"):
             if cause in result.stderr.lower():
                 print("Diagnostic:", cause.decode(), flush=True)
         for line in re.findall(rb"(?m)^Dockerfile:([0-9]{1,3})$", result.stderr):
@@ -130,7 +135,7 @@ def runtime(work, number):
         shutil.copyfile(HERE / "Runtime.Dockerfile", base / "Dockerfile")
     metadata = work / f"runtime-{number}.json"
     name = PREFIX + "/runtime"
-    run("docker", "buildx", "build", "--platform", "linux/arm64", "--metadata-file", metadata,
+    run("docker", "buildx", "build", "--progress=plain", "--platform", "linux/arm64", "--metadata-file", metadata,
         "--build-arg", f"REVISION={number}", "--output",
         f"type=image,name={name},push=true,push-by-digest=true", base)
     return name + "@" + json.loads(metadata.read_bytes())["containerimage.digest"]
