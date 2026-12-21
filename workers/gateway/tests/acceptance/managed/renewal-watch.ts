@@ -79,7 +79,12 @@ export const prepareSampling = async (run: Run) => {
         inactive: false,
         bucket: account,
         shared: false,
-        models: [{ model: "proof-model", restricted: false }],
+        models: [
+          {
+            model: account === "a1" ? "held-model" : "proof-model",
+            restricted: false,
+          },
+        ],
       })),
     })
   );
@@ -153,7 +158,7 @@ const checkReading = async (
       peer: other?.healthy,
     }
   );
-  return expected;
+  return { expected, at: first.at };
 };
 
 export const observeRenewal = (run: Run) => {
@@ -194,7 +199,13 @@ export const observeRenewal = (run: Run) => {
       delivery: target,
     };
     await run.db.runPromise(setup(config));
-    occurrence = await checkReading(run, since, token.generation, occurrence);
+    const capture = await checkReading(
+      run,
+      since,
+      token.generation,
+      occurrence
+    );
+    occurrence = capture.expected;
     const tick = checkMinute(config).pipe(
       privateSql,
       Effect.provideService(EvlogLogger, createLogger()),
@@ -218,14 +229,20 @@ export const observeRenewal = (run: Run) => {
       sent: boolean;
       receipt: boolean;
       matches: boolean;
+      observed: boolean;
     }>(
       run.db,
       `
       SELECT i.state,o.attempts,o.status='sent' AND o.sent_at IS NOT NULL AS sent,
-        i.thread_ts='1710000000.000001' AS receipt, i.signal_key=$1 AS matches
+        i.thread_ts='1710000000.000001' AS receipt, i.signal_key=$1 AS matches,
+        i.updated_at=$2 AND (SELECT at_ms FROM watch_evaluation_clock WHERE provider='/capture')=$3 AS observed
       FROM watch_incidents i LEFT JOIN watch_outbox o ON i.incident_id=o.incident_id
         AND o.dedupe_key LIKE 'notice:%' WHERE i.kind='disconnected'`,
-      [names.incident("codex", names.account("codex", "a1"))]
+      [
+        names.incident("codex", names.account("codex", "a1")),
+        Math.floor(capture.at / 60_000) * 60_000,
+        capture.at,
+      ]
     );
     const [one] = incidents;
     run.check(
@@ -233,6 +250,7 @@ export const observeRenewal = (run: Run) => {
       incidents.length === 1 &&
         one?.state === "open" &&
         one.matches &&
+        one.observed &&
         one.attempts === 1 &&
         one.sent &&
         one.receipt &&

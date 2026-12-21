@@ -49,15 +49,16 @@ const read = (dir: string) => {
     encoding: "utf-8",
     timeout: 5000,
   });
+  let value: Snapshot;
   try {
-    const value = health(result.stdout);
-    return result.status === (value.status === "fresh_snapshot" ? 0 : 1)
-      ? value
-      : undefined;
+    value = health(result.stdout);
   } catch {
     // A missing, invalid or unreadable file cannot prove a writer exit.
     return;
   }
+  return result.status === (value.status === "fresh_snapshot" ? 0 : 1)
+    ? value
+    : undefined;
 };
 
 const namespaceRefused = (exit: Exit, snapshot: Snapshot | undefined) =>

@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Run } from "./context.ts";
-import { logical, marker } from "./drill-lib.ts";
+import { chatBody, logical, marker } from "./drill-lib.ts";
 import {
   observe,
   postSocket,
@@ -13,7 +13,7 @@ import {
   vaultRequest,
 } from "./drill-swap-vault.ts";
 import { query } from "./pg.ts";
-import { POOL } from "./pools.ts";
+import { POOL, send } from "./pools.ts";
 import type { PoolsInstance } from "./pools.ts";
 import { until } from "./processes.ts";
 import { observeRenewal, prepareSampling } from "./renewal-watch.ts";
@@ -158,7 +158,41 @@ const restart = async (run: Run, label: string, identity: string) => {
   return { owner, since };
 };
 
+// No other slot offers this model. A prior routing pin cannot hide
+// accidental admission of the interrupted slot.
+const probeSlot = async (
+  run: Run,
+  owner: PoolsInstance,
+  key: string,
+  held: boolean
+) => {
+  const mark = marker("renewal-slot");
+  const answer = await send(owner.socket, {
+    path: "/v1/chat/completions",
+    key,
+    body: {
+      ...chatBody(run, mark, false),
+      model: "held-model",
+      prompt_cache_key: mark,
+    },
+  });
+  await run.flushed();
+  const requests = run.transmissions().filter((row) => row.marker === mark);
+  run.check(
+    held
+      ? "held slot refuses before dispatch"
+      : "slot serves before the interrupted exchange",
+    held
+      ? answer.status === 429 && requests.length === 0
+      : answer.status === 200 &&
+          requests.length === 1 &&
+          requests[0]?.account === "a1",
+    { status: answer.status, dispatches: requests.length }
+  );
+};
+
 const serving = async (run: Run, owner: PoolsInstance, key: string) => {
+  await probeSlot(run, owner, key, true);
   const request = await logical(
     run,
     owner.socket,
@@ -185,6 +219,7 @@ export const renewalDrill = async (run: Run) => {
     team: "t-one",
   });
   await enable();
+  await probeSlot(run, first, key, false);
   const identity = await claim(run, first, "a1");
   // A rotating issuer has consumed the original. Lose the response.
   const exchange = async (account: string) => {
@@ -238,6 +273,6 @@ export const renewalDrill = async (run: Run) => {
       "a1\na2\n" &&
       writes(run, "a1") === 2 &&
       writes(run, "a2") === 3 &&
-      run.transmissions().length === 2
+      run.transmissions().length === 3
   );
 };

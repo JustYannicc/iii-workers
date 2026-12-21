@@ -86,7 +86,8 @@ const route = (account: string, provider: string) => ({
   connected: true,
   healthy: true,
   maxStreams: 4,
-  model: "proof-model",
+  model:
+    provider === "codex" && account === "a1" ? "held-model" : "proof-model",
   observedAt,
   provider,
   restriction: null,

@@ -144,7 +144,9 @@ const runDrill = async (
   const stamp = new Date().toISOString().replaceAll(/[:.]/gu, "-");
   const parent = path.resolve(evidence, "runs");
   mkdirSync(parent, { recursive: true, mode: 0o700 });
-  const runDir = mkdtempSync(path.join(parent, `${name}-${stamp}-`));
+  const runDir = realpathSync(
+    mkdtempSync(path.join(parent, `${name}-${stamp}-`))
+  );
   const sockDir = realpathSync(mkdtempSync("/tmp/pm-"));
   const scope = new AsyncDisposableStack();
   const errors: string[] = [];
