@@ -43,10 +43,10 @@ export const prepare = async (
     await Effect.runPromise(
       effect.pipe(Effect.provide(connect(role, database)))
     );
-  const query = async (role: string, text: string) =>
+  const query = async <A extends object = object>(role: string, text: string) =>
     await run(
       role,
-      SqlClient.SqlClient.use((sql) => sql.unsafe(text))
+      SqlClient.SqlClient.use((sql) => sql.unsafe<A>(text))
     );
   const created: string[] = [];
   cleanup.defer(async () => {

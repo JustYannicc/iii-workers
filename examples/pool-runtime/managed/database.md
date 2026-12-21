@@ -83,7 +83,8 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_ledger, pool_tools, pool_sampler | public | USAGE | Ledger, sampler | init |
 | pool_writer | pool_leases | SELECT, INSERT, UPDATE | Pools | init |
 | pool_access, pool_watch, pool_ledger, pool_sampler | pool_leases, via private views for Access and Watch | SELECT, UPDATE(lock_only) | Access, Watch, Ledger, sampler | init |
-| pool_writer, pool_access | events_admin_outbox, via private view for Access | INSERT(operation, outcome) | Pools, Access | init |
+| pool_access | pool_access.events_admin_outbox view | INSERT(operation, outcome) | Access | init |
+| pool_writer | public.events_admin_outbox | INSERT(operation, outcome), SELECT, UPDATE(attempts, retry_at), DELETE | Pools | init |
 | pool_access | pool_access.access_directory, pool_access.access_enrollment | Owner, SELECT, INSERT, UPDATE | Access | Access startup |
 | pool_access | pool_access.access_audit and identity sequence | Owner, INSERT | Access | Access startup |
 | pool_watch | pool_access.access_enrollment via pool_watch.access_enrollment | SELECT | Watch | grant-enrollment and link-enrollment |
@@ -114,7 +115,7 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_writer | watch_grant_feed | SELECT, INSERT, UPDATE | Pools | init |
 | pool_owner | watch_grant_decisions | Owner only, no live redemption | Offline only | init |
 
-Only the provisioner creates the four restart tables. The writer uses schema USAGE for them and needs schema CREATE for its other startup tables. It cannot delete restart data. Creating the tables establishes no coverage. This profile grants neither audit delivery nor a separate grant executor access. A separate drain role would also need SELECT on the account journal.
+Only the provisioner creates the four restart tables. The writer uses schema USAGE for them and needs schema CREATE for its other startup tables. It cannot delete restart data. Creating the tables establishes no coverage. Only the writer delivers administrative events. Access inserts through its view of the same queue. This profile grants no access to a separate grant executor. A separate drain role would also need SELECT on the account journal.
 
 ## Check with synthetic data
 
