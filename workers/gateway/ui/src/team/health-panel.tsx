@@ -95,7 +95,11 @@ export const HealthPanel = () => {
       <div className="gateway-ui-section-head">
         <h2>Health</h2>
       </div>
-      <Providers model={model} />
+      {model.providers.length === 0 ? (
+        <p>No current reading of the pool.</p>
+      ) : (
+        <Providers model={model} />
+      )}
       <h3>Incidents</h3>
       <Incidents model={model} />
     </section>
