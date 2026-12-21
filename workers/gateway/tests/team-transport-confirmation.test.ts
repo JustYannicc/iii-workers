@@ -6,10 +6,10 @@ import { test, vi } from "vitest";
 import { confirmFresh, monitor } from "../src/team/stream-guard.ts";
 import type { StreamAuthority } from "../src/team/stream-guard.ts";
 
-test("parks stream output while a temporary periodic verifier failure crosses suspension", async () => {
+test("parks a periodic verifier read and stream output through suspension", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const stop = new AbortController();
-  let fresh = true;
+  let fresh = false;
   let rechecks = 0;
   const waiting = Promise.withResolvers<undefined>();
   const renewal = Promise.withResolvers<boolean>();
@@ -33,10 +33,6 @@ test("parks stream output while a temporary periodic verifier failure crosses su
       await Promise.resolve();
       signal.throwIfAborted();
       rechecks += 1;
-      if (rechecks === 1) {
-        fresh = false;
-        throw new Error("temporary verifier outage during database pause");
-      }
       assert.equal(fresh, true);
     },
   };
@@ -51,11 +47,12 @@ test("parks stream output while a temporary periodic verifier failure crosses su
     });
     await Promise.resolve();
     assert.equal(outputReady, false);
+    assert.equal(rechecks, 0);
     fresh = true;
     renewal.resolve(true);
     assert.equal(await beforeOutput, true);
     stream.assertCurrent();
-    assert.equal(rechecks, 2);
+    assert.equal(rechecks, 1);
   } finally {
     stop.abort();
     vi.useRealTimers();

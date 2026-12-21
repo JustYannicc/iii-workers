@@ -9,6 +9,7 @@ import { initializeAdminAudit, recordAdminAudit } from "events/admin";
 import { testLayer } from "iii-effect";
 import {
   acquire,
+  check,
   createLeaseTable,
   fenced,
   renew,
@@ -291,5 +292,45 @@ test("audit delivery does not claim or send a receipt while freshness is lost", 
       assert.equal(sent.length, 1);
       assert.deepEqual(yield* pending, [{ attempts: 1 }]);
     }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test("a standalone check that crosses suspension waits outside the lease lock", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* delayedRead() {
+      yield* createLeaseTable;
+      const token = yield* take(randomUUID());
+      const sql = yield* SqlClient.SqlClient;
+      const waiting = yield* Deferred.make<undefined>();
+      const renewed = yield* Deferred.make<boolean>();
+      let fresh = true;
+      const guarded = withConfirmation(token, {
+        fresh: () => fresh,
+        wait: Deferred.succeed(waiting, undefined).pipe(
+          Effect.andThen(Deferred.await(renewed))
+        ),
+        fault: Effect.die("a delayed positive answer is not lease loss"),
+      });
+      const busy = yield* Deferred.make<undefined>();
+      const session = yield* Effect.forkChild(
+        sql.reserve.pipe(
+          Effect.andThen(Deferred.succeed(busy, undefined)),
+          Effect.andThen(Effect.never),
+          Effect.scoped
+        )
+      );
+      yield* Deferred.await(busy);
+      const reading = yield* Effect.forkChild(check(guarded), {
+        startImmediately: true,
+      });
+      fresh = false;
+      yield* Fiber.interrupt(session);
+      yield* Deferred.await(waiting);
+      assert.equal(reading.pollUnsafe(), undefined);
+      yield* renew(token, 60_000);
+      fresh = true;
+      yield* Deferred.succeed(renewed, true);
+      yield* Fiber.join(reading);
+    }).pipe(Effect.provide(postgres))
   );
 });
