@@ -59,7 +59,41 @@ def probe(stream, path, refused):
         require(response.readline(128).startswith(b"HTTP/1.1 200 "))
 
 
+def answer(stream):
+    # Identical behavior for every connection, including bad metadata.
+    # Never close first. EOF is the only acceptable zero-byte result.
+    stream.settimeout(4)
+    with stream.makefile("rb") as reader:
+        request = reader.read(len(REQUEST))
+    if request:
+        require(request == REQUEST)
+        stream.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+    return len(request)
+
+
+def listener():
+    require(os.getresuid() == (10002,) * 3 and os.getresgid() == (10004,) * 3)
+    require(not os.getgroups())
+    with socket.socket(socket.AF_UNIX) as server:
+        server.settimeout(15)
+        server.bind(str(MANAGED))
+        MANAGED.chmod(0o660)
+        server.listen()
+        print("listening", flush=True)
+        valid = (0o660, 10002)
+        for mode, owner in (valid, (0o666, 10002), valid, (0o660, 10005), valid):
+            stream, _ = server.accept()
+            with stream:
+                check_entry(MANAGED, stat.S_IFSOCK, mode, owner, 10004)
+                received = answer(stream)
+                require(received == (len(REQUEST) if (mode, owner) == valid else 0))
+            print("request" if received else "zero bytes", flush=True)
+    MANAGED.unlink()
+
+
 def main(case):
+    if case == "listener":
+        return listener()
     uid, gid, groups = {
         "owner": (10001, 10001, []),
         "private": (10002, 10004, []),

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import pwd
 import resource
+import select
 import signal
 import subprocess
 import sys
@@ -115,17 +116,49 @@ def refusals():
     run(*command(POOLS, "chmod", "0666", SOCKET))
     try:
         probe("mode")
-        run(*command(GATEWAY, NODE, TESTS / "client.ts", "refuse", readonly=True),
-            expected=b"checked client\n")
     finally:
         run(*command(POOLS, "chmod", "0660", SOCKET))
     probe("control")
-    print("PASS mode 0666 connected then refused without HTTP, client also refused")
+    print("PASS mode 0666 connected then refused without HTTP")
+
+
+def client_checks():
+    # Hold the listening process and its kernel credentials constant. Only
+    # the metadata on the original socket inode changes between trials.
+    server = subprocess.Popen(command(POOLS, PYTHON, "-IBS", TESTS / "probes.py", "listener"),
+                              env=ENV, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+
+    def expect(line):
+        if not select.select([server.stdout], [], [], 5)[0] or server.stdout.readline(64) != line:
+            sys.exit("FAIL raw listener result")
+
+    def trial(case):
+        run(*command(GATEWAY, NODE, TESTS / "client.ts", case, readonly=True),
+            expected=b"checked client\n")
+        expect(b"request\n" if case == "control" else b"zero bytes\n")
+
+    expect(b"listening\n")
+    trial("control")
+    os.chmod(SOCKET, 0o666)
+    trial("refuse")
+    os.chmod(SOCKET, 0o660)
+    trial("control")
+    print("PASS client refused mode 0666, raw listener received zero bytes")
+    os.chown(SOCKET, 10005, -1, follow_symlinks=False)
+    trial("refuse")
+    os.chown(SOCKET, POOLS[0], -1, follow_symlinks=False)
+    trial("control")
+    expect(b"checked listener\n")
+    if server.wait(timeout=5) != 0 or os.path.lexists(SOCKET):
+        sys.exit("FAIL raw listener cleanup")
+    print("PASS client refused wrong owner, raw listener received zero bytes")
 
 
 def exercise():
     signal.alarm(600)
     setup()
+    print("START verified client with raw listener")
+    client_checks()
     print("START isolated engine, PostgreSQL 18 and synthetic fixtures")
     fixture = start(FIXTURE, "/mnt/fixture", TESTS / "fixture.ts")
     wait("prepared", 400, fixture)

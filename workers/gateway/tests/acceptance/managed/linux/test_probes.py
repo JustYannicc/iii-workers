@@ -68,6 +68,22 @@ class RefusalTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     sidecar(stream, "private")
 
+    def test_raw_listener_records_eof_or_answers_a_request(self):
+        request = probes["REQUEST"]
+        for payload in (b"", request, b"G"):
+            client, server = socket.socketpair()
+            with client, server:
+                client.settimeout(2)
+                client.sendall(payload)
+                client.shutdown(socket.SHUT_WR)
+                if payload == b"G":
+                    with self.assertRaises(RuntimeError):
+                        probes["answer"](server)
+                else:
+                    self.assertEqual(probes["answer"](server), len(payload))
+                    if payload:
+                        self.assertTrue(client.recv(128).startswith(b"HTTP/1.1 200 "))
+
     def test_flag_required_even_in_ci(self):
         result = subprocess.run([sys.executable, "-IBS", HERE / "check.py"],
                                 capture_output=True, env={"CI": "true"}, timeout=5)
