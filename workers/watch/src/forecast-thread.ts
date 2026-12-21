@@ -1,8 +1,9 @@
 // The forecast's read in a thread of its own. One read replays weeks of
 // minute readings: measured on 36 days of synthetic history it holds a
 // thread for seconds, and on the worker's own thread that would stall the
-// minute monitor and watch::status. The thread opens its own read-only
-// connection as the monitor's role, reads once, answers once and is ended.
+// minute monitor and watch::status. The thread opens its own connection as
+// the monitor's role, read-only by session default, reads once, answers once
+// and is ended.
 import type { MessagePort, Worker } from "node:worker_threads";
 
 import { PgClient } from "@effect/sql-pg";
@@ -102,13 +103,17 @@ export const threadRead =
         settle(Effect.fail(unavailable()));
         return Effect.void;
       }
-      // A thread that answered ends by itself once its connection closes.
+      const end = Effect.promise(async () => {
+        await thread.terminate();
+      });
+      // A thread that answered is ended too, so none outlives its read.
       thread.once("message", (message: ThreadReply) => {
         const reply = Option.getOrUndefined(decodeReply(message));
         settle(
-          reply?.ok === true
+          (reply?.ok === true
             ? Effect.succeed(reply.value)
             : Effect.fail(unavailable())
+          ).pipe(Effect.ensuring(end))
         );
       });
       thread.once("error", () => {
@@ -117,7 +122,5 @@ export const threadRead =
       thread.once("exit", () => {
         settle(Effect.fail(unavailable()));
       });
-      return Effect.promise(async () => {
-        await thread.terminate();
-      });
+      return end;
     });

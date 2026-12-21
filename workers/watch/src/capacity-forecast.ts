@@ -21,7 +21,10 @@ import type { Projection } from "./report.ts";
  * Whether the figures derived from measured usage (baseline, demand, weekly
  * and peak gaps, binding time) are published. Next to the usage report's
  * totals an exact figure can let a reader work out what one or two people
- * used, so they are null until that is decided otherwise.
+ * used, so they are null until that is decided otherwise. This holds back
+ * the figures themselves, not everything they shape: `required` at sizes a
+ * caller chooses still steps where demand crosses an account, so many sizes
+ * asked one after another narrow the demand per person.
  */
 export const EXACT_FIGURES = false;
 
@@ -105,18 +108,22 @@ export const forecastLive = <R = never>(
   let reading = false;
   const once = (teamSizes: readonly number[]) =>
     Effect.gen(function* readOnce() {
-      if (reading) {
-        return yield* new ForecastBusy({
-          message: "A capacity forecast is already being read",
-        });
-      }
       if (read === undefined) {
         return yield* unavailable();
       }
-      // Taken and released uninterruptibly, so an interrupted read frees it.
+      // Checked and taken in one uninterruptible step, released the same
+      // way, so two reads never both start and an interrupted one frees it.
       return yield* Effect.acquireUseRelease(
-        Effect.sync(() => {
+        Effect.suspend(() => {
+          if (reading) {
+            return Effect.fail(
+              new ForecastBusy({
+                message: "A capacity forecast is already being read",
+              })
+            );
+          }
           reading = true;
+          return Effect.void;
         }),
         () =>
           read({ teamSizes }).pipe(
