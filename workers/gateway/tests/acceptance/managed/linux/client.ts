@@ -41,9 +41,12 @@ const forward = async (request: Socket) => {
 
 requirePeerSupport();
 if (process.argv[2] === "refuse") {
+  const started = performance.now();
   await assert.rejects(connectManaged(peer), {
     message: "Managed service unavailable",
   });
+  assert.ok(performance.now() - started < 1750);
+  process.stdout.write("checked client\n");
 } else {
   const relay = "/mnt/relay/client.sock";
   createServer({ pauseOnConnect: true }, (request) => {

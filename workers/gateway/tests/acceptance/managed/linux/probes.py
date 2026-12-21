@@ -5,6 +5,7 @@ import socket
 import stat
 import sys
 from pathlib import Path
+from time import monotonic
 
 MANAGED = Path("/mnt/managed/worker.sock")
 PROXY = Path("/mnt/proxy/proxy.sock")
@@ -21,10 +22,10 @@ def check_entry(path, kind, mode, uid, gid):
     require((info.st_uid, info.st_gid, info.st_mode) == (uid, gid, kind | mode))
 
 
-def sidecar(stream, owner):
+def sidecar(stream, case):
     # lstat as Pools also proves the directory is searchable.
-    check_entry(PROXY, stat.S_IFSOCK, 0o600, 10001, 10001)
-    if owner:
+    check_entry(PROXY, stat.S_IFSOCK, 0o660 if case == "shared" else 0o600, 10001, 10001)
+    if case != "private":
         stream.connect(str(PROXY))
         return
     try:
@@ -36,6 +37,7 @@ def sidecar(stream, owner):
 
 
 def probe(stream, path, refused):
+    started = monotonic()
     stream.connect(str(path))
     # A reset during write alone cannot tell us whether bytes arrived.
     try:
@@ -48,9 +50,10 @@ def probe(stream, path, refused):
     except ConnectionResetError:
         if not refused:
             raise
-        return
+        first = b""
     if refused:
-        require(first == b"")
+        # Both production timeouts are two seconds. A late close is inconclusive.
+        require(first == b"" and monotonic() - started < 1.75)
         return
     with stream.makefile("rb") as response:
         require(response.readline(128).startswith(b"HTTP/1.1 200 "))
@@ -60,6 +63,7 @@ def main(case):
     uid, gid, groups = {
         "owner": (10001, 10001, []),
         "private": (10002, 10004, []),
+        "shared": (10002, 10004, []),
         "uid": (10005, 10004, []),
         # Search/connect via supplementary group. SO_PEERCRED reports primary.
         "gid": (10003, 10005, [10004]),
@@ -70,8 +74,8 @@ def main(case):
     require(os.getgroups() == groups)
     with socket.socket(socket.AF_UNIX) as stream:
         stream.settimeout(5)
-        if case in ("owner", "private"):
-            sidecar(stream, case == "owner")
+        if case in ("owner", "private", "shared"):
+            sidecar(stream, case)
             return
         require(os.statvfs(MANAGED.parent).f_flag & os.ST_RDONLY)
         check_entry(MANAGED.parent, stat.S_IFDIR, 0o710, 10002, 10004)
@@ -81,3 +85,4 @@ def main(case):
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    print("checked", sys.argv[1])
