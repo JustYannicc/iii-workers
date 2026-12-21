@@ -88,6 +88,16 @@ func TestSharedVacancyReadAlreadyStarted(t *testing.T) {
 }
 
 func TestSharedLostReplacementReply(t *testing.T) {
+	for _, forgotten := range []bool{false, true} {
+		t.Run(fmt.Sprint("forgotten=", forgotten), func(t *testing.T) {
+			lostReplacementReply(t, forgotten)
+		})
+	}
+}
+
+// The writer can exclude the slot after a lost sign-in reply and before it
+// clears the record. A probe in that gap still reads the replacement.
+func lostReplacementReply(t *testing.T, forgotten bool) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		_, a, b, set := sharedCodex(t)
@@ -105,6 +115,9 @@ func TestSharedLostReplacementReply(t *testing.T) {
 			t.Fatal("expected missing reply")
 		}
 		b.vault.client.Transport = original
+		if forgotten && !b.forget(ctx) {
+			t.Fatal("cannot forget")
+		}
 		time.Sleep(time.Second)
 		set(false)
 		if !b.probe(ctx).usable() {
