@@ -50,11 +50,17 @@ const allowable = Effect.fn("connect.allowable")(function* allowable(
       why: "Connect could not check all the permissions granted to this account. Choose Reconnect in the account menu on the Connections page, then review it again.",
     } as const;
   }
+  const stamp = yield* reviewStamp(service, record, scopes.value);
+  if (stamp === undefined) {
+    return {
+      why: "This key is no longer available for this account. Choose Reconnect on the Connections page, then review it again.",
+    } as const;
+  }
   return {
     accountId,
     record,
     scopes: scopes.value,
-    stamp: yield* reviewStamp(service, record, scopes.value),
+    stamp,
   };
 });
 
