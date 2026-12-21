@@ -41,6 +41,9 @@ const HoldSchema = Schema.Struct({
   // Earlier holds remain recoverable, but cannot authorize another dispatch.
   authorization: Schema.optionalKey(Schema.String),
   qualified: Schema.optionalKey(Schema.Boolean),
+  lastResort: Schema.optionalKey(
+    Schema.Struct({ previous: Schema.NullOr(Schema.String) })
+  ),
   estimates: Schema.Array(Schema.Struct(Amount)),
 });
 const StateSchema = Schema.Struct({

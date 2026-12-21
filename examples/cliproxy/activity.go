@@ -17,6 +17,9 @@ type activity struct {
 	view     *rotation
 	observer *observer
 	reads    map[chan struct{}]context.CancelFunc
+	// Scheduled and rotation reads can outlive an active cache fill.
+	// Only a new fill started with no such reads can restore fallback.
+	fallbackStale bool
 }
 
 func (g *activity) enter(ctx context.Context, change bool) bool {

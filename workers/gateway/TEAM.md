@@ -4,6 +4,8 @@ Keep the pool writer’s clock within one second of PostgreSQL. The writer is Po
 
 ## Projected spare quota
 
+When an exhausted Claude family week limits every account, Health can show **Exhausted** while the pool still serves another family as a last resort, and the dashboard does not show when that happens.
+
 On a team Gateway, the Models overview calls `gateway::team::gauges {}` once on opening and again on **Refresh**. It shows [Watch’s projection](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#projected-spare-capacity) for the people enrolled now. The needle shows the whole percentage of quota that could have been held back while serving past demand. The mark shows the reserve. Each gauge gives the extra accounts needed and, for a shortfall, how many would still be needed without a reserve. A limiting minute or reset window belongs to the replayed history.
 
 Two or three complete weeks give a limited estimate. Four give the full history. A provider waiting for its first reading, still learning, missing quota or past its first reset or two-minute deadline has no needle. If a reading is incomplete, the page shows how many accounts lack measurements when Watch can tell. Dropping those accounts could overstate spare quota. Returning to the tab checks gauge expiry without requesting another projection.

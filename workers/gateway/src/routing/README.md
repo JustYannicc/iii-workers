@@ -26,6 +26,12 @@ A model may remain listed while every slot is temporarily unavailable. Mark quar
 
 A session pin stops influencing account selection at its deadline. An active turn keeps its reservation and provisional binding for settlement. A completed turn can renew the preference from the time it settles. A replacement drops expired pins and still accounts for interrupted holds.
 
+### Claude subscriptions
+
+Try normal selection first on every attempt, including session preference and every reported window. If no route qualifies, an unshared Claude subscription may still serve a known model when its only obstacle is an observed zero in another family’s week. For example, Sonnet can use an account whose Opus week is empty. The five-hour and all-model weekly limits always apply, as do OAuth apps and Cowork when reported. Unknown models and shared subscriptions get no exception.
+
+A last-resort turn creates no pin. It reserves and charges only applicable counters. If ordinary capacity returns before the dispatch check, the check refuses the exception. Pass the redacted result of a successful check directly to the private proxy client for that attempt only. The managed writer must have database pause tracking enabled. A missing pause counter or a suspension that ends between the first preflight wait and the socket write invalidates the exception, even when the lease is fresh again. The proxy checks the complete observation again before accepting the request. A provider can still change a balance after it was measured.
+
 ### When uncertain usage stops counting
 
 An interrupted `finish` or a new owner's `recover` frees the stream and charges the full estimate to each bucket. Watch then counts it against `remaining` like known usage. Only active holds appear in `reserved`.

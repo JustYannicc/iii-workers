@@ -248,6 +248,9 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 		g.mu.Unlock()
 		return
 	}
+	// A late response can report exhaustion even if a newer active
+	// probe wins publication. The observer can only revoke fallback.
+	g.fallbackStale = true
 	o.next = now.Add(time.Minute)
 	o.started++
 	order := o.started

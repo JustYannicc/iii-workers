@@ -179,6 +179,7 @@ func (a *slot) readAgain(r *rotation) chan struct{} {
 	}
 	order := a.beginLocked()
 	ctx, finish := g.trackRead(context.Background())
+	g.fallbackStale = true
 	g.mu.Unlock()
 	r.reading = out
 	version, c, held := r.version, r.cred, r.shown.notRotated

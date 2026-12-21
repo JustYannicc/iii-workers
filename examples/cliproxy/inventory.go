@@ -138,7 +138,12 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 		a.reading.notRotated = held
 		return a.reading
 	}
-	order := a.beginObservation()
+	// Only an independent fill can restore fallback. A rotation read
+	// starting during this call marks it stale even if it finishes first.
+	a.gate.mu.Lock()
+	a.gate.fallbackStale = len(a.gate.reads) != 0
+	order := a.beginLocked()
+	a.gate.mu.Unlock()
 	a.reading = a.observeActive(ctx, version, c, held, order)
 	// A detached rotation can finish after its caller left. An aborted
 	// follow-up is no evidence against the rotation's provider answer.
