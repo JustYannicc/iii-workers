@@ -65,6 +65,7 @@ test("the private socket admits only an exact domain through the verified gate",
     ip: "192.0.2.1",
     direct: "192.0.2.2",
     owned: true,
+    fresh: true,
     changed: false,
   };
   const stock = serve(
@@ -103,6 +104,7 @@ test("the private socket admits only an exact domain through the verified gate",
         port,
         hosts: [host],
         exits: { first: ["192.0.2.1"], second: ["192.0.2.3"] },
+        fresh: () => state.fresh,
         check: Owner.use((owner) =>
           owner.owned ? Effect.void : Effect.fail("lost")
         ),
@@ -132,6 +134,10 @@ test("the private socket admits only an exact domain through the verified gate",
       ]) {
         assert.deepEqual(yield* exchange(socket, bytes), refused);
       }
+      state.fresh = false;
+      assert.deepEqual(yield* exchange(socket, ask), refused);
+      assert.deepEqual(seen, [ask]);
+      state.fresh = true;
       state.up = false;
       assert.equal(yield* ready, false);
       assert.deepEqual(yield* exchange(socket, ask), refused);
@@ -145,9 +151,13 @@ test("the private socket admits only an exact domain through the verified gate",
       assert.equal(yield* ready, false);
       state.ip = "192.0.2.3";
       assert.equal(yield* ready, true);
+      assert.deepEqual(
+        yield* exchange(socket, ask),
+        Buffer.from([5, 0, 111, 107])
+      );
       state.owned = false;
       assert.deepEqual(yield* exchange(socket, ask), refused);
-      assert.deepEqual(seen, [ask]);
+      assert.deepEqual(seen, [ask, ask]);
     }).pipe(
       Effect.scoped,
       Effect.provideService(Owner, state),

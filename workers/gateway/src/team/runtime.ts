@@ -1,7 +1,7 @@
 import { finished } from "node:stream/promises";
 
 import { PgClient } from "@effect/sql-pg";
-import { Deferred, Effect, Layer, References } from "effect";
+import { Context, Deferred, Effect, Layer, References } from "effect";
 import type { Scope } from "effect";
 import type { SqlClient } from "effect/sql";
 import { check } from "iii-effect-adapters/generation";
@@ -143,7 +143,8 @@ export const runTeam = (
   open: Opener,
   status: StatusHolder,
   loggers: Loggers,
-  service?: PoolService
+  service?: PoolService,
+  heartbeat?: SqlClient.SqlClient
 ) =>
   Effect.gen(function* manageTeam() {
     const ready = yield* Deferred.make<Recovered>();
@@ -153,6 +154,8 @@ export const runTeam = (
       owner: config.owner,
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
+      pauseMs: config.pauseMs,
+      heartbeat,
       drainMs: config.drainMs,
       confirmSettled: Deferred.await(ready).pipe(
         Effect.flatMap((state) => state.outbox.confirmSettled)
@@ -174,6 +177,10 @@ export const runTeam = (
     const state = yield* Deferred.await(ready);
     const { router, proxy, outbox, token, access } = state;
     status.restartTracking = outbox.restartTracking;
+    const serving = () =>
+      !runtime.isStopped() &&
+      !status.draining &&
+      (config.pauseMs !== 10_000 || runtime.fresh());
     const stopping = () => status.draining;
     const { restored, available } = yield* state.activate(runtime, stopping);
     yield* Effect.forkScoped(state.tick);
@@ -209,7 +216,7 @@ export const runTeam = (
           Effect.flatMap((ok) => (ok ? strictReady : Effect.succeed(false))),
           privateSql
         )
-      )) && !runtime.isStopped();
+      )) && serving();
     const control = controlRoutes({
       access,
       tools: config.tools
@@ -225,9 +232,10 @@ export const runTeam = (
       slots: config.slots,
       run,
       token,
-      serving: () => !runtime.isStopped() && !status.draining,
+      serving,
       loggers,
     });
+    const wait = runtime.waitForConfirmation;
     const failed = yield* open({
       access: control.access,
       console: control.console,
@@ -235,6 +243,10 @@ export const runTeam = (
         fault: stopOnFault(runtime, loggers),
         stopped: runtime.isStopped,
         fresh: runtime.fresh,
+        ...(wait && {
+          waitForConfirmation: async (signal: AbortSignal) =>
+            await runPromise(wait, { signal }).catch(() => false),
+        }),
         access,
         proxy,
         router,
@@ -250,8 +262,8 @@ export const runTeam = (
     });
     // This runs outside the iii invocation, with the private client and
     // tracing disabled. The caller gets only the fixed status reason.
-    status.probe = async () =>
-      await admissionStatus(
+    status.probe = async () => {
+      const reason = await admissionStatus(
         status,
         runtime,
         state.ledger,
@@ -269,6 +281,8 @@ export const runTeam = (
             )
           )
       );
+      return reason ?? (serving() ? undefined : "starting");
+    };
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         status.draining = true;
@@ -296,7 +310,30 @@ export const managedLayer = <C extends TeamConfig>(
       }).pipe(
         Effect.flatMap((config) =>
           Effect.scoped(
-            runTeam(config, opener(config), status, loggers, service)
+            Effect.gen(function* ownWriter() {
+              // Waiters for a new lease proof must not occupy the heartbeat's slot.
+              const heartbeat =
+                config.pauseMs === 10_000
+                  ? Context.get(
+                      yield* Layer.build(
+                        PgClient.layer({
+                          url: config.database,
+                          connectTimeout: 5000,
+                          maxConnections: 1,
+                        })
+                      ),
+                      PgClient.PgClient
+                    )
+                  : undefined;
+              yield* runTeam(
+                config,
+                opener(config),
+                status,
+                loggers,
+                service,
+                heartbeat
+              );
+            })
           ).pipe(
             Effect.provide(
               PgClient.layer({ url: config.database, connectTimeout: 5000 })

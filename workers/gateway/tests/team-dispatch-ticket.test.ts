@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
 
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
+import { waitFor } from "iii-effect";
 import { test, vi } from "vitest";
 
 import type { TeamConfig } from "../src/team/config.ts";
@@ -40,7 +41,11 @@ const send = (socketPath: string, model: string) =>
 
 // The proxy protocol carries a route, not an id. Read the committed hold and
 // provisional delivery while the provider still has the request open.
-const provider = (config: TeamConfig, retry: boolean) =>
+const provider = (
+  config: TeamConfig,
+  retry: boolean,
+  hold?: (reply: () => void) => void
+) =>
   Effect.gen(function* listen() {
     const sql = yield* SqlClient.SqlClient;
     // Admission writes a new row version. In this isolated pool the only
@@ -92,8 +97,16 @@ const provider = (config: TeamConfig, retry: boolean) =>
         .then((rows) => {
           calls[index] = { ...call, rows };
           if (retry && index === 0) {
-            res.writeHead(429, { "retry-after": "1" });
-            return res.end();
+            const throttle = () => {
+              res.writeHead(429, { "retry-after": "1" });
+              res.end();
+            };
+            if (hold) {
+              hold(throttle);
+            } else {
+              throttle();
+            }
+            return res;
           }
           res.writeHead(200, { "content-type": "application/json" });
           return res.end(
@@ -212,3 +225,62 @@ test.each([
     }
   }
 );
+
+test("the proxy receives no retry while the writer is waiting for renewal", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* pausedRetry() {
+      const dir = yield* directory;
+      const accounts = ["one", "two"];
+      const config = {
+        ...configFor(dir),
+        ttlMs: 30_000,
+        renewMs: 5000,
+        pauseMs: 10_000,
+        accounts,
+        slots: accounts.map((account) => ({
+          account,
+          provider: route.provider,
+          service: false,
+          inactive: false,
+        })),
+      };
+      const ready = Promise.withResolvers<() => void>();
+      const calls = yield* provider(config, true, ready.resolve);
+      const observed = yield* Deferred.make<BigInt64Array>();
+      const active = yield* owner(config, yield* vaultFixture, 1, (runtime) => {
+        assert.ok(runtime.confirmation);
+        return Deferred.succeed(observed, runtime.confirmation).pipe(
+          Effect.andThen(Effect.never)
+        );
+      });
+      const deadline = yield* Deferred.await(observed);
+      const socket = `${dir}/models`;
+      const failed = yield* socketDoor(socket, accepting).open(active.door);
+      const reply = yield* Effect.forkChild(
+        Effect.raceFirst(send(socket, route.model), failed)
+      );
+      const throttle = yield* Effect.promise(async () => await ready.promise);
+      const sql = yield* SqlClient.SqlClient;
+      yield* Effect.scoped(
+        Effect.gen(function* delayRenewal() {
+          yield* sql.reserve;
+          yield* active.elapsed.adjust(10_000);
+          throttle();
+          yield* waitFor(
+            "retry awaiting renewal",
+            () => Atomics.load(deadline, 0) === 0n
+          );
+          assert.equal(calls.length, 1);
+          assert.equal(reply.pollUnsafe(), undefined);
+        })
+      );
+      assert.equal(yield* Fiber.join(reply), 200);
+      assert.equal(calls.length, 2);
+      assert.deepEqual(
+        yield* sql`SELECT turn->>'status' AS status FROM gateway_outbox WHERE ready ORDER BY status`,
+        [{ status: "ok" }, { status: "throttled" }]
+      );
+      yield* Fiber.interrupt(active.service);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});

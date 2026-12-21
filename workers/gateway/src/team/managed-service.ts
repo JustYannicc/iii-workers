@@ -11,7 +11,10 @@ export type ManagedService<
   C extends ServiceConfig = ServiceConfig,
   R = never,
 > = (
-  owner: Pick<StartedPoolRuntime, "token" | "fresh" | "isStopped"> & {
+  owner: Pick<
+    StartedPoolRuntime,
+    "token" | "fresh" | "isStopped" | "confirmation"
+  > & {
     readonly run: (
       task: Effect.Effect<void, unknown>
     ) => Effect.Effect<void, unknown>;
@@ -33,6 +36,7 @@ export const startService = <C extends ServiceConfig, R>(
     const stopped = () => closing || runtime.isStopped();
     const owner: Parameters<ManagedService>[0] = {
       token: runtime.token,
+      ...(runtime.confirmation && { confirmation: runtime.confirmation }),
       fresh: () => !closing && runtime.fresh(),
       isStopped: stopped,
       // Track the wait, but keep cancellation cleanup in the service scope.

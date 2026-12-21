@@ -211,7 +211,11 @@ export type AccessExchange = (
   signal: AbortSignal
 ) => Promise<Response>;
 
-export const boundAccessClient = (port: number, expected: Generation) => {
+export const boundAccessClient = (
+  port: number,
+  expected: Generation,
+  fresh?: () => boolean
+) => {
   const health = accessClient(port);
   const token = { ...expected };
   const listKeys = async (
@@ -224,6 +228,7 @@ export const boundAccessClient = (port: number, expected: Generation) => {
       throw new AccessExchangeError("unavailable");
     }
     const response = await transport(port, token, signal, {
+      fresh,
       method: "GET",
       path: `/internal/keys?offset=${offset}`,
       key: session,
@@ -255,6 +260,7 @@ export const boundAccessClient = (port: number, expected: Generation) => {
       throw new AccessExchangeError("unavailable");
     }
     const response = await transport(port, token, signal, {
+      fresh,
       method: "POST",
       path: "/internal/keys/revoke",
       key: session,
@@ -280,6 +286,7 @@ export const boundAccessClient = (port: number, expected: Generation) => {
       throw new AccessExchangeError("unavailable");
     }
     return await transport(port, token, signal, {
+      fresh,
       method: "POST",
       path,
       key: session,
@@ -295,6 +302,7 @@ export const boundAccessClient = (port: number, expected: Generation) => {
       let result: Principal | Reason;
       try {
         const response = await transport(port, token, signal, {
+          fresh,
           method: "POST",
           path: `/internal/${route}`,
           key,

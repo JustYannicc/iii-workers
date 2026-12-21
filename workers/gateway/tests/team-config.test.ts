@@ -162,8 +162,35 @@ test("only explicit service slots can use paid capacity, with separate secrets a
     }
     assert.deepEqual(managedConfig(managed), {
       ...config,
+      pauseMs: 10_000,
       socket: managedSocket,
     });
+    assert.equal(config.pauseMs, 0);
+    assert.equal(
+      managedConfig({ ...managed, POOL_DB_PAUSE_MS: "0" }).pauseMs,
+      0
+    );
+    assert.equal(
+      managedConfig({ ...managed, POOL_LEASE_MS: "60000" }).pauseMs,
+      0
+    );
+    assert.equal(
+      managedConfig({ ...managed, POOL_RENEW_MS: "6000" }).pauseMs,
+      0
+    );
+    assert.throws(() =>
+      managedConfig({
+        ...managed,
+        POOL_LEASE_MS: "60000",
+        POOL_DB_PAUSE_MS: "10000",
+      })
+    );
+    assert.throws(() => teamConfig({ ...env, POOL_DB_PAUSE_MS: "10000" }));
+    for (const value of ["", "00", "1", "9999", "10001", " 0"]) {
+      assert.throws(() =>
+        managedConfig({ ...managed, POOL_DB_PAUSE_MS: value })
+      );
+    }
     assert.equal(
       managedConfig({ ...managed, POOL_DRAIN_MS: "119999" }).drainMs,
       119_999

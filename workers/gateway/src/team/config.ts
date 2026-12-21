@@ -36,6 +36,7 @@ const poolSettings = [
   "POOL_TOOLS",
   "POOL_LEASE_MS",
   "POOL_RENEW_MS",
+  "POOL_DB_PAUSE_MS",
   "POOL_DRAIN_MS",
   "POOL_TOTAL_MS",
   "POOL_MAX_AGE_MS",
@@ -91,6 +92,27 @@ const egressOf = (text: string) => {
 };
 const hex = /^[a-f0-9]{64}$/u;
 const integer = /^[1-9]\d*$/u;
+
+const databasePauseMs = (
+  env: NodeJS.ProcessEnv,
+  ttlMs: number,
+  renewMs: number
+) => {
+  const value = env.POOL_DB_PAUSE_MS;
+  if (value === undefined) {
+    return ttlMs === 30_000 && renewMs === 5000 ? 10_000 : 0;
+  }
+  if (value === "0") {
+    return 0;
+  }
+  if (value === "10000") {
+    if (ttlMs === 30_000 && renewMs === 5000) {
+      return 10_000;
+    }
+    throw refuse("POOL_DB_PAUSE_MS requires the default lease and heartbeat");
+  }
+  throw refuse("POOL_DB_PAUSE_MS must be 0 or 10000");
+};
 
 const listener = (listen: string) => {
   const address =
@@ -334,6 +356,9 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
   if (gatewayMode(env) !== "team") {
     throw refuse("GATEWAY_MODE must be team");
   }
+  if (socket === undefined && env.POOL_DB_PAUSE_MS !== undefined) {
+    throw refuse("POOL_DB_PAUSE_MS requires managed gateway startup");
+  }
   const required = (name: Setting) => {
     const value = env[name];
     if (value === undefined || value.trim() === "") {
@@ -413,6 +438,8 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
       "POOL_DATABASE_URL_FILE must hold a postgres URL with a host and a database"
     );
   }
+  const ttlMs = amount("POOL_LEASE_MS", 30_000);
+  const renewMs = amount("POOL_RENEW_MS", 5000);
   return {
     host,
     port,
@@ -442,8 +469,9 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
     vaultSocket: path("POOL_VAULT_SOCKET"),
     socksSocket: path("POOL_SOCKS_SOCKET"),
     egress: egressOf(file("POOL_EGRESS_FILE")),
-    ttlMs: amount("POOL_LEASE_MS", 30_000),
-    renewMs: amount("POOL_RENEW_MS", 5000),
+    ttlMs,
+    renewMs,
+    pauseMs: socket === undefined ? 0 : databasePauseMs(env, ttlMs, renewMs),
     // The slot drain deadline is strictly below two minutes.
     drainMs: amount("POOL_DRAIN_MS", 90_000, 119_999),
     totalMs: amount("POOL_TOTAL_MS", lifetime, lifetime),
@@ -470,7 +498,9 @@ export const teamConfig = (env: NodeJS.ProcessEnv) => {
   }
 };
 export { TeamConfigInvalidError } from "./config-error.ts";
-export type TeamConfig = ReturnType<typeof teamConfig>;
+export type TeamConfig = Omit<ReturnType<typeof teamConfig>, "pauseMs"> & {
+  readonly pauseMs?: number;
+};
 
 // A managed process has no personal mode or TCP listener. Reserve its
 // socket path before any health report can replace a directory entry.

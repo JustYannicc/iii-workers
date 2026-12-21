@@ -15,6 +15,8 @@ import { responsesEndings } from "./answer.ts";
 import { inferenceKey, toolUpload } from "./identity.ts";
 import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
 import type { Inference } from "./request.ts";
+import { monitor, StaleOwnerError } from "./stream-guard.ts";
+import type { StreamAuthority } from "./stream-guard.ts";
 
 export interface Refusal {
   readonly status: 400 | 401 | 403 | 404 | 429 | 502 | 503;
@@ -35,8 +37,14 @@ const unauthorized: Refusal = { status: 401, code: "unauthorized" };
 const invalid: Refusal = { status: 400, code: "invalid_request" };
 const unavailable: Refusal = { status: 503, code: "unavailable" };
 
-export type Output = { readonly signal: AbortSignal } & (
-  | { readonly sendEvent: (json: string) => void; readonly write?: never }
+export type Output = {
+  readonly signal: AbortSignal;
+  readonly waitForOutput?: (signal: AbortSignal) => Promise<void>;
+} & (
+  | {
+      readonly sendEvent: (json: string) => void;
+      readonly write?: never;
+    }
   | {
       readonly sendEvent?: never;
       readonly write: (
@@ -47,8 +55,7 @@ export type Output = { readonly signal: AbortSignal } & (
     }
 );
 
-interface Authorized {
-  readonly recheck: (signal: AbortSignal) => Promise<void>;
+interface Authorized extends StreamAuthority {
   readonly discover: (
     signal: AbortSignal
   ) => Promise<readonly { model: string; provider: string }[]>;
@@ -104,10 +111,7 @@ const reject = (res: ServerResponse, failure: Refusal) => {
   res.end(refusalBody(failure));
 };
 
-// An expired owner cannot validate a key. A replacement key would not help.
-export class StaleOwnerError extends Error {
-  override readonly name = "StaleOwnerError";
-}
+export { StaleOwnerError } from "./stream-guard.ts";
 
 const authenticate = async (
   options: DoorOptions,
@@ -128,26 +132,16 @@ const authenticate = async (
   }
 };
 
-const monitor = (auth: Authorized, stop: AbortController) => {
-  const interval = setInterval(() => {
-    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(5000)]);
-    auth.recheck(signal).catch(() => {
-      stop.abort();
-    });
-  }, 25_000);
-  stop.signal.addEventListener(
-    "abort",
-    () => {
-      clearInterval(interval);
-    },
-    { once: true }
-  );
-};
-
-const httpOutput = (res: ServerResponse, signal: AbortSignal): Output => ({
+const httpOutput = (
+  res: ServerResponse,
+  signal: AbortSignal,
+  watcher: ReturnType<typeof monitor>
+): Output => ({
   signal,
+  waitForOutput: watcher.beforeOutput,
   write: async (bytes, stream, attempt = signal) => {
     attempt.throwIfAborted();
+    watcher.assertCurrent();
     if (!res.headersSent) {
       res.writeHead(200, {
         "content-type": stream ? "text/event-stream" : "application/json",
@@ -214,7 +208,7 @@ const inference = async (
     );
     return;
   }
-  monitor(auth, stop);
+  const watcher = monitor(auth, stop);
   const body = await readBody(req);
   const request = body && parseInference(path, body, false);
   if (!request || signal.aborted) {
@@ -222,13 +216,17 @@ const inference = async (
     return;
   }
   try {
-    await auth.recheck(signal);
+    await watcher.recheck();
     signal.throwIfAborted();
   } catch (error) {
     reject(res, error instanceof StaleOwnerError ? unavailable : unauthorized);
     return;
   }
-  const failure = await auth.dispatch(request, httpOutput(res, signal));
+  const failure = await auth.dispatch(
+    request,
+    httpOutput(res, signal, watcher)
+  );
+  await watcher.beforeOutput(signal);
   if (failure) {
     reject(res, failure);
     return;
@@ -299,10 +297,11 @@ const websocket = (
     },
     { once: true }
   );
-  monitor(auth, stop);
+  const watcher = monitor(auth, stop);
   let busy = false;
   const sendEvent = (data: string) => {
     signal.throwIfAborted();
+    watcher.assertCurrent();
     if (ws.bufferedAmount > bodyLimit || ws.readyState !== ws.OPEN) {
       stop.abort();
       signal.throwIfAborted();
@@ -315,7 +314,7 @@ const websocket = (
     if (!request) {
       return [refusalBody(invalid)];
     }
-    await auth.recheck(signal);
+    await watcher.recheck();
     signal.throwIfAborted();
     const held: string[] = [];
     let heldBytes = 0;
@@ -335,6 +334,7 @@ const websocket = (
     let endedAt = -1;
     let malformed = false;
     const failure = await auth.dispatch(request, {
+      waitForOutput: watcher.beforeOutput,
       sendEvent: (event) => {
         if (endedAt >= 0) {
           malformed = true;
@@ -388,8 +388,9 @@ const websocket = (
   // again before they go out: it may have ended while the turn settled.
   const settle = async (data: Buffer) => {
     const ending = await turn(data);
-    await auth.recheck(signal);
+    await watcher.recheck();
     signal.throwIfAborted();
+    await watcher.beforeOutput(signal);
     busy = false;
     for (const event of ending) {
       sendEvent(event);

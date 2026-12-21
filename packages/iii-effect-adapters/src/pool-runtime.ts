@@ -1,6 +1,6 @@
 import { Clock, Context, Deferred, Effect, Exit, Fiber } from "effect";
 import { constUndefined } from "effect/Function";
-import type { SqlClient } from "effect/sql";
+import { SqlClient } from "effect/sql";
 
 import {
   acquire,
@@ -8,15 +8,16 @@ import {
   createLeaseTable,
   LeaseLost,
   release,
-  renew,
 } from "./generation.ts";
 import type { Generation } from "./generation.ts";
+import { confirmation } from "./pool-confirmation.ts";
+import type { LeaseFault } from "./pool-confirmation.ts";
 
 /** A dedicated writer process may bound its own shutdown outside Effect. */
 export const WriterLifetime = Context.Reference<
   | {
       readonly confirmed: (remainingMs: number) => void;
-      readonly fault: () => void;
+      readonly fault: (reason?: LeaseFault) => void;
     }
   | undefined
 >("iii-effect-adapters/pool-runtime/WriterLifetime", {
@@ -29,6 +30,8 @@ export interface RuntimeOptions<E, R> {
   readonly ttlMs: number;
   readonly renewMs: number;
   readonly drainMs: number;
+  readonly pauseMs?: number | undefined;
+  readonly heartbeat?: SqlClient.SqlClient | undefined;
   /** Best-effort fenced maintenance after tracked calls finish, within drainMs. */
   readonly beforeRelease?: Effect.Effect<void, unknown>;
   /** Reserve time for a planned cut. Verify settlement after maintenance. */
@@ -58,6 +61,8 @@ export interface StartedPoolRuntime extends PoolRuntime {
   readonly isStopped: () => boolean;
   /** Conservative local bound for synchronous output. It cannot authorize work. */
   readonly fresh: () => boolean;
+  readonly waitForConfirmation?: Effect.Effect<boolean>;
+  readonly confirmation?: BigInt64Array<SharedArrayBuffer>;
 }
 
 const reject = Effect.fail(new LeaseLost());
@@ -71,65 +76,69 @@ const runMaintenance = <R>(work: Effect.Effect<void, unknown, R>) =>
     })
   );
 
-const admission = Effect.gen(function* admission() {
-  const exhausted = yield* Deferred.make<undefined>();
-  const stopped = yield* Deferred.make<undefined>();
-  const interrupted = yield* Deferred.make<undefined>();
-  const interrupt = Deferred.succeed(interrupted, undefined);
-  let active = 0;
-  let external = 0;
-  let closed = false;
-  const empty = () =>
-    closed && active === 0
-      ? Deferred.succeed(exhausted, undefined)
-      : Effect.void;
-  const close = Effect.suspend(() => {
-    closed = true;
-    return empty();
-  });
-  const stop = Effect.andThen(close, Deferred.succeed(stopped, undefined)).pipe(
-    Effect.andThen(interrupt),
-    Effect.asVoid
-  );
-  const end = Deferred.await(stopped);
-  // A planned cut must interrupt calls without masking a subsequent fault.
-  const cancelled = Effect.andThen(Deferred.await(interrupted), reject);
-  const track = <A, E, R>(body: Effect.Effect<A, E, R>, settles: boolean) =>
-    Effect.acquireUseRelease(
-      Effect.suspend(() => {
-        if (closed) {
-          return reject;
-        }
-        active += 1;
-        if (!settles) {
-          external += 1;
-        }
-        return Effect.void;
-      }),
-      () => Effect.raceFirst(body, cancelled),
-      () =>
+// The managed listener accepts 512 connections. Leave another 512 slots for
+// vault operations and internal work, with no overflow queue during a pause.
+const maxTracked = 1024;
+const admission = (limit: number) =>
+  Effect.gen(function* openAdmission() {
+    const exhausted = yield* Deferred.make<undefined>();
+    const stopped = yield* Deferred.make<undefined>();
+    const interrupted = yield* Deferred.make<undefined>();
+    const interrupt = Deferred.succeed(interrupted, undefined);
+    let active = 0;
+    let external = 0;
+    let closed = false;
+    const empty = () =>
+      closed && active === 0
+        ? Deferred.succeed(exhausted, undefined)
+        : Effect.void;
+    const close = Effect.suspend(() => {
+      closed = true;
+      return empty();
+    });
+    const stop = Effect.andThen(
+      close,
+      Deferred.succeed(stopped, undefined)
+    ).pipe(Effect.andThen(interrupt), Effect.asVoid);
+    const end = Deferred.await(stopped);
+    // A planned cut must interrupt calls without masking a subsequent fault.
+    const cancelled = Effect.andThen(Deferred.await(interrupted), reject);
+    const track = <A, E, R>(body: Effect.Effect<A, E, R>, settles: boolean) =>
+      Effect.acquireUseRelease(
         Effect.suspend(() => {
-          active -= 1;
-          if (!settles) {
-            external -= 1;
+          if (closed || active >= limit) {
+            return reject;
           }
-          return empty();
-        })
-    );
-  return {
-    close,
-    empty: Deferred.await(exhausted),
-    end,
-    hasExternal: () => external > 0,
-    interrupt,
-    isInterrupted: () =>
-      Deferred.isDoneUnsafe(stopped) || Deferred.isDoneUnsafe(interrupted),
-    isClosed: () => closed,
-    isStopped: () => Deferred.isDoneUnsafe(stopped),
-    stop,
-    track,
-  };
-});
+          active += 1;
+          if (!settles) {
+            external += 1;
+          }
+          return Effect.void;
+        }),
+        () => Effect.raceFirst(body, cancelled),
+        () =>
+          Effect.suspend(() => {
+            active -= 1;
+            if (!settles) {
+              external -= 1;
+            }
+            return empty();
+          })
+      );
+    return {
+      close,
+      empty: Deferred.await(exhausted),
+      end,
+      hasExternal: () => external > 0,
+      interrupt,
+      isInterrupted: () =>
+        Deferred.isDoneUnsafe(stopped) || Deferred.isDoneUnsafe(interrupted),
+      isClosed: () => closed,
+      isStopped: () => Deferred.isDoneUnsafe(stopped),
+      stop,
+      track,
+    };
+  });
 
 /** One acquisition per scope. Losing ownership permanently closes this instance. */
 export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
@@ -139,7 +148,10 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       ![renewMs, drainMs].every(
         (n) => Number.isSafeInteger(n) && n > 0 && n <= 2_147_483_647
       ) ||
-      renewMs * 3 > ttlMs
+      renewMs * 3 > ttlMs ||
+      (options.pauseMs !== undefined &&
+        options.pauseMs !== 0 &&
+        (options.pauseMs !== 10_000 || ttlMs !== 30_000 || renewMs !== 5000))
     ) {
       return yield* reject;
     }
@@ -149,43 +161,43 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
     // extend the lease. Leave one heartbeat interval for scheduling delay.
     const clock = yield* Clock.Clock;
     const lifetime = yield* WriterLifetime;
-    let confirmed = clock.monotonicTimeNanosUnsafe();
-    const token = yield* acquire(pool, owner, ttlMs);
-    const freshnessNanos = BigInt(ttlMs - renewMs) * 1_000_000n;
-    const report = () =>
-      lifetime?.confirmed(
-        Number(confirmed + freshnessNanos - clock.monotonicTimeNanosUnsafe()) /
-          1_000_000
-      );
-    report();
-    const gate = yield* admission;
-    // A planned drain also stops the gate. Only a fault shortens its budget.
-    const fault = Effect.suspend(() => {
-      if (!gate.isStopped()) {
-        lifetime?.fault();
-      }
-      return gate.stop;
-    });
-    const beat = Effect.sleep(renewMs).pipe(
-      Effect.andThen(() => {
-        if (gate.isStopped()) {
-          return reject;
-        }
-        const started = clock.monotonicTimeNanosUnsafe();
-        return renew(token, ttlMs).pipe(
-          Effect.timeout(renewMs),
-          Effect.tap(() =>
-            Effect.sync(() => {
-              confirmed = started;
-              report();
-            })
-          )
-        );
-      }),
-      Effect.forever,
-      Effect.catchCause(() => fault)
+    const started = clock.monotonicTimeNanosUnsafe();
+    const take = acquire(pool, owner, ttlMs);
+    const acquired = yield* options.heartbeat && options.pauseMs === 10_000
+      ? Effect.provideService(take, SqlClient.SqlClient, options.heartbeat)
+      : take;
+    const gate = yield* admission(
+      options.pauseMs === 10_000 ? maxTracked : Infinity
     );
-    yield* Effect.forkScoped(Effect.raceFirst(beat, gate.end));
+    const fault = (reason?: LeaseFault) =>
+      Effect.suspend(() => {
+        if (!gate.isStopped()) {
+          lifetime?.fault(reason);
+        }
+        return gate.stop;
+      }).pipe(Effect.uninterruptible);
+    const proof = confirmation({
+      acquired,
+      started,
+      clock,
+      renewMs,
+      ttlMs,
+      pauseMs: options.pauseMs ?? 0,
+      heartbeat: options.heartbeat,
+      fault,
+      stopped: gate.isStopped,
+      end: gate.end,
+      report: (ms) => lifetime?.confirmed(ms),
+    });
+    const { token } = proof;
+    yield* Effect.forkScoped(
+      Effect.raceFirst(proof.beat, gate.end).pipe(
+        Effect.ensuring(Effect.sync(proof.close))
+      )
+    );
+    const blocked = () =>
+      gate.isClosed() ||
+      (options.pauseMs !== undefined && options.pauseMs > 0 && !proof.fresh());
     // The heartbeat remains live through a planned drain. A lost lease or
     // deadline interrupts tracked operations. Let uncertain leases expire.
     let recovered = false;
@@ -243,7 +255,11 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
           // A forced cut needs positive confirmation of the final pass.
           Effect.orElseSucceed(() => drained && !cut)
         );
-        if (graceful && !gate.isStopped()) {
+        if (
+          graceful &&
+          !gate.isStopped() &&
+          (options.pauseMs !== 10_000 || proof.fresh())
+        ) {
           const relinquish = release(token);
           yield* reserve
             ? runMaintenance(relinquish).pipe(
@@ -265,36 +281,36 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
     ).pipe(Effect.onError(() => drain));
     recovered = true;
     const ready = Effect.gen(function* isReady() {
-      if (gate.isClosed()) {
+      if (blocked()) {
         return false;
       }
       const healthy = yield* options.probe(token).pipe(
         Effect.timeout(renewMs),
         Effect.orElseSucceed(() => false)
       );
-      if (!healthy || gate.isClosed()) {
+      if (!healthy || blocked()) {
         return false;
       }
-      return yield* check(token).pipe(
-        Effect.timeout(renewMs),
-        Effect.map(() => !gate.isClosed()),
-        Effect.catch(() => Effect.as(fault, false))
-      );
+      return (yield* proof.ready) && !blocked();
     }).pipe(Effect.provide(services));
     const runtime: StartedPoolRuntime = {
       drain,
-      fault: Effect.uninterruptible(fault),
+      fault: fault(),
       isStopped: gate.isInterrupted,
-      fresh: () =>
-        !gate.isInterrupted() &&
-        clock.monotonicTimeNanosUnsafe() - confirmed < freshnessNanos,
+      fresh: () => !gate.isInterrupted() && proof.fresh(),
+      ...(proof.shared && {
+        confirmation: proof.shared,
+        waitForConfirmation: proof.wait,
+      }),
       ready,
       stopped: gate.end,
       token,
       run: (body, interruption) =>
         ready.pipe(
           Effect.flatMap((open) =>
-            open ? gate.track(body, interruption === "settles") : reject
+            open && !blocked()
+              ? gate.track(body, interruption === "settles")
+              : reject
           )
         ),
     };

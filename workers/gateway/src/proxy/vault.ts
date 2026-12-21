@@ -66,6 +66,7 @@ interface VaultOptions extends VaultPolicy {
   readonly key: string;
   readonly socket: string;
   readonly check: Effect.Effect<void, unknown>;
+  readonly fresh?: () => boolean;
   /**
    * Refuse unless this writer holds the lease for at least `forMs` more, on
    * the lease's own clock (`heldFor` in iii-effect-adapters/generation). A
@@ -166,6 +167,7 @@ const checkedSwap = (
     const answered = yield* Clock.monotonicTimeNanos;
     if (
       !owned ||
+      options.fresh?.() === false ||
       answered - asked >= checkBudgetNanos(options.ttlMs) ||
       !payloadsOffTraces()
     ) {
@@ -490,6 +492,9 @@ const respond = (
       })
     );
     claims.forget(account);
+    if (options.fresh?.() === false) {
+      return yield* Effect.fail(denied());
+    }
     return yield* hold(value, response, (replacement) =>
       options.check.pipe(
         Effect.andThen(
@@ -632,6 +637,15 @@ export const serveVault = (options: Options) =>
                     res.end();
                   },
                   onSuccess: (answer) => {
+                    if (
+                      options.fresh?.() === false &&
+                      !res.writableEnded &&
+                      !res.destroyed
+                    ) {
+                      res.removeHeader(retryHeader);
+                      res.writeHead(403).end();
+                      return;
+                    }
                     if (
                       signal?.aborted !== true &&
                       !res.destroyed &&

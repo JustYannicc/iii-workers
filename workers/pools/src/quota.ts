@@ -72,6 +72,13 @@ export const spawnQuota = (entry: URL, input: QuotaInput, alias: string) =>
     resourceLimits: { maxOldGenerationSizeMb: 256 },
   });
 
+type QuotaConfirmation = BigInt64Array<SharedArrayBuffer>;
+
+const isQuotaConfirmation = (value: unknown): value is QuotaConfirmation =>
+  value instanceof BigInt64Array &&
+  value.length === 1 &&
+  value.buffer instanceof SharedArrayBuffer;
+
 export const isQuotaInput = Schema.is(
   Schema.Struct({
     token: Schema.Struct({
@@ -97,6 +104,7 @@ export const isQuotaInput = Schema.is(
     key: Schema.String,
     credentials: Schema.String,
     proxySocket: Schema.String,
+    confirmation: Schema.optionalKey(Schema.declare(isQuotaConfirmation)),
   })
 );
 
@@ -203,7 +211,7 @@ export const withQuota =
         warn("database_unavailable");
         return yield* service(owner, config);
       }
-      const data = quotaInput(config, owner.token);
+      const data = quotaInput(config, owner.token, owner.confirmation);
       yield* Effect.forkChild(service(owner, config));
       while (!owner.isStopped()) {
         if (owner.fresh()) {
