@@ -1,0 +1,359 @@
+name: Watch read costs
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  planner:
+    name: planner-${{ matrix.shape }}-${{ matrix.sample }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [weekly, mixed]
+        sample: [baseline, current, native]
+        include:
+          - sample: baseline
+            revision: 7ec82bb4c12a5ac8ad9e8d9b73bbc0c22c37a779
+            cores: 2
+          - sample: current
+            revision: 27c5e83919d918b099b97354fd708a4499903f52
+            cores: 2
+          - sample: native
+            revision: 27c5e83919d918b099b97354fd708a4499903f52
+            cores: 0
+          - sample: single
+            shape: mixed
+            revision: 27c5e83919d918b099b97354fd708a4499903f52
+            cores: 1
+          - sample: aging
+            shape: weekly
+            revision: 27c5e83919d918b099b97354fd708a4499903f52
+            cores: 0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - name: Verify the worker revision
+        env:
+          EXPECTED: ${{ matrix.revision }}
+        run: |
+          set -eu
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Install PostgreSQL 18
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common lsof
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18
+      - name: Run the full 36-day forecast and gauges
+        id: planner
+        timeout-minutes: 35
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+          SHAPE: ${{ matrix.shape }}
+          SAMPLE: ${{ matrix.sample }}
+          CORES: ${{ matrix.cores }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root=$(mktemp -d "$RUNNER_TEMP/planner.XXXXXXXX")
+          data="$root/pg"
+          cleanup() {
+            if [[ -f "$data/postmaster.pid" ]]; then
+              "$PG_BIN/pg_ctl" -D "$data" -w -m fast stop >/dev/null
+            fi
+            rm -rf -- "$root"
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT TERM
+          export POOL_NAME=forecast-test
+          export POOL_WATCH_ALIAS_FILE="$root/alias"
+          openssl rand 32 > "$POOL_WATCH_ALIAS_FILE"
+          openssl rand -hex 32 > "$root/password"
+          WATCH_TEST_PASSWORD=$(cat "$root/password")
+          export WATCH_TEST_PASSWORD
+          WATCH_TEST_PORT=$(python3 -IBS -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+          export WATCH_TEST_PORT
+          "$PG_BIN/initdb" -D "$data" -U postgres --locale=C --encoding=UTF8 --auth=scram-sha-256 --pwfile="$root/password" > /dev/null
+          cat >> "$data/postgresql.auto.conf" <<EOF
+          port = $WATCH_TEST_PORT
+          listen_addresses = '127.0.0.1'
+          unix_socket_directories = ''
+          log_statement = 'none'
+          log_min_error_statement = 'panic'
+          log_parameter_max_length = 0
+          log_parameter_max_length_on_error = 0
+          EOF
+          "$PG_BIN/pg_ctl" -D "$data" -l "$root/database.log" -w start >/dev/null
+          echo "Planner started at $SECONDS seconds"
+          df -h "$root"
+          date -u
+          node --version
+          nproc
+          free -m
+          lscpu | grep -E '^(CPU\(s\)|Model name|Architecture|Thread\(s\)|Core\(s\)|Socket\(s\)):'
+          lscpu -e=CPU,CORE,SOCKET,ONLINE
+          cat /sys/fs/cgroup/{cpu,memory}.max
+          cpus=$(python3 -IBS - "$CORES" <<'PY'
+          import os,sys,pathlib
+          available=sorted(os.sched_getaffinity(0))
+          topology=lambda cpu: pathlib.Path(f'/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list').read_text()
+          first=list(dict.fromkeys(topology(cpu) for cpu in available))
+          ordered=sorted(available,key=lambda cpu: (next(n for n in available if topology(n)==topology(cpu)) != cpu,first.index(topology(cpu))))
+          count=int(sys.argv[1]) or len(available)
+          assert len(available)>=count
+          print(','.join(map(str,ordered[:count])))
+          PY
+          )
+          echo "Watch CPU affinity: $cpus; PostgreSQL unrestricted"
+          export WATCH_TEST_READER=$(openssl rand -hex 24)
+          cd workers/watch
+          cp -R src measured
+          cat > measured/probe.ts <<'JS'
+          import { writeSync } from 'node:fs';
+          import { threadId, workerData } from 'node:worker_threads';
+          const profile = { id:threadId, role:workerData.role, wall:Date.now(), sqlMs:0, trials:0, replayMs:0 };
+          globalThis.cost = profile;
+          globalThis.report = () => {
+            profile.end = Date.now();
+            for (const key of ['sqlMs','replayMs']) profile[key] = Math.round(profile[key]);
+            writeSync(3, 'phases ' + JSON.stringify(profile) + '\n');
+          };
+          JS
+          cat > measured/reuse.ts <<'JS'
+          import './probe.ts';
+          import 'iii-effect/private';
+          import { parentPort, workerData } from 'node:worker_threads';
+          import { runForecastThread } from './forecast-thread.ts';
+          cost.modules = Date.now();
+          parentPort.on('message', now => {
+            globalThis.asOf = now;
+            Object.assign(cost, {begin:Date.now(), sqlMs:0, trials:0, replayMs:0});
+            runForecastThread(workerData,parentPort);
+          });
+          JS
+          python3 -IBS - <<'PY'
+          from pathlib import Path
+          def mark(file, original, replacement):
+              path = Path('measured',file+'.ts')
+              text = path.read_text()
+              assert text.count(original)==1,(file,original)
+              path.write_text(text.replace(original,replacement))
+          mark('index','import "iii-effect/private";', 'import "./probe.ts";\nimport "iii-effect/private";')
+          mark('index','runForecastThread(data, parentPort);','cost.modules = Date.now(); runForecastThread(data, parentPort);')
+          mark('forecast-thread','port.postMessage(reply);','report(); port.postMessage(reply);')
+          mark('planning-inputs','const now = cutoff ??', 'const now = globalThis.asOf ?? cutoff ??')
+          mark('planning-inputs','yield* checkSizes(from, to, now);','cost.connected = Date.now(); yield* checkSizes(from, to, now);')
+          mark('planning-inputs','const history = yield* planningReadings(from, now);','cost.beginHistory = Date.now(); const history = yield* planningReadings(from, now); cost.history = Date.now(); cost.rows = history.length; cost.age = now - history.at(-1)?.at;')
+          mark('stored-reading','while (next <= through) {','while (next <= through) { const begun = performance.now();')
+          mark('stored-reading','if (history.length + rows.length > captures)', 'cost.sqlMs += performance.now() - begun; if (history.length + rows.length > captures)')
+          mark('prepare-capacity','const aggregate = currentHistory(', 'cost.beginFold = Date.now(); const aggregate = currentHistory(')
+          mark('prepare-capacity','const inventoryNow = history.at(-1);','cost.fold = Date.now(); cost.stale = aggregate.providers.filter(row => row.stale).length; const inventoryNow = history.at(-1);')
+          mark('prepare-capacity','return { request, verify, inventoryNow, now };','''cost.prepared = Date.now(); cost.plans = checks.size;
+            return { request, inventoryNow, now, verify(trial) {
+              const begun = performance.now(); cost.trials++;
+              try { return verify(trial); } finally { cost.replayMs += performance.now() - begun; }
+            } };''')
+          test = Path('tests/postgres-forecast.ts').read_text()
+          Path('tests/aging.ts').write_text(test.replace('../src/index.ts','../measured/index.ts'))
+          prefix = test.split('const asGateway =')[0].replace('randomBytes(24).toString("hex")','process.env.WATCH_TEST_READER')
+          prefix = prefix.replace('yield* sql`DELETE FROM watch_readings`;', '''const [{last}] = yield* sql`SELECT coalesce(max(at_ms),0)::float8 AS last FROM watch_readings`;''').replace('900000) t`;', '900000) t ON CONFLICT DO NOTHING`;')
+          prefix = prefix.replace('for (let at = start;', '''const first = last ? last + minute : start;
+            let previous = 0;
+            for (let time = first - (first - monday) % week; time < first; time += minute) if (active(time)) previous++;
+            for (const {provider,rate} of providers) for (const account of accounts) used.set(`${provider}/${account}`,previous*rate);
+            for (let at = first;''')
+          prefix = prefix.replace('const spawn = (data: ForecastData) =>','const launch = (data: ForecastData) =>').replace('new URL("../src/index.ts", import.meta.url)','new URL(entry, import.meta.url)')
+          Path('tests/cost.ts').write_text(prefix)
+          PY
+          if [[ "$SAMPLE" == aging ]]; then
+            status=0
+            node tests/aging.ts 3>&1 >"$root/answers" 2>"$root/errors" || status=$?
+            grep -E '^(Gauge checks passed|Forecast via (thread|loop)) in [0-9]+ ms$' "$root/errors" || true
+            echo "Aging status $status"
+            exit "$status"
+          fi
+          cat >> tests/cost.ts <<'JS'
+          import {execFileSync} from 'node:child_process';
+          import {once} from 'node:events';
+          import {writeSync} from 'node:fs';
+          import {createLogger} from 'evlog';
+          import {EvlogLogger} from 'iii-effect';
+          import {encodeCapture,counterName} from '../src/capture-layout.ts';
+          import {ranks} from '../src/reading-order.ts';
+          import {status} from '../src/contracts.ts';
+          import {statusLive} from '../src/status.ts';
+          import {readPageStatus} from '../src/queries.ts';
+          import {monitorThread} from '../src/forecast-thread.ts';
+          import {readSlot} from '../src/read-slot.ts';
+          import {checkMinute} from '../src/monitor.ts';
+          import {settings} from '../src/settings.ts';
+          let entry='../src/index.ts';
+          const mixed = process.env.SHAPE === 'mixed';
+          const fullBalance = 10_000;
+          const rates = mixed ? ['claude','codex'] : providers.map(row => row.provider);
+          const policy = {annualLimit:null,otherMonthlyUsd:0,zone:'UTC',weekStartsOn:1,
+            prices:rates.map(provider => ({provider, equivalentAccount:mixed?'unit-0':'one',priceAsOf:latest(),monthlyUsdPerAccount:25,fixedMonthlyUsd:0}))};
+          const inventory = ['claude','codex'].flatMap(provider => Array.from({length:provider==='claude'?10:4},(_,index) =>
+            (provider==='claude'?['claude-opus-4-6','claude-sonnet-4-6']:['gpt-codex']).map(model => ({provider,model,account:`unit-${index}`})))).flat();
+          const order = ranks(inventory);
+          const populate = Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const names = yield* aliases;
+            const [{last}] = yield* sql`SELECT coalesce(max(at_ms),0)::float8 AS last FROM watch_readings`;
+            const from = Math.floor(now/900000)*900000 - 36*86400000;
+            yield* sql`INSERT INTO ledger_intervals(bucket,certificate,cells)
+              SELECT t,jsonb_build_object('bucket',t,'poolSafe',false,'teams','[]'::jsonb),'[]'::jsonb
+              FROM generate_series(${from}::bigint,${from+36*86400000-900000}::bigint,900000) t ON CONFLICT DO NOTHING`;
+            const batch = [];
+            const shape = inventory.map(({account,provider,model}) => ({
+              provider,model,account:names.account(provider,account),billing:'quota',connected:true,healthy:true,maxStreams:4,streams:0,
+              windows:(provider==='claude'?['five_hour','seven_day','seven_day_opus','seven_day_sonnet','seven_day_oauth_apps','seven_day_cowork']:['primary','secondary']).map((name,index) => ({
+                ...counterName(provider,account+'-'+name),bucket:names.bucket(provider,account+'-'+name),cadence:'fixed',kind:'quota',
+                limit:fullBalance,periodMs:index?week:18000000,reserved:0,shared:false,unit:'basis_points'
+              }))
+            }));
+            for (let at=last?last+minute:from; at<=latest(); at+=minute) {
+              const routes = shape.map(row => ({...row, observedAt:at, windows:row.windows.map((window,index) => {
+                const elapsed = (at-monday)%window.periodMs;
+                const rate = row.provider==='codex'?0.25:[8,0.5,0.5,0.75,1/3,0][index];
+                return {...window,observedAt:at,resetAt:at-elapsed+window.periodMs,remaining:fullBalance-Math.floor(elapsed/minute*rate)};
+              })}));
+              const payload = encodeCapture({at,regular:true,routes});
+              if (!batch.length && (at===from || at===last+minute)) {
+                assert.equal(new Set(routes.flatMap(row=>row.windows.map(window=>window.bucket))).size,68);
+                assert.equal(JSON.parse(payload).values.length,14+68*3);
+              }
+              batch.push({at_ms:at,payload,proof:names.order.seal(at,payload,order)});
+              if (batch.length===128 || at+minute>latest()) {
+                yield* sql`INSERT INTO watch_readings ${sql.insert(batch)}`;
+                batch.length=0;
+              }
+            }
+            yield* savePolicy({...policy,reserve:0.2,failureRate:0.05});
+          });
+          const run = effect => Effect.runPromise(effect.pipe(Effect.provide(owner)));
+          const action = process.argv[2];
+          if (action==='seed' || action==='refresh') {
+            if (action==='seed') { await run(seedTables); await run(createReader); }
+            await run(mixed?populate:seedHistory);
+          } else if (action==='age') {
+            await run(Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              yield* sql`DELETE FROM watch_readings WHERE at_ms > ${latest()-120000}`;
+            }));
+          } else {
+            const output = row => writeSync(3, 'read '+JSON.stringify(row)+'\n');
+            const refresh = (mode='refresh') => execFileSync(process.execPath,[process.argv[1],mode],{stdio:['ignore','ignore','inherit']});
+            const mib = bytes => Math.ceil(bytes/1048576);
+            let mainMiB=0, peakMiB=0, active=0, total=0, maxActive=0;
+            const sample = () => {mainMiB=Math.max(mainMiB,mib(process.memoryUsage().heapUsed));};
+            const timer = setInterval(sample,10).unref();
+            let notify;
+            const spawn = data => {
+              const start=Date.now();
+              const thread=launch(data);
+              const row={id:thread.threadId,role:data.role,start,heapMiB:0,samples:0};
+              total++; maxActive=Math.max(maxActive,++active);
+              let pending=false;
+              const poll=setInterval(async () => {
+                if(pending)return;
+                pending=true;
+                try {
+                  const stats=await thread.getHeapStatistics();
+                  row.samples++; row.heapMiB=Math.max(row.heapMiB,mib(stats.used_heap_size));
+                  peakMiB=Math.max(peakMiB,row.heapMiB);
+                } catch { clearInterval(poll); } finally { pending=false; }
+              },25).unref();
+              thread.once('online',()=>{row.online=Date.now();});
+              thread.once('message',message=>{row.reply=Date.now();row.ok=message.ok;});
+              thread.once('exit',()=>{active--;clearInterval(poll);output({...row,exit:Date.now()});});
+              notify?.();
+              return thread;
+            };
+            const slot=readSlot();
+            const servePage=handler=>Effect.provide(serve(handler).pipe(Layer.provideMerge(testLayer({name:'watch',caller:{worker:'gateway'}}))));
+            const forecastPage=teamSizes=>call(forecast,{teamSizes}).pipe(servePage(forecastLive(threadRead(readerUrl,spawn),undefined,slot)));
+            const gauge=call(gauges,{}).pipe(servePage(gaugesLive(gaugeThread(readerUrl,spawn),undefined,slot)));
+            const health=call(status,{}).pipe(servePage(statusLive(readPageStatus().pipe(Effect.provide(owner)))));
+            const token=await run(acquire(randomUUID(),randomUUID(),600000));
+            const logger=createLogger();
+            const tick=checkMinute({token,policy,delivery:null,healthFile:process.env.POOL_WATCH_ALIAS_FILE+'.health',readPlan:monitorThread(readerUrl,spawn,slot)}).pipe(
+              Effect.provideService(EvlogLogger,logger),Effect.provide(Layer.mergeAll(settings.of({reserve:0.2,failureRate:0.05,retentionDays:90}),testLayer({name:'watch'}))));
+            const invoke=async (label,effect) => {
+              const start=Date.now(), cpu=process.cpuUsage();
+              const result=await run(Effect.result(effect));
+              const spent=process.cpuUsage(cpu);
+              sample();
+              const info={label,start,ms:Date.now()-start,cpuMs:Math.round((spent.user+spent.system)/1000),mainMiB,rssMiB:Math.ceil(process.resourceUsage().maxRSS/1024)};
+              if(result._tag==='Failure') output({...info,failure:result.failure._tag,reason:result.failure.reason});
+              else if(effect===tick) output({...info,planned:logger.getContext().watch?.planningAvailable});
+              else if(effect===health) output({...info,status:true});
+              else if(effect===gauge) output({...info,states:result.success.providers.map(row=>row.state)});
+              else output({...info,stages:result.success.stages.map(stage=>stage.providers.map(row=>row.quality))});
+            };
+            const mount=label=>Promise.all([invoke(label,gauge),invoke(label+'-status',health)]);
+            if (action==='service') {
+              await mount('mount');
+              await invoke('show',forecastPage([]));
+              for (const [name,read] of [['add',forecastPage([8])],['fixture',forecastPage([8,12])],['steady',forecastPage([])],['steady-gauge',gauge]]) {
+                refresh(); await invoke(name,read);
+              }
+              refresh();
+              const started=Promise.withResolvers(); notify=started.resolve;
+              const checking=invoke('minute',tick);
+              await Promise.race([started.promise,checking]);
+              await mount('overlap'); await checking;
+              refresh(); await mount('retry');
+            } else if (action==='phases') {
+              entry='../measured/index.ts';
+              for(const [name,read] of [['gauge',gauge],['show',forecastPage([])],['fresh',forecastPage([8,12])],['stale',forecastPage([8,12])],['restored',forecastPage([8,12])]]) {
+                refresh(name==='stale'?'age':'refresh'); await invoke(name,read);
+              }
+            } else {
+              entry='../measured/reuse.ts';
+              refresh();
+              const captureAt=await run(Effect.gen(function* () {
+                const sql=yield* SqlClient.SqlClient;
+                const [row]=yield* sql`SELECT max(at_ms)::float8 AS last FROM watch_readings`;
+                return row.last;
+              }));
+              const worker=spawn({role:'watch-forecast',database:Redacted.value(readerUrl),teamSizes:[8,12]});
+              try {
+                let first;
+                for (const age of [0,0,119999,120000,0]) {
+                  const begin=Date.now();
+                  const answer=once(worker,'message',{signal:AbortSignal.timeout(45000)});
+                  worker.postMessage(captureAt+age);
+                  const [reply]=await answer;
+                  output({age,ms:Date.now()-begin,ok:reply.ok,quality:reply.value?.stages[0]?.providers.map(row=>row.quality)});
+                  assert.ok(reply.ok);
+                  if (age===0) {first??=reply;assert.deepEqual(first,reply);}
+                }
+              } finally { await worker.terminate(); }
+            }
+            clearInterval(timer);
+            output({action,mainMiB,peakMiB,rssMiB:Math.ceil(process.resourceUsage().maxRSS/1024),total,maxActive,active});
+            assert.equal(maxActive,1); assert.equal(active,0); assert.ok(peakMiB>0);
+          }
+          JS
+          trap 'grep -Eo "([[:alnum:]-]+Error|[[:alnum:]-]+Unavailable|[[:alnum:]-]+Failure|ERR_[A-Z_]+|[[:alnum:]-]+\.ts:[0-9]+)" "$root/errors" | sort -u | head -40 || true' ERR
+          actions=(seed service phases)
+          if [[ "$SAMPLE" == native || "$SAMPLE" == current ]]; then actions+=(reuse); fi
+          for action in "${actions[@]}"; do
+            date -u
+            echo "$action $SHAPE $SAMPLE"
+            taskset -c "$cpus" node tests/cost.ts "$action" 3>&1 >"$root/output" 2>"$root/errors"
+          done
+          du -sh "$data"
+          git diff --exit-code -- src tests
