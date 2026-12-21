@@ -6,6 +6,10 @@ import { earlierRuns } from "./lander-runs.ts";
 import type { EarlierRunsIo } from "./lander-runs.ts";
 
 const HEAD = "a".repeat(40);
+const runWindow = {
+  landingRetrySince: "2026-12-18T09:30:00Z",
+  verdictsSince: "2026-12-18T09:00:00Z",
+};
 
 const run = (id: number, checkSuiteId: number, conclusion: string) =>
   JSON.stringify({
@@ -94,7 +98,9 @@ test("earlier runs request annotations only from annotated lander checks", async
     assert.fail(`unexpected API request: ${args.join(" ")}`);
   });
 
-  const earlier = await withRepository(async () => await earlierRuns("77", io));
+  const earlier = await withRepository(
+    async () => await earlierRuns("77", io, runWindow)
+  );
   assert.ok(earlier);
   assert.equal(earlier.previous, "default");
   assert.deepEqual(earlier.verdicts.get(7), [
@@ -144,7 +150,9 @@ test("thirty cancelled runs with no annotations take thirty one API reads", asyn
     assert.fail(`unexpected API request: ${args.join(" ")}`);
   });
 
-  const earlier = await withRepository(async () => await earlierRuns("77", io));
+  const earlier = await withRepository(
+    async () => await earlierRuns("77", io, runWindow)
+  );
   assert.ok(earlier);
   assert.equal(earlier.previous, "unread");
   assert.equal(earlier.verdicts.size, 0);
