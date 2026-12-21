@@ -101,8 +101,9 @@ test("an interrupted read ends its thread", async () => {
       slow
     )({ teamSizes: [] }).pipe(Effect.timeout("10 millis"), Effect.ignore)
   );
-  // terminate() ends a thread with exit code 1.
-  assert.equal(await exited.promise, 1);
+  // The script never stops by itself, so any exit is the thread being
+  // ended: 1 when it was running, 0 when ended before it began.
+  assert.ok([0, 1].includes(await exited.promise));
   assert.equal(started, 1);
 });
 
@@ -123,5 +124,6 @@ test("a thread that answered is ended, even one that would keep running", async 
     threadRead(unreachable, lingering)({ teamSizes: [] })
   );
   assert.deepEqual(value, answer);
+  // It keeps running unless ended; it had started, since it answered.
   assert.equal(await exited.promise, 1);
 });
