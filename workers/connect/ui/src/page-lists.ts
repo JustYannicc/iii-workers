@@ -84,11 +84,19 @@ const hasKind = Schema.is(
     takes: Schema.String,
   })
 );
-const supported = new Set(["sign_in", "key", "web", "mcp"]);
+type SignInKind =
+  (typeof listServices.output.Type)["services"][number]["takes"];
+const supported = {
+  key: true,
+  mcp: true,
+  mcp_client: true,
+  sign_in: true,
+  web: true,
+} satisfies Record<SignInKind, true>;
 const partition = (raw: typeof serviceList.Type) => {
   const unavailable: Installation[] = [];
   const services = raw.services.filter((entry) => {
-    if (!hasKind(entry) || supported.has(entry.takes)) {
+    if (!hasKind(entry) || Object.hasOwn(supported, entry.takes)) {
       return true;
     }
     unavailable.push({

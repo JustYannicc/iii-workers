@@ -210,7 +210,7 @@ test("a new sign-in kind stays visible once without borrowing another service's 
   const future = {
     ...service("cloudflare", "Cloudflare", "key"),
     owner: "mcp-client",
-    takes: "mcp_client",
+    takes: "future_sign_in",
   };
   const client = fakeConsole((id) =>
     id === "connect::services::list"

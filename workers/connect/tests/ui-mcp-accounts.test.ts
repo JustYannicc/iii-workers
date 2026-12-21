@@ -1,19 +1,69 @@
 import assert from "node:assert/strict";
 
 import { setUpByHand } from "connect/testing";
-import { Exit } from "effect";
-import { test } from "vitest";
+import { Effect, Exit } from "effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { onTestFinished, test } from "vitest";
 
 import { mcpAccountsListLive } from "../src/mcp-account-rows.ts";
 import { mcpAccountsAddLive } from "../src/mcp-accounts.ts";
 import { listServicesLive } from "../src/services.ts";
 import { catalogue } from "../ui/src/service-list.ts";
+import { mcpAccountRows, snapshot } from "../ui/src/state.ts";
 import { suitesOf, signInsOf } from "../ui/src/suites.ts";
 import { countsOf, servicesLine, tabsOf } from "../ui/src/tally.ts";
 import { CLOUDFLARE, MCP_URL, mcpWorld } from "./mcp-world.ts";
 import { service } from "./service-answers.ts";
 
 const work = { label: "work", service: "cloudflare" };
+
+// Pass both handler answers through the console decoders before grouping services.
+const pageRows = async (run: ReturnType<typeof mcpWorld>["run"]) => {
+  const services = await run(listServicesLive.handler({}));
+  const accounts = await run(mcpAccountsListLive.handler({}));
+  assert.ok(Exit.isSuccess(services) && Exit.isSuccess(accounts));
+  const client = fakeConsole((id) => {
+    switch (id) {
+      case "connect::services::list": {
+        return services.value;
+      }
+      case "connect::mcp-accounts::list": {
+        return accounts.value;
+      }
+      case "connect::clients::list": {
+        return { clients: [] };
+      }
+      case "connect::accounts::list": {
+        return { accounts: [] };
+      }
+      default: {
+        throw new Error(`Unexpected call to ${id}`);
+      }
+    }
+  });
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  const [data, managed] = await Effect.runPromise(
+    Effect.all([
+      AtomRegistry.getResult(registry, snapshot),
+      AtomRegistry.getResult(registry, mcpAccountRows),
+    ])
+  );
+  assert.equal(data.services[0]?.takes, "mcp_client");
+  assert.equal(data.unavailable, undefined);
+  const { rows } = catalogue(
+    data,
+    [],
+    [],
+    undefined,
+    undefined,
+    managed.services
+  );
+  return { offered: data.services, rows };
+};
 
 test("a managed service that cannot start shows the declared reason only under All", async () => {
   const reason = "Waiting for setup.";
@@ -28,17 +78,7 @@ test("a managed service that cannot start shows the declared reason only under A
       },
     ],
   });
-  const services = await run(listServicesLive.handler({}));
-  const accounts = await run(mcpAccountsListLive.handler({}));
-  assert.ok(Exit.isSuccess(services) && Exit.isSuccess(accounts));
-  const { rows } = catalogue(
-    { ...services.value, accounts: [], clients: [] },
-    [],
-    [],
-    undefined,
-    undefined,
-    accounts.value.services
-  );
+  const { rows } = await pageRows(run);
   assert.equal(rows[0]?.mcp[0]?.notYet, reason);
   assert.deepEqual(countsOf(tabsOf(rows)), {
     all: 1,
@@ -92,18 +132,7 @@ test("the Services tabs count one Cloudflare row with multiple accounts and no k
   const { mcp, run } = mcpWorld();
   assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));
   setUpByHand(mcp, "cloudflare-home", MCP_URL);
-  const services = await run(listServicesLive.handler({}));
-  const accounts = await run(mcpAccountsListLive.handler({}));
-  assert.ok(Exit.isSuccess(services) && Exit.isSuccess(accounts));
-  const offered = services.value.services;
-  const { rows } = catalogue(
-    { ...services.value, accounts: [], clients: [] },
-    [],
-    [],
-    undefined,
-    undefined,
-    accounts.value.services
-  );
+  const { offered, rows } = await pageRows(run);
   const tabs = tabsOf(rows);
   assert.deepEqual(signInsOf(offered, []), []);
   const suites = suitesOf(offered, []);
