@@ -3,9 +3,13 @@ import { bucketTime, quarter } from "ledger/contracts";
 
 import { InvalidAttempt } from "./usage-turn.ts";
 
-// Recheck both clocks under the quarter lock before reserving anything.
-// A single forward crossing can happen while the admission waits for the
-// lock, or between the two clock samples. Never chase a moving clock.
+// Compare the locked PostgreSQL sample with the immediately following
+// Gateway reading. One second leaves room for clock sync error and a slow
+// round trip beyond 100 ms, but won't hide multi-second drift at midnight.
+const boundarySkewMs = 1000;
+
+// Only PostgreSQL can move the reservation to the next quarter. If it
+// crosses while we wait for the lock, take the next lock and check once.
 export const admissionQuarter = <E, R>(
   time: Effect.Effect<number, E, R>,
   open: (bucket: number) => Effect.Effect<boolean, E, R>,
@@ -15,16 +19,19 @@ export const admissionQuarter = <E, R>(
     const first = bucketTime(yield* time);
     for (const bucket of [first, first + quarter]) {
       const available = yield* open(bucket);
-      const database = bucketTime(yield* time);
-      const local = bucketTime(yield* Clock.currentTimeMillis);
-      if (database === bucket && local === bucket) {
-        return available ? bucket : yield* Effect.fail(new InvalidAttempt());
+      const sampled = yield* time;
+      const database = bucketTime(sampled);
+      if (database === bucket) {
+        const local = yield* Clock.currentTimeMillis;
+        if (
+          bucketTime(local) === bucket ||
+          Math.abs(local - sampled) <= boundarySkewMs
+        ) {
+          return available ? bucket : yield* Effect.fail(new InvalidAttempt());
+        }
+        break;
       }
-      const crossing = bucket + quarter;
-      if (
-        Math.max(database, local) !== crossing ||
-        Math.min(database, local) < bucket
-      ) {
+      if (database !== bucket + quarter) {
         break;
       }
     }

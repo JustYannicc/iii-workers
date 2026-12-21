@@ -1,5 +1,7 @@
 # Managed team vault
 
+Keep the Gateway and PostgreSQL hosts synchronized to within one second. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
+
 ## Vault
 
 The managed worker journals every account change before sending it to the vault. On an existing journal, run the first startup as the table owner to add the phase, digest and abandoned outcome. Give the worker exclusive access to each configured record. A change takes the slot out of selection while existing turns finish. The journal keeps the phase separate from the outcome.

@@ -42,24 +42,38 @@ const select = async (database: number[], local: number, closed?: number) => {
   };
 };
 
-test("relock once when close falls before either clock check", async () => {
-  for (const answer of await Promise.all(
-    [next - 1, next].map(
-      async (sample) => await select([next - 1, sample, next], next, first)
-    )
-  )) {
-    assert.deepEqual(answer, {
-      locks: [first, next],
-      gaps: [],
-      answer: next,
-    });
-  }
+test("relock once when PostgreSQL crosses the boundary under lock", async () => {
+  assert.deepEqual(await select([next - 1, next, next], next - 1, first), {
+    locks: [first, next],
+    gaps: [],
+    answer: next,
+  });
+  assert.deepEqual(await select([next - 1, next - 1], next, first), {
+    locks: [first],
+    gaps: [],
+    answer: "InvalidAttempt",
+  });
   assert.deepEqual(await select([first, first], first, first), {
     locks: [first],
     gaps: [],
     answer: "InvalidAttempt",
   });
 });
+
+test.each([-1001, -1000, -999, -50, -20, -1, 1, 20, 50, 999, 1000, 1001])(
+  "the database selects the locked quarter across a %i ms offset",
+  async (offset) => {
+    const database = next + Math.min(0, offset);
+    const local = database - offset;
+    const bucket = database === next ? next : first;
+    const allowed = Math.abs(offset) <= 1000;
+    assert.deepEqual(await select([database, database, database], local), {
+      locks: [bucket],
+      gaps: allowed ? [] : [bucket],
+      answer: allowed ? bucket : "InvalidAttempt",
+    });
+  }
+);
 
 test("a second crossing, persistent skew or a rollback cannot reserve a ticket", async () => {
   for (const answer of await Promise.all(

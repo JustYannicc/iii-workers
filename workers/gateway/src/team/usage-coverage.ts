@@ -70,11 +70,10 @@ export const coverage = (first: number) => {
     )
   );
 
-  // The commit confirms delivery coverage. Only a settlement confirmed
-  // entirely inside the open quarter can also supply a witness.
-  const confirm = (
+  // Admission and settlement each need a fresh sample inside the quarter.
+  const whileOpen = (
     bucket: number,
-    committed: (witnesses: Contributions | undefined) => void
+    apply: (witnesses: Contributions) => void
   ) =>
     Effect.gen(function* confirmCommit() {
       const start = performance.now();
@@ -83,14 +82,16 @@ export const coverage = (first: number) => {
         Effect.timeout(confirmationMs)
       );
       const elapsed = Math.ceil(performance.now() - start);
-      if (elapsed >= confirmationMs || now < bucket || bucket < next) {
-        return;
+      const witnesses = intervals.get(bucket)?.witnesses;
+      if (
+        witnesses &&
+        elapsed < confirmationMs &&
+        now >= bucket &&
+        now + elapsed < bucket + quarter &&
+        bucket >= closedBefore
+      ) {
+        apply(witnesses);
       }
-      committed(
-        now + elapsed < bucket + quarter && bucket >= closedBefore
-          ? intervals.get(bucket)?.witnesses
-          : undefined
-      );
     }).pipe(Effect.ignoreCause);
 
   const reserve = (
@@ -110,10 +111,12 @@ export const coverage = (first: number) => {
       directoryRevision: evidence.directoryRevision,
       directoryHistory: evidence.directoryHistory,
     };
-    return confirm(bucket, (witnesses) => {
+    // Entry into this writer's afterCommit proves the row committed in
+    // this generation, but says nothing about witness eligibility.
+    return Effect.suspend(() => {
       const id = deliveryId.toLowerCase();
-      if (current.deliveries.has(id)) {
-        return;
+      if (intervals.get(bucket) !== current || current.deliveries.has(id)) {
+        return Effect.void;
       }
       if (bucket < closedBefore) {
         // A newly populated cell cannot inherit an idle segment seal.
@@ -130,20 +133,18 @@ export const coverage = (first: number) => {
           current.snapshot = { ...frozen, segments: false };
         }
       } else {
-        current.witnesses?.admit(
-          delivery,
-          caller,
-          witnesses ? directory : undefined
-        );
-      }
-      if (witnesses && !day) {
-        const range = usageDay(bucket);
-        if (range && range.from >= completeFrom) {
-          day = dayContributions(range);
-        }
+        current.witnesses?.populate(turn);
       }
       current.deliveries.add(id);
       current.pending -= 1;
+      return whileOpen(bucket, (witnesses) => {
+        if (witnesses.admit(delivery, caller, directory) && !day) {
+          const range = usageDay(bucket);
+          if (range && range.from >= completeFrom) {
+            day = dayContributions(range);
+          }
+        }
+      });
     });
   };
 
@@ -153,8 +154,8 @@ export const coverage = (first: number) => {
     reserve,
     settle(delivery: Delivery, caller: string) {
       const { bucket } = delivery.turn;
-      return confirm(bucket, (witnesses) => {
-        witnesses?.complete(delivery, caller, day);
+      return whileOpen(bucket, (witnesses) => {
+        witnesses.complete(delivery, caller, day);
       });
     },
     get next() {
