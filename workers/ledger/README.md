@@ -87,7 +87,7 @@ CREATE TABLE ledger_evidence (
 
 **This report requires seals written after the gateway switched to certifying completed usage.** A `witnessVersion: 1` certificate requires at least three distinct people who each completed a final, non-denied request with known positive token usage in the certified group. Older seals count admissions and cannot certify usage for this report.
 
-Set one fixed `LEDGER_ZONE` for the dataset, shared by sealing and reading. Each comparison ends at local midnight. A clock change can give the periods different elapsed lengths (`unequalExposure`). Only `days` is a request parameter.
+The team writer and Ledger’s report service must use the same fixed `LEDGER_ZONE` for the dataset. The report sums certified quarters, so a different writer zone does not change the figures today. The internal all-quarters mode would depend on the writer and reader agreeing on day boundaries. Each comparison ends at local midnight. A clock change can give the periods different elapsed lengths (`unequalExposure`). Only `days` is a request parameter.
 
 **Ledger releases a day 65 minutes after local midnight.** A request can run for 60 minutes, with another minute for settlement and four minutes for Gateway to flush deliveries and seal the quarters. Until then Ledger treats the day as missing in every comparison, even if all quarters are already sealed. With synchronized clocks and a healthy writer, a single open request cannot decide when figures appear.
 
@@ -105,6 +105,8 @@ Ledger skips the entire quarter for both pool and team figures if any cell lacks
 
 After release, a fully sealed day shows zero both when nobody used the pool and when people used it but never three in the same quarter. A day sealed entirely before Ledger stored measured tokens, or with only unstamped seals, also shows zero even if people used the pool. A denial alone cannot change the state. A missing or invalid seal makes a day `missing`. Longer windows add only available days. If there is a gap and no certified usage to report, the window is `missing`.
 
+A planned or unexpected restart of the team writer leaves a gap in the seals. Ledger withholds that day’s figure. If the gap crosses local midnight, it withholds both days. The 7-, 30- and 90-day totals skip those days entirely and undercount by their usage. For example, with 303 certified tokens each day, one missing day reduces a seven-day total from 2,121 to 1,818. If no other day has certified usage, the window reads `missing`.
+
 When breakdowns are enabled, a team contributes only in quarters certified for that team. Ledger always holds back one certified team per day, chosen by name, even if every team qualified. Subtracting the visible teams from the pool therefore leaves at least one certified group. A team held back on any day stays hidden for the window.
 
 Ledger sends the same full local days to `access::enrollment::daily`, at most 180 in one call. The pool's denominator sums the closing enrollment for every day in the period. No team headcount is available. A missing or mismatched history, database failure or refused caller gives `UsageUnavailable` with a fixed message.
@@ -121,11 +123,9 @@ Ledger sends the same full local days to `access::enrollment::daily`, at most 18
 
 ### Limits of the dashboard report
 
-Exact totals can reveal that someone used the minimum of one token. A certified total of 3 means three people used 1 token each. The same limit applies even when the displayed numbers are much larger.
+Published totals are exact for the usage they cover. Everyone counted toward certification used at least one token. A total of 3 therefore means three people used 1 each. In the rare case where everyone else used the minimum, a member who knows their own usage can infer the others’ figures. For example, a member of a three-person pool who used 1,000 tokens and sees 1,002 knows the other two used 1 each. This disclosure is an accepted limit of v1.
 
-- A member who used 1,000 tokens and sees 1,002 knows two other people used 1 each. In a pool of three, the member knows who they are.
-- A pool total of 603 minus a visible team's 600 leaves 3 for the remainder. It includes a withheld certified team, so three people on that team used 1 each. A reader can identify them if they know the withheld team's roster and it has exactly three members.
-- If a visible team of three totals 3, anyone who knows the roster knows each member used 1, regardless of the size of the pool.
+The same inference applies when a pool total of 603 minus a visible team’s 600 leaves 3 for the withheld team. Identifying the three people requires knowing the withheld team’s three-person roster. A reader who knows a visible team’s three-person roster can likewise identify them when its total is 3, regardless of pool size.
 
 ## Recording usage
 
