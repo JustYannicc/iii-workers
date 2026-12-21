@@ -20,7 +20,7 @@ const needLine = (
     return `Sign in by hand on the ${name} page.`;
   }
   if (need === "account") {
-    return "Can't be connected here yet. There's no sign-in for it.";
+    return `${name} is installed. Its app must provide account authorization before you can sign in here.`;
   }
   return "env" in need.key
     ? "Its key is set on the machine it runs on."
@@ -40,7 +40,7 @@ const appLook = ({ needs, status }: Installation): Look => {
     return { label: "Sign in by hand", status: "disconnected" };
   }
   if (needs.includes("account")) {
-    return { label: "Needs an account", status: "disconnected" };
+    return { label: "Sign-in unavailable", status: "disconnected" };
   }
   return {
     label: needs.length === 0 ? "No connection needed" : "Needs a key",

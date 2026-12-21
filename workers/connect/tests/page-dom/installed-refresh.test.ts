@@ -20,7 +20,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const Listing = () => {
   const { apps, keeper } = useInstallations();
   const { rows } = catalogue(
-    { ...listed, services: [], accounts: [] },
+    { ...listed, services: [], accounts: [], unserved: [] },
     [],
     apps,
     keeper

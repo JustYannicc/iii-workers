@@ -9,7 +9,7 @@ import { onTestFinished, test } from "vitest";
 
 import type { ServiceKept, NotOwner } from "../../src/contracts.ts";
 import { GENERIC } from "../../ui/src/failure-words.ts";
-import { UnservedList } from "../../ui/src/unserved.tsx";
+import { DescriptionRemoval, UnservedRow } from "../../ui/src/unserved.tsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -47,12 +47,14 @@ const draw = (failure?: RemovalFailure) => {
       root.render(
         createElement(ConsolePage, {
           host: client,
-          children: createElement(UnservedList, {
+          children: createElement(DescriptionRemoval, {
             confirm: async ({ title }) => {
               asked.push(title);
               return await Promise.resolve(answer);
             },
-            rows,
+            children: rows.map((row) =>
+              createElement(UnservedRow, { key: row.id, row })
+            ),
           }),
         })
       );

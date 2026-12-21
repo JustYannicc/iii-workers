@@ -5,14 +5,7 @@
 // changed, so closing that tab brings the person back here with the result already shown. Each
 // account's menu (manage.tsx) makes it the default, renames, labels or removes it, and a suite with
 // an app brings in an account signed in elsewhere. Its state, reads and calls are the atoms in state.ts.
-import {
-  ConfirmDialog,
-  useConfirm,
-  LiveRegion,
-  PageHeader,
-  PageMain,
-  PageShell,
-} from "@iii-dev/console-ui";
+
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import {
   BlockMessage,
@@ -52,8 +45,9 @@ import type { Manage } from "./manage.tsx";
 import { McpAccountsCard } from "./mcp-accounts-view.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
-import { RowDialogs } from "./row-dialogs.ts";
-import { catalogue, setupOnly } from "./service-list.ts";
+import type { ConsoleUi } from "./register.tsx";
+import { useRowDialogs } from "./row-dialogs.ts";
+import { catalogue } from "./service-list.ts";
 import { Services } from "./services.tsx";
 import { webSignInOf } from "./sign-in-tab.ts";
 import type { Opener, Panels } from "./sign-in-tab.ts";
@@ -89,7 +83,7 @@ import type { StepRow } from "./steps.ts";
 import { SuiteView } from "./suite-view.tsx";
 import { retryable } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
-import { UnservedList } from "./unserved.tsx";
+import { DescriptionRemoval } from "./unserved.tsx";
 import type { Waiting, WaitState } from "./waiting.ts";
 import type { WebReadiness } from "./web-readiness.ts";
 
@@ -135,6 +129,7 @@ const Notice = ({
 );
 
 const Body = ({
+  Confirmation,
   panelContext,
   data,
   error,
@@ -154,6 +149,7 @@ const Body = ({
   onStopWaiting,
   onContinue,
 }: {
+  Confirmation: ConsoleUi["Confirmation"];
   panelContext: PageRenderProps["panelContext"];
   data: Snapshot | null;
   error: string | null;
@@ -176,7 +172,7 @@ const Body = ({
   onStopWaiting: (suite: SuiteRow) => void;
   onContinue: (suite: SuiteRow, wait: Waiting) => void;
 }): ReactNode => {
-  const { confirm, dialog } = useConfirm();
+  const { confirm } = useRowDialogs();
   const mcp = useAtomValue(mcpAccountRows);
   const { apps, failed, keeper } = useInstallations();
   const { rows } = useMemo(
@@ -224,12 +220,7 @@ const Body = ({
   }
   const refused = data.refused_registrations ?? [];
   const hasRows = rows.length + refused.length > 0;
-  if (
-    !hasRows &&
-    !failed &&
-    steps.error === null &&
-    (data.unserved?.length ?? 0) === 0
-  ) {
+  if (!hasRows && !failed && steps.error === null) {
     return (
       <Card>
         <BlockMessage
@@ -247,49 +238,49 @@ const Body = ({
   ): ReactNode => {
     const wait = waiting.find((each) => each.suite === suite.id);
     return (
-      <SuiteWithDialogs
-        routeAction={
-          suite.cannotStart?.exit === undefined ? null : (
-            <OpenTailscale
-              exit={suite.cannotStart.exit}
-              panels={panels}
-              leaving={leaving}
-            />
-          )
-        }
-        secondary={secondary}
-        renderWay={(way): ReactNode => (
-          <li key={way.id}>{renderSuite(way, start)}</li>
-        )}
-        undo={undo.find((entry) => entry.suite === suite.id)?.action}
-        clickedHere={clickedHere[suite.id]}
-        fallen={fallen[suite.id] === true}
-        give={give}
-        key={suite.id}
-        manage={manage}
-        onContinue={
-          wait?.inBrowser === undefined
-            ? undefined
-            : () => {
-                onContinue(suite, wait);
-              }
-        }
-        onStart={start}
-        onStopWaiting={onStopWaiting}
-        problem={problems[suite.id] ?? null}
-        suite={suite}
-        retry={
-          suite.needsApp === undefined
-            ? retryable(wait?.retry, data.services)
-            : undefined
-        }
-        waiting={wait !== undefined}
-      />
+      <Confirmation key={suite.id}>
+        <SuiteView
+          routeAction={
+            suite.cannotStart?.exit === undefined ? null : (
+              <OpenTailscale
+                exit={suite.cannotStart.exit}
+                panels={panels}
+                leaving={leaving}
+              />
+            )
+          }
+          secondary={secondary}
+          renderWay={(way): ReactNode => (
+            <li key={way.id}>{renderSuite(way, start)}</li>
+          )}
+          undo={undo.find((entry) => entry.suite === suite.id)?.action}
+          clickedHere={clickedHere[suite.id]}
+          fallen={fallen[suite.id] === true}
+          give={give}
+          manage={manage}
+          onContinue={
+            wait?.inBrowser === undefined
+              ? undefined
+              : () => {
+                  onContinue(suite, wait);
+                }
+          }
+          onStart={start}
+          onStopWaiting={onStopWaiting}
+          problem={problems[suite.id] ?? null}
+          suite={suite}
+          retry={
+            suite.needsApp === undefined
+              ? retryable(wait?.retry, data.services)
+              : undefined
+          }
+          waiting={wait !== undefined}
+        />
+      </Confirmation>
     );
   };
   return (
     <>
-      {dialog}
       {data.warning !== undefined && (
         <Notice
           detail={`${data.warning.reason} (${data.warning.code})`}
@@ -340,12 +331,9 @@ const Body = ({
             />
           )}
           renderStep={(row, secondary) => (
-            <StepRowView
-              key={row.id}
-              panels={panels}
-              row={row}
-              secondary={secondary}
-            />
+            <Confirmation key={row.id}>
+              <StepRowView panels={panels} row={row} secondary={secondary} />
+            </Confirmation>
           )}
           rows={rows}
           onStart={onStart}
@@ -356,29 +344,21 @@ const Body = ({
   );
 };
 
-const SuiteWithDialogs = (props: Parameters<typeof SuiteView>[0]) => {
-  const { confirm, dialog } = useConfirm();
-  const dialogs = useMemo(() => ({ confirm, ConfirmDialog }), [confirm]);
-  return (
-    <RowDialogs value={dialogs}>
-      {dialog}
-      <SuiteView {...props} />
-    </RowDialogs>
-  );
-};
-
 export const AccountsPage = ({
+  ui,
   panelContext,
   onRequestClose,
   panels,
   secretField,
 }: PageRenderProps & {
+  ui: ConsoleUi;
   /** The console's panels (host.panels), which a web account's sign-in opens iii's Browser in. */
-  panels?: Panels;
+  panels?: Panels | undefined;
   /** The console's secrets field (host.components.SecretKeyField), when it has one. */
-  secretField?: SecretField;
+  secretField?: SecretField | undefined;
 }) => {
-  const { confirm, dialog } = useConfirm();
+  const { LiveRegion, PageHeader, PageMain, PageShell, Confirmation } = ui;
+  const { confirm } = useRowDialogs();
   const { data, error } = useAtomValue(shown);
   const steps = useStepRows();
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
@@ -626,36 +606,32 @@ export const AccountsPage = ({
             >
               <PaneContext value={pane}>
                 <ReadinessContext value={readiness}>
-                  <Body
-                    panelContext={panelContext}
-                    clickedHere={clickedHere}
-                    data={data}
-                    panels={panels}
-                    steps={steps}
-                    fallen={fallen}
-                    error={error}
-                    give={give}
-                    manage={manage}
-                    sites={sites}
-                    leaving={leaving}
-                    onContinue={onContinue}
-                    onStart={onStart}
-                    onStopWaiting={onStopWaiting}
-                    problems={problems}
-                    refresh={refresh}
-                    waiting={waiting}
-                    undo={undo}
-                  />
+                  <DescriptionRemoval confirm={confirm}>
+                    <Confirmation>
+                      <Body
+                        Confirmation={Confirmation}
+                        panelContext={panelContext}
+                        clickedHere={clickedHere}
+                        data={data}
+                        panels={panels}
+                        steps={steps}
+                        fallen={fallen}
+                        error={error}
+                        give={give}
+                        manage={manage}
+                        sites={sites}
+                        leaving={leaving}
+                        onContinue={onContinue}
+                        onStart={onStart}
+                        onStopWaiting={onStopWaiting}
+                        problems={problems}
+                        refresh={refresh}
+                        waiting={waiting}
+                        undo={undo}
+                      />
+                    </Confirmation>
+                  </DescriptionRemoval>
                 </ReadinessContext>
-                {dialog}
-                <UnservedList
-                  confirm={confirm}
-                  rows={
-                    data?.unserved?.filter(
-                      (service) => !setupOnly(service.id)
-                    ) ?? []
-                  }
-                />
               </PaneContext>
             </div>
           </Blocks>

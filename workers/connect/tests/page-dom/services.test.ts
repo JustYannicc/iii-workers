@@ -75,7 +75,7 @@ const page = (
     selected,
     show: (accounts: readonly Account[], active: boolean, id?: number) => {
       const { rows } = catalogue(
-        { ...listed, accounts, services },
+        { ...listed, accounts, services, unserved: [] },
         [],
         [],
         undefined,

@@ -79,6 +79,7 @@ test("the three list reads agree on one row per sign-in, including every install
       "Jev",
       "Luma",
       "Nebula",
+      "Old calendar",
       "Slack",
       "Tailscale",
       "WhatsApp",
@@ -150,7 +151,7 @@ test("one displayed service keeps both sign-ins and the steps, without a second 
     },
   ] as const;
   const { rows } = catalogue(
-    { ...listed, services },
+    { ...listed, services, unserved: [] },
     [{ ...several, name: "chat" }],
     [
       { worker: "chat", needs: ["account"] },
@@ -175,7 +176,7 @@ test("accents and case sort by the words on screen, omitting apps without connec
     { worker: "last", needs: ["account"], name: "apple" },
   ];
   const { rows } = catalogue(
-    { ...listed, services },
+    { ...listed, services, unserved: [] },
     [{ ...chat, name: "Forest" }],
     workers,
     undefined
