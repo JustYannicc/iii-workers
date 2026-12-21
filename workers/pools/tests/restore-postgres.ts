@@ -219,9 +219,13 @@ const drill = async (cluster: Cluster) => {
   // Release records microseconds. Take the millisecond fence after
   // the last writer connection has actually closed.
   fencedAtMs = Date.now();
-  await checkCutoffs(source, (reason) => {
-    run("capture", "managed", reason);
-  });
+  await checkCutoffs(
+    source,
+    (reason) => {
+      run("capture", "managed", reason);
+    },
+    fencedAtMs
+  );
   fencedAtMs = Date.now();
   run("capture", "managed");
   const clone = async () => {
