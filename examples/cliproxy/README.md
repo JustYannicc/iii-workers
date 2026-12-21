@@ -86,6 +86,10 @@ If a request stays open after a refused drain, or starts during backoff, the nex
 
 Run a probe at least once a minute. From the end of backoff, allow up to 80 seconds to start the claim, including the wait for a probe, the vault read and the provider reading. Two 150-second claims, two 12-second readings and 45 seconds for the exchange and commit then fit before the last minute. The 30 seconds between 9 minutes and 8 minutes 30 seconds leave room for the watch to see the unchanged record between long drains. A restart or takeover does not start a refresh by itself. A late first probe, a provider failure, or a gateway hold that outlives the provider request can still cost the slot its reading. A failed retry does not bypass the vault or replay a request.
 
+How often a refresh cuts a request depends on traffic. In a simulation of 1,000 days on one slot, a one-hour grant cost 444 interrupted requests (0.444 per day, roughly one every other day). Eight-hour and 24-hour grants cost none in that run. The simulation allowed three simultaneous requests. Five people each worked eight hours a day, alternating requests and gaps of one to three minutes each. Probes ran every minute, drains lasted up to 90 seconds and the provider answered immediately. These are examples, not production rates. If at least one request outlasts every drain, **every refresh can cut a request**.
+
+Starting each one-hour grant's first drain ten minutes earlier in the same simulation cut fewer requests (0.114 per day) but kept the slot out of routing longer in total: 2,025 seconds per day instead of 1,455. The proxy keeps the ordinary start time and shortens only the backoff near expiry.
+
 ## When a live request ends
 
 A request keeps the credential it was admitted with until it ends. It must not go on once that credential is no longer the slot's record. That can happen when a gateway stops responding and a successor takes over: the successor runs in its own task with its own sidecar and changes the record there, which this command never sees as its own write. The command ends a slot's live requests in three cases:
