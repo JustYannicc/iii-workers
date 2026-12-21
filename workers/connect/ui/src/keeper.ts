@@ -1,8 +1,10 @@
 // The first row of the Connections page: where the person's keys are kept and whether that works,
 // in his words. The words are worked out here from connect::keeper::status's answer, with no
 // React, so tests read them directly; the read and Check now are the atoms at the end.
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { changes, consoleRuntime, query } from "iii-effect-ui";
+import { action, changes, consoleRuntime } from "iii-effect-ui";
+import { call } from "iii-effect/client";
 
 import {
   accountChanged,
@@ -166,27 +168,51 @@ const changed = consoleRuntime.atom(
     stepsWorkersChanged,
   ])
 );
-const manual = Atom.make<{ readonly when: Atom.Type<typeof changed> } | null>(
-  null
-);
 
-/** One read for both actions. Only a button press asks for a fresh vault check. */
+const returned = consoleRuntime.atom(changes([]));
+const refresh = Atom.make((get) => ({
+  changed: get(changed),
+  returned: get(returned),
+}));
+const ordinary = consoleRuntime.atom((get) => {
+  get(refresh);
+  return call(keeperStatus, {}, READ);
+});
+
 export const CHECK_NOW = { fresh: true } as const;
-export const keeperRead = query(
-  keeperStatus,
-  (get) => (get(manual)?.when === get(changed) ? CHECK_NOW : {}),
-  [],
-  READ
+const checked = action(keeperStatus, READ);
+const manual = Atom.make<Atom.Type<typeof refresh> | null>(null);
+
+// Only a press calls the action. The next automatic refresh selects a plain
+// read, even if no account or keeper setting changed in the meantime.
+export const keeperRead = Atom.readable(
+  (get) => {
+    const current = get(manual) === get(refresh) ? get(checked) : get(ordinary);
+    // Keep the last row visible while switching between the two reads.
+    return current.waiting
+      ? AsyncResult.waitingFrom(get.self<Atom.Type<typeof ordinary>>())
+      : current;
+  },
+  (again) => {
+    again(refresh);
+  }
 );
 export const keeperShown = keeperRead;
 export const checkKeeper = Atom.writable(
-  (get) => get(keeperRead),
-  (ctx, _input: typeof CHECK_NOW) => {
-    ctx.set(manual, { when: ctx.get(changed) });
+  (get) => get(checked),
+  (ctx, input: typeof CHECK_NOW) => {
+    ctx.set(checked, input);
+    ctx.set(manual, ctx.get(refresh));
   }
 );
 export const keeperChecking = Atom.make((get) => get(keeperRead).waiting);
-/** Whether the keeper read on screen is a Check now's fresh answer; any later change ends it. */
-export const keeperFresh = Atom.make(
-  (get) => get(manual)?.when === get(changed)
-);
+
+// A cached answer cannot replace the last explicit check over the app listing.
+// A keeper change invalidates the check, and a failed retry replaces it.
+export const keeperFresh = Atom.make((get) => {
+  if (get(manual)?.changed !== get(changed)) {
+    return;
+  }
+  get.mount(keeperRead);
+  return get(checked);
+});
