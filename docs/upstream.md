@@ -805,6 +805,12 @@ Status: **filed** [iii-hq/workers#2437](https://github.com/iii-hq/workers/pull/2
 
 PageDown can do nothing after a reload until someone clicks inside the page. The proposed fix waits for the saved layout and the visible page's `data-autofocus` target, leaving focus alone if the user has already moved it.
 
+### `ade`: show deployment notes beside registry updates
+
+Status: **filed** [iii-hq/workers#2453](https://github.com/iii-hq/workers/pull/2453), open.
+
+An operator can explain why a deployment still uses an older version. The proposed Workers page shows a note from an optional `package-updates` worker when the container, running version and update target match a single report entry. The note leaves version selection and the Update action unchanged.
+
 ### `ade`: a form from the schema
 
 Status: **issue** to iii-hq/workers (`ade`).
