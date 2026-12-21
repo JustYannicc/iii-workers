@@ -1,0 +1,67 @@
+name: Launch test race
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    strategy: &matrix-strategy
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        workers: [1, 4]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      REVISION: dcc1595ec375cc87465ae8b18d6510ffcf333849
+    steps: &measure
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - name: Count launch test failures
+        shell: bash
+        env:
+          WORKERS: ${{ matrix.workers }}
+        run: |
+          git rev-parse HEAD
+          echo "$ImageOS $ImageVersion $(uname -m)"
+          python3 --version
+          python3 -IBS -c 'import sys; assert sys.executable == "/usr/bin/python3" and sys.version_info[:2] == (3, 14)'
+          measure() {
+            local log="$RUNNER_TEMP/launch-$1.log" failures=0 reentrant=0
+            for i in {1..300}; do
+              if ! python3 -IBS -m unittest discover -s examples/pool-runtime -p test_managed_launch.py >"$log" 2>&1; then
+                echo "Worker $1 failed iteration $i"
+                cat "$log"
+                failures=$((failures + 1))
+                if grep -q 'RuntimeError: reentrant call inside <_io.BufferedWriter' "$log"; then
+                  reentrant=$((reentrant + 1))
+                fi
+              fi
+              grep -q '^Ran 6 tests in ' "$log" || { cat "$log"; exit 1; }
+            done
+            echo "$REVISION worker=$1 failures=$failures/300 reentrant=$reentrant" | tee -a "$GITHUB_STEP_SUMMARY"
+            [[ "$GITHUB_JOB" == baseline || "$failures" == 0 ]]
+          }
+          pids=()
+          for ((worker=1; worker<=WORKERS; worker++)); do
+            measure "$worker" &
+            pids+=("$!")
+          done
+          result=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || result=1
+          done
+          exit "$result"
+
+  fixed:
+    needs: baseline
+    strategy: *matrix-strategy
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      REVISION: 477b51359259fc2bdfb05b582a6776df255e279a
+    steps: *measure
