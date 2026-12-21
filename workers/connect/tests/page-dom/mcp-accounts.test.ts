@@ -511,6 +511,16 @@ test("Sign out calls connect and says so", async () => {
   ]);
 });
 
+test("a provider link the browser cannot use closes the tab without navigating", async () => {
+  const page = draw(ROW, () => ({
+    authorize_url: "http://mcp.example.com/authorize",
+  }));
+  page.press("Sign in again to work");
+  assert.match(await alertOf(page), /not https/u);
+  assert.ok(page.tab.isClosed());
+  assert.deepEqual(page.tab.sent, []);
+});
+
 test("Sign in again opens a tab for the selected account", async () => {
   const authorize_url =
     "https://mcp.example.com/authorize?server=cloudflare-work";

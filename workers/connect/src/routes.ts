@@ -483,6 +483,10 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
   );
 });
 
+// A suite link offers no renewal, even if a service has the same id.
+const isSuiteLink = (query: Readonly<Record<string, string>>) =>
+  query.service === undefined && (query.suite ?? "") !== "";
+
 const chooseConnection = () => ({
   page: pages.donePage(
     "Choose a connection",
@@ -504,8 +508,7 @@ const startOf = Effect.fnUntraced(function* startOf(
   if (query.attempt !== undefined) {
     return { page: yield* attemptStart(base, query, fromThisPage) };
   }
-  // A suite link offers no renewal, even if a service has the same id.
-  if (query.service === undefined && (query.suite ?? "") !== "") {
+  if (isSuiteLink(query)) {
     return chooseConnection();
   }
   const id = query.service ?? "";

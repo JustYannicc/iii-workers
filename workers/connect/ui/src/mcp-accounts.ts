@@ -9,9 +9,9 @@ import type {
   McpAccountState,
 } from "../../src/contracts.ts";
 import { labelFits } from "../../src/mcp-names.ts";
+import { signInAddress } from "../../src/sign-in-address.ts";
 import { SaidHere } from "./failure-words.ts";
 import type { Tab } from "./look.ts";
-import { whyNotOpen } from "./sign-in-tab.ts";
 import type { Opener } from "./sign-in-tab.ts";
 import type { ServiceEntry } from "./suites.ts";
 
@@ -144,7 +144,8 @@ export const openInTab = async (
   }
   tab.opener = null;
   try {
-    const where = whyNotOpen(await ask(), browser.host);
+    // Managed accounts open the provider's OAuth address directly.
+    const where = signInAddress(await ask(), browser.host);
     if ("why" in where) {
       throw new SaidHere({ message: where.why });
     }
