@@ -269,3 +269,78 @@ it.each(["code", "state", "codeVerifier", "session"] as const)(
     );
   }
 );
+
+const disconnect = ["admin", "disconnect", "slot-a"];
+// Repeating a disconnect is safe; signing in before it is confirmed is not.
+const unconfirmedDisconnect =
+  /unconfirmed.*same pools admin disconnect.*again is safe.*Do not sign the account in again until.*shows it disconnected/u;
+it("disconnects one slot with a fresh administrator session and no provider login", async () => {
+  const f = adminFixture();
+  await f.signed();
+  f.replies.push(Response.json({ state: "disconnected" }));
+  await run(f.rt, disconnect);
+  expect(f.requests.map((req) => new URL(req.url).pathname)).toEqual([
+    "/pool/v1/accounts/disconnect",
+  ]);
+  expect(await f.requests[0]?.json()).toEqual({ account: "slot-a" });
+  expect(f.notes[0]).toMatch(/stored credential was cleared.*provider/u);
+  expect(f.output).toEqual([]);
+  expect(f.sessions).toHaveLength(1);
+});
+
+it.each([
+  [
+    200,
+    { state: "disconnecting" },
+    /Routing to this account has stopped.*to finish/u,
+  ],
+  [409, { error: "blocked" }, /No change/u],
+  [502, { error: "outcome_unknown" }, unconfirmedDisconnect],
+  [200, { state: "disconnected", extra: "ignored" }, unconfirmedDisconnect],
+] as const)(
+  "never retries an incomplete disconnect with HTTP %s",
+  async (status, body, expected) => {
+    const f = adminFixture();
+    await f.signed();
+    f.replies.push(Response.json(body, { status }));
+    await expect(run(f.rt, disconnect)).rejects.toThrow(expected);
+    expect(f.requests).toHaveLength(1);
+    expect(f.notes).toEqual([]);
+  }
+);
+
+it.each([
+  ["admin", "disconnect"],
+  [...disconnect, "slot-b"],
+  ["admin", "disconnect", "*"],
+  [...disconnect, "--revision", "1"],
+])(
+  "rejects a non-exact disconnect before authenticating (%s %s %s)",
+  async (...args) => {
+    const f = adminFixture();
+    await expect(run(f.rt, args)).rejects.toThrow();
+    expect(f.adminRequests).toEqual([]);
+  }
+);
+
+it("distinguishes a deliberate disconnection from a broken login", async () => {
+  const f = adminFixture();
+  await f.signed();
+  f.replies.push(
+    Response.json({ state: "admin_disconnected" }),
+    Response.json({ state: "disconnecting" })
+  );
+  await run(f.rt, slot);
+  await run(f.rt, slot);
+  expect(f.notes[0]).toMatch(/disconnected by an administrator/u);
+  expect(f.notes[0]).not.toContain("sign-in");
+  expect(f.notes[1]).toMatch(/Routing to this account has stopped/u);
+});
+
+it("says the same thing when the gateway never answers a disconnect", async () => {
+  const f = adminFixture();
+  await f.signed();
+  // No reply queued: the request itself fails, as a dropped connection does.
+  await expect(run(f.rt, disconnect)).rejects.toThrow(unconfirmedDisconnect);
+  expect(f.requests).toHaveLength(1);
+});

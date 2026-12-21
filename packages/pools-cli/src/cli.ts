@@ -28,6 +28,7 @@ const help = [
   "pools tools <preview|upload>  (optional MCP counters)",
   "pools sign-in <account> [--url <https-origin>]",
   "pools admin status <account> [--url <https-origin>]",
+  "pools admin disconnect <account> [--url <https-origin>]",
   "pools admin keys",
   "pools admin revoke <uuid>",
   "pools admin models",
@@ -251,7 +252,7 @@ export const run = async (rt: Terminal, args: string[]) => {
       return;
     }
     case "sign-in": {
-      await connectAccount(rt, target, values.url, false);
+      await connectAccount(rt, target, values.url, "sign-in");
       return;
     }
     case "doctor": {

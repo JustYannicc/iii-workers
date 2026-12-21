@@ -25,7 +25,13 @@ import type { AdminStep, StepResult } from "./managed-admin.ts";
 import { unavailable } from "./managed-framing.ts";
 import type { RunTask } from "./managed-models.ts";
 
-export type Journal = "uncertain" | "pending" | "applied" | "absent";
+export type Journal =
+  | "disconnecting"
+  | "admin_disconnected"
+  | "uncertain"
+  | "pending"
+  | "applied"
+  | "absent";
 
 class JournalUnreadable extends Schema.TaggedError<JournalUnreadable>()(
   "JournalUnreadable",
@@ -43,11 +49,17 @@ export const journalState = (token: Generation, account: string) =>
       const { table, regclass } = yield* journalTable("lease");
       const [row] = yield* sql<{
         secured: boolean;
+        disconnecting: boolean;
+        disconnected: boolean;
         uncertain: boolean;
         open: boolean;
         applied: boolean;
       }>`SELECT
         pg_catalog.row_security_active(${regclass}) AS secured,
+        EXISTS(SELECT 1 FROM ${table} WHERE pool=${token.pool} AND account=${account}
+          AND phase='disconnecting') AS disconnecting,
+        EXISTS(SELECT 1 FROM ${table} WHERE pool=${token.pool} AND account=${account}
+          AND phase='disconnected') AS disconnected,
         EXISTS(SELECT 1 FROM ${table} WHERE pool=${token.pool} AND account=${account}
           AND outcome='uncertain' AND reconciled_at IS NULL) AS uncertain,
         EXISTS(SELECT 1 FROM ${table} WHERE pool=${token.pool} AND account=${account}
@@ -58,11 +70,17 @@ export const journalState = (token: Generation, account: string) =>
       if (row === undefined || row.secured) {
         return yield* new JournalUnreadable();
       }
+      if (row.disconnecting) {
+        return "disconnecting" satisfies Journal;
+      }
       if (row.uncertain) {
         return "uncertain" satisfies Journal;
       }
       if (row.open) {
         return "pending" satisfies Journal;
+      }
+      if (row.disconnected) {
+        return "admin_disconnected" satisfies Journal;
       }
       return row.applied ? ("applied" satisfies Journal) : "absent";
     })
@@ -78,7 +96,15 @@ export interface StatusProxy extends Pick<AccountControl, "inventory"> {
 const strict = { onExcessProperty: "error" } as const;
 const StatusInput = Schema.Struct({ account: Slot });
 
-const state = (value: "uncertain" | "pending" | "connected" | "disconnected") =>
+const state = (
+  value:
+    | "disconnecting"
+    | "admin_disconnected"
+    | "uncertain"
+    | "pending"
+    | "connected"
+    | "disconnected"
+) =>
   ({
     data: Buffer.from(JSON.stringify({ state: value })),
     journal: true,
@@ -114,12 +140,19 @@ export const signInStatusStep = (
     } catch {
       return failed;
     }
-    if (journal === "uncertain" || journal === "pending") {
+    if (
+      journal === "disconnecting" ||
+      journal === "uncertain" ||
+      journal === "pending"
+    ) {
       return state(journal);
     }
     try {
       if (await proxy.signInPending(account, signal)) {
         return state("pending");
+      }
+      if (journal === "admin_disconnected") {
+        return state(journal);
       }
       if (journal === "absent") {
         return state("disconnected");

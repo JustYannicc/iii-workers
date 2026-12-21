@@ -49,7 +49,7 @@ const proxyFailure = (blockedByProxy: boolean): Answer =>
 // A slot the deployment signs in (not a service or inactive one) and its
 // provider, from the deployment's own configuration: nothing is read from
 // Proxy between the session's second check and the step.
-const targetOf =
+export const targetOf =
   (slots: readonly ExpectedSlot[]) =>
   (account: string): Target | undefined => {
     const slot = slots.find(

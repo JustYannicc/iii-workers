@@ -344,7 +344,8 @@ test("row 10 leaves the last six seconds for audit and reply after a late swap",
     },
     SLOTS
   ).complete;
-  const input = step.decode({ account: "slot-a", callback: CALLBACK });
+  const body = { account: "slot-a", callback: CALLBACK };
+  const input = step.decode(body, Buffer.from(JSON.stringify(body)));
   assert.ok(input);
   const result = await step.run(
     byDefault(ADMIN, 1),
