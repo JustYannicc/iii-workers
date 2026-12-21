@@ -19,6 +19,7 @@ class Driver:
         self.budgets = {}
         self.owner = 7
         self.admitted = False
+        self.pause_enabled = False
 
     def event(self, name):
         self.trace.append(name)

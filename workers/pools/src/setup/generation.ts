@@ -4,13 +4,17 @@ import { Effect, Exit } from "effect";
 import { lookup } from "iii-effect-adapters/generation";
 
 import { address, privateFile } from "./address.ts";
+import { generationFailure } from "./generation-failure.ts";
 
 const current = async () => {
   const pool = process.env.POOL_NAME;
-  if (pool === undefined || pool === "" || process.argv.length !== 2) {
-    return null;
+  if (pool === undefined || !pool.trim() || process.argv.length !== 2) {
+    return { code: 1 };
   }
   const owner = privateFile(process.env.POOL_OWNER_FILE, 128);
+  if (!owner) {
+    return { code: 1 };
+  }
   const database = PgClient.layer({
     url: address(process.env.POOL_DATABASE_URL_FILE),
     maxConnections: 1,
@@ -20,13 +24,15 @@ const current = async () => {
   const result = await Effect.runPromiseExit(
     lookup(pool, owner).pipe(Effect.provide(database))
   );
-  return Exit.isSuccess(result) ? result.value.generation : null;
+  return Exit.isSuccess(result)
+    ? { generation: result.value.generation }
+    : { code: generationFailure(result.cause) };
 };
 
-const generation = await current().catch(() => null);
-if (generation === null) {
+const result = await current().catch(() => ({ code: 1 }));
+if ("code" in result) {
   console.error("No verified live generation for this task.");
-  process.exitCode = 1;
+  process.exitCode = result.code;
 } else {
-  console.log(generation);
+  console.log(result.generation);
 }

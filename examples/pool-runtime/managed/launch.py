@@ -8,6 +8,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from managed.serving import Failed, Serving, require
 from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS, Shutdown
 
 WATCH_SECONDS = 10
@@ -20,10 +21,6 @@ class Stopping(Exception):
     pass
 
 
-class Failed(Exception):
-    pass
-
-
 def writer_seconds(drain_ms):
     seconds = math.ceil(drain_ms / 1000) + WRITER_MARGIN
     if not 0 < drain_ms or (
@@ -31,11 +28,6 @@ def writer_seconds(drain_ms):
     ):
         raise Failed("POOL_DRAIN_MS does not fit the task stop budget")
     return seconds
-
-
-def require(ok, reason):
-    if not ok:
-        raise Failed(reason)
 
 
 class Task:
@@ -113,10 +105,14 @@ class Task:
         self.check()
         self.driver.admission(self.token)
         self.stage = "serving"
+        serving = Serving(self.driver, self.stopping, self.token) if self.driver.pause_enabled else None
         while not self.stopping.is_set():
             self.stopping.wait(2)
             if self.stopping.is_set():
                 break
+            if serving:
+                serving.check()
+                continue
             self.check()
             healthy = self.driver.registered() and self.ready()
             if not self.stopping.is_set():
