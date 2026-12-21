@@ -3,7 +3,8 @@ import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 
 import type { TeamConfig } from "./config.ts";
 
-type ServiceConfig = Pick<TeamConfig, "database" | "renewMs">;
+type ServiceConfig = Pick<TeamConfig, "database" | "renewMs"> &
+  Partial<Pick<TeamConfig, "auditHealth">>;
 
 export type ManagedService = (
   owner: Pick<StartedPoolRuntime, "token" | "fresh" | "isStopped"> & {

@@ -4,6 +4,7 @@ import type { ManagedService } from "./managed-service.ts";
 import { managedLayer, statusHolder } from "./runtime.ts";
 import type { ManagedReason, Opener, StatusHolder } from "./runtime.ts";
 
+export { auditService } from "./audit-delivery.ts";
 export { hasManagedSettings } from "./config.ts";
 export { socketDoor } from "./managed-socket.ts";
 export type { AcceptPeer } from "./managed-socket.ts";
