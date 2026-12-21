@@ -192,3 +192,37 @@ test("the Health panel's component draws only its model: two labels and no capac
     /deficit|exhaust|exactAt|remaining|percent|\bunit\b|<progress|<meter/iu
   );
 });
+
+/** Why `page`'s source could draw the Health panel outside the team branch, or none of that. */
+const healthPanelProblems = (page: string): string[] => {
+  const uses = page.split("<HealthPanel").length - 1;
+  if (uses !== 1) {
+    return [`<HealthPanel appears ${uses} times, not once`];
+  }
+  return page.includes(
+    '{teamPanelsFor(page).includes("health") && <HealthPanel />}'
+  )
+    ? []
+    : ["<HealthPanel is not behind the team branch's guard"];
+};
+
+test("the page draws the Health panel exactly once, behind the team branch's guard", () => {
+  const page = readFileSync(
+    new URL("../ui/src/page.tsx", import.meta.url),
+    "utf-8"
+  );
+  assert.deepEqual(healthPanelProblems(page), []);
+  // The change this guard is for: the panel drawn in the personal branch of the routing.
+  const personal = page.replace(
+    "return <PersonalPage {...props} />;",
+    "return (<><PersonalPage {...props} /><HealthPanel /></>);"
+  );
+  assert.notEqual(personal, page, "the personal branch moved");
+  assert.notDeepEqual(healthPanelProblems(personal), []);
+  // And moved there from behind its guard.
+  const moved = personal.replace(
+    '{teamPanelsFor(page).includes("health") && <HealthPanel />}',
+    ""
+  );
+  assert.notDeepEqual(healthPanelProblems(moved), []);
+});
