@@ -5,13 +5,13 @@ import { GaugeView } from "health-contract/gauges";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 
+import { TeamPool } from "../team-pool.ts";
 import {
   GaugeRetry,
   teamGauges,
   TeamNotConfigured,
   UnexpectedTeamAnswer,
 } from "./panels-contract.ts";
-import { TeamPool } from "./pending-sources.ts";
 
 // Read the original wire answer so a struct cannot silently drop an
 // unexpected field. The page gets the complete checked view or no figures.

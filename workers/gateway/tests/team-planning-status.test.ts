@@ -11,8 +11,8 @@ import {
   TeamNotConfigured,
   UnexpectedTeamAnswer,
 } from "../src/contracts.ts";
+import { notConfigured } from "../src/team-pool.ts";
 import { teamPlanningStatusLive } from "../src/team/panel-planning-status.ts";
-import { notConfigured } from "../src/team/pending-sources.ts";
 import { configured, undecoded } from "./team-world.ts";
 
 const read = async (

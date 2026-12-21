@@ -1,0 +1,202 @@
+import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
+import { Transform } from "node:stream";
+import type { Duplex } from "node:stream";
+
+import { passOn } from "../relay-headers.ts";
+import { bodyLimit } from "../request-body.ts";
+import { framingOf } from "../upstream-request.ts";
+import { open, refuse, send, unavailable } from "./exchange.ts";
+import type { Target } from "./exchange.ts";
+
+type Client =
+  | { readonly kind: "http"; readonly res: ServerResponse }
+  | {
+      readonly kind: "ws";
+      readonly socket: Duplex;
+      readonly head: Buffer;
+      readonly report: (status: number) => void;
+    };
+
+const responseHead = (answer: IncomingMessage, extra: string[]) => {
+  const fields = passOn(answer.rawHeaders, extra);
+  const lines = [`HTTP/1.1 ${answer.statusCode} ${answer.statusMessage ?? ""}`];
+  for (let i = 0; i < fields.length; i += 2) {
+    lines.push(`${fields[i]}: ${fields[i + 1]}`);
+  }
+  return `${lines.join("\r\n")}\r\n\r\n`;
+};
+
+const upgrade = ["Connection", "Upgrade", "Upgrade", "websocket"];
+const close = ["Connection", "close"];
+
+const upload = (
+  req: IncomingMessage,
+  outgoing: ClientRequest,
+  oversized: () => void
+) => {
+  let bytes = 0;
+  const limited = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      bytes += chunk.length;
+      if (bytes > bodyLimit) {
+        oversized();
+        done();
+        return;
+      }
+      done(null, chunk);
+    },
+  });
+  outgoing.once("close", () => {
+    req.unpipe(limited);
+    limited.destroy();
+  });
+  req.pipe(limited).pipe(outgoing);
+};
+
+// No personal relay helpers here that inspect, copy or account for a turn.
+export const models = async (
+  req: IncomingMessage,
+  client: Client,
+  target: Target
+) => {
+  const websocket = client.kind === "ws";
+  const downstream = websocket ? client.socket : client.res;
+  const framing = framingOf(req);
+  if (client.kind === "http") {
+    if ("refused" in framing) {
+      refuse(client.res, framing.status, "invalid_request");
+      return;
+    }
+    if (framing.body === "length" && framing.length > bodyLimit) {
+      refuse(client.res, 413, "request_too_large");
+      return;
+    }
+  } else {
+    client.socket.pause();
+  }
+  const stop = new AbortController();
+  let outgoing: ClientRequest | undefined;
+  let stream: Duplex | undefined;
+  let committed = false;
+  let idle: NodeJS.Timeout | undefined;
+  const finish = () => {
+    if (stop.signal.aborted) {
+      return;
+    }
+    stop.abort();
+    clearTimeout(handshaking);
+    clearTimeout(total);
+    clearTimeout(idle);
+    outgoing?.destroy();
+    stream?.destroy();
+  };
+  const cut = () => {
+    if (stop.signal.aborted) {
+      return;
+    }
+    finish();
+    if (committed) {
+      downstream.destroy();
+    } else if (client.kind === "http") {
+      refuse(client.res, 503);
+    } else {
+      client.report(503);
+      client.socket.end(
+        `HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(unavailable)}\r\n\r\n${unavailable}`
+      );
+    }
+  };
+  // WebSocket setup includes the worker’s 101 or HTTP refusal.
+  const handshaking = websocket ? setTimeout(cut, target.connectMs) : undefined;
+  const total = setTimeout(cut, target.totalMs);
+  const touch = () => {
+    if (idle) {
+      idle.refresh();
+    } else {
+      idle = setTimeout(cut, target.idleMs);
+    }
+  };
+  downstream.once("close", finish);
+  downstream.on("error", finish);
+  if (client.kind === "ws") {
+    client.socket.once("end", finish);
+  }
+  try {
+    stream = await open(target, stop.signal);
+    if (stop.signal.aborted || downstream.destroyed) {
+      stream.destroy();
+      finish();
+      return;
+    }
+    const headers = passOn(req.rawHeaders, [
+      "Host",
+      "localhost",
+      ...(websocket ? upgrade : close),
+    ]);
+    outgoing = send(stream, req, headers);
+    outgoing.on("error", cut);
+    outgoing.once("upgrade", (answer, socket, head) => {
+      clearTimeout(handshaking);
+      if (
+        client.kind !== "ws" ||
+        answer.statusCode !== 101 ||
+        answer.headers.upgrade?.toLowerCase() !== "websocket" ||
+        stop.signal.aborted
+      ) {
+        socket.destroy();
+        cut();
+        return;
+      }
+      committed = true;
+      client.report(101);
+      touch();
+      client.socket.write(responseHead(answer, upgrade), "latin1");
+      if (head.length) {
+        client.socket.write(head);
+      }
+      if (client.head.length) {
+        socket.write(client.head);
+      }
+      socket.on("error", cut);
+      socket.once("close", cut);
+      socket.on("data", touch);
+      client.socket.on("data", touch);
+      socket.pipe(client.socket);
+      client.socket.pipe(socket);
+      client.socket.resume();
+    });
+    outgoing.once("response", (answer) => {
+      clearTimeout(handshaking);
+      if (stop.signal.aborted) {
+        answer.destroy();
+        return;
+      }
+      committed = true;
+      touch();
+      answer.on("error", cut);
+      answer.on("data", touch);
+      if (client.kind === "http") {
+        client.res.sendDate = false;
+        client.res.writeHead(
+          answer.statusCode ?? 502,
+          passOn(answer.rawHeaders)
+        );
+        answer.pipe(client.res);
+      } else {
+        client.report(answer.statusCode ?? 502);
+        client.socket.write(responseHead(answer, close), "latin1");
+        answer.pipe(client.socket);
+      }
+    });
+    if (websocket || req.method === "GET") {
+      outgoing.end();
+    } else {
+      upload(req, outgoing, () => {
+        finish();
+        downstream.destroy();
+      });
+    }
+  } catch {
+    cut();
+  }
+};
