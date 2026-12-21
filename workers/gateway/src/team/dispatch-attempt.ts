@@ -4,6 +4,7 @@ import { Effect, Result as Attempt } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { Turn } from "ledger/contracts";
 
+import { isBlockedBeforeSend } from "../proxy/client.ts";
 import type { proxyClient } from "../proxy/client.ts";
 import { RoutingError } from "../routing/router.ts";
 import type { Outcome, Principal, Router, Ticket } from "../routing/router.ts";
@@ -194,7 +195,16 @@ const relay = async (
     return unsent;
   }
   sending.started = true;
-  const response = await proxy.dispatch(ticket, request.path, body, signal);
+  let response: Response;
+  try {
+    response = await proxy.dispatch(ticket, request.path, body, signal);
+  } catch (error) {
+    if (!isBlockedBeforeSend(error)) {
+      throw error;
+    }
+    sending.started = false;
+    return unsent;
+  }
   signal.throwIfAborted();
   const media = response.headers
     .get("content-type")
