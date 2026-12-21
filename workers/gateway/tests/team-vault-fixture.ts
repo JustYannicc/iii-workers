@@ -110,6 +110,7 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   const entered = yield* Deferred.make<undefined>();
   const resume = yield* Deferred.make<undefined>();
   const resolving = yield* Deferred.make<undefined>();
+  const readInterrupted = yield* Deferred.make<undefined>();
   let stall = false;
   let current = envelope();
   let swaps = 0;
@@ -153,7 +154,10 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
         case "secrets::resolve": {
           if (stall) {
             return Deferred.succeed(resolving, undefined).pipe(
-              Effect.andThen(Effect.never)
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() =>
+                Deferred.succeed(readInterrupted, undefined)
+              )
             );
           }
           return Effect.succeed({ name, value: current });
@@ -184,6 +188,7 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   return {
     backend,
     resolving,
+    readInterrupted,
     stallRead: () => {
       stall = true;
     },
