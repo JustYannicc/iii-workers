@@ -278,8 +278,6 @@ test("legacy open writes default to pending and the migrated journal accepts aba
       yield* sql`ALTER TABLE pool_account_audit DROP COLUMN phase, DROP COLUMN claim_digest, DROP COLUMN disconnect_actor,
       DROP CONSTRAINT pool_account_audit_outcome_check,
       ADD CONSTRAINT pool_account_audit_outcome_check CHECK(outcome IN ('applied','failed','uncertain','denied'))`;
-      yield* sql`CREATE UNIQUE INDEX pool_account_unresolved ON pool_account_audit(pool,account)
-        WHERE outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL)`;
       yield* sql`INSERT INTO pool_account_audit(id,pool,generation,account,operation)
        VALUES (${randomUUID()},${pool},${first.generation},'legacy','refresh')`;
       yield* release(first);

@@ -86,7 +86,7 @@ test("a timed-out disconnect keeps routing closed until a confirmed new sign-in"
 });
 
 test.each(["claim", "uncertain"])(
-  "a clear supersedes a prior %s only after readback and audit commit",
+  "a hold takes over a prior %s at once, and only readback and audit commit release it",
   async (prior) => {
     await run(
       Effect.gen(function* quarantined() {
@@ -118,11 +118,13 @@ test.each(["claim", "uncertain"])(
         );
         const history = sql`SELECT phase,outcome,reconciled_at IS NOT NULL AS reconciled FROM pool_account_audit
     WHERE pool=${token.pool} AND account=${account} AND operation<>'account.retire'`;
+        // One open row per slot: the hold reconciled the prior change in the
+        // transaction that created it, and excludes the slot from then on.
         assert.deepEqual(yield* history, [
           {
             phase: prior === "claim" ? "claimed" : "pending",
-            outcome: prior === "claim" ? null : "uncertain",
-            reconciled: false,
+            outcome: "uncertain",
+            reconciled: true,
           },
         ]);
         yield* Effect.flip(

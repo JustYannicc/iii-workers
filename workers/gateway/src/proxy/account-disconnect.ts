@@ -19,38 +19,33 @@ type Transaction = <A, E>(
 type Journal = Effect.Success<ReturnType<typeof journalTable>>;
 const blocked = Effect.fail(new AccountBlocked());
 
+// Additive only, so the previous release's writer keeps starting and
+// writing on a journal this one has used: one nullable column and a phase
+// check widened to a superset. The unique index for open changes stays
+// exactly as it was, so there is only ever one unresolved row per slot.
 export const disconnectSchema = ({ table, regclass }: Journal) =>
   Effect.gen(function* upgrade() {
     const sql = yield* SqlClient.SqlClient;
-    const [column] = yield* sql<{
-      present: boolean;
-      prior: string;
-    }>`SELECT EXISTS(
-     SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=${regclass}
-     AND attname='disconnect_actor' AND NOT attisdropped
-   ) AS present, pg_catalog.quote_ident(n.nspname) || '.pool_account_unresolved' AS prior
-   FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-   WHERE c.oid=${regclass}`;
-    if (!column) {
+    const [current] = yield* sql<{ present: boolean; widened: boolean }>`SELECT
+     EXISTS(
+       SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=${regclass}
+       AND attname='disconnect_actor' AND NOT attisdropped
+     ) AS present,
+     EXISTS(
+       SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid=${regclass}
+       AND conname='pool_account_audit_phase_check'
+       AND pg_catalog.pg_get_constraintdef(oid) LIKE '%superseded%'
+     ) AS widened`;
+    if (!current) {
       return yield* blocked;
     }
-    if (column.present) {
+    if (current.present && current.widened) {
       return;
     }
-    yield* sql`ALTER TABLE ${table} ADD COLUMN disconnect_actor text,
-     DROP CONSTRAINT pool_account_audit_phase_check,
-     ADD CONSTRAINT pool_account_audit_phase_check CHECK (
-       (phase IN ('draining','pending','claimed','abandoned') AND disconnect_actor IS NULL) OR
-       (operation='account.retire' AND disconnect_actor IS NOT NULL AND
-         ((phase='disconnecting' AND outcome IS NULL) OR
-           (phase IN ('disconnected','superseded') AND outcome IS NOT DISTINCT FROM 'applied'))))`;
-    // The old mutation remains visible to recovery and cannot be replaced
-    // by another ordinary mutation while a disconnect is outstanding.
-    yield* sql`DROP INDEX ${sql.literal(column.prior)}`;
-    yield* sql`CREATE UNIQUE INDEX pool_account_unresolved ON ${table}(pool,account)
-     WHERE phase <> 'disconnecting' AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
-    yield* sql`CREATE UNIQUE INDEX pool_account_disconnect ON ${table}(pool,account)
-     WHERE phase='disconnecting'`;
+    yield* sql`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS disconnect_actor text,
+     DROP CONSTRAINT IF EXISTS pool_account_audit_phase_check,
+     ADD CONSTRAINT pool_account_audit_phase_check CHECK (phase IN
+       ('draining','pending','claimed','abandoned','disconnecting','disconnected','superseded'))`;
   });
 
 export interface DisconnectWork<R> {
@@ -99,7 +94,8 @@ export const disconnectJournal = (
           const rows = yield* sql<{ id: string; phase: string }>`
       SELECT id,phase FROM ${table}
       WHERE pool=${token.pool} AND account=${account}
-      AND (phase='disconnected' OR outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))
+      AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
+        OR (outcome='uncertain' AND reconciled_at IS NULL))
       FOR UPDATE`;
           const open = rows.find((row) => row.phase === "disconnecting");
           if (open) {
@@ -112,6 +108,14 @@ export const disconnectJournal = (
           ) {
             return;
           }
+          // The hold takes the slot's one open row. An earlier change, still
+          // in flight or uncertain, is reconciled in the same transaction:
+          // the slot is excluded throughout, and that change's own late
+          // completion finds its row resolved and refuses.
+          yield* sql`UPDATE ${table} SET outcome='uncertain',resolved_at=COALESCE(resolved_at,clock_timestamp()),
+      reconciled_at=clock_timestamp(),claim_digest=NULL
+      WHERE pool=${token.pool} AND account=${account}
+      AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
           const id = randomUUID();
           yield* sql`INSERT INTO ${table}
       (id,pool,generation,account,operation,phase,disconnect_actor)
@@ -146,12 +150,14 @@ export const disconnectJournal = (
             if (count !== 0) {
               return yield* blocked;
             }
-            // Only the exact disconnect can reconcile a previous writer.
-            // Its late CAS still compares the old version, never this marker.
+            // Only the exact disconnect resolves its hold. A previous release
+            // may have marked it uncertain at its own startup; it is still
+            // this hold, and still excluded until here.
             const [intent] = yield* sql<{ disconnect_actor: string }>`
-         UPDATE ${table} SET phase='disconnected',outcome='applied',resolved_at=clock_timestamp()
+         UPDATE ${table} SET phase='disconnected',outcome='applied',
+         resolved_at=clock_timestamp(),reconciled_at=NULL
          WHERE pool=${token.pool} AND account=${account} AND id=${id}
-         AND phase='disconnecting' AND outcome IS NULL RETURNING disconnect_actor`;
+         AND phase='disconnecting' RETURNING disconnect_actor`;
             if (!intent) {
               return yield* blocked;
             }
