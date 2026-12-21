@@ -186,6 +186,8 @@ export const runTeam = (
     const control = controlRoutes({
       access,
       router,
+      proxy,
+      slots: config.slots,
       run,
       token,
       serving: () => !runtime.isStopped() && !status.draining,

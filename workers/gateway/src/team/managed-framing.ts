@@ -31,6 +31,7 @@ export type Code =
   | "key_missing"
   | "conflict"
   | "model_unavailable"
+  | "blocked"
   | "outcome_unknown"
   | "managed_unavailable";
 

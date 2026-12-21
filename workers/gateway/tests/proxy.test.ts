@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 
 import { test } from "vitest";
 
-import { proxyClient } from "../src/proxy/client.ts";
+import { proxyClient, SignInBlockedError } from "../src/proxy/client.ts";
 
 const ticket = {
   account: "slot",
@@ -250,6 +250,56 @@ test("an unavailable slot preserves its sibling and each read requires the confi
     );
     assert.deepEqual(await client.capabilities(), healthy);
     assert.equal(reads, 4 + invalid.length);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a sign-in step Proxy refused with 409 is blocked; any other refusal is not, and the pending flag is read as sent", async () => {
+  const dir = mkdtempSync("/tmp/proxy-");
+  const socket = `${dir}/in`;
+  const key = randomBytes(32).toString("hex");
+  const session = randomBytes(24).toString("hex");
+  const statuses = [409, 502, 409, 502];
+  const pending: string[] = [];
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      if (req.url === "/sign-in/pending") {
+        pending.push(String(req.headers["x-pool-account"]));
+        res.end(
+          pending.length === 1 ? '{"pending":true}' : '{"pending":false}'
+        );
+        return;
+      }
+      res.writeHead(statuses.shift() ?? 500);
+      res.end();
+    });
+  });
+  try {
+    server.listen(socket);
+    await once(server, "listening");
+    const client = proxyClient(socket, key);
+    await assert.rejects(client.signIn("slot", session), SignInBlockedError);
+    await assert.rejects(
+      client.signIn("slot", session),
+      (error) =>
+        error instanceof Error && !(error instanceof SignInBlockedError)
+    );
+    await assert.rejects(
+      client.complete("slot", session, "callback"),
+      SignInBlockedError
+    );
+    await assert.rejects(
+      client.complete("slot", session, "callback"),
+      (error) =>
+        error instanceof Error && !(error instanceof SignInBlockedError)
+    );
+    assert.equal(await client.signInPending("slot"), true);
+    assert.equal(await client.signInPending("slot"), false);
+    assert.deepEqual(pending, ["slot", "slot"]);
   } finally {
     server.close();
     server.closeAllConnections();
