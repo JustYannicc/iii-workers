@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,6 +32,7 @@ type pool struct {
 	slots     map[string]*slot
 	order     []string
 	rotations *rotations
+	snapshot  atomic.Pointer[[]byte]
 }
 
 var slug = regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$")
@@ -138,6 +140,9 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/snapshot":
+		p.sendSnapshot(w, r)
+		return
 	case "/slots", "/vault-ready":
 		if r.URL.Path == "/vault-ready" {
 			ticket := r.Header.Get("X-Pool-Probe")
@@ -287,6 +292,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	snapshotSetting := os.Getenv("POOL_PROXY_SNAPSHOT")
+	if err := p.enableSnapshot(snapshotSetting); err != nil {
+		return err
+	}
 	announceUnsupported(os.Stderr, p, p.order)
 	syscall.Umask(0177)
 	ln, err := net.Listen("unix", addr)
@@ -298,6 +307,9 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
 	done := make(chan error, 1)
+	if snapshotSetting != "" {
+		go p.observeUsage(ctx)
+	}
 	go func() { done <- srv.Serve(ln) }()
 	// Once stopping, start no claim, let go of claims still waiting on the
 	// gateway's drain, and give rotations past their claim time to commit,

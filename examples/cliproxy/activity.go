@@ -14,7 +14,8 @@ type activity struct {
 	changing bool
 	// What probes report while a refresh holds the slot, from rotatingAs
 	// until leave (pending.go). A sign-in or enrolment sets none.
-	view *rotation
+	view     *rotation
+	observer *observer
 }
 
 func (g *activity) enter(ctx context.Context, change bool) bool {
@@ -37,6 +38,9 @@ func (g *activity) enterOr(ctx context.Context, change bool) (bool, *rotation) {
 		if wait == nil {
 			g.done = make(chan struct{})
 			g.changing = change
+			if change {
+				g.cancelObservation()
+			}
 			g.mu.Unlock()
 			return true, nil
 		}
@@ -58,6 +62,7 @@ func (g *activity) rotatingAs(view *rotation) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.changing = true
+	g.cancelObservation()
 	g.view = view
 	close(g.done)
 	g.done = make(chan struct{})
@@ -75,6 +80,10 @@ func (g *activity) leave() {
 	defer g.mu.Unlock()
 	g.changing = false
 	g.view = nil
+	if g.observer != nil {
+		g.observer.checking = ""
+		g.observer.invalidated = false
+	}
 	close(g.done)
 	g.done = nil
 }
