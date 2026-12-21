@@ -172,6 +172,8 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
             service["command"] = []
         if role in ("pools", "ledger"):
             env["LEDGER_ZONE"] = zone
+        if role == "pools":
+            env["POOLS_SAMPLING_MODE"] = "expected" if sampling else "snapshot_only" if snapshot_only else "off"
         if sampling and role == "pools":
             sampling_inputs(inputs, task, writer, uid, env, volumes)
         if (sampling or snapshot_only) and role == "proxy":
@@ -245,7 +247,7 @@ def check_plan(plan, additions, task):
                 and "no-new-privileges:true" in service["security_opt"]
                 and re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", service["image"]))
         require(not service.get("secrets") and not service.get("configs"))
-        for setting in ("POOLS_SAMPLER_DATABASE_URL_FILE", "POOLS_EXPECTED_INVENTORY_FILE",
+        for setting in ("POOLS_SAMPLING_MODE", "POOLS_SAMPLER_DATABASE_URL_FILE", "POOLS_EXPECTED_INVENTORY_FILE",
                         "POOL_PROXY_SNAPSHOT"):
             if setting in service.get("environment", {}):
                 require(setting in additions.get(role, {}).get("environment", {}))
