@@ -10,7 +10,7 @@ import sys
 import time
 
 from managed.check_layout import BindLayoutError
-from managed.task_files import MANAGER, WORKERS, VaultKeyError, check_plan, prepare
+from managed.task_files import MANAGER, WORKERS, TaskPathError, VaultKeyError, check_plan, prepare
 from supervise import validate_report_zone
 
 HERE = Path(__file__).resolve().parent
@@ -50,7 +50,8 @@ def command(*args, env=None, timeout=5, stopping=None):
 
 
 class DockerTask:
-    def __init__(self, base, inputs, task, pool, drain_ms, sampling=False):
+    def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
+        self.snapshot_only = snapshot_only
         self.sampling = sampling
         self.inputs, self.task = inputs, task
         self.pool, self.drain_ms = pool, drain_ms
@@ -89,7 +90,7 @@ class DockerTask:
     def preflight(self):
         try:
             step = "private inputs and task permissions"
-            additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling)
+            additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling, self.snapshot_only)
             step = "reporting time zone"
             validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
             step = "Docker Compose configuration"
@@ -108,6 +109,10 @@ class DockerTask:
                 # These writer-owned tables exist only after the first bootstrap.
                 # Refuse before any container can use a sampler login.
                 self.grant("grant-sampling")
+        except TaskPathError as error:
+            print(f"Preflight failed checking {error}. Supply an existing canonical absolute path without symlinks.",
+                  file=sys.stderr)
+            raise
         except VaultKeyError:
             print("Preflight failed checking vault.key. Supply 64 lowercase hex digits with no newline.",
                   file=sys.stderr)
@@ -199,6 +204,8 @@ class DockerTask:
     def admission(self, generation):
         with (self.task / "ready").open("x", encoding="ascii") as ready:
             ready.write(str(generation) + "\n")
+        if self.snapshot_only:
+            print("Sampling off: snapshot-only mode. Draft and review inventory before replacement.", flush=True)
         print(f"Managed pool ready at generation {generation}. Gateway remains stopped.", flush=True)
 
     def close_admission(self):

@@ -26,7 +26,7 @@ def context(path, *_):
 
 def commands(path):
     path.mkdir()
-    for name in ("generation", "outbox", "database", "scope", "restore"):
+    for name in ("generation", "outbox", "database", "scope", "restore", "draft-inventory", "sampling-status"):
         (path / (name + ".mjs")).write_text("process.exit(2)")
 
 
@@ -107,11 +107,14 @@ class Release(unittest.TestCase):
         self.assertIn("node recovery/restore.mjs check", guide)
         self.assertFalse((directory / "commands/restore.mjs").exists())
         self.assertTrue((directory / "commands/database.mjs").is_file())
+        for entry in ("draft-inventory", "sampling-status"):
+            self.assertTrue((directory / f"commands/{entry}.mjs").is_file())
         self.assertFalse((directory / "engine").exists())
         self.assertFalse((directory / "workers").exists())
         result = subprocess.run([sys.executable, "-IBS", "managed/installed.py", "start", "--help"],
                                 cwd=directory, capture_output=True, check=True)
         self.assertIn(b"--limits", result.stdout)
+        self.assertIn(b"--snapshot-only", result.stdout)
         return installed.read_json(directory / "release.json")["images"]
 
     def test_clean_install_and_select_previous_release(self):
@@ -150,14 +153,54 @@ class Release(unittest.TestCase):
             self.assertEqual(services["watch"]["image"], pins["watch"])
             self.assertEqual(services["pools"]["environment"]["POOL_SECRETS_BACKEND"], "onepassword")
             self.assertEqual(os.environ["POOLS_IMAGE"], pins["pools"])
-            self.assertNotIn("--sampling-inputs", argv)
+            for flag in ("--snapshot-only", "--sampling-inputs"):
+                self.assertEqual(flag in argv, flag in sys.argv)
             return 1
 
         with patch.object(sys, "argv", args), patch.object(installed, "HERE", root / "managed"), \
                 patch.object(installed.launch, "main", launch), patch.dict(UID, engine=os.geteuid()), \
                 patch.dict(os.environ, POOLS_IMAGE="wrong"), \
                 patch.object(subprocess, "check_output", return_value=b"v26.15.0"):
-            self.assertEqual(installed.main(), 1)
+            for flags in ([], ["--snapshot-only"], ["--sampling-inputs"]):
+                with patch.object(sys, "argv", args + flags):
+                    self.assertEqual(installed.main(), 1)
+            with patch.object(sys, "argv", args + ["--snapshot-only", "--sampling-inputs"]), \
+                    patch("sys.stderr"), self.assertRaises(SystemExit) as refusal:
+                installed.main()
+            self.assertEqual(refusal.exception.code, 2)
+
+    def test_only_a_single_matching_container_can_write_a_new_private_draft(self):
+        self.publish("e")
+        root = self.root / "installed"
+        image = self.install(self.archive, root)["pools"].encode()
+        output = self.root / "draft.json"
+        args = ["installed.py", "draft-inventory", "--project", "managed-" + "a" * 24,
+                "--valid-from", "1", "--valid-until", "2", "--output", str(output)]
+        container = b"a" * 64
+        data = b'{"schema":"pool-expected-inventory-v1","pool":"private-label"}'
+        with patch.object(sys, "argv", args), patch.object(installed, "HERE", root / "managed"), \
+                patch.object(subprocess, "check_output") as select, patch.object(subprocess, "run") as run, \
+                patch("sys.stdout") as console:
+            for replies in ([b""], [container + b"\n" + container], [container, b"wrong"]):
+                select.side_effect = replies
+                with self.assertRaises(SystemExit):
+                    installed.main()
+                run.assert_not_called()
+            select.side_effect = [container, image] * 3
+            run.return_value.stdout = b"malformed"
+            with self.assertRaises(SystemExit):
+                installed.main()
+            self.assertFalse(output.exists())
+            run.return_value.stdout = data
+            self.assertEqual(installed.main(), 0)
+            self.assertEqual(output.read_bytes(), data)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(run.call_args.args[0][-5:], ["node", "--input-type=module", "-", "1", "2"])
+            self.assertEqual(run.call_args.kwargs["input"], (root / "commands/draft-inventory.mjs").read_bytes())
+            self.assertNotIn("private-label", str(console.mock_calls))
+            with self.assertRaises(SystemExit):
+                installed.main()
+            self.assertEqual(output.read_bytes(), data)
 
     @unittest.skipUnless(os.environ.get("LINUX_NODE"), "Linux peer CI has the pinned build tools")
     def test_host_commands_run_outside_the_checkout(self):
@@ -169,6 +212,8 @@ class Release(unittest.TestCase):
             ("scope", 1, "Check the pool name"),
             ("outbox", 1, "Audit outbox check failed"),
             ("restore", 2, "Choose capture"),
+            ("sampling-status", 2, "Usage: node commands/sampling-status.mjs"),
+            ("draft-inventory", 1, "Cannot draft expected inventory"),
         ):
             command = path / ("recovery" if name == "restore" else "commands") / (name + ".mjs")
             result = subprocess.run([os.environ["LINUX_NODE"], command],

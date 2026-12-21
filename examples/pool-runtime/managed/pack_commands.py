@@ -1,4 +1,4 @@
-"""Build the host-side managed setup commands as five standalone ESM files."""
+"""Build the host-side managed setup commands as standalone ESM files."""
 import json
 import os
 from pathlib import Path
@@ -12,6 +12,8 @@ ENTRIES = {
     "database.mjs": REPO / "workers/pools/src/setup/database.ts",
     "generation.mjs": REPO / "workers/pools/src/setup/generation.ts",
     "outbox.mjs": REPO / "workers/pools/src/setup/outbox.ts",
+    "draft-inventory.mjs": REPO / "workers/pools/scripts/draft-inventory.ts",
+    "sampling-status.mjs": REPO / "workers/pools/src/setup/sampling-status.ts",
     "scope.mjs": REPO / "workers/pools/src/setup/scope.ts",
     "restore.mjs": REPO / "workers/pools/src/restore/command.ts",
 }

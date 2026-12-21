@@ -198,9 +198,28 @@ test("only explicit service slots can use paid capacity, with separate secrets a
     const sampler = put(randomUUID());
     const expected = {
       ...managed,
+      POOL_WATCH_ALIAS_FILE: put(randomUUID()),
       POOLS_EXPECTED_INVENTORY_FILE: signing,
       POOLS_SAMPLER_DATABASE_URL_FILE: sampler,
     };
+    const alternate = path.join(dir, "linked-inputs");
+    symlinkSync(dir, alternate, "dir");
+    assert.equal(
+      managedConfig(expected).watchAliasFile,
+      expected.POOL_WATCH_ALIAS_FILE
+    );
+    for (const setting of [
+      "POOLS_EXPECTED_INVENTORY_FILE",
+      "POOL_WATCH_ALIAS_FILE",
+      "POOLS_SAMPLER_DATABASE_URL_FILE",
+    ] as const) {
+      const alias = path.join(alternate, path.basename(expected[setting]));
+      assert.equal(realpathSync(alias), expected[setting]);
+      assert.throws(
+        () => managedConfig({ ...expected, [setting]: alias }),
+        TeamConfigInvalidError
+      );
+    }
     assert.equal(managedConfig(expected).samplerDatabaseFile, sampler);
     assert.equal(managedConfig(expected).expectedInventoryFile, signing);
     for (const output of [

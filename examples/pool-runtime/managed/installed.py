@@ -85,6 +85,37 @@ def base(images, backend, root, origin, limits):
     return {"services": services}
 
 
+def draft_inventory(args, image):
+    # Run the bundled reader with the live worker's files and private socket.
+    # No data from the declaration or the container belongs in supervisor output.
+    require(re.fullmatch(r"managed-[0-9a-f]{24}", args.project))
+    directory = args.output.parent
+    require(args.output.is_absolute() and directory.resolve(strict=True) == directory
+            and directory.stat().st_uid == os.geteuid() and stat.S_IMODE(directory.stat().st_mode) == 0o700
+            and args.output.name != "expected-inventory.json")
+    container = subprocess.check_output([
+        "docker", "ps", "--no-trunc", "-q", "--filter", "label=com.docker.compose.project=" + args.project,
+        "--filter", "label=com.docker.compose.service=pools",
+    ], timeout=10, stderr=subprocess.DEVNULL).decode("ascii").strip()
+    require(re.fullmatch("[0-9a-f]{64}", container))
+    actual = subprocess.check_output(["docker", "inspect", "--format", "{{.Config.Image}}", container],
+                                     timeout=10, stderr=subprocess.DEVNULL)
+    require(actual.strip() == image.encode())
+    reader = HERE.parent / "commands/draft-inventory.mjs"
+    result = subprocess.run([
+        "docker", "exec", "-i", "--workdir", "/opt/pool/worker/dist", container,
+        "node", "--input-type=module", "-", str(args.valid_from), str(args.valid_until),
+    ], input=reader.read_bytes(), capture_output=True, timeout=35, check=True)
+    require(0 < len(result.stdout) <= 1048576)
+    value = json.loads(result.stdout, object_pairs_hook=unique_fields)
+    require(isinstance(value, dict) and value.get("schema") == "pool-expected-inventory-v1")
+    with args.output.open("xb") as output:
+        os.fchmod(output.fileno(), 0o600)
+        output.write(result.stdout)
+    print("Private draft written. Review every slot and plan before installing it.")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="action")
@@ -95,11 +126,21 @@ def main():
     start.add_argument("--pool", required=True)
     start.add_argument("--origin", required=True)
     start.add_argument("--drain-ms", type=int, default=90000)
-    start.add_argument("--sampling-inputs", action="store_true")
+    launch.sampling_options(start)
+    draft = commands.add_parser("draft-inventory")
+    draft.add_argument("--project", required=True)
+    draft.add_argument("--valid-from", type=int, required=True)
+    draft.add_argument("--valid-until", type=int, required=True)
+    draft.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     manifest = read_json(HERE.parent / "release.json")
     images = manifest["images"]
     require(set(images) == set(SERVICES) and all(re.fullmatch(PIN, pin) for pin in images.values()))
+    if args.action == "draft-inventory":
+        try:
+            return draft_inventory(args, images["pools"])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            sys.exit("Cannot draft inventory. Check the project, snapshot, slot observations, dates and new private path.")
     if args.action == "pull":
         for name in SERVICES:
             subprocess.run(["docker", "pull", "--platform", "linux/arm64", images[name]], check=True)
@@ -112,6 +153,7 @@ def main():
         path.write_text(json.dumps(plan))
         return launch.main(["--base", str(path), "--inputs", str(args.inputs), "--task", str(args.task),
                             "--pool", args.pool, "--drain-ms", str(args.drain_ms),
+                            *(["--snapshot-only"] if args.snapshot_only else []),
                             *(["--sampling-inputs"] if args.sampling_inputs else [])])
 
 
