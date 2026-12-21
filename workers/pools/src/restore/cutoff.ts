@@ -87,6 +87,22 @@ const rules = {
   // Only an observation in a later minute can mark this minute closed.
   minuteClosure: () => "CASE WHEN closed THEN at_ms::numeric + 60000 END",
   closedQuarter: (column: string) => `${column}::numeric + 900000`,
+  // First start and takeover can reserve the next quarter boundary.
+  cursor: (column: string) => `${column}::numeric - 900000`,
+  // Only a pending opening and its matching loss can name the open
+  // slot. A prefix and every finalized range must already be closed.
+  rangeEnd: () => `CASE WHEN opening AND finalized_at IS NULL
+    AND first_bucket = through_bucket AND EXISTS (
+      SELECT FROM public.ledger_usage_losses l WHERE l.opening
+        AND l.generation=t.generation AND l.bucket=t.through_bucket)
+    THEN through_bucket ELSE through_bucket::numeric + 900000 END`,
+  loss: () => `CASE WHEN opening AND EXISTS (
+      SELECT FROM public.gateway_usage_ranges r WHERE r.opening
+        AND r.generation=t.generation AND r.finalized_at IS NULL
+        AND r.first_bucket=t.bucket AND r.through_bucket=t.bucket)
+    THEN bucket ELSE bucket::numeric + 900000 END`,
+  finalized: () => `CASE WHEN finalized_at < through_bucket::numeric + 900000
+    THEN ${invalid} ELSE finalized_at END`,
   week: () => releaseTime,
   receipt: () =>
     `CASE WHEN recorded_at >= (${releaseTime}) THEN recorded_at ELSE ${invalid} END`,

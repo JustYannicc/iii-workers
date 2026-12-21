@@ -348,7 +348,7 @@ test("neighboring takeovers need disjoint ranges in increasing generation order"
   assert.equal(verify(source(after, overlap), after, overlap), "hold");
 });
 
-test("the protocol cannot start outside tracked history", () => {
+test("a start before coverage or beyond the cursor holds", () => {
   for (const restartFrom of [first - quarter, end + quarter]) {
     const coverage = { ...policy, restartFrom };
     const data = { ...before, cursor: { ...cursor, first: restartFrom } };
@@ -367,4 +367,30 @@ test("the protocol cannot start outside tracked history", () => {
       "hold"
     );
   }
+});
+
+test("only the empty initial cursor can point to the next whole quarter", () => {
+  const firstTracked = end + quarter;
+  const coverage = { ...policy, restartFrom: firstTracked };
+  const state = {
+    ...before,
+    cursor: { ...cursor, first: firstTracked, next: firstTracked },
+    counts: { ...before.counts, admissions: 0 },
+    admissions: [],
+  };
+  const compare = (data: Restart, telemetry = full, rules = coverage) =>
+    verify(source(data, telemetry, rules), data, telemetry, rules);
+  assert.equal(compare(state), "evidence_matches");
+  assert.equal(compare(state, gap), "hold");
+  assert.equal(compare({ ...before, cursor: state.cursor }), "hold");
+  assert.equal(compare({ ...after, cursor: state.cursor }), "hold");
+  const future = firstTracked + quarter;
+  assert.equal(
+    compare(
+      { ...state, cursor: { ...cursor, first: future, next: future } },
+      full,
+      { ...coverage, restartFrom: future }
+    ),
+    "hold"
+  );
 });

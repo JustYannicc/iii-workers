@@ -91,6 +91,21 @@ const closedRanges = (data: Restart, fence: number, intervalDays: number) => {
   return index === data.losses.length;
 };
 
+// Before the first whole tracked quarter there can be no restart
+// history. A takeover with a reserved loss still needs reconciliation.
+const cursorMatches = (data: Restart, fence: number) => {
+  const open = Math.floor(fence / quarter) * quarter;
+  const { first, next } = data.cursor;
+  return (
+    next === open ||
+    (first === open + quarter &&
+      next === first &&
+      data.ranges.length === 0 &&
+      data.losses.length === 0 &&
+      data.admissions.length === 0)
+  );
+};
+
 // A signed, identical pair can still describe an unfinished takeover.
 // Only the closed, reconciled ranges may explain absent seals.
 export const matchedRestart = (
@@ -110,7 +125,7 @@ export const matchedRestart = (
     first >= coverage.firstBucket &&
     first === cursor.first &&
     first <= cursor.next &&
-    cursor.next === Math.floor(fence / quarter) * quarter &&
+    cursorMatches(expected, fence) &&
     owner.poolHash ===
       createHash("sha256").update(coverage.pool).digest("hex") &&
     owner.generation === cursor.generation &&
