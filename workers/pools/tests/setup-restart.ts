@@ -111,6 +111,20 @@ export const checkLegacyRestartClaim = async (
   await checkReader();
   await query(
     "pool_writer",
+    "GRANT UPDATE(generation) ON gateway_usage_writer TO pool_ledger"
+  );
+  command(
+    "pool_owner",
+    "init",
+    false,
+    "Remove excessive pool_ledger privileges on public.gateway_usage_writer before rerunning init.\n"
+  );
+  await query(
+    "pool_writer",
+    "REVOKE UPDATE(generation) ON gateway_usage_writer FROM pool_ledger"
+  );
+  await query(
+    "pool_writer",
     "GRANT SELECT ON gateway_usage_writer TO pool_ledger"
   );
   command(

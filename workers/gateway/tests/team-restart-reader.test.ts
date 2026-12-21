@@ -139,3 +139,36 @@ test("a stale claim, later seal, missing receipt, conflicting seal or incomplete
     })
   );
 });
+
+test("a second cursor or claim cannot be hidden by the generation join", async () => {
+  await run(
+    Effect.gen(function* ambiguous() {
+      const sql = yield* fixture;
+      yield* sql`ALTER TABLE gateway_usage_progress DROP CONSTRAINT gateway_usage_progress_pkey`;
+      yield* sql`INSERT INTO gateway_usage_progress VALUES (true,3,${end - day},${end + quarter})`;
+      assert.equal((yield* answer).state, "missing");
+      yield* sql`DELETE FROM gateway_usage_progress WHERE generation=3`;
+      assert.deepEqual((yield* answer).pool, { tokens: 303 });
+      yield* sql`ALTER TABLE gateway_usage_writer DROP CONSTRAINT gateway_usage_writer_pkey`;
+      yield* sql`INSERT INTO gateway_usage_writer VALUES (true,'example',3)`;
+      assert.equal((yield* answer).state, "missing");
+    })
+  );
+});
+
+test("duplicate receipts or seals cannot decide a subtotal by row order", async () => {
+  await run(
+    Effect.gen(function* duplicateEvidence() {
+      const sql = yield* fixture;
+      yield* sql`ALTER TABLE ledger_attempts DROP CONSTRAINT ledger_attempts_pkey`;
+      yield* sql`INSERT INTO ledger_attempts SELECT * FROM ledger_attempts`;
+      assert.equal((yield* answer).state, "missing");
+      yield* sql`DELETE FROM ledger_attempts`;
+      yield* sql`DELETE FROM gateway_usage_admissions`;
+      assert.deepEqual((yield* answer).pool, { tokens: 303 });
+      yield* sql`ALTER TABLE ledger_intervals DROP CONSTRAINT ledger_intervals_pkey`;
+      yield* sql`INSERT INTO ledger_intervals SELECT * FROM ledger_intervals WHERE bucket=${end - day}`;
+      assert.equal((yield* answer).state, "missing");
+    })
+  );
+});
