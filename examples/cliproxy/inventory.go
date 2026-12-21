@@ -46,7 +46,11 @@ type slot struct {
 	reading   reading
 	// No refresh claim before this time, after the gateway refused a drain.
 	claimAfter time.Time
-	rotations  *rotations
+	// The record version whose refresh claim the gateway last refused to
+	// drain. Any write gives the record a new version, so this stops matching
+	// once a refresh commits or the slot signs in again. Kept in memory only.
+	refused   string
+	rotations *rotations
 }
 type window struct {
 	TimeZone   string `json:"timeZone,omitempty"`
@@ -62,9 +66,11 @@ type window struct {
 	Shared     bool   `json:"shared"`
 }
 type reading struct {
-	version    string
-	denied     bool
-	empty      bool
+	version string
+	denied  bool
+	empty   bool
+	// The credential serves, but its refresh claim was refused a drain.
+	notRotated bool
 	Connected  bool     `json:"connected"`
 	Healthy    bool     `json:"healthy"`
 	ObservedAt int64    `json:"observedAt"`
@@ -98,11 +104,13 @@ func (a *slot) probe(ctx context.Context) reading {
 		a.reading = a.serviceReading(ctx, version, c)
 		return a.reading
 	}
+	held := a.refused != "" && a.refused == version
 	now := time.Now().UnixMilli()
 	if version == a.reading.version && now-a.reading.ObservedAt < 45000 && a.reading.fresh(now) {
+		a.reading.notRotated = held
 		return a.reading
 	}
-	a.reading = reading{version: version, Connected: true, Windows: []window{}}
+	a.reading = reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	endpoint := "https://chatgpt.com/backend-api/wham/usage"
@@ -385,6 +393,9 @@ func (p *pool) observeCapabilities(ctx context.Context, probe observeSlot) []cap
 		case !r.Connected:
 			c.Method = "unavailable"
 			c.Status = "unavailable"
+		case r.notRotated:
+			// Still serving on the old credential: the gateway routes to it.
+			c.Status = "not_rotated"
 		case !r.fresh(now):
 			c.Status = "unknown_quota"
 		}

@@ -234,6 +234,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		// serves while it is above the floor.
 		a.gate.unchanged()
 		a.claimAfter = time.Now().Add(min(claimBackoff, time.Until(c.Expires)/4))
+		a.refused = raw
 		if usable() {
 			return raw, c, nil
 		}
