@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { PgClient } from "@effect/sql-pg";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 import type { AccessSnapshot } from "pool-restore/access";
 import type { Extraction, Policy, Usage } from "pool-restore/managed";
 import type { Restart } from "pool-restore/telemetry";
@@ -145,9 +146,8 @@ export const snapshot = async (
   full: boolean,
   fence: number
 ) => {
-  const layer = PgClient.layer({
+  const layer = managedSession(PgClient, 62_000, {
     url: address(privatePath(process.env.POOL_DATABASE_URL_FILE)),
-    maxConnections: 1,
     connectTimeout: "5 seconds",
     startupParameters: {
       search_path: "pg_catalog",

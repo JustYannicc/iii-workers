@@ -1,14 +1,14 @@
 // Verify the scope installed by init before Pools can acquire a new row.
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Exit } from "effect";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 
 import { aliases } from "../../../watch/src/aliases.ts";
 import { address } from "./address.ts";
 
 const matches = async () => {
-  const database = PgClient.layer({
+  const database = managedSession(PgClient, 3250, {
     url: address(process.env.POOL_DATABASE_URL_FILE),
-    maxConnections: 1,
     connectTimeout: "3 seconds",
     startupParameters: { statement_timeout: "3000" },
   });

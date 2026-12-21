@@ -1073,6 +1073,12 @@ Run `startRuntime({pool, owner, ttlMs, renewMs, drainMs, recover, probe})` from 
 
 Use the returned `ready` Effect in the service's readiness probe. The socket accepts SOCKS5 without authentication, domain CONNECT only, port 443. It forwards the name unchanged through the worker's gate after checking the route and lease again. Restrict socket access with filesystem permissions. The bridge neither terminates TLS nor inspects requests in an established tunnel. Check ownership on every application request too. The worker controls the route's DNS resolution and closes connections when it goes down. A client needs independent network isolation to prevent direct calls.
 
+## Managed PostgreSQL sessions
+
+Use `managedSession(PgClient, budgetMs, options)` from `iii-effect-adapters/managed-postgres` for one sequential job that owns a physical connection. Pass the worker's pinned `PgClient` and its connection timeout and startup parameters. The layer opens the session when it is built. Give each independent run its own layer scope.
+
+A standalone statement or outer transaction gets one deadline. Nested savepoints and transaction cleanup share it. Expiry closes the driver session even if the transaction cannot be interrupted. The old client stays closed so a checked login cannot silently reconnect. A lost COMMIT reply is uncertain. Do not retry a write on that basis. Use a separate client for concurrent work.
+
 ## Private SQL calls
 
 Use `privateSql(effect)` from `iii-effect-adapters/private-sql` around the entire database operation, including provision of a private driver layer. This scope disables Effect span creation, loggers and error reporters for the operation. It maps driver failures to a new `PrivateSqlError` and hides defects and combined failures. Interruption still interrupts. A single typed domain failure passes through, so make it safe at its source. Keep explicit logging, other telemetry, detached work and network calls outside this scope. A caller must still protect the successful result.

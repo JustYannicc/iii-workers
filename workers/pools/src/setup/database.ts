@@ -1,6 +1,7 @@
 import { PgClient } from "@effect/sql-pg";
 import { Cause, Effect, Exit, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { address } from "./address.ts";
@@ -21,14 +22,20 @@ const operation = (command: string) => {
 const run = async (command: string) => {
   const setup =
     command === "rebaseline-enrollment" ? enrollmentSetup() : undefined;
-  const database = PgClient.layer({
+  // Startup grants have 15 s and enrollment recovery has 30 s, including startup.
+  const offline =
+    command === "init" ||
+    command === "migrate-grants" ||
+    command === "grant-restart-coverage";
+  const budgetMs = offline ? 120_000 : setup ? 23_000 : 9000;
+  const database = managedSession(PgClient, budgetMs, {
     url: setup?.url ?? address(process.env.POOL_DATABASE_URL_FILE),
-    maxConnections: 1,
     connectTimeout: "5 seconds",
     startupParameters: {
       default_transaction_isolation: "read committed",
       lock_timeout: "5000",
       statement_timeout: "30000",
+      transaction_timeout: String(budgetMs),
       idle_in_transaction_session_timeout: "10000",
     },
   });

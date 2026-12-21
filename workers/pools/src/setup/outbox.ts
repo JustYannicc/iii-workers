@@ -6,13 +6,13 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Exit } from "effect";
 import type { Redacted } from "effect";
 import { SqlClient } from "effect/sql";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 
 import { accessAddress, address } from "./address.ts";
 
-const connection = (url: Redacted.Redacted) =>
-  PgClient.layer({
+const connection = (url: Redacted.Redacted, budgetMs: number) =>
+  managedSession(PgClient, budgetMs, {
     url,
-    maxConnections: 1,
     connectTimeout: "5 seconds",
     startupParameters: {
       statement_timeout: "5000",
@@ -101,8 +101,16 @@ const describe = (row: Identity | undefined) => {
 };
 
 const verify = () => {
-  const writer = connection(address(process.env.POOL_DATABASE_URL_FILE));
-  const access = connection(accessAddress(process.env.ACCESS_CONFIG_FILE));
+  // The second login opens inside the first transaction. Leave two seconds
+  // of the launcher's 20 s for startup and returning the result.
+  const writer = connection(
+    address(process.env.POOL_DATABASE_URL_FILE),
+    13_000
+  );
+  const access = connection(
+    accessAddress(process.env.ACCESS_CONFIG_FILE),
+    7000
+  );
   const a = randomInt(1, 2_147_483_647);
   const b = randomInt(1, 2_147_483_647);
   return SqlClient.SqlClient.use((first) =>

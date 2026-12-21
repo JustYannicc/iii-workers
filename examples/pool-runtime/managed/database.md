@@ -91,6 +91,27 @@ POOL_DATABASE_URL_FILE="$DB_FILES/writer.dsn" node workers/pools/src/setup/datab
 
 Expect the command name followed by `complete` each time. Access grants the count read, Watch installs its local view, then the writer grants the sampler its routing read and policy lock. Repeat safely after restart. Start Watch only after both enrollment commands succeed. Start sampling only after its grant succeeds. Ledger maintenance needs the same live generation. It uses `pool_ledger` for maintenance and opens a read-only connection with the same address for usage reports. Only weekly tools uses `pool_tools`, via `LEDGER_TOOLS_DATABASE_URL_FILE`.
 
+## When PostgreSQL stops answering
+
+The following jobs open one connection per run. A deadline covers a standalone statement or an entire transaction, including the reply to COMMIT or ROLLBACK. The connection opens under a separate timeout. Time spent idle between transactions does not consume the next transaction's budget. PostgreSQL still enforces the shorter lock and statement limits while it can run.
+
+| Job | Connect | Client deadline after checkout |
+| --- | --- | --- |
+| Initialize storage, migrate grants or grant restart coverage | 5 s | 120 s |
+| Startup enrollment and sampling grants | 5 s | 9 s |
+| Administrator enrollment recovery | 5 s | 23 s inside the 30 s command limit |
+| Outbox verification | 5 s per login | 13 s for the writer, including opening Access and its 7 s transaction |
+| Scope verification | 3 s | 3.25 s |
+| Restore reader | 5 s | 62 s, with a 60 s PostgreSQL transaction limit |
+| Ledger maintenance and usage reads | 5 s | 30 s |
+| Ledger evidence intake and tool reports | 5 s | 20 s |
+| Capture guard and snapshot reader | 1 s each | 0.5 s for the guard, 3 s for the reader |
+| Quota sampling | 1 s | 3.5 s, with a 3 s PostgreSQL transaction limit |
+
+A timeout closes that session. No statement or transaction is replayed. The next independent run opens a fresh connection. The sampler must repeat its two-login check before writing on another connection. A missed reading stays missing. Keep traffic closed if a startup check fails. For a failed installation or grant, check ownership, schema and privileges before proceeding. A missing COMMIT reply can mean the write succeeded. Never assume the command made no change. A stopped server may retain locks until it resumes and processes the disconnect.
+
+These limits require no new privileges or role settings. Repeat `init` with the workers stopped as described in step 2.
+
 ## Database privileges
 
 The owner revokes public database and schema privileges, including temporary table creation. Each runtime login has CONNECT. The database search path is `"$user", public`, with implicit `pg_catalog` first. Only the writer can create in `public`. Access and Watch can create only in their own schemas. Keep those schemas and the writer trusted. Do not let another login create a schema or add a search path override. Access and Watch see owner-created views of shared tables. The lease's generated constant `lock_only` allows a row lock without authority to change owner, generation or expiry.
