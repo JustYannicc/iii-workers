@@ -2098,6 +2098,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      pool-restore:
+        specifier: workspace:*
+        version: link:../../packages/pool-restore
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
