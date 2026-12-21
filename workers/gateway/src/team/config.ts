@@ -525,6 +525,10 @@ export const teamConfig = (env: NodeJS.ProcessEnv) => {
 export { TeamConfigInvalidError } from "./config-error.ts";
 export type TeamConfig = Omit<ReturnType<typeof teamConfig>, "pauseMs"> & {
   readonly pauseMs?: number;
+  readonly previous?: {
+    readonly owner: string;
+    readonly generation: number;
+  } | null;
 };
 
 // A managed process has no personal mode or TCP listener. Reserve its
