@@ -3,7 +3,16 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer, ManagedRuntime, Schema, Tracer } from "effect";
 import { call, eventText, serve } from "iii-effect";
-import { chatsGet, describeProfile, describeSend } from "messages/contracts";
+import {
+  chatsGet,
+  chatsStart,
+  chatsCreate,
+  chatsMembers,
+  chatsAdmins,
+  peopleBlock,
+  describeProfile,
+  describeSend,
+} from "messages/contracts";
 import { hubWith } from "messages/testing";
 import { onTestFinished, test } from "vitest";
 
@@ -201,16 +210,54 @@ test("a direct Signal chat keeps the contact and sender ids out of names", async
   const { chat: direct, shown } = await contactIn(ROOM, other);
   assert.equal(direct.kind, "direct");
   assert.equal(direct.title, "a Signal contact");
-  assert.equal(
-    direct.participants.find((person) => person.id === ghost)?.name,
-    "a Signal contact"
+  assert.deepEqual(
+    direct.participants.find((person) => person.id === ghost),
+    { id: ghost }
   );
-  assert.equal(direct.last_message?.sender.id, ghost);
-  assert.equal(direct.last_message.sender.name, "a Signal contact");
+  assert.deepEqual(direct.last_message?.sender, { id: ghost });
   assert.equal(shown.to, direct.title);
   assert.ok(shown.recipients !== undefined);
   assert.match(shown.recipients, /^a Signal contact/u);
   assert.ok(!shown.recipients.toLowerCase().includes(other));
+});
+
+test("an unnamed sender or participant fails write input validation before approval", async () => {
+  const { chat: direct, shown } = await contactIn(ROOM, other);
+  const account = {
+    account: direct.account,
+    from: shown.from,
+    network: direct.network,
+  };
+  const room = { ...shown, chat: direct.id };
+  const sender = direct.last_message?.sender;
+  const member = direct.participants.find((person) => person.id === ghost);
+  assert.ok(sender && member);
+  // The hub decodes the whole input before the handler can spend a receipt.
+  for (const person of [sender, member]) {
+    const accepts = (contact: typeof person) => [
+      Schema.is(chatsStart.input)({ ...account, person: contact }),
+      Schema.is(chatsCreate.input)({
+        ...account,
+        people: [contact],
+        title: "Club",
+      }),
+      Schema.is(peopleBlock.input)({
+        ...account,
+        person: contact,
+        blocked: true,
+      }),
+      Schema.is(chatsMembers.input)({ ...room, add: [contact] }),
+      Schema.is(chatsAdmins.input)({ ...room, add: [contact] }),
+    ];
+    assert.deepEqual(accepts({ ...person, name: "Ada" }), [
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    assert.deepEqual(accepts(person), [false, false, false, false, false]);
+  }
 });
 
 test("a send approval hides the contact UUID and keeps the chat title and exact sender", async () => {

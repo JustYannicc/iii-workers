@@ -480,11 +480,11 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "description": "Their id, from people::search or a message's sender."
+                  "description": "Their id from people::search, a named sender or a named chat participant. For an unnamed person, pass the people::search result with name_lookup to the hub."
                 },
                 "name": {
                   "type": "string",
-                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                  "description": "The hub checks this name. If a sender or participant has no name, give the hub the name and name_lookup from people::search."
                 }
               },
               "required": [
@@ -506,11 +506,11 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "description": "Their id, from people::search or a message's sender."
+                  "description": "Their id from people::search, a named sender or a named chat participant. For an unnamed person, pass the people::search result with name_lookup to the hub."
                 },
                 "name": {
                   "type": "string",
-                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                  "description": "The hub checks this name. If a sender or participant has no name, give the hub the name and name_lookup from people::search."
                 }
               },
               "required": [
@@ -624,11 +624,11 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "description": "Their id, from people::search or a message's sender."
+                  "description": "Their id from people::search, a named sender or a named chat participant. For an unnamed person, pass the people::search result with name_lookup to the hub."
                 },
                 "name": {
                   "type": "string",
-                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                  "description": "The hub checks this name. If a sender or participant has no name, give the hub the name and name_lookup from people::search."
                 }
               },
               "required": [
@@ -1495,11 +1495,11 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "description": "Their id, from people::search or a message's sender."
+                  "description": "Their id from people::search, a named sender or a named chat participant. For an unnamed person, pass the people::search result with name_lookup to the hub."
                 },
                 "name": {
                   "type": "string",
-                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                  "description": "The hub checks this name. If a sender or participant has no name, give the hub the name and name_lookup from people::search."
                 }
               },
               "required": [
@@ -1520,11 +1520,11 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "description": "Their id, from people::search or a message's sender."
+                  "description": "Their id from people::search, a named sender or a named chat participant. For an unnamed person, pass the people::search result with name_lookup to the hub."
                 },
                 "name": {
                   "type": "string",
-                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                  "description": "The hub checks this name. If a sender or participant has no name, give the hub the name and name_lookup from people::search."
                 }
               },
               "required": [
@@ -1584,11 +1584,11 @@
               },
               "id": {
                 "type": "string",
-                "description": "Their id, from people::search or a message's sender."
+                "description": "Their id from people::search, a named sender or a named chat participant. For an unnamed person, pass the people::search result with name_lookup to the hub."
               },
               "name": {
                 "type": "string",
-                "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                "description": "The hub checks this name. If a sender or participant has no name, give the hub the name and name_lookup from people::search."
               },
               "phone": {
                 "type": "string",
@@ -2399,11 +2399,11 @@
             "properties": {
               "id": {
                 "type": "string",
-                "description": "Their id, from people::search or a message's sender."
+                "description": "Their id from people::search, a named sender or a named chat participant. For an unnamed person, pass the people::search result with name_lookup to the hub."
               },
               "name": {
                 "type": "string",
-                "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                "description": "The hub checks this name. If a sender or participant has no name, give the hub the name and name_lookup from people::search."
               }
             },
             "required": [

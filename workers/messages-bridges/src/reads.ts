@@ -57,10 +57,7 @@ const lastOf = (portal: Portal) => {
     : messageOf(
         {
           account: portal.account,
-          names: namesOf(
-            portal.joined.state?.events ?? [],
-            portal.info.network
-          ),
+          names: namesOf(portal.joined.state?.events ?? []),
           room: portal.id,
           self: portal.self,
         },
@@ -170,7 +167,7 @@ export const listLive = implement(list, (input) =>
     const shown = pageOf(
       {
         account: portal.account,
-        names: namesOf(page.state ?? [], portal.info.network),
+        names: namesOf(page.state ?? []),
         room: input.chat,
         self: portal.self,
       },
@@ -208,10 +205,7 @@ export const getLive = implement(get, (input) =>
         status: 404,
       });
     }
-    const names = namesOf(
-      portal.joined.state?.events ?? [],
-      portal.info.network
-    );
+    const names = namesOf(portal.joined.state?.events ?? []);
     return {
       message: messageOf(
         { account: portal.account, names, room: input.chat, self: portal.self },
@@ -275,10 +269,7 @@ export const searchLive = implement(search, (input) =>
       ) {
         return [];
       }
-      const names = namesOf(
-        portal.joined.state?.events ?? [],
-        portal.info.network
-      );
+      const names = namesOf(portal.joined.state?.events ?? []);
       const each = messageOf(
         { account: portal.account, names, room, self: portal.self },
         result

@@ -28,12 +28,15 @@ const message = said(
   "The message, as messages::list gave it, within the chat."
 );
 const account = said("The account, as accounts::list gave it.");
+const personId = said(
+  "Their id from people::search, a named sender or a named chat participant. For an unnamed person, pass the people::search result with name_lookup to the hub."
+);
 const name = said(
-  "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+  "The hub checks this name. If a sender or participant has no name, give the hub the name and name_lookup from people::search."
 );
 /** A person a write names: their id, and their name in words, which the hub checks. */
 export const Named = Schema.Struct({
-  id: said("Their id, from people::search or a message's sender."),
+  id: personId,
   name,
 });
 const cursor = optional(
@@ -121,7 +124,7 @@ export const ChatsStartInput = Schema.Struct({
   account,
   person: Schema.Struct({
     email: optional(Schema.String),
-    id: optional(said("Their id, from people::search or a message's sender.")),
+    id: optional(personId),
     name,
     phone: optional(said("A phone number with its country code.")),
     username: optional(Schema.String),
