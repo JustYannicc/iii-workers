@@ -4,7 +4,7 @@ import { ServiceUnavailable } from "connect/contracts";
 import { ServiceRefused } from "connect/service";
 import { Effect, Option, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 export const presignUrl = defineFunction({
   description: "A signed address for one object (iii's storage worker).",
