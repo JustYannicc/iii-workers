@@ -14,7 +14,7 @@ import {
 import { Input } from "console-blocks/ui/input";
 import { useAtomSet } from "iii-effect-ui/react";
 import { useId, useState } from "react";
-import type { SubmitEvent } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 import { ServiceLogo } from "service-logos/react";
 
 import { GENERIC, SaidHere } from "./failure-words.ts";
@@ -28,6 +28,7 @@ import {
   waitingFor,
 } from "./mcp-accounts.ts";
 import type { McpAccountRow, McpRow, McpServiceShown } from "./mcp-accounts.ts";
+import { AgentAccess } from "./mcp-grants-view.tsx";
 import type { Opener } from "./sign-in-tab.ts";
 import {
   addMcpAccount,
@@ -49,6 +50,7 @@ interface Said {
 export type OpenTab = () => Opener;
 
 const AccountItem = ({
+  children,
   row,
   busy,
   canSignIn,
@@ -56,6 +58,7 @@ const AccountItem = ({
   onSignOut,
   onRemove,
 }: {
+  children: ReactNode;
   row: McpAccountRow;
   busy: boolean;
   canSignIn: boolean;
@@ -101,6 +104,7 @@ const AccountItem = ({
         </Button>
       </span>
     )}
+    {children}
   </li>
 );
 
@@ -246,7 +250,22 @@ export const McpAccountsCard = ({
                   signOutOf(account.label);
                 }}
                 row={account}
-              />
+              >
+                {service.id === "cloudflare" && (
+                  <AgentAccess
+                    row={account}
+                    busy={busy}
+                    canGrant={
+                      canSignIn &&
+                      account.by === "connect" &&
+                      account.state === "connected" &&
+                      !account.removal_incomplete
+                    }
+                    confirm={confirm}
+                    run={run}
+                  />
+                )}
+              </AccountItem>
             ))}
           </ul>
         )}

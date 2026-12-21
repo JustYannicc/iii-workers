@@ -4,6 +4,8 @@ import { Schema } from "effect";
 // connect's own.
 import { defineFunction } from "iii-effect/contract";
 
+import { McpFingerprint, McpGeneration } from "./contracts.ts";
+
 /** mcp-client (iii's stock worker): start a sign-in to one of its servers. */
 export const mcpLoginStart = defineFunction({
   description: "Starts mcp-client's sign-in to one server.",
@@ -176,6 +178,24 @@ export const mcpManagedList = defineFunction({
       ),
     }),
     ManagedError,
+  ]),
+});
+
+/** mcp-client supplies a fresh generation after each successful sign-in. */
+export const mcpManagedBinding = defineFunction({
+  id: "mcp-client::managed::binding",
+  description:
+    "Read the sign-in of an entry kept for the caller, without credentials.",
+  input: Schema.Struct({ server: Schema.String }),
+  output: Schema.Union([
+    ManagedError,
+    Schema.Struct({
+      server: Schema.String,
+      fingerprint: McpFingerprint,
+      signed_in: Schema.Boolean,
+      generation: Schema.optionalKey(Schema.NullOr(McpGeneration)),
+      identity: Schema.Null,
+    }),
   ]),
 });
 

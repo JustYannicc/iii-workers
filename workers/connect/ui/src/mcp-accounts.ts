@@ -82,6 +82,8 @@ const REFUSAL_WORDS: Readonly<
     "mcp-client isn't answering. Check the account before trying again.",
   changed:
     "This account's entry in mcp-client isn't the one added here, so it's left alone.",
+  grant_changed:
+    "The sign-in or agent access changed. Check the account and confirm again.",
   guard_missing:
     "Waiting for the guard: agent-guard has to deny agents this server's tools first.",
   label_invalid: `That name can't be used. ${LABEL_RULE}`,

@@ -6,8 +6,9 @@
 import { Effect, Option } from "effect";
 import { implement } from "iii-effect";
 
-import { mcpAccountsList } from "./contracts.ts";
+import { mcpAccountsList, STOCK_READ_TIMEOUT_MS } from "./contracts.ts";
 import type {
+  McpAccess,
   McpAccountRefused,
   McpAccountState,
   McpRemovalStep,
@@ -21,11 +22,13 @@ import {
 import type { KeptMcpAccountRecord } from "./mcp-account-records.ts";
 import { guardAnswer, managedList, serversList } from "./mcp-client-calls.ts";
 import type { Managed } from "./mcp-client-calls.ts";
+import { accessForPage, revisionOf } from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelOf, ofService, stateOf } from "./mcp-names.ts";
 
 /** One account as the page draws it. */
 interface Shown {
+  readonly access?: typeof McpAccess.Type;
   readonly label: string;
   readonly server: string;
   readonly by: "connect" | "hand" | "conflict";
@@ -108,9 +111,16 @@ const accountsOf = (
           onSome: (servers) => stateOf(servers.get(name)),
         }),
       };
-      return shown.by !== "connect" || record?.removing === undefined
-        ? shown
-        : { ...shown, removal_incomplete: record.removing };
+      const withRemoval =
+        shown.by !== "connect" || record?.removing === undefined
+          ? shown
+          : { ...shown, removal_incomplete: record.removing };
+      return record?.grant === undefined
+        ? withRemoval
+        : {
+            ...withRemoval,
+            access: { state: "unknown", revision: revisionOf(record) },
+          };
     });
 };
 
@@ -154,14 +164,29 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
     const guard = yield* guardAnswer;
     const rows = [];
     for (const service of declared) {
+      const local = records.filter((record) => record.service === service.id);
+      const shown = accountsOf(service.id, ids, local, answerOf(listed), kept);
+      // Bound the entire batch. Slow binding reads must leave sign-in and Stop available.
+      const checked = yield* Effect.forEach(
+        shown,
+        (row) =>
+          Effect.gen(function* withAccess() {
+            const record = local.find(({ server }) => server === row.server);
+            if (!record) {
+              return row;
+            }
+            const mine = findManaged(kept, row.server);
+            const ready =
+              row.state === "connected" &&
+              mine?.conflict === false &&
+              mine.fingerprint === record.fingerprint;
+            const access = yield* accessForPage(service, record, ready);
+            return access === undefined ? row : { ...row, access };
+          }),
+        { concurrency: 4 }
+      ).pipe(Effect.timeoutOption(STOCK_READ_TIMEOUT_MS));
       rows.push({
-        accounts: accountsOf(
-          service.id,
-          ids,
-          records.filter((record) => record.service === service.id),
-          answerOf(listed),
-          kept
-        ),
+        accounts: Option.getOrElse(checked, () => shown),
         guard: guardOf(guard, service.id),
         guard_glob: guardGlob(service.id),
         mcp_client: reachOf(listed, managed),

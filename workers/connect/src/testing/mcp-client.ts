@@ -1,6 +1,6 @@
 // A stand-in for iii's mcp-client and agent-guard, for testing what connect does with an MCP
 // server's accounts (`connect/testing`): mcp-client's servers, the entries it keeps
-// for a calling worker (managed::put, managed::remove, managed::list, answering a failure as
+// for a calling worker (managed::put, managed::remove, managed::list, managed::binding, answering a failure as
 // { error: { code } }), checking an entry, approving one by name and fingerprint, its sign-in and
 // sign-out, and agent-guard's deny list. Shaped from the interface agreed with the mcp-client side
 // (callees.ts) and agent-guard's own contract. `intercept` records every call connect sends, the
@@ -17,6 +17,7 @@ import {
   mcpConfigValidate,
   mcpLoginSignOut,
   mcpLoginStart,
+  mcpManagedBinding,
   mcpManagedList,
   mcpManagedPut,
   mcpManagedRemove,
@@ -30,6 +31,8 @@ export interface StandInServer {
   readonly entry: typeof McpEntry.Type;
   readonly fingerprint: string;
   state: string;
+  /** Set a fresh generation with state ready to simulate a completed sign-in. */
+  generation?: string;
   /** The worker the entry is kept for; none for one set up by hand. */
   readonly managedBy?: string;
   /** The fingerprint it was approved at, once approved. */
@@ -42,6 +45,7 @@ export interface StandInServer {
  */
 export type Break =
   | typeof McpManagedCode.Type
+  | "unresponsive"
   | "down"
   | "missing"
   | "undecodable";
@@ -75,9 +79,8 @@ export interface McpClientWorld {
 /** mcp-client's fingerprint of an entry: of its value alone, whatever its name. */
 export const fingerprintOf = (entry: typeof McpEntry.Type) =>
   createHash("sha256")
-    .update(JSON.stringify([entry.type, entry.url, entry.auth.type]), "utf-8")
-    .digest("hex")
-    .slice(0, 16);
+    .update(JSON.stringify({ auth: entry.auth, url: entry.url }), "utf-8")
+    .digest("hex");
 
 /** An entry set up by hand in the stand-in's mcp-client, at this address. */
 export const setUpByHand = (
@@ -180,6 +183,27 @@ const handlers = (world: McpClientWorld) =>
         return { removed: true };
       })
     ),
+    implement(mcpManagedBinding, ({ server }) =>
+      Effect.gen(function* binding() {
+        const caller = yield* callerOf;
+        const entry = world.servers.get(server);
+        if (!entry || caller === undefined || caller !== entry.managedBy) {
+          return managedError("NOT_OWNER");
+        }
+        if (world.conflicts.has(server)) {
+          return managedError("MANUAL_CONFLICT");
+        }
+        const signed =
+          entry.state === "ready" && entry.generation !== undefined;
+        return {
+          server,
+          fingerprint: entry.fingerprint,
+          generation: signed ? (entry.generation ?? null) : null,
+          identity: null,
+          signed_in: signed,
+        };
+      })
+    ),
     implement(mcpManagedList, () =>
       Effect.gen(function* managedListed() {
         const caller = yield* callerOf;
@@ -239,6 +263,7 @@ const handlers = (world: McpClientWorld) =>
         return Effect.die(new Error(`${server} is not there`));
       }
       // The session goes; the entry and its approval stay.
+      delete there.generation;
       there.state = "needs_login";
       return Effect.succeed({ state: there.state });
     }),
@@ -302,6 +327,9 @@ export const mcpClientStandIn = (
     }
     if (broken.value === "missing") {
       return Effect.fail(fail("function_not_found", functionId));
+    }
+    if (broken.value === "unresponsive") {
+      return Effect.never;
     }
     if (broken.value === "down") {
       return Effect.fail(fail("TIMEOUT", functionId));
