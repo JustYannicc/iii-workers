@@ -332,7 +332,13 @@ const McpClientServer = Schema.Struct({
   client_metadata_url: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "Not taken yet: a declaration that names one is refused (client_metadata_url_later).",
+        "The operator's exact public HTTPS client metadata document URL. Requires explicit scopes.",
+    })
+  ),
+  scopes: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The exact OAuth scopes to request, in order. Use only the scopes needed by this service.",
     })
   ),
   sign_in_origins: Schema.optionalKey(
@@ -1484,7 +1490,8 @@ export const DeclaredReason = Schema.Literals([
   "suite_shared",
   "not_registered_yet",
   "mcp_client_owner",
-  "client_metadata_url_later",
+  "client_metadata_url_invalid",
+  "mcp_scopes_invalid",
 ]);
 export type DeclaredReason = typeof DeclaredReason.Type;
 

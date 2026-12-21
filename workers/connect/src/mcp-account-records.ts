@@ -3,7 +3,7 @@
 import { Effect, Option, Schema, Struct } from "effect";
 
 import { services } from "./accounts.ts";
-import type { McpEntry } from "./callees.ts";
+import { McpEntry } from "./callees.ts";
 import { McpBinding, McpRemovalStep, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { acceptedFor, Declared } from "./declared-entries.ts";
@@ -13,6 +13,8 @@ import { collection } from "./records.ts";
 
 /** What connect keeps of an account it added: that it added it, and exactly what. */
 export const KeptMcpAccount = Schema.Struct({
+  // Earlier records were always bare OAuth.
+  auth: Schema.optionalKey(McpEntry.fields.auth),
   fingerprint: Schema.String,
   label: Schema.String,
   grant: Schema.optionalKey(
@@ -54,7 +56,10 @@ export const isMcpClient = (service: Service): service is McpService =>
 
 /** The entry an account of this service is, always exactly this. */
 export const entryOf = (service: McpService): typeof McpEntry.Type => ({
-  auth: { type: "oauth" },
+  auth: {
+    ...Struct.pick(service.auth, ["client_metadata_url", "scopes"]),
+    type: "oauth",
+  },
   type: "http",
   url: service.auth.url,
 });

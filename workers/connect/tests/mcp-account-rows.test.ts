@@ -45,7 +45,7 @@ const declared = (
   },
 });
 
-test("a declaration is taken only as mcp-client's, with public addresses, no copy and no client metadata yet", () => {
+test("a declaration is taken only as mcp-client's, with public addresses, no copy and explicit scopes for a client document", () => {
   const judged = declarationsOf([
     CLOUDFLARE,
     declared("a", {}, { owner: "slack" }),
@@ -66,7 +66,7 @@ test("a declaration is taken only as mcp-client's, with public addresses, no cop
     [
       ["cloudflare", "taken"],
       ["a", "mcp_client_owner"],
-      ["b", "client_metadata_url_later"],
+      ["b", "mcp_scopes_invalid"],
       ["c", "store_as_auth"],
       ["d", "address_not_public"],
       ["e", "address_not_public"],
