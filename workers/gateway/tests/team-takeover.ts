@@ -6,21 +6,17 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
 
-import { Clock, Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 import { acquire, check, fenced } from "iii-effect-adapters/generation";
-import { startRuntime } from "iii-effect-adapters/pool-runtime";
-import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { liveHolds } from "../src/routing/drain.ts";
 import type { TeamConfig } from "../src/team/config.ts";
-import { authorization } from "../src/team/dispatch.ts";
-import { recover } from "../src/team/managed-recovery.ts";
-import { notFound } from "../src/team/runtime.ts";
+import type { DoorOptions } from "../src/team/transport.ts";
 import { teamDoor } from "../src/team/transport.ts";
 import { listen, responseOf } from "./relay-fixtures.ts";
 import { route } from "./team-dispatch-fixture.ts";
+import { accessKey, owner } from "./team-managed-owner.ts";
 import {
   configFor,
   directory,
@@ -31,13 +27,22 @@ import {
 
 const prefix =
   'data: {"type":"response.output_text.delta","delta":"first"}\n\n';
-const proxySocket = (config: TeamConfig) =>
+export const proxySocket = (config: TeamConfig) =>
   Effect.gen(function* serve() {
     const aborted = Promise.withResolvers<undefined>();
     const attempts: unknown[] = [];
     let resume: (() => void) | undefined;
+    let available = true;
     const server = createServer((req, res) => {
       req.resume();
+      if (req.url === "/vault-ready") {
+        res.end(JSON.stringify(available ? config.slots : []));
+        return;
+      }
+      if (req.url === "/accounting") {
+        res.end("[]");
+        return;
+      }
       if (req.url === "/inventory") {
         const observedAt = Date.now() - 100;
         res.end(
@@ -81,6 +86,9 @@ const proxySocket = (config: TeamConfig) =>
     });
     return {
       attempts,
+      unavailable: () => {
+        available = false;
+      },
       aborted: aborted.promise,
       resume: () => {
         assert.ok(resume);
@@ -89,63 +97,15 @@ const proxySocket = (config: TeamConfig) =>
     };
   });
 
-const start = (config: TeamConfig) =>
-  Effect.gen(function* owner() {
-    const ready =
-      yield* Deferred.make<Effect.Success<ReturnType<typeof recover>>>();
-    const runtime = yield* startRuntime({
-      ...config,
-      probe: () => Effect.succeed(true),
-      recover: (token) =>
-        recover(config, token).pipe(
-          Effect.flatMap((state) => Deferred.succeed(ready, state)),
-          Effect.asVoid
-        ),
-    });
-    return { runtime, state: yield* Deferred.await(ready) };
-  });
-
-const stream = ({ runtime, state }: Effect.Success<ReturnType<typeof start>>) =>
+const stream = (options: DoorOptions) =>
   Effect.gen(function* send() {
-    const run = Effect.runPromiseWith(
-      yield* Effect.context<SqlClient.SqlClient>()
-    );
-    const principal = {
-      caller: randomUUID(),
-      credential: randomUUID(),
-      team: "scope",
-      maxConcurrent: 1,
-      entitlements: [],
-      admin: false,
-      expiresAt: Date.now() + 60_000,
-    };
-    const authorize = authorization({
-      access: { verify: async () => await Promise.resolve(principal) },
-      check: check(runtime.token),
-      stopped: runtime.isStopped,
-      fresh: runtime.fresh,
-      fault: () => runtime.fault,
-      run: async (task, signal) =>
-        await run(privateSql(runtime.run(task)), { signal }),
-      restored: Effect.succeed(true),
-      proxy: state.proxy,
-      router: state.router,
-      outbox: state.outbox,
-      reserve: { tokens: 10, micros: 10, basisPoints: 1 },
-    });
-    const door = teamDoor({
-      authorize,
-      access: notFound,
-      console: notFound,
-      health: async () => await Promise.resolve(true),
-      totalMs: 60_000,
-    });
+    const door = teamDoor(options);
     yield* Effect.addFinalizer(() => Effect.sync(door.close));
     const port = yield* Effect.promise(async () => await listen(door.server));
     const req = request(`http://127.0.0.1:${port}/v1/responses`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${randomUUID()}`,
+        authorization: `Bearer ${accessKey()}`,
         "content-type": "application/json",
       },
     });
@@ -185,24 +145,16 @@ export const takeover = (frozen: boolean) =>
     const next = {
       ...config,
       owner: randomUUID(),
+      vaultSocket: `${yield* directory}/vault`,
       socksSocket: `${yield* directory}/next`,
     };
     const proxy = yield* proxySocket(config);
     const vault = yield* vaultFixture;
-    const elapsed = yield* TestClock.make();
-    const scheduler = yield* TestClock.make({ warningDelay: "15 seconds" });
     const ttlMs = 4500;
     const renewMs = 1500;
-    const first = yield* start({ ...config, ttlMs, renewMs }).pipe(
-      Effect.provide(vault.backend),
-      Effect.provideService(Clock.Clock, {
-        ...scheduler,
-        monotonicTimeNanos: elapsed.monotonicTimeNanos,
-        monotonicTimeNanosUnsafe: () => elapsed.monotonicTimeNanosUnsafe(),
-      })
-    );
-    const { token } = first.runtime;
-    const interrupted = yield* stream(first);
+    const first = yield* owner({ ...config, ttlMs, renewMs }, vault, 1);
+    const { token, elapsed, scheduler, door } = first;
+    const interrupted = yield* stream(door);
     const holds = fenced(token, liveHolds(token, "one"));
     assert.equal(yield* holds, 1);
     assert.deepEqual(proxy.attempts, ["one"]);
@@ -232,23 +184,30 @@ export const takeover = (frozen: boolean) =>
         const [expired] =
           yield* sql`SELECT 1 WHERE clock_timestamp() >= ${lease.deadline}::timestamptz`;
         assert.ok(expired);
-        const { runtime, state } = yield* start(next);
-        assert.equal(runtime.token.generation, token.generation + 1);
+        const successorOwner = yield* owner(next, vault, 2);
+        assert.equal(successorOwner.token.generation, token.generation + 1);
         assert.equal(
-          yield* fenced(runtime.token, liveHolds(runtime.token, "one")),
+          yield* fenced(
+            successorOwner.token,
+            liveHolds(successorOwner.token, "one")
+          ),
           0
         );
-        yield* state.activate(runtime);
         const change = { expected: vault.current(), value: envelope() };
         assert.equal(yield* post(next, change), 200);
         assert.equal(vault.current(), change.value);
         assert.equal(vault.swaps(), 1);
-      }).pipe(Effect.provide(vault.backend))
+      })
     );
     yield* Deferred.await(refused);
     yield* elapsed.adjust(ttlMs - renewMs);
-    assert.equal(first.runtime.isStopped(), false);
-    assert.equal(first.runtime.fresh(), false);
+    assert.equal(first.service.pollUnsafe(), undefined);
+    yield* Effect.promise(async () => {
+      await assert.rejects(
+        door.authorize(accessKey(), new AbortController().signal),
+        { name: "StaleOwnerError" }
+      );
+    });
     if (frozen) {
       // SIGSTOP can leave the upstream open across a swap. The example proxy
       // bounds response headers at two minutes, with no whole-stream deadline.
@@ -266,7 +225,7 @@ export const takeover = (frozen: boolean) =>
       yield* sql`CREATE TRIGGER no_finish BEFORE UPDATE ON gateway_route_state
       FOR EACH ROW WHEN ((NEW.body::jsonb->>'generation')='1') EXECUTE FUNCTION refuse_old_write()`;
       yield* scheduler.adjust(renewMs);
-      yield* first.runtime.stopped;
+      yield* first.stopped;
       yield* Effect.promise(async () => {
         await proxy.aborted;
       }).pipe(Effect.timeout(2000));
@@ -282,10 +241,12 @@ export const takeover = (frozen: boolean) =>
       yield* sql`DROP FUNCTION refuse_old_write()`;
       yield* Fiber.join(successor);
     }
+    yield* first.stopped;
+    assert.equal(first.status.draining, true);
     assert.deepEqual(proxy.attempts, ["one"]);
     assert.deepEqual(
-      yield* sql`SELECT ready, turn->>'status' AS status FROM gateway_outbox
+      yield* sql`SELECT turn->>'status' AS status FROM ledger_attempts
       WHERE delivery=${pending.delivery}`,
-      [{ ready: true, status: "interrupted" }]
+      [{ status: "interrupted" }]
     );
   }).pipe(Effect.scoped, Effect.timeout(12_000));

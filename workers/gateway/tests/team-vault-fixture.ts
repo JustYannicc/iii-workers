@@ -118,6 +118,26 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
     name: "pools",
     intercept: ({ functionId, payload }) => {
       switch (functionId) {
+        case "tailscale::egress::status": {
+          return Effect.succeed({
+            route: "test",
+            since: 1,
+            up: true,
+            listening: { socks: true, http: null },
+            proxy: "socks5h://127.0.0.1:9878",
+            exit_node: { name: "test", online: true, in_use: true },
+          });
+        }
+        case "tailscale::egress::verify": {
+          return Effect.succeed({
+            route: "test",
+            ok: true,
+            exit_node: "test",
+            expected_by: "list",
+            address_seen: "192.0.2.1",
+            direct_address: "192.0.2.2",
+          });
+        }
         case "secrets::status": {
           return Effect.succeed({ key: { ok: true } });
         }

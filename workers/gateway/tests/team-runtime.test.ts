@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Clock, Effect, Layer, Logger, References } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  References,
+} from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 import { startRuntime } from "iii-effect-adapters/pool-runtime";
@@ -17,6 +26,7 @@ import {
 import { postgres } from "./team-postgres.ts";
 import {
   managedReads,
+  restorationDeadline,
   proveManagedFreshness,
   proveManagedVault,
 } from "./team-vault-runtime.ts";
@@ -178,8 +188,24 @@ test("freshness expires one renewal interval early even when heartbeat and wall 
       );
       assert.equal(runtime.fresh(), true);
       yield* elapsed.adjust(5000);
+      // Queue the heartbeat behind the only PostgreSQL connection. Four
+      // seconds spent waiting for SQL must not extend the local deadline.
+      const sql = yield* SqlClient.SqlClient;
+      const occupied = yield* Deferred.make<undefined>();
+      const holder = yield* Effect.forkChild(
+        sql.reserve.pipe(
+          Effect.andThen(Deferred.succeed(occupied, undefined)),
+          Effect.andThen(Effect.never),
+          Effect.scoped
+        ),
+        { startImmediately: true }
+      );
+      yield* Deferred.await(occupied);
       yield* scheduler.adjust(5000);
-      yield* elapsed.adjust(24_999);
+      yield* elapsed.adjust(4000);
+      yield* Fiber.interrupt(holder);
+      yield* Effect.scoped(sql.reserve);
+      yield* elapsed.adjust(20_999);
       assert.equal(runtime.fresh(), true);
       yield* elapsed.adjust(1);
       assert.equal(runtime.isStopped(), false);
@@ -203,5 +229,11 @@ test("managed authorization refuses stale work before Access even with a paused 
 test("managed refresh requires claim and commit, and a stalled plain vault read returns an empty refusal at five seconds", async () => {
   await Effect.runPromise(
     managedReads.pipe(Effect.provide(postgres), Effect.timeout(8000))
+  );
+});
+
+test("restoration refuses a blocked grant check after one second", async () => {
+  await Effect.runPromise(
+    restorationDeadline.pipe(Effect.provide(postgres), Effect.timeout(6500))
   );
 });
