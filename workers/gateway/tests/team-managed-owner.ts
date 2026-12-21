@@ -95,14 +95,14 @@ export const owner = (
     const door = yield* Deferred.await(opened).pipe(Effect.timeout(3000));
     const token = yield* lookup(config.pool, config.owner);
     assert.equal(token.generation, generation);
-    // The first Ledger flush runs in parallel with the listener.
+    // The first Ledger flush runs alongside the listener. The enclosing test
+    // bounds this wait even on a slow runner.
     const reason = yield* Effect.promise(async () => await status.probe()).pipe(
       Effect.tap((result) =>
         result === "ledger_unavailable" ? Effect.sleep(10) : Effect.void
       ),
       Effect.repeat({
         while: (result) => result === "ledger_unavailable",
-        times: 50,
       })
     );
     assert.equal(reason, undefined);

@@ -185,10 +185,12 @@ export const managedReads = Effect.gen(function* reads() {
     const read = yield* Effect.forkChild(post(config));
     yield* Deferred.await(vault.resolving);
     yield* clock.adjust(4999);
-    assert.equal(read.pollUnsafe(), undefined);
+    // Observe the resolver directly. The socket can deliver a refusal later.
+    assert.equal(yield* Deferred.isDone(vault.readInterrupted), false);
     yield* clock.adjust(1);
     assert.equal(
-      yield* Fiber.join(read).pipe(
+      yield* Deferred.await(vault.readInterrupted).pipe(
+        Effect.andThen(Fiber.join(read)),
         Effect.timeout(1500),
         Effect.provideService(Clock.Clock, live)
       ),
