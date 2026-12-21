@@ -73,7 +73,6 @@ import type { Grant, GrantExtras, Written } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
 import {
   boundClient,
-  byRef,
   clientBinding,
   clientsOf,
   LEGACY_REF,
@@ -320,42 +319,20 @@ const renewable = (
   ownGrant(grant.value, record) &&
   !(trial && grant.value.pending === true);
 
-/** A provider client ID can recur at a different issuer or on a new app record. */
-const sameOAuthGrant = Effect.fnUntraced(function* sameOAuthGrant(
+/** An app can learn its address after a grant was issued. Only the account records where it signed in. */
+const sameOAuthGrant = (
   binding: OAuthBinding,
   record: AccountRecord | undefined,
   grant: Grant
-) {
-  if (
-    record === undefined ||
-    record.client_id !== grant.client_id ||
-    record.grant_generation !== grant.generation ||
-    grant.pending === true ||
-    !ownGrant(grant, record)
-  ) {
-    return false;
-  }
-  const ref = binding.clientRef;
-  if (
-    record.client_ref !== ref &&
-    !(record.client_ref === undefined && ref === LEGACY_REF)
-  ) {
-    return false;
-  }
-  if (record.signed_in_at !== undefined) {
-    return record.signed_in_at === binding.address;
-  }
-  // Older accounts may lack an address. Require it on their original app instead.
-  if (ref === undefined) {
-    return false;
-  }
-  const saved = byRef(yield* clientsOf(record.service), ref);
-  return (
-    saved?.signs_in_at === binding.address &&
-    saved.legacy_address_unknown !== true &&
-    saved.client_id === grant.client_id
-  );
-});
+) =>
+  record !== undefined &&
+  record.signed_in_at === binding.address &&
+  record.client_id === grant.client_id &&
+  (record.client_ref === binding.clientRef ||
+    (record.client_ref === undefined && binding.clientRef === LEGACY_REF)) &&
+  record.grant_generation === grant.generation &&
+  grant.pending !== true &&
+  ownGrant(grant, record);
 
 /** What a grant taken back becomes: none, which `settle` writes as DISCARDED. */
 const takenBack = (): undefined => undefined;
@@ -1355,7 +1332,7 @@ const credentialsOnly: Layer.Layer<
             if (
               !ours ||
               (signIn.oauth !== undefined &&
-                !(yield* sameOAuthGrant(signIn.oauth, yield* there(), held)))
+                !sameOAuthGrant(signIn.oauth, yield* there(), held))
             ) {
               return;
             }
