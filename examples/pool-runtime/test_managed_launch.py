@@ -155,13 +155,19 @@ class Supervisor(unittest.TestCase):
                 service = Driver("force watch" if forced else None)
                 program = """
 import signal, sys, time
-def drain(*_):
+hang = sys.argv[1] == 'hang'
+if hang:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+else:
+    # Keep SIGTERM pending even if it arrives while stdout is flushing.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+print('started', flush=True)
+if hang:
+    signal.pause()
+else:
+    signal.sigwait({signal.SIGTERM})
     time.sleep(0.05)
     print('settled', flush=True)
-    sys.exit(0)
-signal.signal(signal.SIGTERM, signal.SIG_IGN if sys.argv[1] == 'hang' else drain)
-print('started', flush=True)
-signal.pause()
 """
                 child = subprocess.Popen([sys.executable, "-IBS", "-c", program,
                                           "hang" if forced else "drain"],
