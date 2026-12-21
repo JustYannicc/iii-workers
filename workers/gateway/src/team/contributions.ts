@@ -10,6 +10,11 @@ export interface DirectoryEvidence {
 }
 
 const validCaller = Schema.is(Schema.NonEmptyString.check(Schema.isTrimmed()));
+const validRevision = Schema.is(
+  Schema.Int.check(
+    Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
+  )
+);
 const validHistory = Schema.is(
   Schema.String.check(
     Schema.isBetweenLength(64, 64),
@@ -17,70 +22,56 @@ const validHistory = Schema.is(
   )
 );
 
-// Keep only the minimum witnesses needed to certify a group. Clear at three or
-// discard at the end of the window. No witness crosses the process boundary.
+// Bound directory churn independently for every quarter group and for the day.
+// Only positive settlements take slots. Once full, keep counting the tracked
+// directories without evicting their witnesses or pooling IDs across directories.
+const directoryLimit = 8;
 const group = () => {
-  const people = new Set<string>();
+  const directories = new Map<string, Set<string>>();
   let enough = false;
   return {
     get enough() {
       return enough;
     },
-    add(caller: string) {
-      if (enough || people.has(caller)) {
+    add(directory: string, owner: string) {
+      if (enough) {
         return;
       }
-      // The third distinct owner proves the threshold without joining the set.
-      if (people.size === 2) {
+      let people = directories.get(directory);
+      if (!people) {
+        if (directories.size >= directoryLimit) {
+          return;
+        }
+        people = new Set();
+        directories.set(directory, people);
+      }
+      people.add(owner);
+      if (people.size === 3) {
         enough = true;
-        people.clear();
-        return;
+        directories.clear();
       }
-      people.add(caller);
     },
   };
 };
 type Witnesses = ReturnType<typeof group>;
 
-// One comparison per outbox. A frozen quarter carries only a local symbol.
-// Keep no caller, directory contents or raw evidence in this comparison.
-export const directoryMarker = () => {
-  let previous: string | undefined;
-  let marker = Symbol("directory");
-  return ({ directoryRevision, directoryHistory }: DirectoryEvidence) => {
-    const current = createHash("sha256")
-      .update(JSON.stringify([directoryRevision, directoryHistory]))
-      .digest("hex");
-    if (current !== previous) {
-      previous = current;
-      marker = Symbol("directory");
-    }
-    return marker;
-  };
-};
+// Re-enrollment can assign another owner ID to the same person. Compare tags
+// only within one directory, with a fresh key for each quarter and day.
+const ownerTag = (key: Uint8Array, directory: string, caller: string) =>
+  createHmac("sha256", key)
+    .update(JSON.stringify([directory, caller]))
+    .digest("hex");
 
-// One pool in one writer process. Up to two owner IDs can now survive a
-// quarter close. Drop them at three, on inconsistent evidence or at the first
-// database clock observation of the next local day, even if sealing lags.
 export const dayContributions = (range: { from: number; to: number }) => {
-  const mark = directoryMarker();
-  let directory: symbol | undefined;
-  let pool: Witnesses | undefined = group();
+  const key = randomBytes(32);
+  const pool = group();
   return {
     ...range,
-    observe(checked: DirectoryEvidence | undefined) {
-      const current = checked && mark(checked);
-      if (!current || (directory && current !== directory)) {
-        pool = undefined;
-        return;
-      }
-      directory = current;
-    },
-    add(caller: string) {
-      pool?.add(caller);
+    add(directory: string, caller: string) {
+      pool.add(directory, ownerTag(key, directory, caller));
     },
     get enough() {
-      return pool?.enough === true;
+      return pool.enough;
     },
   };
 };
@@ -108,10 +99,9 @@ const binding = (
 const cellKey = ({ team, provider, model }: Turn) =>
   JSON.stringify([team, provider, model]);
 export class Contributions {
-  #interval: (DirectoryEvidence & { readonly bucket: number }) | undefined;
+  readonly #bucket: number;
   readonly #key = randomBytes(32);
-  readonly #pending = new Map<string, string>();
-  private withheld = false;
+  readonly #pending = new Map<string, { tag: string; directory: string }>();
   private readonly pool = group();
   private readonly teams = new Map<string, Witnesses>();
   private readonly cells = new Map<
@@ -119,38 +109,17 @@ export class Contributions {
     { target: Pick<Turn, "team" | "provider" | "model">; members: Witnesses }
   >();
 
+  constructor(bucket: number) {
+    this.#bucket = bucket;
+  }
+
   admit(delivery: Delivery, caller: string, evidence?: DirectoryEvidence) {
     const { turn, deliveryId } = delivery;
-    // Re-enrollment can assign a new owner ID to the same person. Never
-    // combine witnesses across directory changes, even after reaching three.
     const { bucket, team, provider, model } = turn;
-    const revision = evidence?.directoryRevision;
-    const history = evidence?.directoryHistory;
-    if (
-      this.withheld ||
-      !validCaller(caller) ||
-      revision === undefined ||
-      !Number.isSafeInteger(revision) ||
-      revision < 0 ||
-      !validHistory(history) ||
-      (this.#interval !== undefined &&
-        (this.#interval.bucket !== bucket ||
-          this.#interval.directoryRevision !== revision ||
-          this.#interval.directoryHistory !== history))
-    ) {
-      this.withheld = true;
+    if (bucket !== this.#bucket) {
       return false;
     }
-    this.#interval ??= {
-      bucket,
-      directoryRevision: revision,
-      directoryHistory: history,
-    };
-    // A cell containing only denials or retries still needs coverage.
-    this.#pending.set(
-      deliveryId.toLowerCase(),
-      binding(this.#key, delivery, caller)
-    );
+    // Every populated cell needs coverage, even without usable witnesses.
     const members = this.teams.get(team) ?? group();
     this.teams.set(team, members);
     const key = cellKey(turn);
@@ -159,19 +128,37 @@ export class Contributions {
       members: group(),
     };
     this.cells.set(key, cell);
+    const revision = evidence?.directoryRevision;
+    const history = evidence?.directoryHistory;
+    if (
+      !validCaller(caller) ||
+      !validRevision(revision) ||
+      !validHistory(history)
+    ) {
+      return false;
+    }
+    const directory = createHash("sha256")
+      .update(JSON.stringify([revision, history]))
+      .digest("hex");
+    this.#pending.set(deliveryId.toLowerCase(), {
+      tag: binding(this.#key, delivery, caller),
+      directory,
+    });
     return true;
   }
 
-  complete(delivery: Delivery, caller: string) {
+  complete(
+    delivery: Delivery,
+    caller: string,
+    day?: ReturnType<typeof dayContributions>
+  ) {
     const id = delivery.deliveryId.toLowerCase();
-    const tag = this.#pending.get(id);
+    const pending = this.#pending.get(id);
     this.#pending.delete(id);
     const { turn } = delivery;
     if (
-      this.withheld ||
-      tag === undefined ||
-      !validCaller(caller) ||
-      tag !== binding(this.#key, delivery, caller) ||
+      !pending ||
+      pending.tag !== binding(this.#key, delivery, caller) ||
       !turn.final ||
       turn.status === "denied" ||
       turn.input === null ||
@@ -180,24 +167,17 @@ export class Contributions {
     ) {
       return false;
     }
-    this.pool.add(caller);
-    this.teams.get(turn.team)?.add(caller);
-    this.cells.get(cellKey(turn))?.members.add(caller);
+    const { directory } = pending;
+    const owner = ownerTag(this.#key, directory, caller);
+    this.pool.add(directory, owner);
+    this.teams.get(turn.team)?.add(directory, owner);
+    this.cells.get(cellKey(turn))?.members.add(directory, owner);
+    day?.add(directory, caller);
     return true;
   }
 
-  snapshot(bucket: number, mark: ReturnType<typeof directoryMarker>) {
-    return {
-      certificate: this.certificate(bucket),
-      directory:
-        this.withheld || this.#interval?.bucket !== bucket
-          ? undefined
-          : mark(this.#interval),
-    };
-  }
-
   certificate(bucket: number): Seal {
-    if (this.withheld || (this.#interval && this.#interval.bucket !== bucket)) {
+    if (bucket !== this.#bucket) {
       return {
         bucket,
         witnessVersion: 1,
@@ -217,8 +197,7 @@ export class Contributions {
       teams: [...this.teams].flatMap(([name, members]) =>
         members.enough ? [name] : []
       ),
-      // An observed idle quarter has no uncertified cells. A gap must
-      // remain unsealed, and a failed admission witness withholds above.
+      // An observed idle quarter has no uncertified cells.
       segments: [...this.cells.values()].every((cell) => cell.members.enough),
     };
   }
