@@ -114,7 +114,11 @@ const summary = (
       if (action === "recovered") {
         return "Slot reconnected.";
       }
-      return `Slot${slot === undefined ? "" : ` ${slot}`} disconnected. Sign in: ${config.signInUrl}`;
+      const who = slot === undefined ? "Slot" : `Slot ${slot}`;
+      if (notice.guidance === "reconcile_first") {
+        return `${who} disconnected. Credential renewal was interrupted. Reconcile the account first, then sign in again at ${config.signInUrl}`;
+      }
+      return `${who} disconnected. Sign in: ${config.signInUrl}`;
     }
     case "heartbeat": {
       return action === "recovered"

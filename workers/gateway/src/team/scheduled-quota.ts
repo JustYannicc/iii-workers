@@ -19,6 +19,8 @@ import {
   readInventory,
 } from "./operator-inventory.ts";
 import { matchesInventory } from "./readiness.ts";
+import { withRenewalEvidence } from "./renewal-holds.ts";
+import type { RenewalHolds } from "./renewal-holds.ts";
 
 export const quotaInput = (config: TeamConfig, token: Generation) => ({
   token,
@@ -97,7 +99,8 @@ export const snapshotState = (failures: number) =>
 
 export const quotaTick = (
   input: QuotaInput,
-  signal: (state: QuotaSignal) => void
+  signal: (state: QuotaSignal) => void,
+  renewals: Effect.Effect<RenewalHolds>
 ) => {
   const { token, slots, pool, maxAgeMs, maxQueue, maxWaitMs, pinMs } = input;
   const proxy = proxyClient(input.proxySocket, input.credentials, slots);
@@ -187,7 +190,11 @@ export const quotaTick = (
           ),
           Effect.map((reply) => reply.inventory)
         ),
-        capabilities: round.pipe(Effect.map((reply) => reply.capabilities)),
+        capabilities: round.pipe(
+          Effect.flatMap((reply) =>
+            withRenewalEvidence(slots, reply.capabilities, renewals)
+          )
+        ),
       },
       "regular"
     );
@@ -246,7 +253,8 @@ export const scheduledQuota = (
   input: QuotaInput,
   signal: (state: QuotaSignal) => void,
   database: Redacted.Redacted,
-  sameDatabase: Effect.Effect<boolean, never, SqlClient.SqlClient>
+  sameDatabase: Effect.Effect<boolean, never, SqlClient.SqlClient>,
+  renewals: Effect.Effect<RenewalHolds>
 ) =>
   Effect.gen(function* startQuota() {
     if (!(yield* sameDatabase)) {
@@ -265,7 +273,7 @@ export const scheduledQuota = (
       signal("history_unavailable");
       return;
     }
-    return yield* everyMinute(quotaTick(input, signal), signal);
+    return yield* everyMinute(quotaTick(input, signal, renewals), signal);
   }).pipe(
     Effect.provide(quotaSession(Redacted.value(database)), { local: true }),
     privateSql,

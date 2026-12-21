@@ -6,6 +6,8 @@ import type { ManagedReason, Opener, StatusHolder } from "./runtime.ts";
 
 export { auditService } from "./audit-delivery.ts";
 export { draftInventory } from "./draft-inventory.ts";
+export { readRenewalHolds, renewalHolds } from "./renewal-holds.ts";
+export type { RenewalHolds } from "./renewal-holds.ts";
 export { quotaInput, scheduledQuota } from "./scheduled-quota.ts";
 export type { QuotaInput, QuotaSignal } from "./scheduled-quota.ts";
 export type { PoolService } from "./managed-service.ts";

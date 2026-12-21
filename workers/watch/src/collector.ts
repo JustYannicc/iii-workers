@@ -49,6 +49,11 @@ const refuseCapture = (
   );
 
 interface Capability {
+  readonly hold?: {
+    readonly kind: "needs_reconciliation";
+    readonly occurrence: string;
+  };
+  readonly unavailableReason?: "writer_unconfirmed";
   readonly provider: string;
   readonly account: string;
   readonly status: string;
@@ -265,7 +270,13 @@ export const capture = (
         balanceCurrent?.(route, at) === false ? [route.account] : []
       )
     );
-    const available = routes.flatMap((route) => {
+    const available = routes.flatMap<
+      Route & {
+        unavailable: boolean;
+        hold?: Capability["hold"];
+        unavailableReason?: Capability["unavailableReason"];
+      }
+    >((route) => {
       if (route.restriction !== null || route.inactive === true) {
         return [];
       }
@@ -274,7 +285,14 @@ export const capture = (
         return [];
       }
       if (state === "connected" && !stale.has(route.account)) {
-        return [{ ...route, unavailable: false }];
+        return [
+          {
+            ...route,
+            unavailable: false,
+            hold: undefined,
+            unavailableReason: undefined,
+          },
+        ];
       }
       const capability = capabilities.find(
         (row) =>
@@ -291,7 +309,9 @@ export const capture = (
           healthy: false,
           observedAt: capability?.observedAt ?? stateAt,
           windows: [],
-          unavailable: state !== "disconnected",
+          unavailable: !capability?.hold && state !== "disconnected",
+          hold: capability?.hold,
+          unavailableReason: capability?.unavailableReason,
         },
       ];
     });
@@ -357,8 +377,17 @@ export const capture = (
               : { ...measured, timeZone: w.timeZone };
           }),
         };
+        if (route.hold) {
+          return { ...reading, hold: route.hold };
+        }
         return route.unavailable
-          ? { ...reading, unavailable: true as const }
+          ? {
+              ...reading,
+              unavailable: true as const,
+              ...(route.unavailableReason && {
+                unavailableReason: route.unavailableReason,
+              }),
+            }
           : reading;
       }),
     });

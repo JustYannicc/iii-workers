@@ -33,6 +33,7 @@ export const Destination = Schema.Struct({
 export type Target = typeof Destination.Type;
 
 export const Notice = Schema.Struct({
+  guidance: Schema.optionalKey(Schema.Literal("reconcile_first")),
   action: Schema.Literals(["opened", "updated", "recovered"]),
   kind: Schema.Literals(["heartbeat", "readings", "disconnected", "capacity"]),
   severity: Schema.Literals(["warning", "critical"]),
@@ -85,6 +86,7 @@ export const guidanceExpiry = (capture: number, routes: Reading["routes"]) => {
 // Only new monitor decisions can enter the delivery queue. Never interpret
 // free text, including older incident details, as a notification.
 export const projectNotice = (input: {
+  readonly occurrence?: string | undefined;
   readonly kind: string;
   readonly action: typeof Notice.Type.action;
   readonly severity: typeof Notice.Type.severity;
@@ -116,6 +118,10 @@ export const projectNotice = (input: {
         ? plan.additional
         : null;
     return {
+      ...(kind === "disconnected" &&
+        input.occurrence !== undefined && {
+          guidance: "reconcile_first" as const,
+        }),
       action,
       kind,
       provider: name,

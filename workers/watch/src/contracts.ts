@@ -58,8 +58,22 @@ export const recordedWindow = Schema.Struct({
   ...window.fields,
   claudeWindow: Schema.optionalKey(ClaudeWindow),
 });
+// Future hold kinds remain unavailable to routing without turning into a
+// sign-in alarm. A known renewal always identifies exactly one occurrence.
+const hold = Schema.Struct({
+  kind: label,
+  occurrence: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))
+  ),
+}).check(
+  Schema.makeFilter(
+    (h) => h.kind !== "needs_reconciliation" || h.occurrence !== undefined
+  )
+);
 export const recordedRoute = Schema.Struct({
   ...route.fields,
+  hold: Schema.optionalKey(hold),
+  unavailableReason: Schema.optionalKey(Schema.Literal("writer_unconfirmed")),
   windows: Schema.Array(recordedWindow).check(Schema.isMaxLength(12)),
   unavailable: Schema.optionalKey(Schema.Literal(true)),
 });

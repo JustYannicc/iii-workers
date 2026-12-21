@@ -157,9 +157,13 @@ const exerciseSampler = async (
       await Effect.runPromise(clock.setTime(at));
       const capture = initializeQuota(input.token).pipe(
         Effect.andThen(
-          quotaTick(input, (state) => {
-            signals.push(state);
-          })
+          quotaTick(
+            input,
+            (state) => {
+              signals.push(state);
+            },
+            Effect.succeed([])
+          )
         ),
         Effect.provideService(Clock.Clock, clock),
         Effect.provide(quotaSession(connection))

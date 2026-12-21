@@ -78,11 +78,10 @@ export const monitorReadings = (
     scheduled.length > 0
       ? scheduled
       : samples.filter((sample) => sample.regular === undefined);
-  const providers = new Set(
-    history.at(-1)?.routes.map((route) => route.provider)
-  );
+  const latest = history.at(-1);
+  const providers = new Set(latest?.routes.map((route) => route.provider));
   const state: Status = {
-    asOf: history.at(-1)?.at ?? null,
+    asOf: latest?.at ?? null,
     incidents,
     providers: [...providers].map((provider) => {
       // Legacy samples have no positive cadence evidence. Keep the old
@@ -115,9 +114,21 @@ export const monitorReadings = (
   };
   // Missing evidence confirms neither a disconnect nor a recovery.
   const routes =
-    history.at(-1)?.routes.filter((route) => route.unavailable !== true) ?? [];
-  const warning = planningWarning(history.at(-1));
+    latest?.routes.filter((route) => route.unavailable !== true) ?? [];
+  // A missing writer answer withholds the last balance. It cannot itself
+  // prove a provider outage. Still alarm if this capture stops arriving.
+  const unconfirmed = new Set(
+    latest?.routes
+      .filter(
+        (r) =>
+          r.unavailableReason === "writer_unconfirmed" &&
+          observedInTime(r, latest.at, now, DEFAULT_MAX_SAMPLE_GAP_MS)
+      )
+      .map((r) => r.provider)
+  );
+  const warning = planningWarning(latest);
   return {
+    unconfirmed,
     planningWarning: warning,
     status: state,
     routes,

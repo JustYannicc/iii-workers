@@ -20,7 +20,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
     const expected = scopeOf(input);
     // Readiness and inventory may have waited past the next minute.
     const through = now;
-    const { status, routes, current, planningWarning } =
+    const { status, routes, current, planningWarning, unconfirmed } =
       yield* latestForMonitor(input, "scheduled", through).pipe(
         Effect.tapError((error) =>
           isInvalidCapture(error)
@@ -56,6 +56,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
     return {
       status,
       planningWarning,
+      unconfirmed,
       routes,
       current,
       input,

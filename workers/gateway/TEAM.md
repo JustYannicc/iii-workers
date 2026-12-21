@@ -110,6 +110,8 @@ If the vault stored the replacement but the writer lost the reply or stopped bef
 
 A killed writer or proxy, a takeover from a frozen writer or a lost reply can leave a claim without a confirmed replacement. The provider may have invalidated the previous grant before its answer arrived. Following an unclean stop, use the query below once the next writer has recovered. The packaged supervisor leaves Gateway stopped. With a compatible Gateway, you can also check sign-in status for eligible slots. If a renewal remains uncertain after recovery, the writer could not prove the commit. The slot stays out of routing and the proxy reports it as unavailable. Stop the old writers, reconcile the record as described below and sign in again for a lost grant. Never restore an old grant or repeat the exchange.
 
+With managed quota sampling enabled, the sampler checks with the writer once per snapshot. Only the writer reads the journal. It identifies unreconciled uncertain refreshes by configured slot position and a private occurrence alias that survives writer replacement. A hold overrides a cached healthy reading immediately. Without a hold an account that became unusable can still read healthy for up to 120 seconds. If the writer cannot confirm the state, subscription quota is unknown for that capture. A missing answer alone opens no incident. See [Watch](../watch/README.md) for notice delivery and recovery.
+
 To inspect held slots as an operator, read only the slot and phase.
 
 ```sql
