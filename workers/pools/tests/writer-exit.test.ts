@@ -8,6 +8,10 @@ const cases = [
   ["lease", "WriterLeaseUnavailable: acquire timeout"],
   ["startup", "TeamUnavailable:"],
 ] as const;
+const deadlines = [
+  ["freshness", 82],
+  ["shutdown", 83],
+] as const;
 const results = new Map<string, ReturnType<typeof spawnSync>>();
 beforeAll(() => {
   for (const [action] of cases) {
@@ -20,7 +24,24 @@ beforeAll(() => {
       )
     );
   }
+  for (const [action] of deadlines) {
+    results.set(
+      action,
+      spawnSync(
+        process.execPath,
+        [path.join(import.meta.dirname, "signal-exit.ts"), action],
+        { env: { POOL_DRAIN_MS: "1" }, encoding: "utf-8", timeout: 10_000 }
+      )
+    );
+  }
 });
+
+test.each(deadlines)(
+  "the earlier %s deadline keeps exit %i even with a latched fault",
+  (action, expected) => {
+    assert.equal(results.get(action)?.status, expected);
+  }
+);
 
 test.each(cases)(
   "a %s failure without a latched fault keeps exit 1",
