@@ -76,24 +76,37 @@ export const arrange = Effect.fnUntraced(function* setup(
     );
   const drain = { accounts: [account], liveHolds, drainMs: 200 };
   const audit = yield* accountAudit(token, drain);
-  const router = makeRouter({
-    pool,
-    generation: token.generation,
-    check: check(token),
-    grantExclusions: exclusions,
-    key: Redacted.make(randomUUID()),
-    inventory: Effect.succeed(
-      multipleProviders
-        ? [route, { ...route, provider: "other", model: "second" }]
-        : [route]
-    ),
-    maxQueue: 2,
-    maxWaitMs: 1000,
-    pinMs: 300_000,
-    maxAgeMs: 60_000,
-  });
+  // Every owner of the pool shares the route key, as a restarted gateway does.
+  const key = Redacted.make(randomUUID());
+  const routerFor = (owned: typeof token) =>
+    makeRouter({
+      pool,
+      generation: owned.generation,
+      check: check(owned),
+      grantExclusions: exclusions,
+      key,
+      inventory: Effect.succeed(
+        multipleProviders
+          ? [route, { ...route, provider: "other", model: "second" }]
+          : [route]
+      ),
+      maxQueue: 2,
+      maxWaitMs: 1000,
+      pinMs: 300_000,
+      maxAgeMs: 60_000,
+    });
+  const router = routerFor(token);
   yield* router.initialize;
   yield* router.recover;
+  // A later owner of the same pool, with route state of its own generation.
+  // The caller releases the earlier lease first.
+  const nextOwner = Effect.gen(function* nextOwner() {
+    const next = yield* owner();
+    const nextRouter = routerFor(next);
+    yield* nextRouter.initialize;
+    yield* nextRouter.recover;
+    return next;
+  });
   const admitModel = (model: string) =>
     router.admit(
       {
@@ -124,6 +137,8 @@ export const arrange = Effect.fnUntraced(function* setup(
       countHolds(token, account).pipe(Effect.andThen(exclusions))
     ),
     takeover,
+    nextOwner,
+    pool,
     poll,
     drain,
     calls: () => calls,

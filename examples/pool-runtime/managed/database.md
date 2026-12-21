@@ -117,7 +117,7 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_ledger | gateway_usage_writer.generation | SELECT(generation) only | Ledger usage report | init or grant-restart-coverage |
 | pool_writer | gateway_policy_audit | Owner, SELECT, INSERT | Pools | Pools startup |
 | pool_sampler | gateway_route_state, gateway_policy_audit | SELECT on route state, MAINTAIN on policy audit for SHARE lock | Sampler | grant-sampling |
-| pool_writer | pool_account_audit | Owner, SELECT, INSERT, UPDATE including SELECT for grant drains | Pools | Pools startup |
+| pool_writer | pool_account_audit | Owner, SELECT, INSERT, UPDATE including SELECT for grant drains | Pools | Pools startup, which also adds `disconnect_actor` and widens the phase check; both additive, so the previous release still reads and writes it |
 | pool_writer | pool_admin_audit | Owner, INSERT | Pools | First administrator audit |
 | pool_writer | gateway_usage_takeovers | Owner, INSERT | Pools | First takeover |
 | pool_writer | gateway_outbox and gateway_pending index | Owner, SELECT, INSERT, UPDATE, DELETE | Pools | Pools startup |

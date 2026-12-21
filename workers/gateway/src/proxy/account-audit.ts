@@ -196,7 +196,8 @@ export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
       account: string;
     }>`SELECT DISTINCT account FROM ${sql.literal(journal.schema)}.pool_account_audit
       WHERE pool=${pool}
-      AND (phase='disconnected' OR outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
+      AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
+        OR (outcome='uncertain' AND reconciled_at IS NULL))`;
     return rows.map(({ account }): Slot => ({
       provider: anyProvider,
       account,
@@ -254,7 +255,8 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
             phase: string;
           }>`SELECT phase FROM ${journal.table}
           WHERE pool=${token.pool} AND account=${account}
-          AND (phase='disconnected' OR outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
+          AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
+        OR (outcome='uncertain' AND reconciled_at IS NULL))`;
           if (rows.some((row) => row.phase !== "disconnected")) {
             return "blocked" as const;
           }
@@ -350,7 +352,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
             (id,pool,generation,account,operation,phase)
             VALUES (${created},${token.pool},${token.generation},${account},${operation},${drain ? "draining" : "pending"})
             ON CONFLICT (pool,account)
-            WHERE phase <> 'disconnecting' AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))
+            WHERE outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL)
             DO NOTHING RETURNING id`;
             if (rows.length !== 1) {
               return yield* blocked;

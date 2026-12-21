@@ -291,8 +291,19 @@ test.each(["before", "during"])(
         const { next, vault, sql } = yield* renewal;
         // Even if the database clock moved backwards, a deliberate hold wins
         // over an exact match to the last sealed replacement.
-        const hold = sql`INSERT INTO pool_account_audit(id,pool,generation,account,operation,phase,started_at,disconnect_actor)
-    VALUES (${randomUUID()},${next.pool},1,'one','account.retire','disconnecting',clock_timestamp()-interval '1 day',${randomUUID()})`;
+        // As a disconnect takes a hold: the slot's one open row, after
+        // reconciling the renewal's own in the same transaction.
+        const hold = sql.withTransaction(
+          sql`UPDATE pool_account_audit SET outcome='uncertain',
+    resolved_at=COALESCE(resolved_at,clock_timestamp()),reconciled_at=clock_timestamp()
+    WHERE pool=${next.pool} AND account='one'
+    AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`.pipe(
+            Effect.andThen(
+              sql`INSERT INTO pool_account_audit(id,pool,generation,account,operation,phase,started_at,disconnect_actor)
+    VALUES (${randomUUID()},${next.pool},1,'one','account.retire','disconnecting',clock_timestamp()-interval '1 day',${randomUUID()})`
+            )
+          )
+        );
         if (when === "before") {
           yield* hold;
         } else {
