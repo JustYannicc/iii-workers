@@ -1,15 +1,10 @@
-// How each MCP server's accounts read on the Connections page (connect::mcp-accounts::list): from
-// mcp-client's servers, joined with the entries it keeps for connect and connect's own records. An
-// entry of the service's name that mcp-client does not keep for connect was set up by hand there:
-// it is shown and never acted on, and so is one connect added that a hand-made entry collides
-// with. Whether agent-guard denies agents the service's tools is said per service.
+// Read one snapshot for both kinds of account. Only managed entries can carry grants.
 import { Effect, Option } from "effect";
 import { implement } from "iii-effect";
 
 import { mcpAccountsList, STOCK_READ_TIMEOUT_MS } from "./contracts.ts";
 import type {
   McpAccess,
-  McpAccountRefused,
   McpAccountState,
   McpRemovalStep,
 } from "./contracts.ts";
@@ -17,7 +12,6 @@ import {
   entryOf,
   findManaged,
   interruptedPut,
-  mcpAccounts,
   mcpServices,
   serviceIds,
 } from "./mcp-account-records.ts";
@@ -25,14 +19,10 @@ import type {
   KeptMcpAccountRecord,
   McpService,
 } from "./mcp-account-records.ts";
-import {
-  guardAnswer,
-  managedSnapshot,
-  serversList,
-} from "./mcp-client-calls.ts";
-import type { Managed } from "./mcp-client-calls.ts";
+import type { guardAnswer, Managed } from "./mcp-client-calls.ts";
 import { accessForPage, revisionOf } from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
+import { inventory } from "./mcp-inventory.ts";
 import { labelOf, ofService, stateOf } from "./mcp-names.ts";
 import { templateProblem } from "./mcp-oauth.ts";
 
@@ -45,33 +35,6 @@ interface Shown {
   readonly state: McpAccountState;
   readonly removal_incomplete?: typeof McpRemovalStep.Type;
 }
-
-/**
- * What mcp-client answered: the answer, none when it could not be checked, too old, or not letting
- * connect keep entries.
- */
-type Answer<A> = Option.Option<A> | "unsupported" | "not_managing";
-
-const tried = <A, R>(
-  effect: Effect.Effect<A, McpAccountRefused, R>
-): Effect.Effect<Answer<A>, never, R> =>
-  effect.pipe(
-    Effect.map(Option.some),
-    // Swallowed on purpose: the row says mcp-client could not be checked, or is too old.
-    Effect.catchTag("McpAccountRefused", ({ code }) =>
-      Effect.succeed<Answer<A>>(
-        code === "unsupported" || code === "not_managing"
-          ? code
-          : Option.none<A>()
-      )
-    )
-  );
-
-/** The answer when there is one. */
-const answerOf = <A>(answer: Answer<A>): Option.Option<A> =>
-  answer === "unsupported" || answer === "not_managing"
-    ? Option.none()
-    : answer;
 
 /** Who an entry is: added here, set up by hand, or added here with a hand-made entry on its name. */
 const byOf = (
@@ -143,20 +106,6 @@ const accountsOf = (
     });
 };
 
-/** Whether mcp-client answered both lists, could not be checked, or is too old to keep entries. */
-const reachOf = (
-  listed: Answer<unknown>,
-  managed: Answer<unknown>
-): "ready" | "cant_check" | "unsupported" | "not_managing" => {
-  if (Option.isNone(answerOf(listed))) {
-    return "cant_check";
-  }
-  if (managed === "unsupported" || managed === "not_managing") {
-    return managed;
-  }
-  return Option.isSome(managed) ? "ready" : "cant_check";
-};
-
 /** Whether agent-guard covers the service's accounts: ready, missing, or unknown when away. */
 const guardOf = (answer: Effect.Success<typeof guardAnswer>, service: string) =>
   Option.match(answer, {
@@ -170,17 +119,17 @@ const guardOf = (answer: Effect.Success<typeof guardAnswer>, service: string) =>
 export const mcpAccountsListLive = implement(mcpAccountsList, () =>
   Effect.gen(function* listMcpAccounts() {
     const declared = yield* mcpServices;
-    if (declared.length === 0) {
-      return { services: [] };
-    }
     const ids = yield* serviceIds;
-    const records = yield* mcpAccounts.list;
-    const [listed, managed] = yield* Effect.all(
-      [tried(serversList), tried(managedSnapshot)],
-      { concurrency: "unbounded" }
-    );
-    const snapshot = Option.getOrUndefined(answerOf(managed));
-    const guard = yield* guardAnswer;
+    const {
+      absent,
+      listed,
+      snapshot,
+      guard,
+      records,
+      reach,
+      manual,
+      conflicts,
+    } = yield* inventory;
     const rows = [];
     for (const service of declared) {
       const problem = templateProblem(
@@ -188,18 +137,27 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
         entryOf(service),
         snapshot?.templates
       );
-      const reach = reachOf(listed, managed);
       const issue = problem === "changed" ? "not_managing" : problem;
       const kept = snapshot?.servers ?? [];
       const local = records.filter((record) => record.service === service.id);
-      const shown = accountsOf(service, ids, local, answerOf(listed), kept);
+      const shown = accountsOf(service, ids, local, listed, kept).map(
+        (row): Shown =>
+          conflicts.has(row.server)
+            ? { ...row, by: "conflict", state: "unknown" }
+            : row
+      );
       // Bound the entire batch. Slow binding reads must leave sign-in and Stop available.
       const checked = yield* Effect.forEach(
         shown,
         (row) =>
           Effect.gen(function* withAccess() {
             const record = local.find(({ server }) => server === row.server);
-            if (!record || !snapshot || row.state !== "connected") {
+            if (
+              !record ||
+              !snapshot ||
+              row.by !== "connect" ||
+              row.state !== "connected"
+            ) {
               return row;
             }
             const access = yield* accessForPage(service, record, snapshot);
@@ -215,6 +173,15 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
         service: service.id,
       });
     }
-    return { services: rows };
+    return {
+      services: rows,
+      manual_status:
+        Option.isSome(listed) || (absent && declared.length === 0)
+          ? ("ready" as const)
+          : ("cant_check" as const),
+      manual: [...manual.values()]
+        .map(({ row }) => row)
+        .toSorted((a, b) => a.server.localeCompare(b.server)),
+    };
   })
 );

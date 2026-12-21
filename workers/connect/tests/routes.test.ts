@@ -633,8 +633,9 @@ const servedFunctions = (
 
 const mcpClient = (seen: string[]) =>
   serve(
-    implement(mcpLoginStart, ({ server }) =>
+    implement(mcpLoginStart, (input) =>
       Effect.sync(() => {
+        const server = "server" in input ? input.server : input.manual_server;
         seen.push(`start ${server}`);
         return {
           authorize_url: `https://mcp.linear.example.com/authorize?server=${server}`,
