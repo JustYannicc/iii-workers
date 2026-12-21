@@ -138,7 +138,7 @@ test.each(handoverRoutes)(
     assert.deepEqual(fields.at(-1), expected);
     assert.deepEqual(seen, [route.path]);
     assert.equal(gate.attempts, 1);
-    assert.equal(gate.records.length, 1);
+    assert.equal(gate.records.length, route.bearer === "tools" ? 0 : 1);
     for (const event of gate.records) {
       assert.partialDeepStrictEqual(event, {
         managed: true,
