@@ -5,15 +5,24 @@ import { SqlClient } from "effect/sql";
 import { counts, digest } from "./keys.ts";
 import type { Transaction } from "./keys.ts";
 
+// The last committed administrator action is the reporting boundary.
+// Use the audit's existing clock and bind it to the checksum so losing
+// that row cannot expose earlier usage. Keep the original encoding until
+// the first reset.
+export const baseline = (sql: SqlClient.SqlClient) =>
+  sql`(SELECT at_ms FROM access_audit WHERE action='enrollment.rebaseline'
+    ORDER BY sequence DESC LIMIT 1)`;
+
 // Same order and encoding as the restore check. The directory keeps the
 // expected digest separately from the rows, including for an empty history.
 export const enrollmentDigest = (sql: SqlClient.SqlClient) =>
-  sql`(SELECT encode(sha256(convert_to(coalesce(string_agg(
+  sql`(SELECT encode(sha256(convert_to(
+    coalesce('from:' || ${baseline(sql)}::text || '|', '') || coalesce(string_agg(
     encode(convert_to(team,'UTF8'),'hex') || ':' || at_ms || ':' || enrolled,
     ',' ORDER BY team COLLATE "C", at_ms), ''), 'UTF8')), 'hex')
     FROM access_enrollment)`;
 
-const history = Effect.gen(function* readDigest() {
+export const history = Effect.gen(function* readDigest() {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     value: string;
@@ -54,7 +63,7 @@ export const recordCounts = (
     }
     if (!intact) {
       // Preserve legacy backups without letting a damaged verified store
-      // pass the restore check. Neither state can restart tracking.
+      // pass the restore check. Only an operator can restart tracking.
       return expected === undefined || expected === "unverified"
         ? "unverified"
         : null;

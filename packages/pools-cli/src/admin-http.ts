@@ -8,6 +8,7 @@ import {
   routeUnavailable,
 } from "./access.ts";
 import type { Runtime } from "./access.ts";
+import type { RebaselineCommand } from "./rebaseline.ts";
 
 const routes = {
   start: ["/access/v1/admin/start", 10_000],
@@ -29,6 +30,7 @@ export interface AdminSession {
     body: Schema.Json
   ) => Promise<Schema.Json>;
   readonly containsSecret: (text: string) => boolean;
+  readonly rebaselineEnrollment: (command: RebaselineCommand) => void;
 }
 export const unconfirmed = (route: Route) => {
   const messages: Partial<Record<Route, string>> = {

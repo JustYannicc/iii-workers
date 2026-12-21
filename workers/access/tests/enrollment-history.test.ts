@@ -7,7 +7,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { test } from "vitest";
 
 import { readDaily } from "../src/daily.ts";
-import { recordCounts } from "../src/enrollment.ts";
+import { history, recordCounts } from "../src/enrollment.ts";
 import { issue, login, verify } from "../src/keys.ts";
 import type { Transaction } from "../src/keys.ts";
 import { store } from "../src/store.ts";
@@ -179,6 +179,35 @@ test.each(["deleted", "changed", "legacy"])(
         }
         yield* directory.transact(join);
         yield* directory.transact((tx) => verify(tx, key, "verify"));
+        assert.equal((yield* Effect.flip(read)).reason, "incomplete_history");
+      })
+    );
+  }
+);
+
+test.each([
+  { cutoff: day, expected: [null, 3, 3, 4] },
+  { cutoff: day + 1, expected: [null, null, 3, 4] },
+])(
+  "only full days starting at or after $cutoff use the fresh count",
+  async ({ cutoff, expected }) => {
+    await run(
+      Effect.gen(function* fullDays() {
+        const { sql, directory, read } = yield* fixture;
+        yield* directory.initialize;
+        yield* sql`DELETE FROM access_enrollment`;
+        yield* sql`INSERT INTO access_enrollment VALUES
+        ('former', 1, 50), ('blue', 1, 7),
+        ('blue', ${cutoff}::bigint, 3), ('blue', ${3 * day}::bigint, 4)`;
+        yield* sql`INSERT INTO access_audit (at_ms,actor,action,target)
+        VALUES (${cutoff}::bigint, 'admin', 'enrollment.rebaseline', 'usage')`;
+        const checksum = yield* history;
+        yield* sql`UPDATE access_directory SET document=jsonb_set(document::jsonb,'{enrollmentDigest}',to_jsonb(${checksum}::text))::text`;
+        assert.deepEqual(
+          (yield* read).days.map(({ total }) => total),
+          expected
+        );
+        yield* sql`DELETE FROM access_audit WHERE action='enrollment.rebaseline'`;
         assert.equal((yield* Effect.flip(read)).reason, "incomplete_history");
       })
     );

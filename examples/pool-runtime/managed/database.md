@@ -109,7 +109,8 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_access | pool_access.events_admin_outbox view | INSERT(operation, outcome) | Access | init |
 | pool_writer | public.events_admin_outbox | INSERT(operation, outcome), SELECT, UPDATE(attempts, retry_at), DELETE | Pools | init |
 | pool_access | pool_access.access_directory, pool_access.access_enrollment | Owner, SELECT, INSERT, UPDATE | Access | Access startup |
-| pool_access | pool_access.access_audit and identity sequence | Owner, INSERT | Access | Access startup |
+| pool_access | pool_access.access_audit and identity sequence | Owner, SELECT, INSERT | Access | Access startup |
+| pool_access | Existing directory, enrollment, audit and lease view | Existing owner and lease lock rights, no new grants | [rebaseline-enrollment](release.md#6-recover-unverified-enrollment-history) with administrator sign-in | Explicit recovery only |
 | pool_watch | pool_access.access_enrollment via pool_watch.access_enrollment | SELECT | Watch | grant-enrollment and link-enrollment |
 | pool_writer | gateway_route_state | Owner, SELECT, INSERT, UPDATE | Pools | Pools startup |
 | pool_owner | gateway_usage_writer | Owner | Setup | init |

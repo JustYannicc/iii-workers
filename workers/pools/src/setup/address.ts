@@ -34,7 +34,7 @@ export const privateFile = (file: string | undefined, maxBytes: number) => {
   }
 };
 
-const databaseAddress = (value: string) => {
+export const databaseAddress = (value: string) => {
   if (value !== value.trim() || value.length > 8192) {
     throw new Error("Invalid database address");
   }
