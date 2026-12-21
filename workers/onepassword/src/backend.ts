@@ -50,7 +50,12 @@ export const parseReference = (reference: string) => {
 export const VAULT_REMEMBERED_MS = 10 * 60_000;
 const vaultFound = new WeakMap<
   object,
-  { readonly at: number; readonly name: string; readonly vault: Vault }
+  {
+    readonly at: number;
+    readonly name: string;
+    readonly token: string;
+    readonly vault: Vault;
+  }
 >();
 
 /**
@@ -65,16 +70,18 @@ export const vaultNamed = (wanted: string, fresh = false) =>
     }
     const store = yield* OnePassword;
     const known = vaultFound.get(store);
+    const token = store.tokenTag();
     if (
       !fresh &&
       known !== undefined &&
       known.name === name &&
+      known.token === token &&
       Date.now() - known.at < VAULT_REMEMBERED_MS
     ) {
       return known.vault;
     }
     const found = yield* listedVault(name);
-    vaultFound.set(store, { at: Date.now(), name, vault: found });
+    vaultFound.set(store, { at: Date.now(), name, token, vault: found });
     return found;
   });
 
@@ -315,6 +322,17 @@ const vaultReason = (wanted: string, again: boolean) =>
     )
   );
 
+// A cached success cannot speak for a throttled read. A local refusal must not
+// advance the time of the last provider check or delay the first recovery probe.
+const readLimit = (store: ItemStore, token: boolean, wanted: string) => {
+  const limit = token && wanted.trim() !== "" ? store.readLimit() : undefined;
+  if (limit) {
+    recentStatus.delete(store);
+    lastFresh.delete(store);
+  }
+  return limit;
+};
+
 export const statusLive = implement(status, (input) =>
   Effect.gen(function* check() {
     const log = yield* EvlogLogger;
@@ -324,6 +342,19 @@ export const statusLive = implement(status, (input) =>
     const token = tokenState === "present";
     const key = `${tokenState}|${store.tokenTag()}|${wanted.trim()}`;
     const fresh = input.fresh === true && token;
+    const limit = readLimit(store, token, wanted);
+    if (limit?.blocked === true) {
+      const held = {
+        reachable: false,
+        reason: "rate_limited",
+        token,
+        vault: true,
+      } as const;
+      log.set({ vault: { cached: true, reason: held.reason } });
+      return fresh
+        ? { ...held, checked_at: new Date(limit.at).toISOString() }
+        : held;
+    }
     // A fresh call within the window gets the last fresh look; a plain one the kept status.
     const remembered = fresh
       ? keptFor(lastFresh, store, key, FRESH_AT_MOST_EVERY_MS)
@@ -332,9 +363,10 @@ export const statusLive = implement(status, (input) =>
     const again = fresh && remembered === undefined;
     const looked = Date.now();
     const reason: Reason = token
-      ? (remembered?.reason ?? (yield* vaultReason(wanted, again)))
+      ? (remembered?.reason ??
+        (yield* vaultReason(wanted, again || limit !== undefined)))
       : tokenState;
-    if (token && remembered === undefined) {
+    if (token && remembered === undefined && reason !== "rate_limited") {
       const at = Date.now();
       recentStatus.set(store, { at, key, reason });
       if (again) {
@@ -343,7 +375,7 @@ export const statusLive = implement(status, (input) =>
     }
     // A look again that 1Password turned down forgets the vault it had found, as a refused
     // backend call does, so the next put does not reach for it with that access.
-    if (again && reason === "auth_failed") {
+    if (reason === "auth_failed") {
       vaultFound.delete(store);
     }
     const seen = { cached: remembered !== undefined, reason };

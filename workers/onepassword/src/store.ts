@@ -1,31 +1,23 @@
-/* oxlint-disable max-classes-per-file -- the store and the one way it fails. */
 // The 1Password store as the functions see it: list vaults, and create, read and delete one
 // item. `src/sdk.ts` builds it over 1Password's SDK; tests build it over a map. Values
 // are `Redacted` from here on, so a stray log line prints `<redacted>`.
-import { setTimeout as pause } from "node:timers/promises";
 
-import { Context, Data, Effect, Layer, Option, Redacted } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Semaphore,
+} from "effect";
 
-/** Why a call to 1Password failed, as the functions answer it. Never the SDK's own message. */
-export type FailureKind =
-  /** No service account token: not in the environment, and no token file with one. */
-  | "token_missing"
-  /** The token file can be read by other users, so it is not used. */
-  | "token_file_exposed"
-  /** The token was refused, has expired or is malformed. */
-  | "auth"
-  /** No item (or vault) at the given id. */
-  | "not_found"
-  /** The service account may not do this in that vault. */
-  | "permission"
-  | "rate_limited"
-  /** 1Password refused a write because another one changed the vault at the same moment. */
-  | "conflict"
-  | "other";
+import { cooldowns } from "./cooldown.ts";
+import type { Operation } from "./cooldown.ts";
+import { classify, StoreFailed } from "./failures.ts";
 
-export class StoreFailed extends Data.TaggedError("StoreFailed")<{
-  readonly kind: FailureKind;
-}> {}
+export { classify, StoreFailed } from "./failures.ts";
+export type { FailureKind } from "./failures.ts";
 
 export interface Vault {
   readonly id: string;
@@ -71,6 +63,9 @@ export interface ItemStore {
   readonly token: () => TokenState;
   /** A short hash of the token in use now, "" without one: what status remembers its answer by. */
   readonly tokenTag: () => string;
+  readonly readLimit: () =>
+    | { readonly at: number; readonly blocked: boolean }
+    | undefined;
   readonly items: (
     vaultId: string
   ) => Effect.Effect<readonly Overview[], StoreFailed>;
@@ -101,75 +96,12 @@ export class OnePassword extends Context.Service<OnePassword, ItemStore>()(
   "onepassword/OnePassword"
 ) {}
 
-// The SDK's own error classes, by name rather than `instanceof`, so a stand-in or a second copy
-// of the SDK is read the same way.
-const BY_CLASS = new Map<string, FailureKind>([
-  ["AuthExpiredError", "auth"],
-  ["DesktopSessionExpiredError", "auth"],
-  ["RateLimitExceededError", "rate_limited"],
-]);
-
-// What the SDK's messages say, checked in this order.
-const BY_PHRASE: readonly (readonly [FailureKind, readonly string[]])[] = [
-  [
-    "auth",
-    [
-      "service account token",
-      "not authenticated",
-      "unauthorized",
-      "auth expired",
-    ],
-  ],
-  ["not_found", ["not found", "doesn't exist", "does not exist"]],
-  ["permission", ["permission", "forbidden"]],
-  [
-    "rate_limited",
-    [
-      "rate limit",
-      "too many requests",
-      "maximum number of this type of requests",
-    ],
-  ],
-  ["conflict", ["data conflict"]],
-];
-
-/**
- * What a thrown SDK error means. The SDK (0.5) throws plain `Error`s for most failures, so the
- * message is read, lowercased, against the phrases its core uses ("resource not found", "you are
- * not authenticated", "invalid service account token", "you don't have the right permissions").
- * The message itself goes nowhere.
- */
-export const classify = (error: Error): StoreFailed => {
-  if (error instanceof StoreFailed) {
-    return error;
-  }
-  const byClass = BY_CLASS.get(error.constructor.name);
-  if (byClass !== undefined) {
-    return new StoreFailed({ kind: byClass });
-  }
-  const message = error.message.toLowerCase();
-  const kind =
-    BY_PHRASE.find(([, phrases]) =>
-      phrases.some((phrase) => message.includes(phrase))
-    )?.[0] ?? "other";
-  return new StoreFailed({ kind });
-};
-
 /** How often a write that meets a conflict is tried, and the pause before the next try grows by. */
 export const CONFLICT_TRIES = 3;
 export const CONFLICT_PAUSE_MS = 250;
 
 /** A usable token, or why there is none. */
 export type TokenState = "present" | "token_missing" | "token_file_exposed";
-
-/** Waits for `pending` to finish, whatever its outcome: its failure is its own caller's. */
-const settled = async (pending: Promise<unknown>) => {
-  try {
-    await pending;
-  } catch {
-    // Reported to the write that failed; the next one only waits for it.
-  }
-};
 
 /**
  * The store over a port. `connect` makes the client (and signs in). It is asked again after a
@@ -183,103 +115,129 @@ export const storeOver = (
   state: () => TokenState = () =>
     connect === undefined ? "token_missing" : "present",
   stale: () => boolean = () => false,
-  tag: () => string = () => ""
+  tag: () => string = () => "",
+  now: () => number = () => performance.now()
 ): ItemStore => {
+  const reads = Semaphore.makeUnsafe(4);
+  const writes = Semaphore.makeUnsafe(1);
+  let credential: string | undefined;
+  let limits = cooldowns(now);
   let client: Promise<Port> | undefined;
-  const port = async (): Promise<Port> => {
-    if (connect === undefined) {
-      throw new StoreFailed({ kind: "token_missing" });
-    }
-    if (client !== undefined && stale()) {
-      client = undefined;
-    }
-    if (client === undefined) {
-      const made = connect();
-      client = made;
-      made.catch(() => {
-        if (client === made) {
-          client = undefined;
-        }
+
+  // Check again inside the permit, including on each conflict retry. A queued write
+  // must never move to a replacement account.
+  const attempt = async <A>(
+    operation: Operation,
+    expected: string,
+    f: (each: Port) => Promise<A>
+  ) => {
+    const token = state();
+    if (token !== "present" || connect === undefined) {
+      throw new StoreFailed({
+        kind: token === "present" ? "token_missing" : token,
       });
     }
-    return await client;
-  };
-  // 1Password refuses concurrent writes to one vault ("data conflict occurred on the server",
-  // measured with the SDK 0.5: three of four simultaneous creates failed). So this worker writes
-  // one at a time, and a write that still meets a conflict (another client writing the vault)
-  // is tried again, a little later each time.
-  let writing: Promise<unknown> = Promise.resolve();
-  const oneAtATime = async <A>(write: () => Promise<A>): Promise<A> => {
-    const previous = writing;
-    const run = (async () => {
-      await settled(previous);
-      return await write();
-    })();
-    writing = settled(run);
-    return await run;
-  };
-  const retryingConflicts = async <A>(
-    write: () => Promise<A>,
-    attempt = 1
-  ): Promise<A> => {
+    if (expected !== tag()) {
+      throw new StoreFailed({ kind: "auth" });
+    }
+    if (credential !== expected || (client !== undefined && stale())) {
+      client = undefined;
+      credential = expected;
+      limits = cooldowns(now);
+    }
+    const finish = limits.begin(operation);
+    if (!finish) {
+      throw new StoreFailed({ kind: "rate_limited" });
+    }
+    let signingIn = true;
+    let used: Promise<Port> | undefined;
     try {
-      return await write();
-    } catch (error) {
-      const failure = classify(
-        error instanceof Error ? error : new Error(String(error))
-      );
-      if (failure.kind !== "conflict" || attempt >= CONFLICT_TRIES) {
-        throw error;
+      client ??= connect();
+      used = client;
+      const each = await used;
+      signingIn = false;
+      if (client !== used || expected !== tag() || stale()) {
+        throw new StoreFailed({ kind: "auth" });
       }
-      await pause(attempt * CONFLICT_PAUSE_MS);
-      return await retryingConflicts(write, attempt + 1);
+      const answer = await f(each);
+      finish();
+      return answer;
+    } catch (error_) {
+      const error =
+        error_ instanceof Error
+          ? error_
+          : new Error(Predicate.isString(error_) ? error_ : "");
+      const failure = classify(error);
+      if (client === used && (signingIn || failure.kind === "auth")) {
+        client = undefined;
+      }
+      finish(
+        failure.kind === "rate_limited"
+          ? { message: error.message, signingIn }
+          : undefined
+      );
+      throw failure;
     }
   };
-  const writeOnce = async <A>(write: () => Promise<A>) =>
-    await oneAtATime(async () => await retryingConflicts(write));
-  const use = <A>(f: (each: Port) => Promise<A>) =>
-    Effect.tryPromise({
-      // What a promise rejects with is not typed; anything but an Error becomes one.
-      catch: (thrown) =>
-        classify(thrown instanceof Error ? thrown : new Error(String(thrown))),
-      try: async () => await f(await port()),
-    }).pipe(
-      // A token 1Password refuses now (revoked, expired) is not kept: the next call signs in
-      // again, with whatever token is there by then.
-      Effect.tapError((failure) =>
-        Effect.sync(() => {
-          if (failure.kind === "auth") {
-            client = undefined;
-          }
-        })
-      )
-    );
+
+  // Only a confirmed write conflict is retried. Even an interrupted call holds its
+  // permit until the SDK promise settles.
+  const use = <A>(operation: Operation, f: (each: Port) => Promise<A>) =>
+    Effect.suspend(() => {
+      const expected = tag();
+      if (
+        credential === expected &&
+        limits.status(operation)?.blocked === true &&
+        state() === "present"
+      ) {
+        return Effect.fail(new StoreFailed({ kind: "rate_limited" }));
+      }
+      const call = Effect.tryPromise({
+        catch: (error) =>
+          error instanceof StoreFailed
+            ? error
+            : new StoreFailed({ kind: "other" }),
+        try: async () => await attempt(operation, expected, f),
+      });
+      if (operation === "read") {
+        return call.pipe(Effect.uninterruptible, reads.withPermits(1));
+      }
+      const write = (count: number): Effect.Effect<A, StoreFailed> =>
+        call.pipe(
+          Effect.catchIf(
+            (failure) => failure.kind === "conflict" && count < CONFLICT_TRIES,
+            () =>
+              Effect.andThen(
+                Effect.sleep(count * CONFLICT_PAUSE_MS),
+                write(count + 1)
+              )
+          )
+        );
+      return write(1).pipe(Effect.uninterruptible, writes.withPermits(1));
+    });
   return {
     create: ({ value, ...item }) =>
       use(
+        "write",
         async (each) =>
-          await writeOnce(
-            async () =>
-              await each.create({ ...item, value: Redacted.value(value) })
-          )
+          await each.create({ ...item, value: Redacted.value(value) })
       ),
-    items: (vaultId) => use(async (each) => await each.items(vaultId)),
+    items: (vaultId) => use("read", async (each) => await each.items(vaultId)),
     read: (vaultId, itemId) =>
-      use(async (each) => await each.read(vaultId, itemId)).pipe(
+      use("read", async (each) => await each.read(vaultId, itemId)).pipe(
         Effect.map(({ tags, value }) => ({
           tags,
           value: Option.fromUndefinedOr(value).pipe(Option.map(Redacted.make)),
         }))
       ),
+    readLimit: () => (credential === tag() ? limits.status("read") : undefined),
     remove: (vaultId, itemId) =>
-      use(async (each) => {
-        await writeOnce(async () => {
-          await each.remove(vaultId, itemId);
-        });
+      use("write", async (each) => {
+        await each.remove(vaultId, itemId);
       }),
     token: state,
     tokenTag: tag,
-    vaults: use(async (each) => await each.vaults()),
+    vaults: use("read", async (each) => await each.vaults()),
   };
 };
 
