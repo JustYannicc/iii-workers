@@ -12,6 +12,12 @@ The managed worker journals every account change before sending it to the vault.
 | `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. A restart marks the claim uncertain and keeps the slot excluded. |
 | `pending`, `uncertain` | The writer could not confirm the result. | Reconcile the slot before using it again. |
 
+A plain vault read has five seconds in total, including admission and secret lookup. If it times out, the vault returns HTTP 403 with an empty body. Probe tickets and writes keep their own deadlines.
+
+If the writer can still run when a renewal fails, it aborts the upstream request and closes the client stream without a terminal event. The takeover test verifies that both sockets close before the database lease expires. The next writer can then acquire the lease, recover the unsettled turn and swap the account.
+
+A frozen writer cannot cancel its upstream request. The example proxy has no whole-stream deadline, so a request using the old credential can overlap the next writer's swap. When the old writer resumes past its freshness window, it discards buffered output and sends no more bytes to the client. Recovery records the interrupted turn without replay. Preventing overlap requires the proxy to end active requests when it replaces a credential or to enforce a deadline that the next writer waits out.
+
 A `draining` row can outlive its writer. If the writer loses its lease and cannot clean up the row, it logs `drain_abandon_failed`. During recovery, the next writer marks the outcome `abandoned` if there was no prior claim, or `uncertain` if there was one.
 
 A drain that gives up returns HTTP 409 with `{"status":"not_rotated","reason":"drain_timeout"}` to the vault client. On a claim, nothing was written and the old credential keeps serving. On a commit, the claim stays and the slot stays excluded: a later matching commit in this generation can finish it, and after a restart it needs reconciliation. The journal's `abandoned` rows show each claim that gave up; how the proxy reports the slot meanwhile is the proxy's own behaviour, described in its README. A quarantined inactive slot prevents startup because retirement cannot be confirmed.

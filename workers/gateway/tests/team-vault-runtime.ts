@@ -128,12 +128,8 @@ export const proveManagedFreshness = Effect.gen(function* staleListener() {
   yield* Fiber.interrupt(service);
 }).pipe(Effect.scoped, Effect.provide(testLayer({ name: "pools" })));
 
-export const managedReads = Effect.gen(function* reads() {
-  const config = configFor(yield* directory);
-  const vault = yield* vaultFixture;
-  const live = yield* Clock.Clock;
-  const clock = yield* TestClock.make();
-  yield* Effect.gen(function* requests() {
+const open = (config: ReturnType<typeof configFor>) =>
+  Effect.gen(function* managedVault() {
     const ready =
       yield* Deferred.make<Effect.Success<ReturnType<typeof recover>>>();
     const runtime = yield* startRuntime({
@@ -147,7 +143,35 @@ export const managedReads = Effect.gen(function* reads() {
     });
     yield* Effect.addFinalizer(() => runtime.fault);
     const state = yield* Deferred.await(ready);
-    yield* state.activate(runtime);
+    return yield* state.activate(runtime);
+  });
+
+export const restorationDeadline = Effect.gen(function* checkDeadline() {
+  const config = configFor(yield* directory);
+  const { backend } = yield* vaultFixture;
+  const clock = yield* TestClock.make();
+  const { restored } = yield* open(config).pipe(Effect.provide(backend));
+  const sql = yield* SqlClient.SqlClient;
+  // PGlite has one connection. Hold it through the grant check and keep
+  // the vault probe unreachable until the check has answered.
+  yield* sql.reserve;
+  const result = yield* Effect.forkChild(
+    restored.pipe(Effect.provideService(Clock.Clock, clock)),
+    { startImmediately: true }
+  );
+  yield* clock.adjust(999);
+  assert.equal(result.pollUnsafe(), undefined);
+  yield* clock.adjust(1);
+  assert.equal(yield* Fiber.join(result).pipe(Effect.timeout(1000)), false);
+}).pipe(Effect.scoped);
+
+export const managedReads = Effect.gen(function* reads() {
+  const config = configFor(yield* directory);
+  const vault = yield* vaultFixture;
+  const live = yield* Clock.Clock;
+  const clock = yield* TestClock.make();
+  yield* Effect.gen(function* requests() {
+    yield* open(config);
     const claim = { expected: vault.current(), value: envelope() };
     assert.equal(yield* post(config, claim, "missing"), 403);
     assert.equal(vault.swaps(), 0);

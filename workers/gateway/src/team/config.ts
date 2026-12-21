@@ -375,7 +375,6 @@ export const managedConfig = (env: NodeJS.ProcessEnv) => {
       socket === undefined ||
       socket === "" ||
       !pathsNode.isAbsolute(socket) ||
-      socket.includes("\0") ||
       env.GATEWAY_MODE !== undefined ||
       env.POOL_LISTEN !== undefined ||
       lstatSync(socket, { throwIfNoEntry: false }) !== undefined
