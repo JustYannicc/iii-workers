@@ -57,7 +57,11 @@ test.each(cases)(
         assert.equal(missing._tag, "AccountNotFound");
         assert.equal(missing.service, "desk");
         assert.deepEqual(missing.available, available);
-        const url = new URL(missing.sign_in_url);
+        // An ordinary key account's miss carries its sign-in link; a worker-driven miss would not.
+        const signInUrl =
+          "sign_in_url" in missing ? missing.sign_in_url : undefined;
+        assert.ok(signInUrl !== undefined, "the miss carries a sign-in link");
+        const url = new URL(signInUrl);
         assert.equal(url.origin, PUBLIC_URL);
         assert.equal(url.pathname, "/connect/start");
         assert.equal(url.hash, "");
