@@ -1,0 +1,232 @@
+"""Prepare one disposable task on the trusted Linux Docker host."""
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import uuid
+from urllib.parse import urlsplit
+
+from managed.check_layout import validate
+from supervise import unique_fields, watch_zone
+
+WORKERS = ("pools", "access", "watch", "ledger")
+UID = {"engine": 10001, "proxy": 10008, "pools": 10002,
+       "access": 10001, "ledger": 10001, "watch": 10001}
+STATE = "/run/pool/state"
+MANAGER = "ws://127.0.0.1:39869"
+SOCKET_ENTRY = ["python3", "-IBS", "/opt/pool/run_socket.py"]
+NODE_ENTRY = ["node", "/opt/pool/worker/dist/index.js"]
+INPUTS = {
+    "pools": {
+        "POOL_ROUTING_KEY_FILE": "routing.key",
+        "POOL_ACCOUNTS_FILE": "accounts.json",
+        "POOL_EGRESS_FILE": "egress.json",
+        "POOL_WATCH_ALIAS_FILE": "watch-alias.key",
+    },
+    "proxy": {
+        "POOL_VAULT_KEY_FILE": "vault.key",
+        "POOL_ACCOUNTS_FILE": "accounts.json",
+    },
+    "access": {"ACCESS_CONFIG_FILE": "access.json"},
+    "watch": {
+        "POOL_DATABASE_URL_FILE": "watch.dsn",
+        "POOL_WATCH_ALIAS_FILE": "watch-alias.key",
+        "POOL_WATCH_CONFIG_FILE": "watch.json",
+    },
+    "ledger": {
+        "POOL_DATABASE_URL_FILE": "ledger.dsn",
+        "LEDGER_TOOLS_DATABASE_URL_FILE": "tools.dsn",
+    },
+}
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("invalid managed task inputs")
+
+
+def private(path):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        meta = os.fstat(source.fileno())
+        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1
+                and meta.st_uid == os.geteuid() and stat.S_IMODE(meta.st_mode) in (0o400, 0o600))
+        data = source.read()
+        require(data)
+        return data
+
+
+def target(data, role):
+    url = urlsplit(data.decode().strip())
+    require(url.scheme in ("postgres", "postgresql") and url.username == "pool_" + role
+            and url.hostname and len(url.path) > 1 and not url.fragment)
+    require(url.query == "sslmode=verify-full" or
+            (url.hostname == "127.0.0.1" and not url.query))
+    return url.hostname, url.port or 5432, url.path
+
+
+def write(path, data, uid, mode=0o400):
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as out:
+        out.write(data)
+        out.flush()
+        os.fchown(out.fileno(), uid, -1)
+
+
+def bind(source, target, readonly=True):
+    return {"type": "bind", "source": str(source), "target": target,
+            "read_only": readonly, "bind": {"create_host_path": False}}
+
+
+def sampling_inputs(inputs, task, writer, uid, env, volumes):
+    address = private(inputs / "sampler.dsn")
+    require(target(address, "sampler") == writer)
+    inventory = private(inputs / "expected-inventory.json")
+    require(len(inventory) <= 1_048_576)
+    directory = task / "inventory"
+    directory.mkdir(mode=0o700)
+    write(directory / "expected.json", inventory, uid, 0o600)
+    os.chown(directory, uid, -1)
+    write(task / "sampler.dsn", address, uid, 0o600)
+    env.update(POOLS_SAMPLER_DATABASE_URL_FILE="/identity/sampler.dsn",
+               POOLS_EXPECTED_INVENTORY_FILE="/inventory/expected.json")
+    volumes.extend([bind(task / "sampler.dsn", "/identity/sampler.dsn"), bind(directory, "/inventory")])
+
+
+def prepare(inputs, task, pool, drain_ms, sampling=False):
+    require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool))
+    require(task.is_absolute() and task.parent.resolve(strict=True) == task.parent
+            and task.parent.stat().st_uid == os.geteuid()
+            and not task.parent.stat().st_mode & 0o022)
+    require(inputs.is_absolute() and inputs.resolve(strict=True) == inputs and
+            inputs.stat().st_uid == os.geteuid() and stat.S_IMODE(inputs.stat().st_mode) == 0o700)
+    task.mkdir(mode=0o700)
+    require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)))
+    values = {name: private(inputs / name)
+              for name in {"writer.dsn", *(n for files in INPUTS.values() for n in files.values())}}
+    access = json.loads(values["access.json"], object_pairs_hook=unique_fields)
+    zone = watch_zone(inputs / "watch.json")
+    require(isinstance(zone, str) and zone and isinstance(access["databaseUrl"], str))
+    writer = target(values["writer.dsn"], "writer")
+    for role in ("watch", "ledger", "tools"):
+        require(target(values[role + ".dsn"], role) == writer)
+    values.update({
+        "owner": str(uuid.uuid4()).encode("ascii"),
+        "proxy.key": secrets.token_hex(32).encode("ascii"),
+        "admin.key": secrets.token_hex(32).encode("ascii"),
+    })
+    # The host runs the setup commands against the exact same bytes as
+    # the corresponding workers. No setup copy is mounted into a service.
+    for name, data in {
+        "writer.dsn": values["writer.dsn"], "watch.dsn": values["watch.dsn"],
+        "access.dsn": access["databaseUrl"].encode(), "access.json": values["access.json"],
+        "owner": values["owner"], "watch-alias.key": values["watch-alias.key"],
+    }.items():
+        write(task / name, data, os.geteuid())
+    write(task / "pools.dsn", values["writer.dsn"], UID["pools"])
+    services = {}
+    observers = {}
+    for role, uid in UID.items():
+        files = dict(INPUTS.get(role, {}))
+        env = {"III_TELEMETRY_ENABLED": "false", "III_DISABLE_TRACE_PAYLOADS": "1"}
+        volumes = []
+        service = {"environment": env, "volumes": volumes}
+        services[role] = service
+        if role in WORKERS:
+            files["POOL_OWNER_FILE"] = "owner"
+            env["POOL_NAME"] = pool
+            if role != "pools":
+                env["III_URL"] = MANAGER
+                service["network_mode"] = "service:engine"
+                service["entrypoint"] = NODE_ENTRY
+                service["command"] = []
+        if role in ("pools", "engine"):
+            files["EVENTS_ADMIN_KEY_FILE"] = "admin.key"
+        if role in ("pools", "proxy"):
+            files["POOL_PROXY_KEY_FILE"] = "proxy.key"
+            service["entrypoint"] = [*SOCKET_ENTRY, role]
+            service["command"] = []
+        if role in ("pools", "ledger"):
+            env["LEDGER_ZONE"] = zone
+        if sampling and role == "pools":
+            sampling_inputs(inputs, task, writer, uid, env, volumes)
+        if sampling and role == "proxy":
+            env["POOL_PROXY_SNAPSHOT"] = "1"
+        if role == "ledger":
+            env.update(LEDGER_MAINTENANCE="enabled", LEDGER_PRICING="offline")
+        if role == "pools":
+            env.update(POOL_DRAIN_MS=str(drain_ms), POOL_AUDIT_HEALTH=STATE + "/audit.json",
+                       POOL_USAGE_HEALTH=STATE + "/usage.json")
+        if role == "watch":
+            env["POOL_WATCH_HEALTH"] = STATE + "/watch.json"
+        if role in ("pools", "watch"):
+            directory = task / (role + "-health")
+            directory.mkdir(mode=0o700)
+            os.chown(directory, uid, -1)
+            volumes.append(bind(directory, STATE, False))
+            # Each independent reader sees a directory, so atomic replacement
+            # of the file remains visible without remounting it.
+            observers[role + "-observer"] = {
+                "user": f"{uid}:{10004 if role == 'pools' else uid}",
+                "volumes": [bind(directory, "/health")],
+                "cap_drop": ["ALL"], "read_only": True,
+                "security_opt": ["no-new-privileges:true"],
+            }
+        for setting, name in files.items():
+            source = task / (role + "-" + name)
+            write(source, values[name], uid)
+            env[setting] = "/identity/" + name
+            volumes.append(bind(source, env[setting]))
+    write(task / "observers.json", json.dumps({"services": observers}).encode(), os.geteuid())
+    write(task / "task.json", json.dumps({"services": services}).encode(), os.geteuid())
+    return services
+
+
+def check_plan(plan, additions, task):
+    validate(plan)
+    services = plan["services"]
+    require(set(services) == {*UID, "gateway"})
+    for role, service in services.items():
+        require(not any(service.get(field) for field in (
+            "container_name", "ports", "deploy", "profiles", "build", "env_file",
+        )))
+        require(service.get("restart", "no") == "no" and service.get("read_only")
+                and "no-new-privileges:true" in service["security_opt"]
+                and re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", service["image"]))
+        require(not service.get("secrets") and not service.get("configs"))
+        for setting in ("POOLS_SAMPLER_DATABASE_URL_FILE", "POOLS_EXPECTED_INVENTORY_FILE",
+                        "POOL_PROXY_SNAPSHOT"):
+            if setting in service.get("environment", {}):
+                require(setting in additions.get(role, {}).get("environment", {}))
+        if role == "gateway":
+            continue
+        expected = additions[role]
+        require(expected["environment"].items() <= service["environment"].items())
+        if role != "engine":
+            require(service["entrypoint"] == expected["entrypoint"] and not service.get("command"))
+            if role != "proxy":
+                require(service["network_mode"] == "service:engine")
+        wanted = {m["target"]: m for m in expected["volumes"]}
+        if role == "pools":
+            wanted["/private/pools.dsn"] = bind(task / "pools.dsn", "/private/pools.dsn")
+        for mount in service["volumes"]:
+            target = mount["target"]
+            if target in wanted:
+                item = wanted.pop(target)
+                require(mount["source"] == item["source"] and mount["type"] == "bind"
+                        and mount.get("read_only", False) == item["read_only"]
+                        and mount["bind"]["create_host_path"] is False)
+            elif mount["type"] == "bind":
+                source = Path(mount["source"]).resolve(strict=True)
+                require(source != task and task not in source.parents and source not in task.parents)
+                require(role == "engine")
+            else:
+                require(role == "engine" or mount.get("source") in {
+                    "inbound", "outbound", "managed-socket",
+                })
+        require(not wanted)
+    pools = services["pools"]["environment"]
+    require(pools.get("POOL_RENEW_MS", "5000") == "5000" and pools.get("POOL_LEASE_MS", "30000") == "30000")
+    require(pools.get("ACCESS_PORT", "39871") == services["access"]["environment"].get("ACCESS_PORT", "39871"))
+    require(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", pools["POOL_SECRETS_BACKEND"]))
+    return pools["POOL_SECRETS_BACKEND"]

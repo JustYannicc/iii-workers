@@ -6,6 +6,8 @@ This opt-in worker verifies team requests with Access, admits them against pool 
 
 For a managed installation, [prepare the PostgreSQL roles and tables](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/database.md) before starting any worker.
 
+For a prepared Linux release, [start the private managed task](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/supervisor.md). The supervisor verifies recovery, binds Access to the live generation and starts Ledger and Watch before reporting ready.
+
 With no Pools or team settings, the worker registers `pools::status` and reports `ready: false` with reason `stopped` without opening a socket or starting the team runtime. Partial configuration fails startup.
 
 Serving team traffic requires a Linux host with `/usr/bin/python3` and Unix socket peer credentials. Run `pnpm install` at the repository root. Install the Access, Ledger and Events workers from this repository before starting Pools. Use a dedicated operating system account, a private PostgreSQL database for the pool and CLIProxyAPI.

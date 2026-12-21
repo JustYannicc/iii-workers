@@ -280,6 +280,8 @@ def exercise(managed, digest):
 def main():
     if not __debug__:
         raise SystemExit("run with assertions enabled")
+    for name in ("test_managed_launch.py", "test_managed_entry.py", "test_managed_task.py"):
+        run(sys.executable, "-IBS", "-m", "unittest", "discover", "-s", HERE.parents[1], "-p", name)
     if sys.argv[1:] == ["--pull"]:
         run("docker", "pull", IMAGE, timeout=180)
     os.environ.update(POOLS_IMAGE=IMAGE, TEST_IMAGE=IMAGE, STARTUP_CASE="normal")

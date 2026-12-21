@@ -1,0 +1,236 @@
+"""Check task isolation without starting services or requiring elevated privileges."""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlunsplit
+
+from managed import docker_task as docker
+from managed import task_files as files
+
+IMAGE = "example@sha256:" + "a" * 64
+
+
+class TaskFiles(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.inputs = self.root / "inputs"
+        self.inputs.mkdir(mode=0o700)
+        self.task = self.root / "task"
+        for name in {"writer.dsn", *(n for row in files.INPUTS.values() for n in row.values())}:
+            path = self.inputs / name
+            if name.endswith(".dsn"):
+                authority = f"pool_{path.stem}@127.0.0.1"
+                path.write_text(urlunsplit(("postgresql", authority, "/managed", "", "")))
+            else:
+                path.write_bytes(b"synthetic")
+            path.chmod(0o600)
+        (self.inputs / "access.json").write_text('{"databaseUrl":"private-address"}')
+        (self.inputs / "watch.json").write_text('{"policy":{"zone":"UTC"}}')
+        self.base = self.root / "base.json"
+        env = patch.dict(os.environ, POOLS_IMAGE=IMAGE)
+        env.start()
+        self.addCleanup(env.stop)
+        self.driver = docker.DockerTask(self.base, self.inputs, self.task, "example", 90000)
+
+    def prepare(self, task=None):
+        with patch("os.fchown"), patch("os.chown"):
+            return files.prepare(self.inputs, task or self.task, "example", 90000)
+
+    def test_separate_private_inputs_and_replacement(self):
+        services = self.prepare()
+        self.assertNotIn("gateway", services)
+        self.assertNotIn("private-address", (self.task / "task.json").read_text())
+        self.assertEqual((self.task / "access.dsn").read_text(), "private-address")
+        self.assertEqual((self.task / "writer.dsn").read_bytes(), (self.task / "pools.dsn").read_bytes())
+        for role in files.WORKERS:
+            self.assertEqual((self.task / (role + "-owner")).read_bytes(), (self.task / "owner").read_bytes())
+        for name in ("admin.key", "owner", "proxy.key"):
+            path = self.task / ("pools-" + name)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o400)
+        for peer, filename in (("proxy", "proxy.key"), ("engine", "admin.key")):
+            self.assertEqual((self.task / (peer + "-" + filename)).read_bytes(),
+                             (self.task / ("pools-" + filename)).read_bytes())
+        with self.assertRaises(FileExistsError):
+            self.prepare()
+        self.prepare(self.root / "next")
+        for name in ("owner", "pools-admin.key", "proxy-proxy.key"):
+            self.assertNotEqual((self.task / name).read_bytes(), (self.root / "next" / name).read_bytes())
+
+    def test_observer_sees_only_the_readonly_health_directory(self):
+        services = self.prepare()
+        readers = json.loads((self.task / "observers.json").read_bytes())["services"]
+        for role, name in (("pools", "POOL_AUDIT_HEALTH"), ("watch", "POOL_WATCH_HEALTH")):
+            service = services[role]
+            directory = self.task / (role + "-health")
+            self.assertEqual(Path(service["environment"][name]).parent, Path(files.STATE))
+            self.assertFalse(any(directory.iterdir()))
+            self.assertIn(files.bind(directory, files.STATE, False), service["volumes"])
+            self.assertEqual(readers[role + "-observer"]["volumes"], [files.bind(directory, "/health")])
+
+    def test_different_database_is_refused_before_start(self):
+        (self.inputs / "watch.dsn").write_text("postgresql://pool_watch@127.0.0.1/other")
+        with self.assertRaises(ValueError):
+            self.prepare()
+
+    def test_bad_inputs_never_start_a_service(self):
+        for name in ("writer.dsn", "accounts.json", "watch-alias.key", "routing.key", "vault.key"):
+            path = self.inputs / name
+            path.chmod(0o640)
+            with self.assertRaises(ValueError):
+                self.prepare(self.root / ("task-" + name))
+            path.chmod(0o600)
+        (self.inputs / "vault.key").unlink()
+        (self.inputs / "vault.key").symlink_to(self.inputs / "routing.key")
+        with self.assertRaises(OSError):
+            self.prepare()
+
+    def test_no_readiness_on_early_connections(self):
+        self.driver.backend = "backend"
+        members = self.driver.expected().union(files.WORKERS)
+        functions = {"functions": [{"function_id": "watch::status", "worker_name": "watch"}]}
+        for state, registered, ready in (
+            ("waiting", functions, False), ("disabled", functions, False),
+            ("unavailable", functions, False), ("ready", {}, False),
+            ("ready", functions, True),
+        ):
+            with patch.object(self.driver, "workers", return_value=members), \
+                    patch.object(self.driver, "status", return_value={"state": state}), \
+                    patch.object(self.driver, "call", return_value=registered) as call:
+                self.assertEqual(self.driver.registered(), ready)
+                if state == "ready":
+                    call.assert_called_once_with("engine::functions::list", "include_internal=true", "prefix=watch::")
+
+    def test_internal_status_listing_uses_the_pinned_cli_flags(self):
+        self.driver.started["engine"] = "unit"
+        self.driver.backend = "backend"
+        members = self.driver.expected().union(files.WORKERS)
+        with patch.object(self.driver, "workers", return_value=members), \
+                patch.object(self.driver, "status", return_value={"state": "ready"}), \
+                patch.object(self.driver, "docker", return_value=b'{"functions":[]}') as run:
+            self.assertFalse(self.driver.registered())
+            run.assert_called_once_with("exec", "unit", "iii", "--no-update-check",
+                                        "call", "engine::functions::list", "include_internal=true",
+                                        "prefix=watch::", "--engine", files.MANAGER, "--no-follow")
+
+    def test_term_interrupts_a_slow_probe_and_preserves_stop_budgets(self):
+        stopping = threading.Event()
+        timer = threading.Timer(0.1, stopping.set)
+        timer.start()
+        start = time.monotonic()
+        try:
+            with self.assertRaises((subprocess.TimeoutExpired, TimeoutError)):
+                docker.command(sys.executable, "-IBS", "-c", "import time; time.sleep(12)",
+                               timeout=10, stopping=stopping)
+        finally:
+            timer.join()
+        self.assertLess(time.monotonic() - start, 5)
+        for role, seconds in (("watch", 10), ("pools", 96), ("access", 2), ("engine", 8)):
+            self.driver.started[role] = "unit"
+            with patch.object(self.driver, "docker", side_effect=[b"unit", b"exited 0 false"]) as run:
+                self.assertTrue(self.driver.stop(role, seconds, time.monotonic() + 119))
+                self.assertEqual(run.call_args_list[0].args, ("stop", "--time", str(seconds), "unit"))
+
+    def test_stop_inspects_exit_and_reports_forced_stop(self):
+        self.driver.started["watch"] = "unit"
+        with patch.object(self.driver, "docker", side_effect=[b"unit", b"exited 137 false"]):
+            self.assertFalse(self.driver.stop("watch", 10, float("inf")))
+        with patch.object(self.driver, "docker", side_effect=[subprocess.TimeoutExpired("stop", 1), b""]) as run:
+            self.assertFalse(self.driver.stop("watch", 10, float("inf")))
+            self.assertEqual(run.call_args.args, ("kill", "unit"))
+
+    def test_unconfirmed_watch_stop_cannot_trigger_a_graceful_release(self):
+        self.driver.started["pools"] = "writer"
+        self.driver.created = True
+        with patch.object(self.driver, "docker", side_effect=[
+            subprocess.TimeoutExpired("kill", 3), b"running"
+        ]), patch.object(self.driver, "dc") as dc:
+            with self.assertRaises(RuntimeError):
+                self.driver.kill_writer()
+            with self.assertRaises(RuntimeError):
+                self.driver.cleanup()
+            dc.assert_not_called()
+
+    def test_no_start_before_outbox_check(self):
+        with patch.object(self.driver, "dc") as dc, patch.object(self.driver, "setup") as setup, \
+                patch.object(docker, "check_plan", return_value="backend"), \
+                patch.object(docker, "validate_report_zone"), patch("os.fchown"), patch("os.chown"):
+            dc.side_effect = [json.dumps({"name": self.driver.project}).encode(), b""]
+            setup.side_effect = subprocess.CalledProcessError(1, "node")
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.driver.preflight()
+            self.assertFalse(self.driver.created)
+            self.assertEqual(setup.call_args.args, ("outbox.ts",))
+            self.assertEqual(dc.call_count, 2)
+
+    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true", "Linux Compose render in CI")
+    def test_real_compose_merge_without_starting_services(self):
+        additions = self.prepare()
+        base = {
+            name: {"image": IMAGE, "user": "10001:10001", "read_only": True,
+                   "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"]}
+            for name in ("engine", "proxy", "gateway", "access", "watch", "ledger")
+        }
+        base["pools"] = {"environment": {"POOL_SECRETS_BACKEND": "backend"}}
+        self.base.write_text(json.dumps({"services": base}))
+        self.driver.host["POOLS_IMAGE"] = IMAGE
+        plan = json.loads(self.driver.dc("config", "--format", "json"))
+        self.assertEqual(files.check_plan(plan, additions, self.task), "backend")
+        for role, field, value in (("pools", "restart", "always"), ("watch", "network_mode", "host"),
+                                   ("proxy", "entrypoint", ["other"]), ("ledger", "ports", [123])):
+            bad = deepcopy(plan)
+            bad["services"][role][field] = value
+            with self.assertRaises(ValueError):
+                files.check_plan(bad, additions, self.task)
+
+    def test_sampling_is_opt_in_and_private(self):
+        services = self.prepare()
+        self.assertNotIn("POOLS_SAMPLER_DATABASE_URL_FILE", services["pools"]["environment"])
+        self.assertNotIn("POOL_PROXY_SNAPSHOT", services["proxy"]["environment"])
+        self.assertFalse((self.task / "sampler.dsn").exists())
+        dsn = self.inputs / "sampler.dsn"
+        inventory = self.inputs / "expected-inventory.json"
+        inventory.write_text("{}")
+        inventory.chmod(0o600)
+        dsn.write_text("postgresql://pool_sampler@127.0.0.1/other")
+        dsn.chmod(0o600)
+        with patch("os.fchown"), patch("os.chown"):
+            with self.assertRaises(ValueError):
+                files.prepare(self.inputs, self.root / "wrong", "example", 90000, True)
+            dsn.write_text("postgresql://pool_sampler@127.0.0.1/managed?host=example.com")
+            with self.assertRaises(ValueError):
+                files.prepare(self.inputs, self.root / "redirected", "example", 90000, True)
+            dsn.write_text("postgresql://pool_sampler@127.0.0.1/managed")
+            task = self.root / "next"
+            services = files.prepare(self.inputs, task, "example", 90000, True)
+        for role, service in services.items():
+            env = service["environment"]
+            self.assertEqual("POOLS_EXPECTED_INVENTORY_FILE" in env, role == "pools")
+            self.assertEqual("POOLS_SAMPLER_DATABASE_URL_FILE" in env, role == "pools")
+            self.assertEqual(env.get("POOL_PROXY_SNAPSHOT"), "1" if role == "proxy" else None)
+        for name in ("inventory/expected.json", "sampler.dsn"):
+            self.assertEqual((task / name).stat().st_mode & 0o777, 0o600)
+        self.assertIn(files.bind(task / "inventory", "/inventory"), services["pools"]["volumes"])
+
+    def test_sampling_grant_before_any_container(self):
+        self.driver.sampling = True
+        with patch.object(docker, "prepare", return_value={"pools": {"environment": {"LEDGER_ZONE": "UTC"}}}), \
+                patch.object(self.driver, "dc") as dc, patch.object(self.driver, "setup") as setup, \
+                patch.object(docker, "check_plan", return_value="backend"), patch.object(docker, "validate_report_zone"):
+            dc.side_effect = [json.dumps({"name": self.driver.project}).encode(), b""]
+            setup.side_effect = [b"", b"", subprocess.CalledProcessError(1, "node")]
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.driver.preflight()
+            self.assertFalse(self.driver.created)
+            self.assertEqual(setup.call_args.args, ("database.ts", "grant-sampling"))
+            self.assertEqual(setup.call_args.kwargs["role"], "writer")
+            self.assertEqual(dc.call_count, 2)

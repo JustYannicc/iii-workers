@@ -1,0 +1,213 @@
+"""Control a fresh Compose project from the host. No container gets Docker access."""
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import time
+
+from managed.task_files import MANAGER, WORKERS, check_plan, prepare
+from supervise import validate_report_zone
+
+HERE = Path(__file__).resolve().parent
+SETUP = HERE.parents[2] / "workers/pools/src/setup"
+SOCKET = ["python3", "-IBS", "/opt/pool/socket_access.py"]
+ROLES = {"grant-enrollment": "access", "link-enrollment": "watch", "grant-sampling": "writer"}
+
+
+def command(*args, env=None, timeout=5, stopping=None):
+    deadline = time.monotonic() + timeout
+    if timeout <= 0 or (stopping and stopping.is_set()):
+        raise TimeoutError
+    with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as child:
+        try:
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0 or (stopping and stopping.is_set()):
+                    raise subprocess.TimeoutExpired(args, timeout)
+                try:
+                    output, _ = child.communicate(timeout=min(left, 0.1) if stopping else left)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            if child.poll() is None:
+                child.kill()
+        if child.returncode:
+            raise subprocess.CalledProcessError(child.returncode, args)
+        return output.strip()
+
+
+class DockerTask:
+    def __init__(self, base, inputs, task, pool, drain_ms, sampling=False):
+        self.sampling = sampling
+        self.inputs, self.task = inputs, task
+        self.pool, self.drain_ms = pool, drain_ms
+        self.started = {}
+        self.created = False
+        self.release_blocked = False
+        self.probe_stop = None
+        self.backend = None
+        self.project = "managed-" + secrets.token_hex(12)
+        self.compose = ["docker", "compose", "--env-file", os.devnull, "-p", self.project,
+                        "-f", base, "-f", HERE / "compose.yaml", "-f", task / "task.json"]
+        self.host = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"],
+                     "POOLS_IMAGE": os.environ["POOLS_IMAGE"],
+                     "POOLS_DSN_FILE": str(task / "pools.dsn")}
+
+    def dc(self, *args, timeout=5):
+        return command(*self.compose, *args, timeout=timeout, env=self.host, stopping=self.probe_stop)
+
+    def docker(self, *args, timeout=5):
+        return command("docker", *args, timeout=timeout, env=self.host, stopping=self.probe_stop)
+
+    def setup(self, script, *args, role="writer", timeout=10):
+        return command("node", SETUP / script, *args, timeout=timeout, stopping=self.probe_stop, env={
+            "PATH": self.host["PATH"], "POOL_NAME": self.pool,
+            "POOL_OWNER_FILE": str(self.task / "owner"),
+            "POOL_DATABASE_URL_FILE": str(self.task / (role + ".dsn")),
+            "POOL_WATCH_ALIAS_FILE": str(self.task / "watch-alias.key"),
+            "ACCESS_CONFIG_FILE": str(self.task / "access.json"),
+        })
+
+    def preflight(self):
+        additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling)
+        validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
+        plan = json.loads(self.dc("config", "--format", "json", timeout=15))
+        self.backend = check_plan(plan, additions, self.task)
+        if self.dc("ps", "-aq") or plan["name"] != self.project:
+            raise ValueError
+        self.setup("outbox.ts", timeout=20)
+        self.setup("scope.ts", role="watch")
+        if self.sampling:
+            # These writer-owned tables exist only after the first bootstrap.
+            # Refuse before any container can use a sampler login.
+            self.grant("grant-sampling")
+        print("Private inputs, socket declarations and audit table verified.", flush=True)
+
+    def start(self, name):
+        self.created = True
+        self.dc("up", "-d", "--no-deps", "--no-build", "--no-recreate", "--pull", "never",
+                name, timeout=30)
+        self.started[name] = self.container(name)
+
+    def container(self, name):
+        ident = self.dc("ps", "-aq", name).decode("ascii")
+        if not re.fullmatch("[0-9a-f]{64}", ident):
+            raise ValueError
+        return ident
+
+    def live(self):
+        if not self.started:
+            return True
+        rows = self.docker("inspect", "--format", "{{.State.Status}} {{.RestartCount}}",
+                           *self.started.values()).splitlines()
+        return rows == [b"running 0"] * len(self.started)
+
+    def call(self, function, *args):
+        try:
+            raw = self.docker("exec", self.started["engine"], "iii", "--no-update-check",
+                              "call", function, *args, "--engine", MANAGER, "--no-follow")
+            return json.loads(raw)
+        except (ValueError, subprocess.SubprocessError):
+            return {}
+
+    def status(self, name):
+        return self.call(name + "::status")
+
+    def workers(self):
+        return {row["name"] for row in self.call("engine::workers::list").get("workers", [])
+                if row["status"] == "connected"}
+
+    def expected(self):
+        return {"state", "cron", "secrets", "tailscale", "events", self.backend}
+
+    def dependencies(self):
+        names = self.workers()
+        if names.intersection((*WORKERS, "gateway")):
+            raise ValueError
+        return self.expected() <= names
+
+    def registered(self):
+        names = self.workers()
+        if not self.expected().union(WORKERS) <= names or "gateway" in names:
+            return False
+        # SDK connection precedes lease lookup. Watch serves its status
+        # only after monitor setup. Only Gateway may invoke it.
+        if self.status("ledger").get("state") != "ready":
+            return False
+        listing = self.call("engine::functions::list", "include_internal=true", "prefix=watch::")
+        return any(row.get("function_id") == "watch::status" and row.get("worker_name") == "watch"
+                   for row in listing.get("functions", []))
+
+    def proxy_ready(self):
+        try:
+            self.docker("exec", self.started["proxy"], *SOCKET, "published", "proxy")
+            self.docker("exec", self.started["proxy"], "/bin/restrict", "/bin/pool-proxy", "check")
+            return True
+        except subprocess.SubprocessError:
+            return False
+
+    def sockets_ready(self):
+        for role in ("pools", "proxy"):
+            self.docker("exec", self.started[role], *SOCKET, "check", role)
+        return True
+
+    def generation(self):
+        return int(self.setup("generation.ts", timeout=7))
+
+    def grant(self, action):
+        self.setup("database.ts", action, role=ROLES[action], timeout=15)
+
+    def admission(self, generation):
+        with (self.task / "ready").open("x", encoding="ascii") as ready:
+            ready.write(str(generation) + "\n")
+        print(f"Managed pool ready at generation {generation}. Gateway remains stopped.", flush=True)
+
+    def close_admission(self):
+        self.probe_stop = None
+        if self.created:
+            (self.task / "ready").unlink(missing_ok=True)
+
+    def stop(self, name, seconds, deadline):
+        # Recover a container ID even when the command that started it timed out.
+        ident = self.started.get(name) or self.container(name)
+        left = min(seconds, deadline - time.monotonic())
+        try:
+            self.docker("stop", "--time", str(max(0, math.ceil(left))), ident, timeout=left)
+            result = self.docker("inspect", "--format",
+                                 "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}",
+                                 ident, timeout=min(2, deadline - time.monotonic()))
+            return result == b"exited 0 false"
+        except (OSError, subprocess.SubprocessError):
+            self.docker("kill", ident, timeout=2)
+            return False
+
+    def kill_writer(self):
+        self.release_blocked = True
+        ident = self.started.get("pools") or self.container("pools")
+        try:
+            self.docker("kill", "--signal", "KILL", ident, timeout=3)
+        except subprocess.SubprocessError:
+            # The request may have reached Docker, or the writer may have exited.
+            pass
+        if self.docker("inspect", "--format", "{{.State.Status}}", ident) != b"exited":
+            raise RuntimeError
+        self.release_blocked = False
+
+    def cleanup(self):
+        if self.release_blocked:
+            # Compose down would send TERM to the writer first.
+            raise RuntimeError
+        if self.created:
+            # Never delete an application data volume. Only this task's
+            # three ephemeral socket volumes can be retired automatically.
+            self.dc("down", "--timeout", "1", timeout=20)
+            for volume in ("managed-socket", "inbound", "outbound"):
+                name = self.project + "_" + volume
+                if self.docker("volume", "ls", "-q", "--filter", "name=^" + name + "$",
+                               "--filter", "label=com.docker.compose.project=" + self.project):
+                    self.docker("volume", "rm", name)

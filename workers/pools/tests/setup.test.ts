@@ -115,3 +115,25 @@ test("audit preflight refuses absent files without printing the input", () => {
   assert.match(result.stderr, /Keep workers stopped\./u);
   assert.doesNotMatch(result.stderr, /missing|private-writer|private-access/u);
 });
+
+const generation = () =>
+  spawnSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "../src/setup/generation.ts")],
+    {
+      env: { POOL_NAME: "example", POOL_OWNER_FILE: "/missing/private-owner" },
+      encoding: "utf-8",
+      timeout: 10_000,
+    }
+  );
+
+let probe: ReturnType<typeof generation>;
+beforeAll(() => {
+  probe = generation();
+});
+
+test("a missing owner gives no generation or file details", () => {
+  assert.equal(probe.status, 1);
+  assert.equal(probe.stdout, "");
+  assert.equal(probe.stderr, "No verified live generation for this task.\n");
+});

@@ -105,16 +105,25 @@ def bound(role, directory, expected):
     )
 
 
-def publish(role, timeout=180):
+def prepare(role):
     identity(role)
     directory = DIRECTORIES[role]
     initial = private_root(role)
     require(not os.listdir(directory), f"stale entries in {directory}, use a fresh task")
     mount(DIRECTORIES[peer(role)], True)
+    return initial
+
+
+def publish(role, timeout=180, alive=None, initial=None):
+    if initial is None:
+        initial = prepare(role)
+    directory = DIRECTORIES[role]
+    require(private_root(role) == initial, "socket directory replaced")
     print(f"{role} waiting for listeners", flush=True)
     deadline = time.monotonic() + timeout
     expected = set(LISTENERS[role])
     while not bound(role, directory, expected):
+        require(alive is None or alive(), f"{role} exited before listeners were ready")
         require(time.monotonic() < deadline, f"listeners not ready in {directory}")
         time.sleep(0.05)
     # The directory stays private until every listener is restricted.
@@ -148,11 +157,20 @@ def check(role):
     print(f"{role} socket layout verified")
 
 
+def published(role):
+    require(role == "proxy", "only proxy has a server-only readiness check")
+    identity(role)
+    check_side(role, role)
+    print("proxy listeners verified")
+
+
 if __name__ == "__main__":
     try:
         action, role = sys.argv[1:]
         if action == "publish" and role in DIRECTORIES:
             publish(role)
+        elif action == "published" and role == "proxy":
+            published(role)
         elif action == "check" and role in USERS:
             check(role)
         else:

@@ -9,7 +9,7 @@ import path from "node:path";
 
 import { Redacted, Schema } from "effect";
 
-const privateFile = (file: string | undefined, maxBytes: number) => {
+export const privateFile = (file: string | undefined, maxBytes: number) => {
   if (file === undefined || !path.isAbsolute(file)) {
     throw new Error("Missing database file");
   }

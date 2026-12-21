@@ -14,17 +14,19 @@ const root = mkdtempSync(path.join(tmpdir(), "pool-audit-"));
 const config = path.join(root, "access.json");
 const alias = path.join(root, "alias");
 const file = (role: string) => path.join(root, role);
+let pool = "example";
 const run = (name: string, ...args: string[]) => {
+  const defaultRole = name === "scope.ts" ? "pool_watch" : "pool_owner";
   const result = spawnSync(
     process.execPath,
     [path.join(import.meta.dirname, "../src/setup", name), ...args],
     {
       env: {
         POOL_DATABASE_URL_FILE: file(
-          name === "outbox.ts" ? "pool_writer" : "pool_owner"
+          name === "outbox.ts" ? "pool_writer" : defaultRole
         ),
         ACCESS_CONFIG_FILE: config,
-        POOL_NAME: "example",
+        POOL_NAME: pool,
         POOL_WATCH_ALIAS_FILE: alias,
       },
       encoding: "utf-8",
@@ -84,6 +86,11 @@ const proof = async (pgBin: string) => {
   configure("managed");
   const setup = run("database.ts", "init");
   assert.equal(setup.status, 0, setup.stderr);
+  assert.equal(run("scope.ts").status, 0);
+  pool = "example-typo";
+  assert.equal(run("scope.ts").status, 1);
+  pool = "example";
+  console.log("Watch confirmed the installed pool and refused another name.");
   check();
   await query(
     "proof",
