@@ -8,6 +8,7 @@ import manifest from "../package.json" with { type: "json" };
 import { issuer, submit } from "./capture/issuer.ts";
 import { observeWriter } from "./observe-writer.ts";
 import { withQuota } from "./quota.ts";
+import { publishSamplingMode, samplingMode } from "./sampling-mode.ts";
 import { statusLive } from "./status.ts";
 
 export const worker = layer({
@@ -30,14 +31,22 @@ export const poolsWorker = (
         submit(input).pipe(Effect.provide(engine))
       );
       const observations = withQuota(capture, entry);
+      const mode = publishSamplingMode(samplingMode(process.env));
       const audit = auditService(engine);
       const team = managedTeam(
         door,
         (owner, config) =>
-          Effect.all([observations(owner, config), audit(owner, config)], {
-            concurrency: "unbounded",
-            discard: true,
-          }),
+          Effect.all(
+            [
+              mode(owner, config),
+              observations(owner, config),
+              audit(owner, config),
+            ],
+            {
+              concurrency: "unbounded",
+              discard: true,
+            }
+          ),
         observe
       );
       return Layer.mergeAll(serve(statusLive(team)), team.layer);

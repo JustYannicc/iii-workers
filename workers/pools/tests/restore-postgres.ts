@@ -20,8 +20,10 @@ import { accountAudit } from "../../gateway/src/proxy/account-audit.ts";
 import { openOutbox } from "../../gateway/src/team/outbox.ts";
 import { startCluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import type { Cluster } from "../../gateway/tests/acceptance/managed/pg.ts";
+import { inactiveSampling } from "../../watch/src/sampling-mode.ts";
 import { catalog } from "../src/restore/inventory.ts";
 import { layout } from "../src/restore/layout.ts";
+import { writeSamplingMode } from "../src/sampling-mode.ts";
 import { checkCutoffs } from "./restore-cutoffs.ts";
 import { legacyEnrollment, startSource } from "./restore-source.ts";
 import { writerStates } from "./restore-writer.ts";
@@ -247,6 +249,11 @@ const drill = async (cluster: Cluster) => {
   policy(firstBucket, restartFrom);
   run("capture", "managed", "missing_or_live_lease");
   await legacyEnrollment(db, "managed", dir, token);
+  assert.equal(
+    await db.run("pool_writer", writeSamplingMode(token, "off")),
+    true
+  );
+  assert.equal(await db.run("pool_watch", inactiveSampling(token)), "off");
   await db.run("pool_writer", release(token));
   fencedAtMs = Date.now();
   const markerPassword = randomBytes(32).toString("hex");
@@ -329,6 +336,30 @@ const drill = async (cluster: Cluster) => {
   const target = async (sql: string) => await query("restored", sql);
   await clone();
   run("check", "restored");
+  await target("GRANT CONNECT ON DATABASE restored TO pool_writer, pool_watch");
+  const restoredMode = async (owner: typeof token) =>
+    await db.run("pool_watch", inactiveSampling(owner), "restored");
+  assert.equal(await restoredMode(token), undefined);
+  const replacement = await db.run(
+    "pool_writer",
+    acquire(token.pool, randomUUID(), 60_000),
+    "restored"
+  );
+  assert.equal(await restoredMode(replacement), undefined);
+  assert.equal(
+    await db.run(
+      "pool_writer",
+      writeSamplingMode(replacement, "snapshot_only"),
+      "restored"
+    ),
+    true
+  );
+  assert.equal(await restoredMode(replacement), "snapshot_only");
+  await db.run("pool_writer", release(replacement), "restored");
+  console.log(
+    "Restored off mode ignored until the replacement confirms its own mode"
+  );
+  await clone();
   // A legacy writer-owned claim has identical contents. Grants must
   // still be checked separately before starting the restored workers.
   await target("ALTER TABLE gateway_usage_writer OWNER TO pool_writer");
@@ -392,6 +423,11 @@ const drill = async (cluster: Cluster) => {
     [
       "DROP TABLE watch_grant_attempts,watch_grant_decisions,watch_grant_feed",
       "missing_table",
+    ],
+    ["UPDATE pool_sampling_mode SET since_ms=9000000000000", "after_cutoff"],
+    [
+      "UPDATE pool_sampling_mode SET mode='expected'",
+      "managed_content_changed",
     ],
     ["DROP TABLE pool_leases CASCADE", "missing_table"],
     [

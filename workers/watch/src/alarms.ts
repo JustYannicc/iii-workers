@@ -7,10 +7,15 @@ import { WatchUnavailable } from "./failure.ts";
 import type { Signal } from "./incidents.ts";
 import { exceedsBudget } from "./projection.ts";
 import type { Projection, Status } from "./report.ts";
+import type { InactiveSampling } from "./sampling-mode.ts";
 
-interface Flags {
+export interface HealthSample {
   readonly checkedAt: number;
   readonly healthy: boolean;
+  readonly mode?: InactiveSampling;
+}
+
+interface Flags extends HealthSample {
   readonly deliveryFailed: boolean;
 }
 
@@ -27,6 +32,7 @@ export const heartbeat = (file: string, flags: Flags) =>
             checkedAt: flags.checkedAt,
             healthy: flags.healthy,
             deliveryFailed: flags.deliveryFailed,
+            ...(flags.mode && { sampling: "not_configured", mode: flags.mode }),
           }),
           { flag: "wx", mode: 0o600 }
         );
