@@ -366,7 +366,8 @@ const whoIn = (
 };
 
 // Account events identify an account, not which tab finished. Use them as a fallback
-// when the page cannot follow the specific attempt.
+// when the page cannot follow the specific attempt. For a web Reconnect, even a newer
+// check can predate the click, so retry the attempt read instead.
 const unreadable = Atom.family((_attempt: string) => Atom.make(false));
 
 /**
@@ -386,7 +387,7 @@ const accountEvents = consoleRuntime.atom((get) =>
         if (
           event.status !== "removed" &&
           wait?.attempt !== undefined &&
-          !get.once(unreadable(wait.attempt))
+          (wait.webReconnect || !get.once(unreadable(wait.attempt)))
         ) {
           get.refresh(followAttempt(wait.attempt));
           return;
@@ -876,6 +877,10 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         suite: suite.id,
         ...accountOf(clicked),
       };
+      const web = webSignInOf(suite, clicked);
+      if (web?.again === true) {
+        entry.webReconnect = true;
+      }
       if (browser !== undefined && suite.takes !== "web") {
         entry.retry = { kind: clicked.kind, input: clicked.input };
       }
@@ -886,7 +891,6 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           registry.get(opening).filter((each) => each !== suite.id)
         );
       });
-      const web = webSignInOf(suite, clicked);
       if (web !== undefined) {
         yield* signInInPanel(suite, web, panels).pipe(Effect.ensuring(done));
         return;

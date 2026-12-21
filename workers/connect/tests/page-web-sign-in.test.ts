@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { waitFor } from "iii-effect";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
@@ -16,6 +17,7 @@ import type { NotReadyAnswer } from "../ui/src/failure-words.ts";
 import { webSignInOf } from "../ui/src/sign-in-tab.ts";
 import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
+  announcement,
   webReadiness,
   continueSignIn,
   problems,
@@ -211,11 +213,117 @@ test("a web sign-in asks connect, opens the Browser panel on its tab, opens no t
       account: "home",
       attempt: "example-attempt",
       inBrowser: { service: "network" },
+      webReconnect: true,
       name: "Network",
       suite: "network",
     },
   ]);
 });
+
+for (const timing of ["opening", "waiting", "unreadable"] as const) {
+  test(`a list read before Reconnect cannot finish the tab while ${timing}`, async ({
+    onTestFinished,
+  }) => {
+    const rendered: Account = {
+      ...home,
+      status: "connected",
+      checked_at: home.connected_at,
+    };
+    const stale = { ...rendered, checked_at: "2026-03-02T09:00:00Z" };
+    const list = Promise.withResolvers<{ accounts: Account[] }>();
+    const opened = Promise.withResolvers<true>();
+    let reads = 0;
+    let done = false;
+    let unavailable = timing === "unreadable";
+    const client = fakeConsole(
+      connect({
+        "connect::accounts::list": async () => {
+          reads += 1;
+          return reads === 1 ? { accounts: [rendered] } : await list.promise;
+        },
+        "connect::accounts::web-sign-in": async () => {
+          await opened.promise;
+          return ANSWERS.get("connect::accounts::web-sign-in")?.();
+        },
+        "connect::accounts::attempt": () => {
+          if (unavailable) {
+            unavailable = false;
+            throw new Error("Attempt temporarily unavailable");
+          }
+          return done
+            ? { state: "done", service: network.id, account: home.account }
+            : { state: "waiting", service: network.id };
+        },
+      })
+    );
+    const registry = client.registry();
+    onTestFinished(() => {
+      registry.dispose();
+    });
+    registry.mount(waitState);
+    registry.mount(snapshot);
+    const read = async () =>
+      await Effect.runPromise(
+        AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
+      );
+    const before = await read();
+    const [web] = suitesOf([network], before.accounts);
+    const again = web?.accounts[0]?.again;
+    assert.ok(web && again);
+    registry.refresh(snapshot);
+    assert.equal(reads, 2);
+    const start = click(registry, web, again, { panels: panelsSeen() });
+    assert.deepEqual(
+      calledWith(client.calls, "connect::accounts::web-sign-in"),
+      [{ service: network.id, account: home.account, again: true }]
+    );
+    if (timing !== "opening") {
+      opened.resolve(true);
+      await start;
+    }
+    list.resolve({ accounts: [stale] });
+    const after = await read();
+    assert.equal(after.accounts[0]?.checked_at, stale.checked_at);
+    const attempts = () =>
+      calledWith(client.calls, "connect::accounts::attempt");
+    const current = { attempt: "example-attempt" };
+    assert.deepEqual(attempts(), timing === "opening" ? [] : [current]);
+    assert.equal(unavailable, false);
+    const changed = async (at: string) => {
+      await client.fire("connect::accounts::on-changed", {
+        account: home.account,
+        service: network.id,
+        status: "connected",
+        message: "",
+        at,
+      });
+    };
+    await changed(stale.checked_at);
+    if (timing === "opening") {
+      opened.resolve(true);
+      await start;
+    }
+    assert.deepEqual(
+      attempts(),
+      timing === "opening" ? [current] : [current, current]
+    );
+    const [wait] = registry.get(waitState).waiting;
+    assert.equal(wait?.inBrowser?.service, network.id);
+    assert.equal(wait?.attempt, "example-attempt");
+    assert.deepEqual(registry.get(waitState).undo, []);
+    assert.equal(registry.get(waitState).said, null);
+    done = true;
+    await changed("2026-03-03T09:00:00Z");
+    await Effect.runPromise(
+      waitFor(
+        "the current tab to finish",
+        () => registry.get(waitState).waiting.length === 0
+      )
+    );
+    assert.match(registry.get(announcement)?.text ?? "", /is connected/u);
+    assert.equal(registry.get(waitState).said, null);
+  });
+}
 
 test("Continue on the row goes to connect for the waiting account", async () => {
   const console = fakeConsole(connect());

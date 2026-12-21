@@ -8,6 +8,8 @@ import type { Action } from "./suites.ts";
 
 export interface Waiting {
   readonly attempt?: string;
+  /** A check started before Reconnect can still announce the old account's status. */
+  readonly webReconnect?: true;
   readonly retry?: Action;
   readonly suite: string;
   readonly name: string;
@@ -53,6 +55,7 @@ export const nameWaiting = (
 // An account named: its sign-in finishing either way. None named yet (a key or a site the page
 // asks for): an account of the suite connecting, never a scheduled check finding one broken.
 const matches = (entry: Waiting, event: AccountEvent) =>
+  !entry.webReconnect &&
   event.service === entry.suite &&
   (entry.account === undefined
     ? event.status === "connected"
