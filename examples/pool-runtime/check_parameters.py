@@ -6,7 +6,12 @@ from pathlib import Path
 import re
 import subprocess
 
-import yaml
+try:
+    import yaml
+except ModuleNotFoundError as error:
+    if __name__ != "__main__" or error.name != "yaml":
+        raise
+    raise SystemExit("Install PyYAML to check task parameters (tested with 6.0 and 6.0.3).") from None
 
 from assemble import HERE, backend_guard, validate_backend
 
