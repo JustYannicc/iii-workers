@@ -37,6 +37,11 @@ export interface RouteReading {
   readonly windows: readonly WindowReading[];
 }
 
+/** An administrator took this account out on purpose: out of capacity,
+ * still paid for, and no alarm. Any other hold kind is never this. */
+export const withdrawnByAdmin = (route: Pick<RouteReading, "hold">) =>
+  route.hold?.kind === "admin_disconnected";
+
 /** A failed capture carries no routes. Legacy captures have no cadence tag. */
 export interface Reading {
   readonly regular?: boolean;

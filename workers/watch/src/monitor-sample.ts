@@ -46,7 +46,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
       !status.providers.some(
         (p) =>
           p.state === "exhausted" ||
-          p.state === "disconnected" ||
+          (p.state === "disconnected" && p.withdrawn !== "all") ||
           p.state === "stale"
       ) &&
       (!expected ||

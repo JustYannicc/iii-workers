@@ -320,7 +320,8 @@ const recordHealthyMinute = (
   at: number,
   activeSignals: readonly Signal[],
   paused: ReadonlySet<string>,
-  connected: ReadonlySet<string> | undefined
+  connected: ReadonlySet<string> | undefined,
+  withdrawn: ReadonlySet<string>
 ) =>
   Effect.gen(function* recordKnownHealth() {
     const sql = yield* SqlClient.SqlClient;
@@ -346,6 +347,17 @@ const recordHealthyMinute = (
       IncidentRow
     );
     for (const incident of open) {
+      if (
+        incident.kind === "disconnected" &&
+        withdrawn.has(incident.signal_key)
+      ) {
+        // An administrator took the account out on purpose. That is not a
+        // recovery: close the alarm without telling anyone it reconnected.
+        yield* sql`UPDATE watch_incidents SET updated_at = ${at}, state = 'closed',
+          revision = ${incident.revision + 1}
+          WHERE incident_id = ${incident.incident_id} AND state = 'open'`;
+        continue;
+      }
       if (
         (incident.kind === "disconnected" &&
           connected !== undefined &&
@@ -395,6 +407,7 @@ const processProvider = (
   unknown: boolean,
   paused: ReadonlySet<string>,
   connected: ReadonlySet<string> | undefined,
+  withdrawn: ReadonlySet<string>,
   failureCapture: number | undefined
 ) =>
   Effect.gen(function* processProviderSample() {
@@ -417,7 +430,14 @@ const processProvider = (
     if (unknown) {
       return;
     }
-    yield* recordHealthyMinute(provider, at, signals, paused, connected);
+    yield* recordHealthyMinute(
+      provider,
+      at,
+      signals,
+      paused,
+      connected,
+      withdrawn
+    );
   });
 
 /**
@@ -438,6 +458,8 @@ export const evaluate = (input: {
   /** Missing evidence for one kind must not hide unrelated recoveries. */
   /** When observing inventory, only confirmed connections can clear a disconnect. */
   readonly connected?: ReadonlySet<string>;
+  /** Accounts an administrator disconnected on purpose: their disconnect alarm closes quietly. */
+  readonly withdrawn?: ReadonlySet<string>;
   readonly paused?: ReadonlyMap<string, ReadonlySet<string>>;
 }) =>
   Effect.gen(function* evaluateSignals() {
@@ -477,6 +499,7 @@ export const evaluate = (input: {
           !input.observedProviders.includes(provider),
         input.paused?.get(provider) ?? new Set<string>(),
         input.connected,
+        input.withdrawn ?? new Set<string>(),
         input.failureCaptures?.get(provider)
       );
     }

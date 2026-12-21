@@ -99,8 +99,9 @@ export const monitorReadings = (
         paid,
         state: health,
         unit,
+        withdrawn,
       } = row;
-      return {
+      const shown = {
         deficit,
         exhaustionAt,
         healthy,
@@ -110,6 +111,7 @@ export const monitorReadings = (
         state: health,
         unit,
       };
+      return withdrawn === undefined ? shown : { ...shown, withdrawn };
     }),
   };
   // Missing evidence confirms neither a disconnect nor a recovery.
@@ -142,9 +144,16 @@ export const inventoryKnown = (status: Status, expected?: MonitorInventory) => {
   if (!expected) {
     return true;
   }
+  // A provider whose every account an administrator disconnected is known:
+  // it has no capacity on purpose.
   const known = new Set(
     status.providers
-      .filter((row) => row.state === "healthy" || row.state === "low")
+      .filter(
+        (row) =>
+          row.state === "healthy" ||
+          row.state === "low" ||
+          row.withdrawn === "all"
+      )
       .map((row) => row.provider)
   );
   return [...expected.keys()].every((provider) => known.has(provider));

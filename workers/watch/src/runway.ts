@@ -8,6 +8,7 @@ import {
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
+  withdrawnByAdmin,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import type { ProviderStatus } from "./report.ts";
@@ -600,6 +601,32 @@ const fixedBudget = (
     : undefined;
 };
 
+// An account an administrator disconnected stays paid for and declared,
+// but it is out of capacity and out of every health judgement.
+const serving = (last: Reading | undefined, provider: string) => {
+  const declared =
+    last?.routes.filter((route) => route.provider === provider) ?? [];
+  const routes = declared.filter((route) => !withdrawnByAdmin(route));
+  const paid = new Set(declared.map((r) => r.account)).size;
+  let withdrawn: "some" | "all" | undefined;
+  if (routes.length < declared.length) {
+    withdrawn = routes.length === 0 ? "all" : "some";
+  }
+  // Every account out on purpose: no capacity, and nothing stale about it.
+  const retired = withdrawn === "all" && last?.unavailable !== true;
+  return { routes, paid, withdrawn, retired };
+};
+
+const marked = <T extends object>(
+  status: T,
+  withdrawn: "some" | "all" | undefined
+) => {
+  if (withdrawn === undefined) {
+    return status;
+  }
+  return { ...status, withdrawn };
+};
+
 export const forecast = (
   provider: string,
   history: readonly Reading[],
@@ -608,9 +635,7 @@ export const forecast = (
 ): typeof ProviderStatus.Type => {
   const ordered = history.toSorted((a, b) => a.at - b.at);
   const last = ordered.at(-1);
-  const routes =
-    last?.routes.filter((route) => route.provider === provider) ?? [];
-  const paid = new Set(routes.map((r) => r.account)).size;
+  const { routes, paid, withdrawn, retired } = serving(last, provider);
   const consistent = consistentOwnership(routes);
   const healthy = new Set(
     routes.flatMap((r) =>
@@ -626,15 +651,21 @@ export const forecast = (
         : []
     )
   ).size;
-  const status = {
-    provider,
-    paid,
-    healthy,
-    exhaustionAt: null,
-    nextResetAt: null,
-    deficit: null,
-    unit: null,
-  };
+  const status = marked(
+    {
+      provider,
+      paid,
+      healthy,
+      exhaustionAt: null,
+      nextResetAt: null,
+      deficit: null,
+      unit: null,
+    },
+    withdrawn
+  );
+  if (retired) {
+    return { ...status, state: "disconnected" };
+  }
   const state =
     !last ||
     last.unavailable === true ||
