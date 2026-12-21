@@ -812,6 +812,10 @@ func TestRetriedFailedClaimStaysUnavailableUntilTheCommit(t *testing.T) {
 	if got := statusOfOne(t, f); got != "unavailable" {
 		t.Fatal("a failed claim reported", got)
 	}
+	// The second snapshot in statusOfOne can start another claim and
+	// return before it ends. Let that claim fail too, so the probe below
+	// owns the retry instead of just reading a rotation already in flight.
+	awaitRotationEnd(t, a)
 	refuseDrains(f, "", "")
 	reached, release := holdCommit(t, f)
 	done := make(chan struct{})
@@ -819,13 +823,24 @@ func TestRetriedFailedClaimStaysUnavailableUntilTheCommit(t *testing.T) {
 		defer close(done)
 		a.probe(t.Context())
 	}()
-	<-reached
-	if got := capabilityNowOfOne(t, f); got != "unavailable" {
+	select {
+	case <-reached:
+	case <-done:
+		t.Fatal("the retry ended before its commit")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the retry did not reach its commit")
+	}
+	got := capabilityNowOfOne(t, f)
+	release()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the retry did not finish after the commit was released")
+	}
+	awaitRotationEnd(t, a)
+	if got != "unavailable" {
 		t.Fatal("a retried failed claim read before its commit as", got)
 	}
-	release()
-	<-done
-	awaitRotationEnd(t, a)
 	if got := statusOfOne(t, f); got != "connected" {
 		t.Fatal("after the commit the slot reported", got)
 	}
