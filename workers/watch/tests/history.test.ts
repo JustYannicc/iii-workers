@@ -664,6 +664,8 @@ test("a missed predecessor still permits a verified weekly and calendar opening"
     ...input,
     sinceLastGap: true,
     readings: [
+      // Establish that the provider existed before this reporting week.
+      openingSample(from - 1.5 * MINUTE, from - WEEK, from, 0),
       { at: from - MINUTE / 2, routes: [], unavailable: true },
       ...after,
     ],
