@@ -120,7 +120,7 @@ def node_trust(host, ca):
     # synthetic database and issuer even in that minimal environment.
     binary = host / "bin"
     binary.mkdir()
-    shutil.copyfile("node_modules/.bin/node", binary / "node-real")
+    shutil.copy("node_modules/.bin/node", binary / "node-real")
     node = binary / "node"
     node.write_text(f'#!/bin/sh\nexport NODE_EXTRA_CA_CERTS={ca}/ca.crt\nexec {binary}/node-real "$@"\n')
     node.chmod(0o500)
