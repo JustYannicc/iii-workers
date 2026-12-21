@@ -219,6 +219,7 @@ const processActiveSignal = (signal: Signal, at: number) =>
       SignalState
     );
     const [old] = prior;
+    // Warning streaks include signals exactly two minutes apart.
     const consecutive = old !== undefined && at - old.last_at <= 120_000;
     const streak = consecutive ? old.active_streak + 1 : 1;
     yield* saveSignalState(signal, at, streak);

@@ -28,6 +28,7 @@ import type { PolicyValues } from "./policy.ts";
 import { exceedsFailureRate } from "./projection.ts";
 import { latestForMonitor, plan } from "./queries.ts";
 import { collectReadiness, initializeReadiness } from "./readiness.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { scopeOf } from "./scheduled-inventory.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
@@ -118,7 +119,7 @@ export const checkMinute = (config: Monitor) =>
     const missing =
       status.providers.length === 0 ||
       status.asOf === null ||
-      now - status.asOf >= 2 * minute;
+      now - status.asOf >= DEFAULT_MAX_SAMPLE_GAP_MS;
     const deliveryFailed = yield* outstandingFailure;
     yield* check(token);
     const healthy =
@@ -159,7 +160,9 @@ export const checkMinute = (config: Monitor) =>
         !first ||
         missing ||
         group.some(
-          (r) => r.observedAt > now || now - r.observedAt >= 2 * minute
+          (r) =>
+            r.observedAt > now ||
+            now - r.observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS
         )
       ) {
         continue;

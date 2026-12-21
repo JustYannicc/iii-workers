@@ -137,6 +137,7 @@ export const monitoring = (file: string) =>
               schedule: Schedule.spaced("1 second"),
               while: (failure) => failure._tag === "LeaseLost",
             }),
+            // Bound the wait for the gateway lease at startup.
             Effect.timeout("2 minutes")
           );
           const task = {

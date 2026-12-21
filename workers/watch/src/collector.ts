@@ -16,6 +16,7 @@ import { minute, quarter } from "./page-quarters.ts";
 import { ranks, withPosition } from "./reading-order.ts";
 
 export { initializeHistory as initialize } from "./aliases.ts";
+export { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 
 const serialize = Schema.encodeEffect(Schema.fromJsonString(RecordedMinute));
 const deserialize = Schema.decodeUnknownEffect(

@@ -5,7 +5,12 @@ import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import type { Route } from "pool-routing";
-import { capture, captureUnavailable, keepsBalances } from "watch/collector";
+import {
+  capture,
+  captureUnavailable,
+  DEFAULT_MAX_SAMPLE_GAP_MS,
+  keepsBalances,
+} from "watch/collector";
 
 import type { Capability } from "../proxy/client.ts";
 import type { Router } from "../routing/router.ts";
@@ -185,9 +190,8 @@ export const completeInventory = (
 
 const incomplete = { _tag: "IncompleteInventory" } as const;
 
-// Watch treats a sample older than two minutes as a gap. Evidence read
-// before a slow transaction must not be recorded as if it were current.
-export const capabilityAgeMs = 120_000;
+// A slow transaction must not make old capability evidence look current.
+export const capabilityAgeMs = DEFAULT_MAX_SAMPLE_GAP_MS;
 export const capabilitiesCurrent = (readAt: number, at: number) =>
   readAt <= at && at - readAt < capabilityAgeMs;
 

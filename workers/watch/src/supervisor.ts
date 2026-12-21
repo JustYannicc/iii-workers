@@ -40,6 +40,7 @@ export const parseSupervisor = (text: string, owner: string) => {
     if (
       row.at <= previous ||
       row.at % minute !== 0 ||
+      // The supervisor reports the current minute and the preceding two.
       row.at < current - 2 * minute
     ) {
       return;

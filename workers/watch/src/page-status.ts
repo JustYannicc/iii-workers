@@ -6,6 +6,7 @@ import {
   projection,
   quarter,
 } from "./page-quarters.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import type { Status, StatusView } from "./report.ts";
 
@@ -72,7 +73,7 @@ export const pageStatus = ({
       row.regular !== false &&
       row.unavailable !== true &&
       row.at <= now &&
-      now - row.at < 2 * minute
+      now - row.at < DEFAULT_MAX_SAMPLE_GAP_MS
   );
   const closes = closingReadings(history, now);
   const groups = Map.groupBy(current?.routes ?? [], (r) => r.provider);

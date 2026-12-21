@@ -27,6 +27,7 @@ export const lockSlot = (token: Generation, account: string, drain: Drain) =>
       !drain.accounts.includes(account) ||
       !Number.isSafeInteger(drain.drainMs) ||
       drain.drainMs < 1 ||
+      // A slot drain must finish in under two minutes.
       drain.drainMs >= 120_000
     ) {
       return yield* blocked;

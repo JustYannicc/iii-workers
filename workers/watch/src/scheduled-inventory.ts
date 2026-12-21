@@ -100,6 +100,7 @@ export const parseInventory = (
       row.pool !== pool ||
       row.issuedAt > now ||
       now >= row.expiresAt ||
+      // Limit the lifetime of the inventory declaration itself.
       row.expiresAt - row.issuedAt > 120_000 ||
       row.effectiveFrom > row.issuedAt ||
       row.effectiveUntil < row.expiresAt + forecastHorizon ||

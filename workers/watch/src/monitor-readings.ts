@@ -1,6 +1,6 @@
 import type { RecordedMinute } from "./contracts.ts";
 import { coversMetered } from "./metered-coverage.ts";
-import { observedInTime } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
 import type { Status } from "./report.ts";
 import { forecast } from "./runway.ts";
 import { inventoryAt } from "./scheduled-inventory.ts";
@@ -35,7 +35,7 @@ export const unverifiedReadings = (
       current.routes.some(
         (route) =>
           route.provider === provider &&
-          !observedInTime(route, current.at, now, 120_000)
+          !observedInTime(route, current.at, now, DEFAULT_MAX_SAMPLE_GAP_MS)
       )
     ) {
       missing.add(provider);
@@ -44,7 +44,7 @@ export const unverifiedReadings = (
   return missing;
 };
 
-// A gap shorter than two minutes can still skip a scheduled capture.
+// Two fresh readings can still skip a scheduled capture.
 // Check each UTC minute of the burn interval through the latest regular
 // capture. Multiple readings in one minute cannot replace a missing one.
 const regularHour = (rows: readonly (typeof RecordedMinute.Type)[]) => {

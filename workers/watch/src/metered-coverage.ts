@@ -1,7 +1,11 @@
 import { Option, Schema } from "effect";
 
 import { nextBoundary } from "./calendar.ts";
-import { consistentScopes, observedInTime } from "./readings.ts";
+import {
+  DEFAULT_MAX_SAMPLE_GAP_MS,
+  consistentScopes,
+  observedInTime,
+} from "./readings.ts";
 import type { Reading, WindowReading } from "./readings.ts";
 
 const label = Schema.NonEmptyString.check(
@@ -122,7 +126,7 @@ const completeRow = (
       route.unavailable === true ||
       !Number.isSafeInteger(route.observedAt) ||
       route.observedAt < 0 ||
-      !observedInTime(route, row.at, row.at, 120_000) ||
+      !observedInTime(route, row.at, row.at, DEFAULT_MAX_SAMPLE_GAP_MS) ||
       route.windows.length !== specs.size
     ) {
       return false;
