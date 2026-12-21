@@ -464,6 +464,11 @@ export const authorization =
           dispatch(services, principal, verify, input, output),
           output.signal
         );
+        // A definitive HTTP denial carries no model output. A pause after
+        // Access answered must not turn it into a retryable refusal.
+        if (reply?.status === 401 && output.write) {
+          return reply;
+        }
         // A stale stream closes without a terminal event.
         await confirmFresh(services, output.signal);
         return reply;

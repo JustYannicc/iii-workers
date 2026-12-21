@@ -81,6 +81,7 @@ export const fixture = (
     response?: () => Response;
     dispatch?: ReturnType<typeof proxyClient>["dispatch"];
     admissionCaller?: string;
+    onVerify?: () => void;
     onSettlement?: (owner: string | undefined) => void;
   }
 ) => {
@@ -153,6 +154,7 @@ export const fixture = (
     access: {
       verify: async () => {
         await record(checks.shift() ?? "extra verification");
+        controls?.onVerify?.();
         return {
           caller: "one",
           credential: "credential",
