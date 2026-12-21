@@ -3,7 +3,7 @@ import { finished } from "node:stream/promises";
 import { PgClient } from "@effect/sql-pg";
 import { Context, Deferred, Effect, Layer, References } from "effect";
 import type { Scope } from "effect";
-import type { SqlClient } from "effect/sql";
+import { SqlClient } from "effect/sql";
 import { check } from "iii-effect-adapters/generation";
 import { startRuntime } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
@@ -322,10 +322,10 @@ export const managedLayer = <C extends TeamConfig>(
                           maxConnections: 1,
                         })
                       ),
-                      PgClient.PgClient
+                      SqlClient.SqlClient
                     )
                   : undefined;
-              yield* runTeam(
+              return yield* runTeam(
                 config,
                 opener(config),
                 status,
