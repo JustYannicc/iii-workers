@@ -236,22 +236,44 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	defer a.rotations.done()
 	detached := context.WithoutCancel(ctx)
+	// Read the provider on the credential still in force, never reusing an
+	// older reading: other probes report this one while the refresh holds the
+	// slot (pending.go).
+	// A claim on this record that failed for any other reason than a refused
+	// drain, or a credential in its last minute, shows the slot unavailable
+	// while the refresh holds it, and no probe reads on that credential.
+	blank := a.failed == raw || !usable()
+	if blank {
+		a.reading = reading{Windows: []window{}}
+	} else {
+		a.reading = settle(a.reading, a.observe(detached, raw, c, a.refused == raw))
+	}
+	view := newRotation(raw, c, a.reading)
+	if blank {
+		view.open, view.blank = false, true
+	}
 	claimCtx, cancelClaim := a.rotations.claimContext(detached)
 	defer cancelClaim()
-	a.gate.rotating()
+	a.gate.rotatingAs(view)
+	announce(ctx, a.Account, view)
 	claim, err := a.swap(claimCtx, raw, credential{Subject: c.Subject, Organization: c.Organization}, refreshClaim)
+	a.answered(detached, view, err)
 	if errors.Is(err, notRotated) {
-		// Nothing was written. Readers may enter again, and the old credential
-		// serves while it is above the floor.
-		a.gate.unchanged()
+		// Nothing was written. The old credential serves while it is above the
+		// floor; probes report the rotation's reading until the gate opens.
+		a.failed = ""
 		a.claimAfter = time.Now().Add(min(claimBackoff, time.Until(c.Expires)/4))
 		a.refused = raw
 		if usable() {
+			// The snapshot that made the claim may be gone: read on our own
+			// budget, so requests find a usable reading when the gate opens.
+			a.look(detached, raw, c)
 			return raw, c, nil
 		}
 		return "", credential{}, unavailable
 	}
 	if err != nil {
+		a.failed = raw
 		return "", credential{}, unavailable
 	}
 	ctx, cancel := context.WithTimeout(detached, finishDeadline)
@@ -261,6 +283,10 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		return "", credential{}, unavailable
 	}
 	version, err := a.commit(ctx, claim, c, fresh, refreshCommit)
+	if err == nil {
+		// As above: the new credential's first reading, on our own budget.
+		a.look(detached, version, fresh)
+	}
 	return version, fresh, err
 }
 

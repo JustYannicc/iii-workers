@@ -12,52 +12,69 @@ type activity struct {
 	mu       sync.Mutex
 	done     chan struct{}
 	changing bool
+	// What probes report while a refresh holds the slot, from rotatingAs
+	// until leave (pending.go). A sign-in or enrolment sets none.
+	view *rotation
 }
 
 func (g *activity) enter(ctx context.Context, change bool) bool {
+	ok, _ := g.enterOr(ctx, change)
+	return ok
+}
+
+// enterOr is enter that, refused by a refresh, also returns its view. The
+// view is read under the same lock as the refusal, so it is never one that
+// leave has already ended.
+func (g *activity) enterOr(ctx context.Context, change bool) (bool, *rotation) {
 	for ctx.Err() == nil {
 		g.mu.Lock()
 		if g.changing {
+			view := g.view
 			g.mu.Unlock()
-			return false
+			return false, view
 		}
 		wait := g.done
 		if wait == nil {
 			g.done = make(chan struct{})
 			g.changing = change
 			g.mu.Unlock()
-			return true
+			return true, nil
 		}
 		g.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return false
+			return false, nil
 		case <-wait:
 		}
 	}
-	return false
+	return false, nil
 }
 
-func (g *activity) rotating() {
+func (g *activity) rotating() { g.rotatingAs(nil) }
+
+// rotatingAs marks the slot changing and, for a refresh, publishes what
+// probes report until leave.
+func (g *activity) rotatingAs(view *rotation) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.changing = true
+	g.view = view
 	close(g.done)
 	g.done = make(chan struct{})
 }
 
-// The change did not happen: later readers wait for this one instead of
-// being refused.
-func (g *activity) unchanged() {
+// during returns the view of the refresh holding the slot, if any.
+func (g *activity) during() *rotation {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.changing = false
+	return g.view
 }
 
 func (g *activity) leave() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.changing = false
+	g.view = nil
 	close(g.done)
 	g.done = nil
 }

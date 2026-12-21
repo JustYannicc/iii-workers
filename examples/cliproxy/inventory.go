@@ -49,7 +49,10 @@ type slot struct {
 	// The record version whose refresh claim the gateway last refused to
 	// drain. Any write gives the record a new version, so this stops matching
 	// once a refresh commits or the slot signs in again. Kept in memory only.
-	refused   string
+	refused string
+	// The record version whose refresh claim last failed for another reason
+	// than a refused drain. Kept in memory only, like refused.
+	failed    string
 	rotations *rotations
 	// Requests in flight and the watch over them (watch.go).
 	flight     flight
@@ -92,8 +95,9 @@ type route struct {
 }
 
 func (a *slot) probe(ctx context.Context) reading {
-	if !a.gate.enter(ctx, false) {
-		return reading{Windows: []window{}}
+	ok, rotating := a.gate.enterOr(ctx, false)
+	if !ok {
+		return a.whileRotating(ctx, rotating)
 	}
 	defer a.gate.leave()
 	if a.Inactive || !a.supported() {
@@ -108,13 +112,26 @@ func (a *slot) probe(ctx context.Context) reading {
 		a.reading = a.serviceReading(ctx, version, c)
 		return a.reading
 	}
+	return a.look(ctx, version, c)
+}
+
+// look reuses the slot's reading of this record while it is young and fresh,
+// else reads the provider again. It needs the gate held.
+func (a *slot) look(ctx context.Context, version string, c credential) reading {
 	held := a.refused != "" && a.refused == version
 	now := time.Now().UnixMilli()
-	if version == a.reading.version && now-a.reading.ObservedAt < 45000 && a.reading.fresh(now) {
+	if version == a.reading.version && now-a.reading.ObservedAt < reuseMs && a.reading.fresh(now) {
 		a.reading.notRotated = held
 		return a.reading
 	}
-	a.reading = reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
+	a.reading = a.observe(ctx, version, c, held)
+	return a.reading
+}
+
+// observe reads the provider's usage with c. It changes nothing on the slot,
+// so a probe may call it while a refresh holds the gate (pending.go).
+func (a *slot) observe(ctx context.Context, version string, c credential, held bool) reading {
+	r := reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	endpoint := "https://chatgpt.com/backend-api/wham/usage"
@@ -131,34 +148,34 @@ func (a *slot) probe(ctx context.Context) reading {
 	}
 	res, err := a.transport.RoundTrip(req)
 	if err != nil {
-		return a.reading
+		return r
 	}
 	defer res.Body.Close()
-	a.reading.denied = res.StatusCode == 403
+	r.denied = res.StatusCode == 403
 	if res.StatusCode == 401 || res.StatusCode == 403 {
-		a.reading.Connected = false
+		r.Connected = false
 	}
 	if res.StatusCode != 200 || res.Header.Get("Age") != "" && res.Header.Get("Age") != "0" {
-		return a.reading
+		return r
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return a.reading
+		return r
 	}
-	now = time.Now().UnixMilli()
+	now := time.Now().UnixMilli()
 	if date := res.Header.Get("Date"); date != "" {
 		at, err := http.ParseTime(date)
 		if err != nil || now-at.UnixMilli() > 15000 || at.UnixMilli() > now+5000 {
-			return a.reading
+			return r
 		}
 	}
 	windows := a.windows(data, now)
 	if len(windows) > 0 {
-		a.reading.Windows = windows
-		a.reading.ObservedAt = now
-		a.reading.Healthy = true
+		r.Windows = windows
+		r.ObservedAt = now
+		r.Healthy = true
 	}
-	return a.reading
+	return r
 }
 
 // Exhaustion is a valid observation. Only admission requires spare capacity.
@@ -263,9 +280,10 @@ func (a *slot) windows(data []byte, now int64) []window {
 	return result
 }
 
-// A slot still probing after this, such as one rotating its grant, reads as
-// not connected for this inventory, and so do its shared-bucket peers' quota;
-// its rotation goes on without the caller. A variable so tests can shorten it.
+// A slot still probing after this reads as not connected for this inventory,
+// and so do its shared-bucket peers' quota. A probe that makes a refresh claim
+// announces it first, and the inventory takes the rotation's reading instead
+// of waiting (pending.go); the rotation goes on without the caller. A variable so tests can shorten it.
 var inventoryBudget = 20 * time.Second
 
 // Accounts sharing a grant must present one identical conservative snapshot.
@@ -285,9 +303,13 @@ type observeSlot func(*slot, context.Context) reading
 // include the unfinished slots in shared quota checks.
 func (p *pool) collectInventory(ctx context.Context, probe observeSlot, stop <-chan struct{}) []route {
 	results := make(chan route, len(p.slots))
+	// A probe that makes a refresh claim announces its rotation here, and the
+	// snapshot takes the rotation's reading instead of waiting for the claim.
+	notices := make(chan announced, len(p.slots))
+	probing := context.WithValue(ctx, claimant{}, (chan<- announced)(notices))
 	for _, a := range p.slots {
 		go func() {
-			r := probe(a, ctx)
+			r := probe(a, probing)
 			if stop != nil && ctx.Err() != nil {
 				return
 			}
@@ -297,16 +319,26 @@ func (p *pool) collectInventory(ctx context.Context, probe observeSlot, stop <-c
 	}
 	snapshot := time.Now()
 	observed := make(map[string]reading, len(p.slots))
+	notice := func(n announced) {
+		if _, seen := observed[n.account]; !seen {
+			observed[n.account] = n.reading
+		}
+	}
 collect:
-	for range p.slots {
+	for len(observed) < len(p.slots) {
 		select {
 		case got := <-results:
 			observed[got.Account] = got.reading
+		case n := <-notices:
+			notice(n)
 		case <-stop:
 			// A completed observation can already be queued when both cases are ready.
 			for range len(results) {
 				got := <-results
 				observed[got.Account] = got.reading
+			}
+			for range len(notices) {
+				notice(<-notices)
 			}
 			break collect
 		}
@@ -409,12 +441,17 @@ func (p *pool) observeCapabilities(ctx context.Context, probe observeSlot) []cap
 	return caps
 }
 
+// Every inventory row passes here. The gateway decodes windows as a list and
+// refuses the whole inventory over a null, so a row never carries one.
 func (a *slot) project(m model, r reading, at time.Time) route {
 	row := route{model: m, reading: r, Inactive: a.Inactive, Provider: a.Provider, Account: a.Account, Billing: "quota", MaxStreams: a.MaxStreams}
 	if a.meter != nil {
 		row.Windows = a.meter.Windows(a.Bucket, at)
 		row.QuotaScope = a.Bucket
 		row.Billing = "metered"
+	}
+	if row.Windows == nil {
+		row.Windows = []window{}
 	}
 	return row
 }

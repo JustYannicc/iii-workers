@@ -72,40 +72,6 @@ func TestOnlyAClaimConflictMeansNothingWritten(t *testing.T) {
 	}
 }
 
-func TestRefusedDrainLetsReadersWaitInstead(t *testing.T) {
-	inUsage, release := make(chan struct{}), make(chan struct{})
-	var f *lab
-	var armed bool
-	f = setupWithHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if armed && r.URL.Path == "/backend-api/wham/usage" {
-			inUsage <- struct{}{}
-			<-release
-		}
-		f.vendor(w, r)
-	}))
-	a := f.slots["one"]
-	loginSlot(t, a)
-	plant(t, a, "old", time.Time{}, time.Hour)
-	f.store.mu.Lock()
-	f.store.drain = drainRefusal
-	f.store.mu.Unlock()
-	armed = true
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		a.probe(t.Context())
-	}()
-	<-inUsage
-	a.gate.mu.Lock()
-	changing := a.gate.changing
-	a.gate.mu.Unlock()
-	close(release)
-	<-done
-	if changing {
-		t.Fatal("readers stayed refused after the gateway wrote nothing")
-	}
-}
-
 func TestFloorIsCheckedAfterTheClaim(t *testing.T) {
 	f := setup(t)
 	a := f.slots["one"]
@@ -243,10 +209,7 @@ func TestShutdownWaitsForACommit(t *testing.T) {
 	}
 }
 
-func TestInventoryUsesItsBudget(t *testing.T) {
-	budget := inventoryBudget
-	inventoryBudget = 5 * time.Second
-	t.Cleanup(func() { inventoryBudget = budget })
+func TestInventoryDoesNotWaitForAClaim(t *testing.T) {
 	f := setup(t)
 	a := f.slots["one"]
 	loginSlot(t, a)
@@ -256,29 +219,36 @@ func TestInventoryUsesItsBudget(t *testing.T) {
 	f.store.mu.Lock()
 	f.store.hold = hold
 	f.store.mu.Unlock()
-	rows := make(chan []route, 1)
-	returned := make(chan struct{})
-	go func() {
-		defer close(returned)
-		rows <- f.inventory(t.Context())
+	defer func() {
+		select {
+		case <-hold:
+		default:
+			close(hold)
+		}
 	}()
-	// The claim is held by the gateway's drain; the inventory still answers
-	// once its budget is spent.
-	awaitClaim(t, f, returned)
+	rows := make(chan []route, 1)
+	go func() { rows <- f.inventory(t.Context()) }()
+	// The inventory answers while the gateway still drains for the claim its
+	// own probe made, from the reading that probe took first.
 	var got []route
 	select {
 	case got = <-rows:
-	case <-time.After(15 * time.Second):
-		close(hold)
-		t.Fatal("the inventory waited for a rotation past its budget")
+	case <-time.After(inventoryBudget / 2):
+		t.Fatal("the inventory waited for a claim")
 	}
+	awaitClaim(t, f, make(chan struct{}))
 	connected := map[string]bool{}
 	for _, r := range got {
 		connected[r.Account] = r.Connected
+		// The rotating slot reports the reading its refresh took on the
+		// credential still in force, with that reading's own time.
+		if r.Account == "one" && (!r.Healthy || len(r.Windows) == 0 || r.ObservedAt <= 0 || r.ObservedAt > time.Now().UnixMilli()) {
+			t.Fatal("the rotating slot lost its reading", r.Healthy, len(r.Windows), r.ObservedAt)
+		}
 	}
 	close(hold)
-	if connected["one"] || !connected["three"] {
-		t.Fatal("the inventory waited for a rotation, or hid a settled slot", connected)
+	if !connected["one"] || !connected["three"] {
+		t.Fatal("the inventory hid a slot whose claim waits, or a settled slot", connected)
 	}
 	// The rotation goes on without its inventory.
 	awaitCommit(t, a)

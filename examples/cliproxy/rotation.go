@@ -8,10 +8,12 @@ import (
 
 // A rotation's claim may wait on the gateway's drain; the provider exchange
 // and the commit that follow get a budget of their own, so a long drain never
-// starves them. The gateway keeps its drain bound under two minutes; the 30
-// seconds above that leave room for the claim's reply after a drain that ends
-// just inside the bound. stopBudget is how long a stop may take in all: it
-// fits a platform that kills a container 120 seconds after SIGTERM.
+// starves them; the last reading on the old credential comes before them and
+// takes at most lastReadCap (pending.go). The gateway keeps its drain bound
+// under two minutes; the 30 seconds above that leave room for the claim's
+// reply after a drain that ends just inside the bound. stopBudget is how long
+// a stop may take in all: it fits a platform that kills a container 120
+// seconds after SIGTERM.
 const (
 	claimDeadline  = 2*time.Minute + 30*time.Second
 	finishDeadline = 45 * time.Second
