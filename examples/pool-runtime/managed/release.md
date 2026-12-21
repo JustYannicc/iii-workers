@@ -68,6 +68,8 @@ Expect `release.json` with seven pinned images. Keep the unpacked release immuta
 python3 -IBS managed/installed.py pull
 ```
 
+For a database with a private CA, provision trust on the setup and runtime hosts and in the pinned runtime image before starting. Keep `sslmode=verify-full`. The supervisor passes a minimal environment to setup commands. It does not forward an interactive shell's `NODE_EXTRA_CA_CERTS`. Use Node 26.15.0 on a trusted administrator-controlled PATH. For example, provide a `node` launcher that sets `NODE_EXTRA_CA_CERTS` to an absolute, protected PEM bundle and executes the real pinned binary by absolute path with all arguments unchanged. Include the trust bundle and equivalent Node configuration in the runtime image too. Check trust from each process independently.
+
 ## 3. Provision while stopped
 
 On the provisioning host follow [database steps 1 and 2](database.md) including the role table. Use the same variables, with `DB_FILES` holding the private files there. For an upgrade from an earlier grant store only, run the migration first. Expect `migrate-grants complete`.
@@ -107,9 +109,11 @@ Record the project and generation. Readiness does not confirm a quota capture. V
 
 ### Turn on minute sampling
 
+**Sign in subscriptions before you start.** To enable sampling for Codex or Claude subscriptions, you need their signed-in records in the vault. The administrator sign-in route described in `guides/pools.md` needs a Gateway entry point that this release does not provide. Gateway stays stopped here. The archive has no standalone sign-in flow. Complete sign-in outside this release or leave those subscriptions out of the initial configuration.
+
 Run the following from the unpacked release. Keep admission closed. Leave both switches off if you do not want snapshots or sampling. Use only one switch at a time.
 
-1. **Prepare the accounts and grants.** For each authorized account put its local slot name, provider, models, restrictions and plan settings in `$INPUTS/accounts.json` following `guides/proxy.md`. Include quota buckets and sharing, and metered limits for service slots. Verify the corresponding vault records and grants before starting. Create the `pool_sampler` login alongside the other PostgreSQL roles in step 3. Owner initialization creates Watch history and grants the sampler its history and lease privileges. Reserve one additional connection. Do not put an owner login on the runtime host.
+1. **Prepare the accounts and grants.** For each authorized account put its local slot name, provider, models, restrictions and plan settings in `$INPUTS/accounts.json` following `guides/proxy.md`. Include quota buckets and sharing, and metered limits for service slots. Confirm observed quota windows for every included subscription with the check in step 3. For a Gemini service slot follow `guides/GEMINI.md`. A valid service grant and an observed empty activation suffice for the configured ceilings, even while disconnected. This does not call the provider or enable inference. This release has no managed service enrollment route. Verify the corresponding vault records and grants before starting. Create the `pool_sampler` login alongside the other PostgreSQL roles in step 3. Owner initialization creates Watch history and grants the sampler its history and lease privileges. Reserve one additional connection. Do not put an owner login on the runtime host.
 
 2. **Start the first generation with snapshots only.** Use this instead of the ordinary start above. It needs neither a declaration nor a sampler URL file. After routing and Access are ready the supervisor runs `grant-sampling` as `pool_writer`, granting the route read and `MAINTAIN` on the policy audit table. Keep the supervisor running.
 
@@ -120,7 +124,7 @@ python3 -IBS managed/installed.py start --engine "$ENGINE" --limits "$LIMITS" \
 
 Expect `Sampling off: snapshot-only mode` and a ready generation. **Watch reports unhealthy until sampling is on.** This is a false alarm during setup. Watch still expects regular captures and can open a missing-inventory incident. Keep delivery off during first setup. Investigate other alarms separately. The snapshot cannot supply Watch history by itself.
 
-3. **Draft in a second terminal.** Set `PROJECT` to the exact `managed-…` name printed by the running supervisor. Use the same absolute `TASK` and `INPUTS` paths. The writer checks inventory after vault activation and the first successful Ledger pass, then at second 35 of each UTC minute. Allow one complete observation round. The status command should say `Sampling off: snapshot-only mode`. This example requests seven days from now. Use Unix milliseconds and at most 30 days.
+3. **Draft in a second terminal.** Set `PROJECT` to the exact `managed-…` name printed by the running supervisor. Use the same absolute `TASK` and `INPUTS` paths. The writer checks inventory after vault activation and the first successful Ledger pass, then at second 35 of each UTC minute. Allow up to 20 seconds for the probe plus a publication tick (one second). The status command should say `Sampling off: snapshot-only mode`. This verifies the mode and lease only. Run the draft check below before requesting a file. This example requests seven days from now. Use Unix milliseconds and at most 30 days.
 
 ```sh
 set -eu
@@ -129,34 +133,65 @@ node commands/sampling-status.mjs "$TASK"
 validFrom=$(node -p 'Date.now()')
 validUntil=$((validFrom + 7 * 86400000))
 python3 -IBS managed/installed.py draft-inventory --project "$PROJECT" \
+  --valid-from "$validFrom" --valid-until "$validUntil" --check
+python3 -IBS managed/installed.py draft-inventory --project "$PROJECT" \
   --valid-from "$validFrom" --valid-until "$validUntil" --output "$INPUTS/draft.json"
 ```
 
-The command runs the bundled reader in the running Pools container. It uses that task's pinned accounts, pool name and private proxy snapshot. A failed draft can mean the snapshot is still cold or a subscription has no usable windows. Check the project, account setup and dates, then retry after a successful observation. It never falls back to a live provider call.
+Both commands run the bundled reader in that project's Pools container using its pinned accounts and private proxy snapshot. Use the same unpacked archive as the supervisor. The command checks the exact Pools image. `Draft checks passed. No file written.` means that observation can supply a draft. The write takes another snapshot and checks again. Neither operation calls a provider.
+
+On a cold start repeat the check after the next probe at second 35 UTC has had 21 seconds to finish and publish. Both commands exit 1 with `subscription_windows_missing count=N` if N subscription accounts lack current connected quota windows. The count identifies neither the accounts nor the cause. A credential rotation can temporarily leave windows unavailable. The count can clear on the next successful observation. A slot still serving with fresh windows after a deferred rotation (`not_rotated` on the active capability read) appears connected in the passive snapshot and does not count as missing for that reason.
+
+The archive alone cannot distinguish rotation from disconnection. With the separate Gateway entry point, check `pools admin status <account> --url <same-origin>` as described in `guides/pools.md`. For `pending`, a sign-in or credential change may still be running. Recheck status after it finishes. For `uncertain`, follow the reconciliation instructions before trying again. A disconnected subscription needs sign-in outside this release. Waiting for a probe cannot sign it in. If status is `connected` but the refusal persists, verify plan access and quota availability. Repeat the draft check after a fresh observation. If an account cannot supply windows, omit it from `accounts.json` before starting a fresh snapshot-only task. Never remove a pinned slot from the draft alone. For a generic failure verify the project, matching release, snapshot availability, validity interval and private output path.
 
 4. **Review privately.** The new file is owned by the host administrator, mode 0600 inside the 0700 input directory. The command refuses an existing output. It prints a confirmation and never logs the draft. The file contains the schema, pool name, validity interval, local account and provider identifiers, service and inactive flags, model names and restriction flags, bucket names, sharing, Claude window names and unsupported flags where applicable. It contains no credentials or balances. Compare every entry against the authorized plans, including shared limits and optional Claude windows. Retain unsupported slots. Do not approve a draft just because it matches the proxy.
 
-5. **Enable on a replacement.** Only after review, rename the file as shown. Stage `$INPUTS/sampler.dsn` separately, a private 0600 file for `pool_sampler` using the writer's database host, port and path. Stop the first task and its observers as in [supervisor step 4](supervisor.md#4-observe-and-stop). Confirm shutdown and choose a new unused `TASK` path. Keep all other inputs stable. The launcher reapplies the sampler grant before starting services.
+5. **Enable on a replacement.** In the second terminal, after review and before sending TERM, run the following.
 
 ```sh
-mv "$INPUTS/draft.json" "$INPUTS/expected-inventory.json"
+mv -T "$INPUTS/draft.json" "$INPUTS/expected-inventory.json"
+```
+
+Stage `$INPUTS/sampler.dsn` separately, a private 0600 file for `pool_sampler` using the writer's database host, port and path. Stop the first task and its observers as in [supervisor step 4](supervisor.md#4-observe-and-stop). Wait for supervisor exit zero and observer shutdown. Set the same fresh unused `TASK` path in both terminals and use the same unpacked release. Start the replacement in the first terminal. Keep all other inputs stable. The launcher reapplies the sampler grant before starting services.
+
+```sh
 python3 -IBS managed/installed.py start --engine "$ENGINE" --limits "$LIMITS" \
   --inputs "$INPUTS" --task "$TASK" --pool "$POOL_NAME" --origin "$ORIGIN" --sampling-inputs
 ```
 
-6. **Verify from the second terminal.** Set `TASK` there to the new task path too. Wait for the higher ready generation and the next UTC minute at second 1, then run the check. Repeat after the next minute and confirm the capture time advanced. Readiness alone proves nothing about sampling. Service logs are disabled.
+6. **Verify from the second terminal.** Set `TASK` there to the new task path too. Wait for a higher ready generation. Capture starts at second 1 of each UTC minute. Allow time for the transaction to commit, then check again if necessary. Compare two regular timestamps after readiness, a minute apart. Watch evaluates at second 15. It can remain unhealthy during startup and before it sees a successful capture. Readiness alone proves nothing about sampling. Service logs are disabled.
 
 ```sh
 node commands/sampling-status.mjs "$TASK"
 ```
 
-Only `Sampling recorded` with a recent age in milliseconds confirms a regular capture. This does not guarantee every account has usable quota. `Sampling unavailable` means the sampler recorded a failed minute. `Sampling absent` means no recent regular reading since readiness. Check the declaration dates and contents, login and grants, proxy observations and clock synchronization. A gap alone cannot identify a stall or restart. A stopped sampler is eligible for replacement after 15 seconds while the owner remains fresh. Check Watch health separately in `watch-observer` at `/health/watch.json`. Never replay a write. Watch drops stale readings at 120 seconds. A failed status command cannot establish the state. Check the current task path, private files and live lease.
+Off, absent, unavailable and recorded results all exit 0. An invalid invocation exits 2 and an unverifiable task exits 1. Read the result text. Only `Sampling recorded` with a recent age in milliseconds confirms a regular capture. A recorded row does not imply a connected account or usable quota. Neither the status command nor the draft check identifies held accounts. For an interrupted renewal use the held-slot query in `guides/team.md`. `Sampling unavailable` means the sampler recorded a failed minute. `Sampling absent` means no recent regular reading since readiness. Check the declaration dates and contents, login and grants, proxy observations and clock synchronization. A gap alone cannot identify a stall or restart. A stopped sampler is eligible for replacement after 15 seconds while the owner remains fresh. Check Watch health separately in `watch-observer` at `/health/watch.json`. Never replay a write. Watch drops stale readings at 120 seconds. A failed status command cannot establish the state. Check the current task path, private files and live lease.
 
-**When adding an account**, stop the task with admission closed. Provision the new vault record and grant, update `accounts.json` and required egress hosts, then repeat steps 2–6 with fresh task paths and the new project name. A running task still has the old pinned accounts. For a validity renewal with unchanged accounts you can draft from the current sampling task. Review and update the persistent input and the [running copy](supervisor.md#optional-sampler-inputs) before expiry.
+**Renew an unchanged plan** before expiry. In the second terminal use the active project's name and repeat the draft check, write and review with fresh dates. Preserve the previous reviewed declaration privately. Replace each copy by a rename within its directory. Run as the host administrator. Choose unused temporary names. Never edit either file in place.
+
+```sh
+umask 077
+previous=$(mktemp "$INPUTS/previous.XXXXXXXX")
+cp "$INPUTS/expected-inventory.json" "$previous"
+pending=$(mktemp "$TASK/inventory/pending.XXXXXXXX")
+cp "$INPUTS/draft.json" "$pending"
+chmod 600 "$pending"
+chown 10002 "$pending"
+mv -T "$INPUTS/draft.json" "$INPUTS/expected-inventory.json"
+mv -T "$pending" "$TASK/inventory/expected.json"
+```
+
+Each rename is atomic on its own. If interrupted between them, reconcile the two copies before replacement. Use the retained declaration only if it still matches the plan and is still valid. Check two new regular readings.
+
+**Add an account** by preparing a separate private input directory while the old task keeps sampling. Provision the new vault grants and update the new `accounts.json` and egress hosts. Both services pin accounts at startup. Never install an expanded declaration in the old task. For a known subscription plan, confirm the new account is already signed in outside this release. Copy the reviewed declaration into the new inputs as `expected-inventory.json` (administrator-owned, mode 0600). Check the validity interval. Append one entry to `accounts` with the exact `account` and `provider`, `service` and `inactive` both false, `bucket`, `shared` and a `models` list of objects with `model` and `restricted` (true for a non-null restriction). Only for Claude include `claudeWindows` with the exact window names including `five_hour`, `seven_day` and every optional window. Confirm them independently. Do not guess missing windows.
+
+Keep the old task and its inputs unchanged until the new set is reviewed. Stop as in step 5, start the replacement with the new inputs, a fresh task and `--sampling-inputs`, and verify two captures. An unreadable new subscription can remain unknown while fresh peers retain their readings. Redraft and confirm after a fresh observation. If the new plan cannot be verified in advance, leave the current task unchanged until a scheduled bootstrap window and repeat steps 2–6 with fresh task paths. Changing pinned accounts requires a replacement and a minute can be missed.
 
 ## 5. Rehearse replacement and rollback
 
 Keep traffic closed. Stop with TERM, expect exit zero, verify the old containers and Watch deliveries have ended and retire the old observers and disposable task files. After a forced stop follow the supervisor's failure procedure and wait for lease expiry. Never delete a lease. Repeat step 4 with fresh task storage. Require a higher generation, current health files and functioning alarms. Record both generations.
+
+For an ordinary compatible rollback with sampling already enabled, retain `--sampling-inputs` and verify two new regular captures on the replacement task. Skip the snapshot-only bootstrap.
 
 For rollback first confirm the previous release can read the current schema, grants, vault and reporting calendar. If uncertain, stay stopped and reconcile offline. Verify and unpack its retained archive from step 2, pull its pinned images and repeat step 4 using the same durable stores, stable keys and another new task directory. Require a still higher generation and repeat the alarm and stop checks. A binary rollback never rolls back data. Do not run an old migration against newer data or restore a snapshot to change binaries. There is no earlier installed release to roll back to: the first release installed is the compatibility baseline. From it on, a stored format the previous release cannot read ships its reader one release before its writer. The proxy already reads any vault record tagged `pool-v<n>.<kind>.` that it does not know as one slot out of service, so a later format never takes the whole pool's readiness down. After any rollback, never reconcile by hand a journal row whose `phase` is `disconnecting` or whose `disconnect_actor` is set: that disconnect may not have cleared the credential from the vault. Roll forward and repeat the disconnect. Other uncertain changes are reconciled as before.
 

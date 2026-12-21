@@ -15,6 +15,7 @@ import { agrees, decodeInventory } from "../src/team/operator-inventory.ts";
 import { expectedOperatorQuota } from "../src/team/quota-expectations.ts";
 import { completeInventory } from "../src/team/quota-sampling.ts";
 import { healthModel } from "../ui/src/team/health-words.ts";
+import { meter } from "./routing-meter.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { configured, worldOf } from "./team-world.ts";
 
@@ -145,6 +146,13 @@ test("a draft needs the unsupported status and still requires the measured windo
   const key = path.join(dir, "key");
   const file = path.join(dir, "accounts");
   const pin = { ...slot, account: "two", provider: "google-ultra" };
+  const service = {
+    ...slot,
+    account: "three",
+    provider: "gemini-api",
+    service: true,
+  };
+  const model = "gemini-3.6-flash";
   const env = {
     POOL_PROXY_KEY_FILE: key,
     POOL_ACCOUNTS_FILE: file,
@@ -163,6 +171,13 @@ test("a draft needs the unsupported status and still requires the measured windo
         inventory: [
           missing ? { ...measured, healthy: false, windows: [] } : measured,
           { ...route, ...pin, connected: false, healthy: false, windows: [] },
+          {
+            ...meter(route, service.account, observedAt),
+            ...service,
+            model,
+            connected: false,
+            healthy: false,
+          },
         ],
         capabilities: [
           {
@@ -171,12 +186,13 @@ test("a draft needs the unsupported status and still requires the measured windo
             status: missing ? "unknown_quota" : "connected",
           },
           { ...pin, method: "unavailable", status, observedAt },
+          { ...service, method: "service", status: "disconnected", observedAt },
         ],
       })
     );
   });
   try {
-    writeFileSync(file, JSON.stringify([slot, pin]));
+    writeFileSync(file, JSON.stringify([slot, pin, service]));
     writeFileSync(key, randomBytes(32).toString("hex"), { mode: 0o600 });
     proxy.listen(socket);
     await once(proxy, "listening");
@@ -186,13 +202,22 @@ test("a draft needs the unsupported status and still requires the measured windo
     assert.deepEqual(value.accounts, [
       account,
       { ...pin, models, unsupported: true },
+      {
+        ...service,
+        models: [{ model, restricted: false }],
+        bucket: "project",
+        shared: true,
+      },
     ]);
     assert.match(result.sources[1] ?? "", /unsupported/u);
     status = "unavailable";
     await assert.rejects(draft);
     status = "unsupported";
     missing = true;
-    await assert.rejects(draft);
+    await assert.rejects(draft, {
+      name: "MissingSubscriptionWindowsError",
+      count: 1,
+    });
   } finally {
     proxy.closeAllConnections();
     proxy.close();

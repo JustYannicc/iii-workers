@@ -18,6 +18,16 @@ import { validDraft } from "./quota-expectations.ts";
 import { capabilitiesCurrent } from "./quota-sampling.ts";
 import { matchesInventory } from "./readiness.ts";
 
+export class MissingSubscriptionWindowsError extends Error {
+  override readonly name = "MissingSubscriptionWindowsError";
+  readonly count: number;
+
+  constructor(count: number) {
+    super("Subscription quota windows missing");
+    this.count = count;
+  }
+}
+
 const incomplete = () => new Error("Incomplete inventory");
 
 const input = (file: string | undefined) => {
@@ -84,15 +94,47 @@ export const draftInventory = async (
     proxyInventoryBytes
   );
   const now = Date.now();
-  if (
-    !capabilities.every(
-      (row) => row.observedAt > 0 && capabilitiesCurrent(row.observedAt, now)
-    ) ||
-    !matchesInventory(slots, routes, false)
-  ) {
+  if (!matchesInventory(slots, routes, false)) {
     throw incomplete();
   }
   const byAccount = Map.groupBy(routes, (r) => r.account);
+  // Count slots once, even if several models lack the same windows.
+  // Metered ceilings are configuration and need no signed-in subscription.
+  const missing = capabilities.filter((row) => {
+    if (row.provider !== "claude" && row.provider !== "codex") {
+      return false;
+    }
+    const required =
+      row.provider === "claude"
+        ? ["five_hour", "seven_day"]
+        : ["primary", "secondary"];
+    return (
+      row.status !== "connected" ||
+      row.observedAt <= 0 ||
+      !capabilitiesCurrent(row.observedAt, now) ||
+      byAccount
+        .get(row.account)
+        ?.every(
+          (route) =>
+            route.connected &&
+            required.every((suffix) =>
+              route.windows.some((window) =>
+                window.bucket.endsWith(`-${suffix}`)
+              )
+            )
+        ) !== true
+    );
+  });
+  if (missing.length > 0) {
+    throw new MissingSubscriptionWindowsError(missing.length);
+  }
+  if (
+    !capabilities.every(
+      (row) => row.observedAt > 0 && capabilitiesCurrent(row.observedAt, now)
+    )
+  ) {
+    throw incomplete();
+  }
   const value = decodeInventory({
     schema: "pool-expected-inventory-v1",
     pool: env.POOL_NAME,
