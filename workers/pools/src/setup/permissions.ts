@@ -1,6 +1,8 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { installSamplingMode } from "./sampling-mode.ts";
+
 const inspectWriterClaim = Effect.gen(function* inspectClaim() {
   const sql = yield* SqlClient.SqlClient;
   const [claim] = yield* sql<{
@@ -109,6 +111,7 @@ export const permissions = Effect.gen(function* grantPermissions() {
     yield* sql`GRANT SELECT, UPDATE(lock_only) ON ${name}.pool_leases TO ${name}`;
     yield* sql`GRANT USAGE, CREATE ON SCHEMA ${name} TO ${name}`;
   }
+  yield* installSamplingMode;
   yield* sql`CREATE OR REPLACE VIEW pool_access.events_admin_outbox AS SELECT operation, outcome FROM public.events_admin_outbox`;
   yield* sql`GRANT INSERT(operation, outcome) ON pool_access.events_admin_outbox TO pool_access`;
   yield* sql`GRANT INSERT(operation, outcome), SELECT, UPDATE(attempts, retry_at), DELETE

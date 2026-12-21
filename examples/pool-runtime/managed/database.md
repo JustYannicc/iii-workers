@@ -33,6 +33,8 @@ POOL_DATABASE_URL_FILE="$DB_FILES/owner.dsn" node workers/pools/src/setup/databa
 
 Expect `init complete`. One transaction runs the lease, Events outbox, Ledger ingest, restart storage, Ledger evidence, Watch history and Watch grant-store initializers and installs the grants below. It creates `gateway_usage_writer` as `pool_owner` on new or unused setups, so the Ledger generation read is available before the writer starts. It takes no lease. Repeat the same command before starting an upgraded release of this layout. A changed alias key, a live lease or an incomplete set of owner tables stops the command. Stop on any failure. Check ownership, privileges, database version and history before retrying. If the connection failed at commit, check the database before proceeding. Never use initialization to replace lost history. An installation with other schemas, owners or earlier independent stores needs a separate migration and restore check.
 
+For sampling mode, rerun `init` as `pool_owner` with workers stopped on an existing database too. It creates `public.pool_sampling_mode` (one row for this database’s pool) and the read-only `pool_watch.pool_sampling_mode` view. The writer can insert and update its mode and read the fields needed to confirm it. Watch gets only SELECT on the view. Its existing lease view supplies the live owner, generation and expiry. No other service receives a grant. Without this setup Watch assumes captures are expected.
+
 After a restore, rerun `init` before starting workers. The restore check accepts either `pool_owner` or `pool_writer` as owner of `gateway_usage_writer`. Matching table contents alone cannot establish the runtime grants.
 
 An earlier installation may already have a writer-owned `gateway_usage_writer`. If `init` asks for `grant-restart-coverage`, keep workers stopped. Run that command as `pool_writer`, then rerun `init` as `pool_owner`.
@@ -130,6 +132,8 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_access, pool_watch | Own schema | USAGE, CREATE | Access, Watch | init |
 | pool_watch | pool_access | USAGE | Watch | init |
 | pool_ledger, pool_tools, pool_sampler | public | USAGE | Ledger, sampler | init |
+| pool_writer | public.pool_sampling_mode | SELECT and INSERT on pool, owner, generation and mode. UPDATE on owner, generation, mode and since_ms | Pools | init |
+| pool_watch | pool_watch.pool_sampling_mode view | SELECT | Watch | init |
 | pool_writer | pool_leases | SELECT, INSERT, UPDATE | Pools | init |
 | pool_access, pool_watch, pool_ledger, pool_sampler | pool_leases, via private views for Access and Watch | SELECT, UPDATE(lock_only) | Access, Watch, Ledger, sampler | init |
 | pool_access | pool_access.events_admin_outbox view | INSERT(operation, outcome) | Access | init |

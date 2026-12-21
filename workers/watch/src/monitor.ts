@@ -8,6 +8,7 @@ import { schedule } from "iii-effect-adapters/schedule";
 import { operations } from "ledger/queries";
 
 import { alerts, pausedRecoveries, timeAlerts } from "./alarms.ts";
+import type { HealthSample } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { expire } from "./collector.ts";
 import { queueWeek } from "./digest.ts";
@@ -38,6 +39,7 @@ import { exceedsFailureRate } from "./projection.ts";
 import { plan } from "./queries.ts";
 import { collectReadiness, initializeReadiness } from "./readiness.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { whenSamplingExpected, inactiveSampling } from "./sampling-mode.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
 import { PlanTooLarge } from "./stored-reading.ts";
@@ -52,9 +54,7 @@ export interface Monitor {
   readonly healthFile: string;
   readonly availabilityFile?: string | undefined;
   readonly delivery: Target | null;
-  readonly observe?:
-    | ((sample: { healthy: boolean; checkedAt: number }) => void)
-    | undefined;
+  readonly observe?: ((sample: HealthSample) => void) | undefined;
   readonly inventory?: Effect.Effect<InventoryInput> | undefined;
 }
 
@@ -121,6 +121,20 @@ const evaluateMinute = (
     yield* collectReadiness(token, config.availabilityFile, retentionDays);
     const policy = { ...config.policy, reserve, failureRate };
     yield* fenced(token, savePolicy(policy));
+    const finish = Effect.gen(function* maintainHistory() {
+      if (config.delivery) {
+        yield* queueWeek(token, config.delivery, policy.zone, now);
+      }
+      yield* fenced(token, expire(now - retentionDays * day));
+    });
+    const mode = yield* inactiveSampling(token);
+    if (mode) {
+      // A running monitor is not a successful quota capture. Do not plan,
+      // advance the incident clock or replay a previous generation's rows.
+      yield* report({ checkedAt: now, healthy: true, mode });
+      yield* finish;
+      return true;
+    }
     const {
       status,
       planningWarning,
@@ -226,7 +240,7 @@ const evaluateMinute = (
       "pool",
       ...status.providers.map((p) => p.provider),
     ];
-    yield* fenced(
+    yield* whenSamplingExpected(
       token,
       Effect.gen(function* recordObservations() {
         yield* aliases;
@@ -301,9 +315,7 @@ const evaluateMinute = (
         )
       )
     );
-    if (config.delivery) {
-      yield* queueWeek(token, config.delivery, policy.zone, now);
-    }
+    yield* finish;
     // Any worker can read this event. Open incidents come from Ledger's
     // uncertified failure counts, and `healthy` from stream saturation, so
     // one person's requests can move either. The operator reads both in the
@@ -314,7 +326,6 @@ const evaluateMinute = (
         planningAvailable: forecast !== emptyPlan,
       },
     });
-    yield* fenced(token, expire(now - retentionDays * day));
     return forecast !== emptyPlan && failures !== null;
   });
 
@@ -324,8 +335,13 @@ export const checkMinute = (config: Monitor) => {
     Effect.gen(function* overlappingMinute() {
       const log = yield* EvlogLogger;
       log.set({ watch: { skipped: "previous run still running" } });
-      const { healthy } = yield* sampleCapacity(config, now);
-      yield* health.report({ checkedAt: now, healthy });
+      const mode = yield* inactiveSampling(config.token);
+      if (mode) {
+        yield* health.report({ checkedAt: now, healthy: true, mode });
+      } else {
+        const { healthy } = yield* sampleCapacity(config, now);
+        yield* health.report({ checkedAt: now, healthy });
+      }
       return false;
     });
   return Effect.acquireUseRelease(

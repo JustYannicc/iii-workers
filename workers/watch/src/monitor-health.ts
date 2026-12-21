@@ -2,14 +2,10 @@ import { Effect, Exit, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { check } from "iii-effect-adapters/generation";
 
+import type { HealthSample } from "./alarms.ts";
 import { heartbeat } from "./alarms.ts";
 import { deliveryFailed } from "./dispatch.ts";
 import type { Monitor } from "./monitor.ts";
-
-interface Sample {
-  readonly checkedAt: number;
-  readonly healthy: boolean;
-}
 
 const outstandingFailure = Effect.gen(function* deliveryAlarm() {
   const sql = yield* SqlClient.SqlClient;
@@ -18,7 +14,7 @@ const outstandingFailure = Effect.gen(function* deliveryAlarm() {
   return failed.length > 0;
 });
 
-const publish = (config: Monitor, sample: Sample) =>
+const publish = (config: Monitor, sample: HealthSample) =>
   Effect.gen(function* publishHealth() {
     yield* check(config.token);
     if (config.delivery && config.observe) {
@@ -38,9 +34,9 @@ export const monitorHealth = (config: Monitor) => {
   let active = false;
   let skipped = false;
   let failures = 0;
-  let latest: Sample | undefined;
+  let latest: HealthSample | undefined;
   let publishedHealthy: boolean | undefined;
-  const send = (sample: Sample, healthy: boolean) =>
+  const send = (sample: HealthSample, healthy: boolean) =>
     publish(config, { ...sample, healthy }).pipe(
       Effect.tap(() =>
         Effect.sync(() => {
@@ -59,7 +55,7 @@ export const monitorHealth = (config: Monitor) => {
     skipped = false;
     return false;
   };
-  const report = (sample: Sample) =>
+  const report = (sample: HealthSample) =>
     writes.withPermit(
       Effect.suspend(() => {
         if (latest && latest.checkedAt > sample.checkedAt) {

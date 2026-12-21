@@ -7,6 +7,7 @@ import { check, fenced, LeaseLost } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { HealthSample } from "./alarms.ts";
 import { heartbeat } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { lockDestination } from "./delivery-gate.ts";
@@ -172,7 +173,7 @@ export const deliveryService = (
   const markProgress = Effect.sync(() => {
     polled = performance.now();
   });
-  let sample: { checkedAt: number; healthy: boolean } | undefined;
+  let sample: HealthSample | undefined;
   const send = dispatchOne(token, target).pipe(
     Effect.tap(markProgress),
     // Swallowed on purpose: failed polls leave the stall timer running so deliveryFailed flags a stuck sender.
@@ -206,7 +207,7 @@ export const deliveryService = (
     layer: Layer.effectDiscard(
       markProgress.pipe(Effect.andThen(Effect.all([send, publish])))
     ),
-    observe: (reading: { checkedAt: number; healthy: boolean }) => {
+    observe: (reading: HealthSample) => {
       sample = reading;
     },
   };

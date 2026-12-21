@@ -14,6 +14,7 @@ BEGIN
     FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE (c.relkind='r' AND (
       (n.nspname='public' AND c.relname IN (
+        'pool_sampling_mode',
         'pool_leases','events_admin_outbox','gateway_route_state','gateway_policy_audit',
         'pool_account_audit','pool_admin_audit','gateway_usage_writer','gateway_outbox',
         'gateway_usage_takeovers','gateway_usage_progress','gateway_usage_ranges',
