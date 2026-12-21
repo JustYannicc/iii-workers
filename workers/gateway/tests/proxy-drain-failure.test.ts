@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Logger } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
@@ -97,6 +97,73 @@ test.each(["denied", "failed", "uncertain"] as const)(
         ]);
         assert.equal(yield* audit.isAvailable(account), false);
       })
+    );
+  }
+);
+
+test.each(["transient", "persistent"])(
+  "cleanup after a failed poll handles a %s database outage",
+  async (outage) => {
+    const warnings: unknown[] = [];
+    const logger = Logger.layer([
+      Logger.make(({ message, logLevel }) => {
+        warnings.push([logLevel, message]);
+      }),
+    ]);
+    await run(
+      Effect.gen(function* cleanup() {
+        const { token, drain, rows, takeover } = yield* arrange(false);
+        const sql = yield* SqlClient.SqlClient;
+        // Sequence increments survive rollback. Count attempts on the actual
+        // abandon update, including the ones whose transaction aborts.
+        yield* sql`CREATE SEQUENCE cleanup_attempt`;
+        yield* sql`CREATE FUNCTION fail_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            IF nextval('cleanup_attempt') <= TG_ARGV[0]::integer THEN
+              RAISE EXCEPTION 'private failure for %', OLD.account;
+            END IF;
+            RETURN NEW;
+          END $$`;
+        const failures =
+          outage === "transient" ? sql.literal("1") : sql.literal("100");
+        yield* sql`CREATE TRIGGER fail_abandon BEFORE UPDATE ON pool_account_audit
+          FOR EACH ROW WHEN (NEW.phase='abandoned') EXECUTE FUNCTION fail_cleanup(${failures})`;
+        let locks = 0;
+        const audit = yield* accountAudit(token, {
+          ...drain,
+          liveHolds: () =>
+            Effect.suspend(() => {
+              locks += 1;
+              return locks === 2
+                ? Effect.fail(refusal("unavailable"))
+                : Effect.succeed(0);
+            }),
+        });
+        const operation = audit.perform(
+          account,
+          "account.sign_in",
+          Effect.die("unexpected swap")
+        );
+        const result = yield* Effect.forkChild(Effect.flip(operation));
+        yield* TestClock.adjust(50);
+        assert.ok((yield* Fiber.join(result)) instanceof AccountBlocked);
+        assert.equal(locks, 2);
+        const [count] =
+          yield* sql`SELECT last_value::integer AS attempts FROM cleanup_attempt`;
+        if (outage === "persistent") {
+          assert.deepEqual(count, { attempts: 3 });
+          assert.deepEqual(warnings, [["Warn", ["drain_abandon_failed"]]]);
+          assert.deepEqual(yield* rows, [{ phase: "draining", outcome: null }]);
+          yield* sql`DROP TRIGGER fail_abandon ON pool_account_audit`;
+          yield* takeover;
+        } else {
+          assert.deepEqual(count, { attempts: 2 });
+          assert.deepEqual(warnings, []);
+        }
+        assert.deepEqual(yield* rows, [
+          { phase: "abandoned", outcome: "abandoned" },
+        ]);
+      }).pipe(Effect.provide(logger))
     );
   }
 );

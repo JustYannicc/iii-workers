@@ -1,5 +1,6 @@
-import { Clock, Effect, Exit, Schema } from "effect";
+import { Clock, Effect, Exit, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { LeaseLost } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 
 import type { liveHolds } from "../routing/drain.ts";
@@ -94,7 +95,9 @@ const move = (
         resolved_at=CASE WHEN ${abandoned} AND claim_digest IS NULL THEN clock_timestamp() ELSE NULL END
         WHERE id=${id} AND pool=${token.pool} AND generation=${token.generation}
         AND outcome IS NULL AND (phase=${from} OR (${from}='unsent' AND phase IN ('draining','pending'))) RETURNING id`;
-    if (rows.length !== 1) {
+    // Another cleanup or a prior attempt with a lost reply may already
+    // have released this unsent intent.
+    if (rows.length !== 1 && from !== "unsent") {
       return yield* blocked;
     }
   });
@@ -200,7 +203,19 @@ export const reserveAndDrain = <E>(
                   "unsent",
                   drain ? "route" : "lease"
                 )
-              ).pipe(Effect.ignoreCause)
+              ).pipe(
+                Effect.retry({
+                  times: 2,
+                  while: (error) => !(error instanceof LeaseLost),
+                  schedule: Schedule.spaced(
+                    Math.min(25, Math.floor((drain?.drainMs ?? 500) / 20))
+                  ),
+                }),
+                Effect.tapCause(() =>
+                  Effect.logWarning("drain_abandon_failed")
+                ),
+                Effect.ignoreCause
+              )
             : Effect.void
         )
       );
