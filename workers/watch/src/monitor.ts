@@ -1,20 +1,17 @@
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { EvlogLogger } from "iii-effect";
-import { check, fenced } from "iii-effect-adapters/generation";
+import { fenced } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { schedule } from "iii-effect-adapters/schedule";
 import { operations } from "ledger/queries";
 
-import { alerts, heartbeat, pausedRecoveries, timeAlerts } from "./alarms.ts";
+import { alerts, pausedRecoveries, timeAlerts } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { expire } from "./collector.ts";
 import { queueWeek } from "./digest.ts";
-import {
-  bindDestination,
-  deliveryFailed as notificationFailure,
-} from "./dispatch.ts";
+import { bindDestination } from "./dispatch.ts";
 import {
   evaluate,
   initialize,
@@ -27,6 +24,7 @@ import {
   authorizedInventory,
   initializeInventoryHead,
 } from "./inventory-head.ts";
+import { monitorHealth } from "./monitor-health.ts";
 import { PlanTimeout } from "./monitor-plan.ts";
 import type { MonitorRead } from "./monitor-plan.ts";
 import { inventoryKnown, unverifiedReadings } from "./monitor-readings.ts";
@@ -103,22 +101,18 @@ const advanceCapture = (at: number) =>
     return advanced.length > 0;
   });
 
-const outstandingFailure = Effect.gen(function* deliveryAlarm() {
-  const sql = yield* SqlClient.SqlClient;
-  const failed =
-    yield* sql`SELECT 1 FROM watch_outbox WHERE status <> 'sent' AND failed_at IS NOT NULL LIMIT 1`;
-  return failed.length > 0;
-});
-
 const emptyPlan = {
   projection: { asOf: null, enrolled: null, stages: [] },
   breaches: new Set<string>(),
 };
 
-export const checkMinute = (config: Monitor) =>
+const evaluateMinute = (
+  config: Monitor,
+  report: ReturnType<ReturnType<typeof monitorHealth>>["start"]
+) =>
   Effect.gen(function* checkReadings() {
     const log = yield* EvlogLogger;
-    const { token, healthFile } = config;
+    const { token } = config;
     const names = yield* aliases;
     const { reserve, failureRate, retentionDays } = yield* settings.get;
     const now = yield* Clock.currentTimeMillis;
@@ -132,16 +126,18 @@ export const checkMinute = (config: Monitor) =>
       ? yield* authorizedInventory(yield* config.inventory)
       : undefined;
     const expected = scopeOf(input);
+    const through = yield* Clock.currentTimeMillis;
     const { status, routes, current } = yield* latestForMonitor(
       input,
-      "scheduled"
+      "scheduled",
+      through
     );
+    const cutoff = { through, capture: status.asOf };
     const missing =
       status.providers.length === 0 ||
       status.asOf === null ||
       now - status.asOf >= DEFAULT_MAX_SAMPLE_GAP_MS;
 
-    yield* check(token);
     const healthy =
       !missing &&
       inventoryKnown(status, expected) &&
@@ -155,22 +151,16 @@ export const checkMinute = (config: Monitor) =>
         expected.size === 0 ||
         unverifiedReadings(current, input, yield* Clock.currentTimeMillis)
           .size === 0);
-    if (!config.delivery) {
-      yield* heartbeat(healthFile, {
-        checkedAt: now,
-        healthy,
-        deliveryFailed: yield* outstandingFailure,
-      });
-    }
+    yield* report({ checkedAt: now, healthy });
 
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
     );
     const read = Effect.gen(function* readScheduledPlan() {
       if (config.readPlan) {
-        return yield* config.readPlan(policy.annualLimit);
+        return yield* config.readPlan(policy.annualLimit, cutoff);
       }
-      return yield* plan({ teamSizes: [] }, "scheduled");
+      return yield* plan({ teamSizes: [] }, "scheduled", cutoff);
     });
     const forecast = yield* read.pipe(
       Effect.catch((error) => {
@@ -299,16 +289,6 @@ export const checkMinute = (config: Monitor) =>
     );
     if (config.delivery) {
       yield* queueWeek(token, config.delivery, policy.zone, now);
-      yield* check(token);
-      if (config.observe) {
-        config.observe({ checkedAt: now, healthy });
-      } else {
-        yield* heartbeat(healthFile, {
-          checkedAt: now,
-          healthy,
-          deliveryFailed: yield* notificationFailure,
-        });
-      }
     }
     // Any worker can read this event. Open incidents come from Ledger's
     // uncertified failure counts, and `healthy` from stream saturation, so
@@ -321,14 +301,29 @@ export const checkMinute = (config: Monitor) =>
       },
     });
     yield* fenced(token, expire(now - retentionDays * day));
+    return forecast !== emptyPlan && failures !== null;
   });
+
+export const checkMinute = (config: Monitor) => {
+  const begin = monitorHealth(config);
+  return Effect.suspend(() => {
+    const { start, finish } = begin();
+    return evaluateMinute(config, start).pipe(
+      Effect.onExit(finish),
+      Effect.asVoid
+    );
+  });
+};
 
 class CheckFailed extends Schema.TaggedError<CheckFailed>()(
   "CheckFailed",
   {}
 ) {}
-export const monitor = (config: Monitor & { readonly readPlan: MonitorRead }) =>
-  schedule(
+export const monitor = (
+  config: Monitor & { readonly readPlan: MonitorRead }
+) => {
+  const tick = checkMinute(config);
+  return schedule(
     {
       id: "watch::sample",
       cron: "15 * * * * *",
@@ -339,8 +334,9 @@ export const monitor = (config: Monitor & { readonly readPlan: MonitorRead }) =>
         "Evaluate private quota readings, publish health and record incidents.",
     },
     () =>
-      checkMinute(config).pipe(
+      tick.pipe(
         privateSql,
         Effect.catchCause(() => Effect.fail(new CheckFailed()))
       )
   ).layer;
+};

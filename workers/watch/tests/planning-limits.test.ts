@@ -6,13 +6,15 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { createLogger } from "evlog";
 import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
+import { initialize as initializeLedger } from "ledger/ingest";
 import { afterAll, onTestFinished, test } from "vitest";
 
 import { aliases, initializeHistory } from "../src/aliases.ts";
 import { readings } from "../src/collector.ts";
-import { PlanTimeout } from "../src/monitor-plan.ts";
+import { monitorPlan, PlanTimeout } from "../src/monitor-plan.ts";
 import type { MonitorRead } from "../src/monitor-plan.ts";
 import { setup } from "../src/monitor.ts";
+import { plan } from "../src/queries.ts";
 import { replayPosition } from "../src/reading-order.ts";
 import { planningReadings, PlanTooLarge } from "../src/stored-reading.ts";
 import {
@@ -206,4 +208,48 @@ test("the heartbeat precedes planning, repeated refusals hold alarms and the nex
     })
   );
   assert.equal(calls, 6);
+});
+
+test("a queued forecast cannot credit a newer regular capture to the previous tick", async () => {
+  const { run, monitor } = await fixture();
+  await run(
+    Effect.gen(function* delayed() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* initializeLedger;
+      yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
+      yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
+      yield* captureMinute(monitor.token, 0);
+      yield* tick(monitor, fire(0));
+      const first = { through: fire(0), capture: at(0) };
+      yield* captureMinute(monitor.token, 1);
+      const read = (cutoff: typeof first) =>
+        plan({ teamSizes: [] }, "scheduled", cutoff);
+      assert.equal((yield* read(first)).projection.asOf, at(0));
+      const late = yield* Effect.flip(read({ ...first, through: fire(1) }));
+      assert.equal(late._tag, "WatchUnavailable");
+      assert.equal(
+        (yield* read({ through: fire(1), capture: at(1) })).projection.asOf,
+        at(1)
+      );
+    })
+  );
+});
+
+test("a cancelled PostgreSQL statement exposes only the fixed timeout reason", async () => {
+  const { run } = await fixture();
+  await run(
+    Effect.gen(function* timeout() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* initializeLedger;
+      yield* sql`CREATE FUNCTION interrupted() RETURNS text AS $$
+      BEGIN RAISE EXCEPTION 'planted-private-field' USING ERRCODE = '57014'; END;
+      $$ LANGUAGE plpgsql`;
+      yield* sql`CREATE VIEW access_enrollment AS SELECT interrupted() AS team, 0::bigint AS at_ms, 1 AS enrolled`;
+      const failure = yield* Effect.flip(
+        monitorPlan(null, { through: fire(0), capture: null })
+      );
+      assert.ok(failure instanceof PlanTimeout);
+      assert.doesNotMatch(JSON.stringify(failure), /planted-private-field/u);
+    })
+  );
 });

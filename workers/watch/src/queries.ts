@@ -64,10 +64,11 @@ const forView = (
 
 export const latestForMonitor = (
   expected?: InventoryInput,
-  view: View = "latest"
+  view: View = "latest",
+  cutoff?: number
 ) =>
   Effect.gen(function* inspectCapacity() {
-    const now = yield* Clock.currentTimeMillis;
+    const now = cutoff ?? (yield* Clock.currentTimeMillis);
     // Keep a full hour of burn history even for the oldest fresh capture.
     const samples = yield* readings(
       now - 60 * minute - DEFAULT_MAX_SAMPLE_GAP_MS,
@@ -138,7 +139,10 @@ export const readPageStatus = () =>
     })
   );
 
-const evidence = snapshot(planningEvidence);
+export interface PlanningCutoff {
+  readonly through: number;
+  readonly capture: number | null;
+}
 
 const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
   let total = 0;
@@ -150,7 +154,11 @@ const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
   return total;
 };
 
-const prepare = (input: ProjectInput, view: View | "gauges") =>
+const prepare = (
+  input: ProjectInput,
+  view: View | "gauges",
+  cutoffForTick?: PlanningCutoff
+) =>
   Effect.gen(function* buildProjection() {
     const { teamSizes } =
       yield* Schema.decodeUnknownEffect(ProjectInput)(input);
@@ -160,7 +168,7 @@ const prepare = (input: ProjectInput, view: View | "gauges") =>
       roster,
       counters,
       history: recorded,
-    } = yield* evidence;
+    } = yield* snapshot(planningEvidence(cutoffForTick?.through));
     // A failed regular capture hides the gauge even when the monitor
     // can still use the preceding minute. Extra samples only aid replay.
     const gauge = view === "gauges";
@@ -170,6 +178,18 @@ const prepare = (input: ProjectInput, view: View | "gauges") =>
           recorded.findLastIndex((row) => row.regular === true) + 1
         )
       : forView(recorded, now, view);
+    // A late commit can appear even below the original time bound.
+    // It cannot supply reserve or budget evidence for another capture.
+    if (cutoffForTick && cutoffForTick.capture !== null) {
+      const latestCapture =
+        history.findLast((row) => row.regular === true) ??
+        history.findLast((row) => row.regular === undefined);
+      if (latestCapture?.at !== cutoffForTick.capture) {
+        return yield* new WatchUnavailable({
+          message: "Projection unavailable",
+        });
+      }
+    }
     const options = {
       now,
       periodCount: 4,
@@ -277,9 +297,13 @@ export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
   )
 );
 
-export const plan = (input: ProjectInput, view: View = "latest") =>
+export const plan = (
+  input: ProjectInput,
+  view: View = "latest",
+  cutoff?: PlanningCutoff
+) =>
   Effect.gen(function* buildPlan() {
-    const { request, verify } = yield* prepare(input, view);
+    const { request, verify } = yield* prepare(input, view, cutoff);
     const { providers } = request;
     const projection = projectCapacity(request, verify);
     const breaches = new Set(

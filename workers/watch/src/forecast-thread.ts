@@ -32,6 +32,8 @@ const ThreadData = Schema.Union([
     role: Schema.Literal("watch-monitor"),
     database: Schema.String,
     limit: Schema.NullOr(Schema.Finite),
+    through: Schema.Int,
+    capture: Schema.NullOr(Schema.Int),
   }),
   Schema.Struct({
     role: Schema.Literal(ROLE),
@@ -57,7 +59,7 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
   Effect.runFork(
     Effect.gen(function* readSnapshot() {
       if (data.role === "watch-monitor") {
-        return yield* monitorPlan(data.limit);
+        return yield* monitorPlan(data.limit, data);
       }
       if (data.role === "watch-gauges") {
         return yield* readGauges;
@@ -79,10 +81,14 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
       ),
       privateSql,
       Effect.match({
-        onFailure: (failure) =>
-          failure instanceof PlanTooLarge
+        onFailure: (failure) => {
+          if (failure instanceof PlanTimeout) {
+            return { ok: false, reason: "timeout" };
+          }
+          return failure instanceof PlanTooLarge
             ? { ok: false, reason: "size_limit" }
-            : { ok: false },
+            : { ok: false };
+        },
         onSuccess: (value) => ({ ok: true, value }),
       }),
       Effect.flatMap((reply) =>
@@ -116,41 +122,50 @@ const readOnThread = <A>(
   );
   return Effect.suspend(() => {
     let thread: Worker | undefined;
-    return Effect.callback<A, WatchUnavailable | PlanTooLarge>((resume) => {
-      try {
-        thread = spawn(data);
-      } catch {
-        resume(Effect.fail(unavailable()));
-        return;
-      }
-      thread.once(
-        "message",
-        (message: { readonly ok: boolean; readonly value?: A }) => {
-          if (Schema.is(SizeFailure)(message)) {
-            resume(Effect.fail(new PlanTooLarge()));
-            return;
-          }
-          const reply = Option.getOrUndefined(decodeReply(message));
-          resume(
-            reply ? Effect.succeed(reply.value) : Effect.fail(unavailable())
-          );
-        }
-      );
-      thread.once("error", (error) => {
-        if (
-          error instanceof Error &&
-          "code" in error &&
-          error.code === "ERR_WORKER_OUT_OF_MEMORY"
-        ) {
-          resume(Effect.fail(new PlanTooLarge()));
-        } else {
+    return Effect.callback<A, WatchUnavailable | PlanTooLarge | PlanTimeout>(
+      (resume) => {
+        try {
+          thread = spawn(data);
+        } catch {
           resume(Effect.fail(unavailable()));
+          return;
         }
-      });
-      thread.once("exit", () => {
-        resume(Effect.fail(unavailable()));
-      });
-    }).pipe(
+        thread.once(
+          "message",
+          (message: { readonly ok: boolean; readonly value?: A }) => {
+            const failure = Option.getOrUndefined(decodeFailure(message));
+            if (failure) {
+              resume(
+                Effect.fail(
+                  failure.reason === "timeout"
+                    ? new PlanTimeout()
+                    : new PlanTooLarge()
+                )
+              );
+              return;
+            }
+            const reply = Option.getOrUndefined(decodeReply(message));
+            resume(
+              reply ? Effect.succeed(reply.value) : Effect.fail(unavailable())
+            );
+          }
+        );
+        thread.once("error", (error) => {
+          if (
+            error instanceof Error &&
+            "code" in error &&
+            error.code === "ERR_WORKER_OUT_OF_MEMORY"
+          ) {
+            resume(Effect.fail(new PlanTooLarge()));
+          } else {
+            resume(Effect.fail(unavailable()));
+          }
+        });
+        thread.once("exit", () => {
+          resume(Effect.fail(unavailable()));
+        });
+      }
+    ).pipe(
       Effect.ensuring(
         Effect.promise(async () => {
           await thread?.terminate();
@@ -160,10 +175,12 @@ const readOnThread = <A>(
   });
 };
 
-const SizeFailure = Schema.Struct({
-  ok: Schema.Literal(false),
-  reason: Schema.Literal("size_limit"),
-});
+const decodeFailure = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ok: Schema.Literal(false),
+    reason: Schema.Literals(["size_limit", "timeout"]),
+  })
+);
 
 export const monitorThread =
   (
@@ -172,10 +189,16 @@ export const monitorThread =
     slot: ReturnType<typeof readSlot>,
     deadline: Duration.Input = "25 seconds"
   ): MonitorRead =>
-  (limit) =>
+  (limit, { through, capture }) =>
     slot.monitor(
       readOnThread(
-        { role: "watch-monitor", database: Redacted.value(database), limit },
+        {
+          role: "watch-monitor",
+          database: Redacted.value(database),
+          limit,
+          through,
+          capture,
+        },
         spawn,
         MonitorReply
       ).pipe(

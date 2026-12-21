@@ -38,29 +38,30 @@ const checkSizes = (from: number, to: number, now: number) =>
 
 // Must run as one repeatable-read transaction. No pages or estimates
 // from a previous read survive an error or a change of generation.
-export const planningEvidence = Effect.gen(function* readPlanningEvidence() {
-  const now = yield* Clock.currentTimeMillis;
-  const to = Math.floor(now / quarter) * quarter;
-  const from = to - horizon;
-  yield* checkSizes(from, to, now);
-  const policy = yield* readPolicy;
-  const roster = yield* enrollment({ from, to: now + 1 });
-  const counters = yield* operations({ from, to });
+export const planningEvidence = (cutoff?: number) =>
+  Effect.gen(function* readPlanningEvidence() {
+    const now = cutoff ?? (yield* Clock.currentTimeMillis);
+    const to = Math.floor(now / quarter) * quarter;
+    const from = to - horizon;
+    yield* checkSizes(from, to, now);
+    const policy = yield* readPolicy;
+    const roster = yield* enrollment({ from, to: now + 1 });
+    const counters = yield* operations({ from, to });
 
-  // A provider has one plan per stage. Bound the structured clone
-  // returning to the main thread even with a rotating provider list.
-  const providers = new Set(policy.prices.map((row) => row.provider));
-  if (providers.size > 128) {
-    return yield* new PlanTooLarge();
-  }
-  const history = yield* planningReadings(from, now);
-  for (const reading of history) {
-    for (const route of reading.routes) {
-      providers.add(route.provider);
-      if (providers.size > 128) {
-        return yield* new PlanTooLarge();
+    // A provider has one plan per stage. Bound the structured clone
+    // returning to the main thread even with a rotating provider list.
+    const providers = new Set(policy.prices.map((row) => row.provider));
+    if (providers.size > 128) {
+      return yield* new PlanTooLarge();
+    }
+    const history = yield* planningReadings(from, now);
+    for (const reading of history) {
+      for (const route of reading.routes) {
+        providers.add(route.provider);
+        if (providers.size > 128) {
+          return yield* new PlanTooLarge();
+        }
       }
     }
-  }
-  return { now, policy, roster, counters, history };
-});
+    return { now, policy, roster, counters, history };
+  });
