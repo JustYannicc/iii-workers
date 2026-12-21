@@ -192,6 +192,7 @@ test("a reviewed worker named with a version is trusted at that version only", (
 
 test.each([
   fn("watch::status", "watch", { readOnly: true }),
+  fn("watch::forecast", "watch", { readOnly: true }),
   fn("ledger::usage::report", "ledger", { readOnly: true }),
   fn("ledger::tools::report", "ledger", { readOnly: true }),
   fn("ledger::evidence::put", "ledger", { onBehalf: "nobody_else" }),
@@ -201,6 +202,9 @@ test.each([
   fn("gateway::settings-status", "gateway", { readOnly: true }),
   fn("gateway::pool::mode", "gateway", { readOnly: true }),
   fn("gateway::team::health", "gateway", { readOnly: true }),
+  fn("gateway::team::forecast", "gateway", { readOnly: true }),
+  fn("gateway::team::pool", "gateway", { readOnly: true }),
+  fn("gateway::team::usage", "gateway", { readOnly: true }),
   fn("pools::status", "pools", { readOnly: true }),
 ])(
   "the default list denies $function_id before and after registration",
