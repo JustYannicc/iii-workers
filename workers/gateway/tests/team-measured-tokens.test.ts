@@ -34,7 +34,7 @@ const attempt = (changes: Partial<Turn>): Priced => ({
 });
 
 test("every credited settlement adds measured tokens in its own cell", () => {
-  const sealer = new Contributions();
+  const sealer = new Contributions(0);
   const rows = [
     attempt({ input: 1, output: 0, cacheRead: 0, cacheWrite: 0 }),
     attempt({ input: 0, output: 1, cacheRead: 0, cacheWrite: 0 }),

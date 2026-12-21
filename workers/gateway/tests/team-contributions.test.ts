@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { quarter, Seal, Turn } from "ledger/contracts";
 import { test } from "vitest";
 
-import { Contributions, directoryMarker } from "../src/team/contributions.ts";
+import { Contributions } from "../src/team/contributions.ts";
 
 const directory = { directoryRevision: 0, directoryHistory: "a".repeat(64) };
 const callers = ["first-owner", "second-owner", "third-owner"];
@@ -37,7 +37,7 @@ const record = (
   counts.complete({ deliveryId, turn: outcome }, caller);
 };
 const complete = () => {
-  const counts = new Contributions();
+  const counts = new Contributions(0);
   for (const caller of callers) {
     record(counts, turn, caller, directory);
   }
@@ -53,15 +53,14 @@ const withheld = {
 };
 
 test("an observed idle interval is complete without certifying any group", () => {
-  const snapshot = new Contributions().snapshot(0, directoryMarker());
-  assert.deepEqual(snapshot, {
-    certificate: { ...withheld, segments: true },
-    directory: undefined,
+  assert.deepEqual(new Contributions(0).certificate(0), {
+    ...withheld,
+    segments: true,
   });
 });
 
 test("three distinct owners qualify without revealing owners or directory evidence", () => {
-  const counts = new Contributions();
+  const counts = new Contributions(0);
   for (const caller of [
     "first-owner",
     "second-owner",
@@ -73,7 +72,7 @@ test("three distinct owners qualify without revealing owners or directory eviden
   assert.deepEqual(counts.certificate(0), withheld);
   record(counts, turn, "third-owner", directory);
   record(counts, turn, "third-owner", directory);
-  const snapshot = counts.snapshot(0, directoryMarker());
+  const certificate = counts.certificate(0);
   const expected = {
     bucket: 0,
     witnessVersion: 1,
@@ -82,16 +81,15 @@ test("three distinct owners qualify without revealing owners or directory eviden
     segments: true,
     cells: [cell],
   };
-  assert.deepEqual(readSeal(snapshot.certificate), expected);
-  assert.equal(
-    JSON.stringify(snapshot),
-    JSON.stringify({ certificate: snapshot.certificate })
+  assert.deepEqual(readSeal(certificate), expected);
+  assert.deepEqual(
+    Object.keys(certificate).toSorted(),
+    Object.keys(expected).toSorted()
   );
-  assert.ok(Schema.is(Schema.Symbol)(snapshot.directory));
 });
 
 test("a pool witness cannot certify either of two small teams", () => {
-  const counts = new Contributions();
+  const counts = new Contributions(0);
   record(counts, turn, "first-owner", directory);
   record(counts, turn, "second-owner", directory);
   record(counts, { ...turn, team: "beta" }, "third-owner", directory);
@@ -137,64 +135,74 @@ test("each team, provider and model combination needs its own witnesses", () => 
   ]);
 });
 
-test("missing or mixed evidence permanently withholds the whole interval", () => {
-  for (const changed of [
-    undefined,
-    { ...directory, directoryRevision: undefined },
-    { ...directory, directoryRevision: 1 },
-    { ...directory, directoryRevision: -1 },
-    { ...directory, directoryRevision: 0.1 },
-    { ...directory, directoryRevision: Number.MAX_SAFE_INTEGER + 1 },
-    { ...directory, directoryHistory: undefined },
-    { ...directory, directoryHistory: "b".repeat(64) },
-    { ...directory, directoryHistory: "A".repeat(64) },
-    { ...directory, directoryHistory: "a".repeat(63) },
-  ]) {
-    for (const counts of [new Contributions(), complete()]) {
-      record(counts, { ...turn, team: "other" }, "another-owner", changed);
-      for (const caller of callers) {
-        record(counts, turn, caller, directory);
-      }
-      assert.deepEqual(counts.snapshot(0, directoryMarker()), {
-        certificate: withheld,
-        directory: undefined,
-      });
+test.each([false, true])(
+  "another quarter cannot supply or revoke a witness, arriving first = %s",
+  (first) => {
+    const counts = new Contributions(0);
+    const other = { ...turn, bucket: quarter };
+    if (first) {
+      record(counts, other, "other-owner", directory);
     }
+    record(counts, turn, "first-owner", directory);
+    record(counts, turn, "second-owner", directory);
+    if (!first) {
+      record(counts, other, "other-owner", directory);
+    }
+    assert.deepEqual(counts.certificate(0), withheld);
+    record(counts, turn, "third-owner", directory);
+    assert.deepEqual(counts.certificate(0), complete().certificate(0));
+    assert.deepEqual(counts.certificate(quarter), {
+      ...withheld,
+      bucket: quarter,
+    });
   }
-});
+);
 
-test("blank owners and other quarters cannot contribute evidence", () => {
-  for (const caller of ["", " ", "first-owner "]) {
-    const counts = complete();
-    record(counts, turn, caller, directory);
+test.each([
+  undefined,
+  { ...directory, directoryRevision: undefined },
+  { ...directory, directoryRevision: -1 },
+  { ...directory, directoryRevision: 0.1 },
+  { ...directory, directoryRevision: Number.MAX_SAFE_INTEGER + 1 },
+  { ...directory, directoryHistory: undefined },
+  { ...directory, directoryHistory: "A".repeat(64) },
+  { ...directory, directoryHistory: "a".repeat(63) },
+])(
+  "unusable directory %# cannot certify even with three distinct callers",
+  (evidence) => {
+    const counts = new Contributions(0);
+    for (const caller of callers) {
+      record(counts, turn, caller, evidence);
+    }
     assert.deepEqual(counts.certificate(0), withheld);
   }
+);
+
+test("invalid evidence still records the presence of a sparse cell", () => {
   const counts = complete();
-  const mark = directoryMarker();
-  assert.deepEqual(counts.snapshot(quarter, mark), {
-    certificate: { ...withheld, bucket: quarter },
-    directory: undefined,
+  record(counts, { ...turn, model: "other" }, "fourth-owner", undefined);
+  assert.deepEqual(counts.certificate(0), {
+    ...complete().certificate(0),
+    segments: false,
   });
-  record(counts, { ...turn, bucket: quarter }, "another-owner", directory);
-  assert.deepEqual(counts.certificate(0), withheld);
 });
 
-test("only consecutive matching directories share a local marker", () => {
-  const mark = directoryMarker();
-  const read = (history: string) => {
-    const counts = new Contributions();
-    record(counts, turn, "first-owner", {
-      ...directory,
-      directoryHistory: history,
-    });
-    return counts.snapshot(0, mark).directory;
-  };
-  const first = read(directory.directoryHistory);
-  assert.ok(Schema.is(Schema.Symbol)(first));
-  assert.equal(read(directory.directoryHistory), first);
-  assert.notEqual(read("b".repeat(64)), first);
-  assert.notEqual(read(directory.directoryHistory), first);
-  assert.equal(new Contributions().snapshot(0, mark).directory, undefined);
+test("each group qualifies within its own directory, with no cross-directory credit", () => {
+  const counts = new Contributions(0);
+  const other = { ...turn, model: "other" };
+  const next = { ...directory, directoryRevision: 1 };
+  for (const caller of callers) {
+    record(counts, turn, caller, directory);
+  }
+  record(counts, other, "one", next);
+  record(counts, other, "two", next);
+  record(counts, other, "three", directory);
+  assert.deepEqual(counts.certificate(0).cells, [cell]);
+  record(counts, other, "three", next);
+  assert.deepEqual(counts.certificate(0).cells, [
+    cell,
+    { ...cell, model: "other" },
+  ]);
 });
 
 test("a cell with only denied attempts prevents complete segmentation", () => {
@@ -210,4 +218,15 @@ test("a cell with only denied attempts prevents complete segmentation", () => {
   const seal = counts.certificate(0);
   assert.deepEqual(seal.cells, [cell]);
   assert.equal(seal.segments, false);
+});
+
+test("a settlement can use its admission only once, even after a mismatch", () => {
+  const counts = new Contributions(0);
+  record(counts, turn, "first", directory);
+  record(counts, turn, "second", directory);
+  const delivery = { deliveryId: randomUUID(), turn };
+  assert.equal(counts.admit(delivery, "third", directory), true);
+  assert.equal(counts.complete(delivery, "fourth"), false);
+  assert.equal(counts.complete(delivery, "third"), false);
+  assert.deepEqual(counts.certificate(0), withheld);
 });

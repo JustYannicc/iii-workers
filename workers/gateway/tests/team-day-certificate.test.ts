@@ -93,7 +93,7 @@ test.each([
   { ...directory, directoryHistory: "b".repeat(64) },
   { ...directory, directoryHistory: "" },
 ])(
-  "directory change %# withholds before and after reaching three",
+  "directory change %# supplies no third witness and preserves a qualified day",
   async (changed) => {
     const pool = writer();
     await pool.add(start, "first");
@@ -105,7 +105,7 @@ test.each([
     await qualified.add(start + quarter, "second");
     await qualified.add(start + hour, "third");
     await qualified.add(end - quarter, "first-renamed", changed);
-    assert.equal(qualified.close().poolDaySafe, false);
+    assert.equal(qualified.close().poolDaySafe, true);
   }
 );
 

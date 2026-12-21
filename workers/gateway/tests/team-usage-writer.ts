@@ -9,6 +9,7 @@ import type { Delivery } from "ledger/contracts";
 import { day } from "ledger/ingest";
 import { vi } from "vitest";
 
+import type { DirectoryEvidence } from "../src/team/contributions.ts";
 import { coverage } from "../src/team/usage-coverage.ts";
 import { completed, provisional } from "../src/team/usage-turn.ts";
 
@@ -51,7 +52,11 @@ export const writer = (first = start, zone = "UTC") => {
       })
     )
   );
-  const admit = async (bucket: number, owner: string, evidence = directory) => {
+  const admit = async (
+    bucket: number,
+    owner: string,
+    evidence: DirectoryEvidence | null = directory
+  ) => {
     millis = bucket + 1000;
     const delivery = Effect.runSync(
       provisional(
@@ -67,7 +72,9 @@ export const writer = (first = start, zone = "UTC") => {
       )
     );
     await Effect.runPromise(
-      history.reserve(delivery, owner, evidence).pipe(Effect.provide(db))
+      history
+        .reserve(delivery, owner, evidence ?? undefined)
+        .pipe(Effect.provide(db))
     );
     return delivery;
   };
@@ -76,7 +83,11 @@ export const writer = (first = start, zone = "UTC") => {
       history.settle(delivery, owner).pipe(Effect.provide(db))
     );
   };
-  const add = async (bucket: number, owner: string, evidence = directory) => {
+  const add = async (
+    bucket: number,
+    owner: string,
+    evidence: DirectoryEvidence | null = directory
+  ) => {
     const delivery = await admit(bucket, owner, evidence);
     await settle(Effect.runSync(completed(delivery, "ok", true, usage)), owner);
   };

@@ -3,11 +3,7 @@ import { bucketTime, quarter } from "ledger/contracts";
 import type { Delivery } from "ledger/contracts";
 import { retentionTime, usageDay } from "ledger/ingest";
 
-import {
-  Contributions,
-  dayContributions,
-  directoryMarker,
-} from "./contributions.ts";
+import { Contributions, dayContributions } from "./contributions.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
 
 const confirmationMs = 100;
@@ -17,12 +13,16 @@ class Interval {
   pending = 0;
   lost = false;
   readonly deliveries = new Set<string>();
-  witnesses: Contributions | undefined = new Contributions();
-  snapshot: ReturnType<Contributions["snapshot"]> | undefined;
+  witnesses: Contributions | undefined;
+  snapshot: ReturnType<Contributions["certificate"]> | undefined;
 
-  freeze(bucket: number, mark: ReturnType<typeof directoryMarker>) {
+  constructor(bucket: number) {
+    this.witnesses = new Contributions(bucket);
+  }
+
+  freeze(bucket: number) {
     if (this.witnesses) {
-      this.snapshot = this.witnesses.snapshot(bucket, mark);
+      this.snapshot = this.witnesses.certificate(bucket);
       this.witnesses = undefined;
     }
     return this.snapshot;
@@ -33,13 +33,12 @@ class Interval {
 // there and later can the absence of admissions be evidence of idle time.
 export const coverage = (first: number) => {
   const intervals = new Map<number, Interval>();
-  const mark = directoryMarker();
   let next = first;
   let closedBefore = first;
   let completeFrom = first;
   let day: ReturnType<typeof dayContributions> | undefined;
   const interval = (bucket: number) => {
-    const current = intervals.get(bucket) ?? new Interval();
+    const current = intervals.get(bucket) ?? new Interval(bucket);
     intervals.set(bucket, current);
     return current;
   };
@@ -57,7 +56,7 @@ export const coverage = (first: number) => {
       }
       for (const [bucket, current] of intervals) {
         if (bucket < boundary) {
-          current.freeze(bucket, mark);
+          current.freeze(bucket);
         }
       }
     }
@@ -118,14 +117,13 @@ export const coverage = (first: number) => {
       if (current.deliveries.has(id)) {
         return;
       }
-      const checked = witnesses.admit(delivery, caller, directory);
+      witnesses.admit(delivery, caller, directory);
       if (!day) {
         const range = usageDay(bucket);
         if (range && range.from >= completeFrom) {
           day = dayContributions(range);
         }
       }
-      day?.observe(checked ? directory : undefined);
       current.deliveries.add(id);
       current.pending -= 1;
     });
@@ -137,9 +135,7 @@ export const coverage = (first: number) => {
     reserve,
     settle(delivery: Delivery, caller: string) {
       return confirmInTime(delivery.turn.bucket, (witnesses) => {
-        if (witnesses.complete(delivery, caller)) {
-          day?.add(caller);
-        }
+        witnesses.complete(delivery, caller, day);
       });
     },
     get next() {
@@ -155,7 +151,7 @@ export const coverage = (first: number) => {
       if (current.lost || current.pending !== 0 || next >= closedBefore) {
         return;
       }
-      const snapshot = current.freeze(next, mark);
+      const snapshot = current.freeze(next);
       if (!snapshot) {
         return;
       }
@@ -163,12 +159,12 @@ export const coverage = (first: number) => {
       const certificate =
         range?.to === next + quarter
           ? {
-              ...snapshot.certificate,
+              ...snapshot,
               poolDaySafe:
                 completeFrom <= range.from &&
                 current.certifiedDayStart === range.from,
             }
-          : snapshot.certificate;
+          : snapshot;
       return {
         certificate,
         deliveries: [...current.deliveries],
