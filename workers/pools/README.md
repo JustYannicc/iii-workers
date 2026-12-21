@@ -39,16 +39,6 @@ pnpm engine --with "$(pools_container "$dir/pools")"
 
 The packaged worker requires Linux peer credentials. Before binding or registering, `requirePeerSupport()` checks that `/usr/bin/python3` can read `SO_PEERCRED`. Each new connection stays paused until `verifyPeer` confirms the Gateway's identity. A failure or timeout closes it. No environment switch enables unverified traffic. The isolated test entry under `tests/` accepts any peer and must stay out of a deployment.
 
-## Recovery time
-
-Use a [dedicated Pools listener](../../examples/pool-runtime/managed/README.md#release-a-frozen-workers-name) on the same engine. Set its idle timeout to the lease duration or longer if healthy workers can go silent that long. The iii 0.28.0 default is 60000 ms. A frozen process can hold the `pools` name until that timer expires. A crash closes the connection immediately. In both cases, allow for the remaining PostgreSQL lease and replacement startup. Gateway refuses team traffic while Pools is unavailable.
-
-The default lease is 30 seconds with renewal every five seconds. The shorter test settings (`POOL_LEASE_MS=6000`, `POOL_RENEW_MS=2000`) disable hourly captures and fall outside the [proxy shutdown bounds](../gateway/TEAM.md#vault). Keep renewal at least five seconds for captures and the lease at least three times the renewal interval.
-
-In a local mid-stream freeze test with the six-second lease and a matching idle timeout, the replacement acquired the next generation about 7.3 seconds after the pause, including a seven-second wait before starting it. With the default engine timeout the same test took 63 seconds and hit 14 `WORKER_NAMESPACE_CONFLICT` refusals. After a process kill, iii released the name in about 4 ms and the replacement was ready after 8.47 seconds, including a 7.5-second wait before launch.
-
-These tests started replacements on fresh socket paths. The timeout does not start a replacement, remove stale sockets or restore traffic. Use a fresh task and socket volume, keep the previous owner fenced and check readiness before routing traffic. Allow extra time for scheduling, startup and recovery. Never replay an interrupted request.
-
 ## Quickstart
 
 On a configured Linux host, check the worker's control response on the scratch engine. During startup you may see this response.
@@ -68,6 +58,16 @@ The machine supplies these values before the worker starts.
 - Set `POOLS_PEER_UID` and `POOLS_PEER_GID` to the Gateway's decimal user and group ids. Use distinct dedicated non-root user ids and the same dedicated primary group with no other groups. See [unix-peer](https://github.com/JustYannicc/iii-workers/tree/main/packages/unix-peer) for socket directory permissions and mount requirements.
 - Supply the pool files, sockets, origin, backend and limits in [the team configuration](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/src/team/config.ts). Leave `POOL_LISTEN` and `GATEWAY_MODE` unset. `POOL_DRAIN_MS` defaults to 90000 and must be below 120000. It bounds both a vault swap's and a grant redemption's wait for live requests. See [vault recovery](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md) before replacing a writer.
 - Keep trace payloads disabled.
+
+## Recovery time
+
+Use a [dedicated Pools listener](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/README.md#release-a-frozen-workers-name) on the same engine. Set its idle timeout to the lease duration or longer if healthy workers can go silent that long. The iii 0.28.0 default is 60000 ms. A frozen process can hold the `pools` name until that timer expires. A crash closes the connection immediately. In both cases, allow for the remaining PostgreSQL lease and replacement startup. Gateway refuses team traffic while Pools is unavailable.
+
+The default lease is 30 seconds with renewal every five seconds. The shorter test settings (`POOL_LEASE_MS=6000`, `POOL_RENEW_MS=2000`) disable hourly captures and fall outside the [proxy shutdown bounds](https://github.com/JustYannicc/iii-workers/blob/main/workers/gateway/TEAM.md#vault). Keep renewal at least five seconds for captures and the lease at least three times the renewal interval.
+
+In a local mid-stream freeze test with the six-second lease and a matching idle timeout, the replacement acquired the next generation about 7.3 seconds after the pause, including a seven-second wait before starting it. With the default engine timeout the same test took 63 seconds and hit 14 `WORKER_NAMESPACE_CONFLICT` refusals. After a process kill, iii released the name in about 4 ms and the replacement was ready after 8.47 seconds, including a 7.5-second wait before launch.
+
+These tests started replacements on fresh socket paths. The timeout does not start a replacement, remove stale sockets or restore traffic. Use a fresh task and socket volume, keep the previous owner fenced and check readiness before routing traffic. Allow extra time for scheduling, startup and recovery. Never replay an interrupted request.
 
 ## Optional hourly captures
 
