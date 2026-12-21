@@ -967,6 +967,12 @@ Status: **filed** [iii-hq/workers#2438](https://github.com/iii-hq/workers/pull/2
 
 Google requires `access_type=offline` to issue a refresh token. An OAuth scope alone cannot request it. The proposed `authorize_params` field accepts only `access_type` with `offline` and `prompt` with `consent`, `select_account` or both. The settings page preserves those options on save. A mock authorization server exercises token expiry with and without offline access.
 
+### `mcp-client`: manage multiple OAuth accounts for one server
+
+Status: **filed** [iii-hq/workers#2446](https://github.com/iii-hq/workers/pull/2446), open.
+
+The proposal lets a configured worker add and remove individual HTTP OAuth accounts without rewriting the console's server map. Each account keeps its own session and approval. A server template can limit the scopes requested at sign-in and renewal. Account management is off by default.
+
 ### `mcp-client`: sign requests per call through a credential provider
 
 Status: **pr** to iii-hq/workers (`mcp-client`).
