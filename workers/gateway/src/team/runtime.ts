@@ -37,20 +37,22 @@ import type {
 
 export { managedExclusions, TeamUnavailable } from "./managed-recovery.ts";
 
-export const recoveryStartupCode = (error: Error | undefined): 75 | 76 =>
-  error instanceof UsageStorageMismatch ||
-  (error instanceof GrantsUnavailable && error.reason === "layout")
-    ? 75
-    : 76;
-
-export const initialStartupCode = (
+export const runtimeStartupCode = (
   error: Error | undefined,
-  firstFault: WriterFault | undefined
-): 70 | 74 | undefined => {
-  if (!(error instanceof LeaseLost)) {
+  firstFault: WriterFault | undefined,
+  recoveryStarted: boolean
+): 70 | 74 | 75 | 76 | undefined => {
+  // Ownership can be lost inside recovery or on its final lease check.
+  if (error instanceof LeaseLost) {
+    return firstFault === "writer_defect" ? 70 : 74;
+  }
+  if (!recoveryStarted) {
     return undefined;
   }
-  return firstFault === "writer_defect" ? 70 : 74;
+  return error instanceof UsageStorageMismatch ||
+    (error instanceof GrantsUnavailable && error.reason === "layout")
+    ? 75
+    : 76;
 };
 
 const unavailable = () => new TeamUnavailable();
@@ -212,16 +214,7 @@ export const runTeam = (
         return reportTakeover(token, loggers, config.renewMs).pipe(
           Effect.andThen(recover(config, token, loggers, reportRefusal)),
           Effect.flatMap((state) => Deferred.succeed(ready, state)),
-          Effect.asVoid,
-          Effect.tapError((failure) =>
-            Effect.sync(() =>
-              reportRefusal?.(
-                recoveryStartupCode(
-                  failure instanceof Error ? failure : undefined
-                )
-              )
-            )
-          )
+          Effect.asVoid
         );
       },
       probe: () =>
@@ -229,14 +222,13 @@ export const runTeam = (
     }).pipe(
       Effect.tapError((failure) =>
         Effect.sync(() => {
-          if (!recoveryStarted) {
-            const code = initialStartupCode(
-              failure instanceof Error ? failure : undefined,
-              initialFault
-            );
-            if (code !== undefined) {
-              reportRefusal?.(code);
-            }
+          const code = runtimeStartupCode(
+            failure instanceof Error ? failure : undefined,
+            initialFault,
+            recoveryStarted
+          );
+          if (code !== undefined) {
+            reportRefusal?.(code);
           }
         })
       )

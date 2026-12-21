@@ -8,6 +8,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from managed.host_signals import observing
 from managed.host_task import Progress, SupervisorShutdown, run_locked
 from managed.serving import Failed as ServingFailed, Serving
 from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS
@@ -267,7 +268,7 @@ def main(argv=None):
         if not all(host_control.outside_control(path) for path in
                    (HERE.parent, options.base, options.task, options.inputs)):
             sys.exit("Keep the release, base, task and inputs separate from managed host control.")
-        with host_control.running(driver.project) as run:
+        with host_control.running(driver.project, observe=lambda run: observing(run, driver, stopping)) as run:
             driver.supervision = run.attempt
             print("Managed task project", driver.project, flush=True)
             return run_locked(run, driver, stopping, options.drain_ms, supervise)

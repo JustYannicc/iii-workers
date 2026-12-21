@@ -3,7 +3,6 @@ import subprocess
 import sys
 
 from managed.host_schema import FAILURE_CAUSES
-from managed.host_signals import observing
 from supervise import Shutdown
 
 
@@ -59,24 +58,24 @@ class Progress:
 
 
 def run_locked(run, driver, stopping, drain_ms, supervise):
-    with observing(run, driver, stopping) as observer:
+    observer = driver.observer
+    try:
+        result = supervise(driver, stopping, drain_ms)
+    finally:
+        observer.record("stage", "cleaning_up", "cleanup")
         try:
-            result = supervise(driver, stopping, drain_ms)
-        finally:
-            observer.record("stage", "cleaning_up", "cleanup")
-            try:
-                driver.cleanup()
-            except Exception:
-                observer.record("failure", "cleanup_failed", "cleanup")
-                sys.exit("Task cleanup failed. Check project containers and private volumes.")
-        if result == 0:
-            try:
-                run.stopped()
-            except Exception:
-                observer.record("failure", "stop_unverified", "cleanup")
-                raise
-            observer.stopped = True
-        else:
-            print("Managed host blocked. Verify shutdown and reconcile before starting again.",
-                  file=sys.stderr)
-        return result
+            driver.cleanup()
+        except Exception:
+            observer.record("failure", "cleanup_failed", "cleanup")
+            sys.exit("Task cleanup failed. Check project containers and private volumes.")
+    if result == 0:
+        try:
+            run.stopped()
+        except Exception:
+            observer.record("failure", "stop_unverified", "cleanup")
+            raise
+        observer.stopped = True
+    else:
+        print("Managed host blocked. Verify shutdown and reconcile before starting again.",
+              file=sys.stderr)
+    return result

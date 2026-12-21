@@ -153,7 +153,7 @@ class Observer:
 
 @contextmanager
 def observing(run, driver, stopping):
-    """Enter after host_control.running. Join before its lock can be released."""
+    """Enter under the host lock, before the first Docker check. Join before its lock can be released."""
     observer = Observer(run, stopping)
     driver.observer = observer
     observer.record("stage", "checking", "preflight")
