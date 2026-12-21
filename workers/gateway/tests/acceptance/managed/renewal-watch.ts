@@ -180,6 +180,7 @@ export const observeRenewal = (run: Run) => {
     },
   });
   let occurrence: string | undefined;
+  let observations = 0;
   return async (since: number) => {
     const lease = await run.lease();
     if (!lease || lease.expired) {
@@ -223,6 +224,7 @@ export const observeRenewal = (run: Run) => {
     await run.db.runPromise(send);
     await run.db.runPromise(send);
     const names = await run.db.runPromise(aliases);
+    observations += 1;
     const incidents = await query<{
       state: string;
       attempts: number;
@@ -235,13 +237,16 @@ export const observeRenewal = (run: Run) => {
       `
       SELECT i.state,o.attempts,o.status='sent' AND o.sent_at IS NOT NULL AS sent,
         i.thread_ts='1710000000.000001' AS receipt, i.signal_key=$1 AS matches,
-        i.updated_at=$2 AND (SELECT at_ms FROM watch_evaluation_clock WHERE provider='/capture')=$3 AS observed
-      FROM watch_incidents i LEFT JOIN watch_outbox o ON i.incident_id=o.incident_id
+        i.updated_at=$2 AND i.healthy_samples=0 AND s.last_at=$2 AND s.active_streak=$4
+        AND (SELECT at_ms FROM watch_evaluation_clock WHERE provider='/capture')=$3 AS observed
+      FROM watch_incidents i LEFT JOIN watch_signal_state s USING (provider,kind,signal_key)
+      LEFT JOIN watch_outbox o ON i.incident_id=o.incident_id
         AND o.dedupe_key LIKE 'notice:%' WHERE i.kind='disconnected'`,
       [
         names.incident("codex", names.account("codex", "a1")),
         Math.floor(capture.at / 60_000) * 60_000,
         capture.at,
+        observations,
       ]
     );
     const [one] = incidents;
@@ -256,7 +261,7 @@ export const observeRenewal = (run: Run) => {
         one.receipt &&
         messages.length === 1 &&
         messages[0]?.includes("Reconcile") === true,
-      { incidents, posts: messages.length }
+      { incidents, posts: messages.length, observations }
     );
   };
 };
