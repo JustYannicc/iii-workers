@@ -27,6 +27,7 @@ import {
 } from "./reservations.ts";
 import { digest, guarded, makeStore } from "./store.ts";
 import type { Hold, State } from "./store.ts";
+import type { CommitObserver } from "./transaction.ts";
 import { RoutingError, anyProvider, blocks, refusal } from "./types.ts";
 import type {
   Hook,
@@ -349,11 +350,7 @@ export const routerWithStore = (
   const setEnabled = (
     verifyAdmin: Effect.Effect<Principal, unknown>,
     change: Change,
-    control?: {
-      readonly remainingMs: () => number;
-      readonly writing: () => void;
-      readonly committed: (revision: number) => void;
-    }
+    control?: CommitObserver<number> & { readonly remainingMs: () => number }
   ) =>
     Effect.gen(function* changePolicy() {
       const prepare = prepareChange(verifyAdmin);
@@ -368,50 +365,44 @@ export const routerWithStore = (
       if (control && control.remainingMs() <= 0) {
         return yield* refusal("unavailable");
       }
-      return yield* db.update<number>((state, now) =>
-        Effect.gen(function* recordChange() {
-          const { provider, model, enabled, revision } = change;
-          if (!verified(admin, now) || !admin.admin) {
-            return yield* refusal("forbidden");
-          }
-          if (state.revision !== revision) {
-            return yield* refusal("conflict");
-          }
-          if (!validProvider(routes, provider, now)) {
-            return yield* refusal("unavailable");
-          }
-          const models = visible(routes, admin, now, state.exclusions);
-          const entry = models.find((m) => sameModel(m, change));
-          if (!entry) {
-            return yield* refusal("model_unavailable");
-          }
-          if (entry.enabled === enabled) {
-            return [state, revision] as const;
-          }
-          const exclusions = enabled
-            ? state.exclusions.filter((m) => !sameModel(m, change))
-            : [...state.exclusions, { provider, model }];
-          const sql = yield* SqlClient.SqlClient;
-          control?.writing();
-          yield* sql`INSERT INTO gateway_policy_audit(pool,revision,actor,provider,model,enabled)
+      return yield* db.update<number>(
+        (state, now) =>
+          Effect.gen(function* recordChange() {
+            const { provider, model, enabled, revision } = change;
+            if (!verified(admin, now) || !admin.admin) {
+              return yield* refusal("forbidden");
+            }
+            if (state.revision !== revision) {
+              return yield* refusal("conflict");
+            }
+            if (!validProvider(routes, provider, now)) {
+              return yield* refusal("unavailable");
+            }
+            const models = visible(routes, admin, now, state.exclusions);
+            const entry = models.find((m) => sameModel(m, change));
+            if (!entry) {
+              return yield* refusal("model_unavailable");
+            }
+            if (entry.enabled === enabled) {
+              return [state, revision] as const;
+            }
+            const exclusions = enabled
+              ? state.exclusions.filter((m) => !sameModel(m, change))
+              : [...state.exclusions, { provider, model }];
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`INSERT INTO gateway_policy_audit(pool,revision,actor,provider,model,enabled)
           VALUES(${options.pool},${revision + 1},${admin.caller},${provider},${model},${enabled})`;
-          yield* recordAdminAudit({
-            operation: enabled ? "model.enable" : "model.disable",
-            outcome: "applied",
-          });
-          if (control) {
-            // Survives interruption after COMMIT. Rollback discards the callback.
-            yield* sql.afterCommit(
-              Effect.sync(() => {
-                control.committed(revision + 1);
-              })
-            );
-          }
-          return [
-            { ...state, exclusions, revision: revision + 1 },
-            revision + 1,
-          ] as const;
-        })
+            yield* recordAdminAudit({
+              operation: enabled ? "model.enable" : "model.disable",
+              outcome: "applied",
+            });
+            return [
+              { ...state, exclusions, revision: revision + 1 },
+              revision + 1,
+            ] as const;
+          }),
+        false,
+        control
       );
     });
 

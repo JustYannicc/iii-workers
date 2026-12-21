@@ -321,9 +321,9 @@ test("row 11's unchanged setting, stale revision and unknown pair answer as the 
     ],
     [
       "not committed for certain",
-      (_verify, _change, control) =>
+      (_verify, change, control) =>
         Effect.sync(() => {
-          control?.writing();
+          control?.pending(change.revision + 1);
           throw new Error(MARKER);
         }),
       502,
@@ -543,9 +543,9 @@ test("row 11 treats an unavailable write without acknowledgement as uncertain", 
   const { audit } = await harness(
     {
       router: {
-        setEnabled: (_verify, _change, control) =>
+        setEnabled: (_verify, change, control) =>
           Effect.suspend(() => {
-            control?.writing();
+            control?.pending(change.revision + 1);
             return Effect.fail(refusal("unavailable"));
           }),
       },

@@ -114,7 +114,7 @@ const failure = (route: Route, status: number, body: Schema.Json) => {
   }
   if (status === 409 && route === "set") {
     return new NoticeError(
-      "Policy revision conflict. Read pools admin models --url <same-origin> again before deciding whether to change it."
+      "Policy revision conflict or missing target. Read pools admin models --url <same-origin> again before deciding whether to change it."
     );
   }
   if (status === 409 && (route === "connect" || route === "finish")) {

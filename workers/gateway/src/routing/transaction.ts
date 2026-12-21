@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Option } from "effect";
+import { Cause, Context, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
 import type { RouterOptions } from "./types.ts";
@@ -44,13 +44,50 @@ const serialized = (cause: Cause.Cause<unknown>) => {
   );
 };
 
+export interface CommitObserver<A> {
+  readonly pending: (value: A | undefined) => void;
+  readonly committed: (value: A) => void;
+}
+
+// A PostgreSQL rejection, including a serialization failure at COMMIT,
+// rolls the attempt back. A lost connection can hide a successful commit.
+const serverRefusal = Schema.is(
+  Schema.Struct({
+    severityUnlocalized: Schema.Literal("ERROR"),
+    code: Schema.String.check(Schema.isPattern(/^[0-9A-Z]{5}$/u)),
+  })
+);
+const rejected = (cause: Cause.Cause<unknown>) => {
+  const [only] = cause.reasons;
+  if (
+    cause.reasons.length !== 1 ||
+    !only ||
+    !Cause.isFailReason(only) ||
+    !SqlError.isSqlError(only.error)
+  ) {
+    return false;
+  }
+  const { reason } = only.error;
+  if (reason._tag !== "UnknownError") {
+    return reason._tag !== "ConnectionError";
+  }
+  // PgClient marks a ROLLBACK command tag as a commit error. A deferred
+  // trigger can also reject COMMIT with an unclassified SQLSTATE.
+  const detail = reason.cause;
+  return (
+    reason.operation === "commit" ||
+    (serverRefusal(detail) && detail.code !== "40003")
+  );
+};
+
 export const transaction = <A>(
   {
     pool,
     generation,
     check,
   }: Pick<RouterOptions, "pool" | "generation" | "check">,
-  work: Effect.Effect<A, unknown, SqlClient.SqlClient>
+  work: Effect.Effect<A, unknown, SqlClient.SqlClient>,
+  observer?: CommitObserver<A>
 ) =>
   Effect.gen(function* run() {
     const sql = yield* SqlClient.SqlClient;
@@ -77,13 +114,32 @@ export const transaction = <A>(
           : null;
       const result = yield* Effect.provideService(work, current, attempt);
       yield* check;
+      if (observer) {
+        yield* sql.afterCommit(
+          Effect.sync(() => {
+            observer.committed(result);
+          })
+        );
+        // Last action before handing the successful body to COMMIT.
+        observer.pending(result);
+      }
       return result;
     });
-    return yield* sql
-      .withTransaction(fenced)
-      .pipe(
-        Effect.sandbox,
-        Effect.retry({ times: 3, while: serialized }),
-        Effect.catch(Effect.failCause)
-      );
+    const write = sql.withTransaction(fenced);
+    const observed = observer
+      ? write.pipe(
+          Effect.onError((cause) =>
+            Effect.sync(() => {
+              if (rejected(cause)) {
+                observer.pending(undefined);
+              }
+            })
+          )
+        )
+      : write;
+    return yield* observed.pipe(
+      Effect.sandbox,
+      Effect.retry({ times: 3, while: serialized }),
+      Effect.catch(Effect.failCause)
+    );
   });
