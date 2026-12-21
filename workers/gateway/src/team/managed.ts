@@ -1,6 +1,6 @@
 // Only workers/pools may import the gateway/managed entry point.
 import type { TeamConfig } from "./config.ts";
-import type { ManagedService } from "./managed-service.ts";
+import type { PoolService } from "./managed-service.ts";
 import { managedLayer, statusHolder } from "./runtime.ts";
 import type { ManagedReason, Opener, StatusHolder } from "./runtime.ts";
 
@@ -8,7 +8,7 @@ export { auditService } from "./audit-delivery.ts";
 export { draftInventory } from "./draft-inventory.ts";
 export { quotaInput, scheduledQuota } from "./scheduled-quota.ts";
 export type { QuotaInput, QuotaSignal } from "./scheduled-quota.ts";
-export type PoolService = ManagedService<TeamConfig>;
+export type { PoolService } from "./managed-service.ts";
 export { hasManagedSettings } from "./config.ts";
 export { socketDoor } from "./managed-socket.ts";
 export type { AcceptPeer } from "./managed-socket.ts";
@@ -51,10 +51,7 @@ export interface ManagedDoor {
   readonly open: Opener;
 }
 
-export const managedTeam = (
-  door: ManagedDoor,
-  service?: ManagedService<TeamConfig>
-) => {
+export const managedTeam = (door: ManagedDoor, service?: PoolService) => {
   const status = statusHolder();
   return {
     status,

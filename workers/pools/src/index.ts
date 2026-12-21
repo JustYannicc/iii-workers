@@ -5,7 +5,9 @@ import { Effect, Layer } from "effect";
 import { scheduledQuota } from "gateway/managed";
 import { runMain } from "iii-effect";
 
+import { confirmTarget } from "./quota-database.ts";
 import { isQuotaInput } from "./quota.ts";
+import { address } from "./setup/address.ts";
 import { startPools } from "./start.ts";
 import { poolsWorker, worker } from "./worker.ts";
 
@@ -22,8 +24,22 @@ if (isMainThread) {
     throw new Error("Invalid quota sampler input");
   }
   Effect.runFork(
-    scheduledQuota(input, (state) => {
-      port.postMessage(state);
-    })
+    Effect.try(() => address(input.databaseFile)).pipe(
+      Effect.flatMap((database) =>
+        scheduledQuota(
+          input,
+          (state) => {
+            port.postMessage(state);
+          },
+          database,
+          confirmTarget(port)
+        )
+      ),
+      Effect.catch(() =>
+        Effect.sync(() => {
+          port.postMessage("database_unavailable");
+        })
+      )
+    )
   );
 }

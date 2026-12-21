@@ -195,7 +195,13 @@ test("only explicit service slots can use paid capacity, with separate secrets a
     const signing = put(randomUUID());
     const secondName = path.join(dir, "same-key");
     linkSync(signing, secondName);
-    const expected = { ...managed, POOLS_EXPECTED_INVENTORY_FILE: signing };
+    const sampler = put(randomUUID());
+    const expected = {
+      ...managed,
+      POOLS_EXPECTED_INVENTORY_FILE: signing,
+      POOLS_SAMPLER_DATABASE_URL_FILE: sampler,
+    };
+    assert.equal(managedConfig(expected).samplerDatabaseFile, sampler);
     assert.equal(managedConfig(expected).expectedInventoryFile, signing);
     for (const output of [
       { POOL_USAGE_HEALTH: secondName },
@@ -204,6 +210,11 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       { POOLS_EXPECTED_INVENTORY_FILE: managedSocket },
       { POOLS_EXPECTED_INVENTORY_FILE: "relative" },
       { POOL_WATCH_ALIAS_FILE: secondName },
+      { POOLS_SAMPLER_DATABASE_URL_FILE: secondName },
+      { POOLS_SAMPLER_DATABASE_URL_FILE: "relative" },
+      { POOL_WATCH_ALIAS_FILE: sampler },
+      { POOL_AUDIT_HEALTH: sampler },
+      { POOL_PROXY_SOCKET: sampler },
     ]) {
       assert.throws(
         () => managedConfig({ ...expected, ...output }),

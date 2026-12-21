@@ -73,9 +73,8 @@ export const quotaCheck = (
 // A write may have pruned debits older than the routing horizon. Never
 // accept a balance that could still need one, even if no write occurred.
 // Watch discards balances on disconnected and unreadable slots.
-export const balancesCurrent = (
-  routes: readonly Route[],
-  capabilities: readonly Capability[],
+const balanceCurrent = (
+  route: Route,
   at: number,
   databaseTime: number,
   maxAgeMs: number
@@ -83,22 +82,33 @@ export const balancesCurrent = (
   const through = Math.max(at, databaseTime);
   const fresh = (observed: number) =>
     observed > 0 && observed <= at && through - observed <= maxAgeMs;
-  return routes.every((route) => {
+  return (
+    fresh(route.observedAt) &&
+    route.windows.every(
+      (window) =>
+        fresh(window.observedAt) &&
+        (route.billing !== "metered" || window.resetAt > through)
+    )
+  );
+};
+
+export const balancesCurrent = (
+  routes: readonly Route[],
+  capabilities: readonly Capability[],
+  at: number,
+  databaseTime: number,
+  maxAgeMs: number
+) =>
+  routes.every((route) => {
     const slot = capabilities.find(
       (row) => row.provider === route.provider && row.account === route.account
     );
     return (
       !slot ||
       !keepsBalances(slot.status) ||
-      (fresh(route.observedAt) &&
-        route.windows.every(
-          (window) =>
-            fresh(window.observedAt) &&
-            (route.billing !== "metered" || window.resetAt > through)
-        ))
+      balanceCurrent(route, at, databaseTime, maxAgeMs)
     );
   });
-};
 
 const stale = Effect.fail("quota evidence unavailable" as const);
 // Cap each statement from this point through transaction end, including
@@ -144,6 +154,7 @@ export const sampleCheckedQuota = (
     const { config, current, declaration, inventory, capabilities, router } =
       source;
     let validAt: ((at: number) => boolean) | undefined;
+    let databaseAt: number | undefined;
     let tick: ReturnType<ReturnType<typeof quotaCheck>>;
     const expected = Effect.gen(function* prepare() {
       const start = quotaCheck(
@@ -194,16 +205,18 @@ export const sampleCheckedQuota = (
           ) {
             return yield* stale;
           }
+          databaseAt = databaseTime;
           validAt = (at) =>
             at >= checkedAt &&
             check.valid(view.policy, at) &&
-            balancesCurrent(
-              view.enabled,
-              rows,
-              at,
-              databaseTime,
-              view.maxAgeMs
-            );
+            (source.operatorInventory === true ||
+              balancesCurrent(
+                view.enabled,
+                rows,
+                at,
+                databaseTime,
+                view.maxAgeMs
+              ));
           return view;
         })
       );
@@ -212,6 +225,11 @@ export const sampleCheckedQuota = (
       {
         expected,
         requireCapabilityTimes: source.operatorInventory === true,
+        ...(source.operatorInventory === true && {
+          balanceCurrent: (route: Route, at: number) =>
+            databaseAt !== undefined &&
+            balanceCurrent(route, at, databaseAt, config.maxAgeMs),
+        }),
         validAt: (at) => validAt?.(at) === true,
         inventory,
         capabilities,

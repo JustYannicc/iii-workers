@@ -29,7 +29,7 @@ export const quotaInput = (config: TeamConfig, token: Generation) => ({
   maxQueue: config.maxQueue,
   maxWaitMs: config.maxWaitMs,
   pinMs: config.pinMs,
-  database: Redacted.value(config.database),
+  databaseFile: config.samplerDatabaseFile,
   key: Redacted.value(config.routing),
   credentials: Redacted.value(config.credentials),
   file: config.expectedInventoryFile,
@@ -46,26 +46,28 @@ export type QuotaSignal =
   | "capture_unconfirmed"
   | "inventory_unavailable"
   | "database_unavailable"
+  | "database_mismatch"
   | "recorded";
 
 export const quotaSession = (database: string) =>
-  PgClient.layer({
-    url: Redacted.make(database),
-    applicationName: "pools-quota",
-    minConnections: 1,
-    maxConnections: 1,
-    connectTimeout: 1000,
-    startupParameters: {
-      statement_timeout: "750",
-      default_transaction_isolation: "read committed",
-      transaction_timeout: "3000",
-      idle_in_transaction_session_timeout: "1000",
-      row_security: "off",
-    },
-  });
+  // A reconnect must repeat the two-login check before it can write.
+  PgClient.layerFrom(
+    PgClient.makeClient({
+      url: Redacted.make(database),
+      applicationName: "pools-quota",
+      connectTimeout: 1000,
+      startupParameters: {
+        statement_timeout: "750",
+        default_transaction_isolation: "read committed",
+        transaction_timeout: "3000",
+        idle_in_transaction_session_timeout: "1000",
+        row_security: "off",
+      },
+    })
+  );
 
-// Use the writer's own search path. Never create a second history beside
-// a shadow route, lease or alias table.
+// Watch and Access have views in separate schemas. Only visible relations,
+// including any temporary ones, can shadow the sampler's tables.
 const schemaReady = Effect.gen(function* checkSchema() {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ ok: boolean }>`SELECT
@@ -81,7 +83,7 @@ const schemaReady = Effect.gen(function* checkSchema() {
       WHERE relname IN ('pool_leases','gateway_policy_audit','gateway_route_state',
         'watch_alias_scope','watch_readings')
       AND (relnamespace <> 'public'::regnamespace OR relkind <> 'r')
-      AND NOT pg_catalog.pg_is_other_temp_schema(relnamespace)) AS ok`;
+      AND pg_catalog.pg_table_is_visible(oid)) AS ok`;
   return row?.ok === true;
 });
 
@@ -202,8 +204,11 @@ export const quotaTick = (
   }).pipe(
     privateSql,
     Effect.catch(() =>
-      Effect.sync(() => {
+      Effect.gen(function* checkConnection() {
         signal("capture_unconfirmed");
+        // Never retry the write. A dead session needs a new thread.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`SELECT 1`;
       })
     )
   );
@@ -215,7 +220,7 @@ export const nextCapture = (now: number) =>
 
 // Start at second one, including in the last minute of each quarter.
 // Skip elapsed slots, even after an uncertain write or a clock correction.
-export const everyMinute = <R>(tick: Effect.Effect<void, never, R>) =>
+export const everyMinute = <E, R>(tick: Effect.Effect<void, E, R>) =>
   Effect.gen(function* schedule() {
     let last = 0;
     while (true) {
@@ -232,9 +237,15 @@ export const everyMinute = <R>(tick: Effect.Effect<void, never, R>) =>
 
 export const scheduledQuota = (
   input: QuotaInput,
-  signal: (state: QuotaSignal) => void
+  signal: (state: QuotaSignal) => void,
+  database: Redacted.Redacted,
+  sameDatabase: Effect.Effect<boolean, never, SqlClient.SqlClient>
 ) =>
   Effect.gen(function* startQuota() {
+    if (!(yield* sameDatabase)) {
+      signal("database_mismatch");
+      return;
+    }
     if (
       input.pool !== input.token.pool ||
       process.env.POOL_NAME !== input.pool ||
@@ -249,7 +260,7 @@ export const scheduledQuota = (
     }
     return yield* everyMinute(quotaTick(input, signal));
   }).pipe(
-    Effect.provide(quotaSession(input.database), { local: true }),
+    Effect.provide(quotaSession(Redacted.value(database)), { local: true }),
     privateSql,
     Effect.catch(() =>
       Effect.sync(() => {

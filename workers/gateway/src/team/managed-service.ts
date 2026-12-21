@@ -1,4 +1,5 @@
 import { Effect, Fiber } from "effect";
+import type { SqlClient } from "effect/sql";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 
 import type { TeamConfig } from "./config.ts";
@@ -6,19 +7,24 @@ import type { TeamConfig } from "./config.ts";
 type ServiceConfig = Pick<TeamConfig, "database" | "renewMs"> &
   Partial<Pick<TeamConfig, "auditHealth">>;
 
-export type ManagedService<C extends ServiceConfig = ServiceConfig> = (
+export type ManagedService<
+  C extends ServiceConfig = ServiceConfig,
+  R = never,
+> = (
   owner: Pick<StartedPoolRuntime, "token" | "fresh" | "isStopped"> & {
     readonly run: (
       task: Effect.Effect<void, unknown>
     ) => Effect.Effect<void, unknown>;
   },
   config: C
-) => Effect.Effect<void>;
+) => Effect.Effect<void, never, R>;
+
+export type PoolService = ManagedService<TeamConfig, SqlClient.SqlClient>;
 
 // Only for optional observations. The service must check fresh immediately
 // before signing or publishing. It never owns a request or a usage write.
-export const startService = <C extends ServiceConfig>(
-  service: ManagedService<C>,
+export const startService = <C extends ServiceConfig, R>(
+  service: ManagedService<C, R>,
   runtime: StartedPoolRuntime,
   config: C
 ) =>

@@ -75,8 +75,14 @@ const snapshot = Schema.Struct({
   capabilities: Schema.Array(
     Schema.Struct({
       ...capability.fields,
-      observedAt: Schema.Int.check(Schema.isGreaterThan(0)),
-    })
+      observedAt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    }).check(
+      Schema.makeFilter(
+        (row) =>
+          row.observedAt > 0 ||
+          (row.method === "unavailable" && row.status === "unavailable")
+      )
+    )
   ),
 });
 

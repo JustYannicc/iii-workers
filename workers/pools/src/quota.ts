@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 
-import { Effect, Logger, References, Schema } from "effect";
+import { Deferred, Effect, Logger, References, Schema } from "effect";
 import { quotaInput } from "gateway/managed";
 import type {
   ManagedService,
@@ -8,6 +8,9 @@ import type {
   QuotaInput,
   QuotaSignal,
 } from "gateway/managed";
+
+import { isChallenge, seesSampler } from "./quota-database.ts";
+import type { Challenge } from "./quota-database.ts";
 
 const messages = {
   current: "",
@@ -29,7 +32,10 @@ const messages = {
     "Check Watch history, its alias file and grants before restarting.",
   capture_unconfirmed:
     "Quota capture unconfirmed. Check the database and lease. Do not retry.",
-  database_unavailable: "Cannot open the private quota database connection.",
+  database_unavailable:
+    "Check POOLS_SAMPLER_DATABASE_URL_FILE and the pool_sampler login.",
+  database_mismatch:
+    "Cannot verify that pool_sampler and pool_writer reach the same database.",
   renewal_too_short: "Quota sampling requires POOL_RENEW_MS of at least 5000.",
   thread_stopped: "Quota sampler stopped. Restarting after a delay.",
 } satisfies Record<
@@ -84,7 +90,7 @@ export const isQuotaInput = Schema.is(
     maxQueue: Schema.Int,
     pinMs: Schema.Int,
     file: Schema.String,
-    database: Schema.String,
+    databaseFile: Schema.String,
     key: Schema.String,
     credentials: Schema.String,
     proxySocket: Schema.String,
@@ -94,30 +100,41 @@ export const isQuotaInput = Schema.is(
 // Cleanup belongs to this observation alone. No request, seal or release
 // waits for the thread to unwind a blocked proxy read.
 const supervise = (spawn: () => Worker) =>
-  Effect.callback<undefined>((resume) => {
-    let thread: Worker;
-    try {
-      thread = spawn();
-    } catch {
-      resume(Effect.succeed(undefined));
-      return;
-    }
-    thread.on("message", (message: QuotaSignal) => {
-      if (Schema.is(Schema.String)(message)) {
-        warn(message);
-      }
-    });
-    // Never forward an exception. Node always follows an error with exit.
-    thread.once("error", () => {
-      thread.unref();
-    });
-    thread.once("exit", () => {
-      resume(Effect.succeed(undefined));
-    });
-    return Effect.promise(async () => {
-      await thread.terminate();
-    });
-  });
+  Effect.scoped(
+    Effect.gen(function* superviseThread() {
+      const challenge = yield* Deferred.make<Challenge>();
+      const exited = yield* Deferred.make<undefined>();
+      const thread = yield* Effect.acquireRelease(Effect.try(spawn), (worker) =>
+        Effect.promise(async () => {
+          await worker.terminate();
+        })
+      );
+      thread.on("message", (message: QuotaSignal | Challenge) => {
+        if (isChallenge(message)) {
+          Deferred.doneUnsafe(challenge, Effect.succeed(message));
+        } else if (
+          Schema.is(Schema.String)(message) &&
+          Object.hasOwn(messages, message)
+        ) {
+          warn(message);
+        }
+      });
+      thread.once("error", () => {
+        thread.unref();
+      });
+      thread.once("exit", () => {
+        Deferred.doneUnsafe(exited, Effect.succeed(undefined));
+      });
+      yield* Effect.forkChild(
+        Effect.gen(function* confirmDatabase() {
+          const request = yield* Deferred.await(challenge);
+          const shared = yield* seesSampler(request);
+          thread.postMessage(shared, []);
+        })
+      );
+      yield* Deferred.await(exited);
+    })
+  ).pipe(Effect.ignore);
 
 export const withQuota =
   (service: ManagedService, entry: URL): PoolService =>
@@ -135,6 +152,13 @@ export const withQuota =
       const alias = config.watchAliasFile;
       if (alias === undefined || alias === "") {
         warn("history_unavailable");
+        return yield* service(owner, config);
+      }
+      if (
+        config.samplerDatabaseFile === undefined ||
+        config.samplerDatabaseFile === ""
+      ) {
+        warn("database_unavailable");
         return yield* service(owner, config);
       }
       const data = quotaInput(config, owner.token);
