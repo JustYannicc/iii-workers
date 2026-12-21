@@ -373,7 +373,7 @@ Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_
 
 For the weekly reminder drill, set `WATCH_TEST_SOCKET` to the absolute Unix socket directory of a separate empty disposable cluster with local access for the postgres role. Run `node workers/watch/tests/postgres-weekly-actions.ts`. It uses synthetic accounts and a local receiver, copies the stopped writer's database to `restored`, and checks takeover, retries, privacy and which actions still apply at delivery. Dispose of the cluster afterwards.
 
-`node workers/watch/tests/postgres-forecast.ts`, with the same variables and its own empty instance, checks `watch::forecast`. It seeds 36 days of synthetic minute readings for three providers and calls the function as the gateway would, through a role holding only the six grants above. It compares the answer with `readProject` for the same input, the learning state included, shows each grant is needed, and prints how long reads took and how long they held the event loop.
+`node workers/watch/tests/postgres-forecast.ts`, with the same variables and its own empty instance, checks `watch::forecast`. It seeds 36 days of synthetic minute readings for three providers and calls the function as the gateway would, through a role holding only the six grants above. It compares the answer with `readProject` for the same input, the learning state included, and shows each grant is needed. Before each timed read it appends missing minutes and closed quarters. It measures the page's request to add eight people, checks that every provider is `ready` at the latest capture and reports both elapsed time and event loop delay.
 
 ## Offline stream replay
 
