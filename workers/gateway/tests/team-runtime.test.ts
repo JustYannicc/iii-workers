@@ -16,6 +16,7 @@ import {
 } from "../src/team/runtime.ts";
 import { postgres } from "./team-postgres.ts";
 import {
+  managedReads,
   proveManagedFreshness,
   proveManagedVault,
 } from "./team-vault-runtime.ts";
@@ -197,4 +198,10 @@ test("managed vault requests use admission, refuse a short lease and finish a sw
 
 test("managed authorization refuses stale work before Access even with a paused heartbeat", async () => {
   await Effect.runPromise(proveManagedFreshness.pipe(Effect.provide(postgres)));
+});
+
+test("managed refresh requires claim and commit, and a stalled plain vault read returns an empty refusal at five seconds", async () => {
+  await Effect.runPromise(
+    managedReads.pipe(Effect.provide(postgres), Effect.timeout(8000))
+  );
 });

@@ -27,7 +27,7 @@ import {
   envelope,
   post,
   vaultFixture,
-} from "./team-vault-runtime.ts";
+} from "./team-vault-fixture.ts";
 
 const prefix =
   'data: {"type":"response.output_text.delta","delta":"first"}\n\n';
