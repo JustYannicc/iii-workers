@@ -164,6 +164,10 @@
   gap: 10px;
 }
 
+[data-iii-ui="gateway"] [data-gateway-team="usage"] .pool-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
 [data-iii-ui="gateway"] .pool-provenance {
   display: flex;
   flex-wrap: wrap;

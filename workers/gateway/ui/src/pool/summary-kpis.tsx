@@ -63,7 +63,7 @@ const Spark = function Spark({
   );
 };
 
-const Kpi = function Kpi(props: {
+export const Kpi = function Kpi(props: {
   /** The tile's accessible name; the visible label can be shorter. */
   name: string;
   label: string;

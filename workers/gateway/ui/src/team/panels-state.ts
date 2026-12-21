@@ -2,6 +2,7 @@
 // A gateway not configured for a team pool answers so, and no team panel is drawn.
 import * as Atom from "effect/reactivity/Atom";
 
+import { teamUsage } from "../../../src/contracts.ts";
 import {
   TeamNotConfigured,
   teamHealth,
@@ -39,3 +40,16 @@ export const pool = {
     return panel;
   }),
 };
+
+export type UsageDays = typeof teamUsage.input.Type.days;
+export type UsageReport = typeof teamUsage.output.Type;
+export const usageDays = Atom.make<UsageDays>(90);
+
+// Even returning to a previously selected range starts a new read.
+export const usageRead = Atom.make((get) =>
+  freshRead(
+    teamUsage,
+    { days: get(usageDays) },
+    (failure) => failure instanceof TeamNotConfigured
+  )
+);
