@@ -30,7 +30,9 @@ class TaskFiles(unittest.TestCase):
         self.task = self.root / "task"
         for name in {"writer.dsn", *(n for row in files.INPUTS.values() for n in row.values())}:
             path = self.inputs / name
-            if name.endswith(".dsn"):
+            if name == "vault.key":
+                path.write_bytes(b"a" * 64)
+            elif name.endswith(".dsn"):
                 authority = f"pool_{path.stem}@127.0.0.1"
                 path.write_text(urlunsplit(("postgresql", authority, "/managed", "", "")))
             else:
@@ -83,6 +85,17 @@ class TaskFiles(unittest.TestCase):
         (self.inputs / "watch.dsn").write_text("postgresql://pool_watch@127.0.0.1/other")
         with self.assertRaises(ValueError):
             self.prepare()
+
+    def test_proxy_key_format_precedes_service_start(self):
+        for index, key in enumerate((b"a" * 64 + b"\n", b"f" * 63, b"A" * 64, b"g" * 64)):
+            self.driver.task = self.root / f"invalid-key-{index}"
+            (self.inputs / "vault.key").write_bytes(key)
+            output = StringIO()
+            with self.assertRaises(files.VaultKeyError), redirect_stderr(output):
+                self.driver.preflight()
+            self.assertEqual(output.getvalue(),
+                             "Preflight failed checking vault.key. Supply 64 lowercase hex digits with no newline.\n")
+            self.assertFalse(self.driver.created)
 
     def test_bad_inputs_never_start_a_service(self):
         for name in ("writer.dsn", "accounts.json", "watch-alias.key", "routing.key", "vault.key"):

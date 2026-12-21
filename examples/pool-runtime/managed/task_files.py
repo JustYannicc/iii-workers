@@ -42,6 +42,10 @@ INPUTS = {
 }
 
 
+class VaultKeyError(ValueError):
+    pass
+
+
 def require(ok):
     if not ok:
         raise ValueError("invalid managed task inputs")
@@ -104,6 +108,8 @@ def prepare(inputs, task, pool, drain_ms, sampling=False):
     require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)))
     values = {name: private(inputs / name)
               for name in {"writer.dsn", *(n for files in INPUTS.values() for n in files.values())}}
+    if not re.fullmatch(rb"[0-9a-f]{64}", values["vault.key"]):
+        raise VaultKeyError
     access = json.loads(values["access.json"], object_pairs_hook=unique_fields)
     zone = watch_zone(inputs / "watch.json")
     require(isinstance(zone, str) and zone and isinstance(access["databaseUrl"], str))
