@@ -12,14 +12,16 @@ import { defineService, suites } from "connect/service";
 
 export const MEDIA_ORIGIN = "https://lh3.googleusercontent.com";
 
-const photosService = (description: ReturnType<typeof suites.google>) =>
-  defineService({
+const photosDescription = (input: Parameters<typeof suites.google>[0]) => {
+  const description = suites.google(input);
+  return {
     ...description,
     api: { ...description.api, media_origins: [MEDIA_ORIGIN] },
-  });
+  };
+};
 
-export const service = photosService(
-  suites.google({
+export const service = defineService(
+  photosDescription({
     base_url: "https://photospicker.googleapis.com",
     id: "google-photos",
     name: "Google Photos",
@@ -30,8 +32,8 @@ export const service = photosService(
   })
 );
 
-export const library = photosService(
-  suites.google({
+export const library = defineService(
+  photosDescription({
     base_url: "https://photoslibrary.googleapis.com",
     id: "google-photos-library",
     name: "Google Photos Library",
