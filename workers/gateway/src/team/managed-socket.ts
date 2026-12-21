@@ -56,6 +56,13 @@ const admitted = async (accept: AcceptPeer, socket: Socket) => {
   }
 };
 
+export const validSocketPath = (path: string) =>
+  pathsNode.isAbsolute(path) &&
+  pathsNode.normalize(path) === path &&
+  !path.endsWith("/") &&
+  !path.includes("\0") &&
+  Buffer.byteLength(path) <= (process.platform === "linux" ? 107 : 103);
+
 // Listens on a Unix socket this process creates. An existing path is never
 // replaced: a stale socket or anything else there refuses startup. The
 // socket is bound under umask 0117 (owner and group read and write only).
@@ -65,26 +72,34 @@ const listen =
   (path: string, accept: AcceptPeer): Opener =>
   (options) =>
     Effect.gen(function* openSocket() {
-      if (
-        !pathsNode.isAbsolute(path) ||
-        pathsNode.normalize(path) !== path ||
-        path.endsWith("/") ||
-        path.includes("\0") ||
-        Buffer.byteLength(path) > (process.platform === "linux" ? 107 : 103) ||
-        lstatSync(path, { throwIfNoEntry: false }) !== undefined
-      ) {
+      const free = yield* Effect.try({
+        try: () =>
+          validSocketPath(path) &&
+          lstatSync(path, { throwIfNoEntry: false }) === undefined,
+        catch: () => new TeamUnavailable(),
+      });
+      if (!free) {
         return yield* Effect.fail(new TeamUnavailable());
       }
       const connections = new Set<Socket>();
-      const door = teamDoor({
-        ...options,
-        access: closedControl,
-        console: closedControl,
-      });
+      // Node's request count omits upgrades. Check the same socket in
+      // both handlers before either can start work.
+      const used = new WeakSet<Socket>();
+      const door = teamDoor(
+        {
+          ...options,
+          access: closedControl,
+          console: closedControl,
+        },
+        (req) => {
+          if (req.httpVersion !== "1.1" || used.has(req.socket)) {
+            return false;
+          }
+          used.add(req.socket);
+          return true;
+        }
+      );
       door.server.maxRequestsPerSocket = 1;
-      door.server.prependListener("request", (_req, res) => {
-        res.setHeader("connection", "close");
-      });
       const front = createServer({ pauseOnConnect: true }, (socket) => {
         connections.add(socket);
         socket.once("close", () => {
@@ -125,6 +140,8 @@ const listen =
           Deferred.doneUnsafe(broken, Effect.fail(new TeamUnavailable()));
           resume(Effect.fail(new TeamUnavailable()));
         });
+        // The process-wide mask is set only for the synchronous bind. A
+        // thread-pool mkdir or open in that window could lose owner execute.
         const previous = process.umask(0o117);
         try {
           front.listen({ path, exclusive: true }, () => {

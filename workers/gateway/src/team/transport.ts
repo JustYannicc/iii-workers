@@ -433,7 +433,10 @@ const upgrade = async (
 };
 
 /** A separate listener so no team path can fall through to the personal relay. */
-export const teamDoor = (options: DoorOptions) => {
+export const teamDoor = (
+  options: DoorOptions,
+  admit?: (request: IncomingMessage) => boolean
+) => {
   const upgrades = new WebSocketServer({
     noServer: true,
     perMessageDeflate: false,
@@ -446,6 +449,10 @@ export const teamDoor = (options: DoorOptions) => {
       connectionsCheckingInterval: DOOR_LIMITS.checkEveryMs,
     },
     (req, res) => {
+      if (admit && !admit(req)) {
+        req.socket.destroy();
+        return;
+      }
       const upload = toolUpload(req, res);
       res.on("error", () => {
         if (!res.writableFinished) {
@@ -464,6 +471,10 @@ export const teamDoor = (options: DoorOptions) => {
   // excessive headers are refused instead of hiding a duplicate credential.
   server.maxHeadersCount = 129;
   server.on("upgrade", (req, socket, head) => {
+    if (admit && !admit(req)) {
+      socket.destroy();
+      return;
+    }
     upgrade(options, upgrades, req, socket, head).catch(() => {
       socket.destroy();
     });
