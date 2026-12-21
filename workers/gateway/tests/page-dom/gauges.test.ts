@@ -19,6 +19,7 @@ import {
 import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
 import { WeeklyGauges } from "../../ui/src/pool/weekly-gauges.tsx";
 import { ProviderGauge } from "../../ui/src/team/gauge-panel.tsx";
+import type { PageGauge } from "../../ui/src/team/panels-state.ts";
 import { renderModels } from "./models.ts";
 
 const at = Date.UTC(2026, 9, 1);
@@ -39,7 +40,7 @@ const estimate = {
   bindingAt: null,
 } as const;
 
-const mount = async (answer: () => typeof teamGauges.output.Type) => {
+const mount = async (answer: () => { providers: readonly PageGauge[] }) => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(at);
   const host = fakeConsole((id) => {
@@ -124,6 +125,46 @@ test("Models reads gauges once, expires the needle in place and only starts the 
     teamForecast.id,
   ]);
 });
+
+for (const [reason, label] of [
+  ["Quota readings are stale", "Quota readings are stale"],
+  ["future_reason", "Projection unavailable"],
+] as const) {
+  test(`a reason alone (${reason}) expires two minutes after observation without another read`, async () => {
+    const { panel, reads, click } = await mount(() => ({
+      providers: [
+        {
+          provider: "claude",
+          state: "unavailable",
+          observedAt: Date.now() - 119_000,
+          reason,
+        },
+        {
+          provider: "codex",
+          state: "unavailable",
+          observedAt: Date.now(),
+          accounts: { measured: 1, unknown: 1 },
+        },
+      ],
+    }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(999);
+    });
+    assert.ok(panel().textContent?.includes(label), panel().textContent ?? "");
+    assert.doesNotMatch(panel().textContent ?? "", /future_reason/u);
+    assert.equal(panel().querySelector("meter"), null);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    assert.match(panel().textContent ?? "", /Reading expired/u);
+    assert.ok(!panel().textContent?.includes(label));
+    assert.match(panel().textContent ?? "", /1 of 2 accounts not measured/u);
+    assert.deepEqual(reads(), [teamGauges.id]);
+    await click("Refresh");
+    assert.ok(panel().textContent?.includes(label));
+    assert.doesNotMatch(panel().textContent ?? "", /Reading expired/u);
+  });
+}
 
 test("withheld accounts age out on tab return without a replay", async () => {
   const { panel, reads } = await mount(() => ({

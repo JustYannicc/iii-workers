@@ -1,6 +1,8 @@
 // The team panels' state: what a managed team pool's dashboard reads, through the gateway alone.
 // A gateway not configured for a team pool answers so, and no team panel is drawn.
 import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
+import { GaugeRow } from "health-contract/gauges";
 
 import { teamUsage } from "../../../src/contracts.ts";
 import {
@@ -15,9 +17,23 @@ import {
 import { freshRead } from "./fresh-read.ts";
 import type { Panel } from "./fresh-read.ts";
 
+// A newer gateway may know another reason. Keep the row and its observation
+// time, but only show reasons the page recognises.
+const [, unavailable] = GaugeRow.members;
+const pageRow = Schema.Union([
+  GaugeRow,
+  Schema.Struct({ ...unavailable.fields, reason: Schema.String }),
+]);
+export type PageGauge = typeof pageRow.Type;
+const pageGauges = Schema.Struct({ providers: Schema.Array(pageRow) });
+
 // Replaying several weeks of history is expensive. Only read on mount or an explicit retry.
 export const gauges = freshRead(
-  teamGauges,
+  {
+    ...teamGauges,
+    output: pageGauges,
+    json: { ...teamGauges.json, output: pageGauges },
+  },
   {},
   (failure) => failure instanceof TeamNotConfigured,
   "manual",

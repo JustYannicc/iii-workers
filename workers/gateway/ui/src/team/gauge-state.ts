@@ -1,17 +1,19 @@
 import * as Atom from "effect/reactivity/Atom";
 
-import type { teamGauges } from "../../../src/team/panels-contract.ts";
 import { gauges } from "./panels-state.ts";
+import type { PageGauge } from "./panels-state.ts";
 
 const lifetime = 120_000;
 
-export const expires = (
-  row: (typeof teamGauges.output.Type)["providers"][number]
-) => {
+export const expires = (row: PageGauge) => {
   if ("expiresAt" in row) {
     return Math.min(row.expiresAt, row.observedAt + lifetime);
   }
-  if (row.state === "unavailable" && row.accounts && row.observedAt !== null) {
+  if (
+    row.state === "unavailable" &&
+    (row.accounts !== undefined || row.reason !== undefined) &&
+    row.observedAt !== null
+  ) {
     return row.observedAt + lifetime;
   }
   return null;
