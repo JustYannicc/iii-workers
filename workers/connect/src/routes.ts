@@ -630,6 +630,16 @@ const startOf = Effect.fnUntraced(function* startOf(
     (yield* EvlogLogger).set({ connect: { refused: "declared_start" } });
     return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
   }
+  // Managed MCP accounts start only on Connections, even for a stored service without a declaration.
+  if (found.service.auth.type === "mcp_client") {
+    return {
+      page: pages.failedPage(
+        base,
+        400,
+        `${found.service.name}'s accounts are added on the Connections page in iii's console.`
+      ),
+    };
+  }
   return found;
 });
 
@@ -654,14 +664,6 @@ export const startPageLive = implement(startPage, (request) =>
     // from this page's own form; a link is shown first.
     if (service.auth.type === "mcp") {
       return yield* mcpStart(base, service, service.auth, fromThisPage, query);
-    }
-    // An MCP server whose accounts are mcp-client entries is added on the Connections page alone.
-    if (service.auth.type === "mcp_client") {
-      return pages.failedPage(
-        base,
-        400,
-        `${service.name}'s accounts are added on the Connections page in iii's console.`
-      );
     }
     // Without a name there is nothing to sign in: the page asks for one.
     if (query.account === undefined) {

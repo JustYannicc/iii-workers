@@ -651,6 +651,26 @@ const mcpClient = (seen: string[]) =>
     )
   );
 
+test("the generic start page refuses a stored managed MCP service without a declaration", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* managedStart() {
+      yield* services.set(linear.id, {
+        ...linear,
+        auth: { type: "mcp_client", url: "https://mcp.linear.example.com/mcp" },
+      });
+      return yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { service: linear.id, account: "work" },
+      });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.status_code, 400);
+  assert.match(exit.value.body, /accounts are added on the Connections page/u);
+});
+
 test("an MCP server is connected from connect's page: mcp-client starts and finishes it", async () => {
   const seen: string[] = [];
   const { close, run } = open(makeWorld());
