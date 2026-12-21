@@ -34,6 +34,7 @@ export type VaultOperation =
 export interface RefreshStep {
   readonly step: "claim" | "commit";
   readonly digest: string;
+  readonly fingerprint?: ((id: string) => string) | undefined;
 }
 
 type Outcome = "applied" | "failed" | "uncertain";
@@ -131,8 +132,8 @@ const initialize = (token: Generation, managed: boolean) =>
     // Draining was never permitted to send. Only pending could have sent.
     yield* sql`UPDATE ${journal.table} SET phase='abandoned', outcome='abandoned', resolved_at=clock_timestamp()
       WHERE pool=${token.pool} AND generation < ${token.generation} AND outcome IS NULL AND phase='draining' AND claim_digest IS NULL`;
-    // Never take over live work. A new generation can only quarantine the
-    // previous owner's pending operation, even if the vault now looks empty.
+    // Quarantine first. After router recovery a managed writer can confirm
+    // a tagged commit from the vault without replaying any work.
     const abandoned = yield* sql<{ operation: VaultOperation }>`
       UPDATE ${journal.table} SET outcome='uncertain', resolved_at=clock_timestamp(),
       phase=CASE WHEN claim_digest IS NOT NULL THEN 'claimed' ELSE phase END
@@ -201,7 +202,7 @@ export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
   });
 
 /** Open outside an invocation on a private PgClient in a trusted schema.
- * Only an operator may reconcile an uncertain slot after stopping old writers.
+ * Only an operator may reconcile an uncertain slot that lacks proof of commit.
  * Availability is a snapshot. Only perform reserves the slot for a write.
  */
 export const accountAudit = (generation: Generation, drain?: Drain) =>
@@ -304,6 +305,20 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
               if (!claim || (!drain && claim.phase === "draining")) {
                 return yield* blocked;
               }
+              if (refresh.fingerprint) {
+                // Replace only the digest of this exact idle claim. Both
+                // journal changes commit together before the external CAS.
+                if (claim.phase !== "pending") {
+                  return yield* blocked;
+                }
+                const saved = yield* sql`UPDATE ${journal.table}
+                  SET claim_digest=${refresh.fingerprint(claim.id)}
+                  WHERE id=${claim.id} AND claim_digest=${refresh.digest}
+                  RETURNING id`;
+                if (saved.length !== 1) {
+                  return yield* blocked;
+                }
+              }
               return { id: claim.id, wait: claim.phase === "draining" };
             }
             const created = randomUUID();
@@ -358,7 +373,9 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
             }
             const rows = yield* sql`UPDATE ${journal.table}
           SET outcome=CASE WHEN claim_digest IS NOT NULL AND ${outcome}::text <> 'applied' THEN 'uncertain' ELSE ${outcome} END,
-              resolved_at=clock_timestamp(), claim_digest=NULL
+              resolved_at=clock_timestamp(),
+              claim_digest=CASE WHEN ${outcome === "uncertain" && refresh?.fingerprint !== undefined}
+                THEN claim_digest ELSE NULL END
           WHERE id=${id} AND pool=${token.pool} AND generation=${token.generation}
           AND outcome IS NULL AND phase='pending' RETURNING id`;
             if (rows.length !== 1) {

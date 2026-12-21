@@ -11,6 +11,9 @@ export class VaultRefused extends Schema.TaggedError<VaultRefused>()(
 ) {}
 export const denied = () => new VaultRefused();
 
+export const isEnvelope = (text: string) =>
+  text.length >= 40 && text.length <= 65_536 && /^[A-Za-z0-9_-]+$/u.test(text);
+
 const record = defineFunction({
   id: "secrets::get",
   description: "Check the vault record's storage worker and allowed readers.",

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 
 import { Deferred, Effect, Redacted, Schema } from "effect";
-import { testLayer } from "iii-effect";
+import { CallFailed, testLayer } from "iii-effect";
 
 import type { TeamConfig } from "../src/team/config.ts";
 
@@ -114,6 +114,8 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   let stall = false;
   let current = envelope();
   let swaps = 0;
+  let loseReply = false;
+  let drift = false;
   let pause = false;
   let metadataUntilPause = 0;
   const calls: string[] = [];
@@ -161,9 +163,10 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
             name: record,
             ref: `secret://${record}`,
             store: "vault",
-            backend: "fixture",
+            backend: drift ? "other" : "fixture",
             consumers: ["pools"],
           });
+          drift = false;
           metadataUntilPause -= 1;
           if (metadataUntilPause === 0) {
             return Deferred.succeed(entered, undefined).pipe(
@@ -197,6 +200,14 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
             const swapped = expected === current;
             if (swapped) {
               current = value;
+              if (loseReply) {
+                loseReply = false;
+                return yield* new CallFailed({
+                  functionId,
+                  code: "TIMEOUT",
+                  message: "missing reply",
+                });
+              }
             }
             return { swapped };
           });
@@ -224,6 +235,15 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
     },
     pause: () => {
       pause = true;
+    },
+    driftOnce: () => {
+      drift = true;
+    },
+    loseNextReply: () => {
+      loseReply = true;
+    },
+    replaceRecord: (value: string) => {
+      current = value;
     },
     current: () => current,
     swaps: () => swaps,

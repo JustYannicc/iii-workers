@@ -13,6 +13,7 @@ import {
   requireReadCommitted,
 } from "../proxy/account-audit.ts";
 import { proxyClient } from "../proxy/client.ts";
+import { refreshCommits } from "../proxy/refresh-recovery.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
@@ -155,12 +156,19 @@ export const recover = (
     );
     // accountAudit runs initializeAdminAuditInTransaction under this lease
     // before either the router or the vault can record a change.
-    const audit = yield* accountAudit(token, {
+    const slotDrain = {
       grantPhases: grants.phases,
       liveHolds,
       accounts: config.accounts,
       drainMs: config.drainMs,
-    });
+    };
+    const audit = yield* accountAudit(token, slotDrain);
+    const commits = refreshCommits(
+      token,
+      config,
+      slotDrain,
+      proxy.matchesSlots
+    );
     const router = makeRouter({
       ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
       grantExclusions,
@@ -178,6 +186,7 @@ export const recover = (
     yield* router.initialize;
     yield* grants.recover;
     yield* router.recover;
+    yield* commits.recover;
     const egress = yield* serveEgress({
       ...config.egress,
       check: local,
@@ -230,6 +239,7 @@ export const recover = (
           expectedBackend: config.expectedBackend,
           readiness: proxy.vaultReady,
           audit,
+          commitProof: commits.prepare,
           matchesSlots: proxy.matchesSlots,
           inactiveAccounts: config.inactiveAccounts,
           key,
