@@ -98,17 +98,15 @@ export const ForecastView = Schema.Struct({
   enrollment: Schema.optionalKey(EnrollmentHold),
   learningSince: Schema.optionalKey(LearningSince),
   asOf: time,
-  enrolled: amount,
+  enrolled: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   stages: Schema.Array(ForecastStage).check(Schema.isMaxLength(9)),
 }).check(
   Schema.makeFilter((view) =>
-    view.enrollment === undefined
-      ? (view.enrolled !== null && view.enrolled > 0) ||
-        view.stages.length === 0
-      : view.learningSince === undefined &&
-        view.enrolled === null &&
+    view.enrolled === null
+      ? view.learningSince === undefined &&
         view.asOf === null &&
         view.stages.length === 0
+      : view.enrollment === undefined
   )
 );
 export type Forecast = typeof ForecastView.Type;
