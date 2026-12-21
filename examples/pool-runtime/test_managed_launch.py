@@ -153,14 +153,15 @@ class Supervisor(unittest.TestCase):
         for forced in (False, True):
             with self.subTest(forced=forced):
                 service = Driver("force watch" if forced else None)
-                program = """
-import signal, sys, time
+                # SIGTERM can arrive before the write of "started" returns.
+                program = r"""
+import os, signal, sys, time
 def drain(*_):
     time.sleep(0.05)
-    print('settled', flush=True)
+    os.write(1, b'settled\n')
     sys.exit(0)
 signal.signal(signal.SIGTERM, signal.SIG_IGN if sys.argv[1] == 'hang' else drain)
-print('started', flush=True)
+os.write(1, b'started\n')
 signal.pause()
 """
                 child = subprocess.Popen([sys.executable, "-IBS", "-c", program,
