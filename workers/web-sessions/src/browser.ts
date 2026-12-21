@@ -7,6 +7,7 @@ import type { Effect, Option, Scope } from "effect";
 import type { Cookie } from "./browser-contracts.ts";
 import type { Field, Target } from "./contracts.ts";
 import type { Area } from "./page-scripts.ts";
+import type { Auth } from "./site-shape.ts";
 
 export type { Cookie } from "./browser-contracts.ts";
 
@@ -22,6 +23,8 @@ export interface Point {
 
 /** How a JSON call is made from the page. */
 export interface FetchOptions {
+  /** Sign-in checks read these headers in the page and return only the status and redirect flags. */
+  readonly checkAuth?: readonly Extract<Auth, { storage: string }>[];
   readonly headers?: Readonly<Record<string, string>>;
   readonly kind?: "json" | "bytes";
   readonly limit?: number;

@@ -1,5 +1,6 @@
 // The JavaScript web-sessions runs in a page through browser::execute. Every script is a fixed
 // body with its arguments passed as one JSON literal, so nothing a caller gives becomes code.
+import type { FetchOptions } from "./browser.ts";
 import type { Field, Target } from "./contracts.ts";
 
 const withArgs = (args: unknown, body: string): string =>
@@ -109,31 +110,9 @@ const pick = (root) => {
 return args.each === null ? pick(document) : [...document.querySelectorAll(args.each)].map(pick);`
   );
 
-/** A JSON call from inside the page, with the page's cookies, to its own origin only. */
-export const fetchJson = (
-  method: string,
-  url: string,
-  body: unknown,
-  options: {
-    readonly headers?: Readonly<Record<string, string>>;
-    readonly kind?: "json" | "bytes";
-    readonly limit?: number;
-    readonly allowed?: readonly string[];
-    readonly want?: readonly string[];
-  } = {}
-): string =>
-  withArgs(
-    {
-      allowed: options.allowed ?? [],
-      body: body === undefined ? null : body,
-      headers: options.headers ?? {},
-      kind: options.kind ?? "json",
-      limit: options.limit ?? 10_485_760,
-      method,
-      url,
-      want: options.want ?? [],
-    },
-    `const target = new URL(args.url, location.href).origin;
+// The script a page runs for a JSON call. A request with no header to derive runs exactly the
+// script it ran before signed-in checks could derive one.
+const FETCH_SCRIPT = `const target = new URL(args.url, location.href).origin;
 if (target !== location.origin && !args.allowed.includes(target)) return { status: 0, body: "cross-origin" };
 // Redirects are not followed: a header the site's description derives must never reach a host a
 // redirect names, and a redirect from a credentialed call is the site sending it to sign in.
@@ -170,7 +149,87 @@ if (args.kind === "bytes") {
     try { parsed = JSON.parse(text); } catch { not_json = true; }
   }
 }
-return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after"), content_type: r.headers.get("content-type"), challenged: r.headers.get("cf-mitigated") === "challenge", too_large, not_json, redirected: r.redirected, final_url: r.url, headers: Object.fromEntries(args.want.map((h) => [h, r.headers.get(h)]).filter(([, v]) => v !== null)) };`
+return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after"), content_type: r.headers.get("content-type"), challenged: r.headers.get("cf-mitigated") === "challenge", too_large, not_json, redirected: r.redirected, final_url: r.url, headers: Object.fromEntries(args.want.map((h) => [h, r.headers.get(h)]).filter(([, v]) => v !== null)) };`;
+
+// The same call for a signed-in check whose API takes a header the page keeps in its storage: the
+// page reads the value and adds the header to this one request, and no answer body leaves the page.
+const CHECK_SCRIPT = `const target = new URL(args.url, location.href).origin;
+if (target !== location.origin && !args.allowed.includes(target)) return { status: 0, body: "cross-origin" };
+// Redirects are not followed: a header the site's description derives must never reach a host a
+// redirect names, and a redirect from a credentialed call is the site sending it to sign in.
+const init = { method: args.method, redirect: "manual", credentials: target === location.origin ? "same-origin" : "include", headers: { ...args.headers, accept: "application/json" } };
+if (args.body !== null) { init.body = JSON.stringify(args.body); init.headers["content-type"] = "application/json"; }
+let r;
+try {
+  if (args.checkAuth && target === location.origin) {
+    for (const auth of args.checkAuth) {
+      if (auth.origin !== target) continue;
+      const store = auth.area === "session" ? sessionStorage : localStorage;
+      let value = store.getItem(auth.storage);
+      if (auth.field !== undefined) {
+        try { value = JSON.parse(value); } catch { continue; }
+        for (const key of auth.field.split(".")) {
+          value = value !== null && typeof value === "object" ? value[key] : undefined;
+        }
+      }
+      if (typeof value === "string" && value !== "") init.headers[auth.header] = (auth.prefix ?? "") + value;
+    }
+  }
+  r = await fetch(args.url, init);
+} catch { return { status: 0, body: "the call did not go through" }; }
+if (r.type === "opaqueredirect") return { status: 302, body: null, redirected: true, opaque: true };
+// Even an answer that echoes the header stays in the page.
+if (args.checkAuth) return { status: r.status, body: null, redirected: r.redirected };
+let parsed = null;
+let too_large = false;
+let not_json = false;
+if (args.kind === "bytes") {
+  const reader = r.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > args.limit) { too_large = true; await reader.cancel(); break; }
+    parts.push(value);
+  }
+  const buf = new Uint8Array(size > args.limit ? 0 : size);
+  if (!too_large) { let at = 0; for (const p of parts) { buf.set(p, at); at += p.byteLength; } }
+  if (too_large) { parsed = null; } else {
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode(...buf.subarray(i, i + 32768));
+    parsed = btoa(bin);
+  }
+} else {
+  // Google's and others' guard against JSON hijacking: a first line that is not JSON.
+  const text = (await r.text()).replace(/^\\)\\]\\}'[^\\n]*\\n?/, "");
+  if (text.trim() !== "") {
+    try { parsed = JSON.parse(text); } catch { not_json = true; }
+  }
+}
+return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after"), content_type: r.headers.get("content-type"), challenged: r.headers.get("cf-mitigated") === "challenge", too_large, not_json, redirected: r.redirected, final_url: r.url, headers: Object.fromEntries(args.want.map((h) => [h, r.headers.get(h)]).filter(([, v]) => v !== null)) };`;
+
+/** A JSON call from inside the page, with the page's cookies, to its own origin only. */
+export const fetchJson = (
+  method: string,
+  url: string,
+  body: unknown,
+  options: FetchOptions = {}
+): string =>
+  withArgs(
+    {
+      allowed: options.allowed ?? [],
+      body: body === undefined ? null : body,
+      checkAuth: options.checkAuth,
+      headers: options.headers ?? {},
+      kind: options.kind ?? "json",
+      limit: options.limit ?? 10_485_760,
+      method,
+      url,
+      want: options.want ?? [],
+    },
+    options.checkAuth === undefined ? FETCH_SCRIPT : CHECK_SCRIPT
   );
 
 /**

@@ -5,8 +5,9 @@
 import { Deferred, Effect, Layer, Option, Schema } from "effect";
 import { parseHTML } from "linkedom";
 
+import { fieldOf } from "../auth.ts";
 import { Browser, BrowserFailed } from "../browser.ts";
-import type { Cookie, Requested, Tab } from "../browser.ts";
+import type { Cookie, FetchOptions, Requested, Tab } from "../browser.ts";
 import type { Field, Target } from "../contracts.ts";
 import { afterSetCookies, cookieHeader, jsonOf } from "../http.ts";
 
@@ -226,6 +227,20 @@ export const fakeBrowser = (
     let reads = 0;
     const handles: El[] = [];
     let focused: El | undefined;
+
+    const checkHeaders = (to: string, auth: FetchOptions["checkAuth"]) =>
+      Object.fromEntries(
+        (auth ?? []).flatMap((entry) => {
+          if (entry.origin !== to || to !== origin()) {
+            return [];
+          }
+          const area = storage.get(`${entry.area ?? "local"} ${to}`);
+          const value = fieldOf(area?.[entry.storage] ?? "", entry.field);
+          return value === undefined || value === ""
+            ? []
+            : [[entry.header, `${entry.prefix ?? ""}${value}`]];
+        })
+      );
 
     /** One request, then each redirect after it as a GET, up to six in all. */
     const follow = async (
@@ -456,10 +471,8 @@ export const fakeBrowser = (
             allowed = [],
             want = [],
           } = options;
-          if (
-            new URL(target).origin !== origin() &&
-            !allowed.includes(new URL(target).origin)
-          ) {
+          const to = new URL(target).origin;
+          if (to !== origin() && !allowed.includes(to)) {
             return { body: "cross-origin", status: 0 };
           }
           // As the page's own script answers a call that did not go through.
@@ -468,7 +481,11 @@ export const fakeBrowser = (
             target,
             body === undefined ? undefined : JSON.stringify(body),
             "application/json",
-            { accept: "application/json", ...headers },
+            {
+              accept: "application/json",
+              ...headers,
+              ...checkHeaders(to, options.checkAuth),
+            },
             true
           ).catch(() => null);
           if (out === null) {
@@ -476,6 +493,9 @@ export const fakeBrowser = (
           }
           if (out.res.status >= 300 && out.res.status < 400) {
             return { body: null, opaque: true, redirected: true, status: 302 };
+          }
+          if (options.checkAuth !== undefined) {
+            return { body: null, status: out.res.status };
           }
           const contentType = out.res.headers.get("content-type") ?? undefined;
           const { body: parsed, notJson } =

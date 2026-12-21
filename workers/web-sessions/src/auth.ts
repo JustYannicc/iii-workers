@@ -18,7 +18,7 @@ const cookieFor = (saved: Saved, url: URL, name: string): string | undefined =>
     );
   })?.value;
 
-const fieldOf = (
+export const fieldOf = (
   value: string,
   field: string | undefined
 ): string | undefined => {

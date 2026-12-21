@@ -12,6 +12,7 @@
 //   assert.deepEqual(h.seen.map((r) => r.path), ["/cart"]);
 import { Clock, Effect, Layer, ManagedRuntime, Result } from "effect";
 import type { Types } from "effect";
+import type { WideEvent } from "evlog";
 import { call, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -145,6 +146,8 @@ export const withWebSessions = async (
   const { site } = kit;
   const worker = options.worker ?? site.id;
   const seen: SiteRequest[] = [];
+  const events: WideEvent[] = [];
+  const tabRequests: URL[] = [];
   const signedOut = new Set<string>();
   // Every host the description names is one of these: registration refuses any other.
   const scripted = await serveSite(hostsOf(site), pages, seen, (session) =>
@@ -157,11 +160,13 @@ export const withWebSessions = async (
   const browser = fakeBrowser({
     onRead: options.pageChanges,
     send: async (url, init) => {
-      if (!scripted.originAt.has(url.origin)) {
+      const origin = scripted.originAt.get(url.origin);
+      if (origin === undefined) {
         throw new Error(
           `${url.href} is not on the site's scripted origins; a scripted page links by path`
         );
       }
+      tabRequests.push(new URL(`${origin}${url.pathname}${url.search}`));
       return await fetch(url, init);
     },
   });
@@ -226,6 +231,9 @@ export const withWebSessions = async (
             caller: { worker: caller },
             intercept: fakeSecrets(vault),
             name,
+            onEvent: (event) => {
+              events.push(event);
+            },
             state,
           })
         )
@@ -341,6 +349,10 @@ export const withWebSessions = async (
     run,
     /** Every request the site received, in order: page loads, submitted forms, JSON calls. */
     seen,
+    /** Requests sent by the browser, with the site's original origins. */
+    tabRequests,
+    /** The wide events emitted by the test worker. */
+    events,
     /** Everything typed into a field, in order. */
     typed: browser.typedValues,
     /** How many tabs were opened, and how many are open now. */
