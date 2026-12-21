@@ -20,7 +20,7 @@ import { answers, chat, keyAccount, service } from "../service-answers.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-test("a sign-in in both lists appears once with its own status and actions beside ordinary accounts", async () => {
+test("a sign-in in both lists appears once beside ordinary and managed MCP accounts", async () => {
   const shared = {
     account: "main",
     display_name: "Travel phone",
@@ -37,7 +37,12 @@ test("a sign-in in both lists appears once with its own status and actions besid
         return { services: [{ ...chat, accounts: [{ ...shared, name: "" }] }] };
       }
       case "connect::services::list": {
-        return { services: [service("exa", "Exa", "key")] };
+        return {
+          services: [
+            service("exa", "Exa", "key"),
+            service("cloudflare", "Cloudflare", "mcp_client"),
+          ],
+        };
       }
       default: {
         return reply(id, payload);
@@ -60,7 +65,26 @@ test("a sign-in in both lists appears once with its own status and actions besid
     AtomRegistry.getResult(registry, stepRows)
   );
   assert.deepEqual(data.accounts, [ordinary]);
-  const { rows } = catalogue(data, steps.services, [], undefined);
+  const { rows } = catalogue(data, steps.services, [], undefined, undefined, [
+    {
+      service: "cloudflare",
+      guard: "ready",
+      guard_glob: "mcp::cloudflare-*::*",
+      mcp_client: "ready",
+      accounts: [
+        {
+          by: "connect",
+          label: "office",
+          server: "cloudflare-office",
+          state: "connected",
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    rows.flatMap((row) => row.suites.map((suite) => suite.id)),
+    ["exa"]
+  );
   act(() => {
     root.render(
       createElement(Services, {
@@ -70,6 +94,12 @@ test("a sign-in in both lists appears once with its own status and actions besid
         render: (suite) =>
           suite.accounts.map((row) =>
             createElement("span", { key: row.account }, accountTitle(row).title)
+          ),
+        renderMcp: (entry) =>
+          createElement(
+            "span",
+            { key: entry.id },
+            entry.row?.accounts.map((account) => account.label)
           ),
         renderStep: (row, secondary) =>
           createElement(StepServiceRow, {
@@ -93,6 +123,7 @@ test("a sign-in in both lists appears once with its own status and actions besid
     );
   });
   assert.match(container.textContent, /Research/u);
+  assert.equal(container.textContent.match(/office/gu)?.length, 1);
   assert.equal(container.textContent.match(/Travel phone/gu)?.length, 1);
   const phone = container
     .querySelector('[aria-label="Remove Travel phone"]')
