@@ -310,10 +310,11 @@ class ManagedSignals(unittest.TestCase):
                 re.DOTALL,
             )
             assert match is not None
-            return set(re.findall(r'"([a-z_]+)"', match.group(1)))
+            # Read the whole literal list so a new spelling cannot be skipped.
+            return json.loads("[" + match.group(1).strip().removesuffix(",") + "]")
 
-        self.assertEqual(signals.FAULT_CODES, values("writerFaults"))
-        self.assertEqual(signals.ROW_CODES, values("writerConditions"))
+        self.assertCountEqual(signals.FAULT_CODES, values("writerFaults"))
+        self.assertCountEqual(signals.ROW_CODES, values("writerConditions"))
 
 
 if __name__ == "__main__":
