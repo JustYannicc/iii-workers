@@ -28,12 +28,12 @@ const page = Effect.map((answer: typeof ItemPage.Type) => ({
   next_page_token: answer.nextPageToken ?? null,
 }));
 
-const readOne = (account: string | undefined, id: string) =>
+export const readLibraryItem = (account: string | undefined, id: string) =>
   library.send({ account, method: "GET", ...itemPath(id) }).pipe(Item);
 
 export const getLibraryItemLive = implement(getLibraryItem, ({ account, id }) =>
   note({ item: id }).pipe(
-    Effect.andThen(readOne(account, id)),
+    Effect.andThen(readLibraryItem(account, id)),
     Effect.map(itemOf)
   )
 );
@@ -47,7 +47,7 @@ export const batchGetLibraryItemsLive = implement(
           Effect.forEach(
             ids,
             (id) =>
-              readOne(account, id).pipe(
+              readLibraryItem(account, id).pipe(
                 Effect.map((item) => ({
                   id,
                   item: itemOf(item),

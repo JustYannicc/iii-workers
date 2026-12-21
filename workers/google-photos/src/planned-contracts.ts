@@ -19,7 +19,6 @@ import {
   NextPage,
   PageToken,
 } from "./library-shapes.ts";
-import { service } from "./service.ts";
 
 /** The function's route is not built: Google's API lacks it, or connect cannot carry it yet. */
 export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
@@ -44,10 +43,10 @@ const REFUSES =
   "No route reaches it yet: Google's API does not offer it, so it fails with NotOffered naming the planned route (Google Photos' own pages, through web-sessions).";
 
 /** A write to the person's own library: it reaches nobody else, and refuses while no route reaches it. */
-const ownWrite = (refuses = REFUSES) => ({
+const ownWrite = () => ({
   ...writes,
   onBehalf: "nobody_else" as const,
-  refuses,
+  refuses: REFUSES,
 });
 
 /**
@@ -91,14 +90,6 @@ const someOf = (keys: readonly string[], expected: string) =>
   );
 const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
 const Count = Schema.Struct({ count: Schema.Int });
-
-/** A file in iii's storage worker, where bytes go so media and other workers can read them. */
-const StoredFile = Schema.Struct({
-  bucket: Schema.String,
-  bytes: Schema.Int,
-  content_type: Schema.String,
-  key: Schema.String,
-});
 
 export const trashLibrary = defineFunction({
   ...ownWrite(),
@@ -384,41 +375,6 @@ export const updateSettings = defineFunction({
     someOf(["face_groups", "memories", "partner"], "a setting to change")
   ),
   output: Schema.Struct({ done: Schema.Boolean }),
-});
-
-export const downloadMedia = defineFunction({
-  // Writes a copy of the person's own photo into iii's storage: it reaches nobody else.
-  ...ownWrite(
-    "Its bytes are on lh3.googleusercontent.com, an origin of its own, and connect carries files only to and from a service's one origin, so it fails with NotOffered naming what it waits on."
-  ),
-  ...planned(
-    "Puts the bytes of a picked photo or video into iii's storage worker, for media or any other worker to read."
-  ),
-  id: "google-photos::media::download",
-  input: Schema.Struct({
-    // The Picker's own account field: a picked item's bytes answer the Picker's token.
-    account: service.account,
-    id: Schema.String.check(Schema.isMinLength(1)).annotate({
-      description:
-        "The item's id, as google-photos::media::list answers it, or google-photos::library-items::* for an item this app uploaded.",
-    }),
-    session_id: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "The picking session a picked item came from; its bytes are reached through it.",
-      })
-    ),
-    source: Schema.Literals(["picked", "library"]).annotate({
-      description:
-        "picked for an item from google-photos::media::list, library for one this app uploaded: each answers to its own service's token.",
-    }),
-    type: Schema.Literals(["PHOTO", "VIDEO"]).annotate({
-      description: "Google sends a video's bytes only when asked for a video.",
-    }),
-    height: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-    width: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-  }),
-  output: StoredFile,
 });
 
 /** What approval-gate shows the person for a held call of each write in their name. */

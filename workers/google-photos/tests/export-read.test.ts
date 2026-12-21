@@ -2,20 +2,19 @@
 // for Drive, answering each byte range of it, and a server on loopback stands in for the signed
 // upload address storage gives. Nothing reaches Google or a real bucket.
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
 
 import { AnswerTooLarge } from "connect/contracts";
 import { withConnect } from "connect/testing";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer } from "effect";
 import { downloadFile, WholeOnly } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
-import { onTestFinished, test } from "vitest";
+import { test } from "vitest";
 
 import { readExport, UnreadableArchive } from "../src/contracts.ts";
 import { functions as served } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
-import { deleteObject, presignUrl } from "../src/takeout-store.ts";
+import { presignUrl } from "../src/storage.ts";
+import { storageAt } from "./storage.ts";
 import { archiveOf } from "./takeout-archive.ts";
 
 const PHOTO = Buffer.alloc(9 * 1024 * 1024, 3);
@@ -63,53 +62,6 @@ const driveWith = (archive: Buffer, mime = "application/zip") => {
     )
   );
   return { layer, ranges };
-};
-
-/** A server on loopback taking signed uploads; what each upload carried is recorded. */
-const storageAt = async (status = 200) => {
-  const uploads: {
-    readonly body: Buffer;
-    readonly path: string;
-    readonly type: string;
-  }[] = [];
-  const server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    request.on("end", () => {
-      uploads.push({
-        body: Buffer.concat(chunks),
-        path: request.url ?? "",
-        type: request.headers["content-type"] ?? "",
-      });
-      response.statusCode = status;
-      response.end();
-    });
-  });
-  server.listen(0, "127.0.0.1");
-  onTestFinished(() => {
-    server.close();
-  });
-  await once(server, "listening");
-  const { port } = Schema.decodeUnknownSync(
-    Schema.Struct({ port: Schema.Int })
-  )(server.address());
-  const deleted: string[] = [];
-  const layer = serve(
-    implement(presignUrl, (input) =>
-      Effect.succeed({
-        url: `http://127.0.0.1:${port}/${input.bucket}/${encodeURIComponent(input.key)}`,
-      })
-    ),
-    implement(deleteObject, (input) =>
-      Effect.sync(() => {
-        deleted.push(input.key);
-        return { deleted: true };
-      })
-    )
-  );
-  return { deleted, layer, uploads };
 };
 
 const run = async (

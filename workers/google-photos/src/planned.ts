@@ -19,7 +19,6 @@ import {
   describeShare,
   describeUpdateMyAlbum,
   describeUpdateSettings,
-  downloadMedia,
   editLibrary,
   joinSharedAlbum,
   leaveSharedAlbum,
@@ -40,14 +39,8 @@ export const WEB_SESSION =
   "Google Photos' own pages at photos.google.com, signed in as the person, through the shared web-sessions route that connect holds the sign-in for; the function's contract stays as it is";
 
 /** A refusal, for person-approval's `refusing` or a read's handler: what it would do, and the route. */
-const notOffered =
-  (
-    capability: string,
-    route = WEB_SESSION,
-    why: "not_in_api" | "needs_connect" = "not_in_api"
-  ) =>
-  () =>
-    new NotOffered({ capability, route, why });
+const notOffered = (capability: string) => () =>
+  new NotOffered({ capability, route: WEB_SESSION, why: "not_in_api" });
 
 /** A read's handler: a read takes no `refuses`, so this serves it, reaching nothing. */
 const refuse = <I, O>(
@@ -308,16 +301,4 @@ export const plannedLive = [
     const changes = settingChanges(input);
     return `Change Google Photos settings of account ${input.account ?? "default"}: ${changes.length === 0 ? "nothing" : changes.join(", ")}`;
   }),
-  implement(
-    downloadMedia,
-    refusing(
-      downloadMedia,
-      notOffered(
-        "downloading a photo or video",
-        "the item's bytes, on lh3.googleusercontent.com, an origin of its own; connect carries files only to and from a service's one origin",
-        "needs_connect"
-      ),
-      plannedNote(downloadMedia.id)
-    )
-  ),
 ];

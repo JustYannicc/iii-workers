@@ -22,7 +22,6 @@ import {
   share,
   orderPrints,
   updateSettings,
-  downloadMedia,
   getLibraryItem,
   joinSharedAlbum,
   leaveSharedAlbum,
@@ -409,25 +408,7 @@ test("ambiguous inputs are refused before anything is sent", async () => {
 test("what is not built yet refuses with the route planned, and sends nothing", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const browse = await run(call(listPeople, { account: "personal" }));
-  const download = await run(
-    call(downloadMedia, {
-      id: "picked-1",
-      session_id: "s1",
-      source: "picked",
-      type: "VIDEO",
-    })
-  );
-  const elsewhere = await run(
-    call(downloadMedia, {
-      id: "",
-      source: "picked",
-      type: "PHOTO",
-    })
-  );
   const deleted = await run(call(deleteAlbum, { id: "album-1" }));
-  assert.ok(
-    elsewhere._tag === "Failure" && elsewhere.failure._tag !== "NotOffered"
-  );
   assert.ok(
     deleted._tag === "Failure" && deleted.failure._tag === "NotOffered"
   );
@@ -437,10 +418,6 @@ test("what is not built yet refuses with the route planned, and sends nothing", 
     browse.failure.message,
     /^Google's API does not offer the people and pets Google Photos recognises; planned route: Google Photos' own pages at photos.google.com, signed in as the person, through the shared web-sessions route/u
   );
-  assert.ok(
-    download._tag === "Failure" && download.failure._tag === "NotOffered"
-  );
-  assert.equal(download.failure.why, "needs_connect");
   assert.deepEqual(sent, []);
 });
 

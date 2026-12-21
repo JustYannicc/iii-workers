@@ -16,7 +16,7 @@ Each function acts in one Google account connected through `connect`; the worker
 
 - A person wants to share photos or videos: `google-photos::sessions::create`, then give them `picker_link`.
 - Waiting for them: `google-photos::sessions::get` every `poll_every_seconds` until `picked` is true; stop after `stop_polling_after_seconds`.
-- Reading what they picked: `google-photos::media::list` with the session's id, page by page. When done, `google-photos::sessions::delete`, as Google asks.
+- Reading what they picked: `google-photos::media::list` with the session's id, page by page. Download any requested items before ending access with `google-photos::sessions::delete`.
 - A person wants an album the agent keeps, with notes, places or a map of a trip: `google-photos::albums::create`, then `google-photos::albums::add-enrichment`.
 - Reading or describing media items this app uploaded: `google-photos::library-items::*`. This worker cannot upload yet, so for most accounts there are none; a person's own photos come from picking.
 - The person's whole library as an archive: `google-photos::exports::list` finds their scheduled Takeout exports in Drive (Google Drive must be on for the account); `google-photos::exports::read` lists inside one a page at a time, by folder (an album or a year, named in the account's language), and with `path` copies one file into storage. When a photo was taken is in the JSON beside it (a `METADATA` entry), copied the same way.
@@ -24,9 +24,10 @@ Each function acts in one Google account connected through `connect`; the worker
 
 ## Boundaries
 
-- It sees only what the person picked in a session, and what this app made. Browsing, searching and adding to their own library go through `photos::list`, `photos::search` and `photos::add`, which answer `partial` or `NotOffered` with the route. Their own albums, sharing, people, memories, edits, prints, settings and downloads are not built yet: the functions marked "not built yet" below fail with `NotOffered`, which names the planned route. Offer picking instead, or tell the person the route.
+- It sees only what the person picked in a session, and what this app made. Browsing, searching and adding to their own library go through `photos::list`, `photos::search` and `photos::add`, which answer `partial` or `NotOffered` with the route. Their own albums, sharing, people, memories, edits, prints and settings are not built yet: the functions marked "not built yet" below fail with `NotOffered`, which names the planned route. Offer picking instead, or tell the person the route.
 - Picked items cannot go into the app's albums: Google lets an app add only items it uploaded, and this worker cannot upload yet.
-- No answer carries Google's base URL for an item's bytes; the bytes are not reached yet (`google-photos::media::download` refuses).
+- Download with the same account, item id and type as the listing. Use `source: "picked"` with `session_id`, or `source: "library"` without a session for an item the app created. Each download writes a new copy that survives session deletion. Pass the returned bucket and key to other workers. Google’s base URL stays private.
+- Use width or height only for photo previews. On `AnswerTooLarge`, request a smaller photo or use Takeout. On `MediaUnavailable`, check the selection and type or wait for video processing.
 - `google-photos::media::list` fails with a 400 `ServiceRefused`, code `FAILED_PRECONDITION`, while the person is still picking.
 - `google-photos::library-items::search` takes an album or filters, not both.
 - A session ends at `expires_at`, or when deleted; what was picked in it is then out of reach.
@@ -36,6 +37,7 @@ Each function acts in one Google account connected through `connect`; the worker
 - `google-photos::sessions::create` — start picking: the link to give the person and how often to check.
 - `google-photos::sessions::get` — whether the person has picked yet.
 - `google-photos::media::list` — the photos and videos picked in a session.
+- `google-photos::media::download` — copy one picked or app-created photo or video into storage.
 - `google-photos::sessions::delete` — end a session and access to what was picked in it.
 - `google-photos::albums::create` / `google-photos::albums::get` / `google-photos::albums::list` — albums this app made.
 - `google-photos::albums::update` — rename an album or set its cover.
@@ -46,7 +48,6 @@ Each function acts in one Google account connected through `connect`; the worker
 - `google-photos::library-items::update` — set an item's description.
 - `google-photos::library::trash` / `google-photos::library::update` / `google-photos::library::edit` — not built yet: fail with `NotOffered`.
 - `google-photos::my-albums::list` / `google-photos::my-albums::update` / `google-photos::albums::delete` / `google-photos::sharing::share` / `google-photos::shared-albums::join` / `google-photos::shared-albums::leave` / `google-photos::people::list` / `google-photos::memories::list` / `google-photos::creations::create` / `google-photos::prints::order` / `google-photos::settings::update` — not built yet: fail with `NotOffered`.
-- `google-photos::media::download` — waits on connect: fails with `NotOffered`.
 - `google-photos::exports::read` — inside one Takeout archive, read in byte ranges; a `.tgz` archive fails with `UnreadableArchive` (choose `.zip` in Takeout).
 - `google-photos::exports::list` — the person's own Takeout archives in their Drive, where a scheduled Photos export lands.
 - `google-photos::photos::list` / `::get` / `::search` / `::add` / `::albums::list` / `::albums::create` / `::albums::add` / `::albums::remove` — the `photos` layer's backend, called by `photos::*`; call the layer instead.
