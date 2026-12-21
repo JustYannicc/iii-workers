@@ -22,8 +22,14 @@ export type AdminAccess = Pick<
   "verifySession"
 >;
 
+// `applied` marks a success that changed something outside this worker, so
+// a journal row that cannot be written leaves it 502, never 503.
 export type StepResult =
-  | { readonly data: Buffer; readonly journal: boolean }
+  | {
+      readonly data: Buffer;
+      readonly journal: boolean;
+      readonly applied?: true;
+    }
   | { readonly answer: Answer; readonly journal: boolean };
 
 // One administrator row: how it reads its body, which account slot a row
@@ -118,11 +124,12 @@ export const serveAdmin = async <I>(
   const { session } = framed;
   const signal = deadline(res, row.deadlineMs);
   // A journal row that cannot be written withholds the answer: a refusal or
-  // read becomes 503, and a step that may have applied stays 502.
+  // read becomes 503, and a step that applied or may have applied is 502.
   const journaled = async (
     actor: string,
     input: I | undefined,
-    result: AdminOutcome
+    result: AdminOutcome,
+    applied = false
   ): Promise<AdminOutcome> => {
     const status = "data" in result ? 200 : result.answer.status;
     try {
@@ -142,7 +149,7 @@ export const serveAdmin = async <I>(
       );
       return result;
     } catch {
-      return { answer: status === 502 ? unknown : unavailable };
+      return { answer: status === 502 || applied ? unknown : unavailable };
     }
   };
   const first = await checkAdmin(deps, session, signal);
@@ -172,5 +179,12 @@ export const serveAdmin = async <I>(
   }
   const outcome: AdminOutcome =
     "data" in result ? { data: result.data } : { answer: result.answer };
-  return result.journal ? await journaled(actor, input, outcome) : outcome;
+  return result.journal
+    ? await journaled(
+        actor,
+        input,
+        outcome,
+        "data" in result && result.applied === true
+      )
+    : outcome;
 };
