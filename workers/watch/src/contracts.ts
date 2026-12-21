@@ -3,6 +3,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import { ProviderStatus } from "./report.ts";
 
+export { GaugeFailure, gauges } from "health-contract/gauge-source";
 export { status, StatusRefused } from "health-contract/status";
 export {
   forecast,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { boundaryUsage } from "../src/boundary-usage.ts";
 import type { ProjectionProvider } from "../src/projection.ts";
 import { withPosition } from "../src/reading-order.ts";
 import type { Reading } from "../src/readings.ts";
@@ -294,4 +295,123 @@ test("protected positions preserve routing ties even when aliases sort in revers
     routes: row.routes.map((route, i) => withPosition({ ...route }, 1 - i)),
   }));
   assert.equal(makeReplay(plan, reversed, () => 1)?.(trial).feasible, false);
+});
+
+test("a debit at the first reset must fit a single route at the reserve", () => {
+  const history = [30_000, 90_000].map((at) => ({
+    at,
+    routes: [
+      ...minute(at, 15).routes,
+      ...minute(at, 100).routes.map((route) => ({
+        ...route,
+        account: "b",
+        windows: route.windows.map((window) => ({
+          ...window,
+          bucket: "other",
+        })),
+      })),
+    ],
+  }));
+  const pair = { ...provider, paid: 2, healthy: 2 };
+  const trial = { ...request, accountCount: 2, weeklyDemand: 85 };
+  const play = makeReplay(pair, history, () => 4, "a", history.at(-1), 0);
+  assert.ok(play);
+  assert.equal(play(trial).feasible, false);
+  assert.equal(play(trial).bindingAt, 30_000);
+  assert.equal(play({ ...trial, reserve: 0.15 }).feasible, true);
+  assert.equal(play({ ...trial, reserve: 0.16 }).feasible, false);
+  assert.equal(play({ ...trial, accountCount: 3 }).feasible, false);
+  // A balance that opened before the retained weeks is already spent.
+  const old = makeReplay(pair, history, () => 4, "a", history.at(-1), 1);
+  assert.equal(old?.(trial).feasible, true);
+});
+
+const paired = (at: number, weekly: number, shorter: number): Reading => ({
+  at,
+  routes: minute(at, weekly).routes.map((route) => ({
+    ...route,
+    windows: route.windows.flatMap((window) => [
+      {
+        ...window,
+        bucket: "weekly",
+        periodMs: 604_800_000,
+        resetAt: at < 0 ? 0 : 604_800_000,
+      },
+      {
+        ...window,
+        bucket: "short",
+        remaining: shorter,
+        periodMs: 18_000_000,
+        resetAt: 9_000_000,
+      },
+    ]),
+  })),
+});
+
+test("a continuing limit pays the opening debit once and keeps prior spend", () => {
+  for (const prior of [0, 10]) {
+    const before = paired(-30_000, 100, 100);
+    const first = paired(30_000, 50, 50 - prior);
+    const next = paired(90_000, 50, 50 - prior);
+    const boundary = boundaryUsage(before, first, provider.provider, 0);
+    assert.ok(boundary);
+    assert.deepEqual(boundary.split.get("short"), { prior, next: 50 });
+    const plan = {
+      ...provider,
+      periods: [
+        {
+          boundaries: [boundary],
+          complete: true,
+          enrolled: 4,
+          personWeeks: 4,
+          burn: 50,
+          peaks: [],
+        },
+      ],
+    };
+    const play = makeReplay(plan, [first, next], () => 4, "a", next, 0);
+    assert.ok(play);
+    const trial = { ...request, weeklyDemand: 50 };
+    assert.equal(
+      play({ ...trial, reserve: (50 - prior) / 100 }).feasible,
+      true
+    );
+    assert.equal(
+      play({ ...trial, reserve: (51 - prior) / 100 }).feasible,
+      false
+    );
+  }
+});
+
+test("weekly and calendar refills pay for the same opening work once", () => {
+  for (const cadence of ["calendar_day", "calendar_month"] as const) {
+    const duration = cadence === "calendar_day" ? 86_400_000 : 2_678_400_000;
+    const sample = (at: number, periodMs: number): Reading => ({
+      at,
+      routes: paired(at, 60, 60).routes.map((route) => ({
+        ...route,
+        windows: route.windows.map((w) =>
+          w.bucket === "short"
+            ? { ...w, cadence, timeZone: "UTC", resetAt: duration, periodMs }
+            : w
+        ),
+      })),
+    });
+    const next = sample(90_000, duration);
+    const play = (period: number) =>
+      makeReplay(
+        provider,
+        [sample(30_000, period), next],
+        () => 4,
+        "a",
+        next,
+        0
+      );
+    const replay = play(duration);
+    assert.ok(replay);
+    const trial = { ...request, weeklyDemand: 40 };
+    assert.equal(replay({ ...trial, reserve: 0.6 }).feasible, true);
+    assert.equal(replay({ ...trial, reserve: 0.61 }).feasible, false);
+    assert.equal(play(duration + 1), undefined);
+  }
 });

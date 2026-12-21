@@ -478,3 +478,197 @@ test("a replaced weekly bucket no longer supplies capacity", () => {
     assert.equal(row?.weeklyCapacityPerAccount, 100);
   }
 });
+
+test("gauges use three complete weeks after a missing seal without skipping a later gap", () => {
+  const { input, to, operations } = makeHistoryFixture();
+  const weeks = [4, 3, 2, 1].map((back) => to - back * WEEK);
+  const since = to - 4 * WEEK;
+  const history = {
+    ...input,
+    periodCount: 4,
+    enrollment: {
+      since,
+      intervals: [{ team: "alpha", from: since, to: null, enrolled: 5 }],
+    },
+    readings: weeks.flatMap((from) =>
+      input.readings.map(({ at }) => {
+        const time = from + at - (to - WEEK);
+        return { at: time, routes: [historyRoute(time, from, from + WEEK)] };
+      })
+    ),
+    operations: weeks
+      .flatMap((from) =>
+        operations.map((row) => ({
+          ...row,
+          bucket: from + row.bucket - (to - WEEK),
+        }))
+      )
+      .slice(1),
+  };
+  const [forecast] = aggregateHistory(history).providers;
+  assert.equal(forecast?.periods.length, 4);
+  assert.equal(forecast?.blockedWorkUnquantified, true);
+  const [limited] = aggregateHistory({
+    ...history,
+    sinceLastGap: true,
+  }).providers;
+  assert.equal(limited?.periods.length, 3);
+  assert.equal(limited?.blockedWorkUnquantified, false);
+  const [retired] = aggregateHistory({
+    ...history,
+    sinceLastGap: true,
+    readings: history.readings.map((row) =>
+      row.at >= since + WEEK
+        ? row
+        : {
+            ...row,
+            routes: row.routes.map((route) => ({
+              ...route,
+              windows: route.windows.map((window) => ({
+                ...window,
+                shared: true,
+                bucket: `old-${window.bucket}`,
+              })),
+            })),
+          }
+    ),
+  }).providers;
+  assert.equal(retired?.periods.length, 3);
+  assert.equal(retired?.sharedCapacity, false);
+  assert.equal(retired?.unknownLimit, false);
+  const [missingMinute] = aggregateHistory({
+    ...history,
+    sinceLastGap: true,
+    readings: history.readings.filter(
+      (row) => row.at !== since + WEEK + MINUTE
+    ),
+  }).providers;
+  assert.equal(missingMinute?.periods.length, 2);
+  const [boundary] = aggregateHistory({
+    ...history,
+    sinceLastGap: true,
+    readings: history.readings.filter((row) => row.at !== to - 2 * WEEK),
+  }).providers;
+  assert.equal(boundary?.periods.length, 2);
+  const [learning] = aggregateHistory({
+    ...history,
+    sinceLastGap: true,
+    operations: history.operations.filter(
+      (row) => row.bucket !== to - 2 * WEEK
+    ),
+  }).providers;
+  assert.equal(learning?.periods.length, 1);
+});
+
+const openingSample = (
+  at: number,
+  start: number,
+  end: number,
+  debit: number
+) => {
+  const route = historyRoute(at, start, end);
+  return {
+    at,
+    routes: [
+      {
+        ...route,
+        windows: route.windows.slice(0, 1).map((window) => ({
+          ...window,
+          cadence: "fixed" as const,
+          remaining: 20_000 - debit,
+        })),
+      },
+    ],
+  };
+};
+
+test("a late predecessor cannot stale a fresh opening or erase an opening debit", () => {
+  const { input, from, to } = makeHistoryFixture();
+  const history = {
+    ...input,
+    readings: [
+      openingSample(from - 3 * MINUTE, from - WEEK, from, 0),
+      ...input.readings.map(({ at }) => openingSample(at, from, to, 15)),
+    ],
+  };
+  const [forecast] = aggregateHistory(history).providers;
+  assert.equal(forecast?.resetsAmbiguous, true);
+  const [gauge] = aggregateHistory({
+    ...history,
+    sinceLastGap: true,
+  }).providers;
+  assert.equal(gauge?.resetsAmbiguous, false);
+  assert.equal(gauge?.periods[0]?.burn, 15);
+  const [late] = aggregateHistory({
+    ...history,
+    sinceLastGap: true,
+    readings: history.readings.filter((row) => row.at !== from),
+  }).providers;
+  assert.equal(late?.resetsAmbiguous, true);
+});
+
+test("a failed capture before a refill cannot hide the new cycle's first debit", () => {
+  const { input, from, to } = makeHistoryFixture();
+  for (const offset of [0, MINUTE / 2]) {
+    const first = from + offset;
+    const readings = [
+      openingSample(first - 2 * MINUTE, from - WEEK, from, 0),
+      {
+        at: first - MINUTE,
+        regular: true,
+        routes: [],
+        unavailable: true as const,
+      },
+      ...input.readings.map(({ at }) =>
+        openingSample(at + offset, from, to, 17_000)
+      ),
+    ];
+    const [gauge] = aggregateHistory({
+      ...input,
+      sinceLastGap: true,
+      readings,
+    }).providers;
+    assert.equal(gauge?.periods[0]?.burn, 17_000);
+    assert.equal(gauge?.resetsAmbiguous, false);
+    assert.equal(gauge?.periods[0]?.peaks[0]?.demand, 17_000);
+  }
+});
+
+test("a missed predecessor still permits a verified weekly and calendar opening", () => {
+  const { input, from, to } = makeHistoryFixture();
+  const day = WEEK / 7;
+  const after = input.readings.map(({ at }) => {
+    const time = at + MINUTE / 2;
+    const start = from + Math.floor((time - from) / day) * day;
+    const reading = openingSample(time, from, to, 8000);
+    return {
+      at: time,
+      routes: reading.routes.map((route) => ({
+        ...route,
+        windows: route.windows.flatMap((w) => [
+          w,
+          {
+            ...w,
+            bucket: "day",
+            cadence: "calendar_day" as const,
+            timeZone: "UTC",
+            periodMs: day,
+            resetAt: start + day,
+            remaining: start === from ? w.remaining : (w.limit ?? 0),
+          },
+        ]),
+      })),
+    };
+  });
+  const [gauge] = aggregateHistory({
+    ...input,
+    sinceLastGap: true,
+    readings: [
+      { at: from - MINUTE / 2, routes: [], unavailable: true },
+      ...after,
+    ],
+  }).providers;
+  assert.equal(gauge?.resetsAmbiguous, false);
+  assert.equal(gauge?.periods[0]?.burn, 8000);
+  assert.equal(gauge?.periods[0]?.peaks[0]?.demand, 8000);
+});

@@ -2,7 +2,7 @@ import { select, spendable } from "pool-routing";
 import type { Route, Snapshot, Window } from "pool-routing";
 
 import type { BoundaryUsage } from "./boundary-usage.ts";
-import { nextBoundary } from "./calendar.ts";
+import { cycleStart, nextBoundary } from "./calendar.ts";
 import {
   measurePeaks,
   reserveUnits,
@@ -177,11 +177,64 @@ const indexedBoundaries = (periods: ProjectionProvider["periods"]) => {
   return boundaries;
 };
 
+// The first capture can already include work after a refill. Restore
+// the new cycle and the proven part of a continuing balance spent
+// since the opening. Both limits pay for the same work during replay.
+const openingStep = (
+  frame: Frame,
+  from: number | undefined,
+  boundary: BoundaryUsage | undefined
+): Step | undefined => {
+  if (from === undefined) {
+    return { ...frame, work: [] };
+  }
+  if (boundary?.unplaceable === true) {
+    return;
+  }
+  if (
+    frame.routes.some((route) =>
+      route.windows.some((w) => cycleStart(w) === undefined)
+    )
+  ) {
+    return;
+  }
+  let spent = false;
+  const routes = frame.routes.map((route) => ({
+    ...route,
+    windows: route.windows.map((window) => {
+      const split = boundary?.split.get(window.bucket);
+      if (split) {
+        spent ||= split.next > 0;
+        return { ...window, remaining: window.remaining + split.next };
+      }
+      const start = window.resetAt - window.periodMs;
+      if (start < from || window.remaining >= window.limit) {
+        return window;
+      }
+      spent = true;
+      return { ...window, remaining: window.limit };
+    }),
+  }));
+  if (!spent) {
+    return { ...frame, work: [] };
+  }
+  const opening = { ...frame, routes };
+  const work = workload(opening, frame);
+  return work && { ...opening, work };
+};
+
+const observed = (sample: RouteReading, minute: Reading) =>
+  minute.unavailable !== true &&
+  sample.unavailable !== true &&
+  sample.connected &&
+  observedInTime(sample, minute.at, minute.at, DEFAULT_MAX_SAMPLE_GAP_MS);
+
 const timeline = (
   history: readonly Reading[],
   provider: string,
   enrollmentAt: (at: number) => number,
-  periods: ProjectionProvider["periods"] = []
+  periods: ProjectionProvider["periods"] = [],
+  openingAt?: number
 ) => {
   const boundaries = indexedBoundaries(periods);
   const steps: Step[] = [];
@@ -193,13 +246,7 @@ const timeline = (
         continue;
       }
       const route = forReplay(sample);
-      if (
-        !route ||
-        minute.unavailable === true ||
-        sample.unavailable === true ||
-        !sample.connected ||
-        !observedInTime(sample, minute.at, minute.at, DEFAULT_MAX_SAMPLE_GAP_MS)
-      ) {
+      if (!route || !observed(sample, minute)) {
         return;
       }
       routes.push(route);
@@ -231,7 +278,11 @@ const timeline = (
       }
       steps.push({ ...frame, work });
     } else {
-      steps.push({ ...frame, work: [] });
+      const first = openingStep(frame, openingAt, boundaries.get(frame.at));
+      if (!first) {
+        return;
+      }
+      steps.push(first);
     }
     previous = frame;
   }
@@ -601,13 +652,15 @@ const replayFor =
     history: readonly Reading[],
     enrollmentAt: (at: number) => number,
     reference?: string,
-    latest = history.at(-1)
+    latest = history.at(-1),
+    openingAt?: number
   ): ProjectionReplay | undefined => {
     const steps = timeline(
       history,
       provider.provider,
       enrollmentAt,
-      provider.periods
+      provider.periods,
+      openingAt
     );
     if (
       !steps ||

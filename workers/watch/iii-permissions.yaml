@@ -5,4 +5,5 @@ rules:
   - "!watch::status"
   # The capacity forecast is for the gateway's dashboard only.
   - "!watch::forecast"
+  - "!watch::gauges"
   - watch::runway

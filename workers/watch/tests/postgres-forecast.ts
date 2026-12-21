@@ -23,9 +23,10 @@ import {
   capture,
   initialize as initializeCollector,
 } from "../src/collector.ts";
-import { forecast } from "../src/contracts.ts";
-import { threadRead } from "../src/forecast-thread.ts";
+import { forecast, gauges } from "../src/contracts.ts";
+import { gaugeThread, threadRead } from "../src/forecast-thread.ts";
 import type { ForecastData } from "../src/forecast-thread.ts";
+import { gaugesLive } from "../src/gauges.ts";
 import { setup } from "../src/monitor.ts";
 import { savePolicy } from "../src/policy.ts";
 import { readProject } from "../src/queries.ts";
@@ -149,7 +150,7 @@ const seedHistory = Effect.gen(function* seedHistory() {
         };
       })
     );
-    const payload = JSON.stringify({ at, routes });
+    const payload = JSON.stringify({ at, routes, regular: true });
     samples.push({
       at,
       payload,
@@ -287,6 +288,34 @@ const seeded = performance.now();
 const rows = await Effect.runPromise(seedHistory.pipe(Effect.provide(owner)));
 const seedMs = performance.now() - seeded;
 
+// Run first, while the last scheduled observation is still current.
+const gaugeStart = performance.now();
+const gaugeDelay = monitorEventLoopDelay({ resolution: 1 });
+gaugeDelay.enable();
+const overview = await Effect.runPromise(
+  call(gauges, {}).pipe(
+    Effect.provide(
+      serve(gaugesLive(gaugeThread(readerUrl, spawn))).pipe(
+        Layer.provideMerge(
+          testLayer({ name: "watch", caller: { worker: "gateway" } })
+        )
+      )
+    )
+  )
+);
+gaugeDelay.disable();
+const gaugeMs = Math.round(performance.now() - gaugeStart);
+assert.equal(overview.providers.length, providers.length);
+const alpha = overview.providers.find((row) => row.provider === "alpha");
+assert.ok(alpha && "sparePercent" in alpha, JSON.stringify(overview));
+assert.equal(alpha.state, "ready");
+assert.equal(alpha.sparePercent, 40);
+assert.equal(alpha.additional, 0);
+assert.equal(alpha.reservePercent, 20);
+
+// A later timing trial can time out under load. Keep the result of the
+// independent gauge assertions visible even in that case.
+process.stderr.write(`Gauge checks passed in ${gaugeMs} ms\n`);
 const ready = await Effect.runPromise(sameAsPlanner([8, 12]));
 assert.equal(ready.stages.length, 3);
 assert.ok(
@@ -310,7 +339,9 @@ const timed = (via: "thread" | "loop") =>
     for (let run = 0; run < 5; run += 1) {
       const begun = performance.now();
       yield* asGateway([8, 12], via);
-      taken.push(Math.round(performance.now() - begun));
+      const elapsed = Math.round(performance.now() - begun);
+      taken.push(elapsed);
+      process.stderr.write(`Forecast via ${via} in ${elapsed} ms\n`);
     }
     delay.disable();
     return {
@@ -349,6 +380,9 @@ process.stdout.write(
     readings: rows,
     routesPerReading: providers.length * accounts.length,
     seedMs: Math.round(seedMs),
+    gaugeMs,
+    gaugeDelayMs: ms(gaugeDelay.max),
+    gauges: overview.providers,
     thread,
     loop,
     qualities: ready.stages.map((stage) =>

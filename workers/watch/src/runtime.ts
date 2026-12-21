@@ -11,8 +11,9 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { forecastLive } from "./capacity-forecast.ts";
 import { WatchUnavailable } from "./failure.ts";
-import { threadRead } from "./forecast-thread.ts";
+import { gaugeThread, threadRead } from "./forecast-thread.ts";
 import type { SpawnForecast } from "./forecast-thread.ts";
+import { gaugesLive } from "./gauges.ts";
 import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
 import { parseWatchConfig } from "./policy-config.ts";
@@ -154,6 +155,7 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
             monitor(task),
             serve(statusLive(readPageStatus())),
             // Off this thread: one read holds a thread for seconds.
+            serve(gaugesLive(gaugeThread(config.database, spawn))),
             serve(forecastLive(threadRead(config.database, spawn)))
           );
         }).pipe(privateSql)

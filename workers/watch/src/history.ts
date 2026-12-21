@@ -2,7 +2,7 @@ import { DateTime, Option } from "effect";
 
 import { boundaryUsage } from "./boundary-usage.ts";
 import type { BoundaryUsage } from "./boundary-usage.ts";
-import { dateStart } from "./calendar.ts";
+import { cycleStart, dateStart } from "./calendar.ts";
 import { recordPeak, withWeeklyRate, weightedTotal } from "./projection.ts";
 import type {
   WeightedTotal,
@@ -76,6 +76,8 @@ export interface AggregateHistoryOptions {
   readonly weekStartsOn?: number;
   /** Number of completed week boundaries to include, oldest first. Defaults to six. */
   readonly periodCount?: number;
+  /** Gauge estimates use only consecutive complete weeks after the latest gap. */
+  readonly sinceLastGap?: boolean;
   /** Exclude opening usage and evaluate the last closed sample at the cutoff. */
   readonly coincident?: boolean;
   readonly maxSampleGapMs?: number;
@@ -144,7 +146,8 @@ interface WindowSample {
   readonly periodMs: number | null;
   readonly resetAt: number | null;
   readonly observedAt: number;
-  readonly fixed: boolean;
+  readonly cadence: WindowReading["cadence"];
+  readonly timeZone: string | undefined;
   readonly models: readonly string[];
 }
 
@@ -561,7 +564,8 @@ const windowsInReading = (reading: Reading, provider: string) => {
         periodMs: window.periodMs,
         resetAt: window.resetAt,
         observedAt: window.observedAt,
-        fixed: window.cadence === "fixed",
+        cadence: window.cadence,
+        timeZone: window.timeZone,
         models: [route.model],
       };
       if (prior === undefined) {
@@ -675,7 +679,7 @@ const transitionUsage = (
     ambiguous,
     delta: {
       modelScope: current.models.toSorted(),
-      fixed: current.fixed,
+      fixed: current.cadence === "fixed",
       provider,
       key,
       bucket: current.bucket,
@@ -757,7 +761,7 @@ const splitDebits = (
       key: meter.key,
       bucket: meter.bucket,
       modelScope: meter.models.toSorted(),
-      fixed: meter.fixed,
+      fixed: meter.cadence === "fixed",
       unit: meter.unit,
       shared: meter.shared,
       from: priorAt,
@@ -840,11 +844,78 @@ const recordChanges = (
   }
 };
 
+// A failed capture just before the week can leave no matching counter
+// for recordChanges. A verified cycle opening in this week proves the use
+// already visible in its first sample. Never assign an older debit to it.
+const addOpeningDebits = (
+  deltas: WindowDelta[],
+  weeks: readonly EpochRange[],
+  readings: readonly Reading[],
+  snapshots: ReadonlyMap<number, ReadonlyMap<string, WindowSample>>,
+  ambiguous: Set<number>
+) => {
+  const rows: WindowDelta[] = [];
+  for (const { from, to } of weeks) {
+    const index = readings.findIndex((row) => row.at >= from);
+    const first = readings[index];
+    if (!first || first.at >= to) {
+      continue;
+    }
+    const before = readings[index - 1];
+    const prior = before && snapshots.get(before.at);
+    for (const [key, sample] of snapshots.get(first.at) ?? []) {
+      if (
+        prior?.has(key) === true ||
+        sample.kind !== "quota" ||
+        sample.limit === null ||
+        sample.remaining >= sample.limit
+      ) {
+        continue;
+      }
+      const { resetAt, periodMs } = sample;
+      const start = cycleStart(sample);
+      if (start === undefined || start < from) {
+        ambiguous.add(first.at);
+        continue;
+      }
+      rows.push({
+        provider: sample.provider,
+        account: sample.account,
+        bucket: sample.bucket,
+        key,
+        unit: sample.unit,
+        fixed: sample.cadence === "fixed",
+        shared: sample.shared,
+        modelScope: sample.models.toSorted(),
+        from: start,
+        to: first.at,
+        cycleEnd: resetAt,
+        periodMs,
+        used: sample.limit - sample.remaining,
+        limit: sample.limit,
+      });
+    }
+  }
+  if (rows.length > 0) {
+    deltas.push(...rows);
+    deltas.sort((a, b) => a.to - b.to);
+  }
+};
+
+const gapInsideHistory = (
+  before: Reading,
+  after: Reading,
+  gap: number,
+  sinceLastGap: boolean,
+  opening: number | undefined
+) => after.at - before.at > gap && !(sinceLastGap && opening === after.at);
+
 const collectDeltas = (
   weeks: readonly EpochRange[],
   readings: readonly Reading[],
   providers: readonly string[],
-  maxSampleGapMs: number
+  maxSampleGapMs: number,
+  sinceLastGap: boolean
 ) => {
   const boundaries = new Map<string, BoundaryUsage[]>();
   const cutoff = weeks.at(-1)?.to ?? 0;
@@ -871,7 +942,18 @@ const collectDeltas = (
         data.snapshots.get(before.at) ?? new Map<string, WindowSample>();
       const current =
         data.snapshots.get(after.at) ?? new Map<string, WindowSample>();
-      if (after.at - before.at > maxSampleGapMs) {
+      // An observation exactly at the opening starts the gauge's new
+      // run. Only the elapsed gap is outside it. Still account for the
+      // refill, its debits and any ambiguity in the transition itself.
+      if (
+        gapInsideHistory(
+          before,
+          after,
+          maxSampleGapMs,
+          sinceLastGap,
+          crossings.get(index)
+        )
+      ) {
         ambiguous.add(after.at);
       }
       const first = deltas.length;
@@ -907,6 +989,9 @@ const collectDeltas = (
       }
       splitDebits(deltas, first, previous, split, crossings.has(index));
       splits.push(split);
+    }
+    if (sinceLastGap) {
+      addOpeningDebits(deltas, weeks, readings, data.snapshots, ambiguous);
     }
     deltasByProvider.set(provider, deltas);
     ambiguousAt.set(provider, ambiguous);
@@ -1295,7 +1380,8 @@ const routeCoverage = (
   provider: string,
   from: number,
   to: number,
-  maxSampleGapMs: number
+  maxSampleGapMs: number,
+  strict = false
 ): boolean => {
   const samples = readings.filter(
     (reading) => reading.at >= from && reading.at < to
@@ -1308,19 +1394,87 @@ const routeCoverage = (
   if (!first || !last) {
     return false;
   }
-  if (first.at - from > maxSampleGapMs || to - last.at > maxSampleGapMs) {
+  const longest = strict ? maxSampleGapMs - 1 : maxSampleGapMs;
+  if (first.at - from > longest || to - last.at > longest) {
     return false;
   }
   for (let index = 1; index < samples.length; index += 1) {
     const previous = samples[index - 1];
     const current = samples[index];
-    if (!previous || !current || current.at - previous.at > maxSampleGapMs) {
+    if (!previous || !current || current.at - previous.at > longest) {
       return false;
     }
   }
   return samples.every((reading) =>
     sampleFresh(reading, provider, reading.at, maxSampleGapMs)
   );
+};
+
+// Replay needs an uninterrupted run. A missing close or a gap spanning
+// a week boundary excludes the earlier week, never a later intact one.
+const gaugeStart = (
+  input: AggregateHistoryOptions,
+  weeks: readonly EpochRange[],
+  readings: readonly Reading[],
+  provider: string,
+  gap: number
+) => {
+  let next = weeks.at(-1)?.to ?? input.now;
+  for (const { from, to } of weeks.toReversed()) {
+    if (
+      !operationsComplete(input.operations, from, to) ||
+      !enrollmentExposure(input.enrollment, from, to, input.timezone).covered ||
+      !routeCoverage(readings, provider, from, to, gap, true)
+    ) {
+      return to;
+    }
+    const last = readings.findLast((row) => row.at < to);
+    if (!last || next - last.at >= gap) {
+      return to;
+    }
+    next = readings.find((row) => row.at >= from)?.at ?? from;
+  }
+  return weeks[0]?.from ?? input.now;
+};
+
+// Deltas retain the observations across the opening boundary. Only the
+// retained weeks and current inventory supply the gauge's units and limits.
+const planningFacts = (
+  input: AggregateHistoryOptions,
+  readings: readonly Reading[],
+  weeks: readonly EpochRange[],
+  maxSampleGapMs: number,
+  providerSamples: ReturnType<typeof collectWindowSamples>,
+  termsByProvider: ReadonlyMap<string, ProviderTerms>
+) => {
+  const starts = new Map<string, number>();
+  const factsByProvider = new Map<string, ProviderWindowFacts>();
+  for (const provider of providerSamples.keys()) {
+    const from =
+      input.sinceLastGap === true
+        ? gaugeStart(input, weeks, readings, provider, maxSampleGapMs)
+        : undefined;
+    if (from !== undefined) {
+      starts.set(provider, from);
+    }
+    const retained =
+      from === undefined ? readings : readings.filter((r) => r.at >= from);
+    const samples =
+      retained.length === readings.length
+        ? providerSamples
+        : collectWindowSamples(retained, [provider]);
+    factsByProvider.set(
+      provider,
+      providerFacts(
+        provider,
+        termsByProvider.get(provider),
+        samples,
+        retained,
+        input.now
+      )
+    );
+  }
+  return { starts, factsByProvider };
 };
 
 const overlapFraction = (
@@ -1691,7 +1845,8 @@ export const aggregateHistory = (
     ranges.completed,
     readings,
     providers,
-    maxSampleGapMs
+    maxSampleGapMs,
+    input.sinceLastGap === true
   );
   const providerSamples = deltas.samples;
   // A sample at the forecast origin may change the current inventory.
@@ -1704,17 +1859,13 @@ export const aggregateHistory = (
       );
     }
   }
-  const factsByProvider = new Map(
-    providers.map((provider) => [
-      provider,
-      providerFacts(
-        provider,
-        termsByProvider.get(provider),
-        providerSamples,
-        readings,
-        input.now
-      ),
-    ])
+  const { starts, factsByProvider } = planningFacts(
+    input,
+    readings,
+    ranges.completed,
+    maxSampleGapMs,
+    providerSamples,
+    termsByProvider
   );
   const totals = new Map<
     ProviderPeriod,
@@ -1875,7 +2026,11 @@ export const aggregateHistory = (
       const eligiblePeriods = periodRows.filter(
         (period) =>
           period.from >=
-          Math.max(input.enrollment.since, firstProviderSample ?? input.now)
+          Math.max(
+            input.enrollment.since,
+            firstProviderSample ?? input.now,
+            starts.get(provider) ?? Number.NEGATIVE_INFINITY
+          )
       );
       const providerPeriods = eligiblePeriods.map((period) => {
         const record = period.providers[provider];

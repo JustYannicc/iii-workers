@@ -14,6 +14,7 @@ import { offlineForecast } from "./capacity-forecast.ts";
 import { isForecastData, runForecastThread } from "./forecast-thread.ts";
 import type { ForecastData } from "./forecast-thread.ts";
 import { runwayLive } from "./functions.ts";
+import { gaugesLive } from "./gauges.ts";
 import { monitoring } from "./runtime.ts";
 import { offlineStatus } from "./status.ts";
 
@@ -48,7 +49,11 @@ if (isMainThread) {
     Layer.merge(
       serve(runwayLive),
       config === undefined
-        ? Layer.merge(serve(offlineStatus), serve(offlineForecast))
+        ? Layer.mergeAll(
+            serve(offlineStatus),
+            serve(offlineForecast),
+            serve(gaugesLive())
+          )
         : monitoring(config, spawn)
     ).pipe(Layer.provide(worker))
   );
