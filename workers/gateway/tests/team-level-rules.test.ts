@@ -1,121 +1,147 @@
-// The source-owned level rules the stand-in answers by: a window's level from how long what is
-// left lasts against the time to its reset, with hysteresis out of tight; an account's worst
-// window; a provider's best account, ranked ok > tight > unknown > exhausted; and a change only
-// when two consecutive quarter closes agree.
+// The level rules the panel relies on, run as the Watch worker has them (its projection and view
+// builder, read from its source): a window's candidate from how long what is left lasts against the
+// time to its reset, with hysteresis while the provider is tight or exhausted; an account's worst
+// window; a provider's best account, ranked ok > tight > unknown > exhausted, an account with no
+// usable evidence keeping it off exhausted; a change only when two consecutive quarter closes
+// agree, and unknown at once only when all usable evidence is gone.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import {
-  accountLevel,
-  afterClose,
-  providerLevel,
-  windowLevel,
-} from "./differencing/level-rules.ts";
-import type { Level, Published } from "./differencing/level-rules.ts";
+import { projection } from "../../watch/src/page-quarters.ts";
+import { pageStatus } from "../../watch/src/page-status.ts";
+import type {
+  Reading,
+  RouteReading,
+  WindowReading,
+} from "../../watch/src/readings.ts";
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const QUARTER = 15 * MINUTE;
+const HOUR = 60 * MINUTE;
+// A quarter close, five hours into a ten-hour window: R is five hours.
+const END = Date.UTC(2026, 11, 14, 12, 0);
+const OPENED = END - 5 * HOUR;
+const PERIOD = 10 * HOUR;
+const LIMIT = 1000;
 
-/** A window whose remaining lasts `lasts` at its average draw, `toReset` before its reset. */
-const lasting = (lasts: number, toReset: number) =>
-  ({
-    // 1 drawn over an hour: an average draw of 1 per hour, so remaining in hours is T.
-    drawn: 1,
-    kind: "active",
-    remaining: lasts / HOUR,
-    sinceReset: HOUR,
-    toReset,
-  }) as const;
+// With five hours elapsed and five to go, T = remaining × 5 h / (1000 − remaining).
+// T = 7.5 h
+const OK = 600;
+// T ≈ 5.6 h: over R, under 1.25 R
+const BAND = 530;
+// T ≈ 3.3 h
+const TIGHT = 400;
+// T ≈ 18 s
+const ALMOST = 1;
 
-test("a window: exhausted when nothing is left or it runs out within a minute before its reset", () => {
-  assert.equal(
-    windowLevel({
-      drawn: 5,
-      kind: "active",
-      remaining: 0,
-      sinceReset: HOUR,
-      toReset: HOUR,
-    }),
-    "exhausted"
-  );
-  assert.equal(windowLevel(lasting(30_000, HOUR)), "exhausted");
-  // Runs out within a minute, but only after the reset: not short.
-  assert.equal(windowLevel(lasting(30_000, 10_000)), "ok");
+const window = (remaining: number, at = END): WindowReading => ({
+  bucket: `window-${remaining}`,
+  cadence: "fixed",
+  kind: "quota",
+  limit: LIMIT,
+  observedAt: at,
+  periodMs: PERIOD,
+  remaining,
+  reserved: 0,
+  resetAt: OPENED + PERIOD,
+  shared: false,
+  unit: "tokens",
 });
 
-test("a window: tight when it runs out before its reset within 48 hours, else ok", () => {
-  assert.equal(windowLevel(lasting(2 * HOUR, 3 * HOUR)), "tight");
-  assert.equal(windowLevel(lasting(47 * HOUR, 72 * HOUR)), "tight");
-  assert.equal(windowLevel(lasting(49 * HOUR, 72 * HOUR)), "ok");
-  assert.equal(windowLevel(lasting(4 * HOUR, 3 * HOUR)), "ok");
+const route = (
+  account: string,
+  windows: readonly WindowReading[],
+  at = END,
+  connected = true
+): RouteReading => ({
+  account,
+  billing: "quota",
+  connected,
+  healthy: true,
+  maxStreams: 4,
+  model: "model-a",
+  observedAt: at,
+  provider: "p",
+  streams: 0,
+  windows,
 });
 
-test("a window: no draw yet, a first-use window not open, and stale evidence", () => {
-  assert.equal(
-    windowLevel({
-      drawn: 0,
-      kind: "active",
-      remaining: 5,
-      sinceReset: HOUR,
-      toReset: HOUR,
-    }),
-    "ok"
+const candidate = (routes: readonly RouteReading[], adverse = false) =>
+  projection(
+    "p",
+    { at: END, regular: true, routes },
+    END,
+    adverse,
+    new Map<string, number | null>()
   );
-  assert.equal(windowLevel({ kind: "idle" }), "ok");
-  assert.equal(windowLevel({ kind: "stale" }), "unknown");
+
+test("a window: exhausted when nothing is left or it runs out within a minute before its reset; tight within 48 hours", () => {
+  assert.equal(candidate([route("a", [window(0)])]), "exhausted");
+  assert.equal(candidate([route("a", [window(ALMOST)])]), "exhausted");
+  assert.equal(candidate([route("a", [window(TIGHT)])]), "tight");
+  assert.equal(candidate([route("a", [window(OK)])]), "ok");
 });
 
 test("leaving tight needs T over 1.25 times the time to the reset, or over 60 hours", () => {
-  // T a little over R: ok from ok, but tight stays tight.
-  const justOver = lasting(3.3 * HOUR, 3 * HOUR);
-  assert.equal(windowLevel(justOver, "ok"), "ok");
-  assert.equal(windowLevel(justOver, "tight"), "tight");
-  // Over 1.25 R: tight leaves.
-  assert.equal(windowLevel(lasting(3.8 * HOUR, 3 * HOUR), "tight"), "ok");
-  // Over 48 hours but under 1.25 R and 60 hours: tight stays; over 60 hours it leaves.
-  assert.equal(windowLevel(lasting(50 * HOUR, 45 * HOUR), "tight"), "tight");
-  assert.equal(windowLevel(lasting(61 * HOUR, 55 * HOUR), "tight"), "ok");
+  // In the band: ok from ok, but held tight while the provider is tight or exhausted.
+  assert.equal(candidate([route("a", [window(BAND)])]), "ok");
+  assert.equal(candidate([route("a", [window(BAND)])], true), "tight");
+  // Over 1.25 R: it leaves.
+  assert.equal(candidate([route("a", [window(OK)])], true), "ok");
 });
 
-test("an account is its worst window, a provider its best account, and an account with no evidence keeps the provider off exhausted", () => {
-  assert.equal(accountLevel(["ok", "tight"]), "tight");
-  assert.equal(accountLevel(["ok", "exhausted", "unknown"]), "exhausted");
-  assert.equal(accountLevel([]), "unknown");
-  const cases: [readonly Level[], Level][] = [
-    [["exhausted", "ok"], "ok"],
-    [["exhausted", "tight", "unknown"], "tight"],
-    [["exhausted", "unknown"], "unknown"],
-    [["exhausted", "exhausted"], "exhausted"],
-    // An account with no evidence at all is unknown.
-    [["exhausted", accountLevel([])], "unknown"],
+test("an account is its worst window, a provider its best account, and an account with no usable evidence keeps it off exhausted", () => {
+  assert.equal(candidate([route("a", [window(OK), window(TIGHT)])]), "tight");
+  const cases: [readonly RouteReading[], string][] = [
+    [[route("a", [window(OK)]), route("b", [window(0)])], "ok"],
+    [[route("a", [window(TIGHT)]), route("b", [window(0)])], "tight"],
+    [
+      [route("a", [window(0)]), route("b", [window(OK)], END, false)],
+      "unknown",
+    ],
+    [[route("a", [window(0)]), route("b", [window(0)])], "exhausted"],
   ];
-  for (const [accounts, expected] of cases) {
-    assert.equal(providerLevel(accounts), expected, accounts.join(","));
+  for (const [routes, expected] of cases) {
+    assert.equal(candidate(routes), expected);
   }
+  // No usable evidence at all: no candidate, which publishes unknown at once.
+  assert.equal(candidate([route("a", [window(OK)], END, false)]), undefined);
 });
 
-/** The published level after each close, for a run of candidates. */
-const run = (candidates: readonly Level[]) => {
-  let state: Published | undefined;
-  return candidates.map((candidate) => {
-    state = afterClose(state, candidate);
-    return state.level;
+/** The level published after a run of closes, each with one account's balance, or lost (null). */
+const after = (balances: readonly (number | null)[]) => {
+  const opened = END - 6 * HOUR;
+  const history: Reading[] = balances.map((remaining, index) => {
+    const at = END - (balances.length - 1 - index) * QUARTER;
+    const windows = [
+      {
+        ...window(remaining ?? OK, at),
+        periodMs: 20 * HOUR,
+        resetAt: opened + 20 * HOUR,
+      },
+    ];
+    return {
+      at,
+      regular: true,
+      routes: [route("a", windows, at, remaining !== null)],
+    };
   });
+  return pageStatus({ history, incidents: [], now: END }).providers[0]?.level;
 };
 
+// Over this window, 999 left is ok and 100 left is tight at every close used here.
+const FULL = 999;
+const SHORT = 100;
+
 test("a change needs two consecutive closes that agree: a single quarter that would change the level changes nothing", () => {
-  assert.deepEqual(run(["ok", "tight", "ok", "ok"]), ["ok", "ok", "ok", "ok"]);
-  assert.deepEqual(run(["ok", "tight", "tight", "ok"]), [
-    "ok",
-    "ok",
-    "tight",
-    "tight",
-  ]);
-  // Two different changes in a row agree with neither.
-  assert.deepEqual(run(["ok", "tight", "exhausted", "ok"]), [
-    "ok",
-    "ok",
-    "ok",
-    "ok",
-  ]);
+  assert.equal(after([FULL, FULL, SHORT, FULL, FULL]), "ok");
+  assert.equal(after([FULL, FULL, SHORT, SHORT]), "tight");
+  assert.equal(after([FULL, FULL, SHORT]), "ok");
+  // Each replay starts at unknown: one close confirms nothing.
+  assert.equal(after([FULL]), "unknown");
+});
+
+test("losing all usable evidence publishes unknown at once", () => {
+  assert.equal(after([FULL, FULL, FULL, null]), "unknown");
 });

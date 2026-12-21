@@ -5,14 +5,15 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { status } from "watch/contracts";
+import { StatusView } from "watch/report";
 
 import {
-  StatusView,
   TeamNotConfigured,
   teamHealth,
   UnexpectedTeamAnswer,
 } from "./panels-contract.ts";
-import { TeamPool, watchStatus } from "./pending-sources.ts";
+import { TeamPool } from "./pending-sources.ts";
 
 const asSent = Schema.toCodecJson(Schema.Unknown);
 
@@ -25,8 +26,8 @@ const SOURCE_FAILED = "The pool's health source did not answer";
  * page. A failure stays a failure of the same code, under a fixed message. Nothing is called
  * unless the gateway serves a team pool.
  */
-export const passThrough = <I, O, A>(
-  source: FunctionSpec<I, O, never>,
+export const passThrough = <I, O, E extends { readonly _tag: string }, A>(
+  source: FunctionSpec<I, O, E>,
   input: I,
   shown: Schema.Codec<A, unknown>
 ) =>
@@ -42,14 +43,20 @@ export const passThrough = <I, O, A>(
       { ...source, json: { ...source.json, output: asSent } },
       input
     ).pipe(
+      // A refusal or failure of the source stays one: its kind (the engine's code, or the
+      // source's own failure tag) under a fixed message, never its words.
+      Effect.mapError(
+        (failure) =>
+          new CallFailed({
+            code: failure instanceof CallFailed ? failure.code : failure._tag,
+            functionId: source.id,
+            message: SOURCE_FAILED,
+          })
+      ),
       Effect.tapError((failure) =>
         Effect.sync(() => {
           log.set({ team: { failed: failure.code } });
         })
-      ),
-      Effect.mapError(
-        ({ code, functionId }) =>
-          new CallFailed({ code, functionId, message: SOURCE_FAILED })
       )
     );
     return yield* Schema.decodeUnknownEffect(shown)(answer, {
@@ -65,5 +72,5 @@ export const passThrough = <I, O, A>(
   });
 
 export const teamHealthLive = implement(teamHealth, () =>
-  passThrough(watchStatus, {}, StatusView)
+  passThrough(status, {}, StatusView)
 );

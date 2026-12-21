@@ -37,8 +37,8 @@ export type Reset =
 export interface Provider {
   readonly limit: number;
   readonly reset: Reset;
-  readonly healthy: number;
-  readonly paid: number;
+  /** Its accounts, all connected; a calendar window's limit is shared by them all. */
+  readonly accounts: readonly string[];
   readonly users: readonly string[];
   readonly draw: readonly [number, number];
 }
@@ -47,10 +47,9 @@ export const PROVIDERS = new Map<string, Provider>([
   [
     "claude",
     {
+      accounts: ["claude-a", "claude-b", "claude-c", "claude-d"],
       draw: [20, 120],
-      healthy: 4,
       limit: 80_000,
-      paid: 5,
       reset: { kind: "calendar-day" },
       users: [...TEAMS.t3, ...TEAMS.t5],
     },
@@ -58,10 +57,9 @@ export const PROVIDERS = new Map<string, Provider>([
   [
     "codex",
     {
+      accounts: ["codex-a"],
       draw: [5, 30],
-      healthy: 1,
       limit: 10_000,
-      paid: 2,
       reset: { kind: "first-use", period: 5 * HOUR },
       users: ["m1", "m2"],
     },

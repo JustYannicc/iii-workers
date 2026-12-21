@@ -10,16 +10,13 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
+import { status } from "watch/contracts";
+import { StatusView } from "watch/report";
 
 import type { IncidentView } from "../src/team/panels-contract.ts";
-import {
-  ProviderView,
-  StatusView,
-  UnexpectedTeamAnswer,
-} from "../src/team/panels-contract.ts";
-import { watchStatus } from "../src/team/pending-sources.ts";
+import { UnexpectedTeamAnswer } from "../src/team/panels-contract.ts";
 import { answers, answersFrom, neighbourLeaks } from "./differencing/drill.ts";
-import type { Asked, Source } from "./differencing/drill.ts";
+import type { Asked, Refused, Source } from "./differencing/drill.ts";
 import { chainHolds, fewestActive, statusAt } from "./differencing/fixture.ts";
 import {
   ALONE,
@@ -72,9 +69,9 @@ const leaking =
   (
     pool: Pool,
     change: (view: StatusView, now: number) => StatusView
-  ): Source<Asked, StatusView, never> =>
+  ): Source<Asked, StatusView, Refused> =>
   (clock) =>
-    implement(watchStatus, () =>
+    implement(status, () =>
       Effect.sync(() => change(statusAt(pool, clock.now), clock.now))
     );
 
@@ -129,14 +126,21 @@ test("caught: an incident whose kind says how few members were active", async ()
 test("caught: a unit sent only while every quarter was certified is refused before any tab", async () => {
   // Such a source needs a looser contract than v1's, where unit may be a word.
   const looser = defineFunction({
-    description: watchStatus.description,
-    id: watchStatus.id,
+    description: status.description,
+    id: status.id,
     input: Schema.Struct({}),
     output: Schema.Struct({
       ...StatusView.fields,
       providers: Schema.Array(
         Schema.Struct({
-          ...ProviderView.fields,
+          deficit: Schema.Null,
+          exactAt: Schema.Null,
+          exhaustionAt: Schema.Null,
+          healthy: Schema.Int,
+          level: Schema.Literals(["ok", "tight", "exhausted", "unknown"]),
+          nextResetAt: Schema.NullOr(Schema.Int),
+          paid: Schema.Int,
+          provider: Schema.String,
           unit: Schema.NullOr(Schema.String),
         })
       ),

@@ -8,12 +8,12 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { test } from "vitest";
+import { status } from "watch/contracts";
+import type { StatusView } from "watch/report";
 
-import type { StatusView } from "../src/team/panels-contract.ts";
-import { watchStatus } from "../src/team/pending-sources.ts";
 import { healthModel } from "../ui/src/team/health-words.ts";
 import { answers, answersFrom, neighbourLeaks } from "./differencing/drill.ts";
-import type { Asked, Seen, Source } from "./differencing/drill.ts";
+import type { Asked, Refused, Seen, Source } from "./differencing/drill.ts";
 import {
   firstUseWindows,
   levelAt,
@@ -109,9 +109,9 @@ test("a first-use window answers no next reset, and a calendar window the next m
 
 /** The v1 stand-in, except that it derives the next reset from the first request of the window. */
 const fromFirstRequest =
-  (pool: Pool): Source<Asked, StatusView, never> =>
+  (pool: Pool): Source<Asked, StatusView, Refused> =>
   (clock) =>
-    implement(watchStatus, () =>
+    implement(status, () =>
       Effect.sync(() => {
         const view = statusAt(pool, clock.now);
         return {
