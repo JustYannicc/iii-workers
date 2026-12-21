@@ -1,0 +1,121 @@
+# Prepare the managed pool database
+
+Use one dedicated PostgreSQL 18 database per pool. This procedure prepares storage. It does not start a worker, enable provider grants or connect the ordinary Gateway. Keep traffic closed until the workers are ready.
+
+## 1. Prepare the logins and files
+
+Start with an empty database on a trusted server. Run the following once as the database administrator, connected to a maintenance database. Use a fresh cluster or check these cluster-wide names are free. Stop on the first error. Never adopt an existing login with the same name.
+
+```sql
+CREATE ROLE pool_owner LOGIN;
+CREATE ROLE pool_writer LOGIN;
+CREATE ROLE pool_access LOGIN;
+CREATE ROLE pool_watch LOGIN;
+CREATE ROLE pool_ledger LOGIN;
+CREATE ROLE pool_tools LOGIN;
+CREATE ROLE pool_sampler LOGIN;
+CREATE DATABASE managed OWNER pool_owner;
+```
+
+Require authentication even on loopback. Set independent credentials through your database's protected provisioning channel. Leave each login without role memberships, elevated privileges, custom default grants or role settings. Only the owner runs the installation. Keep its file off every runtime host. The ordinary Gateway, Events and the proxy get no database login.
+
+Use the repository's pinned Node and installed dependencies. Run the commands from the repository root. Set `DB_FILES` to the absolute path of a private directory on the machine running each command. Supply only the file that command uses. Each file below contains one PostgreSQL URL with the corresponding login, host and database. Use `sslmode=verify-full` outside local tests on 127.0.0.1. No other URL options are accepted. Keep every file regular, single-linked, mode 0600 and owned by the user running the command. Do not use shell tracing or put a URL on the command line.
+
+## 2. Initialize storage and migrate grants
+
+Stop every worker using the database and prevent new starts. For an upgrade, take a coordinated backup first. Keep the pool name and alias key for the lifetime of the data. Set `POOL_NAME` to the pool's identifier and put the independent 32 random **binary** bytes for Watch in `watch-alias.key`. Keep an independent protected copy outside database backups. The sampler and monitor need identical bytes.
+
+```sh
+export POOL_NAME
+export POOL_WATCH_ALIAS_FILE="$DB_FILES/watch-alias.key"
+POOL_DATABASE_URL_FILE="$DB_FILES/owner.dsn" node workers/pools/src/setup/database.ts init
+```
+
+Expect `init complete`. One transaction runs the lease, Events outbox, Ledger ingest, restart storage, Ledger evidence, Watch history and Watch grant-store initializers and installs the grants below. It takes no lease. Repeat the same command before starting an upgraded release of this layout. A changed alias key, a live lease or an incomplete set of owner tables stops the command. Stop on any failure. Check ownership, privileges, database version and history before retrying. If the connection failed at commit, check the database before proceeding. Never use initialization to replace lost history. An installation with other schemas, owners or earlier independent stores needs a separate migration and restore check.
+
+### Upgrade an earlier grant store
+
+For an earlier grant store in `public`, stop all writers, take a backup and confirm both the attempts and decisions tables are intact. The database owner must own both tables and `pool_leases`. Use the same six restricted runtime logins. Run this command only when moving the grant tables to the current format, before `init` on an otherwise matching installation.
+
+```sh
+POOL_DATABASE_URL_FILE="$DB_FILES/owner.dsn" node workers/pools/src/setup/database.ts migrate-grants
+```
+
+Expect `migrate-grants complete`. The command preserves attempts and runs Watch’s migration, including the feed and its writer grants. Keep writers stopped. Run `init` before startup. If an active legacy attempt has no pool, `init` refuses. [Reconcile held grants](../../../workers/gateway/TEAM.md#reconciling-a-held-grant) offline and repeat `init`. Never start a writer to resolve an unowned attempt. It refuses a missing feed after migration. It does not convert unrelated schemas or prove that restored records are complete. A new installation needs only `init`.
+
+## 3. Finish grants after first startup
+
+The writer and Access own tables that only exist after startup. Keep admission closed. Start Pools with `writer.dsn` after its other dependencies are running. From the private engine host check the worker.
+
+```sh
+iii --no-update-check call pools::status --engine ws://127.0.0.1:39869 --no-follow
+```
+
+For a fresh task, expect `ready: false` with `reason: access_unavailable` once routing has recovered and the other checks pass. Full readiness requires Access. Start Access with that task’s owner file. Its private configuration must use the same URL as `access.dsn`.
+
+```sh
+iii --no-update-check call access::status --engine ws://127.0.0.1:39869 --no-follow
+iii --no-update-check call pools::status --engine ws://127.0.0.1:39869 --no-follow
+```
+
+Expect `ready: true` from both. Keep the external listener closed. Run each command as the user who owns the corresponding file, stopping at the first failure. If any step fails, keep traffic closed and retry only on that same healthy generation or retire the whole task before replacing it.
+
+```sh
+POOL_DATABASE_URL_FILE="$DB_FILES/access.dsn" node workers/pools/src/setup/database.ts grant-enrollment
+POOL_DATABASE_URL_FILE="$DB_FILES/watch.dsn" node workers/pools/src/setup/database.ts link-enrollment
+POOL_DATABASE_URL_FILE="$DB_FILES/writer.dsn" node workers/pools/src/setup/database.ts grant-sampling
+```
+
+Expect the command name followed by `complete` each time. Access grants the count read, Watch installs its local view, then the writer grants the sampler its routing read and policy lock. Repeat safely after restart. Start Watch only after both enrollment commands succeed. Start sampling only after its grant succeeds. Ledger maintenance needs the same live generation. It uses `pool_ledger` for maintenance and opens a read-only connection with the same address for usage reports. Only weekly tools uses `pool_tools`, via `LEDGER_TOOLS_DATABASE_URL_FILE`.
+
+## Database privileges
+
+The owner revokes public database and schema privileges, including temporary table creation. Each runtime login has CONNECT. The database search path is `"$user", public`, with implicit `pg_catalog` first. Only the writer can create in `public`. Access and Watch can create only in their own schemas. Keep those schemas and the writer trusted. Do not let another login create a schema or add a search path override. Access and Watch see owner-created views of shared tables. The lease's generated constant `lock_only` allows a row lock without authority to change owner, generation or expiry.
+
+The table lists SQL privileges granted and operations on worker-owned tables. An owner has full control over its own tables and indexes, even when the worker uses fewer operations. Names without a schema are in `public` unless the row names a private schema. The managed writer runs inside Pools.
+
+| Role | Table or schema | Privilege | Worker | Created by |
+| --- | --- | --- | --- | --- |
+| pool_owner | Database, public, pool_access, pool_watch, all shared base tables and shared views | Owner, including migrations and indexes | Offline only | Administrator and init |
+| pool_writer | public | USAGE, CREATE | Pools | init |
+| pool_access, pool_watch | Own schema | USAGE, CREATE | Access, Watch | init |
+| pool_watch | pool_access | USAGE | Watch | init |
+| pool_ledger, pool_tools, pool_sampler | public | USAGE | Ledger, sampler | init |
+| pool_writer | pool_leases | SELECT, INSERT, UPDATE | Pools | init |
+| pool_access, pool_watch, pool_ledger, pool_sampler | pool_leases, via private views for Access and Watch | SELECT, UPDATE(lock_only) | Access, Watch, Ledger, sampler | init |
+| pool_writer, pool_access | events_admin_outbox, via private view for Access | INSERT(operation, outcome) | Pools, Access | init |
+| pool_access | pool_access.access_directory, pool_access.access_enrollment | Owner, SELECT, INSERT, UPDATE | Access | Access startup |
+| pool_access | pool_access.access_audit and identity sequence | Owner, INSERT | Access | Access startup |
+| pool_watch | pool_access.access_enrollment via pool_watch.access_enrollment | SELECT | Watch | grant-enrollment and link-enrollment |
+| pool_writer | gateway_route_state, gateway_usage_writer | Owner, SELECT, INSERT, UPDATE | Pools | Pools startup |
+| pool_writer | gateway_policy_audit | Owner, SELECT, INSERT | Pools | Pools startup |
+| pool_sampler | gateway_route_state, gateway_policy_audit | SELECT on route state, MAINTAIN on policy audit for SHARE lock | Sampler | grant-sampling |
+| pool_writer | pool_account_audit | Owner, SELECT, INSERT, UPDATE including SELECT for grant drains | Pools | Pools startup |
+| pool_writer | pool_admin_audit | Owner, INSERT | Pools | First administrator audit |
+| pool_writer | gateway_usage_takeovers | Owner, INSERT | Pools | First takeover |
+| pool_writer | gateway_outbox and gateway_pending index | Owner, SELECT, INSERT, UPDATE, DELETE | Pools | Pools startup |
+| pool_writer | ledger_attempts, ledger_intervals, ledger_tool_weeks | SELECT, INSERT | Pools | init |
+| pool_writer | ledger_rates, ledger_evidence | SELECT | Pools | init |
+| pool_writer | gateway_usage_progress | SELECT, INSERT, UPDATE(generation, next_bucket) | Pools | init |
+| pool_writer | gateway_usage_ranges | SELECT, INSERT, UPDATE(finalized_at) | Pools | init |
+| pool_writer | gateway_usage_admissions, ledger_usage_losses | SELECT, INSERT | Pools | init |
+| pool_ledger | ledger_attempts, ledger_intervals, ledger_tool_weeks | SELECT, DELETE | Ledger | init |
+| pool_ledger | ledger_rates, ledger_evidence | SELECT, INSERT, DELETE | Ledger | init |
+| pool_tools | ledger_tool_weeks | SELECT | Ledger weekly reader | init |
+| pool_watch | pool_watch.ledger_intervals, pool_watch.watch_alias_scope | SELECT | Watch | init |
+| pool_watch | pool_watch.watch_readings | SELECT, DELETE | Watch | init |
+| pool_sampler | watch_alias_scope, watch_readings | SELECT on both, INSERT on readings | Sampler | init |
+| pool_watch | watch_policy, watch_inventory_publication in pool_watch | Owner, SELECT, INSERT, UPDATE | Watch | Watch startup |
+| pool_watch | watch_availability in pool_watch | Owner, SELECT, INSERT, UPDATE, DELETE | Watch | Watch startup |
+| pool_watch | watch_incidents, watch_signal_state, watch_evaluation_clock in pool_watch | Owner, SELECT, INSERT, UPDATE | Watch | Watch startup |
+| pool_watch | watch_outbox, watch_delivery_gate in pool_watch | Owner, SELECT, INSERT, UPDATE | Watch | Watch startup |
+| pool_watch | watch_migrations in pool_watch | Owner, SELECT, INSERT | Watch | Watch startup |
+| pool_writer | watch_grant_attempts | SELECT, UPDATE | Pools | init |
+| pool_writer | watch_grant_feed | SELECT, INSERT, UPDATE | Pools | init |
+| pool_owner | watch_grant_decisions | Owner only, no live redemption | Offline only | init |
+
+Only the provisioner creates the four restart tables. The writer uses schema USAGE for them and needs schema CREATE for its other startup tables. It cannot delete restart data. Creating the tables establishes no coverage. This profile grants neither audit delivery nor a separate grant executor access. A separate drain role would also need SELECT on the account journal.
+
+## Check with synthetic data
+
+With `MANAGED_PG_BIN` set to the absolute PostgreSQL 18 bin directory, run `node workers/pools/tests/setup-postgres.ts` as a non-root user. It creates a disposable local cluster and checks restricted logins, repeated commands, denial cases and lease replacement. It stops the cluster and removes its files. This check does not exercise the packaged services, Linux identities, mounts or cloud infrastructure.

@@ -6,6 +6,8 @@ This is a layout and connector example. It requires a compatible ordinary Gatewa
 
 ## Select the profile
 
+[Prepare the database](database.md) before starting the managed workers.
+
 Personal installations omit this file entirely. Keep the existing Gateway image, command, port mappings and engine. The managed profile requires a base Docker Compose file with separate `engine` and `gateway` services. Gateway already shares the engine's network namespace. Set `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]` on Gateway in the base file. The overlay inherits both lists because some Compose versions append duplicate entries and reject the result. The engine listens on loopback port 39869 for Gateway and the other workers, and 39874 for Pools. Configure [both listeners](#release-a-frozen-workers-name) before starting the overlay. Any existing port publication belongs on the engine service. Use a fresh project and volume per task, including after a crash.
 
 Pin both application images by digest. The worker image must start the worker itself. Keep the Gateway image identical in both modes and bundle [unix-peer](../../../packages/unix-peer) inside each artifact. Both images need an immutable `/usr/bin/python3` with the standard library, a trusted Node runtime and root-controlled parent directories. Neither process may modify them. Use separate PID namespaces and the same UID mapping across containers.
