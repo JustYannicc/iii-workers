@@ -132,6 +132,11 @@ const accountsDown = { now: false };
 const me = { id: "me", is_self: true, name: "Me" };
 const signalId = "aaaaaaaa-0000-4000-8000-111111111111";
 const signalUser = `@signal_${signalId}:example.org`;
+const otherSignalUser =
+  "@signal_bbbbbbbb-0000-4000-8000-222222222222:example.org";
+const longName = "🦊".repeat(110);
+const firstLabel = "Signal user #69b26a8a71ab on example.org";
+const secondLabel = "Signal user #f8a61aad9b0f on example.org";
 /**
  * What the stand-in backends say a chat is. Ids that say self are the person's own; the
  * lookalikes look like it too, each the way a backend can mislead: a group whose new member
@@ -144,6 +149,20 @@ const chatAt = (id: string): Chat => {
     ...chat(id, "2026-12-01"),
     account: id.includes("acc2") ? "acc2" : "acc",
   };
+  if (id.startsWith("signal-long")) {
+    const group = id === "signal-long-group";
+    const ids = group
+      ? [signalUser, otherSignalUser]
+      : [id === "signal-long" ? signalUser : otherSignalUser];
+    return {
+      ...base,
+      kind: group ? "group" : "direct",
+      network: "Signal",
+      participant_count: group ? 4 : 2,
+      participants: [me, ...ids.map((user) => ({ id: user, name: longName }))],
+      title: group ? "Family" : longName,
+    };
+  }
   if (id === "signal") {
     return {
       ...base,
@@ -1447,6 +1466,86 @@ test("Signal approval labels a phone-less recipient but checks the original reci
   );
   assert.equal(mismatch.result.failure.field, "recipients");
   assert.ok(wroteNothing());
+});
+
+const signalApproval = async (room: string) => {
+  const read = await run(call(chatsGet, { chat: room }));
+  assert.ok(read.result._tag === "Success");
+  const { shown } = read.result.success;
+  const { recipients } = shown;
+  assert.ok(recipients !== undefined);
+  const input = { ...shown, chat: room, recipients, text: "hello" };
+  const line = await run(call(describeSend, { arguments: input }));
+  assert.ok(line.result._tag === "Success");
+  return { input, summary: line.result.success.summary };
+};
+
+test("long identical Signal names keep distinct handles through read-back and approval", async () => {
+  gate.clear();
+  const first = await signalApproval("alpha:signal-long");
+  const second = await signalApproval("alpha:signal-long-other");
+  assert.ok(first.summary.endsWith(`… (${firstLabel}))`), first.summary);
+  assert.ok(second.summary.endsWith(`… (${secondLabel}))`), second.summary);
+  assert.equal(first.input.recipients, `${"🦊".repeat(40)}… (${signalUser})`);
+  const swapped = { ...first.input, recipients: second.input.recipients };
+  gate.allow(send, swapped, "s_1");
+  const mismatch = await run(call(send, swapped, fromSession), asHarness);
+  assert.ok(
+    mismatch.result._tag === "Failure" &&
+      mismatch.result.failure instanceof NotWhatWasShown
+  );
+  assert.equal(mismatch.result.failure.field, "recipients");
+  assert.ok(wroteNothing());
+  gate.allow(send, first.input, "s_1");
+  const sent = await run(call(send, first.input, fromSession), asHarness);
+  assert.ok(sent.result._tag === "Success");
+  assert.deepEqual(sends(), [
+    {
+      id: "messages-alpha::send",
+      input: { account: "acc", chat: "signal-long", text: "hello" },
+    },
+  ]);
+});
+
+test("long Signal group names keep both references and count unlisted members", async () => {
+  const { input, summary } = await signalApproval("alpha:signal-long-group");
+  assert.ok(
+    summary.includes(`seen by a group of 3 besides the account: 🦊`),
+    summary
+  );
+  assert.ok(summary.includes(`… (${firstLabel}), 🦊`), summary);
+  assert.ok(summary.endsWith(`… (${secondLabel}), and 1 more)`), summary);
+  assert.ok((input.recipients.match(/./gsu) ?? []).length <= 256);
+});
+
+test("a pending approval with a clipped Signal recipient cannot authorize a fresh read", async () => {
+  gate.clear();
+  const { input } = await signalApproval("alpha:signal-long");
+  const pending = { ...input, recipients: `${"🦊".repeat(99)}…` };
+  gate.allow(send, pending, "s_1");
+  const changed = await run(call(send, input, fromSession), asHarness);
+  assert.equal(reasonOf(changed.result), "arguments_changed");
+  assert.ok(wroteNothing());
+  const stale = await run(call(send, pending, fromSession), asHarness);
+  assert.ok(
+    stale.result._tag === "Failure" &&
+      stale.result.failure instanceof NotWhatWasShown
+  );
+  assert.equal(stale.result.failure.field, "recipients");
+  assert.ok(wroteNothing());
+});
+
+test("a pending Signal summary never prints a clipped UUID or invents its reference", async () => {
+  const prefix = "a".repeat(75);
+  const partial = `${prefix} (@signal_aaaaaaaa-0000-…`;
+  const input = { ...toAda, network: "Signal", recipients: partial };
+  const line = await run(call(describeSend, { arguments: input }));
+  assert.ok(line.result._tag === "Success");
+  assert.ok(
+    line.result.success.summary.endsWith(
+      `seen by ${prefix} (incomplete Signal id))`
+    )
+  );
 });
 
 test("Signal labels distinguish recipients and leave quoted content and other networks alone", async () => {
