@@ -45,6 +45,7 @@ import {
   linkFor,
   websiteName,
 } from "./web-links.ts";
+import type { WebOpening } from "./web-openings.ts";
 import { readOnHint } from "./web-reconcile.ts";
 import {
   keepWaitingWebAccount,
@@ -70,17 +71,21 @@ export interface WebStarted {
   readonly expires_at?: string;
 }
 
-// A reconnect may have been connected already. Wait for a newer final state
-// before reporting this attempt as finished, even when the status stays the same.
+// Another tab can finish while this one opens. Only this tab's result
+// ends its wait. Older keepers report only the account's check time.
 const waitForReconnect = Effect.fnUntraced(function* waitForReconnect(
   kept: AccountRecord,
-  state: WebStarted["state"]
+  opening: WebOpening,
+  started: typeof webSignIn.output.Type
 ) {
-  if (kept.status === "connected" && state === "signing_in") {
+  const { sign_in_id: id } = started;
+  if (kept.status === "connected" && started.state === "signing_in") {
     yield* modifyAccount(kept, (current) =>
       current.account_id === kept.account_id &&
-      current.web_checked_at === kept.web_checked_at &&
-      current.status === "connected"
+      current.status === "connected" &&
+      (id === undefined
+        ? current.web_checked_at === kept.web_checked_at
+        : !opening.results.has(id))
         ? Option.some({ ...current, web_pending: true as const })
         : Option.none()
     );
@@ -186,7 +191,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     if (state === "signing_in") {
       awaitSignIn(made.kept.value);
     }
-    yield* waitForReconnect(kept, state);
+    yield* waitForReconnect(kept, opening, started.value);
     const log = yield* EvlogLogger;
     log.set({ connect: { web: { state } } });
     const progress = yield* attempts.web(
