@@ -17,13 +17,18 @@ import { runwayLive } from "./functions.ts";
 import { monitoring } from "./runtime.ts";
 import { offlineStatus } from "./status.ts";
 
-// The thread gets only what the planner reads from the environment.
+// The thread gets only what the planner reads from the environment; an
+// unset name stays unset rather than becoming the text "undefined".
+const threadEnv = () =>
+  Object.fromEntries(
+    (["POOL_NAME", "POOL_WATCH_ALIAS_FILE"] as const).flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined ? [] : [[name, value]];
+    })
+  );
 const spawn = (data: ForecastData) =>
   new Worker(new URL(import.meta.url), {
-    env: {
-      POOL_NAME: process.env.POOL_NAME,
-      POOL_WATCH_ALIAS_FILE: process.env.POOL_WATCH_ALIAS_FILE,
-    },
+    env: threadEnv(),
     execArgv: [],
     workerData: data,
   });

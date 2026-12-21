@@ -105,3 +105,23 @@ test("an interrupted read ends its thread", async () => {
   assert.equal(await exited.promise, 1);
   assert.equal(started, 1);
 });
+
+test("a thread that answered is ended, even one that would keep running", async () => {
+  const exited = Promise.withResolvers<number>();
+  const answer = { asOf: null, enrolled: 3, stages: [] };
+  const lingering = () => {
+    const worker = new Worker(
+      `const { parentPort } = require("node:worker_threads");
+       parentPort.postMessage(${JSON.stringify({ ok: true, value: answer })});
+       setInterval(() => {}, 1000);`,
+      { eval: true }
+    );
+    worker.once("exit", exited.resolve);
+    return worker;
+  };
+  const value = await Effect.runPromise(
+    threadRead(unreachable, lingering)({ teamSizes: [] })
+  );
+  assert.deepEqual(value, answer);
+  assert.equal(await exited.promise, 1);
+});

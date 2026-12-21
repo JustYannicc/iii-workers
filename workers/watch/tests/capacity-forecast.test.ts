@@ -246,6 +246,10 @@ test("sizes out of order, repeated, out of range or too many are refused before 
       )
     )
   );
+  assert.match(
+    JSON.stringify(failures[0]),
+    /Team sizes must be ascending and distinct/u
+  );
   for (const [at, failure] of failures.entries()) {
     const text = JSON.stringify(failure);
     for (const size of rejected[at] ?? []) {

@@ -13,8 +13,11 @@ export const ForecastInput = Schema.Struct({
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
   ).check(
     Schema.isMaxLength(8),
+    // Fixed words: a refusal never repeats the sizes it refused.
     Schema.makeFilter((sizes) =>
       sizes.every((size, at) => at === 0 || size > (sizes[at - 1] ?? 0))
+        ? undefined
+        : "Team sizes must be ascending and distinct"
     )
   ),
 });
