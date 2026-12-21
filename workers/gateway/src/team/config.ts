@@ -58,6 +58,7 @@ type Setting = (typeof poolSettings)[number] | "POOLS_OPERATOR_HEALTH";
 export const hasManagedSettings = (env: NodeJS.ProcessEnv) =>
   env.GATEWAY_MODE !== undefined ||
   env.EVENTS_ADMIN_KEY_FILE !== undefined ||
+  env.POOL_SUPERVISION_FILE !== undefined ||
   poolSettings.some((name) => env[name] !== undefined) ||
   Object.keys(env).some(
     (name) => name.startsWith("POOLS_") && env[name] !== undefined

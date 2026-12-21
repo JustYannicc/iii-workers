@@ -41,7 +41,7 @@ export const startPools = (
   host?: Parameters<typeof peerOptions>[2],
   reportRefusal?: ManagedStartupReporter
 ): Layer.Layer<never, unknown, IIIWorker> => {
-  if (!hasManagedSettings(env) && env.POOL_SUPERVISION_FILE === undefined) {
+  if (!hasManagedSettings(env)) {
     return serve(statusLive(undefined));
   }
   let options: ReturnType<typeof peerOptions>;
