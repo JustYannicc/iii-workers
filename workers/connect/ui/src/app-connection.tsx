@@ -53,8 +53,8 @@ const appLook = ({ needs, status }: Installation): Look => {
 const SERVICE_ACCOUNTS =
   "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/";
 
-const CheckAvailability = ({ connected }: { connected: boolean }) => {
-  const label = connected ? "Manage access" : "Sign in to 1Password";
+const CheckAvailability = ({ needsAccess }: { needsAccess: boolean }) => {
+  const label = needsAccess ? "Sign in to 1Password" : "Manage access";
   const [check, request] = useAtom(checkInstalledVault);
   const listing = useAtomValue(installed);
   const checking = listing.waiting || check.waiting;
@@ -108,7 +108,7 @@ export const AppConnection = ({ app }: { app: Installation }) => {
       actions={
         <>
           {app.worker === "onepassword" && app.status !== undefined && (
-            <CheckAvailability connected={look.status === "connected"} />
+            <CheckAvailability needsAccess={look.status === "error"} />
           )}
           {settings !== undefined && (
             <Button

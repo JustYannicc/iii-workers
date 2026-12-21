@@ -35,6 +35,10 @@ test("the app's check and settings destination take precedence over requirements
     });
     assert.match(problem.body.textContent, /The vault is unavailable/u);
     assert.doesNotMatch(problem.body.textContent, /Connected/u);
+    assert.equal(
+      problem.querySelector('a[target="_blank"]')?.textContent,
+      state === "cant_check" ? "Manage access" : "Sign in to 1Password"
+    );
   }
 });
 
