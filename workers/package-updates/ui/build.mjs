@@ -1,5 +1,4 @@
-// Builds the console page with iii's shared driver: page.tsx and styles.css into dist/page.js and
-// dist/styles.css, scoped to [data-iii-ui="package-updates"], token-checked and linted strictly. It runs
+// Builds the page, settings form and styles with iii's shared driver. It runs
 // from any folder (pnpm pack-worker runs it from ui/): `root` is this file's folder.
 //   node ui/build.mjs            (from workers/package-updates; --watch rebuilds on change)
 import { buildWorkerUi } from "@iii-dev/console-ui/build-worker-ui";
@@ -8,4 +7,9 @@ import { buildWorkerUi } from "@iii-dev/console-ui/build-worker-ui";
 // this file with the page's browser tsconfig, which has no Node types.
 const root = decodeURIComponent(new URL(".", import.meta.url).pathname);
 
-await buildWorkerUi({ lint: { strict: true }, root, scope: "package-updates" });
+await buildWorkerUi({
+  entryPoints: ["page.tsx", "settings.tsx", "styles.css"],
+  lint: { strict: true },
+  root,
+  scope: "package-updates",
+});

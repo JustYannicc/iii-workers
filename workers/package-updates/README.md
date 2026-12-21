@@ -37,7 +37,7 @@ A missing or invalid report returns null. Use a null latest version for a failed
 
 ## Configuration
 
-No settings. The configuration panel displays the report. Change the policy in the updater.
+No settings. The configuration panel shows worker status and the latest report together. Change the policy in the updater.
 
 ## Recent updater activity
 

@@ -736,7 +736,11 @@ const formFields = (field: Field) => {
       ));
 };
 
-export const registerSettings = (host: Host, worker: string) => {
+export const registerSettings = (
+  host: Host,
+  worker: string,
+  children?: ReactNode
+) => {
   const Form = (props: ConfigFormProps) => {
     const { errors, id, schema, value } = props;
     const wantsModels = Object.values(node(schema?.properties)).some((field) =>
@@ -776,6 +780,7 @@ export const registerSettings = (host: Host, worker: string) => {
             />
           )}
         </SettingsSection>
+        {children}
       </Panels>
     );
   };
