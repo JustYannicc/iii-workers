@@ -2,6 +2,7 @@
 import { Clock, Effect, Option, Redacted, Schedule } from "effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
+import { apiOf } from "./auth.ts";
 import type { Tab } from "./browser.ts";
 import type { Login, Site } from "./contracts.ts";
 import { providerOf, speaksFor } from "./origin.ts";
@@ -147,7 +148,16 @@ export const isSignedIn = (tab: Tab, site: Site, account: string, turn: Turn) =>
     if (redirects !== undefined || site.pages.includes(endpoint)) {
       return yield* checkPage(tab, site, account, target);
     }
-    const answer = yield* tab.fetch("GET", target, undefined);
+    const { origin } = new URL(target);
+    const checkAuth = (apiOf(site, origin)?.auth ?? []).flatMap((auth) =>
+      "storage" in auth && auth.origin === origin ? [auth] : []
+    );
+    const answer = yield* tab.fetch(
+      "GET",
+      target,
+      undefined,
+      checkAuth.length === 0 ? undefined : { checkAuth }
+    );
     if (answer.redirected === true) {
       return false;
     }

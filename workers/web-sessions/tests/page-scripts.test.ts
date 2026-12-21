@@ -2,11 +2,12 @@
 // The scripts that run in a tab, run on a DOM: what a read gives back of a page, from the script
 // itself rather than the test browser's copy of it.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { parseHTML } from "linkedom";
 import { onTestFinished, test, vi } from "vitest";
 
-import { probe, read, storageWrite } from "../src/page-scripts.ts";
+import { fetchJson, probe, read, storageWrite } from "../src/page-scripts.ts";
 
 const page = `<!doctype html><html><head><title>Account</title><script>window.boot = {"token":"hd-1234abcd"}</script><style>.x{}</style></head><body>
 <div data-user>Ada</div><script id="__NEXT_DATA__" type="application/json">{"token":"nd-1234abcd"}</script>
@@ -17,11 +18,13 @@ const page = `<!doctype html><html><head><title>Account</title><script>window.bo
 
 /** A storage area as a page script uses it. */
 interface StorageArea {
+  readonly getItem: (key: string) => string | null;
   readonly setItem: (key: string, value: string) => void;
 }
 
 /** The page globals besides `document` that a script may read. */
 interface PageGlobals {
+  readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   readonly document?: object;
   readonly getComputedStyle?: () => object;
   readonly location?: {
@@ -40,6 +43,7 @@ interface PageGlobals {
 }
 
 const PAGE_GLOBALS = [
+  "fetch",
   "location",
   "localStorage",
   "sessionStorage",
@@ -72,6 +76,7 @@ const runOn = async (
 
 /** A storage area as a page has it, kept in a map the test reads back. */
 const storageArea = (kept: Map<string, string>): StorageArea => ({
+  getItem: (key) => kept.get(key) ?? null,
   setItem: (key: string, value: string) => {
     kept.set(key, value);
   },
@@ -335,4 +340,75 @@ test("a missing load event does not hide a visible account indicator", async () 
   const observed = observe();
   assert.equal(vi.getTimerCount(), 0);
   assert.deepEqual(await observed, snapshot("signed_in"));
+});
+
+const shop = location.origin;
+const other = "https://other.example.org";
+const bearer = {
+  header: "authorization",
+  origin: shop,
+  prefix: "Bearer ",
+  storage: "access_token",
+};
+const token = "synthetic-member-session";
+
+for (const [label, pageOrigin, target, source, expected] of [
+  ["same origin", shop, shop, shop, `Bearer ${token}`],
+  ["page moved", other, shop, shop, null],
+  ["other API", shop, other, shop, null],
+  ["other store", shop, shop, other, null],
+] as const) {
+  test(`an API sign-in check confines its header to the page and declared origin (${label})`, async () => {
+    const requests: RequestInit[] = [];
+    const script = fetchJson("GET", `${target}/me`, undefined, {
+      allowed: [target],
+      checkAuth: [{ ...bearer, origin: source }],
+    });
+    const result = await runOn(page, script, {
+      fetch: async (_url, init) => {
+        requests.push(init);
+        return await Promise.resolve(Response.json({ echo: token }));
+      },
+      localStorage: storageArea(new Map([[bearer.storage, token]])),
+      location: new URL(pageOrigin),
+    });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]?.redirect, "manual");
+    const headers = new Headers(requests[0]?.headers);
+    assert.equal(headers.get(bearer.header), expected);
+    assert.deepEqual(result, { body: null, redirected: false, status: 200 });
+    assert.ok(!script.includes(token));
+  });
+}
+
+test("a check reads a declared session storage field and withholds a fetch error", async () => {
+  const requests: RequestInit[] = [];
+  const script = fetchJson("GET", `${shop}/me`, undefined, {
+    checkAuth: [{ ...bearer, area: "session", field: "user.token" }],
+  });
+  const stored = JSON.stringify({ user: { token } });
+  const result = await runOn(page, script, {
+    fetch: async (_url, init) => {
+      requests.push(init);
+      return await Promise.reject(new Error(token));
+    },
+    location,
+    sessionStorage: storageArea(new Map([[bearer.storage, stored]])),
+  });
+  const headers = new Headers(requests[0]?.headers);
+  assert.equal(headers.get(bearer.header), `Bearer ${token}`);
+  assert.deepEqual(result, { body: "the call did not go through", status: 0 });
+});
+
+// A request with no header to derive runs the script byte for byte as before signed-in checks
+// could derive one: its SHA-256, taken from that earlier script for this exact call.
+test("a request with no derived header runs the unchanged fetch script", () => {
+  const script = fetchJson("GET", "https://www.example.com/api/me", undefined, {
+    headers: { "x-a": "1" },
+    kind: "json",
+  });
+  assert.equal(
+    createHash("sha256").update(script).digest("hex"),
+    "00ca9062f92e942689efd0b4ca40d75e7b191397e3d58e176a73dda56fcae467"
+  );
 });

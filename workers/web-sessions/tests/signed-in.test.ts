@@ -102,19 +102,28 @@ test("a JSON endpoint without redirect lists still refuses redirects", async () 
   );
 });
 
+// The Fetch API's Response refuses a status above 599, and LinkedIn answers 999: the same answer
+// with only its status replaced stands in for one.
+const answerWith = (status: number): Response =>
+  status <= 599
+    ? new Response("{}", { status })
+    : Object.defineProperty(new Response("{}", { status: 599 }), "status", {
+        value: status,
+      });
+
 const answering = (status: number) =>
   fakeBrowser({
     send: async (url) => {
       await Promise.resolve();
       return url.pathname === "/api/me"
-        ? new Response("{}", { status })
+        ? answerWith(status)
         : page("<main>Shop</main>");
     },
   });
 
 const api: Site = { ...site, pages: [], signed_in: { endpoint: "/api/me" } };
 
-for (const status of [429, 502, 503]) {
+for (const status of [429, 500, 502, 503, 999]) {
   test(`an API check the site refuses with ${status} is told as refused, not signed out`, async () => {
     await assert.rejects(check(answering(status), api), {
       why: "check_refused",
