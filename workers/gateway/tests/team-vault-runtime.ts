@@ -28,8 +28,8 @@ import type { DoorOptions } from "../src/team/transport.ts";
 
 const account = "one";
 const name = "pool.one";
-const envelope = () => randomBytes(48).toString("base64url");
-const configFor = (dir: string): TeamConfig => ({
+export const envelope = () => randomBytes(48).toString("base64url");
+export const configFor = (dir: string): TeamConfig => ({
   pool: randomUUID(),
   owner: randomUUID(),
   ttlMs: 60_000,
@@ -67,7 +67,7 @@ const configFor = (dir: string): TeamConfig => ({
   },
 });
 
-const post = (
+export const post = (
   config: TeamConfig,
   change?: { expected: string; value: string }
 ) =>
@@ -100,15 +100,14 @@ const post = (
     return await reply.promise;
   });
 
-const directory = Effect.acquireRelease(
+export const directory = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync("/tmp/managed-vault-")),
   (path) =>
     Effect.sync(() => {
       rmSync(path, { recursive: true, force: true });
     })
 );
-export const proveManagedVault = Effect.gen(function* managedVault() {
-  const config = configFor(yield* directory);
+export const vaultFixture = Effect.gen(function* vaultFixture() {
   const entered = yield* Deferred.make<undefined>();
   const resume = yield* Deferred.make<undefined>();
   let current = envelope();
@@ -156,6 +155,22 @@ export const proveManagedVault = Effect.gen(function* managedVault() {
       }
     },
   });
+  return {
+    backend,
+    entered,
+    resume,
+    pause: () => {
+      pause = true;
+    },
+    current: () => current,
+    swaps: () => swaps,
+  };
+});
+
+export const proveManagedVault = Effect.gen(function* managedVault() {
+  const config = configFor(yield* directory);
+  const { backend, entered, resume, pause, current, swaps } =
+    yield* vaultFixture;
   yield* Effect.gen(function* requests() {
     const sql = yield* SqlClient.SqlClient;
     const recovered =
@@ -189,18 +204,18 @@ export const proveManagedVault = Effect.gen(function* managedVault() {
     assert.equal(yield* post(config), 200);
     assert.equal(probes, 2);
 
-    const change = { expected: current, value: envelope() };
+    const change = { expected: current(), value: envelope() };
     const { token } = runtime;
     yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp() + interval '8 seconds'
       WHERE pool=${token.pool}`;
     yield* check(token);
     assert.equal(yield* post(config, change), 403);
     assert.equal(probes, 3);
-    assert.equal(swaps, 0);
+    assert.equal(swaps(), 0);
     yield* check(token);
 
     yield* renew(token, config.ttlMs);
-    pause = true;
+    pause();
     const writing = yield* Effect.forkChild(post(config, change));
     const draining = yield* Effect.gen(function* drainInFlight() {
       yield* Deferred.await(entered).pipe(Effect.timeout(5000));
@@ -217,8 +232,8 @@ export const proveManagedVault = Effect.gen(function* managedVault() {
     }).pipe(Effect.ensuring(Deferred.succeed(resume, undefined)));
     assert.equal(yield* Fiber.join(writing), 200);
     yield* Fiber.join(draining);
-    assert.equal(swaps, 1);
-    assert.ok(current === change.value);
+    assert.equal(swaps(), 1);
+    assert.ok(current() === change.value);
     assert.equal(runtime.isStopped(), true);
     assert.equal(yield* Effect.isFailure(check(token)), true);
     assert.deepEqual(
