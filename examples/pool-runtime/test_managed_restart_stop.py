@@ -100,6 +100,13 @@ class Teardown(unittest.TestCase):
         unverified.confirmed_at = self.now
         self.assertEqual(unverified.finish(True).veto(), "shutdown_unverified")
 
+    def test_supervisor_term_keeps_its_reason_when_the_wrapper_records_the_signal(self):
+        self.proof.before_drain(240)
+        self.marker.return_value = True
+        self.proof.stopped_by_host(True)
+        self.driver.writer_exit = (0, False)
+        self.assertEqual(self.proof.finish(True).veto(), "supervisor_stopped_writer")
+
     def test_operator_signal_cancels_autonomous_exit_wait(self):
         self.states["watch"] = "exited 0 false 0 0"
         with patch.object(restart_stop.time, "sleep", side_effect=lambda _: setattr(self.stopping, "requested", True)):
@@ -211,3 +218,80 @@ class Deadline(unittest.TestCase):
         self.wall = 103_000
         self.changed(freshnessDeadlineAt=103_000)
         self.assertIsNone(self.evidence.deadline_exit(self.container, 103_000_000_000))
+
+    def retry(self, inspection, *, ready=True, probe_seconds=0):
+        self.driver.serving_failure = None
+        proof = restart_stop.ShutdownProof(self.driver, self, 7)
+        serving = Mock(paused=True)
+        def recheck():
+            self.assertTrue(serving.paused)
+            self.assertEqual(self.driver.probe_deadline, 105)
+            self.wall += probe_seconds * 1000
+            return ready, False
+        serving.observe.side_effect = recheck
+        with patch.object(restart_stop.time, "monotonic", side_effect=lambda: self.wall / 1000), \
+                patch.object(restart_stop.signals, "task_stop_requested", create=True, return_value=False), \
+                patch.object(restart_stop, "inspect", side_effect=inspection):
+            resumed = proof.retry_readiness(serving, 96)
+        serving.pause.assert_called_once()
+        self.assertIsNone(self.driver.probe_deadline)
+        return resumed, serving, proof
+
+    def renew(self, *_):
+        self.changed(freshnessDeadlineAt=125_000)
+
+    def test_renewal_requires_a_fresh_positive_observation_and_final_liveness(self):
+        resumed, serving, _ = self.retry(self.renew)
+        self.assertTrue(resumed)
+        serving.observe.assert_called_once()
+        self.driver.live.assert_called_once()
+        self.driver.admission.assert_called_once_with(7)
+        self.assertFalse(serving.paused)
+
+    def test_renewal_does_not_readmit_on_an_unhealthy_recheck(self):
+        resumed, serving, _ = self.retry(self.renew, ready=False)
+        self.assertFalse(resumed)
+        serving.observe.assert_called_once()
+        self.driver.admission.assert_not_called()
+
+    def test_renewal_cannot_extend_the_recheck_past_the_original_bound(self):
+        resumed, serving, _ = self.retry(self.renew, probe_seconds=5)
+        self.assertFalse(resumed)
+        serving.observe.assert_called_once()
+        self.driver.admission.assert_not_called()
+
+    def test_exit_seen_before_drain_must_match_the_next_inspection(self):
+        result = b"exited 82 false", 104_000_000_000
+        resumed, serving, proof = self.retry(lambda *_: result)
+        self.assertFalse(resumed)
+        self.assertEqual(proof.exit, result)
+        serving.observe.assert_not_called()
+        with patch.object(restart_stop, "inspect", return_value=None), \
+                patch.object(restart_stop.signals, "task_stop_requested", create=True, return_value=False):
+            proof.before_drain(215)
+        self.assertTrue(proof.unverified)
+
+    def test_no_renewal_deducts_wait_from_writer_and_task_without_waiting_twice(self):
+        from managed import launch
+
+        resumed, serving, proof = self.retry(lambda *_: None)
+        self.assertFalse(resumed)
+        self.assertEqual(self.wall, 105_000)
+        serving.observe.assert_not_called()
+        self.driver.writer_exit = (0, False)
+        self.driver.writer_terminal = None
+        self.driver.pause_enabled = True
+        self.driver.stop.return_value = True
+        self.begin = lambda: self.wall / 1000 + 119
+        task = launch.Task(self.driver, self)
+        task.started = {"watch", "pools"}
+        task.proof = proof
+        with patch.object(restart_stop.time, "monotonic", side_effect=lambda: self.wall / 1000), \
+                patch.object(restart_stop.time, "sleep", side_effect=AssertionError("second wait")), \
+                patch.object(restart_stop.signals, "task_stop_requested", create=True, return_value=False), \
+                patch.object(restart_stop, "inspect", return_value=None):
+            self.assertTrue(task.shutdown(96))
+            self.assertEqual(proof.finish(True).veto(), "forced_stop")
+        watch, writer = self.driver.stop.call_args_list
+        self.assertEqual(watch.args, ("watch", 10, 116))
+        self.assertEqual(writer.args, ("pools", 91, 207))

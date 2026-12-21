@@ -100,7 +100,7 @@ class Task:
         return (self.driver.status("access").get("ready") is True
                 and self.driver.status("pools") == {"protocol": 1, "ready": True})
 
-    def run(self):
+    def run(self, writer):
         if self.stopping.is_set():
             raise Stopping
         self.driver.preflight()
@@ -139,7 +139,16 @@ class Task:
             if self.stopping.is_set():
                 break
             if serving:
-                serving.check()
+                try:
+                    serving.check()
+                except Failed as error:
+                    if not self.health or error.observer_cause != "readiness_grace_expired":
+                        raise
+                    print("Readiness grace expired. Admission remains closed.", file=sys.stderr, flush=True)
+                    self.proof = ShutdownProof(self.driver, self.stopping, self.token)
+                    if not self.proof.retry_readiness(serving, writer):
+                        raise
+                    self.proof = None
                 if self.health and not self.stopping.is_set():
                     self.health.verified()
                 continue
@@ -152,6 +161,11 @@ class Task:
 
     def shutdown(self, writer):
         deadline = self.stopping.begin()
+        if self.proof and self.proof.wait_started is not None:
+            # The wait precedes Watch drain. Charge it to the writer only.
+            start = self.proof.wait_started
+            deadline = min(deadline, start + SHUTDOWN_SECONDS)
+            writer = max(0, writer - (time.monotonic() - start))
         clean = True
         try:
             self.driver.close_admission()
@@ -222,7 +236,7 @@ def supervise(driver, stopping, drain_ms=90_000):
     writer = writer_seconds(drain_ms)
     success = False
     try:
-        task.run()
+        task.run(writer)
         success = True
     except Stopping:
         success = task.stage == "serving"
@@ -238,7 +252,7 @@ def supervise(driver, stopping, drain_ms=90_000):
     finally:
         task.progress.enter("drain", "draining")
         writer_started = "pools" in task.started
-        if task.health and not success and task.stage == "serving" and not stopping.requested:
+        if task.health and not task.proof and not success and task.stage == "serving" and not stopping.requested:
             task.proof = ShutdownProof(driver, stopping, task.token)
         clean = task.shutdown(writer)
         if task.proof:

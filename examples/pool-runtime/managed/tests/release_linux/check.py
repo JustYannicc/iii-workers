@@ -316,7 +316,15 @@ def exercise_grace(work, host, tasks):
                     if row["stage"] == "serving" and row["state"] == "failure"]
         assert failures == ["database_grace_expired" if reason == "database_grace_expired"
                             else "readiness_grace_expired"]
+        marker = json.loads((task / "pools-health/stop.json").read_bytes())
+        assert marker == {"version": 1, "runSequence": value["runSequence"], "launchOrdinal": 0, "stopRequested": True}
+        assert value["launchOrdinal"] == value["launches"] == value["recovered"] == 0
+        decisions = [row for row in value["history"] if row["state"].startswith("restart_")]
+        assert len(decisions) == 1 and decisions[0]["state"] == "restart_blocked"
+        assert decisions[0]["cause"] == "forced_stop" and decisions[0]["needsPerson"]
+        assert not task.with_name(task.name + ".restart-1").exists()
         print("Grace expiry blocked the independent host and removed readiness")
+        print("The wrapper stop vetoed replacement without spending a launch")
 
 
 def main():

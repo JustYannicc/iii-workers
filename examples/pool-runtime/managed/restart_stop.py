@@ -52,37 +52,42 @@ def inspect(driver, deadline, *, watch_stopped=False):
     return writer
 
 
-def await_renewal(driver, stopping, stopped):
-    """Admission is closed. A renewal permits another readiness check only."""
+def await_renewal(driver, stopping, stopped, *, cutoff=None, on_exit=None):
+    """Return the original cutoff for one positive readiness pass after renewal."""
     evidence = driver.writer_evidence
-    container = driver.started["pools"]
     if not evidence or stopping.requested or stopped():
-        return False
+        return None
+    container = driver.started["pools"]
     current = evidence.observed_deadline(container)
     if not current or current["firstFault"]:
-        return False
+        return None
     original = current["freshnessDeadlineAt"]
     start, wall = evidence.clock()
     left = original * NS_PER_MS - wall
     if evidence.clock_uncertain or not 0 < left <= 10_000_000_000:
-        return False
+        return None
     end = start + min(10_000_000_000, left + TOLERANCE_NS)
+    if cutoff is not None:
+        end = min(end, int(cutoff * 1e9))
     while not stopping.requested and not stopped():
         now, wall = evidence.clock()
         if now >= end or wall >= original * NS_PER_MS + TOLERANCE_NS or evidence.clock_uncertain:
-            return False
-        if inspect(driver, end / 1e9) is not None:
-            return False
+            return None
+        result = inspect(driver, end / 1e9)
+        if result is not None:
+            if on_exit:
+                on_exit(result)
+            return None
         current = evidence.observed_deadline(container)
         if not current or current["firstFault"]:
-            return False
+            return None
         now, wall = evidence.clock()
         if now >= end or wall >= original * NS_PER_MS + TOLERANCE_NS or evidence.clock_uncertain:
-            return False
+            return None
         if current["freshnessDeadlineAt"] > original:
-            return not stopping.requested and not stopped()
+            return None if stopping.requested or stopped() else end / 1e9
         stopping.wait(min(0.25, (end - now) / 1e9))
-    return False
+    return None
 
 
 class ShutdownProof:
@@ -98,6 +103,39 @@ class ShutdownProof:
         self.sent_term = False
         self.unverified = False
         self.task_stop = False
+        self.wait_started = None
+
+    def retry_readiness(self, serving, writer):
+        """One last observation, never another serving grace period."""
+        serving.pause()
+        self.wait_started = time.monotonic()
+        cutoff = self.wait_started + min(10, max(0, writer - 6))
+
+        def veto():
+            return self.stop_requested() or self.unverified
+
+        def exited(result):
+            self.exit = result
+
+        try:
+            cutoff = await_renewal(self.driver, self.stopping, veto, cutoff=cutoff, on_exit=exited)
+            if cutoff is None or veto() or time.monotonic() >= cutoff:
+                return False
+            self.driver.probe_deadline = cutoff
+            healthy, _ = serving.observe()
+            if not healthy or veto() or not self.driver.live():
+                return False
+            current = self.driver.writer_evidence.observed_deadline(self.driver.started["pools"])
+            if not current or current["firstFault"] or veto() or time.monotonic() >= cutoff:
+                return False
+            self.driver.admission(self.generation)
+            serving.paused = False
+            return True
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.unverified = True
+            return False
+        finally:
+            self.driver.probe_deadline = None
 
     def stop_requested(self):
         # A wrapper can receive TERM after the last writer publication.
@@ -112,7 +150,10 @@ class ShutdownProof:
     def before_drain(self, deadline):
         self.stop_requested()
         try:
-            self.exit = inspect(self.driver, min(deadline, time.monotonic() + 1))
+            result = inspect(self.driver, min(deadline, time.monotonic() + 1))
+            if self.exit is not None and result != self.exit:
+                raise ValueError
+            self.exit = result
         except (OSError, ValueError, subprocess.SubprocessError):
             self.unverified = True
 
@@ -122,7 +163,8 @@ class ShutdownProof:
         driver = self.driver
         until = min(deadline, time.monotonic() + min(10, max(0, writer - 6)))
         try:
-            while not self.stop_requested():
+            while True:
+                stopped = self.stop_requested()
                 result = inspect(driver, deadline, watch_stopped=True)
                 if self.exit is not None and result != self.exit:
                     raise ValueError
@@ -130,6 +172,8 @@ class ShutdownProof:
                     self.exit = result
                     driver.report_writer_exit(result[0], driver.started["pools"])
                     self.confirmed_at = time.monotonic()
+                    return
+                if stopped or self.wait_started is not None:
                     return
                 if not self.grace:
                     current = driver.writer_evidence.observe(serving=False)
@@ -144,12 +188,17 @@ class ShutdownProof:
 
     def stopped_by_host(self, stopped):
         self.sent_term = True
-        if stopped:
+        if stopped or self.driver.writer_exit is not None:
+            # Docker can prove death with a nonzero wrapper exit. Such an
+            # exit still fails the clean drain and never permits a launch.
             self.confirmed_at = time.monotonic()
 
     def finish(self, clean):
         driver = self.driver
-        self.stop_requested()
+        # Our own TERM also creates a marker. It must veto recovery without
+        # obscuring the operator message for a confirmed supervisor stop.
+        if not self.sent_term:
+            self.stop_requested()
         return Death(self.generation, driver.writer_terminal, driver.writer_exit,
                      self.confirmed_at, clean and not self.unverified, self.sent_term, self.grace,
                      strict=not driver.pause_enabled, task_stop=self.task_stop)
