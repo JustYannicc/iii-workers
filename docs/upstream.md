@@ -405,9 +405,9 @@ A renamed function can leave a stale rule in `iii-permissions.yaml`. The interfa
 
 ### A released worker reports the previous release's version
 
-Status: **filed** [iii-hq/workers#2348](https://github.com/iii-hq/workers/issues/2348), open.
+Status: **filed** [iii-hq/workers#2447](https://github.com/iii-hq/workers/pull/2447), open. Addresses [#2348](https://github.com/iii-hq/workers/issues/2348).
 
-A worker's binary is built from the commit its release tag points at, where its crate version is still the previous release's, so `engine::workers::list` shows one release behind what the registry serves. The issue asks for the manifest to be bumped before the build, or the version stamped at build time.
+A worker built before its manifest version changes can report the previous version in `engine::workers::list`. The proposed Prepare Release workflow updates the manifest and affected lockfiles first, then identifies the exact commit to build.
 
 ### `state`: a durable write on the public functions
 
@@ -603,9 +603,9 @@ Status: **filed** [iii-hq/workers#2255](https://github.com/iii-hq/workers/pull/2
 
 ### `document::ocr` without `file://` in the browser
 
-Status: **filed** [iii-hq/workers#2256](https://github.com/iii-hq/workers/issues/2256), open.
+Status: **filed** [iii-hq/workers#2448](https://github.com/iii-hq/workers/pull/2448), open. Addresses [#2256](https://github.com/iii-hq/workers/issues/2256).
 
-`document::ocr` renders a scanned PDF's pages by navigating the `browser` worker to `file://{path}#page={page}`, so `file` cannot come off the browser's `allowed_schemes` without losing OCR. The issue proposes a browser function that renders one page from the PDF's bytes, with no network and no path (or, smaller, `file://` limited to a staging folder the browser owns), and offers the pull request for whichever shape the maintainers pick.
+The proposed `browser::render-pdf-page` renders a page from PDF bytes in a separate Chromium context. Passing bytes lets `document::ocr` handle scanned PDFs even when the browser's `allowed_schemes` permits only HTTP and HTTPS. The browser defaults stay unchanged.
 
 ### A database connection only its owners can use
 
