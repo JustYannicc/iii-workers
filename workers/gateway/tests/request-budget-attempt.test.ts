@@ -154,6 +154,9 @@ test.for([
   { ...first, provider: "other" },
   { ...first, model: "other" },
   { ...first, billing: "metered" } as const,
+  { ...first, inactive: true },
+  { ...first, connected: false },
+  { ...first, healthy: false },
   first,
 ])(
   "refuses stale ownership, changed bindings or cancellation at final permission %#",
