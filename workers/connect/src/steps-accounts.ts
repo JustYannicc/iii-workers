@@ -1,6 +1,6 @@
 // Account reads join the two stores only for the answer. A worker's sign-in never becomes
 // a grant, and a rename or removal is visible on the next read.
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import {
   accountChoices,
@@ -18,6 +18,7 @@ import {
   services,
   suiteOf,
 } from "./accounts.ts";
+import { AccountLabel } from "./contracts.ts";
 import type { Account, StepAccountRow } from "./contracts.ts";
 import { numberedName } from "./display-name.ts";
 import { stepAccountNotFound } from "./failures.ts";
@@ -82,6 +83,8 @@ const listFilter = Effect.fnUntraced(function* listFilter(
   return active.has(suite) ? suite : id;
 });
 
+const isLabel = Schema.is(AccountLabel);
+
 export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
   id?: string
 ) {
@@ -106,7 +109,10 @@ export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
   for (const step of registered) {
     const peers = byService.get(step.id) ?? [];
     for (const record of peers) {
-      rows.set(keyOf(step.id, record.account), rowOf(record, peers, step));
+      // Older labels still count for defaults and numbered names, even when the list can't encode them.
+      if (isLabel(record.account)) {
+        rows.set(keyOf(step.id, record.account), rowOf(record, peers, step));
+      }
     }
   }
   return [...rows.values()].toSorted(accountOrder);
