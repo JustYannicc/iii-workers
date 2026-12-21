@@ -38,7 +38,7 @@ export const unconfirmed = (route: Route) => {
     status:
       "Could not check connectivity right now. Retry pools admin status <account> --url <same-origin> later. Do not repeat the sign-in.",
     disconnect:
-      "Disconnect unconfirmed. Running the same pools admin disconnect <account> --url <same-origin> again is safe: it finishes or confirms this one. Do not sign the account in again until pools admin status <account> --url <same-origin> shows it disconnected.",
+      "Disconnect unconfirmed. Running the same pools admin disconnect <account> --url <same-origin> again is safe: it finishes or confirms this one. Do not sign the account in again until pools admin status <account> --url <same-origin> says it was disconnected by an administrator.",
     revoke:
       "Key revocation unconfirmed. Check pools admin keys --url <same-origin> and the private audit log before deciding whether to try again.",
     set: "Policy change unconfirmed. Read pools admin models --url <same-origin> and check the private audit log before deciding whether to try again.",
@@ -115,7 +115,7 @@ const conflict = (route: Route) => {
   }
   if (route === "disconnect") {
     return new NoticeError(
-      "Disconnect blocked. No change was made. Check the account and any open grant before retrying."
+      "Disconnect blocked. No change was made. Check pools admin status <account> --url <same-origin> and any open grant, then try again later."
     );
   }
   return new NoticeError("Administrator request failed (HTTP 409).");

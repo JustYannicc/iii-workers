@@ -304,14 +304,19 @@ export const recover = (
         yield* Effect.forkScoped(grants.sweep(runtime));
         const journal = adminJournal(token);
         return {
-          disconnect: (account: string, actor: string) =>
-            disconnect(account, actor, proxy, (who) =>
-              journal({
-                action: "accounts.disconnect",
-                actor: who,
-                account,
-                outcome: "ok",
-              })
+          disconnect: (account: string, actor: string, deadline: number) =>
+            disconnect(
+              account,
+              actor,
+              proxy,
+              (who) =>
+                journal({
+                  action: "accounts.disconnect",
+                  actor: who,
+                  account,
+                  outcome: "ok",
+                }),
+              deadline
             ),
           restored,
           available: serviceProbe(restored, access, runtime.isStopped),

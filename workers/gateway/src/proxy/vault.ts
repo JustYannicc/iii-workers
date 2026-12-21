@@ -708,7 +708,8 @@ export const serveVault = (options: Options) =>
         ReturnType<typeof proxyClient>,
         "supportsDisconnect" | "forget" | "signInPending"
       >,
-      record: DisconnectWork<never>["record"]
+      record: DisconnectWork<never>["record"],
+      deadline?: number
     ) => {
       if (
         options.consumer !== "pools" ||
@@ -733,7 +734,8 @@ export const serveVault = (options: Options) =>
         },
         account,
         actor,
-        record
+        record,
+        deadline
       ).pipe(Effect.provide(context));
     };
     return {

@@ -62,18 +62,25 @@ test("a timed-out disconnect keeps routing closed until a confirmed new sign-in"
       );
       yield* router.finish(ticket, { kind: "never_dispatched" });
       yield* Effect.flip(audit.perform(account, "account.sign_in", applied));
+      // Another administrator finishes the hold: the journal still names
+      // who started it, and tells the caller it finished someone else's.
+      const other = randomUUID();
       assert.equal(
-        yield* audit.disconnect({ ...request, actor: randomUUID() }),
-        "disconnected"
+        yield* audit.disconnect({ ...request, actor: other }),
+        "completed"
       );
       assert.deepEqual(recorded, [actor]);
-      assert.equal(
-        yield* audit.disconnect({
-          ...request,
-          clear: Effect.die("second clear"),
-        }),
-        "disconnected"
-      );
+      // A repeat by either of them changes nothing and records nothing.
+      for (const who of [other, actor]) {
+        assert.equal(
+          yield* audit.disconnect({
+            ...request,
+            actor: who,
+            clear: Effect.die("second clear"),
+          }),
+          "disconnected"
+        );
+      }
       assert.deepEqual(recorded, [actor]);
       assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
       yield* Effect.flip(
@@ -207,3 +214,32 @@ test.each([
     );
   }
 );
+
+test("work after the hold that outlives the caller's deadline answers disconnecting, never unknown", async () => {
+  await run(
+    Effect.gen(function* stalled() {
+      const { request, recorded } = work();
+      const { audit, exclusions } = yield* arrange(false);
+      const forgetting = yield* Deferred.make<undefined>();
+      const clearing = yield* Effect.forkChild(
+        audit.disconnect?.({
+          ...request,
+          forget: Deferred.succeed(forgetting, undefined).pipe(
+            Effect.andThen(Effect.never)
+          ),
+          deadline: performance.now() + 1000,
+        }) ?? Effect.die("no disconnect")
+      );
+      // The hold is written and the forget is stuck before time moves.
+      yield* Deferred.await(forgetting);
+      yield* TestClock.adjust(2000);
+      assert.equal(yield* Fiber.join(clearing), "disconnecting");
+      // Routing stays stopped, nothing was recorded as done, and the next
+      // disconnect finishes it.
+      assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
+      assert.deepEqual(recorded, []);
+      assert.equal(yield* audit.disconnect?.(request), "disconnected");
+      assert.deepEqual(recorded, [actor]);
+    })
+  );
+});
