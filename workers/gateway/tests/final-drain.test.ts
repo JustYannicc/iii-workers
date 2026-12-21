@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 
-import { Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { fenced } from "iii-effect-adapters/generation";
@@ -123,6 +123,34 @@ test.each(["blocked", "live"])(
     );
   }
 );
+
+test("a permit returning after the drain starts cannot escape the retry", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* delayedPermit() {
+      const { router, config, send, provider, token, vault } = yield* fixture;
+      const checked = yield* Deferred.make<undefined>();
+      const resume = yield* Deferred.make<undefined>();
+      const permit = router.checkDispatch;
+      router.checkDispatch = (...args) =>
+        permit(...args).pipe(
+          Effect.tap(() => Deferred.succeed(checked, undefined)),
+          Effect.tap(() => Deferred.await(resume))
+        );
+      const result = send("one");
+      yield* Deferred.await(checked);
+      const current = vault.current();
+      const timeout = yield* claim(config, current);
+      assert.ok(timeout.id !== undefined);
+      yield* Deferred.succeed(resume, undefined);
+      yield* wait(provider.arrived);
+      const retry = yield* claim(config, current, timeout.id);
+      assert.equal(retry.status, 200);
+      assert.equal(yield* wait(result), 502);
+      assert.equal(yield* fenced(token, liveHolds(token, "one")), 0);
+      assert.deepEqual(provider.calls, ["one"]);
+    }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(12_000))
+  );
+});
 
 test("only the next claim in the same runtime can use its timeout", async () => {
   await Effect.runPromise(
