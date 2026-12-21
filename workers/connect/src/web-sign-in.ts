@@ -81,14 +81,14 @@ const waitForReconnect = Effect.fnUntraced(function* waitForReconnect(
   const { sign_in_id: id } = started;
   if (kept.status === "connected" && started.state === "signing_in") {
     yield* modifyAccount(kept, (current) =>
-      current.account_id === kept.account_id &&
+      current.account_id === opening.accountId &&
       current.status === "connected" &&
       (id === undefined
         ? current.web_checked_at === kept.web_checked_at
         : !opening.results.has(id))
         ? Option.some({ ...current, web_pending: true as const })
         : Option.none()
-    );
+    ).pipe(opening.withResult);
   }
 });
 

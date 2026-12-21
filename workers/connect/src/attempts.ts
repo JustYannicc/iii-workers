@@ -198,6 +198,7 @@ const make = () => {
         };
       }),
     opening: openings.begin,
+    withWebResult: openings.withResult,
     web: (
       service: string,
       opening: WebOpening,

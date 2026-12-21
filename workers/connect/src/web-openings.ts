@@ -1,6 +1,6 @@
 // A keeper can announce a finished tab before its start call returns the tab's sign-in id.
 // Keep those answers only until that call ends, including on failure or interruption.
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 
 import type { Said } from "./said.ts";
 
@@ -14,6 +14,9 @@ export interface WebOpening {
   readonly site: string;
   readonly accountId: string;
   readonly results: Map<string, Result>;
+  readonly withResult: <A, E, R>(
+    effect: Effect.Effect<A, E, R>
+  ) => Effect.Effect<A, E, R>;
   checkAccount: boolean;
 }
 
@@ -31,6 +34,7 @@ export const webOpenings = () => {
             site,
             accountId,
             results: new Map(),
+            withResult: Semaphore.withPermit(Semaphore.makeUnsafe(1)),
             checkAccount: false,
           };
           pending.add(opening);
@@ -42,6 +46,19 @@ export const webOpenings = () => {
             return opening.checkAccount ? checkAccount : Effect.void;
           })
       ),
+    // A reconnect must see the account write and its tab result together.
+    // Only an opening on this account needs to wait for that pair.
+    withResult:
+      (site: string, accountId: string | undefined) =>
+      <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+        let guarded = effect;
+        for (const opening of pending) {
+          if (opening.site === site && opening.accountId === accountId) {
+            guarded = opening.withResult(guarded);
+          }
+        }
+        return guarded;
+      },
     note: (
       site: string,
       record: { readonly account: string; readonly account_id?: string },

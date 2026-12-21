@@ -384,17 +384,24 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     if (state.state === "connected") {
       // Connected only once a keeper was told where its session is kept (web_session_at): a
       // state read before an account was removed cannot connect one made under its name since.
+      const attempts = yield* Attempts;
       const written = yield* modifyAccount(stored.value, (current) =>
         older(state, current) || current.web_session_at === undefined
           ? Option.none()
           : Option.some(
               checkedBy(webRecord(state, current, members, suite, at), state)
             )
+      ).pipe(
+        Effect.tap((change) =>
+          Option.isSome(change)
+            ? finishTabs(state, change.value.after)
+            : Effect.void
+        ),
+        attempts.withWebResult(state.site, stored.value.account_id)
       );
       if (Option.isNone(written)) {
         return;
       }
-      yield* finishTabs(state, written.value.after);
       if (
         shouldAnnounce(
           id,
