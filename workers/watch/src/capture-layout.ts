@@ -1,3 +1,5 @@
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+
 import { Schema, Struct } from "effect";
 
 import { invalidHistory } from "./aliases.ts";
@@ -138,20 +140,31 @@ export const encodeCapture = ({ routes, ...minute }: Minute) => {
       ),
     };
   });
+  const description = JSON.stringify({
+    slots: definitions,
+    routes: links,
+  } satisfies Layout);
+  // Bound both the stored row and the allocation on the first decode.
+  // A layout that exceeds this bound must also fail the writer's byte check.
+  const oversized = Buffer.byteLength(description) > captureBytes;
   return JSON.stringify({
     ...minute,
     v: 2,
-    layout: JSON.stringify({
-      slots: definitions,
-      routes: links,
-    } satisfies Layout),
+    layout: oversized
+      ? description
+      : deflateRawSync(description).toString("base64url"),
     observedAt: times,
     values,
   });
 };
 
 export const compile = (text: string) => {
-  const { slots, routes } = decodeLayout(text, { onExcessProperty: "error" });
+  const { slots, routes } = decodeLayout(
+    inflateRawSync(Buffer.from(text, "base64url"), {
+      maxOutputLength: captureBytes,
+    }).toString(),
+    { onExcessProperty: "error" }
+  );
   const accounts = new Set<string>();
   const providers = new Set<string>();
   let length = 0;

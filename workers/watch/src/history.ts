@@ -920,7 +920,8 @@ const collectDeltas = (
   readings: readonly Reading[],
   providers: readonly string[],
   maxSampleGapMs: number,
-  sinceLastGap: boolean
+  sinceLastGap: boolean,
+  demand: boolean
 ) => {
   const boundaries = new Map<string, BoundaryUsage[]>();
   const cutoff = weeks.at(-1)?.to ?? 0;
@@ -931,7 +932,7 @@ const collectDeltas = (
   for (const provider of providers) {
     const data = windowFacts();
     samples.set(provider, data);
-    const history = deltaHistory();
+    const history = deltaHistory(demand);
     const deltas: WindowDelta[] = [];
     const splits: BoundaryUsage[] = [];
     boundaries.set(provider, splits);
@@ -1772,8 +1773,9 @@ const inventoryTime = (
  * Builds week-level projection inputs from private minute readings, enrollment intervals and
  * sealed operational buckets. Time boundaries follow a supplied local calendar and zone.
  */
-export const aggregateHistory = (
-  input: AggregateHistoryOptions
+const aggregate = (
+  input: AggregateHistoryOptions,
+  demand: boolean
 ): HistoryAggregate => {
   const timezone = input.timezone ?? "UTC";
   const weekStartsOn = input.weekStartsOn ?? 1;
@@ -1810,7 +1812,8 @@ export const aggregateHistory = (
     readings,
     providers,
     maxSampleGapMs,
-    input.sinceLastGap === true
+    input.sinceLastGap === true,
+    demand
   );
   const providerSamples = deltas.samples;
   const { starts, factsByProvider } = planningFacts(
@@ -1827,6 +1830,7 @@ export const aggregateHistory = (
   >();
   const debitCutoff =
     input.coincident === true ? ranges.current.from : Infinity;
+  const measure = demand ? weeklyMetrics : () => ({ burn: 0, peaks: [] });
   const periodRows: HistoricalPeriod[] = ranges.completed.map((range) => {
     const days = weightedTotal();
     const enrollment = enrollmentExposure(
@@ -1879,7 +1883,7 @@ export const aggregateHistory = (
         maxSampleGapMs
       );
       const burn = weightedTotal();
-      const metrics = weeklyMetrics(
+      const metrics = measure(
         provider,
         range,
         readings,
@@ -2053,6 +2057,20 @@ export const aggregateHistory = (
     periods: periodRows,
     providers: projectionProviders,
     otherMonthlyUsd: input.otherMonthlyUsd ?? null,
+  };
+};
+
+export const aggregateHistory = (input: AggregateHistoryOptions) =>
+  aggregate(input, true);
+
+// The live pass supplies inventory and flags only. It must still check
+// every transition, opening debit and ambiguity. Only the closed pass
+// supplies demand to the planner, so never expose live period metrics.
+export const currentHistory = (input: AggregateHistoryOptions) => {
+  const { periods, providers, ...current } = aggregate(input, false);
+  return {
+    ...current,
+    providers: providers.map(({ periods: ignored, ...provider }) => provider),
   };
 };
 
