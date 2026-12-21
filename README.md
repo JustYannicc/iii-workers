@@ -53,6 +53,7 @@ Layers and tools beside iii's own workers.
 | [home](workers/home) | One place for a home whatever runs it (areas, devices, states, actions, history, change events, scenes, media, vacuums, appliances), with backends such as home-assistant behind it. |
 | [inbox](workers/inbox) | Questions for a person and what waits across agent sessions. |
 | [ledger](workers/ledger) | Record private pooled model usage and compare it with historical API prices. |
+| [mcp-access](workers/mcp-access) | Read reviewed MCP tools on accounts the person has granted to agents. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [messages](workers/messages) | One door to a person's own chats on every network, with each network a backend behind it. |
