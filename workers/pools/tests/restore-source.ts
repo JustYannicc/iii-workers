@@ -18,7 +18,6 @@ import { makeStore } from "../../gateway/src/routing/store.ts";
 import { wireGrants } from "../../gateway/src/team/grant-wiring.ts";
 import { adminJournal } from "../../gateway/src/team/managed-admin-audit.ts";
 import { managedExclusions } from "../../gateway/src/team/managed-recovery.ts";
-import { openOutbox } from "../../gateway/src/team/outbox.ts";
 import { reportTakeover } from "../../gateway/src/team/usage-takeover.ts";
 import { setup } from "../../watch/src/monitor.ts";
 import type { prepare } from "./setup-logins.ts";
@@ -29,7 +28,7 @@ const key = Redacted.make(randomBytes(32).toString("hex"));
 
 const writer = Effect.gen(function* startWriter() {
   yield* createLeaseTable;
-  const token = yield* acquire(pool, owner, 60_000);
+  const token = yield* acquire(pool, owner, 300_000);
   const grants = yield* wireGrants(token, { accounts: [], drainMs: 5000 });
   yield* accountAudit(token);
   const routing = makeStore({
@@ -46,7 +45,6 @@ const writer = Effect.gen(function* startWriter() {
   });
   yield* routing.initialize;
   yield* grants.recover;
-  yield* openOutbox(token, true);
   yield* adminJournal(token)({
     actor: "fixture",
     action: "models.read",
@@ -137,7 +135,5 @@ export const startSource = async (
     (attempt_id,pool,generation,account_id,grant_id,provider,state,created_at,updated_at,before_state,expected_state)
     VALUES ('hold','example',1,'test','test','test','prepared',1,1,'{}','{}')`
   );
-  return async () => {
-    await run("pool_writer", release(token));
-  };
+  return token;
 };

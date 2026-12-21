@@ -14,13 +14,16 @@ import path from "node:path";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
+import { release } from "iii-effect-adapters/generation";
 
+import { openOutbox } from "../../gateway/src/team/outbox.ts";
 import { startCluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import type { Cluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import { catalog } from "../src/restore/inventory.ts";
 import { layout } from "../src/restore/layout.ts";
 import { checkCutoffs } from "./restore-cutoffs.ts";
 import { startSource } from "./restore-source.ts";
+import { writerStates } from "./restore-writer.ts";
 import { passwords, prepare } from "./setup-logins.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "restore-"));
@@ -68,19 +71,7 @@ const drill = async (cluster: Cluster) => {
   };
   const admin = async (sql: string) => await query("postgres", sql);
   const source = async (sql: string) => await query("managed", sql);
-  const stop = await startSource(dir, db);
-  // Includes the collector, takeover and admin tables, created by their
-  // real writers. Every column needs a rule even on an empty table.
-  const installed = await db.run("pool_owner", catalog);
-  assert.equal(installed.length, layout.size);
-  for (const row of installed) {
-    const entry = layout.get(row.name);
-    assert.ok(entry, row.name);
-    assert.equal(row.owner, entry.owner, row.name);
-    assert.equal(row.columns, entry.columns, row.name);
-  }
-  console.log("Complete catalog classified");
-  await source("DROP TABLE pool_admin_audit");
+  const token = await startSource(dir, db);
   await db.run(
     "proof",
     Effect.gen(function* createReader() {
@@ -99,52 +90,38 @@ const drill = async (cluster: Cluster) => {
     ),
     "utf-8"
   );
-  await source(
-    grant.slice(grant.indexOf("DO $reader$"), grant.indexOf("COMMIT;"))
+  const grants = grant.slice(
+    grant.indexOf("DO $reader$"),
+    grant.indexOf("COMMIT;")
   );
-  await assert.rejects(query("managed", "SELECT 1", "pool_restore"));
-  await admin(
-    readFileSync(
-      new URL(
-        "../../../packages/pool-restore/examples/enable-reader.sql",
-        import.meta.url
-      ),
-      "utf-8"
-    )
-  );
-  await assert.rejects(
-    query("managed", "DELETE FROM pool_leases", "pool_restore")
-  );
-  await assert.rejects(
-    query(
-      "managed",
-      "UPDATE pool_access.access_directory SET document=''",
-      "pool_restore"
-    )
-  );
-  await assert.rejects(
-    query("managed", "CREATE TABLE public.writable(id int)", "pool_restore")
-  );
-  await assert.rejects(
-    db.query("pool_watch", "SELECT * FROM pool_access.access_directory")
-  );
-  await assert.rejects(
-    db.query("pool_writer", "SELECT * FROM watch_grant_decisions")
+  const enable = readFileSync(
+    new URL(
+      "../../../packages/pool-restore/examples/enable-reader.sql",
+      import.meta.url
+    ),
+    "utf-8"
   );
   let fencedAtMs = Date.now();
-  const end = Math.floor(fencedAtMs / quarter) * quarter;
-  const firstBucket = end - quarter;
-  await source(
-    `INSERT INTO ledger_intervals VALUES (${firstBucket},jsonb_build_object('bucket',${firstBucket}::bigint),'[]')`
-  );
-  save(
-    "POLICY",
-    JSON.stringify({
-      ...keys,
-      maxAgeMs: 600_000,
-      coverage: { pool: "example", firstBucket, intervalDays: 181 },
-    })
-  );
+  const policy = (
+    firstBucket: number,
+    restartFrom?: number,
+    toolWeeks?: true
+  ) => {
+    save(
+      "POLICY",
+      JSON.stringify({
+        ...keys,
+        maxAgeMs: 600_000,
+        coverage: {
+          pool: "example",
+          firstBucket,
+          intervalDays: 181,
+          restartFrom,
+          toolWeeks,
+        },
+      })
+    );
+  };
   const run = (operation: string, database: string, expected?: string) => {
     save(
       "FENCE",
@@ -205,8 +182,68 @@ const drill = async (cluster: Cluster) => {
     }
     console.log(operation, expected ?? "passed");
   };
+  await writerStates({
+    db,
+    token,
+    admin,
+    query,
+    grants,
+    enable,
+    run,
+    policy,
+    clear: () => {
+      rmSync(file("EVIDENCE"), { force: true });
+    },
+    fence: fencedAtMs,
+  });
+  await db.run("pool_writer", openOutbox(token, true));
+  // Includes the collector, takeover and admin tables, created by their
+  // real writers. Every column needs a rule even on an empty table.
+  const installed = await db.run("pool_owner", catalog);
+  assert.equal(installed.length, layout.size);
+  for (const row of installed) {
+    const entry = layout.get(row.name);
+    assert.ok(entry, row.name);
+    assert.equal(row.owner, entry.owner, row.name);
+    assert.equal(row.columns, entry.columns, row.name);
+  }
+  console.log("Complete catalog classified");
+  await source("DROP TABLE pool_admin_audit");
+  await source(grants);
+  await assert.rejects(query("managed", "SELECT 1", "pool_restore"));
+  await admin(enable);
+  await assert.rejects(
+    query("managed", "DELETE FROM pool_leases", "pool_restore")
+  );
+  await assert.rejects(
+    query(
+      "managed",
+      "UPDATE pool_access.access_directory SET document=''",
+      "pool_restore"
+    )
+  );
+  await assert.rejects(
+    query("managed", "CREATE TABLE public.writable(id int)", "pool_restore")
+  );
+  await assert.rejects(
+    db.query("pool_watch", "SELECT * FROM pool_access.access_directory")
+  );
+  await assert.rejects(
+    db.query("pool_writer", "SELECT * FROM watch_grant_decisions")
+  );
+  fencedAtMs = Date.now();
+  const end = Math.floor(fencedAtMs / quarter) * quarter;
+  const firstBucket = end - quarter;
+  const [cursor] = await db.query<{ first: number }>(
+    "pool_writer",
+    "SELECT first_bucket::float8 AS first FROM gateway_usage_progress"
+  );
+  assert.ok(cursor);
+  const restartFrom = cursor.first;
+  assert.ok(restartFrom === end || restartFrom === end + quarter);
+  policy(firstBucket, restartFrom);
   run("capture", "managed", "missing_or_live_lease");
-  await stop();
+  await db.run("pool_writer", release(token));
   fencedAtMs = Date.now();
   await db.run(
     "pool_writer",
@@ -227,6 +264,10 @@ const drill = async (cluster: Cluster) => {
     fencedAtMs
   );
   fencedAtMs = Date.now();
+  await source(
+    `INSERT INTO ledger_intervals SELECT at_ms,jsonb_build_object('bucket',at_ms),'[]'
+      FROM generate_series(${firstBucket}::bigint,${fencedAtMs - quarter},${quarter}) at_ms`
+  );
   run("capture", "managed");
   const clone = async () => {
     await admin("DROP DATABASE IF EXISTS restored");
@@ -303,7 +344,9 @@ const drill = async (cluster: Cluster) => {
   await target("DROP SCHEMA pool_access,pool_watch CASCADE");
   await target(`DO $$ DECLARE item record; BEGIN
     FOR item IN SELECT tablename FROM pg_tables WHERE schemaname='public'
-      AND tablename NOT IN ('gateway_outbox','ledger_rates','ledger_intervals','ledger_attempts')
+      AND tablename NOT IN ('gateway_outbox','ledger_rates','ledger_intervals','ledger_attempts',
+        'gateway_usage_writer','gateway_usage_progress','gateway_usage_ranges',
+        'gateway_usage_admissions','ledger_usage_losses')
     LOOP EXECUTE format('DROP TABLE IF EXISTS public.%I CASCADE',item.tablename); END LOOP;
     END $$`);
   run("check-telemetry", "restored");
@@ -316,35 +359,13 @@ const drill = async (cluster: Cluster) => {
   await target("ALTER TABLE pool_admin_audit OWNER TO pool_writer");
   await target("GRANT SELECT ON pool_admin_audit TO pool_restore");
   run("check", "restored", "managed_content_changed");
-  await source(
-    `INSERT INTO gateway_usage_progress SELECT singleton,generation,${firstBucket},${end} FROM gateway_usage_writer`
-  );
+  policy(firstBucket);
   run("capture", "managed", "coverage_policy");
-  save(
-    "POLICY",
-    JSON.stringify({
-      ...keys,
-      maxAgeMs: 600_000,
-      coverage: {
-        pool: "example",
-        firstBucket,
-        intervalDays: 181,
-        toolWeeks: true,
-        restartFrom: firstBucket,
-      },
-    })
-  );
+  policy(firstBucket, restartFrom, true);
   await source(`INSERT INTO pool_tool_weeks SELECT pool,(week::date-21)::text,
     jsonb_build_object('version',2,'report',jsonb_build_object('week',(week::date-21)::text))::text
     FROM pool_tool_calendar`);
   rmSync(file("EVIDENCE"));
-  fencedAtMs = Date.now();
-  await source(
-    `UPDATE gateway_usage_progress SET next_bucket=${Math.floor(fencedAtMs / quarter) * quarter}`
-  );
-  await source(
-    `INSERT INTO ledger_intervals SELECT at_ms,'{}','[]' FROM generate_series(${end}::bigint,${fencedAtMs - quarter},${quarter}) at_ms`
-  );
   run("capture", "managed");
   await clone();
   run("check", "restored");

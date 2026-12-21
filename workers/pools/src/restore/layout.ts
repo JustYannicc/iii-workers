@@ -159,15 +159,16 @@ export const layout = new Map([
     relation("pool_owner", {
       data: "singleton:bool",
       order: "generation:int8",
-      ms: "first_bucket:int8 next_bucket:int8",
+      cursor: "first_bucket:int8 next_bucket:int8",
     }),
   ],
   [
     "public.gateway_usage_ranges",
     relation("pool_owner", {
       order: "generation:int8",
-      ms: "first_bucket:int8 finalized_at:int8",
-      closedQuarter: "through_bucket:int8",
+      ms: "first_bucket:int8",
+      finalized: "finalized_at:int8",
+      rangeEnd: "through_bucket:int8",
       data: "opening:bool",
     }),
   ],
@@ -228,7 +229,7 @@ export const layout = new Map([
   [
     "public.ledger_usage_losses",
     relation("pool_owner", {
-      closedQuarter: "bucket:int8",
+      loss: "bucket:int8",
       order: "generation:int8",
       data: "opening:bool",
     }),
