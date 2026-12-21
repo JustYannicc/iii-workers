@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { acquire, release } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 import { abandonGrantAttempt, drainGrantAttempt } from "watch/grants";
 
@@ -226,6 +227,48 @@ test("the store is migrated before routing initializes", async () => {
     })
   );
 });
+
+test.each(["attempts", "journal"] as const)(
+  "takeover cannot replace a missing %s table with an empty one",
+  async (missing) => {
+    await run(
+      Effect.gen(function* takeover() {
+        const { pool, token, grants, audit, sql } = yield* arrange(true);
+        assert.ok(grants.drain);
+        if (missing === "attempts") {
+          yield* drainGrantAttempt(
+            token,
+            grants.drain,
+            grantInput("lost"),
+            Date.now
+          );
+          yield* sql`UPDATE watch_grant_attempts SET state='started' WHERE pool=${pool}`;
+          yield* sql`ALTER TABLE watch_grant_attempts RENAME TO moved`;
+        } else {
+          yield* audit.perform(account, "refresh", Effect.succeed("applied"), {
+            step: "claim",
+            digest: "a".repeat(64),
+          });
+          yield* sql`DROP TABLE pool_account_audit`;
+        }
+        yield* release(token);
+        const next = yield* acquire(pool, "replacement", 60_000);
+        const failed = yield* Effect.isFailure(
+          wireGrants(next, { accounts: [account], drainMs: 5000 })
+        );
+        assert.equal(failed, true);
+        const table =
+          missing === "attempts"
+            ? "watch_grant_attempts"
+            : "pool_account_audit";
+        const [row] = yield* sql<{
+          gone: boolean;
+        }>`SELECT pg_catalog.to_regclass(${table}) IS NULL AS gone`;
+        assert.equal(row?.gone, true);
+      })
+    );
+  }
+);
 
 test("routing refuses when either the journal or the grant feed cannot answer", async () => {
   await run(
