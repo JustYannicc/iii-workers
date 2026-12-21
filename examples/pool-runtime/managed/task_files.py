@@ -181,6 +181,7 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
         if role == "pools":
             env.update(POOL_DRAIN_MS=str(drain_ms), POOL_AUDIT_HEALTH=STATE + "/audit.json",
                        POOL_USAGE_HEALTH=STATE + "/usage.json")
+            env["POOLS_OPERATOR_HEALTH"] = STATE + "/operator.json"
         if role == "watch":
             env["POOL_WATCH_HEALTH"] = STATE + "/watch.json"
         if role in ("pools", "watch"):

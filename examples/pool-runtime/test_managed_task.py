@@ -90,6 +90,10 @@ class TaskFiles(unittest.TestCase):
     def test_observer_sees_only_the_readonly_health_directory(self):
         services = self.prepare()
         readers = json.loads((self.task / "observers.json").read_bytes())["services"]
+        self.assertEqual({
+            role: service["environment"]["POOLS_OPERATOR_HEALTH"]
+            for role, service in services.items() if "POOLS_OPERATOR_HEALTH" in service["environment"]
+        }, {"pools": "/run/pool/state/operator.json"})
         for role, name in (("pools", "POOL_AUDIT_HEALTH"), ("watch", "POOL_WATCH_HEALTH")):
             service = services[role]
             directory = self.task / (role + "-health")

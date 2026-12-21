@@ -82,7 +82,7 @@ These tests started replacements on fresh socket paths. The timeout does not sta
 
 ## Idle account refresh
 
-The managed writer starts [active inventory probes](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#keeping-idle-accounts-signed-in) after vault activation and the first successful Ledger pass, then at second 35 of each UTC minute. The probe shares a pending inventory read with admission. It works with sampling and passive snapshots disabled. The packaged supervisor discards the writer's console output. A regular sample cannot confirm a scheduled probe. The sampler and draft command read only the passive snapshot. No extra managed timer is needed.
+The managed writer starts [active inventory probes](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#keeping-idle-accounts-signed-in) after vault activation and the first successful Ledger pass, then at second 35 of each UTC minute. The probe shares a pending inventory read with admission. It works with sampling and passive snapshots disabled. The packaged supervisor discards the writer's console output. Check `inventoryEvidence` in the private writer snapshot described in the release's `managed/README.md`. A regular sample cannot confirm a scheduled probe. The sampler and draft command read only the passive snapshot. No extra managed timer is needed.
 
 A request held through a full drain in the final nine minutes of a credential may be interrupted once for renewal, even in an otherwise idle pool. A planned stop refuses new claims and waits for accepted rotations to commit. A claim still unresolved at the drain deadline or after lease loss may require [manual reconciliation](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#unresolved-claims).
 
@@ -252,4 +252,4 @@ After recovery the managed worker delivers pending changes independently of requ
 
 ## Observability
 
-The status event carries readiness and a closed reason. An unresolved dispatch stops the owner. The packaged release does not expose the phase. The replacement recovers unfinished usage and quarantines uncertain vault writes.
+The status event carries readiness and a closed reason. An unresolved dispatch stops the owner. In the packaged release, check `firstFault` with `python3 -IBS managed/signals.py --writer-health "$TASK/pools-health"` from the release directory. A forced exit or failed publication can leave the phase unknown. The replacement recovers unfinished usage and quarantines uncertain vault writes.
