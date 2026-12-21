@@ -158,7 +158,8 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
   const fallback = Option.getOrUndefined(defaultFrom(chosen, choices))?.account;
   const account = input.account ?? fallback;
   const named = peers.find((row) => row.account === account);
-  if (named !== undefined) {
+  // Older labels still count when choosing a default, but cannot be returned or offered.
+  if (named !== undefined && isLabel(named.account)) {
     return rowOf(named, peers, found.value);
   }
   if (
@@ -176,6 +177,7 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
   }
   const available = choices
     .map((row) => row.account)
+    .filter(isLabel)
     .toSorted((a, b) => a.localeCompare(b));
   if (Option.isNone(direct)) {
     return yield* missingAccount(suite, input.account, service.id, available);
