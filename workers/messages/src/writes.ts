@@ -35,6 +35,7 @@ import {
   storiesPost,
   typing,
 } from "./contracts.ts";
+import type { NamedContact } from "./contracts.ts";
 import { bytesOf } from "./files.ts";
 import { splitSame, tag } from "./ids.ts";
 import type { ProfileInput, SendInput } from "./operations.ts";
@@ -47,7 +48,7 @@ import {
   withoutShown,
 } from "./write.ts";
 
-const withoutLookup = <P extends { readonly name_lookup?: string }>({
+const withoutLookup = <P extends Pick<NamedContact, "name_lookup">>({
   name_lookup: _lookup,
   ...person
 }: P) => person;

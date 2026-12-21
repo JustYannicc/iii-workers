@@ -20,14 +20,14 @@ export const recipientLabel = (network: string, value: string) => {
     .replaceAll(
       CONTACT,
       (match, prefix: string | undefined, ghost: string | undefined) => {
-        const id = reference((ghost ?? match).toLowerCase());
+        const id = reference(ghost ?? match);
         if (prefix === undefined) {
           return `${label} user ${id}`;
         }
         // Keep a different bridge prefix visible, even on the same homeserver.
-        return prefix.toLowerCase() === label.toLowerCase()
+        return prefix === label.toLowerCase()
           ? `${label} user ${id} on `
-          : `@${prefix}_${id}:`;
+          : `@${reference(prefix)}_${id}:`;
       }
     );
 };
