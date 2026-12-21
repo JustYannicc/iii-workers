@@ -2,12 +2,13 @@
 // administrator session gate, the steps, and pool_admin_audit.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { connect } from "node:net";
 import pathsNode from "node:path";
 
 import { AccessExchangeError, AccessVerificationError } from "access/client";
 import type { Principal } from "access/client";
-import { Effect, Logger, References } from "effect";
+import { Effect, Layer, Logger, References } from "effect";
 import { SqlClient } from "effect/sql";
 import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
 import { handoverRoutes } from "managed-contract/routes";
@@ -15,8 +16,11 @@ import { test } from "vitest";
 
 import { refusal } from "../src/routing/types.ts";
 import type { Principal as RoutingPrincipal } from "../src/routing/types.ts";
+import { adminJournal } from "../src/team/managed-admin-audit.ts";
+import { serveAdmin } from "../src/team/managed-admin.ts";
 import { controlRoutes } from "../src/team/managed-control.ts";
 import type { ControlInputs } from "../src/team/managed-control.ts";
+import { managedRoutes } from "../src/team/managed-http.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
 import { postgres } from "./team-postgres.ts";
 import { accepting, directory, open } from "./team-socket-fixture.ts";
@@ -77,6 +81,11 @@ interface Harness {
   readonly serving?: () => boolean;
   // SQL run before the door opens, such as a table that refuses inserts.
   readonly before?: Effect.Effect<void, unknown, SqlClient.SqlClient>;
+  // How a task runs, given the runner the managed runtime would use.
+  readonly run?: (plain: ControlInputs["run"]) => ControlInputs["run"];
+  // Told when verifySession is asked, which then waits for `hold`.
+  readonly entered?: () => void;
+  readonly hold?: Promise<undefined>;
 }
 
 interface Calls {
@@ -93,7 +102,13 @@ interface Raw {
   readonly text: string;
 }
 
-const raw = async (path: string, text: string): Promise<Raw> => {
+// `halfClose: false` keeps the client's side open until the worker closes,
+// as a relay that waits for its answer does.
+const raw = async (
+  path: string,
+  text: string,
+  halfClose = true
+): Promise<Raw> => {
   const { promise, resolve, reject } = Promise.withResolvers<Raw>();
   const socket = connect({ path });
   const chunks: Buffer[] = [];
@@ -106,7 +121,11 @@ const raw = async (path: string, text: string): Promise<Raw> => {
     const [head = "", body = ""] = all.split("\r\n\r\n", 2);
     resolve({ status: Number(head.split(" ")[1] ?? 0), body, text: all });
   });
-  socket.end(text);
+  if (halfClose) {
+    socket.end(text);
+  } else {
+    socket.write(text);
+  }
   return await promise;
 };
 
@@ -120,7 +139,8 @@ const post = async (
   path: string,
   number: number,
   session: string,
-  body = "{}"
+  body = "{}",
+  halfClose = true
 ) =>
   await raw(
     path,
@@ -132,7 +152,8 @@ const post = async (
       `Authorization: Bearer ${session}`,
       "",
       body,
-    ].join("\r\n")
+    ].join("\r\n"),
+    halfClose
   );
 
 interface AuditRow {
@@ -147,7 +168,11 @@ interface AuditRow {
 // PostgreSQL with a held lease, and returns the journal and the log lines.
 const harness = async (
   options: Harness,
-  scenario: (path: string, calls: Calls) => Promise<void>
+  scenario: (
+    path: string,
+    calls: Calls,
+    logged: Promise<undefined>
+  ) => Promise<void>
 ) => {
   const calls: Calls = {
     verify: 0,
@@ -157,10 +182,13 @@ const harness = async (
     catalog: 0,
   };
   const logs: string[] = [];
+  const logged = Promise.withResolvers<undefined>();
   const verify = options.verify ?? byDefault;
   const access: Access = {
     exchange: unusedExchange,
     verifySession: async (session) => {
+      options.entered?.();
+      await options.hold;
       calls.verify += 1;
       return await Promise.resolve(verify(session, calls.verify));
     },
@@ -183,27 +211,30 @@ const harness = async (
     },
   };
   const router: Router = {
-    catalog: (who: RoutingPrincipal) => {
-      calls.catalog += 1;
-      return (
-        options.router?.catalog?.(who) ??
-        Effect.succeed({
-          revision: 3,
-          models: [{ provider: "codex", model: "gpt-x", enabled: true }],
-          validUntil: Date.now() + 60_000,
-        })
-      );
-    },
-    setEnabled: (verifyAdmin, change) => {
-      calls.changes.push(change);
-      return (
-        options.router?.setEnabled?.(verifyAdmin, change) ??
-        verifyAdmin.pipe(
-          Effect.mapError(() => refusal("forbidden")),
-          Effect.as(change.revision + 1)
-        )
-      );
-    },
+    // Counted when the effect runs, not when it is built.
+    catalog: (who: RoutingPrincipal) =>
+      Effect.suspend(() => {
+        calls.catalog += 1;
+        return (
+          options.router?.catalog?.(who) ??
+          Effect.succeed({
+            revision: 3,
+            models: [{ provider: "codex", model: "gpt-x", enabled: true }],
+            validUntil: Date.now() + 60_000,
+          })
+        );
+      }),
+    setEnabled: (verifyAdmin, change) =>
+      Effect.suspend(() => {
+        calls.changes.push(change);
+        return (
+          options.router?.setEnabled?.(verifyAdmin, change) ??
+          verifyAdmin.pipe(
+            Effect.mapError(() => refusal("forbidden")),
+            Effect.as(change.revision + 1)
+          )
+        );
+      }),
   };
   const rows = await Effect.runPromise(
     Effect.gen(function* run() {
@@ -218,7 +249,9 @@ const harness = async (
       const routes = controlRoutes({
         access,
         router,
-        run: async (task, signal) => await runPromise(task, { signal }),
+        run: (options.run ?? ((plain) => plain))(
+          async (task, signal) => await runPromise(task, { signal })
+        ),
         token,
         serving: options.serving ?? (() => true),
         loggers: yield* References.CurrentLoggers,
@@ -234,7 +267,7 @@ const harness = async (
       const path = pathsNode.join(directory(), "worker.sock");
       yield* Effect.promise(async () => {
         await open(path, accepting, door);
-        await scenario(path, calls);
+        await scenario(path, calls, logged.promise);
       });
       const exists = yield* sql<{ ok: boolean }>`SELECT
         to_regclass('pool_admin_audit') IS NOT NULL AS ok`;
@@ -244,18 +277,21 @@ const harness = async (
       return yield* sql<AuditRow>`SELECT pool, actor, action, account, outcome
         FROM pool_admin_audit ORDER BY at`;
     }).pipe(
-      Effect.provide(postgres),
       Effect.provide(
-        Logger.layer([
-          Logger.make(({ message, fiber }) => {
-            logs.push(
-              JSON.stringify([
-                message,
-                fiber.getRef(References.CurrentLogAnnotations),
-              ])
-            );
-          }),
-        ])
+        Layer.mergeAll(
+          postgres,
+          Logger.layer([
+            Logger.make(({ message, fiber }) => {
+              logs.push(
+                JSON.stringify([
+                  message,
+                  fiber.getRef(References.CurrentLogAnnotations),
+                ])
+              );
+              logged.resolve(undefined);
+            }),
+          ])
+        )
       )
     )
   );
@@ -427,7 +463,7 @@ test("row 8 revokes exactly the named key; refusals and uncertain outcomes are j
       async () => await Promise.reject(new AccessExchangeError("unavailable")),
       503,
       '{"error":"managed_unavailable"}',
-      "uncertain",
+      "refused",
     ],
     [
       "a message",
@@ -639,7 +675,7 @@ test("row 12 withholds a catalog whose validity has passed", async () => {
   );
   assert.deepEqual(
     audit.map((row) => row.outcome),
-    ["uncertain"]
+    ["refused"]
   );
 });
 
@@ -753,4 +789,201 @@ test("row 11's check inside the router refuses an administrator who is no longer
       [["models.set-enabled", "refused"]]
     );
   });
+});
+
+test("row 11 answers 502 once its task has started under the runtime, and 503 only when it never ran", async () => {
+  const refusedBeforeStart = await harness(
+    {
+      run: () => async () => await Promise.reject(new Error(MARKER)),
+    },
+    async (path) => {
+      const answer = await post(path, 11, ADMIN, bodies[11]);
+      assert.equal(answer.status, 503);
+      assert.ok(!answer.text.includes(MARKER));
+    }
+  );
+  assert.deepEqual(refusedBeforeStart.calls.changes, []);
+  const failedAfterStart = await harness(
+    {
+      // The task runs, then the runtime reports a failure, as a lost lease would.
+      run: (plain) => async (task, signal) => {
+        await plain(task, signal);
+        throw new Error(MARKER);
+      },
+    },
+    async (path) => {
+      const answer = await post(path, 11, ADMIN, bodies[11]);
+      assert.equal(answer.status, 502);
+      assert.equal(answer.body, '{"error":"outcome_unknown"}');
+    }
+  );
+  assert.equal(failedAfterStart.calls.changes.length, 1);
+});
+
+test("row 11 treats the router's unavailable as possibly committed: 502, journaled uncertain", async () => {
+  const { audit } = await harness(
+    { router: { setEnabled: () => Effect.fail(refusal("unavailable")) } },
+    async (path) => {
+      const answer = await post(path, 11, ADMIN, bodies[11]);
+      assert.equal(answer.status, 502);
+    }
+  );
+  assert.deepEqual(
+    audit.map((row) => row.outcome),
+    ["uncertain"]
+  );
+});
+
+test("a refusal is journaled even when the caller hangs up before the worker answers", async () => {
+  const hold = Promise.withResolvers<undefined>();
+  const entered = Promise.withResolvers<undefined>();
+  const { audit } = await harness(
+    {
+      hold: hold.promise,
+      entered: () => {
+        entered.resolve(undefined);
+      },
+      // As under the runtime, an aborted signal stops a task before it runs.
+      run: (plain) => async (task, signal) => {
+        signal.throwIfAborted();
+        return await plain(task, signal);
+      },
+    },
+    async (path, _calls, logged) => {
+      const socket = connect({ path });
+      socket.on("error", () => {
+        socket.destroy();
+      });
+      const { 12: body } = bodies;
+      socket.write(
+        [
+          `POST ${rowOf(12)} HTTP/1.1`,
+          "Host: pools",
+          "Content-Type: application/json",
+          `Content-Length: ${Buffer.byteLength(body)}`,
+          `Authorization: Bearer ${DEVICE}`,
+          "",
+          body,
+        ].join("\r\n")
+      );
+      // The worker is asking Access when the caller goes.
+      await entered.promise;
+      socket.destroy();
+      await once(socket, "close");
+      hold.resolve(undefined);
+      await logged;
+    }
+  );
+  assert.deepEqual(audit, [
+    {
+      actor: "member-1",
+      action: "models.read",
+      account: null,
+      outcome: "refused",
+    },
+  ]);
+});
+
+test("row 12 withholds a catalog over its 64 KiB reply cap", async () => {
+  const models = Array.from({ length: 2000 }, (_, index) => ({
+    provider: "codex",
+    model: `model-${String(index).padStart(40, "0")}`,
+    enabled: true,
+  }));
+  const { audit } = await harness(
+    {
+      router: {
+        catalog: () =>
+          Effect.succeed({
+            revision: 1,
+            models,
+            validUntil: Date.now() + 60_000,
+          }),
+      },
+    },
+    async (path) => {
+      const answer = await post(path, 12, ADMIN);
+      assert.equal(answer.status, 503);
+      assert.equal(answer.body, '{"error":"managed_unavailable"}');
+    }
+  );
+  assert.deepEqual(
+    audit.map((row) => row.outcome),
+    ["refused"]
+  );
+});
+
+test("a refusal is journaled even after the row's deadline has passed", async () => {
+  const rows = await Effect.runPromise(
+    Effect.gen(function* deadlineRun() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* createLeaseTable;
+      const token = yield* acquire(randomUUID(), randomUUID(), 60_000);
+      const runPromise = Effect.runPromiseWith(
+        yield* Effect.context<SqlClient.SqlClient>()
+      );
+      const journal = adminJournal(token);
+      const deps = {
+        access: {
+          // Answers only once the request's deadline has passed.
+          verifySession: async (_session: string, signal?: AbortSignal) => {
+            if (signal !== undefined && !signal.aborted) {
+              await once(signal, "abort");
+            }
+            return principal("member-1", false);
+          },
+        },
+        // As under the runtime, an aborted signal stops a task before it runs.
+        record: async (
+          entry: Parameters<ReturnType<typeof adminJournal>>[0],
+          signal: AbortSignal
+        ) => {
+          signal.throwIfAborted();
+          await runPromise(journal(entry).pipe(Effect.orDie), { signal });
+        },
+        serving: () => true,
+        now: () => Date.now(),
+      };
+      const step = {
+        action: "models.read" as const,
+        decode: () => true as const,
+        run: async () =>
+          await Promise.reject(new Error("never reached for a device session")),
+      };
+      const routes = managedRoutes({
+        exchange: unusedExchange,
+        serving: () => true,
+        admin: new Map([
+          [
+            rowOf(12),
+            async (req, res, row) =>
+              await serveAdmin(deps, step, req, res, {
+                ...row,
+                deadlineMs: 50,
+              }),
+          ],
+        ]),
+      });
+      const door: DoorOptions = {
+        authorize: async () =>
+          await Promise.reject(new Error("not in this test")),
+        access: routes.access,
+        console: routes.console,
+        health: async () => await Promise.resolve(true),
+        totalMs: 60_000,
+      };
+      const path = pathsNode.join(directory(), "worker.sock");
+      yield* Effect.promise(async () => {
+        await open(path, accepting, door);
+        const answer = await post(path, 12, DEVICE, "{}", false);
+        assert.equal(answer.status, 403);
+      });
+      return yield* sql<AuditRow>`SELECT pool, actor, action, account, outcome
+        FROM pool_admin_audit`;
+    }).pipe(Effect.provide(postgres))
+  );
+  assert.deepEqual(
+    rows.map(({ actor, action, outcome }) => [actor, action, outcome]),
+    [["member-1", "models.read", "refused"]]
+  );
 });

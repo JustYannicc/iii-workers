@@ -8,7 +8,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { handoverRoute } from "managed-contract/routes";
 
-export type Row = NonNullable<ReturnType<typeof handoverRoute>>;
+// One row of the handover table, as the worker reads it.
+export interface Row {
+  readonly path: string;
+  readonly maxBodyBytes: number;
+  readonly maxReplyBytes: number;
+  readonly deadlineMs: number;
+  readonly bearer: "none" | "session" | "admin" | "tools";
+}
 
 // Each answer the worker gives has a fixed body. Nothing from Access, Proxy
 // or an exception is ever written to the caller.

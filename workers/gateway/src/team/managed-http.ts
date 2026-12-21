@@ -103,7 +103,10 @@ const handler =
       send(res, outcome.answer);
     }
     options.observe?.({
-      row: row === undefined ? 0 : handoverRoutes.indexOf(row) + 1,
+      row:
+        row === undefined
+          ? 0
+          : handoverRoutes.findIndex((entry) => entry.path === row.path) + 1,
       status: "data" in outcome ? 200 : outcome.answer.status,
       ms: Math.round(now() - started),
       phase: outcome.phase,

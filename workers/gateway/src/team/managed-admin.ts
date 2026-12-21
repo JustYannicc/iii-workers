@@ -84,6 +84,8 @@ export const checkAdmin = async (
   return { ok: true, principal };
 };
 
+const JOURNAL_MS = 5000;
+
 const deadline = (res: ServerResponse, ms: number) => {
   const closed = new AbortController();
   res.once("close", () => {
@@ -134,7 +136,9 @@ export const serveAdmin = async <I>(
               : step.account(input),
           outcome: outcomeOf(status),
         },
-        signal
+        // Its own bound, not the request's: a caller who hangs up after a
+        // refusal still leaves the refused row.
+        AbortSignal.timeout(JOURNAL_MS)
       );
       return result;
     } catch {
