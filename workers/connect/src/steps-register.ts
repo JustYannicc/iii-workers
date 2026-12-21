@@ -8,7 +8,7 @@
 import { Effect, Option, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
 
-import { publicUrl, services, signInUrl } from "./accounts.ts";
+import { membersOf, publicUrl, services, signInUrl } from "./accounts.ts";
 import type { StepsDescription } from "./contracts.ts";
 import { serviceRejected } from "./failures.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
@@ -82,7 +82,13 @@ export const registerSteps = (given: StepsDescription) =>
         say("steps.worker-named", { service: nameOf(given) })
       );
     }
-    if (Option.isSome(yield* services.get(given.id))) {
+    // A suite can have members without a service at its id. A steps service
+    // registered before that suite formed can still renew its registration.
+    if (
+      Option.isSome(yield* services.get(given.id)) ||
+      (Option.isNone(yield* stepServices.get(given.id)) &&
+        (yield* membersOf(given.id)).length > 0)
+    ) {
       return yield* serviceRejected(
         say("steps.kind-taken", { service: nameOf(given) })
       );
