@@ -1,5 +1,4 @@
-// The OAuth app a suite's instance has not been given, given on the page: where to register it,
-// and its form. The client secret is pasted into a masked field, read from it once when the form is
+// Add or edit an OAuth client. The secret is pasted into a masked field, read once when the form is
 // sent and handed to connect, which keeps it. No React state ever holds it: the field is a native
 // input nothing controls (secret-field.ts), blanked as it is read, whatever the form does next, and
 // blanked again when the tab is hidden, after a while with nothing typed, and when the form goes.
@@ -16,14 +15,15 @@ import {
   takeSecret,
   useSecretField,
 } from "./secret-field.ts";
-import type { Mutable, SuiteRow } from "./suites.ts";
+import type {
+  AppInput,
+  AppRedirects,
+  Mutable,
+  OAuthApp,
+  SuiteRow,
+} from "./suites.ts";
 
-/** What the app form takes, the client secret as pasted. */
-export interface AppInput {
-  readonly clientId: string;
-  readonly secret?: string;
-  readonly site?: string;
-}
+export type { AppInput } from "./suites.ts";
 
 /** What the forms ask of a button: the kit's Button takes it. */
 export interface ControlButtonProps {
@@ -36,6 +36,7 @@ export interface ControlButtonProps {
 
 /** What the forms ask of a text field: the kit's Input takes it. */
 export interface ControlInputProps {
+  readonly disabled?: boolean;
   readonly id?: string;
   readonly value?: string;
   readonly placeholder?: string;
@@ -54,12 +55,19 @@ export interface AppControls {
   }>;
 }
 
-/** What a suite still needs for its app: where it sends people back, and the site when apps are per site. */
-type AppNeeds = NonNullable<SuiteRow["needsApp"]>;
-
 /** Why the app form cannot be saved as it is, if it cannot. */
-const whyNotApp = (clientId: string, site: string | undefined) => {
-  if (clientId === "") {
+const whyNotApp = (
+  clientName: string,
+  clientId: string,
+  site: string | undefined
+) => {
+  if (clientName.trim() === "") {
+    return "Give this client a name.";
+  }
+  if (!/^[A-Za-z0-9 .&'+()-]{1,48}$/u.test(clientName.trim())) {
+    return "Use 1–48 letters, numbers, spaces, or .&'+()- for the client name.";
+  }
+  if (clientId.trim() === "") {
     return "Give the app's client ID.";
   }
   return site === "" ? "Give the site the app was made at." : null;
@@ -70,26 +78,90 @@ const CLEARED = "The secret was cleared for safety. Paste it again.";
 
 const LABEL = "text-sm font-medium";
 
-const AppForm = ({
+const ClientOptions = ({
+  client,
+  firstClient,
+  id,
+  makeDefault,
+  secretRef,
+  onMakeDefaultChange,
+}: {
+  client: OAuthApp | undefined;
+  firstClient: boolean;
+  id: string;
+  makeDefault: boolean;
+  secretRef: ReturnType<typeof useSecretField>["fieldRef"];
+  onMakeDefaultChange: (event: ChangeEvent<HTMLInputElement>) => void;
+}) => (
+  <>
+    <div className="flex flex-col gap-2">
+      <label className={LABEL} htmlFor={`${id}-secret`}>
+        {client === undefined ? "Client secret" : "Replace client secret"}
+      </label>
+      {/* Native and uncontrolled: the kit's and the console's Input keep its value in React state. */}
+      <input
+        autoComplete="off"
+        className={`connect-ui-secret ${SECRET_INPUT_CLASS}`}
+        id={`${id}-secret`}
+        ref={secretRef}
+        spellCheck={false}
+        type="password"
+      />
+      {client !== undefined && (
+        <p className="text-muted-foreground text-xs">
+          {client.secretSet
+            ? "Leave blank to keep the saved secret."
+            : "No secret saved. You can add one here."}
+        </p>
+      )}
+    </div>
+    {client !== undefined && client.accounts.length > 0 && (
+      <p className="text-muted-foreground text-xs">
+        The client ID cannot change while accounts use this client.
+      </p>
+    )}
+    {!firstClient &&
+      (client === undefined || (client.usable && !client.isDefault)) && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            checked={makeDefault}
+            onChange={onMakeDefaultChange}
+            type="checkbox"
+          />
+          Make default for new sign-ins
+        </label>
+      )}
+  </>
+);
+
+export const AppForm = ({
   name,
   needs,
   controls: { Button: SaveButton, Input: TextInput, Copy },
-  idleMs,
+  idleMs = IDLE_BLANK_MS,
   onSave,
   footer,
   pending = false,
+  client,
+  firstClient = false,
 }: {
   name: string;
-  needs: AppNeeds;
+  needs: AppRedirects;
   controls: AppControls;
-  idleMs: number;
+  idleMs?: number;
   onSave: (given: AppInput) => Promise<void>;
   footer?: ReactNode;
   /** Whether the page has a save of this app in flight already. */
   pending?: boolean;
+  /** The client being edited. Its secret is never read back. */
+  client?: OAuthApp | undefined;
+  /** The first client at a site becomes the default automatically. */
+  firstClient?: boolean;
 }) => {
-  const [clientId, setClientId] = useState("");
+  const [clientName, setClientName] = useState(client?.name ?? "");
+  const [clientId, setClientId] = useState(client?.clientId ?? "");
   const [site, setSite] = useState("");
+  const [makeDefault, setMakeDefault] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Whether the page blanked what was pasted without sending it, since it was last typed in: only
   // that, never the value. A save then asks for it again rather than set the app without it.
@@ -107,8 +179,11 @@ const AppForm = ({
       setProblem(CLEARED);
       return;
     }
-    const given = needs.site === undefined ? undefined : site.trim();
-    const why = whyNotApp(clientId.trim(), given);
+    const given =
+      client !== undefined || needs.site === undefined
+        ? undefined
+        : site.trim();
+    const why = whyNotApp(clientName, clientId, given);
     if (why !== null) {
       // Blanked unsent: the next save asks for it again.
       clearedRef.current = secret !== "";
@@ -119,31 +194,66 @@ const AppForm = ({
     }
     clearedRef.current = false;
     setProblem(null);
-    const app: Mutable<AppInput> = { clientId: clientId.trim() };
+    const app: Mutable<AppInput> = {
+      clientId: clientId.trim(),
+      name: clientName.trim(),
+    };
+    if (client !== undefined) {
+      app.clientRef = client.ref;
+    }
     if (secret !== "") {
       app.secret = secret;
     }
     if (given !== undefined) {
       app.site = given;
     }
+    if (makeDefault && !firstClient) {
+      app.makeDefault = true;
+    }
     void send(async () => {
       await onSave(app);
     });
-    setClientId("");
   };
   return (
     <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
         <p className="text-muted-foreground text-sm text-pretty">
-          Set up an app at {name}, then enter its client ID and secret here.
+          {client === undefined
+            ? `Enter the client ID of your OAuth app at ${name}. Add the client secret if the app uses one.`
+            : `Edit ${client.name} for ${name}. Its secret is never shown.`}
         </p>
-        <RedirectUris app={needs} Copy={Copy} />
+        {client?.usable === false ? (
+          <p className="text-muted-foreground text-sm">
+            This client belongs to a previous sign-in address.
+          </p>
+        ) : (
+          <RedirectUris
+            app={client?.redirects ?? needs}
+            Copy={Copy}
+            editing={client !== undefined}
+          />
+        )}
+        <div className="flex flex-col gap-2">
+          <label className={LABEL} htmlFor={`${id}-name`}>
+            Client name
+          </label>
+          <TextInput
+            autoComplete="off"
+            id={`${id}-name`}
+            onChange={(event) => {
+              setClientName(event.currentTarget.value);
+            }}
+            placeholder="For example, personal or work"
+            value={clientName}
+          />
+        </div>
         <div className="flex flex-col gap-2">
           <label className={LABEL} htmlFor={`${id}-client`}>
             Client ID
           </label>
           <TextInput
             autoComplete="off"
+            disabled={client !== undefined && client.accounts.length > 0}
             id={`${id}-client`}
             onChange={(event) => {
               setClientId(event.currentTarget.value);
@@ -152,7 +262,7 @@ const AppForm = ({
             value={clientId}
           />
         </div>
-        {needs.site !== undefined && (
+        {client === undefined && needs.site !== undefined && (
           <div className="flex flex-col gap-2">
             <label className={LABEL} htmlFor={`${id}-site`}>
               {needs.site}
@@ -166,20 +276,16 @@ const AppForm = ({
             />
           </div>
         )}
-        <div className="flex flex-col gap-2">
-          <label className={LABEL} htmlFor={`${id}-secret`}>
-            Client secret
-          </label>
-          {/* Native and uncontrolled: the kit's and the console's Input keep their value in React state. */}
-          <input
-            autoComplete="off"
-            className={`connect-ui-secret ${SECRET_INPUT_CLASS}`}
-            id={`${id}-secret`}
-            ref={fieldRef}
-            spellCheck={false}
-            type="password"
-          />
-        </div>
+        <ClientOptions
+          client={client}
+          firstClient={firstClient}
+          id={id}
+          makeDefault={makeDefault}
+          onMakeDefaultChange={(event) => {
+            setMakeDefault(event.currentTarget.checked);
+          }}
+          secretRef={fieldRef}
+        />
         {problem !== null && (
           <p className="text-destructive text-sm" role="alert">
             {problem}
@@ -189,7 +295,7 @@ const AppForm = ({
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
         <SaveButton disabled={busy || pending} type="submit">
-          Save the app
+          {client === undefined ? "Add client" : "Save changes"}
         </SaveButton>
       </div>
     </form>
@@ -223,6 +329,7 @@ export const AppNeeded = ({
       idleMs={idleMs}
       name={suite.name}
       needs={suite.needsApp}
+      firstClient
       onSave={onSave}
     />
   );

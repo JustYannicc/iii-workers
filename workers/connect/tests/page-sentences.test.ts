@@ -263,6 +263,14 @@ const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
     "The button puts the MCP address on the person's clipboard.",
   ],
   [
+    "Copy the recorded redirect address",
+    "A client’s recorded address has its own clipboard button.",
+  ],
+  [
+    "No secret stored (older client): add one with Edit",
+    "An older app may have no client secret. Distinguish it from a saved secret that is never shown.",
+  ],
+  [
     "Copy the redirect address",
     "A button that puts the address on the person's clipboard: copying is what the person does.",
   ],

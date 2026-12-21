@@ -18,11 +18,12 @@ import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { nextStep, rowOffers } from "./next-step.ts";
+import { OAuthApps } from "./oauth-apps.tsx";
+import { OAuthClientPicker, useClientChoice } from "./oauth-client-picker.tsx";
 import { useOneSend } from "./one-send.ts";
 import { OtherWays } from "./other-ways.tsx";
-import { RedirectRow } from "./redirect-uris.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
-import { AppSheet, KIT_CONTROLS } from "./sheets.tsx";
+import { AppSheet } from "./sheets.tsx";
 import {
   HereProblem,
   NewTab,
@@ -252,14 +253,16 @@ export const SuiteView = ({
 }) => {
   const choices = useWebChoices(suite);
   const [settingUp, setSettingUp] = useState(false);
+  const choice = useClientChoice(suite);
   // A sign-in over a key connect did not write asks the person first (startReplacing).
   const { confirm } = useRowDialogs();
   const readiness = useContext(ReadinessContext);
   const start: Start = (row, action, way = "here") => {
+    const chosen = choice.take(row, action);
     void startReplacing(
       row,
-      action,
-      goesHere(readiness, row, action, way),
+      chosen,
+      goesHere(readiness, row, chosen, way),
       async (title) =>
         await confirm({
           confirmLabel: "Replace",
@@ -320,12 +323,17 @@ export const SuiteView = ({
         {step !== null && <p className={QUIET}>{step}</p>}
         {why !== undefined && <p className={QUIET}>{why}</p>}
       </ConnectionRow>
-      <RedirectRow suite={suite} Copy={KIT_CONTROLS.Copy} />
       <WebChoices
         choices={choices}
         suite={suite}
         start={start}
         waiting={waiting}
+      />
+      <OAuthApps give={give} problem={problem} suite={suite} />
+      <OAuthClientPicker
+        onChange={choice.handleChange}
+        suite={suite}
+        value={choice.value}
       />
       <Alternatives
         suite={suite}

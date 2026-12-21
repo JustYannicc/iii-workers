@@ -95,7 +95,7 @@ export const FormFrame = ({
 };
 
 /** How long a pasted secret may sit unsent: shorter where the page cannot tell its pane is shown. */
-const idleFor = (pane: Pane): number =>
+export const idleFor = (pane: Pane): number =>
   pane.canTell ? IDLE_BLANK_MS : UNSEEN_PANE_IDLE_MS;
 
 /** What connect said of the suite's last try, under the form's fields. */

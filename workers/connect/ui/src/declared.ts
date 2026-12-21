@@ -220,7 +220,7 @@ export const withPasteAgain = (problem: string): string =>
  * paste the key again is left as it is.
  */
 export const withNext = (message: string, next?: string): string =>
-  next === undefined || PASTE_AGAIN_END.test(message)
+  next === undefined || message.endsWith(next) || PASTE_AGAIN_END.test(message)
     ? message
     : `${message} ${next}`;
 

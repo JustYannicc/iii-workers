@@ -78,6 +78,7 @@ import {
   renameHere,
   pastedOnce,
   saveApp,
+  removeApp,
   shown,
   startSignIn,
   waitState,
@@ -430,6 +431,7 @@ export const AccountsPage = ({
     []
   );
   // Promises, so a form that sends a credential stays inert until its call settles.
+  const discard = useAtomSet(removeApp, { mode: "promise" });
   const save = useAtomSet(saveApp, { mode: "promise" });
   const link = useAtomSet(linkKeyHere, { mode: "promise" });
   const askConsent = useAtomSet(consentHere, { mode: "promise" });
@@ -492,6 +494,11 @@ export const AccountsPage = ({
           who: accountTitle(row).title,
         });
       },
+      removeApp: async (suite, ref) => {
+        await sends.run(appSend(suite), async () => {
+          await discard({ suite, ref });
+        });
+      },
       saveApp: async (suite, { secret, ...app }) => {
         // The secret goes in a holder the call empties, so the atom keeps nothing of it.
         await sends.run(appSend(suite), async () => {
@@ -503,7 +510,7 @@ export const AccountsPage = ({
         });
       },
     }),
-    [askConsent, forgetOne, giveOne, link, save, secretField, sends]
+    [askConsent, discard, forgetOne, giveOne, link, save, secretField, sends]
   );
 
   const setDefault = useAtomSet(makeDefault);

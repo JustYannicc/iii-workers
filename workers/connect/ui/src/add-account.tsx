@@ -14,6 +14,7 @@ import { ImportAccount } from "./import-account.tsx";
 import { AddButton, KeyAdderView } from "./key-sheet.tsx";
 import type { KeyAdderProps } from "./key-sheet.tsx";
 import type { Manage } from "./manage.tsx";
+import { OAuthClientPicker, useClientChoice } from "./oauth-client-picker.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
 import { whyNotSite } from "./site.ts";
@@ -48,6 +49,7 @@ export const NameAnother = ({
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(first ? "main" : "");
   const [site, setSite] = useState("");
+  const choice = useClientChoice(suite, open ? site : "");
   const [region, setRegion] = useState("");
   const [problem, setProblem] = useState<{
     field: "name" | "site" | "region";
@@ -162,7 +164,11 @@ export const NameAnother = ({
           const privately =
             sent instanceof SubmitEvent &&
             sent.submitter?.getAttribute("value") === "private";
-          onStart(suite, typed, privately ? "private" : "here");
+          onStart(
+            suite,
+            choice.take(suite, typed),
+            privately ? "private" : "here"
+          );
         }}
         open={open}
         title={title}
@@ -198,6 +204,14 @@ export const NameAnother = ({
               value={site}
             />
           </Field>
+        )}
+        {asks !== undefined && (
+          <OAuthClientPicker
+            onChange={choice.handleChange}
+            site={site}
+            suite={suite}
+            value={choice.value}
+          />
         )}
         {asks?.region !== undefined && (
           <Field data-invalid={problem?.field === "region" || undefined}>

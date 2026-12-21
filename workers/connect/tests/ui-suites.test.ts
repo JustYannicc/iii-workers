@@ -8,8 +8,19 @@ import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import { reconnectPlace, suiteLook, suitesUnder } from "../ui/src/look.ts";
 import { nextStep } from "../ui/src/next-step.ts";
-import { secretName, suitesOf, tidyName } from "../ui/src/suites.ts";
-import type { Account, ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
+import {
+  clientsAt,
+  importClientId,
+  secretName,
+  suitesOf,
+  tidyName,
+} from "../ui/src/suites.ts";
+import type {
+  Account,
+  ClientEntry,
+  ServiceEntry,
+  SuiteRow,
+} from "../ui/src/suites.ts";
 import {
   accountOf,
   nameWaiting,
@@ -717,4 +728,119 @@ test("separate ways keep their own accounts and actions even when a key sorts fi
       ["feed", "feed", "feed"],
     ]
   );
+});
+
+test("OAuth clients and imports follow the site's own default, even with shared client IDs", () => {
+  const setup = sample.clients.find((entry) => entry.suite === "zendesk");
+  assert.ok(setup);
+  const base = {
+    ...setup,
+    state: "set" as const,
+    default: true,
+    client_id: "shared-id",
+  };
+  const apps = [
+    {
+      ...base,
+      name: "Old",
+      client_ref: "legacy",
+      state: "needed" as const,
+      default: false,
+    },
+    { ...base, name: "West", client_ref: "west", site: "west" },
+    { ...base, name: "East", client_ref: "east", site: "east", default: false },
+    {
+      ...base,
+      name: "Office",
+      client_ref: "office",
+      site: "east",
+      client_id: "office-id",
+    },
+  ];
+  const [row] = suitesOf(
+    sample.services.filter((entry) => entry.suite === "zendesk"),
+    [],
+    apps
+  );
+  assert.ok(row);
+  assert.deepEqual(row.importHere, { site: "Your Zendesk subdomain" });
+  assert.equal(row.clients?.length, 4);
+  assert.equal(
+    row.clients?.find((entry) => entry.ref === "legacy")?.usable,
+    false
+  );
+  assert.deepEqual(clientsAt(row), []);
+  assert.deepEqual(
+    clientsAt(row, "east").map((client) => client.ref),
+    ["east", "office"]
+  );
+  assert.deepEqual(
+    clientsAt(row, "west").map((client) => client.ref),
+    ["west"]
+  );
+  assert.equal(importClientId(row, "EAST"), "office-id");
+  assert.equal(importClientId(row, "west"), "shared-id");
+  assert.equal(importClientId(row, "elsewhere"), undefined);
+});
+
+test("reconnect and turn-on wait for a usable client after the sign-in address changes", () => {
+  const saved = sample.clients.find((entry) => entry.suite === "google");
+  assert.ok(saved);
+  const setup = {
+    accounts_bound: [],
+    default: false,
+    name: "Google",
+    redirect_uri: saved.redirect_uri,
+    secret_set: false,
+    services: saved.services,
+    state: "needed" as const,
+    suite: "google",
+  };
+  const old = { ...saved, default: false, state: "needed" as const };
+  const work = (client: ClientEntry) =>
+    suitesOf(sample.services, sample.accounts, [client, old])
+      .find((row) => row.id === "google")
+      ?.accounts.find((row) => row.account === "work");
+  const waiting = work(setup);
+  assert.ok(waiting);
+  assert.equal(waiting.again, undefined);
+  assert.deepEqual(waiting.turnOn, []);
+  const ready = work({
+    ...saved,
+    client_ref: "replacement",
+    client_id: "new-app",
+    accounts_bound: [],
+  });
+  assert.equal(ready?.again?.input.service, "gmail");
+  assert.deepEqual(
+    ready?.turnOn.map((row) => row.service),
+    ["google-drive"]
+  );
+});
+
+test("a shared issuer offers the same named clients at every API site and skips old bindings", () => {
+  const setup = sample.clients.find((entry) => entry.suite === "zendesk");
+  assert.ok(setup);
+  const shared = {
+    ...setup,
+    client_id: "shared-id",
+    client_ref: "shared",
+    state: "set" as const,
+    default: true,
+  };
+  const [row] = suitesOf(
+    sample.services.filter((service) => service.suite === "zendesk"),
+    [],
+    [shared, { ...setup, client_id: "old-id", client_ref: "old" }]
+  );
+  assert.ok(row);
+  assert.deepEqual(clientsAt(row), []);
+  assert.deepEqual(clientsAt(row, " "), []);
+  for (const site of ["east", "west"]) {
+    assert.deepEqual(
+      clientsAt(row, site).map((client) => client.ref),
+      ["shared"]
+    );
+    assert.equal(importClientId(row, site), "shared-id");
+  }
 });

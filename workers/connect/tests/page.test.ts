@@ -21,6 +21,7 @@ import {
   linkKeyHere,
   problems,
   removeDescription,
+  removeApp,
   pastedOnce,
   saveApp,
   snapshot,
@@ -45,6 +46,7 @@ const CHANGES = [
   "connect::services::register",
   "connect::services::remove",
   "connect::clients::set",
+  "connect::clients::remove",
   "connect::accounts::link",
   "connect::accounts::link-new-key",
   "connect::inputs::set",
@@ -391,8 +393,9 @@ const writes = (answer: Answer) => {
       reads.clients += 1;
     }
     if (
-      functionId === "connect::clients::set" ||
-      functionId === "connect::clients::keep-secret" ||
+      functionId === "connect::clients::update" ||
+      functionId === "connect::clients::remove" ||
+      functionId === "connect::clients::add" ||
       functionId === "connect::accounts::link" ||
       functionId === "connect::accounts::link-new-key" ||
       functionId === "connect::inputs::set"
@@ -454,10 +457,10 @@ test("an app's secret goes once to connect, which keeps it and sets the app in o
   const { asked, console, reads } = writes(() => ({
     accounts_bound: [],
     client_id: "zd-app",
-    client_ref: "legacy",
+    client_ref: "c123",
     default: true,
     secret_set: true,
-    name: "Zendesk",
+    name: "Office",
     redirect_uri: `${BASE}/connect/callback`,
     services: ["zendesk"],
     state: "set",
@@ -471,6 +474,7 @@ test("an app's secret goes once to connect, which keeps it and sets the app in o
   const pasted = pastedOnce("zd-pasted-secret");
   registry.set(saveApp, {
     clientId: "zd-app",
+    name: "Office",
     secret: pasted,
     site: "acme",
     suite: suite("zendesk"),
@@ -480,21 +484,19 @@ test("an app's secret goes once to connect, which keeps it and sets the app in o
   );
   assert.deepEqual(asked, [
     {
-      functionId: "connect::clients::keep-secret",
+      functionId: "connect::clients::add",
       payload: {
         client_id: "zd-app",
-        secret: "zd-pasted-secret",
-        service: "zendesk",
+        secret: { pasted: "zd-pasted-secret" },
+        name: "Office",
+        suite: "zendesk",
         site: "acme",
       },
     },
   ]);
   assert.deepEqual(registry.get(problems), {});
-  assert.equal(
-    registry.get(announcement)?.text,
-    "Zendesk has its app. Connect an account now."
-  );
-  // Nobody observes keep-secret, so the save itself reads the lists again.
+  assert.equal(registry.get(announcement)?.text, "Saved Office for Zendesk.");
+  // Nobody observes add, so the save itself reads the lists again.
   await Effect.runPromise(
     AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
   );
@@ -506,6 +508,61 @@ test("an app's secret goes once to connect, which keeps it and sets the app in o
   assert.ok(!registryReaches(registry, "zd-pasted-secret"));
 });
 
+test("making a client the default, replacing its secret and removing it use only its ref for identity", async () => {
+  const listed = sample.clients.find((item) => item.suite === "google");
+  assert.ok(listed);
+  const spare = {
+    ...listed,
+    accounts_bound: [],
+    client_ref: "spare",
+    client_id: "second-app",
+    default: false,
+    name: "Second",
+  };
+  const row = suitesOf(sample.services, sample.accounts, [listed, spare]).find(
+    (item) => item.id === "google"
+  );
+  assert.ok(row);
+  const ref = { suite: row.id, client_ref: spare.client_ref };
+  const { console, asked } = writes((id) =>
+    id === "connect::clients::remove" ? ref : { ...spare, default: true }
+  );
+  const registry = console.registry();
+  const given = {
+    suite: row,
+    name: spare.name,
+    clientId: spare.client_id,
+    clientRef: spare.client_ref,
+  };
+  registry.set(saveApp, { ...given, makeDefault: true });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
+  );
+  const secret = pastedOnce("new-client-secret");
+  registry.set(saveApp, { ...given, secret });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
+  );
+  assert.equal(secret.value, undefined);
+  assert.ok(!registryReaches(registry, "new-client-secret"));
+  registry.set(removeApp, { suite: row, ref: spare.client_ref });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, removeApp, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(registry.get(problems), {});
+  assert.deepEqual(asked, [
+    {
+      functionId: "connect::clients::update",
+      payload: { ...ref, make_default: true },
+    },
+    {
+      functionId: "connect::clients::update",
+      payload: { ...ref, secret: { pasted: "new-client-secret" } },
+    },
+    { functionId: "connect::clients::remove", payload: ref },
+  ]);
+});
+
 test("an app saved again from a holder already taken asks for the secret again and sends nothing", async () => {
   const { asked, console } = writes(() => {
     throw new Error("nothing should be sent");
@@ -515,6 +572,7 @@ test("an app saved again from a holder already taken asks for the secret again a
   taken.value = undefined;
   registry.set(saveApp, {
     clientId: "zd-app",
+    name: "Office",
     secret: taken,
     suite: suite("zendesk"),
   });
@@ -533,14 +591,18 @@ test("an app connect refuses keeps the page's sentence for connect's phrase", as
     said: { args: { suite: "zendesk" }, id: "services.apps-one-site" },
   });
   const { console } = writes(() => {
-    throw typedFailure("connect::clients::set", {
+    throw typedFailure("connect::clients::add", {
       _tag: "ServiceRejected",
       reason: refusal.reason,
       said: refusal.said,
     });
   });
   const registry = console.registry();
-  registry.set(saveApp, { clientId: "zd-app", suite: suite("zendesk") });
+  registry.set(saveApp, {
+    clientId: "zd-app",
+    name: "Office",
+    suite: suite("zendesk"),
+  });
   await Effect.runPromise(
     AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
   );

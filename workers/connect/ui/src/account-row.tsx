@@ -23,6 +23,11 @@ import {
 } from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
+import {
+  AccountClient,
+  OAuthClientPicker,
+  useClientChoice,
+} from "./oauth-client-picker.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
 import { AccountSignIn, NewTab } from "./sign-in-buttons.tsx";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
@@ -197,6 +202,11 @@ export const AccountItem = ({
   /** What connect said of the suite's last try, shown in a sheet the account's row opened. */
   problem: string | null;
 }) => {
+  const site = row.again?.input.site ?? row.turnOn[0]?.action.input.site;
+  const choice = useClientChoice(suite, site);
+  const handleStart: Start = (target, action, way) => {
+    onStart(target, choice.take(target, action), way);
+  };
   const look = accountLook(suite, row);
   const tags = accountTags(suite, row);
   const { title, who } = accountTitle(row);
@@ -212,6 +222,15 @@ export const AccountItem = ({
         </span>
         {who !== undefined && (
           <span className={`${QUIET} [overflow-wrap:anywhere]`}>{who}</span>
+        )}
+        <AccountClient row={row} suite={suite} />
+        {site !== undefined && (
+          <OAuthClientPicker
+            onChange={choice.handleChange}
+            site={site}
+            suite={suite}
+            value={choice.value}
+          />
         )}
         {(tags.isDefault || tags.labels.length > 0) && (
           <span className="flex flex-wrap items-center gap-1">
@@ -251,7 +270,7 @@ export const AccountItem = ({
       <AccountActions
         give={give}
         manage={manage}
-        onStart={onStart}
+        onStart={handleStart}
         problem={problem}
         row={row}
         suite={suite}

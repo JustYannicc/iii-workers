@@ -5,12 +5,19 @@ import type { AppRedirects, SuiteRow } from "./suites.ts";
 
 type CopyControl = AppControls["Copy"];
 
+const copyLabels = {
+  Now: "Copy the redirect address",
+  "After the move": "Copy the planned redirect address",
+  "Recorded when set up": "Copy the recorded redirect address",
+  "Recorded when given to Connect": "Copy the recorded redirect address",
+};
+
 const Address = ({
   label,
   uri,
   Copy,
 }: {
-  label: "Now" | "After the move";
+  label: keyof typeof copyLabels;
   uri: string;
   Copy: CopyControl;
 }) => (
@@ -20,24 +27,23 @@ const Address = ({
       <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere] select-all">
         {uri}
       </code>
-      {Copy !== undefined && (
-        <Copy
-          label={
-            label === "Now"
-              ? "Copy the redirect address"
-              : "Copy the planned redirect address"
-          }
-          value={uri}
-        />
-      )}
+      {Copy !== undefined && <Copy label={copyLabels[label]} value={uri} />}
     </dd>
+    {label === "Recorded when set up" && (
+      <dd className={QUIET}>
+        Recorded when this app was given to Connect. Check the app to see which
+        addresses it allows.
+      </dd>
+    )}
   </div>
 );
 
 export const RedirectUris = ({
   app,
+  editing = false,
   Copy,
 }: {
+  editing?: boolean;
   app: AppRedirects;
   Copy: CopyControl;
 }) => (
@@ -61,18 +67,7 @@ export const RedirectUris = ({
       {app.next !== undefined && (
         <Address label="After the move" uri={app.next} Copy={Copy} />
       )}
-      {app.recorded !== undefined && (
-        <div className="text-muted-foreground flex min-w-0 flex-col gap-1 text-sm">
-          <dt>Recorded when set up</dt>
-          <dd>
-            <code className="block font-mono text-xs [overflow-wrap:anywhere] select-all">
-              {app.recorded}
-            </code>
-            Recorded when this app was given to Connect. Check the app to see
-            which addresses it allows.
-          </dd>
-        </div>
-      )}
+      <RecordedRedirect app={app} Copy={Copy} named={editing} />
     </dl>
     {app.from?.how === undefined && (
       <p className={QUIET}>
@@ -83,6 +78,23 @@ export const RedirectUris = ({
   </div>
 );
 
+export const RecordedRedirect = ({
+  app,
+  Copy,
+  named = true,
+}: {
+  app: AppRedirects;
+  Copy: CopyControl;
+  named?: boolean;
+}) =>
+  app.recorded === undefined ? null : (
+    <Address
+      label={named ? "Recorded when given to Connect" : "Recorded when set up"}
+      uri={app.recorded}
+      Copy={Copy}
+    />
+  );
+
 export const RedirectRow = ({
   suite,
   Copy,
@@ -90,7 +102,7 @@ export const RedirectRow = ({
   suite: SuiteRow;
   Copy: CopyControl;
 }) => {
-  const app = suite.needsApp ?? suite.givenApp;
+  const app = suite.needsApp ?? suite.givenApp ?? suite.newApp;
   return app === undefined ? null : (
     <div className="min-w-0 pb-4 @md:pl-13">
       <RedirectUris app={app} Copy={Copy} />

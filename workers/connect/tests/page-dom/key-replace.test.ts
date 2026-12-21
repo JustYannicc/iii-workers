@@ -62,6 +62,7 @@ const give: Give = {
     await Promise.resolve();
   },
   pending: () => false,
+  removeApp: () => assert.fail("no app on a key row"),
   saveApp: async () => {
     await Promise.resolve();
   },

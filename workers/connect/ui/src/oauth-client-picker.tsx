@@ -1,0 +1,149 @@
+// A deliberate client choice applies to the next sign-in. Leaving it automatic lets Connect keep
+// an existing account on its saved client, or choose the right default for a site's own address.
+import { Field, FieldLabel } from "console-blocks/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "console-blocks/ui/select";
+import { useState } from "react";
+
+import { clientsAt } from "./suites.ts";
+import type { Action, AccountRow, OAuthApp, SuiteRow } from "./suites.ts";
+
+const AUTOMATIC = "__connect_automatic__";
+
+/** A client's ref for an account listed in connect::clients::list, if the page can see it. */
+export const clientForAccount = (
+  suite: SuiteRow,
+  account: string
+): OAuthApp | undefined =>
+  suite.clients?.find((client) => client.accounts.includes(account));
+
+/** A selected ref remains valid only while that client can still be used. */
+export const usableClientChoice = (
+  suite: SuiteRow,
+  clientRef: string | undefined,
+  site?: string
+): string | undefined =>
+  clientsAt(suite, site).find((client) => client.ref === clientRef)?.ref;
+
+/** A deliberate selection carried into the start call before any confirmation is shown. */
+export const withClientChoice = (
+  action: Action,
+  clientRef: string | undefined
+): Action =>
+  clientRef === undefined
+    ? action
+    : { ...action, input: { ...action.input, client_ref: clientRef } };
+
+/** Forget a removed client and consume a choice only for this suite's own sign-in. */
+export const useClientChoice = (suite: SuiteRow, site?: string) => {
+  const [selected, setSelected] = useState<string | undefined>();
+  const value = usableClientChoice(suite, selected, site);
+  if (selected !== value) {
+    setSelected(undefined);
+  }
+  return {
+    value,
+    handleChange: setSelected,
+    take: (row: SuiteRow, action: Action) => {
+      if (row.id !== suite.id || value === undefined) {
+        return action;
+      }
+      setSelected(undefined);
+      return withClientChoice(
+        action,
+        usableClientChoice(row, value, action.input.site)
+      );
+    },
+  };
+};
+
+/** Let a person select a client for the next sign-in, or keep Connect's default behavior. */
+export const OAuthClientPicker = ({
+  suite,
+  site,
+  value,
+  onChange,
+}: {
+  suite: SuiteRow;
+  site?: string | undefined;
+  value: string | undefined;
+  onChange: (clientRef: string | undefined) => void;
+}) => {
+  const clients = clientsAt(suite, site);
+  const [first] = clients;
+  // An existing account can have lost its old client. Even a sole remaining client
+  // then needs an explicit pick to move the account on its next sign-in.
+  if (
+    first === undefined ||
+    (site === undefined &&
+      clients.length === 1 &&
+      suite.accounts.every((row) => first.accounts.includes(row.account)))
+  ) {
+    return null;
+  }
+  const selected = usableClientChoice(suite, value, site);
+  const address = first.site ?? suite.name;
+  const items = [
+    { label: "Automatic", value: AUTOMATIC },
+    ...clients.map((client) => ({
+      label: `${client.name}${client.isDefault ? " · default" : ""}`,
+      value: client.ref,
+    })),
+  ];
+  return (
+    <Field
+      className={
+        site === undefined
+          ? "max-w-96 min-w-0 pb-3 @md:pl-13"
+          : "max-w-96 min-w-0"
+      }
+    >
+      <FieldLabel>Client for the next sign-in</FieldLabel>
+      <Select
+        items={items}
+        onValueChange={(next) => {
+          onChange(next === AUTOMATIC || next === null ? undefined : next);
+        }}
+        value={selected ?? AUTOMATIC}
+      >
+        <SelectTrigger aria-label={`Client for the next sign-in to ${address}`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-muted-foreground text-xs">
+        Automatic keeps the account’s client at the same sign-in address. For a
+        new account or a new sign-in address, it uses the current default.
+      </p>
+    </Field>
+  );
+};
+
+/** A visible note showing which OAuth app an account is already bound to. */
+export const AccountClient = ({
+  row,
+  suite,
+}: {
+  row: AccountRow;
+  suite: SuiteRow;
+}) => {
+  const client = clientForAccount(suite, row.account);
+  return client === undefined ? null : (
+    <p className="text-muted-foreground text-sm text-pretty">
+      OAuth app: <span className="text-foreground">{client.name}</span>
+      {client.site !== undefined && ` · ${client.site}`}
+      {!client.usable && " · Previous sign-in address"}
+    </p>
+  );
+};
