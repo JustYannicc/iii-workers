@@ -1616,13 +1616,15 @@ test("a start's own answer cannot lower the time a list read saw it begin at", a
       );
       const first = world.events.length;
       yield* connectedOn(2);
+      const pending = yield* listAccountsLive.handler({});
+      assert.equal(pending.accounts[0]?.status, "needs_sign_in");
       const stale = world.events.length;
       yield* connectedOn(3);
       return { first, stale, finished: world.events.length };
     })
   );
   await close();
-  assert.ok(Exit.isSuccess(exit));
+  assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, { first: 1, stale: 1, finished: 2 });
 });
 
@@ -1660,6 +1662,9 @@ test("an account web-sessions forgot while a sign-in waited ends the wait and sa
       yield* applyWebState(
         state("home", "signing_in", { checked_at: "2026-03-01T09:00:00Z" })
       );
+      yield* webSignInLive
+        .handler({ service: network.id, account: "home", again: true })
+        .pipe(Effect.provide(keeperAs("web-sessions", {})));
       const first = world.events.length;
       // What connect itself says of an account web-sessions no longer lists: no time of its own.
       yield* applyWebState(
@@ -1746,6 +1751,9 @@ for (const { tab, duringWrite } of [
         yield* expectEnded(attempt, network.id, { account: "work" });
         const done = yield* listAccountsLive.handler({});
         assert.equal(done.accounts[0]?.status, "connected");
+        const announced = world.events.length;
+        yield* connectedTab("current", "2026-01-04T00:00:00Z");
+        assert.equal(world.events.length, announced);
       }).pipe(Effect.provide(keeper))
     );
     await close();

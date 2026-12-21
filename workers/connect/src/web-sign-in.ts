@@ -73,13 +73,23 @@ export interface WebStarted {
 
 // Another tab can finish while this one opens. Only this tab's result
 // ends its wait. Older keepers report only the account's check time.
-const waitForReconnect = Effect.fnUntraced(function* waitForReconnect(
+const waitForWebsite = Effect.fnUntraced(function* waitForWebsite(
   kept: AccountRecord,
   opening: WebOpening,
   started: typeof webSignIn.output.Type
 ) {
   const { sign_in_id: id } = started;
-  if (kept.status === "connected" && started.state === "signing_in") {
+  if (
+    started.state !== "signing_in" ||
+    (id !== undefined && opening.results.has(id))
+  ) {
+    return;
+  }
+  awaitSignIn({
+    account_id: opening.accountId,
+    web_checked_at: kept.web_checked_at,
+  });
+  if (kept.status === "connected") {
     yield* modifyAccount(kept, (current) =>
       current.account_id === opening.accountId &&
       current.status === "connected" &&
@@ -187,11 +197,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       );
     }
     const { expires_at: expiresAt, state, tab } = started.value;
-    // The page waits on this sign-in from now, whether or not a list read sees it waiting.
-    if (state === "signing_in") {
-      awaitSignIn(made.kept.value);
-    }
-    yield* waitForReconnect(kept, opening, started.value);
+    yield* waitForWebsite(kept, opening, started.value);
     const log = yield* EvlogLogger;
     log.set({ connect: { web: { state } } });
     const progress = yield* attempts.web(

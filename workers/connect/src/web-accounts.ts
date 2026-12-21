@@ -217,18 +217,6 @@ export const webRecord = (
       };
 };
 
-/**
- * Whether what web-sessions says is older than what connect last kept from it: compared by
- * web-sessions' own clock only (web_checked_at), never by connect's.
- */
-const older = (state: WebState, stored: AccountRecord) =>
-  stored.web_checked_at !== undefined &&
-  (stored.web_pending === true
-    ? state.checked_at === undefined ||
-      state.checked_at <= stored.web_checked_at
-    : state.checked_at !== undefined &&
-      state.checked_at < stored.web_checked_at);
-
 /** web-sessions' time of a state, kept on the record when it says one. */
 const checkedBy = (record: AccountRecord, state: WebState): AccountRecord =>
   state.checked_at === undefined
@@ -259,6 +247,34 @@ export const awaitSignIn = (record: {
   );
 };
 
+const beforeWait = (id: string | undefined, checked: string) => {
+  const since = id === undefined ? undefined : signingIn.get(id);
+  return since !== undefined && checked <= since;
+};
+
+// A pending reconnect needs a result newer than both the saved check and
+// any later check the keeper reported while opening the tab.
+const older = (state: WebState, stored: AccountRecord) => {
+  const checked = state.checked_at;
+  if (checked === undefined) {
+    // Connect's own signed-out state for a missing account has no keeper time.
+    return (
+      stored.web_pending === true &&
+      stored.web_checked_at !== undefined &&
+      state.state === "connected"
+    );
+  }
+  const saved = stored.web_checked_at;
+  if (saved !== undefined && checked < saved) {
+    return true;
+  }
+  return (
+    stored.web_pending === true &&
+    state.state !== "signing_in" &&
+    (checked === saved || beforeWait(stored.account_id, checked))
+  );
+};
+
 /** Announce a change, or the end of a wait even when the answer is unchanged. */
 const shouldAnnounce = (
   id: string | undefined,
@@ -270,12 +286,7 @@ const shouldAnnounce = (
   }
   // A state without a time is connect's own (web-sessions no longer lists the account), never
   // a stale read of web-sessions', so it ends the wait.
-  const since = signingIn.get(id);
-  if (
-    since !== undefined &&
-    state.checked_at !== undefined &&
-    state.checked_at <= since
-  ) {
+  if (state.checked_at !== undefined && beforeWait(id, state.checked_at)) {
     return false;
   }
   signingIn.delete(id);
