@@ -1,0 +1,14 @@
+# Standalone iii engine for the managed profile only.
+workers:
+  - name: iii-worker-manager
+    config:
+      host: 127.0.0.1
+      port: 39869
+  - name: "iii-worker-manager#pools"
+    config:
+      host: 127.0.0.1
+      port: 39871
+      idle_timeout_ms: 6000
+  - name: configuration
+    config:
+      adapter: { name: fs, config: { directory: ./config } }

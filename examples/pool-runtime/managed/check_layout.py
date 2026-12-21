@@ -62,7 +62,8 @@ def validate(plan):
                 and mounts[0].get("read_only", False) == client and mounts[0]["volume"]["nocopy"],
                 "unexpected peer mount")
         env = service["environment"]
-        require(env["III_URL"] == "ws://127.0.0.1:39869",
+        port = 39869 if client else 39871
+        require(env["III_URL"] == f"ws://127.0.0.1:{port}",
                 "unexpected endpoint")
         if not client:
             require(env["POOLS_SOCKET"] == "/run/managed/worker.sock"

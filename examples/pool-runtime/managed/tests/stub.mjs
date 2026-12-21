@@ -89,7 +89,8 @@ async function start() {
   if (name === "pools") await service();
   else if (name === "gateway") await gateway();
   else assert.equal(name, "other");
-  assert.equal(process.env.III_URL, "ws://127.0.0.1:39869");
+  const port = name === "pools" ? 39871 : 39869;
+  assert.equal(process.env.III_URL, `ws://127.0.0.1:${port}`);
   const worker = registerWorker(process.env.III_URL, {
     workerName: name,
     otel: { enabled: false },

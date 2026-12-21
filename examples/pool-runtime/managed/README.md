@@ -6,7 +6,7 @@ This is a layout and connector example. It requires a compatible ordinary Gatewa
 
 ## Select the profile
 
-Personal installations omit this file entirely. Keep the existing Gateway image, command, port mappings and engine. The managed profile requires a base Docker Compose file with separate `engine` and `gateway` services. Gateway already shares the engine's network namespace. Set `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]` on Gateway in the base file. The overlay inherits both lists because some Compose versions append duplicate entries and reject the result. The engine listens on loopback port 39869. Any existing port publication belongs on the engine service. Use a fresh project and volume per task, including after a crash.
+Personal installations omit this file entirely. Keep the existing Gateway image, command, port mappings and engine. The managed profile requires a base Docker Compose file with separate `engine` and `gateway` services. Gateway already shares the engine's network namespace. Set `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]` on Gateway in the base file. The overlay inherits both lists because some Compose versions append duplicate entries and reject the result. The engine listens on loopback port 39869 for Gateway and the other workers, and 39871 for Pools. Configure [both listeners](#release-a-frozen-workers-name) before starting the overlay. Any existing port publication belongs on the engine service. Use a fresh project and volume per task, including after a crash.
 
 Pin both application images by digest. The worker image must start the worker itself. Keep the Gateway image identical in both modes and bundle [unix-peer](../../../packages/unix-peer) inside each artifact. Both images need an immutable `/usr/bin/python3` with the standard library, a trusted Node runtime and root-controlled parent directories. Neither process may modify them. Use separate PID namespaces and the same UID mapping across containers.
 
@@ -29,6 +29,37 @@ The check rejects conflicting declarations such as additional groups. It checks 
 The Docker local volume driver mounts a fresh tmpfs at `/run/managed` owned by 10002:10004 with mode 0710. Gateway can traverse the directory and connect to a known socket. It cannot list, write, rename or unlink entries. Neither proxy volume carries the socket. No worker receives supplementary groups. A stale socket must stop startup. Retire the whole project and its task-local volume after all clients and workers have stopped.
 
 Only `pools` receives the writer file, mounted read-only at `/private/pools.dsn` and selected by `POOL_DATABASE_URL_FILE`. Gateway must have no database settings. Workers with separate database roles may use that setting for their own files. The team-only assembler and task in the parent directory expose a private configuration directory to the engine and its Gateway child. Do not use them to launch a managed Gateway. Keep lease ownership, database grants, private inputs and state mounts out of Gateway, including through iii settings and process environment. A shared network namespace still permits loopback traffic. The database must require authentication even on loopback, with no usable credential or trusted local rule for Gateway. This check covers only the Gateway-to-worker socket. It does not establish trust in another worker, a service on a TCP port or a database generation.
+
+## Release a frozen worker's name
+
+Start the base engine service with `iii --config /path/to/managed-engine.yaml` using [this iii 0.28.0 example](managed-engine.yaml) and a private, writable `./config` directory. The Docker overlay changes the Pools connection address. It leaves the base engine command alone. If you have an existing configuration, add the second listener to the same engine and restart it. Keep both listeners on loopback and unpublished. Apply the same access controls to both. The example assumes trusted local workers and gives anyone who can reach either port access to the engine.
+
+If **iii Compose** starts the engine, merge this block into its existing engine settings. An explicit manager replaces the listener inferred from `engine.url`. The main port and URL must match.
+
+```yaml
+engine:
+  url: ws://127.0.0.1:39869
+  workers:
+    iii-worker-manager:
+      host: 127.0.0.1
+      port: 39869
+    "iii-worker-manager#pools":
+      host: 127.0.0.1
+      port: 39871
+      idle_timeout_ms: 6000
+```
+
+This block configures the engine only. iii Compose 0.28.0 reserves `III_URL` and sets it to the daemon's engine URL for all its children. Launch Pools separately with `III_URL=ws://127.0.0.1:39871` in the same network namespace and iii namespace. The Docker overlay does this. Adding Pools as a child of the main iii Compose project, as in the scratch install, leaves it on the main listener.
+
+The [worker manager](https://github.com/iii-hq/iii/blob/iii/v0.28.0/engine/src/workers/worker/README.md#configuration) sets a timeout **per listener**. Every session on port 39871 gets six seconds, regardless of worker name. Point only Pools there. Keep Gateway, Access, Ledger, Watch, Events, the vault backend, stock workers and other clients on 39869 with the 60-second default. A long synchronous job such as a forecast can delay a worker's ping replies. The two listeners share the same worker registry and namespace. Keep the name `pools` and the default conflict policy (`reject`).
+
+Any bytes the engine reads from a worker reset the timer, including a WebSocket pong. Outgoing pings do not. The engine checks whether to ping quiet connections every third of the timeout, every two seconds here. A quiet worker that answers stays connected. A worker still answering pings can retain its name even if its application stalls.
+
+Size the timeout for the longest healthy gap between incoming bytes, including worker stalls, engine scheduling and transport delays. Allow headroom for a ping and reply. If the last read was four seconds ago, a six-second timeout leaves only two seconds. A local worker stayed registered through 125 seconds without model requests and a 32-second stream with a three-second event loop stall. This does not guarantee three seconds of slack. Test peak load before rollout.
+
+For freeze recovery near one lease, start with a timeout equal to the lease and increase it if healthy gaps require more. The example uses the six-second test lease. For the default 30-second lease, use 30000 ms as a starting point. A shorter timeout cannot shorten the lease. To restore the engine default, remove `idle_timeout_ms` and restart. Zero disables eviction.
+
+Only the database lease authorizes a new generation. See [Pools recovery](../../../workers/pools/README.md#recovery-time) for the measured times and replacement requirements.
 
 ## Use the connected socket
 
