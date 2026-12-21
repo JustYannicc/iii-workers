@@ -7,6 +7,7 @@ import { runMain } from "iii-effect";
 import { WriterLifetime } from "iii-effect-adapters/pool-runtime";
 
 import { confirmTarget } from "./quota-database.ts";
+import { requestRenewals } from "./quota-renewals.ts";
 import { isQuotaInput } from "./quota.ts";
 import { address } from "./setup/address.ts";
 import { startPools } from "./start.ts";
@@ -46,7 +47,8 @@ if (isMainThread) {
             port.postMessage(state);
           },
           database,
-          confirmTarget(port)
+          confirmTarget(port),
+          requestRenewals(port)
         )
       ),
       Effect.catch(() =>

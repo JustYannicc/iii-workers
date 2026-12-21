@@ -186,6 +186,17 @@ export const compile = (text: string) => {
     windows += s.windows.length;
     const key = accountKey(s);
     const owner = accounts.get(key) ?? i;
+    const prior = slots[owner];
+    if (
+      (s.hold &&
+        (s.connected || s.healthy || s.unavailable || s.windows.length)) ||
+      (s.unavailableReason &&
+        (!s.unavailable || s.connected || s.healthy || s.windows.length)) ||
+      s.hold?.kind !== prior?.hold?.kind ||
+      s.hold?.occurrence !== prior?.hold?.occurrence
+    ) {
+      throw invalidHistory();
+    }
     accounts.set(key, owner);
     providers.add(s.provider);
     return { s, offset, owner, models: s.windows.map(() => new Set<string>()) };

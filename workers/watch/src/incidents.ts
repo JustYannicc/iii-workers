@@ -11,6 +11,7 @@ const HEALTHY_OBSERVATIONS = 3;
 const MAX_DETAILS = 1200;
 
 export interface Signal {
+  readonly occurrence?: string;
   readonly provider: string;
   readonly kind: string;
   /** Stable provider-side window or category key. It must not contain account or user identifiers. */
@@ -133,7 +134,21 @@ const saveSignalState = (signal: Signal, at: number, streak: number) => {
 
 const eventId = () => crypto.randomUUID();
 
+// The outbox survives takeover. Keep the occurrence only in its private
+// unique key, never in the incident text or receiver payload.
+const renewalKey = (alias: string, publish: boolean) =>
+  `${publish ? "notice:" : ""}renewal:${alias}`;
+const hasRenewal = (id: string) =>
+  Effect.gen(function* priorRenewal() {
+    const sql = yield* SqlClient.SqlClient;
+    const matches =
+      yield* sql`SELECT 1 FROM watch_outbox WHERE incident_id=${id}
+        AND (dedupe_key LIKE 'notice:renewal:%' OR dedupe_key LIKE 'renewal:%') LIMIT 1`;
+    return matches.length > 0;
+  });
+
 const writeIncidentEvent = (input: {
+  readonly occurrence?: string | undefined;
   readonly incidentId: string;
   readonly revision: number;
   readonly action: "opened" | "updated" | "recovered";
@@ -148,7 +163,10 @@ const writeIncidentEvent = (input: {
     const notice = yield* projectNotice(input);
     return yield* enqueue({
       at: input.at,
-      dedupeKey: `${notice ? "notice:" : ""}incident:${input.incidentId}:${input.revision}`,
+      dedupeKey:
+        input.occurrence === undefined
+          ? `${notice ? "notice:" : ""}incident:${input.incidentId}:${input.revision}`
+          : renewalKey(input.occurrence, !!notice),
       deliveryId: id,
       incidentId: input.incidentId,
       kind: input.action === "recovered" ? "recovery" : "incident",
@@ -177,6 +195,7 @@ const createIncident = (signal: Signal, at: number) =>
       VALUES (${incidentId},${signal.provider},${signal.kind},${signal.key ?? ""},'open',${signal.severity},${details},${at},${at},${at},0,1)`;
     yield* writeIncidentEvent({
       action: "opened",
+      occurrence: signal.occurrence,
       at,
       details,
       incidentId,
@@ -187,14 +206,31 @@ const createIncident = (signal: Signal, at: number) =>
     });
   });
 
+const shouldNotify = (row: IncidentRecord, signal: Signal, at: number) =>
+  Effect.gen(function* notificationDue() {
+    if (signal.occurrence !== undefined) {
+      const sql = yield* SqlClient.SqlClient;
+      const key = renewalKey(signal.occurrence, (yield* Publishing) !== null);
+      const prior =
+        yield* sql`SELECT 1 FROM watch_outbox WHERE dedupe_key=${key}`;
+      return prior.length === 0;
+    }
+    const due = at - row.last_notified_at >= REPEAT_AFTER_MS;
+    if (
+      row.severity === signal.severity &&
+      (!due || (yield* waitingForReceipt(row.incident_id)))
+    ) {
+      return false;
+    }
+    // A reconciled but still empty slot must not resume ordinary reminders.
+    return row.kind !== "disconnected" || !(yield* hasRenewal(row.incident_id));
+  });
+
 const updateIncident = (row: IncidentRecord, signal: Signal, at: number) =>
   Effect.gen(function* updateOpenIncident() {
     const sql = yield* SqlClient.SqlClient;
     const details = boundedText(signal.details);
-    const severityChanged = row.severity !== signal.severity;
-    const due = at - row.last_notified_at >= REPEAT_AFTER_MS;
-    const notify =
-      severityChanged || (due && !(yield* waitingForReceipt(row.incident_id)));
+    const notify = yield* shouldNotify(row, signal, at);
     const revision = row.revision + (notify ? 1 : 0);
     yield* sql`UPDATE watch_incidents SET severity = ${signal.severity}, details = ${details},
       updated_at = ${at}, healthy_samples = 0, revision = ${revision},
@@ -203,6 +239,7 @@ const updateIncident = (row: IncidentRecord, signal: Signal, at: number) =>
     if (notify) {
       yield* writeIncidentEvent({
         action: "updated",
+        occurrence: signal.occurrence,
         at,
         details,
         incidentId: row.incident_id,
@@ -326,7 +363,11 @@ const recordHealthyMinute = (
         state = ${closes ? "closed" : "open"}, revision = ${revision},
         last_notified_at = ${closes ? sql`${at}` : sql`last_notified_at`}
         WHERE incident_id = ${incident.incident_id} AND state = 'open'`;
-      if (!closes) {
+      if (
+        !closes ||
+        (incident.kind === "disconnected" &&
+          (yield* hasRenewal(incident.incident_id)))
+      ) {
         continue;
       }
       yield* writeIncidentEvent({

@@ -124,6 +124,7 @@ const evaluateMinute = (
     const {
       status,
       planningWarning,
+      unconfirmed,
       routes,
       current,
       input,
@@ -169,7 +170,9 @@ const evaluateMinute = (
       missing,
       annualLimit: policy.annualLimit,
     };
-    const signals: Signal[] = [...alerts(evidence)];
+    const signals: Signal[] = alerts(evidence).filter(
+      (s) => s.kind !== "readings" || !unconfirmed.has(s.provider)
+    );
     const connected = new Set<string>();
     for (const group of Map.groupBy(routes, (r) =>
       JSON.stringify([r.provider, r.account])
@@ -187,7 +190,22 @@ const evaluateMinute = (
         continue;
       }
       const key = names.incident(first.provider, first.account);
-      if (group.some((r) => r.connected)) {
+      if (first.hold) {
+        if (
+          first.hold.kind === "needs_reconciliation" &&
+          first.hold.occurrence !== undefined
+        ) {
+          signals.push({
+            provider: first.provider,
+            kind: "disconnected",
+            key,
+            severity: "critical",
+            occurrence: first.hold.occurrence,
+            details:
+              "Credential renewal was interrupted. Reconcile the account first, then sign in again.",
+          });
+        }
+      } else if (group.some((r) => r.connected)) {
         connected.add(key);
       } else {
         signals.push({

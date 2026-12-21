@@ -22,6 +22,8 @@ export interface WindowReading {
 
 /** Independent route health and account inventory from the provider integration. */
 export interface RouteReading {
+  readonly hold?: { readonly kind: string; readonly occurrence?: string };
+  readonly unavailableReason?: "writer_unconfirmed";
   readonly unavailable?: boolean;
   readonly provider: string;
   readonly account: string;

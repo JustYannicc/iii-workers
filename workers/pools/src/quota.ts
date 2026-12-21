@@ -11,6 +11,7 @@ import type {
 
 import { isChallenge, seesSampler } from "./quota-database.ts";
 import type { Challenge } from "./quota-database.ts";
+import { serveRenewals } from "./quota-renewals.ts";
 
 const messages = {
   current: "",
@@ -125,7 +126,11 @@ export const awaitQuotaExit = (progress: Queue.Dequeue<Progress>) =>
 
 // Cleanup belongs to this observation alone. No request, seal or release
 // waits for the thread to unwind a blocked proxy read.
-const supervise = (spawn: () => Worker) =>
+const supervise = (
+  spawn: () => Worker,
+  input: QuotaInput,
+  fresh: () => boolean
+) =>
   Effect.scoped(
     Effect.gen(function* superviseThread() {
       const challenge = yield* Deferred.make<Challenge>();
@@ -158,6 +163,9 @@ const supervise = (spawn: () => Worker) =>
           const request = yield* Deferred.await(challenge);
           const shared = yield* seesSampler(request);
           thread.postMessage(shared, []);
+          if (shared) {
+            return yield* serveRenewals(thread, input, fresh);
+          }
         })
       );
       yield* awaitQuotaExit(progress).pipe(
@@ -199,7 +207,11 @@ export const withQuota =
       yield* Effect.forkChild(service(owner, config));
       while (!owner.isStopped()) {
         if (owner.fresh()) {
-          yield* supervise(() => spawnQuota(entry, data, alias));
+          yield* supervise(
+            () => spawnQuota(entry, data, alias),
+            data,
+            owner.fresh
+          );
           if (!owner.isStopped()) {
             warn("thread_stopped");
           }

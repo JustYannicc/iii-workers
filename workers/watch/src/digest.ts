@@ -56,7 +56,13 @@ export const serviceWeek = (providers: Target["providers"]) => {
       if (current.length > 0 && current.length === routes.length) {
         row.minutes.add(Math.floor(sample.at / minute));
       }
-      if (current.some((route) => !route.connected)) {
+      if (
+        current.some(
+          (route) =>
+            !route.connected &&
+            (!route.hold || route.hold.kind === "needs_reconciliation")
+        )
+      ) {
         row.disconnected = true;
       }
     }
