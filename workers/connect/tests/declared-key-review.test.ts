@@ -36,9 +36,28 @@ const entry = {
   },
 };
 
-test.each(["replace", "relink", "rotate"])(
-  "a key without a service identity needs another Allow after %s",
-  async (change) => {
+const basic = {
+  ...entry,
+  description: {
+    ...entry.description,
+    auth: { in: "basic", type: "api_key" },
+  },
+};
+
+test.each(
+  ["replace", "relink", "rotate"].flatMap((change) => [
+    { change, mode: "header", declared: entry, user: {}, prefix: "" },
+    {
+      change,
+      mode: "basic",
+      declared: basic,
+      user: { user: "ada" },
+      prefix: "ada:",
+    },
+  ])
+)(
+  "a $mode key without a service identity needs another Allow after $change",
+  async ({ change, declared, user, prefix }) => {
     const { made, run } = world();
     const service = "slack";
     const account = "slack";
@@ -47,9 +66,9 @@ test.each(["replace", "relink", "rotate"])(
     const result = await run(
       Effect.gen(function* replace() {
         yield* registerDeclared;
-        yield* linkNewKeyLive.handler({ service, key: first });
+        yield* linkNewKeyLive.handler({ service, ...user, key: first });
         assert.equal((yield* allow(account)).status_code, 200);
-        assert.equal(made.secrets.get(FIXED), first);
+        assert.equal(made.secrets.get(FIXED), prefix + first);
         const pending = yield* ask(account);
         assert.equal(pending.status_code, 200);
         const before = yield* findAccount(service, account);
@@ -58,7 +77,12 @@ test.each(["replace", "relink", "rotate"])(
           assert.ok(name !== undefined);
           made.secrets.set(name, second);
         } else {
-          yield* linkNewKeyLive.handler({ account, service, key: second });
+          yield* linkNewKeyLive.handler({
+            account,
+            service,
+            ...user,
+            key: second,
+          });
         }
         const after = yield* findAccount(service, account);
         assert.equal(before.account_id, after.account_id);
@@ -69,12 +93,12 @@ test.each(["replace", "relink", "rotate"])(
         assert.deepEqual((yield* rowOf)?.review_accounts, [reviewFor(account)]);
         assert.equal((yield* allow(account)).status_code, 200);
         yield* syncDeclared();
-        assert.equal(made.secrets.get(FIXED), second);
+        assert.equal(made.secrets.get(FIXED), prefix + second);
         assert.doesNotMatch(
           JSON.stringify(yield* copies.list),
           /example-first|example-second/u
         );
-      }).pipe(under(readOf(entry)))
+      }).pipe(under(readOf(declared)))
     );
     assert.ok(Exit.isSuccess(result), String(result));
   }
@@ -103,6 +127,34 @@ test("a temporary read failure leaves the decision and copy intact without askin
       yield* syncDeclared();
       assert.equal((yield* rowOf)?.review_unknown_accounts, undefined);
       assert.equal((yield* rowOf)?.review_accounts, undefined);
+      assert.equal(made.secrets.get(FIXED), "example");
+    }).pipe(under(readOf(entry)))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("a missing source key withdraws the copy and requires fresh approval after restoration", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* missing() {
+      yield* registerDeclared;
+      yield* linkNewKeyLive.handler({ service: "slack", key: "example" });
+      assert.equal((yield* allow("slack")).status_code, 200);
+      const pending = yield* ask("slack");
+      const name = keyName((yield* findAccount("slack", "slack")).secret);
+      assert.ok(name !== undefined);
+      assert.equal(made.secrets.delete(name), true);
+      yield* syncDeclared();
+      assert.equal(made.secrets.has(FIXED), false);
+      assert.equal((yield* rowOf)?.review_unknown_accounts, undefined);
+      assert.equal((yield* answer(pending.offer)).status_code, 400);
+      const missingPage = yield* ask("slack");
+      assert.equal(missingPage.status_code, 400);
+      assert.match(missingPage.body, /Reconnect/u);
+      made.secrets.set(name, "example");
+      yield* syncDeclared();
+      assert.equal(made.secrets.has(FIXED), false);
+      assert.equal((yield* allow("slack")).status_code, 200);
       assert.equal(made.secrets.get(FIXED), "example");
     }).pipe(under(readOf(entry)))
   );

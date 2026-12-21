@@ -10,7 +10,7 @@ import { fingerprintOf } from "./delivery-secrets.ts";
 import { unavailable } from "./failures.ts";
 import { scopeSet } from "./grant.ts";
 import { say } from "./said.ts";
-import { keyName, TokenStore } from "./token-store.ts";
+import { atSite } from "./sites.ts";
 
 /** Keep the actual scope answer in the secret grant, separate from requested account scopes. */
 export const reviewExtras = Effect.fnUntraced(function* reviewExtras(
@@ -46,17 +46,15 @@ export const reviewStamp = Effect.fnUntraced(function* reviewStamp(
   const failed = () => unavailable(service.id, say("credentials.store-silent"));
   const parts = ["connect.review", JSON.stringify(scopeSet(scopes))];
   if (service.auth.type === "api_key") {
-    const name = keyName(record.secret);
-    if (name === undefined) {
-      return yield* failed();
-    }
+    // Review the same credential delivery uses, including the user for Basic auth.
+    // A trial reads the key without changing the account. Store failures still propagate.
     const key =
       supplied ??
-      (yield* (yield* TokenStore)
-        .read(name)
-        .pipe(Effect.map(Option.getOrUndefined), Effect.mapError(failed)));
+      (yield* (yield* Credentials)
+        .trial(atSite(service, record.site), record)
+        .pipe(Effect.catchTag("SignInRequired", () => Effect.void)));
     if (key === undefined) {
-      return yield* failed();
+      return;
     }
     parts.push(
       record.key_revision ?? "",
