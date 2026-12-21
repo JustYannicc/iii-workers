@@ -61,7 +61,10 @@ export const prepareCapacity = (
   // otherwise spread the next debit back across the last minute.
   const aggregate = currentHistory({ ...options, readings: history });
   const cutoff = aggregate.currentWeek.from;
-  const closed = history.filter((row) => row.at < cutoff);
+  // Never attribute a delta crossing the first verified count to the new team.
+  const closed = history.filter(
+    (row) => row.at >= roster.since && row.at < cutoff
+  );
   const training = aggregateHistory({ ...options, readings: closed });
   const inventoryNow = history.at(-1);
   const end = closed.at(-1);
@@ -100,7 +103,7 @@ export const prepareCapacity = (
       !compatibleInventory(
         provider.provider,
         end,
-        history[closed.length],
+        history.find((row) => row.at >= cutoff),
         inventoryNow,
         template
       )

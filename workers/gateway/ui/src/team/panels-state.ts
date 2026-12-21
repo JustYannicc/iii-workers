@@ -2,7 +2,7 @@
 // A gateway not configured for a team pool answers so, and no team panel is drawn.
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import { GaugeRow } from "health-contract/gauges";
+import { GaugeRow, gaugeViewSchema } from "health-contract/gauges";
 
 import { teamUsage } from "../../../src/contracts.ts";
 import {
@@ -25,7 +25,8 @@ const pageRow = Schema.Union([
   Schema.Struct({ ...unavailable.fields, reason: Schema.String }),
 ]);
 export type PageGauge = typeof pageRow.Type;
-const pageGauges = Schema.Struct({ providers: Schema.Array(pageRow) });
+const pageGauges = gaugeViewSchema(pageRow);
+export type PageGauges = typeof pageGauges.Type;
 
 // Replaying several weeks of history is expensive. Only read on mount or an explicit retry.
 export const gauges = freshRead(

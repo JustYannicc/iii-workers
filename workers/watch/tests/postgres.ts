@@ -162,6 +162,7 @@ await Effect.runPromise(
     const config = { policy, token, delivery: null, healthFile: "unused" };
     yield* setup(config);
     yield* savePolicy({ ...policy, failureRate: 0.05, reserve: 0.2 });
+    yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
     yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
     yield* sql`INSERT INTO access_enrollment VALUES ('alpha', 0, 4)`;
     const at = Date.now();

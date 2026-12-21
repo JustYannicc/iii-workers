@@ -257,6 +257,7 @@ export const gaugeView = (snapshot: Snapshot): Gauges => ({
 
 // A projection can age out during replay or in the open dashboard.
 export const freshGauges = (view: Gauges, now: number): Gauges => ({
+  ...view,
   providers: view.providers.map((row) =>
     ("expiresAt" in row && now >= row.expiresAt) ||
     (row.state === "unavailable" &&

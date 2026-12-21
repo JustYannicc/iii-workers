@@ -164,6 +164,7 @@ const fixture = async () => {
       yield* initialize;
       yield* ledger;
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
       yield* sql`CREATE TABLE access_enrollment(team text, at_ms bigint, enrolled integer)`;
       yield* sql`INSERT INTO access_enrollment VALUES ('team',0,1)`;
     }).pipe(Effect.provide(client))

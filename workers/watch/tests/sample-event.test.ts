@@ -52,6 +52,7 @@ await Effect.runPromise(
     yield* createLeaseTable;
     yield* initializeHistory;
     yield* initializeLedger;
+    yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
     yield* sql`CREATE TABLE access_enrollment(team TEXT NOT NULL, at_ms BIGINT NOT NULL, enrolled INTEGER NOT NULL)`;
     yield* sql`INSERT INTO access_enrollment VALUES ('amber', 0, 5)`;
   }).pipe(Effect.provide(pgliteClient(template)))

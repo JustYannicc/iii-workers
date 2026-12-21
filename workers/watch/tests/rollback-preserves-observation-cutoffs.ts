@@ -139,6 +139,7 @@ const rollback = (old: Previous) =>
     const token = yield* acquire(pool, randomUUID(), 120_000);
     yield* initialize;
     yield* ledger;
+    yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
     yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
     yield* sql`INSERT INTO access_enrollment VALUES ('example',0,1)`;
     const config = { token, policy, healthFile, delivery: null };

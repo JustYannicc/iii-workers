@@ -255,3 +255,21 @@ test.each(models)(
     assert.equal(gauge.sparePercent, 24);
   }
 );
+
+test("only complete weeks following enrollment recovery can size capacity", () => {
+  for (const delay of [0, 1]) {
+    const since = now - 2 * week + delay;
+    const evidence = {
+      ...source,
+      roster: {
+        since,
+        intervals: [{ team: "team", from: since, to: null, enrolled: 1 }],
+      },
+    };
+    const { request, verify } = prepareCapacity(evidence, [], false);
+    const forecast = projectCapacity(request, verify).stages[0]?.providers[0];
+    const [gauge] = gaugeView(prepareCapacity(evidence, [], true)).providers;
+    assert.equal(forecast?.required, delay === 0 ? 1 : null);
+    assert.equal(gauge?.state, delay === 0 ? "limited" : "learning");
+  }
+});

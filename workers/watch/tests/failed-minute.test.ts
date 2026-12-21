@@ -181,6 +181,7 @@ test("budget and reserve use the same capture as a delayed check, while the publ
     Effect.gen(function* planningTables() {
       const sql = yield* SqlClient.SqlClient;
       yield* initializeLedger;
+      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
       yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
       yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
     })

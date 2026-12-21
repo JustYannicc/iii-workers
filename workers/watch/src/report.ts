@@ -1,6 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Safe to import into a page. These schemas carry no engine function identifiers.
 import * as Schema from "effect/Schema";
+import { EnrollmentHold, LearningSince } from "health-contract/forecast-view";
 import type { StatusView as sharedView } from "health-contract/view";
 import { Incident } from "health-contract/view";
 
@@ -86,6 +87,8 @@ const Plan = Schema.Struct({
   weeklyGap: amount,
 });
 export const Projection = Schema.Struct({
+  enrollment: Schema.optionalKey(EnrollmentHold),
+  learningSince: Schema.optionalKey(LearningSince),
   asOf: time,
   enrolled: amount,
   stages: Schema.Array(

@@ -267,8 +267,26 @@ const proof = async (port: number, username: string, password: string) => {
     "pool_watch",
     "SELECT * FROM access_enrollment, ledger_intervals"
   );
-  await assert.rejects(
-    query("pool_watch", "SELECT * FROM pool_access.access_directory")
+  await Promise.all(
+    ["access_directory", "access_audit", "access_enrollment"].map(
+      async (table) => {
+        await assert.rejects(
+          query("pool_watch", `SELECT * FROM pool_access.${table}`)
+        );
+      }
+    )
+  );
+  assert.deepEqual(
+    await query(
+      "pool_watch",
+      `SELECT column_name FROM information_schema.columns
+    WHERE table_schema='pool_access' AND table_name='verified_enrollment' ORDER BY ordinal_position`
+    ),
+    ["team", "at_ms", "enrolled"].map((column_name) => ({ column_name }))
+  );
+  assert.deepEqual(
+    await query("pool_watch", "SELECT * FROM pool_access.enrollment_status"),
+    [{ verified: true, cutoff: null }]
   );
   await query("pool_tools", "SELECT * FROM ledger_tool_weeks");
   const toolTables = await query(
