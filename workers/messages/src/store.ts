@@ -14,7 +14,7 @@ import { Effect, flow, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
-import { personLabel } from "./display.ts";
+import { storedSender } from "./display.ts";
 import { split } from "./ids.ts";
 import { Message } from "./model.ts";
 import type { Chat, Person } from "./model.ts";
@@ -105,7 +105,10 @@ const encodeBody = Schema.encodeEffect(Message);
 // Older rows can predate display-name filtering at the backend boundary.
 export const decodeBody = flow(
   Schema.decodeUnknownEffect(Message),
-  Effect.map((message) => ({ ...message, sender: personLabel(message.sender) }))
+  Effect.map((message) => ({
+    ...message,
+    sender: storedSender(message.sender),
+  }))
 );
 
 /** A transaction PostgreSQL gave up on for another's sake: run again whole, never in part. */

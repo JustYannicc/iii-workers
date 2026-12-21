@@ -1934,6 +1934,101 @@ const startFound = async (
   });
 };
 
+const refusesLabel = async <I>(
+  spec: FunctionSpec<I, unknown, unknown>,
+  input: I
+) => {
+  gate.clear();
+  gate.allow(spec, input, "s_1");
+  const { result } = await run(call(spec, input, fromSession), asHarness);
+  assert.deepEqual(gate.asked, []);
+  assert.equal(gate.size, 1);
+  assert.deepEqual(asked, []);
+  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
+  assert.match(
+    result.failure.reason,
+    /name and name_lookup from messages::people::search/u
+  );
+};
+
+for (const field of ["to", "recipients"] as const) {
+  test(`copying shown.${field} as a name leaves the block receipt untouched`, async () => {
+    const { result } = await run(call(chatsGet, { chat: "alpha:signal" }));
+    assert.ok(result._tag === "Success");
+    const { chat: room, shown } = result.success;
+    const name = shown[field];
+    assert.ok(name !== undefined);
+    await refusesLabel(peopleBlock, {
+      account: room.account,
+      blocked: true,
+      from: shown.from,
+      network: room.network,
+      person: { id: signalUser, name },
+    });
+  });
+}
+
+test("a generated directory name without its lookup leaves the start receipt untouched", async () => {
+  await refusesLabel(contracts.chatsStart, {
+    ...asAda,
+    person: { name: "a contact", phone: unnamedPhone },
+  });
+});
+
+test("a clipped recipient label leaves the block receipt untouched", async () => {
+  const id = "x".repeat(110);
+  const name = recipientsOf({ ...chatAt("room"), participants: [{ id }] });
+  assert.ok(name.endsWith("…"));
+  await refusesLabel(peopleBlock, {
+    ...asAda,
+    blocked: true,
+    person: { id, name },
+  });
+});
+
+const copied = { id: contactId, name: "a WhatsApp contact" };
+test("a generated name later in a group leaves the creation receipt untouched", async () => {
+  await refusesLabel(contracts.chatsCreate, {
+    ...asAda,
+    people: [adaNamed, copied],
+    title: "Club",
+  });
+});
+
+for (const spec of [chatsMembers, contracts.chatsAdmins]) {
+  for (const field of ["add", "remove"]) {
+    test(`a generated name in ${field} leaves the ${spec.id} receipt untouched`, async () => {
+      await refusesLabel(spec, { ...ada, [field]: [adaNamed, copied] });
+    });
+  }
+}
+
+test("a real name outside the network's generated wording needs no lookup", async () => {
+  const contact = { id: "family", name: "a family contact" };
+  const input = { ...asAda, person: contact };
+  gate.clear();
+  gate.allow(peopleBlock, { ...input, blocked: true }, "s_1");
+  const { result } = await run(
+    call(peopleBlock, { ...input, blocked: true }, fromSession),
+    {
+      ...asHarness,
+      contacts: [contact],
+    }
+  );
+  assert.equal(result._tag, "Success");
+  assert.equal(gate.size, 0);
+  assert.equal(reached("::block"), 1);
+});
+
+test("a directory name identical to a generated label still routes with the lookup", async () => {
+  const input = await foundContact(unnamedPhone, copied);
+  assert.equal(input.person.name_lookup, unnamedPhone);
+  const { result } = await startFound(input, copied);
+  assert.equal(result._tag, "Success");
+  assert.equal(gate.size, 0);
+  assert.equal(reached("::start"), 1);
+});
+
 const approvalFor = async (id: string) => {
   const contact = { id, name: "Ada" };
   const input = await foundContact(contact.name, contact);

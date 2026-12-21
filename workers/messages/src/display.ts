@@ -26,6 +26,21 @@ export const shortReference = (uuid: string) =>
 export const reference = (value: string) =>
   value.replaceAll(UUID, shortReference);
 
+// History and directory entries carry no network. A write does, so check
+// its actual label. "A Contact" is a real name. A clipped handle ends in ….
+const CONTACT_LABEL = /^a (?:(?<network>[^()]+) )?contact(?: \(.*[)…])?$/u;
+
+export const generatedName = (name: string, network?: string) => {
+  const match = CONTACT_LABEL.exec(name.trim());
+  const label = match?.groups?.network;
+  return (
+    match !== null &&
+    (network === undefined ||
+      label === undefined ||
+      label.trim().toLowerCase() === network.trim().toLowerCase())
+  );
+};
+
 export const personLabel = (person: Person): Person => {
   if (
     person.name === undefined ||
@@ -35,6 +50,16 @@ export const personLabel = (person: Person): Person => {
   }
   const { name: _name, ...identity } = person;
   return identity;
+};
+
+// Old bridge rows used a display label as a sender name. Keep live
+// directory and chat names intact when the network supplies them.
+export const storedSender = (person: Person): Person => {
+  if (person.name !== undefined && generatedName(person.name)) {
+    const { name: _name, ...identity } = person;
+    return identity;
+  }
+  return personLabel(person);
 };
 
 // The card shows at most 256 code points per string. Keep every part of a
@@ -47,14 +72,19 @@ const lookupForCard = (query: string) => {
   return parts !== null && parts.length > 1 ? parts : query;
 };
 
-/** Only a generated name needs the original directory query to find the person again. */
+/** A directory name identical to a label needs the same lookup as the label. */
 export const directoryEntry = (
   person: Person,
-  query: string
+  query: string,
+  includeLabelLookup = true
 ): Person & NamedContact => {
   const name = displayName(person.name, person.id);
-  return name === undefined
-    ? { ...person, name: "a contact", name_lookup: lookupForCard(query) }
+  return name === undefined || (includeLabelLookup && generatedName(name))
+    ? {
+        ...person,
+        name: name ?? "a contact",
+        name_lookup: lookupForCard(query),
+      }
     : { ...person, name };
 };
 
