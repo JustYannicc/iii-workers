@@ -2745,16 +2745,63 @@ export const McpAccountState = Schema.Literals([
 ]);
 export type McpAccountState = typeof McpAccountState.Type;
 
+export const McpManualAction = Schema.Literals([
+  "sign_in",
+  "sign_out",
+  "reconnect",
+]);
+export const McpManualAuth = Schema.Literals([
+  "oauth",
+  "bearer",
+  "client_credentials",
+  "header",
+]);
+
+// The name comes from local configuration. The revision binds the displayed row without
+// exposing the server's configuration fingerprint to the page.
+export const McpManualAccount = Schema.Struct({
+  server: McpServer.fields.server,
+  revision: McpFingerprint,
+  auth: McpManualAuth,
+  state: McpAccountState,
+  approved: Schema.Boolean,
+  pending: Schema.Boolean,
+  actions: Schema.Array(McpManualAction),
+  blocked: Schema.optionalKey(
+    Schema.Literals(["guard_missing", "conflict", "unsupported", "cant_check"])
+  ),
+});
+
+export const mcpAccountsManage = defineFunction({
+  callers: "app",
+  description:
+    "For the Connections page. Start or end a browser sign-in, or retry an approved HTTP connection using mcp-client's existing settings. Never approves or removes a server.",
+  error: Schema.Union([McpAccountRefused]),
+  id: "connect::mcp-accounts::manage",
+  input: Schema.Struct({
+    server: McpManualAccount.fields.server,
+    revision: McpManualAccount.fields.revision,
+    action: McpManualAction,
+  }),
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ authorize_url: Schema.optionalKey(Schema.String) }),
+  visibility: ["app"],
+});
+
 /** `connect::mcp-accounts::list`: each MCP server's accounts, as the Connections page draws them. */
 export const mcpAccountsList = defineFunction({
   callers: "app",
   description:
-    "For connect's own page: each declared MCP server whose accounts are mcp-client entries, with whether agent-guard denies agents its tools, whether mcp-client answers, and each account's state, the ones set up by hand in mcp-client marked so. Never a credential.",
+    "For connect's own page: authenticated HTTP entries from mcp-client and accounts of declared MCP services, with their state and available actions. Never a credential.",
   id: "connect::mcp-accounts::list",
   observable: false,
   input: Schema.Struct({}),
   internal: true,
   output: Schema.Struct({
+    manual: Schema.optionalKey(Schema.Array(McpManualAccount)),
+    manual_status: Schema.optionalKey(Schema.Literals(["ready", "cant_check"])),
     services: Schema.Array(
       Schema.Struct({
         service: ServiceId,
