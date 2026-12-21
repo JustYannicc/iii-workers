@@ -125,7 +125,7 @@ test("an unchecked key is never reported as connected", async () => {
 });
 
 test("a missing npm account keeps Connect's setup link and never selects a fallback", async () => {
-  const link = "https://example.com/connect#npm";
+  const link = "https://example.com/connect/start?service=npm&account=other";
   const lookup = implement(getAccount, (input) => {
     assert.deepEqual(input, { account: "other", service: "npm" });
     return Effect.fail(

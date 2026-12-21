@@ -53,7 +53,7 @@ import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
 import { ownPlace } from "./place.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
-import { say, suiteNameOf } from "./said.ts";
+import { nameOf, say, suiteNameOf } from "./said.ts";
 import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
@@ -169,27 +169,47 @@ const webSignInPage = (
       );
 
 /**
- * The start page without a name. A renewal names the account it renews, so one without is refused
- * rather than starting a new one. A key, or a sign-in at the account's own site, is asked for on
- * the Connections page in iii's console, which has the fields for it: connect has no page of its
- * own that lists services. Undefined for any other sign-in, which goes on under a free name.
+ * A key always needs the Connections form, even when AccountNotFound supplied a name.
+ * A site address is asked for there only on an unnamed link. Named renewals go through
+ * the usual account checks below.
  */
-const withoutAccount = (
+const beforeSignIn = Effect.fnUntraced(function* beforeSignIn(
   service: Service,
   query: Readonly<Record<string, string>>
-) => {
-  if (query.account !== undefined) {
-    return;
+) {
+  const account =
+    query.account === undefined ? undefined : pages.tidyName(query.account);
+  if (account !== undefined && !isLabel(account)) {
+    return pages.failedPage(
+      400,
+      "That name cannot be used. Pick a short one made of letters and digits, such as work."
+    );
   }
   if (query.again === "1") {
+    if (account !== undefined) {
+      return;
+    }
     return pages.failedPage(
       400,
       say("sign-in.renew-widens", { suite: suiteNameOf(service) }).text
     );
   }
   const needsKey = takesOf(service) === "key";
-  if (!needsKey && service.site === undefined) {
+  if (!needsKey && (account !== undefined || service.site === undefined)) {
     return;
+  }
+  if (account !== undefined && query.track !== undefined) {
+    const pending = yield* (yield* Attempts).claim(
+      query.track,
+      service.id,
+      account,
+      false
+    );
+    if (pending !== undefined) {
+      yield* pending.failed(
+        say("sign-in.takes-key", { service: nameOf(service) })
+      );
+    }
   }
   return pages.donePage(
     `Connect ${suiteName(service)} in iii's console`,
@@ -197,7 +217,7 @@ const withoutAccount = (
       ? "Link the key on the Connections page in iii's console."
       : "Enter the site address on the Connections page in iii's console."
   );
-};
+});
 
 /**
  * Carry a free name through the confirmation form when a service link omitted it.
@@ -580,20 +600,14 @@ export const startPageLive = implement(startPage, (request) =>
     if (service.auth.type === "mcp") {
       return yield* mcpStart(base, service, service.auth, fromThisPage, form);
     }
-    const unnamed = withoutAccount(service, form);
-    if (unnamed !== undefined) {
-      return unnamed;
+    const guidance = yield* beforeSignIn(service, form);
+    if (guidance !== undefined) {
+      return guidance;
     }
     // A link without a name goes on under a free one; the forms after this carry it.
     const query = yield* withName(service, form);
     const account = pages.tidyName(query.account);
     log.set({ connect: { account, service: service.id } });
-    if (!isLabel(account)) {
-      return pages.failedPage(
-        400,
-        "That name cannot be used. Pick a short one made of letters and digits, such as work."
-      );
-    }
     // A link that signs an account in again renews only what it has on, whatever kind of sign-in
     // it is. An explicit request for a blocked service also stops here, with no retry.
     const renew = query.again === "1";
