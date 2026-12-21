@@ -59,6 +59,7 @@ const snapshot = (at: number) => ({
         bucket: `quota-${name}`,
         unit: "basis_points",
         kind: "quota",
+        cadence: "fixed",
         limit: 10_000,
         remaining: 9000,
         periodMs: 3_600_000,
@@ -130,10 +131,11 @@ const grants = [
   ["pool_owner", "INSERT", "watch_readings"],
 ] as const;
 
-const verifyAccess = async (
+const exerciseSampler = async (
   db: Logins,
   input: QuotaInput,
-  connection: string
+  connection: string,
+  mode: "restore" | "grants"
 ) => {
   let at = Date.now();
   const server = createServer((request, response) => {
@@ -147,7 +149,9 @@ const verifyAccess = async (
   try {
     const attempt = async (available: boolean) => {
       // Let the last successful minute expire before checking the next grant.
-      at += 120_000;
+      if (mode === "grants") {
+        at += 120_000;
+      }
       const signals: QuotaSignal[] = [];
       const clock = await Effect.runPromise(Effect.scoped(TestClock.make()));
       await Effect.runPromise(clock.setTime(at));
@@ -178,6 +182,9 @@ const verifyAccess = async (
       );
     };
     await attempt(true);
+    if (mode === "restore") {
+      return;
+    }
     await Effect.runPromise(
       Effect.forEach(
         grants,
@@ -206,13 +213,7 @@ const verifyAccess = async (
   }
 };
 
-export const checkSampling = async (
-  db: Logins,
-  admin: string,
-  token: Generation,
-  dir: string,
-  key: Redacted.Redacted
-) => {
+const sampler = (token: Generation, dir: string, key: Redacted.Redacted) => {
   const databaseFile = path.join(dir, "pool_sampler");
   const connection = Redacted.value(address(databaseFile));
   const file = path.join(dir, "inventory");
@@ -235,25 +236,45 @@ export const checkSampling = async (
     }),
     { mode: 0o600 }
   );
+  const input: QuotaInput = {
+    token,
+    pool: token.pool,
+    databaseFile,
+    file,
+    slots: [slot],
+    key: Redacted.value(key),
+    credentials: randomBytes(32).toString("hex"),
+    maxAgeMs: 120_000,
+    maxWaitMs: 5000,
+    maxQueue: 1,
+    pinMs: 5000,
+    proxySocket: path.join(dir, "proxy.sock"),
+  };
+  return { input, connection };
+};
+
+// Sign and restore a real scheduled capture using the same restricted
+// sampler login, inventory file and loopback proxy as the grants check.
+export const captureForRestore = async (
+  db: Logins,
+  token: Generation,
+  dir: string,
+  key: Redacted.Redacted
+) => {
+  const { input, connection } = sampler(token, dir, key);
+  await exerciseSampler(db, input, connection, "restore");
+};
+
+export const checkSampling = async (
+  db: Logins,
+  admin: string,
+  token: Generation,
+  dir: string,
+  key: Redacted.Redacted
+) => {
+  const { input, connection } = sampler(token, dir, key);
   await checkIdentity(db, admin, connection);
-  await verifyAccess(
-    db,
-    {
-      token,
-      pool: token.pool,
-      databaseFile,
-      file,
-      slots: [slot],
-      key: Redacted.value(key),
-      credentials: randomBytes(32).toString("hex"),
-      maxAgeMs: 120_000,
-      maxWaitMs: 5000,
-      maxQueue: 1,
-      pinMs: 5000,
-      proxySocket: path.join(dir, "proxy.sock"),
-    },
-    connection
-  );
+  await exerciseSampler(db, input, connection, "grants");
   await Promise.all(
     [
       "DELETE FROM ledger_attempts WHERE false",
