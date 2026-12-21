@@ -1,0 +1,296 @@
+// @vitest-environment happy-dom
+// @vitest-environment-options {"url":"about:blank"}
+import assert from "node:assert/strict";
+
+import { Schema } from "effect";
+import { constVoid } from "effect/Function";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { onTestFinished, test, vi } from "vitest";
+
+import { poolMode } from "../../src/pool-contracts.ts";
+import {
+  GaugeRetry,
+  teamForecast,
+  teamGauges,
+} from "../../src/team/panels-contract.ts";
+import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
+import { WeeklyGauges } from "../../ui/src/pool/weekly-gauges.tsx";
+import { ProviderGauge } from "../../ui/src/team/gauge-panel.tsx";
+import { renderModels } from "./models.ts";
+
+const at = Date.UTC(2026, 9, 1);
+const estimate = {
+  provider: "codex",
+  state: "limited",
+  weeks: 2,
+  observedAt: at,
+  expiresAt: at + 8000,
+  sparePercent: 37,
+  reservePercent: 20,
+  relation: "above",
+  distancePoints: 17,
+  additional: 0,
+  additionalAtZero: 0,
+  bound: "weekly",
+  window: "week",
+  bindingAt: null,
+} as const;
+
+const mount = async (answer: () => typeof teamGauges.output.Type) => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(at);
+  const host = fakeConsole((id) => {
+    switch (id) {
+      case poolMode.id: {
+        return { mode: "team" };
+      }
+      case teamGauges.id: {
+        return answer();
+      }
+      case teamForecast.id: {
+        return { asOf: null, enrolled: null, stages: [] };
+      }
+      default: {
+        throw new Error("Unrelated source offline");
+      }
+    }
+  });
+  const container = await renderModels(host);
+  const button = (label: string) => {
+    const item = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === label
+    );
+    assert.ok(item, container.textContent ?? "");
+    return item;
+  };
+  const click = async (label: string) => {
+    await act(async () => {
+      button(label).click();
+      await Promise.resolve();
+    });
+  };
+  const reads = () =>
+    host.calls
+      .filter(
+        ({ functionId }) =>
+          functionId === teamGauges.id || functionId === teamForecast.id
+      )
+      .map(({ functionId }) => functionId);
+  const panel = () => {
+    const element = container.querySelector('[data-gateway-team="gauges"]');
+    assert.ok(element, container.textContent ?? "");
+    return element;
+  };
+  return { click, reads, panel, container };
+};
+
+test("Models reads gauges once, expires the needle in place and only starts the forecast on request", async () => {
+  const { click, reads, panel, container } = await mount(() => ({
+    providers: [estimate],
+  }));
+  assert.deepEqual(reads(), [teamGauges.id]);
+  assert.equal(panel().querySelector("meter")?.getAttribute("value"), "37");
+  assert.match(panel().textContent ?? "", /Limited history · 2 weeks/u);
+  assert.match(panel().textContent ?? "", /17 points above the reserve/u);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(8000);
+  });
+  assert.deepEqual(reads(), [teamGauges.id]);
+  assert.equal(panel().querySelector("meter"), null);
+  assert.match(panel().textContent ?? "", /Reading expired/u);
+  await click("Refresh");
+  assert.deepEqual(reads(), [teamGauges.id, teamGauges.id]);
+  assert.equal(panel().querySelector("meter"), null);
+  await click("View forecast");
+  assert.equal(document.activeElement?.id, "forecast-heading");
+  await click("Show forecast");
+  assert.deepEqual(reads(), [teamGauges.id, teamGauges.id, teamForecast.id]);
+  assert.match(container.textContent ?? "", /Plan for more people/u);
+  // Once opened, only the forecast keeps its existing refresh on tab return.
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  assert.deepEqual(reads(), [
+    teamGauges.id,
+    teamGauges.id,
+    teamForecast.id,
+    teamForecast.id,
+  ]);
+});
+
+test("withheld accounts age out on tab return without a replay", async () => {
+  const { panel, reads } = await mount(() => ({
+    providers: [
+      {
+        provider: "claude",
+        state: "unavailable",
+        observedAt: at,
+        accounts: { measured: 9, unknown: 1 },
+      },
+      {
+        provider: "other",
+        state: "unavailable",
+        observedAt: at,
+        accounts: { measured: 0, unknown: 0, unsupported: 1 },
+      },
+      { provider: "codex", state: "learning", observedAt: at },
+      { provider: "new", state: "waiting", observedAt: null },
+      { provider: "measured", state: "unavailable", observedAt: at },
+      { ...estimate, provider: "old", observedAt: at - 120_000 },
+      { ...estimate, provider: "future", observedAt: at + 1000 },
+    ],
+  }));
+  assert.equal(panel().querySelector("meter"), null);
+  const text = panel().textContent ?? "";
+  assert.match(text, /1 of 10 accounts not measured/u);
+  assert.match(text, /Not measured/u);
+  assert.match(text, /Projection unavailable/u);
+  assert.match(text, /Learning/u);
+  assert.match(text, /Waiting/u);
+  assert.doesNotMatch(text, /%/u);
+  vi.setSystemTime(at + 120_000);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await Promise.resolve();
+  });
+  assert.doesNotMatch(panel().textContent ?? "", /1 of 10/u);
+  assert.deepEqual(reads(), [teamGauges.id]);
+});
+
+test("a failed refresh clears capacity, then Try again can show a new shortfall", async () => {
+  let calls = 0;
+  const { panel, click } = await mount(() => {
+    calls += 1;
+    if (calls === 2) {
+      throw new Error("busy");
+    }
+    if (calls === 1) {
+      return { providers: [estimate] };
+    }
+    return {
+      providers: [
+        {
+          ...estimate,
+          sparePercent: 0,
+          relation: "below",
+          distancePoints: 20,
+          additional: 3,
+          additionalAtZero: 2,
+        },
+      ],
+    };
+  });
+  assert.ok(panel().querySelector("meter"));
+  await click("Refresh");
+  assert.equal(panel().querySelector("meter"), null);
+  assert.doesNotMatch(panel().textContent ?? "", /37%/u);
+  const retry = panel().querySelector("button");
+  assert.equal(retry?.textContent, "Try again");
+  await act(async () => {
+    retry?.click();
+    await Promise.resolve();
+  });
+  assert.equal(panel().querySelector("meter")?.getAttribute("value"), "0");
+  assert.match(panel().textContent ?? "", /3 more accounts needed/u);
+  assert.match(panel().textContent ?? "", /2 more accounts without reserve/u);
+});
+
+test("a personal needle expires between ticks of the overview clock", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(SAMPLE_NOW);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    vi.useRealTimers();
+  });
+  const account = sampleList.accounts.find((row) => row.kind === "codex");
+  assert.ok(account);
+  const windows = account.limits.windows.map((row) => ({
+    ...row,
+    resetsAt: new Date(SAMPLE_NOW + 7000).toISOString(),
+  }));
+  await act(async () => {
+    root.render(
+      createElement(WeeklyGauges, {
+        current: true,
+        view: {
+          accounts: [{ ...account, limits: { ...account.limits, windows } }],
+          providers: [{ id: "codex", name: "Codex" }],
+        },
+        now: SAMPLE_NOW,
+        onOpenLab: constVoid,
+      })
+    );
+    await Promise.resolve();
+  });
+  assert.ok(container.querySelector("meter"));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(7000);
+  });
+  assert.equal(container.querySelector("meter"), null);
+});
+
+for (const reason of ["busy", "timeout"] as const) {
+  test(`the mounted gauge explains a ${reason} response and recovers on one explicit retry`, async () => {
+    const encode = Schema.encodeSync(
+      Schema.toCodecJson(teamGauges.error ?? Schema.Never)
+    );
+    let first = true;
+    const { panel, reads } = await mount(() => {
+      if (first) {
+        first = false;
+        throw typedFailure(teamGauges.id, encode(new GaugeRetry({ reason })));
+      }
+      return { providers: [estimate] };
+    });
+    const notice = panel().querySelector('[role="alert"]');
+    assert.equal(
+      notice?.textContent,
+      reason === "busy"
+        ? "The capacity planner is busy. Try again in a moment."
+        : "The capacity check took too long. Try again."
+    );
+    assert.ok(panel().querySelector("meter") === null);
+    const retry = panel().querySelector("button");
+    assert.equal(retry?.textContent, "Try again");
+    assert.deepEqual(reads(), [teamGauges.id]);
+    await act(async () => {
+      retry?.click();
+      await Promise.resolve();
+    });
+    assert.equal(panel().querySelector("meter")?.getAttribute("value"), "37");
+    assert.deepEqual(reads(), [teamGauges.id, teamGauges.id]);
+  });
+}
+
+test("an unavailable provider explains the reason without adding a needle", () => {
+  const row = {
+    provider: "claude",
+    state: "unavailable",
+    observedAt: at,
+    reason: "Quota readings are stale",
+  } as const;
+  const mixed = { ...row, accounts: { measured: 1, unknown: 1 } };
+  const render = (value: typeof row) =>
+    renderToStaticMarkup(createElement(ProviderGauge, { row: value, now: at }));
+  const markup = render(row);
+  assert.match(markup, /Quota readings are stale/u);
+  assert.doesNotMatch(
+    markup,
+    /Projection unavailable|<meter|pool-gauge-needle|%/u
+  );
+  assert.match(
+    render(mixed),
+    /1 of 2 accounts not measured · Quota readings are stale/u
+  );
+});

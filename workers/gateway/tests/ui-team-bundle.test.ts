@@ -20,6 +20,8 @@ test("the Models page bundles only gateway function ids", async () => {
   ].map((match) => match.groups?.id ?? "");
   assert.ok(ids.includes("gateway::team::pool"));
   assert.ok(ids.includes("gateway::team::tools"));
+  assert.ok(ids.includes("gateway::team::gauges"));
+  assert.ok(!page.includes("happy-dom"));
   assert.ok(ids.includes("gateway::team::forecast"));
   assert.deepEqual(
     ids.filter((id) => !id.startsWith("gateway::")),
