@@ -206,12 +206,15 @@ jobs:
       - name: Check Unix socket peers on Linux
         if: contains(format(' {0} ', matrix.packages), ' unix-peer ')
         run: |
+          trap 'echo "::error::Linux peer test discovery failed" >&2 || :' ERR
           python3 -IBS -m unittest discover -s examples/pool-runtime -p test_helper_faults.py
+          trap 'echo "::error::Linux peer engine preparation failed" >&2 || :' ERR
           LINUX_III=$(node --input-type=module -e '
             import { prepareIii, iiiBin } from "./scripts/engine-iii.ts";
             await prepareIii();
             console.log(iiiBin());
           ')
+          trap - ERR
           export LINUX_III
           export LINUX_NODE="$PWD/node_modules/.bin/node"
           python3 -IBSu examples/pool-runtime/managed/tests/check.py --pull

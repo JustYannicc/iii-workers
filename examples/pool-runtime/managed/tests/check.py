@@ -1,5 +1,5 @@
 """Exercise the optional overlay in fresh network-isolated Docker Compose projects."""
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 import json
 import os
@@ -9,6 +9,7 @@ import sys
 import subprocess
 import tempfile
 import time
+import traceback
 import uuid
 
 HERE = Path(__file__).resolve().parent
@@ -255,7 +256,7 @@ def exercise(managed, digest):
         teardown(project, dc)
 
 
-if __name__ == "__main__":
+def main():
     if not __debug__:
         raise SystemExit("run with assertions enabled")
     if sys.argv[1:] == ["--pull"]:
@@ -276,3 +277,45 @@ if __name__ == "__main__":
         for enabled in (False, True):
             assert sha256((folder / "dist/stub.mjs").read_bytes()).hexdigest() == digest
             exercise(enabled, digest)
+
+
+@contextmanager
+def annotate_failures():
+    try:
+        yield
+    except Exception as error:
+        # An annotation must never replace the failure or include command output.
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            with suppress(Exception):
+                annotate(error)
+        raise
+
+
+def annotate(error):
+    phases = {
+        "main": "setup", "bundle": "bundle", "helper_faults": "helper",
+        "check_layout": "layout", "interrupt_startup": "interrupt",
+        "exercise": "compose", "registration": "registration",
+        "replacement": "replacement", "teardown": "cleanup",
+    }
+    kinds = {
+        AssertionError: "AssertionError", TimeoutError: "TimeoutError",
+        FileNotFoundError: "FileNotFoundError", PermissionError: "PermissionError",
+        json.JSONDecodeError: "JSONDecodeError", KeyError: "KeyError",
+        subprocess.TimeoutExpired: "TimeoutExpired",
+        subprocess.CalledProcessError: "CalledProcessError",
+    }
+    # Use the innermost fixture call site, skipping shared command wrappers.
+    phase, line = "setup", 1
+    for frame, number in traceback.walk_tb(error.__traceback__):
+        name = frame.f_code.co_name
+        if frame.f_globals is globals() and name in phases:
+            phase, line = phases[name], number
+    kind = kinds.get(type(error), "other")
+    print(f"::error file=examples/pool-runtime/managed/tests/check.py,line={line}::"
+          f"Linux peer {phase} {kind}", file=sys.stderr, flush=True)
+
+
+if __name__ == "__main__":
+    with annotate_failures():
+        main()
