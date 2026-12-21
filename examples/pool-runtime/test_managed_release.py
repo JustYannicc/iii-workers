@@ -123,6 +123,23 @@ class Release(unittest.TestCase):
         self.assertIn(b"--snapshot-only", result.stdout)
         return installed.read_json(directory / "release.json")["images"]
 
+    def test_installed_launcher_loads_its_own_serving_checks(self):
+        self.publish("c")
+        root = self.root / "detached"
+        self.install(self.archive, root)
+        module = root / "managed/serving.py"
+        self.assertEqual(module.read_bytes(), (release.HERE / "serving.py").read_bytes())
+        check = """
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path.cwd()))
+from managed import launch
+print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
+"""
+        result = subprocess.run([sys.executable, "-IBS", "-c", check], cwd=root,
+                                capture_output=True, text=True, check=True, timeout=10)
+        self.assertEqual(result.stdout.strip(), str(module))
+
     def test_clean_install_and_select_previous_release(self):
         first = self.publish("a")
         self.args.output = self.root / "next.tar.gz"

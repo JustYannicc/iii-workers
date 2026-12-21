@@ -8,21 +8,16 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from managed.docker_task import DockerTask, GenerationLost, GenerationUnavailable
+from managed.serving import Failed, Serving, require
 from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS, Shutdown
 
 WATCH_SECONDS = 10
 WRITER_MARGIN = 6
 CLIENT_SECONDS = 4
 PROXY_SECONDS = 119
-SERVING_GRACE = 20
 
 
 class Stopping(Exception):
-    pass
-
-
-class Failed(Exception):
     pass
 
 
@@ -33,96 +28,6 @@ def writer_seconds(drain_ms):
     ):
         raise Failed("POOL_DRAIN_MS does not fit the task stop budget")
     return seconds
-
-
-def require(ok, reason):
-    if not ok:
-        raise Failed(reason)
-
-
-class Serving:
-    """Retry only observations of an already serving generation."""
-
-    def __init__(self, driver, stopping, token):
-        self.driver = driver
-        self.stopping = stopping
-        self.token = token
-        self.paused = False
-
-    def pause(self):
-        if not self.paused:
-            self.driver.suspend_admission()
-            self.paused = True
-
-    def status(self, role):
-        try:
-            value = self.driver.status(role)
-        except (TimeoutError, subprocess.TimeoutExpired):
-            self.pause()
-            return False
-        if role == "ledger":
-            require(value in ({"state": "ready"}, {"state": "unavailable"}), "invalid Ledger status")
-            return value["state"] == "ready"
-        require(isinstance(value, dict) and type(value.get("ready")) is bool, "invalid readiness")
-        if role == "access":
-            require(set(value) == {"ready"}, "invalid Access status")
-        else:
-            require(type(value.get("protocol")) is int and value["protocol"] == 1, "invalid Pools status")
-            if value["ready"]:
-                require(set(value) == {"protocol", "ready"}, "invalid Pools status")
-            else:
-                require(set(value) == {"protocol", "ready", "reason"} and
-                        value["reason"] in ("starting", "access_unavailable", "ledger_unavailable"),
-                        "Pools stopped or invalid status")
-        return value["ready"]
-
-    def observe(self):
-        require(self.driver.live(), "a managed service exited")
-        require(self.driver.serving_registered(), "lost worker registration")
-        healthy = True
-        for role in ("pools", "ledger", "access"):
-            if not self.status(role):
-                healthy = False
-                self.pause()
-        # Only a positive connection failure on this final check can identify
-        # database unavailability. No evidence carries across attempts.
-        try:
-            generation = self.driver.generation()
-        except GenerationLost:
-            raise Failed("lost the task generation") from None
-        except GenerationUnavailable as error:
-            return False, error.database_unavailable
-        except (TimeoutError, subprocess.TimeoutExpired):
-            return False, False
-        require(type(generation) is int and generation == self.token, "lost the task generation")
-        return healthy, False
-
-    def check(self):
-        deadline = time.monotonic() + SERVING_GRACE
-        self.driver.probe_deadline = deadline
-        try:
-            while not self.stopping.is_set():
-                healthy, unavailable = self.observe()
-                if self.stopping.is_set():
-                    return
-                if healthy and time.monotonic() < deadline:
-                    if self.paused:
-                        self.driver.admission(self.token)
-                        self.paused = False
-                    return
-                self.pause()
-                left = deadline - time.monotonic()
-                if left > 0:
-                    self.stopping.wait(min(1, left))
-                if self.stopping.is_set():
-                    return
-                if time.monotonic() >= deadline:
-                    if unavailable:
-                        self.driver.serving_failure = "database_grace_expired"
-                        raise Failed("database_grace_expired")
-                    raise Failed("readiness grace expired")
-        finally:
-            self.driver.probe_deadline = None
 
 
 class Task:
@@ -302,6 +207,7 @@ def main(argv=None):
     import argparse
     import os
     from managed import host_control
+    from managed.docker_task import DockerTask
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True, type=Path)
