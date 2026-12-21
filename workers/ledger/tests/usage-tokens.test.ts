@@ -1,39 +1,56 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 
 import { Schema } from "effect";
 import { test } from "vitest";
 
+import { Contributions } from "../../gateway/src/team/contributions.ts";
 import { accumulate, empty } from "../src/aggregate.ts";
-import { quarter, usageReport } from "../src/contracts.ts";
+import { quarter, Seal, usageReport } from "../src/contracts.ts";
+import type { Turn } from "../src/contracts.ts";
 import type { Interval } from "../src/intervals.ts";
 import { usageAnswer, usageWindow } from "../src/period.ts";
 
+const decodeSeal = Schema.decodeUnknownSync(Seal, {
+  onExcessProperty: "error",
+});
+const directory = { directoryRevision: 1, directoryHistory: "a".repeat(64) };
 const encode = Schema.encodeSync(usageReport.json.output);
 const zone = "UTC";
 const window = usageWindow(Date.UTC(2026, 0, 20), 1, zone);
 const bucket = window.to - quarter;
 
-const group = (team: string, denials: number) => {
+const group = (
+  sealer: Contributions,
+  team: string,
+  positive: number,
+  denials: number
+) => {
   const summary = empty();
-  for (let i = 0; i < 3 + denials; i += 1) {
+  for (let i = 0; i < positive + denials; i += 1) {
+    const turn: Turn = {
+      bucket,
+      team,
+      model: "basic",
+      provider: "example",
+      final: true,
+      status: i < positive ? "ok" : "denied",
+      input: i < positive ? 1 : 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      latencyMs: null,
+      waitMs: null,
+      generationMs: null,
+      peakStreams: null,
+      actualUsd: 0,
+    };
+    const caller = i < positive ? `${team}-${i}` : "denied-owner";
+    const delivery = { deliveryId: randomUUID(), turn };
+    assert.equal(sealer.admit(delivery, caller, directory), true);
+    assert.equal(sealer.complete(delivery, caller), i < positive);
     accumulate(summary, {
-      turn: {
-        bucket,
-        team,
-        model: "basic",
-        provider: "example",
-        final: true,
-        status: i < 3 ? "ok" : "denied",
-        input: i < 3 ? 1 : 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        latencyMs: null,
-        waitMs: null,
-        generationMs: null,
-        peakStreams: null,
-        actualUsd: 0,
-      },
+      turn,
       cost: null,
       estimate: 0,
       stale: false,
@@ -42,7 +59,7 @@ const group = (team: string, denials: number) => {
   return { team, model: "basic", provider: "example", summary };
 };
 
-const report = (denials: number, breakdown: boolean) => {
+const report = (denials: number, breakdown: boolean, positive = 3) => {
   const rows = new Map<number, Interval>();
   for (let start = window.from; start < window.to; start += quarter) {
     rows.set(start, {
@@ -50,16 +67,14 @@ const report = (denials: number, breakdown: boolean) => {
       cells: [],
     });
   }
-  const cells = [group("blue", denials)];
+  const sealer = new Contributions();
+  const cells = [group(sealer, "blue", positive, denials)];
   if (breakdown) {
-    cells.push(group("green", 0));
+    cells.push(group(sealer, "green", 3, 0));
   }
-  const certificate = {
-    bucket,
-    poolSafe: true,
-    teams: cells.map((c) => c.team),
-    witnessVersion: 1 as const,
-  };
+  const certificate = decodeSeal(sealer.certificate(bucket));
+  assert.equal(certificate.witnessVersion, 1);
+  assert.equal(certificate.teams.includes("blue"), positive >= 3);
   rows.set(bucket, { certificate, cells });
   return usageAnswer({
     window,
@@ -71,8 +86,23 @@ const report = (denials: number, breakdown: boolean) => {
   });
 };
 
+test.each([1, 2])(
+  "denials cannot certify a pool or team with %i positive callers",
+  (positive) => {
+    const denials = 3 - positive;
+    const withheld = report(denials, false, positive).current;
+    assert.equal(withheld.state, "missing");
+    assert.equal(withheld.pool, null);
+    assert.equal(withheld.tokensPerPersonPerDay, null);
+    assert.deepEqual(withheld.teams, []);
+    const mixed = report(denials, true, positive).current;
+    assert.deepEqual(mixed.pool, { tokens: positive + 3 });
+    assert.deepEqual(mixed.teams, []);
+  }
+);
+
 test("four requests and three tokens would identify one zero-token final request", () => {
-  assert.equal(group("blue", 1).summary.requests, 4);
+  assert.equal(group(new Contributions(), "blue", 3, 1).summary.requests, 4);
   for (const breakdown of [false, true]) {
     const baseline = report(0, breakdown);
     const result = report(1, breakdown);
