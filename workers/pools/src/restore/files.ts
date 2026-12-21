@@ -3,6 +3,9 @@ import {
   constants,
   fstatSync,
   fsyncSync,
+  existsSync,
+  realpathSync,
+  statSync,
   openSync,
   readFileSync,
   writeFileSync,
@@ -11,13 +14,25 @@ import path from "node:path";
 
 import { Schema } from "effect";
 
-const file = (name: string) => {
-  const value = process.env[`POOL_RESTORE_${name}_FILE`];
+export const privatePath = (value: string | undefined) => {
   if (value === undefined || !path.isAbsolute(value)) {
     throw new Error("Missing private file");
   }
-  return value;
+  const parent = realpathSync(path.dirname(value));
+  const info = statSync(parent);
+  if (info.uid !== process.geteuid?.() || info.mode % 0o1000 !== 0o700) {
+    throw new Error("Private directory required");
+  }
+  for (let dir = parent; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, ".git"))) {
+      throw new Error("Keep restore files outside working trees");
+    }
+  }
+  return path.join(parent, path.basename(value));
 };
+
+const file = (name: string) =>
+  privatePath(process.env[`POOL_RESTORE_${name}_FILE`]);
 
 const limit = 24 * 1024 * 1024;
 export const bytes = (name: string) => {
@@ -59,11 +74,11 @@ export const json = <A>(name: string, decode: (value: Schema.Json) => A): A => {
   return decode(value);
 };
 
-export const publish = (body: string) => {
+export const publish = (name: "EVIDENCE" | "TRANSFER", body: string) => {
   if (Buffer.byteLength(body) > limit) {
     throw new Error("Evidence too large");
   }
-  const fd = openSync(file("EVIDENCE"), "wx", 0o600);
+  const fd = openSync(file(name), "wx", 0o600);
   try {
     writeFileSync(fd, body);
     fsyncSync(fd);

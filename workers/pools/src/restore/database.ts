@@ -8,6 +8,7 @@ import type { Extraction, Policy, Usage } from "pool-restore/managed";
 import type { Restart } from "pool-restore/telemetry";
 
 import { address } from "../setup/address.ts";
+import { privatePath } from "./files.ts";
 import { inventory } from "./inventory.ts";
 import { isolated, reader } from "./session.ts";
 
@@ -98,7 +99,7 @@ const extract = (
         return yield* Effect.fail("lease_present");
       }
     }
-    const contents = yield* inventory(full, coverage);
+    const contents = yield* inventory(full, coverage, fence);
     const usage = yield* read<Usage & { readonly readOnly: boolean }>(
       coverage.toolWeeks ? "telemetry-with-tools" : "telemetry"
     );
@@ -148,7 +149,7 @@ export const snapshot = async (
   fence: number
 ) => {
   const layer = PgClient.layer({
-    url: address(process.env.POOL_DATABASE_URL_FILE),
+    url: address(privatePath(process.env.POOL_DATABASE_URL_FILE)),
     maxConnections: 1,
     connectTimeout: "5 seconds",
     startupParameters: {
