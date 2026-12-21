@@ -6,7 +6,7 @@ import { FetchHttpClient } from "effect/http";
 import { stateGet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { saveAccount, services } from "../src/accounts.ts";
+import { findAccount, saveAccount, services } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
 import { AmazonSignIns } from "../src/amazon-sign-in.ts";
 import { Attempts } from "../src/attempts.ts";
@@ -18,6 +18,7 @@ import { listAccountsLive, signInLive } from "../src/functions.ts";
 import { checkImportLive } from "../src/import-check.ts";
 import { importLive } from "../src/importer.ts";
 import { link, linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
+import { addClientLive } from "../src/oauth-client-functions.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import {
   callbackPageLive,
@@ -275,7 +276,7 @@ const files = { ...member("files", "Files"), connecting: waiting };
 
 const officeAccount = async (
   on: readonly string[],
-  state?: Pick<AccountRecord, "status" | "reason" | "last_error">
+  state?: Pick<AccountRecord, "status" | "reason" | "last_error" | "client_ref">
 ) => {
   const { run, close } = open(makeWorld());
   onTestFinished(close);
@@ -336,6 +337,41 @@ test("renewal finishes with the waiting member and its scopes still on", async (
   assert.deepEqual(provider.asked.toSorted(), scopes);
 });
 
+test("a tracked renewal keeps the chosen client and the waiting member's scopes", async () => {
+  const run = await officeAccount(both);
+  const result = await run(
+    Effect.gen(function* chosen() {
+      yield* addClientLive.handler({
+        client_id: "first",
+        name: "First",
+        suite: office.id,
+      });
+      const second = yield* addClientLive.handler({
+        client_id: "second",
+        name: "Second",
+        suite: office.id,
+      });
+      assert.equal(second.default, false);
+      const { attempt, url } = yield* signInLive.handler({
+        account: "main",
+        again: true,
+        client_ref: second.client_ref,
+        service: mail.id,
+      });
+      const account = yield* reconnect(
+        Object.fromEntries(new URL(url).searchParams)
+      );
+      yield* expectEnded(attempt, mail.id, { account: "main" });
+      assert.deepEqual(account.services, both);
+      assert.deepEqual(provider.asked.toSorted(), scopes);
+      assert.equal(provider.clientIds.at(-1), "second");
+      const saved = yield* findAccount(office.id, "main");
+      assert.equal(saved.client_ref, second.client_ref);
+    })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
 test("the account link starts through Mail when Files sorts first but cannot start", async () => {
   const run = await officeAccount(both);
   const result = await run(
@@ -359,7 +395,11 @@ test("a reconnect without again keeps a waiting member on", async () => {
 });
 
 test("explicitly starting or ticking Files still refuses even when already on", async () => {
-  const run = await officeAccount(both);
+  // The registered refusal takes precedence even if the account's client is gone.
+  const run = await officeAccount(both, {
+    client_ref: "missing",
+    status: "needs_sign_in",
+  });
   const result = await run(
     Effect.gen(function* explicit() {
       const account = "main";
