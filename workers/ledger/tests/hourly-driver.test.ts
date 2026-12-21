@@ -24,16 +24,22 @@ const idle = Array.from({ length: 192 }, (_, i) => {
   };
 });
 
-// A database layer whose release is observable, as PgClient.layer closes its pool.
+// A database layer whose builds and releases are observable, as PgClient.layer
+// opens a connection when built and closes its pool when released.
 const database = (
   execute: SqlConnection.Connection["execute"],
-  released: { count: number }
+  released: { count: number },
+  built: { count: number }
 ) =>
   Layer.effect(SqlClient.SqlClient)(
-    Effect.acquireRelease(reportClient(execute), () =>
+    Effect.acquireRelease(
       Effect.sync(() => {
-        released.count += 1;
-      })
+        built.count += 1;
+      }).pipe(Effect.andThen(reportClient(execute))),
+      () =>
+        Effect.sync(() => {
+          released.count += 1;
+        })
     )
   ).pipe(Layer.provide(Reactivity.layer));
 
@@ -56,7 +62,7 @@ const run = async <A, E>(effect: Effect.Effect<A, E, TestClock.TestClock>) => {
 test("one read through the supplied layer, released afterwards", async () => {
   const released = { count: 0 };
   const result = await run(
-    runHourlyRead(database(() => Effect.succeed(idle), released))
+    runHourlyRead(database(() => Effect.succeed(idle), released, { count: 0 }))
   );
   assert.equal(result._tag, "Success");
   const hours = result._tag === "Success" ? result.success.hours : [];
@@ -79,7 +85,9 @@ test("a read that never answers times out after 20 seconds and releases the laye
   const result = await run(
     Effect.gen(function* timedOut() {
       const fiber = yield* Effect.forkChild(
-        Effect.result(runHourlyRead(database(() => Effect.never, released)))
+        Effect.result(
+          runHourlyRead(database(() => Effect.never, released, { count: 0 }))
+        )
       );
       yield* TestClock.adjust("19999 millis");
       assert.equal(fiber.pollUnsafe(), undefined);
@@ -94,4 +102,50 @@ test("a read that never answers times out after 20 seconds and releases the laye
   assert.ok(error instanceof LedgerError);
   assert.equal(error.reason, "incomplete");
   assert.equal(released.count, 1);
+});
+
+test("the read builds its own copy of the layer even when the caller already built it", async () => {
+  const released = { count: 0 };
+  const built = { count: 0 };
+  const shared = database(() => Effect.succeed(idle), released, built);
+  const result = await run(
+    Effect.gen(function* insideCallerScope() {
+      const report = yield* runHourlyRead(shared);
+      return {
+        hours: report.hours.length,
+        built: built.count,
+        released: released.count,
+      };
+    }).pipe(Effect.provide(shared))
+  );
+  assert.equal(result._tag, "Success");
+  // The caller's build plus the read's own; only the read's is released when it returns.
+  assert.deepEqual(result._tag === "Success" ? result.success : undefined, {
+    hours: 48,
+    built: 2,
+    released: 1,
+  });
+  assert.equal(released.count, 2);
+});
+
+test("a layer that never finishes building also times out after 20 seconds", async () => {
+  const result = await run(
+    Effect.gen(function* stuckBuild() {
+      const fiber = yield* Effect.forkChild(
+        Effect.result(
+          runHourlyRead(Layer.effect(SqlClient.SqlClient)(Effect.never))
+        )
+      );
+      yield* TestClock.adjust("19999 millis");
+      assert.equal(fiber.pollUnsafe(), undefined);
+      yield* TestClock.adjust("1 millis");
+      return yield* Fiber.join(fiber);
+    })
+  );
+  assert.equal(result._tag, "Success");
+  const inner = result._tag === "Success" ? result.success : undefined;
+  assert.equal(inner?._tag, "Failure");
+  const error = inner?._tag === "Failure" ? inner.failure : undefined;
+  assert.ok(error instanceof LedgerError);
+  assert.equal(error.reason, "incomplete");
 });
