@@ -11,6 +11,16 @@ On a Gateway that serves its team page with team settings, iii's Models page sho
 - **Reading it:** a read takes several seconds, and **Plan** waits until it ends. Another read already running, an unavailable planner, or a read past its deadline clears the panel and offers **Try again**. A provider the planner cannot size yet says **Learning**, with the planner's reason.
 - **Without monitoring:** without Watch's monitoring the panel stays in that failed state. A gateway with no team settings draws no team panel at all.
 
+## Administrative delivery
+
+The managed Pools worker starts delivery and monitoring after lease recovery. Allow two extra PostgreSQL connections, one for each loop. Provision one private `events_admin_outbox` per pool before starting either worker. Verify that Access and Pools resolve that name to the same underlying table. Separate queues can leave key revocations pending while Pools reports healthy. In addition to producer and lease permissions, grant Pools SELECT and DELETE on the outbox and UPDATE on just the retry columns (`attempts`, `retry_at`). Keep the lease long enough for a send. Pools requires more than 2.5 seconds left at dispatch. The default 30-second lease and five-second renewal leave room.
+
+Run Events with `EVENTS_MODE=admin-only` and a private `EVENTS_DATA_DIR`. Set `EVENTS_ADMIN_KEY_FILE` on both workers to private copies of the same 32 random bytes encoded as 64 lowercase hex digits (0400 or 0600). Keep trace payloads off, restrict engine and log access to administrators and deny agents access to Events. Set `POOL_AUDIT_HEALTH` to its own absolute file in a private directory for this generation.
+
+Check `events::search` for an expected operation, such as `model.disable`. Only an exact search match lets the writer remove a pending row. Retry delays can change arrival order. Read by event time. A planned drain stops delivery before the final usage pass. The next owner resumes pending rows.
+
+Have an independent supervisor alarm on `healthy: false` or a missing, malformed, future-dated or over-90-second-old reading. The example supervisor reports `AuditDelivery=0` in those cases. The worker samples every 30 seconds after the previous check. Two attempts, a pending row older than one minute or a failed read turn the sample unhealthy. If Events was down, restore it with the matching key and recording enabled. Check for fresh healthy readings and confirm the expected events. Leave queued rows in place and never repeat an administrative action to repair its index.
+
 ## Restarts and daily usage
 
 A frozen Pools process can keep its worker name after the lease expires. With a six-second test lease, the next generation took 63 seconds on iii 0.28.0 defaults and about 7.3 seconds with a [six-second timeout on the Pools listener](../../examples/pool-runtime/managed/README.md#release-a-frozen-workers-name), including a seven-second wait before launch. After a process kill the replacement was ready in about 8.47 seconds including a 7.5-second wait. The default database lease lasts 30 seconds. See [Pools recovery](../pools/README.md#recovery-time) before changing either timer. Keep team traffic closed until the replacement is ready.

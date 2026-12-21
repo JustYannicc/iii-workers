@@ -1,5 +1,5 @@
 import { Effect, Layer } from "effect";
-import { managedTeam } from "gateway/managed";
+import { auditService, managedTeam } from "gateway/managed";
 import type { ManagedDoor } from "gateway/managed";
 import type { IIIWorker } from "iii-effect";
 import { layer, serve } from "iii-effect";
@@ -20,10 +20,16 @@ export const poolsWorker = (door: ManagedDoor) =>
   Layer.unwrap(
     Effect.gen(function* startTeam() {
       const engine = yield* Effect.context<IIIWorker>();
-      const service = issuer(process.env, (input) =>
+      const capture = issuer(process.env, (input) =>
         submit(input).pipe(Effect.provide(engine))
       );
-      const team = managedTeam(door, service);
+      const audit = auditService(engine);
+      const team = managedTeam(door, (owner, config) =>
+        Effect.all([capture(owner, config), audit(owner, config)], {
+          concurrency: "unbounded",
+          discard: true,
+        })
+      );
       return Layer.mergeAll(serve(statusLive(team)), team.layer);
     })
   );
