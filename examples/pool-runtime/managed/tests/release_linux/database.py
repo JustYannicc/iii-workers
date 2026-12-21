@@ -225,31 +225,16 @@ def compete(task: Path):
          cwd=checkout / "workers" / "pools", timeout=20)
 
 
-def check_routes(host, task, at):
-    """Check only the row the installed status command just confirmed."""
+def check_routes(task, at):
+    """Use Watch's authenticated reader for the exact stored capture."""
     dsn = urlsplit((task / "watch.dsn").read_text().strip())
     assert dsn.username == "pool_watch" and dsn.path == "/managed" and dsn.password
     assert dsn.query == "sslmode=verify-full" and dsn.hostname and dsn.port
-    # libpq needs its own CA path. Keep the generated password off argv and env.
-    with tempfile.TemporaryDirectory(dir=host) as private:
-        password = Path(private) / "pgpass"
-        _write(password, f"{dsn.hostname}:{dsn.port}:managed:pool_watch:{dsn.password}\n".encode())
-        raw = _run([str(PG_BIN / "psql"), "-XAtqw", "-v", "ON_ERROR_STOP=1",
-                    "-h", dsn.hostname, "-p", str(dsn.port), "-U", "pool_watch", "-d", "managed"],
-                   env={"PGPASSFILE": str(password), "PGSSLMODE": "verify-full",
-                        "PGSSLROOTCERT": os.environ["NODE_EXTRA_CA_CERTS"]},
-                   input=f"SELECT payload FROM pool_watch.watch_readings WHERE at_ms={int(at)};".encode())
-    verify_routes(json.loads(raw), at)
-
-
-def verify_routes(row, at):
-    assert row["regular"] is True and not row.get("unavailable") and row["at"] == at
-    routes = row["routes"]
-    assert len(routes) == len({r["account"] for r in routes}) == 2
-    for route in routes:
-        assert route["provider"] == "codex" and route["model"] == "gpt-5"
-        assert route["healthy"] is True and route["connected"] is True and not route.get("unavailable")
-        assert 0 <= at - route["observedAt"] < 120_000
-        assert sorted(w["periodMs"] for w in route["windows"]) == [18_000_000, 604_800_000]
-        for window in route["windows"]:
-            assert 0 <= at - window["observedAt"] < 120_000 and window["resetAt"] > at
+    source = Path(__file__).with_name("reading.mjs").read_text()
+    env = os.environ.copy()
+    env.update(POOL_NAME=POOL, POOL_WATCH_ALIAS_FILE=str(task / "watch-alias.key"),
+               PROOF_DSN_FILE=str(task / "watch.dsn"), PROOF_AT=str(at))
+    checkout = Path(__file__).resolve().parents[5]
+    result = _run(["node", "--input-type=module", "-e", source], env=env,
+                  cwd=checkout / "workers" / "pools", timeout=20)
+    assert result.strip() == b"Both routes verified"

@@ -25,7 +25,7 @@ from build import run
 
 
 def install(work, host, approval, revision, step):
-    print("Installing verified release", revision, "in fresh host directory", step)
+    print("Installing verified release", revision, "from", approval["commit"], "in fresh host directory", step)
     archive = host / f"copy-{step}.tar.gz"
     shutil.copyfile(work / f"release-{revision}.tar.gz", archive)
     digest = run("sha256sum", archive).split()[0]
@@ -113,7 +113,7 @@ def generation(host, release, images, task, revision, previous, check):
             sampling.bootstrap(host, release, project, task, container)
             after = 0
         else:
-            after = sampling.verify_history(host, release, task, lambda at: database.check_routes(host, task, at))
+            after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at))
         with observe.observe(project, task, images["watch"], after):
             check(project, images)
             print("Identity and administrator routes passed over the managed socket")
@@ -205,7 +205,8 @@ def main():
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"):
         sys.exit("Requires a disposable GitHub-hosted Linux ARM64 runner")
     os.umask(0o077)
-    if sys.argv[1:] == ["--build"] and os.geteuid() != 0:
+    if len(sys.argv) == 4 and sys.argv[1] == "--build" and os.geteuid() != 0:
+        pins = build.revisions(*sys.argv[2:])
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder).resolve()
             ca = work / "ca"
@@ -213,7 +214,7 @@ def main():
             run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1",
                 "-subj", "/CN=DisposableCA", "-keyout", ca / "ca.key", "-out", ca / "ca.crt")
             print("Native Linux ARM64", run("docker", "compose", "version", "--short"))
-            with build.local_images(work):
+            with build.local_images(work, pins):
                 subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",
                                 sys.executable, "-IBSu", HERE / "check.py", "--host", work], check=True)
             assert not run("docker", "ps", "-aq")
@@ -223,7 +224,7 @@ def main():
             assert run("stat", "-f", "-c", "%T", tmp) == "tmpfs"
             exercise(Path(sys.argv[2]), Path(root), Path(tmp))
     else:
-        sys.exit("Run as the unprivileged builder with --build")
+        sys.exit("Run as the unprivileged builder with --build EARLIER_SHA LATER_SHA")
 
 
 if __name__ == "__main__":
