@@ -1578,6 +1578,45 @@ test("a pending approval with a clipped Signal recipient cannot authorize a fres
   assert.ok(wroteNothing());
 });
 
+for (const [network, id, visible] of [
+  ["WhatsApp", "@whatsapp_12025550123:example.org", "@whatsapp_1202"],
+  ["Telegram", "@telegram_123456789:example.org", "@telegram_1234"],
+  ["Telegram", "@telegram_deadbeef:example.org", "@telegram_dead"],
+] as const) {
+  test(`${network} approval keeps the clipped handle ${visible} visible`, async () => {
+    const name = "B".repeat(83);
+    const recipients = recipientsOf({
+      ...chatAt("room"),
+      network,
+      participants: [me, { id, name }],
+    });
+    assert.equal(recipients, `${name} (${visible}…`);
+    const line = await run(
+      call(describeSend, { arguments: { ...toAda, network, recipients } })
+    );
+    assert.ok(line.result._tag === "Success");
+    assert.ok(
+      line.result.success.summary.endsWith(`seen by ${recipients})`),
+      line.result.success.summary
+    );
+  });
+}
+
+test("a non-Signal approval hides clipped UUIDs after ordinary and underscored bridge prefixes", async () => {
+  const recipients =
+    "Ada (@whatsapp_abcdef12-…, Bea (@whatsapp_lid_12345678-1234-…, Cal (@my_bridge_aaaabbbb-4…";
+  const line = await run(
+    call(describeSend, { arguments: { ...toAda, recipients } })
+  );
+  assert.ok(line.result._tag === "Success");
+  assert.ok(
+    line.result.success.summary.endsWith(
+      "seen by Ada (incomplete WhatsApp id), Bea (incomplete WhatsApp id), Cal (incomplete WhatsApp id))"
+    ),
+    line.result.success.summary
+  );
+});
+
 test("a pending Signal summary never prints a clipped UUID or invents its reference", async () => {
   const prefix = "a".repeat(75);
   const partial = `${prefix} (@signal_aaaaaaaa-0000-…`;

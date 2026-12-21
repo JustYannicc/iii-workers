@@ -106,3 +106,24 @@ test("pending Signal groups hide recognizable UUID fragments but keep phone digi
     "a group of 3 besides the account: Ada (incomplete Signal id), Ada (incomplete Signal id), Ada (07912…"
   );
 });
+
+test("an unnamed member with a long UUID username keeps its masked bridge prefix and full-handle reference", () => {
+  const username = `@my_bridge_${uuid}:${"s".repeat(110)}.example.org`;
+  const recipients = recipientsOf({
+    account: "acc",
+    id: "room",
+    kind: "group",
+    network: "WhatsApp",
+    participant_count: 2,
+    participants: [{ id: "contact", username }],
+    title: "Group",
+    unread_count: 0,
+  });
+  const summary = seenBy("WhatsApp", recipients);
+  assert.ok(!summary.includes(uuid));
+  assert.match(
+    summary,
+    /^a group of 1 besides the account: @my_bridge_#69b26a8a71ab:s+… #[0-9a-f]{12}$/u
+  );
+  assert.equal(summary.split(": ")[1]?.length, 98);
+});
