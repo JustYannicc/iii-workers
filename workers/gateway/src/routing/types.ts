@@ -18,6 +18,8 @@ export interface Model {
   readonly model: string;
 }
 export interface Request {
+  /** Cancels a queue wait only, never a reservation or settlement write. */
+  readonly signal?: AbortSignal;
   readonly metered?: boolean;
   readonly provider?: string | undefined;
   readonly model: string;

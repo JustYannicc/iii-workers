@@ -8,6 +8,7 @@ import { bucketTime, quarter } from "ledger/contracts";
 import type { Turn } from "ledger/contracts";
 import { day, ingestion, initialize, retentionTime } from "ledger/ingest";
 
+import { admissionQuarter } from "./admission-quarter.ts";
 import type { AnswerUsage } from "./answer.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
 import { coverage } from "./usage-coverage.ts";
@@ -89,6 +90,20 @@ export const openOutbox = (generation: Generation) =>
     const lock = (bucket: number) =>
       sql`SELECT pg_advisory_xact_lock(173046, ${bucket / quarter}::integer)`;
 
+    const chooseQuarter = admissionQuarter(
+      history.time,
+      (bucket) =>
+        Effect.gen(function* openQuarter() {
+          yield* lock(bucket);
+          const closed =
+            yield* sql`SELECT 1 FROM ledger_intervals WHERE bucket=${bucket}`;
+          return closed.length === 0;
+        }),
+      (bucket) => {
+        history.lose(bucket);
+      }
+    );
+
     const begin = (
       ticket: Admission,
       team: string,
@@ -99,17 +114,7 @@ export const openOutbox = (generation: Generation) =>
       run(
         true,
         Effect.gen(function* admit() {
-          const bucket = bucketTime(yield* history.time);
-          yield* lock(bucket);
-          const closed =
-            yield* sql`SELECT 1 FROM ledger_intervals WHERE bucket=${bucket}`;
-          if (
-            closed.length ||
-            bucket !== bucketTime(yield* history.time) ||
-            bucket !== bucketTime(yield* Clock.currentTimeMillis)
-          ) {
-            return yield* invalid;
-          }
+          const bucket = yield* chooseQuarter;
           const delivery = yield* provisional(ticket, team, bucket, waitMs);
           const confirm = history.reserve(delivery, caller, evidence);
           yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
@@ -194,7 +199,11 @@ export const openOutbox = (generation: Generation) =>
         const pending =
           yield* sql`SELECT 1 FROM gateway_outbox WHERE bucket=${bucket} LIMIT 1`;
         const now = yield* history.time;
-        if (pending.length || bucket >= bucketTime(now)) {
+        if (
+          pending.length ||
+          bucket >= bucketTime(now) ||
+          history.confirming(now)
+        ) {
           return false;
         }
         const candidate = history.candidate();

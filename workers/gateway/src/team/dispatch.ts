@@ -106,6 +106,7 @@ const dispatch = (
   const request: Request = {
     // No paid dispatch policy is installed. Require quota before reservation.
     metered: false,
+    signal: output.signal,
     principal,
     // A stopped owner admits nothing more, a retry's re-admission included,
     // and does not ask Access first.
@@ -205,7 +206,7 @@ const dispatch = (
       let ticket = yield* router.admit(request, begin(admission)).pipe(
         close(fault, admission, "admission_unknown", () => admission.started),
         Effect.tapError((error) =>
-          admission.started
+          admission.started || output.signal.aborted
             ? Effect.void
             : recordDenial(services, request, queued, error)
         )

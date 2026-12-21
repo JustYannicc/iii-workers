@@ -13,14 +13,37 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { Schema } from "effect";
+import {
+  maxTeamRequestMs,
+  settlementBudgetMs,
+  flushAndSealBudgetMs,
+} from "ledger/request-lifetime";
 import { test } from "vitest";
 
+import { settings } from "../src/settings.ts";
 import {
   gatewayMode,
   managedConfig,
   TeamConfigInvalidError,
   teamConfig,
 } from "../src/team/config.ts";
+import { unresolvedDeadlineMs } from "../src/team/unresolved.ts";
+
+test("the team report allows for settlement and delivery after transport stops", () => {
+  assert.equal(settlementBudgetMs, 4 * unresolvedDeadlineMs);
+  assert.equal(
+    maxTeamRequestMs + settlementBudgetMs + flushAndSealBudgetMs,
+    3_900_000
+  );
+});
+
+test("personal streams retain their own 25 minute default and four hour limit", () => {
+  const decode = Schema.decodeUnknownSync(settings.schema);
+  assert.equal(decode({}).streamTotalMinutes, 25);
+  assert.equal(decode({ streamTotalMinutes: 240 }).streamTotalMinutes, 240);
+  assert.throws(() => decode({ streamTotalMinutes: 241 }));
+});
 
 test("personal is the default, team startup cannot silently fall back", () => {
   assert.equal(gatewayMode({}), "personal");
@@ -112,6 +135,31 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       GATEWAY_MODE: undefined,
       POOLS_SOCKET: managedSocket,
     };
+    for (const [index, read] of [
+      (overrides: NodeJS.ProcessEnv) => teamConfig({ ...env, ...overrides }),
+      (overrides: NodeJS.ProcessEnv) =>
+        managedConfig({ ...managed, ...overrides }),
+    ].entries()) {
+      assert.equal(read({}).totalMs, maxTeamRequestMs);
+      assert.equal(
+        read({ POOL_MAX_WAIT_MS: String(maxTeamRequestMs) }).maxWaitMs,
+        maxTeamRequestMs
+      );
+      assert.equal(
+        read({ POOL_TOTAL_MS: String(maxTeamRequestMs) }).totalMs,
+        maxTeamRequestMs
+      );
+      assert.equal(read({ POOL_TOTAL_MS: "1000" }).totalMs, 1000);
+      for (const setting of ["POOL_TOTAL_MS", "POOL_MAX_WAIT_MS"]) {
+        assert.throws(() => read({ [setting]: "3600001" }), {
+          name: "TeamConfigInvalidError",
+          message:
+            index === 1
+              ? "Invalid team gateway configuration"
+              : `Invalid team gateway configuration: ${setting} must be a whole number from 1 to 3600000`,
+        });
+      }
+    }
     assert.deepEqual(managedConfig(managed), {
       ...config,
       socket: managedSocket,
