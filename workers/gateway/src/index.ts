@@ -44,6 +44,7 @@ import { gatewayMode } from "./team/config.ts";
 import { teamForecastLive } from "./team/panel-forecast.ts";
 import { teamHealthLive } from "./team/panel-health.ts";
 import { teamPoolLive } from "./team/panel-pool.ts";
+import { teamToolsLive } from "./team/panel-tools.ts";
 import { teamUsageLive } from "./team/panel-usage.ts";
 import { notConfigured } from "./team/pending-sources.ts";
 import { conversation, turnLive } from "./turns.ts";
@@ -110,6 +111,7 @@ if (isMainThread) {
             capacitySampleLive,
             teamHealthLive,
             teamPoolLive,
+            teamToolsLive,
             teamUsageLive,
             teamForecastLive
           )

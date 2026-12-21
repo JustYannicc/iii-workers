@@ -8,11 +8,18 @@ import {
   teamForecast,
   teamHealth,
   teamPool,
+  teamTools,
 } from "../../../src/team/panels-contract.ts";
 import { freshRead } from "./fresh-read.ts";
 
 export const health = freshRead(
   teamHealth,
+  {},
+  (failure) => failure instanceof TeamNotConfigured
+);
+
+export const tools = freshRead(
+  teamTools,
   {},
   (failure) => failure instanceof TeamNotConfigured
 );

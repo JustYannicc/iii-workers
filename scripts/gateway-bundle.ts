@@ -47,6 +47,7 @@ const contracts = [
     files: [
       "src/status.ts",
       "src/status-unavailable.ts",
+      "src/tools.ts",
       "src/usage.ts",
       "src/view.ts",
       "src/forecast.ts",

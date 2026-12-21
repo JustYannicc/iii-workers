@@ -9,6 +9,7 @@ rules:
   - "!gateway::pool::mode"
   - "!gateway::team::health"
   - "!gateway::team::pool"
+  - "!gateway::team::tools"
   - "!gateway::team::usage"
   - "!gateway::team::forecast"
   - "!gateway::turn"

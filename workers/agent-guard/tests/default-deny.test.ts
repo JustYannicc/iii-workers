@@ -204,6 +204,7 @@ test.each([
   fn("gateway::team::health", "gateway", { readOnly: true }),
   fn("gateway::team::forecast", "gateway", { readOnly: true }),
   fn("gateway::team::pool", "gateway", { readOnly: true }),
+  fn("gateway::team::tools", "gateway", { readOnly: true }),
   fn("gateway::team::usage", "gateway", { readOnly: true }),
   fn("pools::status", "pools", { readOnly: true }),
 ])(

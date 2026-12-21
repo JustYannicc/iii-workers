@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 
+import {
+  closedWeeks,
+  reportClients,
+  unavailableWeek,
+} from "@iii-workers/pools-tools/report";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { forecast } from "health-contract/forecast";
@@ -13,11 +18,13 @@ import { teamUsage } from "../src/contracts.ts";
 import { teamForecastLive } from "../src/team/panel-forecast.ts";
 import { teamHealthLive } from "../src/team/panel-health.ts";
 import { teamPoolLive } from "../src/team/panel-pool.ts";
+import { teamToolsLive, toolsSource } from "../src/team/panel-tools.ts";
 import { teamUsageLive, usageSource } from "../src/team/panel-usage.ts";
 import {
   teamForecast,
   teamHealth,
   teamPool,
+  teamTools,
 } from "../src/team/panels-contract.ts";
 import { configured } from "./team-world.ts";
 
@@ -42,6 +49,15 @@ const panels = [
     source: status,
     input: {},
     answer: { asOf: null, providers: [], incidents: [] },
+  },
+  {
+    panel: teamTools,
+    source: toolsSource,
+    input: {},
+    answer: {
+      clients: reportClients,
+      weeks: closedWeeks(Date.UTC(2026, 3, 1)).map(unavailableWeek),
+    },
   },
   {
     panel: teamUsage,
@@ -85,6 +101,7 @@ for (const { panel, source, input, answer } of panels) {
       teamPoolLive,
       teamForecastLive,
       teamHealthLive,
+      teamToolsLive,
       teamUsageLive
     ).pipe(
       Layer.provide(configured),
@@ -139,7 +156,7 @@ for (const { panel, source, input, answer } of panels) {
     assert.deepEqual(asked, []);
   });
 
-  if (panel === teamPool || panel === teamForecast) {
+  if (panel === teamTools || panel === teamPool || panel === teamForecast) {
     test(`${panel.id} drops engine metadata when decoding`, () => {
       const decode = Schema.decodeUnknownSync(panel.json.input);
       assert.deepEqual(decode({ ...input, _caller_worker_id: marker }), input);
@@ -158,7 +175,7 @@ for (const { panel, source, input, answer } of panels) {
 
     test(`${panel.id} refuses a second extra field before calling the source`, async () => {
       const { result, asked } = await dispatch("browser:panel", {
-        extra: "unknown",
+        extra: marker,
       });
       assert.ok(
         result._tag === "Failure" && result.failure instanceof CallFailed
