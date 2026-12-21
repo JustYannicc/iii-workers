@@ -93,7 +93,7 @@ The team writer and Ledger’s report service must use the same fixed `LEDGER_ZO
 
 Keep the Ledger, Gateway and PostgreSQL clocks in sync. Ledger uses its own clock for release. If it runs ahead, the writer has less time to finish.
 
-A writer fault can leave a day missing. For example, a 100 ms pause just after an admission commits can leave a quarter unsealed, and a clock difference between Gateway and PostgreSQL at a quarter boundary can stop the writer. If a fault or backlog delays sealing beyond the budget, the day can still be missing at release time. A later read can show it as complete once the writer catches up.
+A writer fault can leave a day missing. For example, a lost delivery confirmation can leave a quarter unsealed. A slow clock check after admission can exclude a request from certification while still allowing the quarter to seal. If a fault or backlog delays sealing beyond the budget, the day can still be missing at release time. A later read can show it as complete once the writer catches up.
 
 The report uses `POOL_DATABASE_URL_FILE` even with maintenance off. A reporting role needs only SELECT on `ledger_intervals`. Each call opens a read-only session. The gateway name check is routing hygiene. Worker names do not authenticate callers. Ledger applies all withholding before returning a result.
 
