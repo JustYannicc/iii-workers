@@ -176,6 +176,22 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 
 Only the provisioner creates the four restart tables. The writer uses schema USAGE for them and needs schema CREATE for its other startup tables. It cannot delete restart data. Creating the tables establishes no coverage. Only the writer delivers administrative events. Access inserts through its view of the same queue. This profile grants no access to a separate grant executor. A separate drain role would also need SELECT on the account journal.
 
+## Writer, Access and audit connection limits
+
+A connection deadline covers checkout, including opening the socket. A separate timer closes an individual socket after the specified time without traffic. A read or write starts that timer again, including the send of COMMIT or ROLLBACK. A later checkout can use a new connection. Neither a route deadline nor time spent on earlier statements shortens the reply timer. PostgreSQL also enforces the server limits while it can run.
+
+| Client | Checkout | Connect | Lock wait | Statement | Idle in transaction | Socket silence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Writer and dedicated lease connection | 5 s | 5 s | 12 s | 15 s | 20 s | 16 s |
+| Access | 5 s | 5 s | Within statement | 5 s | 10 s | 11 s |
+| Audit delivery and audit health, separately | 1 s | 750 ms | 100 ms | 750 ms | 1 s | 1.5 s |
+
+The writer uses the same SQL client for route hooks, recovery, usage delivery, quarter seals and weekly reports. There is no new whole-transaction limit. With pause tolerance enabled, initial acquisition and renewal have their own connection. The existing renewal deadline stays at five seconds. Only a confirmed renewal permits work to resume.
+
+Startup fails closed. The writer process exits 1 on a database error preparing the lease. Its standard error names `WriterLeaseUnavailable`, the failed step (`create_lease_table` or `acquire`) and the reason (`timeout`, `connection`, `denied` or `other`). Packaged services discard that output. Check database availability, login rights and lease ownership before restarting. An unanswered acquisition may still have taken effect. Never clear the lease by hand.
+
+The 15 s unresolved-write watchdog starts with the admission, retry or settlement phase, before PostgreSQL times an individual statement. A frozen server may never run its timer. A phase still unresolved at its deadline stops the writer. Do not replay a write after losing its COMMIT reply. For an uncertain model policy change, run `pools admin models --url <same-origin>` and check the private audit log before deciding whether to submit another change.
+
 ## Check with synthetic data
 
 With `MANAGED_PG_BIN` set to the absolute PostgreSQL 18 bin directory, run `node workers/pools/tests/setup-postgres.ts` as a non-root user. It creates a disposable local cluster and checks restricted logins, repeated commands, denial cases and lease replacement. It stops the cluster and removes its files. This check does not exercise the packaged services, Linux identities, mounts or cloud infrastructure.
