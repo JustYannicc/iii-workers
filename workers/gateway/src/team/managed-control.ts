@@ -71,7 +71,7 @@ export const adminRoutes = (
     now: deps.now,
     maxReplyBytes: replyCap("/pool/v1/models/policy"),
   };
-  const signIn = signInSteps(sources.proxy);
+  const signIn = signInSteps(sources.proxy, sources.slots);
   return new Map<string, AdminRoute>([
     ["/access/v1/keys/list", route(deps, listKeysStep(sources.keys))],
     ["/access/v1/keys/revoke", route(deps, revokeKeyStep(sources.keys))],

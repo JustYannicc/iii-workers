@@ -48,6 +48,7 @@ export type Proxy = ControlInputs["proxy"];
 export const SLOTS = [
   { account: "slot-a", provider: "codex" },
   { account: "svc", provider: "gemini", service: true },
+  { account: "svc-codex", provider: "codex", service: true },
   { account: "old", provider: "codex", inactive: true },
 ] as const;
 export const AUTHORIZE = `https://auth.openai.com/oauth/authorize?${new URLSearchParams(

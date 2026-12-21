@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
+import { AccessVerificationError } from "access/client";
 import { Effect } from "effect";
 import * as Schema from "effect/Schema";
 import { SqlClient } from "effect/sql";
@@ -12,15 +13,17 @@ import { SignInBlockedError } from "../src/proxy/client.ts";
 import {
   ADMIN,
   AUTHORIZE,
+  byDefault,
   CALLBACK,
   DEVICE,
   each,
-  GONE,
+  ends,
   harness,
   MARKER,
   post,
+  stale,
 } from "./team-managed-admin-fixture.ts";
-import type { Proxy } from "./team-managed-admin-fixture.ts";
+import type { Proxy, Verify } from "./team-managed-admin-fixture.ts";
 
 const decodeState = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ state: Schema.String }))
@@ -41,6 +44,22 @@ const actions = {
   10: "sign-in.complete",
   15: "sign-in.status",
 } as const;
+
+// A table that refuses every row: the worker's create is a no-op.
+const refusing = () =>
+  Effect.gen(function* table() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE pool_admin_audit (pool text, actor text CHECK (false),
+      action text, account text, outcome text, at timestamptz)`;
+  });
+
+// Valid for start's two checks, gone from then on.
+const until: Verify = (session, call) => {
+  if (call <= 2) {
+    return byDefault(session, call);
+  }
+  throw new AccessVerificationError("denied");
+};
 
 test("rows 9, 10 and 15 refuse a device session with 403 and reach nothing of Proxy", async () => {
   await each(signInRows, async ([number, body]) => {
@@ -150,22 +169,6 @@ test("row 9 answers Proxy's refusals with fixed codes and journals them", async 
       "uncertain",
       1,
     ],
-    [
-      "a slot Proxy does not have",
-      { inventory: async () => await Promise.resolve([]) },
-      400,
-      '{"error":"invalid_request"}',
-      "refused",
-      0,
-    ],
-    [
-      "no inventory",
-      { inventory: async () => await Promise.reject(new Error(MARKER)) },
-      503,
-      '{"error":"managed_unavailable"}',
-      "refused",
-      0,
-    ],
   ];
   await each(cases, async ([name, proxy, code, body, outcome, starts]) => {
     const { calls, audit, logs } = await harness({ proxy }, async (path) => {
@@ -181,6 +184,49 @@ test("row 9 answers Proxy's refusals with fixed codes and journals them", async 
       name
     );
     assert.ok(!JSON.stringify([audit, logs]).includes(MARKER), name);
+  });
+});
+
+test("rows 9 and 10 refuse a slot the deployment does not sign in, before Proxy, and read no inventory first", async () => {
+  const bodies = [
+    [9, start("svc")],
+    [9, start("svc-codex")],
+    [10, complete(CALLBACK, "svc-codex")],
+    [9, start("old")],
+    [9, start("nobody")],
+    [10, complete(CALLBACK, "svc")],
+    [10, complete(CALLBACK, "nobody")],
+  ] as const;
+  await each(bodies, async ([number, body]) => {
+    const { calls } = await harness({}, async (path) => {
+      const answer = await post(path, number, ADMIN, body);
+      assert.equal(answer.status, 400, body);
+      assert.equal(answer.body, '{"error":"invalid_request"}');
+    });
+    assert.deepEqual(
+      [calls.signIn, calls.complete, calls.inventory],
+      [[], [], 0],
+      body
+    );
+  });
+  const started = await harness({}, async (path) => {
+    await post(path, 9, ADMIN, start());
+  });
+  assert.equal(started.calls.inventory, 0);
+});
+
+test("rows 9, 10 and 15 refuse a session that ends between the two checks, or that has expired", async () => {
+  await each([ends, stale], async (verify) => {
+    await each(signInRows, async ([number, body]) => {
+      const { calls } = await harness({ verify }, async (path) => {
+        const answer = await post(path, number, ADMIN, body);
+        assert.ok([401, 403].includes(answer.status), `row ${number}`);
+      });
+      assert.deepEqual(
+        [calls.signIn, calls.complete, calls.pending, calls.inventory],
+        [[], [], [], 0]
+      );
+    });
   });
 });
 
@@ -214,8 +260,8 @@ test("row 10 refuses a callback that is not the provider's exact loopback callba
   });
 });
 
-test("row 10 answers blocked, uncertain or not yet connected as the contract says", async () => {
-  const cases: [string, Partial<Proxy>, number, string][] = [
+test("row 10 answers blocked or uncertain as the contract says, and a confirmed write as 200", async () => {
+  const cases: [string, Partial<Proxy>, number, string, string][] = [
     [
       "blocked",
       {
@@ -224,6 +270,7 @@ test("row 10 answers blocked, uncertain or not yet connected as the contract say
         },
       },
       409,
+      '{"error":"blocked"}',
       "blocked",
     ],
     [
@@ -234,6 +281,7 @@ test("row 10 answers blocked, uncertain or not yet connected as the contract say
         },
       },
       502,
+      '{"error":"outcome_unknown"}',
       "uncertain",
     ],
     [
@@ -244,33 +292,49 @@ test("row 10 answers blocked, uncertain or not yet connected as the contract say
             { account: "slot-a", provider: "codex", connected: false },
           ]),
       },
-      400,
-      "refused",
+      200,
+      '{"connected":false}',
+      "ok",
+    ],
+    [
+      "stored, inventory unreadable",
+      { inventory: async () => await Promise.reject(new Error(MARKER)) },
+      200,
+      '{"connected":false}',
+      "ok",
     ],
   ];
-  await each(cases, async ([name, proxy, code, outcome]) => {
+  await each(cases, async ([name, proxy, code, body, outcome]) => {
     const { audit } = await harness({ proxy }, async (path) => {
       const answer = await post(path, 10, ADMIN, complete());
+      assert.equal(answer.status, code, name);
+      assert.equal(answer.body, body, name);
       assert.ok(!answer.text.includes(MARKER), name);
-      if (name === "stored, not yet connected") {
-        assert.equal(answer.status, 502, name);
-      } else {
-        assert.equal(answer.status, code, name);
-      }
     });
     assert.deepEqual(
       audit.map((row) => row.outcome),
-      [name === "stored, not yet connected" ? "uncertain" : outcome],
+      [outcome],
       name
     );
   });
 });
 
+test("a stored credential whose journal row cannot be written answers 502, never 503", async () => {
+  const { calls } = await harness({ before: refusing }, async (path) => {
+    const stored = await post(path, 10, ADMIN, complete());
+    assert.equal(stored.status, 502);
+    assert.equal(stored.body, '{"error":"outcome_unknown"}');
+    const begun = await post(path, 9, ADMIN, start());
+    assert.equal(begun.status, 503);
+  });
+  assert.equal(calls.complete.length, 1);
+});
+
 test("an administrator session that ends between start and complete gets 401 at complete; Proxy receives nothing", async () => {
-  const { calls } = await harness({}, async (path) => {
+  const { calls } = await harness({ verify: until }, async (path) => {
     const begun = await post(path, 9, ADMIN, start());
     assert.equal(begun.status, 200);
-    const ended = await post(path, 10, GONE, complete());
+    const ended = await post(path, 10, ADMIN, complete());
     assert.equal(ended.status, 401);
   });
   assert.equal(calls.signIn.length, 1);
@@ -300,9 +364,18 @@ const journal =
             CASE WHEN ${reconciled}::text IS NULL THEN NULL
               ELSE TIMESTAMPTZ '2026-01-01 00:00:40+00' + ${index} * INTERVAL '1 minute' END)`;
       }
-      // Another pool's unresolved row never counts.
+      // Another pool's rows never count: an open one, an unreconciled
+      // uncertain one and an applied one later than every row above.
       yield* sql`INSERT INTO pool_account_audit (id, pool, generation, account, operation)
         VALUES (${randomUUID()}, 'another-pool', 1, 'slot-a', 'account.sign_in')`;
+      yield* sql`INSERT INTO pool_account_audit
+        (id, pool, generation, account, operation, outcome, resolved_at)
+        VALUES (${randomUUID()}, 'pool-b', 1, 'slot-a', 'account.sign_in', 'uncertain',
+          TIMESTAMPTZ '2027-01-01 00:00:00+00')`;
+      yield* sql`INSERT INTO pool_account_audit
+        (id, pool, generation, account, operation, outcome, resolved_at)
+        VALUES (${randomUUID()}, 'pool-c', 1, 'slot-a', 'account.sign_in', 'applied',
+          TIMESTAMPTZ '2027-01-01 00:00:00+00')`;
     });
 
 const readState = async (
@@ -346,6 +419,14 @@ test("row 15: an open journal entry is pending, not uncertain; only an unreconci
     ],
     ["applied", [["account.sign_in", "applied", null]], "connected"],
     ["failed", [["account.sign_in", "failed", null]], "disconnected"],
+    [
+      "applied, then a failed refresh",
+      [
+        ["account.sign_in", "applied", null],
+        ["refresh", "failed", null],
+      ],
+      "connected",
+    ],
   ];
   await each(cases, async ([name, rows, want]) => {
     const { state, audit } = await readState(rows);
@@ -363,10 +444,10 @@ test("row 15: Proxy's pending flag is pending, and connected means connected now
     signInPending: async () => await Promise.resolve(true),
   });
   assert.equal(pending.state, "pending");
-  const stale = await readState([["account.sign_in", "applied", null]], {
+  const stalled = await readState([["account.sign_in", "applied", null]], {
     inventory: disconnected,
   });
-  assert.equal(stale.state, "disconnected");
+  assert.equal(stalled.state, "disconnected");
   const otherProvider = await readState(
     [["account.sign_in", "applied", null]],
     {
@@ -380,13 +461,16 @@ test("row 15: Proxy's pending flag is pending, and connected means connected now
 });
 
 test("row 15 refuses a slot it does not sign in, and answers 503 when Proxy cannot say", async () => {
-  await each(["svc", "old", "nobody", "Slot-A"], async (account) => {
-    const { calls } = await harness({ before: journal([]) }, async (path) => {
-      const answer = await post(path, 15, ADMIN, status(account));
-      assert.equal(answer.status, 400, account);
-    });
-    assert.deepEqual(calls.pending, [], account);
-  });
+  await each(
+    ["svc", "svc-codex", "old", "nobody", "Slot-A"],
+    async (account) => {
+      const { calls } = await harness({ before: journal([]) }, async (path) => {
+        const answer = await post(path, 15, ADMIN, status(account));
+        assert.equal(answer.status, 400, account);
+      });
+      assert.deepEqual(calls.pending, [], account);
+    }
+  );
   const { audit } = await harness(
     {
       before: journal([]),
