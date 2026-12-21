@@ -50,7 +50,7 @@ def build(work: Path) -> str:
     return BACKEND
 
 
-def prepare(host: Path) -> None:
+def prepare(host: Path, ca: Path) -> None:
     """Create synthetic task inputs and the persisted engine/vault directories."""
     inputs = host / "inputs"
     if not host.is_absolute() or not inputs.is_dir():
@@ -70,7 +70,7 @@ def prepare(host: Path) -> None:
         "route": "proof",
         "port": 19080,
         "exits": {"exit-a": ["192.0.2.9"]},
-        "hosts": ["provider.example.test"],
+        "hosts": ["chatgpt.com"],
     }
     watch = {
         "delivery": None,
@@ -99,11 +99,26 @@ def prepare(host: Path) -> None:
         child = engine / name
         child.mkdir(mode=0o700)
         os.chown(child, 10001, -1)
-    (engine / "state/proof-vault.json").write_text(
-        json.dumps({"ref-a1": "empty", "ref-a2": "empty"}), encoding="utf-8"
-    )
-    (engine / "state/proof-vault.json").chmod(0o600)
-    os.chown(engine / "state/proof-vault.json", 10001, -1)
+    state = engine / "state"
+    vault_file = state / "proof-vault.json"
+    subprocess.run(["node", HERE / "records.mjs", inputs / "vault.key", vault_file],
+                   capture_output=True, check=True)
+    values = json.loads(vault_file.read_bytes())
+    os.chown(vault_file, 10001, -1)
+    # Only this disposable runner trusts the test CA. Only the fixture
+    # container sees the leaf key. Neither key is built into an image.
+    ext = ca / "usage.ext"
+    ext.write_text("subjectAltName=DNS:chatgpt.com\nextendedKeyUsage=serverAuth\n")
+    subprocess.run(["openssl", "req", "-new", "-newkey", "ec", "-pkeyopt",
+                    "ec_paramgen_curve:prime256v1", "-nodes", "-subj", "/CN=UsageFixture",
+                    "-keyout", state / "usage.key", "-out", ca / "usage.csr"],
+                   capture_output=True, check=True)
+    subprocess.run(["openssl", "x509", "-req", "-in", ca / "usage.csr", "-CA", ca / "ca.crt",
+                    "-CAkey", ca / "ca.key", "-CAcreateserial", "-days", "1", "-extfile", ext,
+                    "-out", state / "usage.crt"], capture_output=True, check=True)
+    for path in (state / "usage.key", state / "usage.crt"):
+        path.chmod(0o600)
+        os.chown(path, 10001, -1)
 
     created_at = "2026-01-01T00:00:00Z"
     key = secrets.token_bytes(32)
@@ -123,8 +138,8 @@ def prepare(host: Path) -> None:
             "updated_at": created_at,
             "last_resolved_at": None,
             "last_resolved_by": None,
-            "hint": "empty",
-            "fingerprint": fingerprint(b"empty"),
+            "hint": "fixture",
+            "fingerprint": fingerprint(values[reference].encode()),
             "nonce": "",
             "ciphertext": "",
             "backend": {"worker": BACKEND, "reference": reference},

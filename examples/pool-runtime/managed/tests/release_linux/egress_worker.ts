@@ -1,12 +1,14 @@
-// A local-only route worker for managed image proof. It opens no sockets and
-// returns reserved documentation addresses, never a live exit-node identity.
+// This synthetic route terminates only loopback usage checks.
 import { registerWorker } from "iii-sdk";
+
+import { serveUsage } from "./usage.mjs";
 
 const route = "proof";
 const exit = "exit-a";
 const directAddress = "192.0.2.10";
 const addressSeen = "192.0.2.9";
 const port = 19080;
+serveUsage(port);
 const since = Date.now();
 const worker = registerWorker(process.env.III_URL, {
   enableMetricsReporting: false,

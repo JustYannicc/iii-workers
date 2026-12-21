@@ -24,7 +24,7 @@ def processes(project):
             for row in json.loads(run("docker", "inspect", *ids))}
 
 
-def verify(project, images, task, revision, engine):
+def verify(project, images, task, revision, engine, sampling):
     active = processes(project)
     assert set(active) == set(IDENTITIES) and len(containers(project)) == len(active)
     overlay = json.loads((task / "task.json").read_bytes())["services"]
@@ -44,6 +44,17 @@ def verify(project, images, task, revision, engine):
         assert run(*execute, "id", "-u") == uid and run(*execute, "id", "-g") == gid
         assert set(run(*execute, "id", "-G").split()) == {gid}
         mounts = {m["Destination"]: m for m in row["Mounts"]}
+        env = dict(entry.split("=", 1) for entry in config["Env"])
+        assert env.get("POOL_PROXY_SNAPSHOT") == ("1" if role == "proxy" else None)
+        for setting, target, source, path in (
+            ("POOLS_EXPECTED_INVENTORY_FILE", "/inventory", "inventory", "/inventory/expected.json"),
+            ("POOLS_SAMPLER_DATABASE_URL_FILE", "/identity/sampler.dsn", "sampler.dsn", "/identity/sampler.dsn"),
+        ):
+            if role == "pools" and sampling:
+                assert env[setting] == path and mounts[target]["Source"] == str(task / source)
+                assert not mounts[target]["RW"]
+            else:
+                assert setting not in env and target not in mounts
         assert "/var/run/docker.sock" not in mounts
         assert not any(p == "/opt" or p.startswith(("/opt/pool/worker", "/opt/pool/project/workers")) for p in mounts)
         for m in overlay[role]["volumes"]:
@@ -76,6 +87,7 @@ def verify(project, images, task, revision, engine):
             assert host["NetworkMode"] == "container:" + active["engine"]["Id"]
     print("Six running image IDs verified, Gateway stopped, identities, mounts and socket ACLs verified")
     verify_tracking(active["engine"]["Id"])
+    return active["pools"]["Id"]
 
 
 def verify_tracking(engine):
@@ -109,7 +121,7 @@ def alarm(value, watch, now):
 
 
 @contextmanager
-def observe(project, task, image):
+def observe(project, task, image, after):
     base = task / "readers.json"
     base.write_text(json.dumps({"services": {
         name + "-observer": {"image": image, "network_mode": "none", "entrypoint": ["sleep", "infinity"]}
@@ -129,16 +141,17 @@ def observe(project, task, image):
                 result = subprocess.run([*dc, "exec", "-T", reader, "cat", "/health/" + leaf + ".json"],
                                         capture_output=True, timeout=10, check=False)
                 if result.returncode == 0:
-                    break
+                    value = json.loads(result.stdout)
+                    if name != "watch" or value["checkedAt"] >= after:
+                        break
                 assert time.monotonic() < deadline
                 time.sleep(0.5)
-            value = json.loads(result.stdout)
             now = time.time_ns() // 1000000
             watch = name == "watch"
             assert type(value["healthy"]) is bool
             verdict = alarm(value, watch, now)
             print("External reader", leaf, verdict)
-            assert verdict == "ok" or (watch and verdict == "unhealthy")
+            assert verdict == ("unhealthy" if watch and not after else "ok")
             # Fault the reader input only. Do not modify files the service owns.
             assert alarm(None, watch, now) == "missing"
             assert alarm(value, watch, now + 121000) == "stale"

@@ -12,7 +12,7 @@ from managed import installed
 from managed.docker_task import DockerTask
 
 
-def diagnose(host, task):
+def diagnose(host, task, mode):
     manifest = installed.read_json(root / "release.json")
     images = manifest["images"]
     os.environ["POOLS_IMAGE"] = images["pools"]
@@ -20,14 +20,15 @@ def diagnose(host, task):
                           installed.read_json(host / "limits.json"))
     config = host / "diagnostic.json"
     config.write_text(json.dumps(base))
-    driver = DockerTask(config, host / "inputs", task, "proof", 90000)
+    driver = DockerTask(config, host / "inputs", task, "proof", 90000,
+                        sampling=mode == "--sampling-inputs", snapshot_only=mode == "--snapshot-only")
     driver.preflight()
     print("Separate diagnostic preflight passed")
 
 
 if __name__ == "__main__":
     try:
-        diagnose(Path(sys.argv[1]), Path(sys.argv[2]))
+        diagnose(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
     except Exception as error:
         print("Diagnostic preflight:", type(error).__name__)
         for frame, line in traceback.walk_tb(error.__traceback__):
