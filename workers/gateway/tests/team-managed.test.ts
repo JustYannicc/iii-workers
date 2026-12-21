@@ -372,7 +372,6 @@ test("a personal proxy key cannot reach dispatch, the outbox or personal turn ev
             return await Promise.resolve(Response.json({}));
           },
         },
-        readCatalog: async () => await Promise.resolve([]),
         run: async (task, signal) => await run(task, { signal }),
         reserve: { tokens: 10, micros: 10, basisPoints: 10 },
       });
