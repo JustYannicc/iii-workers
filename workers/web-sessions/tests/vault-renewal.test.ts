@@ -123,7 +123,11 @@ for (const anotherRenewal of [false, true]) {
           if (checks === 2) {
             renewing.resolve(true);
             await resume.promise;
-          } else if (checks === 3 && anotherRenewal) {
+            return new Response(
+              `${success}<script>localStorage.setItem("source", "renewed");</script>`
+            );
+          }
+          if (checks === 3 && anotherRenewal) {
             return new Response("Signed out");
           }
         }
@@ -149,7 +153,14 @@ for (const anotherRenewal of [false, true]) {
         const checked = yield* call(check, who);
         const saved = h.kept.get("stand-in/personal");
         resume.resolve(true);
-        return { before, checked, saved, cart: yield* Fiber.join(cart) };
+        const outcome = yield* Fiber.join(cart);
+        return {
+          before,
+          checked,
+          saved,
+          cart: outcome,
+          after: yield* call(listAccounts, {}),
+        };
       })
     );
     assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -165,6 +176,17 @@ for (const anotherRenewal of [false, true]) {
     }
     assert.ok(cart._tag === "Success", JSON.stringify(cart));
     assert.equal(carts, 2);
+    const [current] = result.success.after.accounts;
+    assert.equal(current?.state, "connected");
+    assert.ok(
+      current.checked_at !== undefined && checked.checked_at !== undefined
+    );
+    assert.ok(current.checked_at >= checked.checked_at);
+    assert.equal(
+      h.kept.get("stand-in/personal")?.storage["https://shop.example.com"]
+        ?.source,
+      "renewed"
+    );
   });
 }
 

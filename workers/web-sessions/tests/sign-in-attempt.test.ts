@@ -6,15 +6,105 @@ import { test } from "vitest";
 
 import { AccountNotFound, webSession } from "../src/connect-contracts.ts";
 import { connectSessions } from "../src/connect-store.ts";
-import { listAccounts, register, signIn } from "../src/contracts.ts";
+import { listAccounts, register, signIn, signOut } from "../src/contracts.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { fakeSecrets } from "../src/testing/secrets.ts";
-import { harness, until } from "./harness.ts";
+import { asWorker, harness, until } from "./harness.ts";
 import { describeStandIn } from "./stand-in/site.ts";
 
 const account = { account: "personal", site: "stand-in" };
 const site = describeStandIn("https://shop.example.com");
 const signedIn = '<main data-user="personal">Account</main>';
+
+test("the site owner sees the account while only managers see tab results", async () => {
+  const browser = fakeBrowser({
+    send: async () => await Promise.resolve(new Response(signedIn)),
+  });
+  browser.person = async () => await Promise.resolve(true);
+  const h = harness({
+    browser,
+    caller: "shop",
+    owners: { "stand-in": "shop" },
+  });
+  await Effect.runPromise(
+    Effect.gen(function* visibility() {
+      yield* call(register, site);
+      const started = yield* asWorker(call(signIn, account));
+      const listed = call(listAccounts, {});
+      const manager = yield* until(
+        "the manager to see the result",
+        asWorker(listed),
+        (out) => out.accounts[0]?.sign_ins?.length === 1
+      );
+      const owner = yield* listed;
+      assert.deepEqual(manager.accounts[0]?.sign_ins, [
+        { id: started.sign_in_id, state: "connected" },
+      ]);
+      assert.equal(owner.accounts[0]?.state, "connected");
+      assert.equal(owner.accounts[0]?.sign_ins, undefined);
+      yield* asWorker(call(signOut, account));
+      const next = yield* asWorker(call(signIn, account));
+      const again = yield* until(
+        "a new sign-in after forgetting the first",
+        asWorker(listed),
+        (out) => out.accounts[0]?.state === "connected"
+      );
+      assert.deepEqual(again.accounts[0]?.sign_ins, [
+        { id: next.sign_in_id, state: "connected" },
+      ]);
+    }).pipe(Effect.provide(h.worker))
+  );
+});
+
+test("an older timeout checked after a newer success leaves both outcomes intact", async () => {
+  const checking = Promise.withResolvers<true>();
+  const resume = Promise.withResolvers<true>();
+  let first = true;
+  const browser = fakeBrowser({
+    send: async (url) => {
+      if (first && url.pathname === "/account") {
+        first = false;
+        checking.resolve(true);
+        await resume.promise;
+        return new Response("Signed out");
+      }
+      return new Response(signedIn);
+    },
+  });
+  browser.person = async () => await Promise.resolve(!first);
+  const h = harness({ browser });
+  const result = await h.run(
+    Effect.gen(function* overlap() {
+      yield* call(register, site);
+      const retired = yield* call(signIn, account);
+      yield* Effect.promise(async () => await checking.promise);
+      const latest = yield* call(signIn, account);
+      const before = yield* until(
+        "the newer tab to connect",
+        call(listAccounts, {}),
+        (out) => out.accounts[0]?.state === "connected"
+      );
+      resume.resolve(true);
+      yield* until(
+        "both tabs to close",
+        Effect.sync(() => browser.opened.open),
+        (open) => open === 0
+      );
+      return { before, after: yield* call(listAccounts, {}), retired, latest };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { before, after, retired, latest } = result.success;
+  assert.deepEqual(before.accounts[0]?.sign_ins, [
+    {
+      id: retired.sign_in_id,
+      state: "needs_person",
+      why: "sign_in_incomplete",
+    },
+    { id: latest.sign_in_id, state: "connected" },
+  ]);
+  assert.deepEqual(after, before);
+});
 
 for (const outcome of ["success", "failure"]) {
   test(`replacing a sign-in during verification discards the old tab's ${outcome}`, async () => {
