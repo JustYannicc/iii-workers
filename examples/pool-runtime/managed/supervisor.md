@@ -115,7 +115,7 @@ Expect exit zero. A forced stop is a failure. If Watch cannot confirm a clean dr
 
 ### Automatic replacement after a serving fault
 
-The supported ways to stop a managed pool are to stop the foreground supervisor or the task. Signalling the writer process directly bypasses stop recording and may be followed by an automatic restart. A writer ended by the freshness watchdog is not restarted automatically until both the declared freshness deadline and the task stop marker are available.
+The supported ways to stop a managed pool are to stop the foreground supervisor or the task. Signalling the writer process directly bypasses the task wrapper’s stop recording and may be followed by an automatic restart. A writer ended by the freshness watchdog is not restarted automatically until both the declared freshness deadline and the task stop marker are available.
 
 Only a previously serving task with a verified writer fault can be replaced. The supervisor closes readiness, checks the original containers, drains the other services and confirms removal before starting another project. A stop request, competing owner, missing evidence, unverified shutdown, operator record failure or failed startup keeps the pool down. Never start a second supervisor while the first is checking the database.
 
