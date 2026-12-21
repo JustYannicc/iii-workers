@@ -281,6 +281,10 @@ Watch starts 36 days before the most recent UTC quarter-hour boundary and reads 
 | 3,456 sealed quarters with 96 MiB of certificate and cell JSON | About 28 KiB per quarter across all teams and models |
 | V8 worker limits of 1,280 MiB old generation and 32 MiB young generation | Watch refuses to start the read if process flags raise the effective heap ceiling above 1,376 MiB. Native buffers and the rest of the process are outside these limits. |
 
+Count every account and model pair as a route, including its full set of windows. In synthetic PostgreSQL captures with 16-byte model names, 14 routes with 68 windows used 21,512 bytes including proof. Five unmeasured slots added 112 bytes and no windows. At 19 routes with 78 windows the row used 25,376 bytes. At 30 routes with six windows each it used 55,122 bytes, below half the 128 KiB limit.
+
+At one capture per minute, the window budget fits 30,502 minutes at 68 windows per capture (about 21 days) or 11,523 minutes at 180 windows (about eight days). If a row or the cumulative count exceeds its limit, Watch withholds the forecast, gauges and monitor plan until the full history in range fits again.
+
 These are refusal thresholds. A read can hit the heap or time limit first. A failed read gives no partial estimate. Check the minute tick's wide event for `planningFailure` set to `size_limit` or `timeout`. On either failure, `watch.planningAvailable` is false. Budget and reserve warnings get no new evidence of a breach or recovery. Other alarms still run and the next minute retries.
 
 With or without delivery, two consecutive failed checks in the same monitor generation set `healthy` to false. This includes an unavailable plan, an error reading failure counts, a failed incident write or a skipped alarm evaluation. An unsealed quarter provides no failure-rate evidence and cannot advance recovery. An empty result by itself is not a failed check. The first complete check restores the current capacity result. Neither correction advances `checkedAt`. A check that cannot publish a sample leaves the old one to expire.
