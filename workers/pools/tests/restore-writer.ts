@@ -176,9 +176,14 @@ const exercise = async (drill: Drill, stage: Stage) => {
   if (stage === "pending") {
     // The tripwire accepts the opening slot. The verifier still holds
     // pending losses. The preceding drain capture cannot cover a takeover.
-    run("capture", "scenario", "invalid_snapshot");
+    run("capture", "scenario", "pending_opening_loss");
     run("check", "scenario", "state_mismatch");
     await boundaries(drill, open);
+    await query("scenario", "DELETE FROM ledger_intervals");
+    run("capture", "scenario", "invalid_snapshot");
+    // The cutoff check runs before comparison for an unpaired open quarter.
+    await query("scenario", "DELETE FROM ledger_usage_losses");
+    run("capture", "scenario", "after_cutoff");
     return;
   }
   drill.clear();

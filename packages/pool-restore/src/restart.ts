@@ -53,7 +53,14 @@ const orderedRanges = (ranges: Restart["ranges"]) =>
     return range.opening === undefined || range.first === range.through;
   });
 
-const closedRanges = (data: Restart, fence: number, intervalDays: number) => {
+type Range = Restart["ranges"][number];
+
+const validRanges = (
+  data: Restart,
+  fence: number,
+  intervalDays: number,
+  pending: Range | undefined
+) => {
   // A sweep may have removed the beginning of a range. Its end stays
   // pinned until the last covered quarter expires.
   const oldest = Math.ceil((fence - intervalDays * day) / quarter) * quarter;
@@ -64,10 +71,11 @@ const closedRanges = (data: Restart, fence: number, intervalDays: number) => {
       range.generation > data.writer.generation ||
       range.first < next ||
       range.through < Math.max(oldest, range.first) ||
-      range.finalizedAt === null ||
-      range.finalizedAt < range.through + quarter ||
-      range.finalizedAt > fence ||
-      range.finalizedAt > range.first + 30 * day
+      (range !== pending &&
+        (range.finalizedAt === null ||
+          range.finalizedAt < range.through + quarter ||
+          range.finalizedAt > fence ||
+          range.finalizedAt > range.first + 30 * day))
     ) {
       return false;
     }
@@ -93,10 +101,15 @@ const closedRanges = (data: Restart, fence: number, intervalDays: number) => {
 
 // Before the first whole tracked quarter there can be no restart
 // history. A takeover with a reserved loss still needs reconciliation.
-const cursorMatches = (data: Restart, fence: number) => {
+const cursorMatches = (
+  data: Restart,
+  fence: number,
+  pending: Range | undefined
+) => {
   const open = Math.floor(fence / quarter) * quarter;
   const { first, next } = data.cursor;
   return (
+    pending !== undefined ||
     next === open ||
     (first === open + quarter &&
       next === first &&
@@ -106,26 +119,42 @@ const cursorMatches = (data: Restart, fence: number) => {
   );
 };
 
-// A signed, identical pair can still describe an unfinished takeover.
-// Only the closed, reconciled ranges may explain absent seals.
-export const matchedRestart = (
+// A takeover reserves the opening quarter and advances the cursor in one
+// transaction. The next writer can inherit that reservation until close.
+const pendingOpening = (data: Restart, fence: number) => {
+  const last = data.ranges.at(-1);
+  const open = Math.floor(fence / quarter) * quarter;
+  return last?.opening === true &&
+    last.finalizedAt === null &&
+    (last.through === open || last.through === open - quarter) &&
+    data.cursor.next === last.through + quarter
+    ? last
+    : undefined;
+};
+
+const validStart = (
+  firstBucket: number,
+  first: number,
+  cursor: Restart["cursor"]
+) => first >= firstBucket && first === cursor.first && first <= cursor.next;
+
+export const restartState = (
   expected: Restart | undefined,
   actual: Restart | undefined,
   coverage: Coverage,
   telemetry: Telemetry,
   fence: number,
   now: number
-) => {
+): "closed" | "pending" | "invalid" => {
   const first = coverage.restartFrom;
   if (!expected || !actual || first === undefined) {
-    return !expected && !actual && first === undefined;
+    return !expected && !actual && first === undefined ? "closed" : "invalid";
   }
   const { cursor, writer: owner } = expected;
-  return (
-    first >= coverage.firstBucket &&
-    first === cursor.first &&
-    first <= cursor.next &&
-    cursorMatches(expected, fence) &&
+  const pending = pendingOpening(expected, fence);
+  const valid =
+    validStart(coverage.firstBucket, first, cursor) &&
+    cursorMatches(expected, fence, pending) &&
     owner.poolHash ===
       createHash("sha256").update(coverage.pool).digest("hex") &&
     owner.generation === cursor.generation &&
@@ -133,9 +162,12 @@ export const matchedRestart = (
     canonical(expected) === canonical(actual) &&
     reconciled(expected, telemetry, first) &&
     orderedRanges(expected.ranges) &&
-    closedRanges(expected, fence, coverage.intervalDays) &&
+    validRanges(expected, fence, coverage.intervalDays, pending) &&
     expected.losses.every(
       (row) => row.bucket >= now - coverage.intervalDays * day
-    )
-  );
+    );
+  if (!valid) {
+    return "invalid";
+  }
+  return pending ? "pending" : "closed";
 };

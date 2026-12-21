@@ -10,7 +10,7 @@ import type { Restart } from "pool-restore/telemetry";
 import { address } from "../setup/address.ts";
 import { privatePath } from "./files.ts";
 import { inventory } from "./inventory.ts";
-import { isolated, reader } from "./session.ts";
+import { isolated, IsolationHold, reader } from "./session.ts";
 
 // Share the library's projections verbatim. The surrounding transaction
 // belongs to this command, across all reads and both isolation checks.
@@ -80,7 +80,7 @@ const extract = (
     const sql = yield* SqlClient.SqlClient;
     yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     yield* reader(database);
-    const databaseTimeMs = yield* isolated;
+    const databaseTimeMs = yield* isolated("before");
     const { coverage } = policy;
     if (databaseTimeMs < fence || databaseTimeMs - fence > policy.maxAgeMs) {
       return yield* Effect.fail("database_clock");
@@ -108,7 +108,7 @@ const extract = (
         ? base
         : { ...base, restart: yield* read<Restart>("restart") };
     const access = full ? yield* readAccess() : undefined;
-    const end = yield* isolated;
+    const end = yield* isolated("after");
     if (end < databaseTimeMs || end - fence > policy.maxAgeMs) {
       return yield* Effect.fail("database_clock");
     }
@@ -122,7 +122,6 @@ const extract = (
 
 const failures = Schema.is(
   Schema.Literals([
-    "database_not_isolated",
     "missing_or_live_lease",
     "missing_access_history",
     "after_cutoff",
@@ -169,5 +168,8 @@ export const snapshot = async (
     return result.value;
   }
   const reason = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+  if (reason instanceof IsolationHold) {
+    return { hold: `database_not_isolated\n${reason.line()}` };
+  }
   return { hold: failures(reason) ? reason : "database_read_failed" };
 };

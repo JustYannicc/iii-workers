@@ -4,11 +4,12 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { test } from "vitest";
 
 import {
+  compareManagedUsage,
   telemetryMessage,
   telemetryScope,
   verifyTelemetry,
 } from "../src/telemetry.ts";
-import type { Restart } from "../src/telemetry.ts";
+import type { Restart, Telemetry } from "../src/telemetry.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
 const quarter = 900_000;
@@ -177,4 +178,118 @@ test("a loss cannot use an admission quarter's generation to switch ranges", () 
     );
     assert.equal(check({ ...data, restart: { ...restart, losses } }), "hold");
   }
+});
+
+const pending = {
+  ...opening,
+  first: end,
+  through: end,
+  finalizedAt: null,
+};
+const reserved = snapshot([pending]);
+const current = {
+  ...reserved.restart,
+  cursor: { ...reserved.restart.cursor, next: end + quarter },
+};
+const captureReason = (
+  restart: Restart,
+  telemetry: Telemetry = reserved.telemetry,
+  mode: "capture" | "managed" = "capture"
+) => {
+  const message = telemetryMessage(cutoff, coverage, telemetry, restart);
+  const signature = sign(null, Buffer.from(message), privateKey).toString(
+    "hex"
+  );
+  const result = compareManagedUsage(
+    trust,
+    { message, signature },
+    coverage,
+    { leasePresent: true, restart, telemetry },
+    mode
+  );
+  assert.equal(result.status, "hold");
+  return result.reasons;
+};
+
+test("only capture distinguishes a paired pending opening before and just after the boundary", () => {
+  const previous = snapshot([
+    { ...pending, first: end - quarter, through: end - quarter },
+  ]);
+  for (const [restart, telemetry] of [
+    [current, reserved.telemetry],
+    [previous.restart, previous.telemetry],
+  ] as const) {
+    assert.deepEqual(captureReason(restart, telemetry), [
+      "pending_opening_loss",
+    ]);
+    assert.deepEqual(captureReason(restart, telemetry, "managed"), [
+      "invalid_snapshot",
+    ]);
+    assert.equal(check({ ...reserved, restart, telemetry }), "hold");
+  }
+});
+
+test("a pending opening cannot hide a missing prior seal", () => {
+  const { telemetry } = reserved;
+  const seals = telemetry.seals.slice(1);
+  assert.deepEqual(
+    captureReason(current, {
+      ...telemetry,
+      seals,
+      counts: { ...telemetry.counts, seals: seals.length },
+    }),
+    ["invalid_snapshot"]
+  );
+});
+
+test("a pending opening with a deleted loss is invalid", () => {
+  assert.deepEqual(
+    captureReason({
+      ...current,
+      losses: [],
+      counts: { ...current.counts, losses: 0 },
+    }),
+    ["invalid_snapshot"]
+  );
+});
+
+test("a pending opening with a cursor one quarter off is invalid", () => {
+  assert.deepEqual(captureReason(reserved.restart), ["invalid_snapshot"]);
+});
+
+test("two pending opening quarters are invalid even with both loss rows", () => {
+  const both = snapshot([
+    { ...pending, generation: 1, first: end - quarter, through: end - quarter },
+    pending,
+  ]);
+  assert.deepEqual(
+    captureReason(
+      {
+        ...both.restart,
+        cursor: current.cursor,
+      },
+      both.telemetry
+    ),
+    ["invalid_snapshot"]
+  );
+});
+
+test("a pending opening cannot hide a mismatched receipt or an unfinished prefix", () => {
+  const withAdmission = {
+    ...current,
+    admissions: [{ key: digest, bucket: end, digest }],
+    counts: { ...current.counts, admissions: 1 },
+  };
+  assert.deepEqual(captureReason(withAdmission), ["invalid_snapshot"]);
+  const split = snapshot([
+    { ...prefix, through: end - quarter, finalizedAt: null },
+    pending,
+  ]);
+  assert.deepEqual(
+    captureReason(
+      { ...split.restart, cursor: current.cursor },
+      split.telemetry
+    ),
+    ["invalid_snapshot"]
+  );
 });
