@@ -216,8 +216,23 @@ def check_pause_setting(services):
                     and env.get("POOL_RENEW_MS", "5000") == "5000")
 
 
+def check_storage(plan):
+    # A local volume driver can bind a host directory too. Only the three
+    # socket volumes validated by check_layout are known to be private tmpfs.
+    sockets = {"inbound", "outbound", "managed-socket"}
+    for role, service in plan["services"].items():
+        for mount in service.get("volumes", []):
+            if mount["type"] == "bind":
+                require(outside_control(Path(mount["source"])))
+            elif role == "engine":
+                require(mount["type"] == "tmpfs" and not mount.get("source"))
+            else:
+                require(mount["type"] == "volume" and mount.get("source") in sockets)
+
+
 def check_plan(plan, additions, task):
     validate(plan)
+    check_storage(plan)
     services = plan["services"]
     require(set(services) == {*UID, "gateway"})
     check_pause_setting(services)
@@ -233,9 +248,6 @@ def check_plan(plan, additions, task):
                         "POOL_PROXY_SNAPSHOT"):
             if setting in service.get("environment", {}):
                 require(setting in additions.get(role, {}).get("environment", {}))
-        for mount in service.get("volumes", []):
-            if mount.get("type") == "bind":
-                require(outside_control(Path(mount["source"])))
         if role == "gateway":
             continue
         expected = additions[role]
@@ -259,10 +271,6 @@ def check_plan(plan, additions, task):
                 source = Path(mount["source"]).resolve(strict=True)
                 require(source != task and task not in source.parents and source not in task.parents)
                 require(role == "engine")
-            else:
-                require(role == "engine" or mount.get("source") in {
-                    "inbound", "outbound", "managed-socket",
-                })
         require(not wanted)
     pools = services["pools"]["environment"]
     require(pools.get("POOL_RENEW_MS", "5000") == "5000" and pools.get("POOL_LEASE_MS", "30000") == "30000")

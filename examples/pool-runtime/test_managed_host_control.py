@@ -41,20 +41,22 @@ class HostControl(unittest.TestCase):
         self.assertEqual(self.record.read_bytes(), prior)
 
     def test_lock_covers_clean_stop_and_manual_acknowledgment(self):
-        with host.running(FIRST) as stopped:
+        with host.running(FIRST) as run:
             self.assertEqual(self.state()["state"], "active")
             self.assertEqual(self.state()["runSequence"], 1)
+            self.assertEqual((run.run_sequence, run.launch_ordinal, run.recovered), (1, 0, 0))
+            self.assertFalse((self.control / "operator").exists())
             self.blocked("host lock")
             with self.assertRaisesRegex(host.Refused, "host lock"):
                 host.acknowledge(FIRST)
-            stopped()
+            run.stopped()
             self.blocked("host lock")
         self.assertEqual(self.state()["state"], "stopped")
-        with host.running(NEXT) as stopped:
+        with host.running(NEXT) as run:
             self.assertEqual(self.state()["runSequence"], 2)
             self.assertEqual(self.state()["project"], NEXT)
             self.assertEqual(self.state()["launchOrdinal"], 0)
-            stopped()
+            run.stopped()
         for file in (self.lock, self.record):
             self.assertEqual(file.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.control.stat().st_mode & 0o777, 0o700)
@@ -91,8 +93,8 @@ with host.running(sys.argv[3]):
         self.command.return_value = CONTAINER + b"-observers"
         host.acknowledge(FIRST)
         self.assertEqual(self.state()["state"], "stopped")
-        with host.running(NEXT) as stopped:
-            stopped()
+        with host.running(NEXT) as run:
+            run.stopped()
 
     def test_leftover_or_unknown_container_state_never_permits_start(self):
         for answer in (CONTAINER, b"invalid output", subprocess.TimeoutExpired("docker", 5)):
@@ -106,9 +108,9 @@ with host.running(sys.argv[3]):
                 host.acknowledge(FIRST)
 
     def test_failed_cleanup_or_missing_exit_confirmation_stays_blocked(self):
-        with self.assertRaises(host.Refused), host.running(FIRST) as stopped:
+        with self.assertRaises(host.Refused), host.running(FIRST) as run:
             self.command.return_value = CONTAINER
-            stopped()
+            run.stopped()
         self.command.return_value = b""
         self.blocked()
         host.acknowledge(FIRST)
@@ -128,15 +130,15 @@ with host.running(sys.argv[3]):
 
     def test_failure_writing_terminal_state_keeps_active_proof(self):
         with self.assertRaises(OSError), patch.object(os, "replace", wraps=os.replace) as replace:
-            with host.running(FIRST) as stopped:
-                stopped()
+            with host.running(FIRST) as run:
+                run.stopped()
                 replace.side_effect = OSError
         self.assertEqual(self.state()["state"], "active")
         self.blocked()
 
     def test_untrusted_paths_and_records_refuse(self):
-        with host.running(FIRST) as stopped:
-            stopped()
+        with host.running(FIRST) as run:
+            run.stopped()
         original = self.record.read_bytes()
         for data in (b"{}", b"x" * 4097, b'{"state":"stopped",' + original[1:],
                      original.replace(b'"runSequence":1', b'"runSequence":true'),
@@ -209,9 +211,22 @@ with host.running(sys.argv[3]):
         alias.symlink_to(self.control)
         for source in (self.root, self.control, alias / "control.json"):
             self.assertFalse(host.outside_control(source))
-            service = {"image": "example@sha256:" + "1" * 64, "read_only": True,
-                       "security_opt": ["no-new-privileges:true"], "environment": {},
-                       "volumes": [task_files.bind(source, "/example")]}
-            plan = {"services": dict.fromkeys(installed.SERVICES, service)}
-            with patch.object(task_files, "validate"), self.assertRaises(ValueError):
-                task_files.check_plan(plan, {}, self.root / "task")
+            with self.assertRaises(ValueError):
+                task_files.check_storage({"services": {"engine": {
+                    "volumes": [task_files.bind(source, "/example")]}}})
+
+    def test_named_driver_bind_and_external_volumes_are_refused(self):
+        volumes = [{"type": "volume", "source": "extra", "target": "/example"}]
+        plan = {"services": {"engine": {"volumes": volumes}},
+                "volumes": {"extra": {"driver": "local", "driver_opts": {
+                    "type": "none", "o": "bind", "device": str(self.control)}}}}
+        with self.assertRaises(ValueError):
+            task_files.check_storage(plan)
+        plan["volumes"]["extra"] = {"external": True}
+        with self.assertRaises(ValueError):
+            task_files.check_storage(plan)
+        volumes[:] = [{"type": "tmpfs", "target": "/tmp"},
+                      task_files.bind(self.root / "state", "/data")]
+        plan["services"]["proxy"] = {"volumes": [
+            {"type": "volume", "source": "inbound", "target": "/run/pool/in"}]}
+        task_files.check_storage(plan)
