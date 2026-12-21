@@ -413,8 +413,14 @@ export const serveVault = (options: Options) =>
             res.once("close", () => {
               peer.abort();
             });
+            // Bound the entire plain read, including admission and all record
+            // checks. Probe tickets and journalled writes have their own bounds.
+            const response = respond(options, token, req, probes, peer.signal);
+            const plain =
+              req.headers["x-pool-operation"] === undefined &&
+              req.headers["x-pool-probe"] === undefined;
             run(
-              respond(options, token, req, probes, peer.signal).pipe(
+              (plain ? response.pipe(Effect.timeout(5000)) : response).pipe(
                 Effect.catchIf(
                   (error) => error instanceof DrainTimeout,
                   () => Effect.succeed<typeof notRotated>(notRotated)

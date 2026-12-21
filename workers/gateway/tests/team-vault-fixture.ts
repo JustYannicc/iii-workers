@@ -1,0 +1,178 @@
+// A real vault socket and router journal. The secrets worker and the admission
+// probe are local stand-ins. No request reaches a provider or a shared engine.
+import "iii-effect/private";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { request } from "node:http";
+
+import { Deferred, Effect, Redacted, Schema } from "effect";
+import { testLayer } from "iii-effect";
+
+import type { TeamConfig } from "../src/team/config.ts";
+
+const account = "one";
+const name = "pool.one";
+export const envelope = () => randomBytes(48).toString("base64url");
+export const configFor = (dir: string): TeamConfig => ({
+  pool: randomUUID(),
+  owner: randomUUID(),
+  ttlMs: 60_000,
+  renewMs: 15_000,
+  drainMs: 5000,
+  totalMs: 10_000,
+  maxWaitMs: 1000,
+  maxAgeMs: 60_000,
+  pinMs: 300_000,
+  maxQueue: 2,
+  reserve: { tokens: 10, micros: 1, basisPoints: 1 },
+  host: "127.0.0.1",
+  port: 9876,
+  origin: "https://example.com",
+  accessPort: 9877,
+  expectedBackend: "fixture",
+  auditHealth: undefined,
+  usageHealth: undefined,
+  credentials: Redacted.make(randomBytes(32).toString("hex")),
+  routing: Redacted.make(randomBytes(32).toString("hex")),
+  database: Redacted.make("unused"),
+  accounts: [account],
+  slots: [{ account, provider: "lab", service: false, inactive: false }],
+  serviceAccounts: [],
+  inactiveAccounts: [],
+  proxySocket: `${dir}/proxy`,
+  vaultSocket: `${dir}/vault`,
+  socksSocket: `${dir}/socks`,
+  tools: false,
+  egress: {
+    route: "test",
+    port: 9878,
+    hosts: ["example.com"],
+    exits: { test: ["192.0.2.1"] },
+  },
+});
+
+export const post = (
+  config: TeamConfig,
+  change?: { expected: string; value: string },
+  refresh?: "claim" | "commit" | "missing"
+) =>
+  Effect.promise(async () => {
+    const reply = Promise.withResolvers<number>();
+    const req = request(
+      {
+        socketPath: config.vaultSocket,
+        agent: false,
+        path: "/vault",
+        method: "POST",
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          authorization: `Bearer ${Redacted.value(config.credentials)}`,
+        },
+      },
+      (response) => {
+        response.on("error", reply.reject);
+        let bytes = 0;
+        response.on("data", (chunk: Buffer) => {
+          bytes += chunk.length;
+        });
+        response.on("end", () => {
+          if (response.statusCode === 403 && bytes !== 0) {
+            reply.reject(new Error("denied vault response contained data"));
+            return;
+          }
+          reply.resolve(response.statusCode ?? 0);
+        });
+        response.resume();
+      }
+    );
+    req.on("error", reply.reject);
+    if (change) {
+      req.setHeader(
+        "X-Pool-Operation",
+        refresh ? "refresh" : "account.sign_in"
+      );
+      if (refresh && refresh !== "missing") {
+        req.setHeader("X-Pool-Step", refresh);
+      }
+    }
+    req.end(JSON.stringify({ account, expected: "", value: "", ...change }));
+    return await reply.promise;
+  });
+
+export const directory = Effect.acquireRelease(
+  Effect.sync(() => mkdtempSync("/tmp/managed-vault-")),
+  (path) =>
+    Effect.sync(() => {
+      rmSync(path, { recursive: true, force: true });
+    })
+);
+export const vaultFixture = Effect.gen(function* vaultFixture() {
+  const entered = yield* Deferred.make<undefined>();
+  const resume = yield* Deferred.make<undefined>();
+  const resolving = yield* Deferred.make<undefined>();
+  let stall = false;
+  let current = envelope();
+  let swaps = 0;
+  let pause = false;
+  const backend = testLayer({
+    name: "pools",
+    intercept: ({ functionId, payload }) => {
+      switch (functionId) {
+        case "secrets::status": {
+          return Effect.succeed({ key: { ok: true } });
+        }
+        case "secrets::get": {
+          return Effect.succeed({
+            name,
+            ref: `secret://${name}`,
+            store: "vault",
+            backend: "fixture",
+            consumers: ["pools"],
+          });
+        }
+        case "secrets::resolve": {
+          if (stall) {
+            return Deferred.succeed(resolving, undefined).pipe(
+              Effect.andThen(Effect.never)
+            );
+          }
+          return Effect.succeed({ name, value: current });
+        }
+        case "secrets::compare-and-set": {
+          return Effect.gen(function* swap() {
+            swaps += 1;
+            if (pause) {
+              yield* Deferred.succeed(entered, undefined);
+              yield* Deferred.await(resume);
+            }
+            const { expected, value } = Schema.decodeUnknownSync(
+              Schema.Struct({ expected: Schema.String, value: Schema.String })
+            )(payload);
+            const swapped = expected === current;
+            if (swapped) {
+              current = value;
+            }
+            return { swapped };
+          });
+        }
+        default: {
+          return Effect.die("unexpected worker call");
+        }
+      }
+    },
+  });
+  return {
+    backend,
+    resolving,
+    stallRead: () => {
+      stall = true;
+    },
+    entered,
+    resume,
+    pause: () => {
+      pause = true;
+    },
+    current: () => current,
+    swaps: () => swaps,
+  };
+});

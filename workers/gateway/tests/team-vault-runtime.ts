@@ -1,171 +1,23 @@
-// A real vault socket and router journal. The secrets worker and the admission
-// probe are local stand-ins. No request reaches a provider or a shared engine.
 import "iii-effect/private";
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { request } from "node:http";
 
-import {
-  Clock,
-  Deferred,
-  Effect,
-  Fiber,
-  Redacted,
-  References,
-  Schema,
-} from "effect";
+import { Clock, Deferred, Effect, Fiber, References } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 import { check, renew } from "iii-effect-adapters/generation";
 import { startRuntime } from "iii-effect-adapters/pool-runtime";
 
-import type { TeamConfig } from "../src/team/config.ts";
 import { recover } from "../src/team/managed-recovery.ts";
 import { runTeam, statusHolder } from "../src/team/runtime.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
-
-const account = "one";
-const name = "pool.one";
-export const envelope = () => randomBytes(48).toString("base64url");
-export const configFor = (dir: string): TeamConfig => ({
-  pool: randomUUID(),
-  owner: randomUUID(),
-  ttlMs: 60_000,
-  renewMs: 15_000,
-  drainMs: 5000,
-  totalMs: 10_000,
-  maxWaitMs: 1000,
-  maxAgeMs: 60_000,
-  pinMs: 300_000,
-  maxQueue: 2,
-  reserve: { tokens: 10, micros: 1, basisPoints: 1 },
-  host: "127.0.0.1",
-  port: 9876,
-  origin: "https://example.com",
-  accessPort: 9877,
-  expectedBackend: "fixture",
-  auditHealth: undefined,
-  usageHealth: undefined,
-  credentials: Redacted.make(randomBytes(32).toString("hex")),
-  routing: Redacted.make(randomBytes(32).toString("hex")),
-  database: Redacted.make("unused"),
-  accounts: [account],
-  slots: [{ account, provider: "lab", service: false, inactive: false }],
-  serviceAccounts: [],
-  inactiveAccounts: [],
-  proxySocket: `${dir}/proxy`,
-  vaultSocket: `${dir}/vault`,
-  socksSocket: `${dir}/socks`,
-  tools: false,
-  egress: {
-    route: "test",
-    port: 9878,
-    hosts: ["example.com"],
-    exits: { test: ["192.0.2.1"] },
-  },
-});
-
-export const post = (
-  config: TeamConfig,
-  change?: { expected: string; value: string }
-) =>
-  Effect.promise(async () => {
-    const reply = Promise.withResolvers<number>();
-    const req = request(
-      {
-        socketPath: config.vaultSocket,
-        agent: false,
-        path: "/vault",
-        method: "POST",
-        signal: AbortSignal.timeout(10_000),
-        headers: {
-          authorization: `Bearer ${Redacted.value(config.credentials)}`,
-        },
-      },
-      (response) => {
-        response.on("error", reply.reject);
-        response.on("end", () => {
-          reply.resolve(response.statusCode ?? 0);
-        });
-        response.resume();
-      }
-    );
-    req.on("error", reply.reject);
-    if (change) {
-      req.setHeader("X-Pool-Operation", "account.sign_in");
-    }
-    req.end(JSON.stringify({ account, expected: "", value: "", ...change }));
-    return await reply.promise;
-  });
-
-export const directory = Effect.acquireRelease(
-  Effect.sync(() => mkdtempSync("/tmp/managed-vault-")),
-  (path) =>
-    Effect.sync(() => {
-      rmSync(path, { recursive: true, force: true });
-    })
-);
-export const vaultFixture = Effect.gen(function* vaultFixture() {
-  const entered = yield* Deferred.make<undefined>();
-  const resume = yield* Deferred.make<undefined>();
-  let current = envelope();
-  let swaps = 0;
-  let pause = false;
-  const backend = testLayer({
-    name: "pools",
-    intercept: ({ functionId, payload }) => {
-      switch (functionId) {
-        case "secrets::status": {
-          return Effect.succeed({ key: { ok: true } });
-        }
-        case "secrets::get": {
-          return Effect.succeed({
-            name,
-            ref: `secret://${name}`,
-            store: "vault",
-            backend: "fixture",
-            consumers: ["pools"],
-          });
-        }
-        case "secrets::resolve": {
-          return Effect.succeed({ name, value: current });
-        }
-        case "secrets::compare-and-set": {
-          return Effect.gen(function* swap() {
-            swaps += 1;
-            if (pause) {
-              yield* Deferred.succeed(entered, undefined);
-              yield* Deferred.await(resume);
-            }
-            const { expected, value } = Schema.decodeUnknownSync(
-              Schema.Struct({ expected: Schema.String, value: Schema.String })
-            )(payload);
-            const swapped = expected === current;
-            if (swapped) {
-              current = value;
-            }
-            return { swapped };
-          });
-        }
-        default: {
-          return Effect.die("unexpected worker call");
-        }
-      }
-    },
-  });
-  return {
-    backend,
-    entered,
-    resume,
-    pause: () => {
-      pause = true;
-    },
-    current: () => current,
-    swaps: () => swaps,
-  };
-});
+import {
+  configFor,
+  directory,
+  envelope,
+  post,
+  vaultFixture,
+} from "./team-vault-fixture.ts";
 
 export const proveManagedVault = Effect.gen(function* managedVault() {
   const config = configFor(yield* directory);
@@ -275,3 +127,53 @@ export const proveManagedFreshness = Effect.gen(function* staleListener() {
   });
   yield* Fiber.interrupt(service);
 }).pipe(Effect.scoped, Effect.provide(testLayer({ name: "pools" })));
+
+export const managedReads = Effect.gen(function* reads() {
+  const config = configFor(yield* directory);
+  const vault = yield* vaultFixture;
+  const live = yield* Clock.Clock;
+  const clock = yield* TestClock.make();
+  yield* Effect.gen(function* requests() {
+    const ready =
+      yield* Deferred.make<Effect.Success<ReturnType<typeof recover>>>();
+    const runtime = yield* startRuntime({
+      ...config,
+      probe: () => Effect.succeed(true),
+      recover: (token) =>
+        recover(config, token).pipe(
+          Effect.flatMap((state) => Deferred.succeed(ready, state)),
+          Effect.asVoid
+        ),
+    });
+    yield* Effect.addFinalizer(() => runtime.fault);
+    const state = yield* Deferred.await(ready);
+    yield* state.activate(runtime);
+    const claim = { expected: vault.current(), value: envelope() };
+    assert.equal(yield* post(config, claim, "missing"), 403);
+    assert.equal(vault.swaps(), 0);
+    assert.equal(yield* post(config, claim, "claim"), 200);
+    assert.equal(vault.current(), claim.value);
+    const commit = { expected: claim.value, value: envelope() };
+    assert.equal(yield* post(config, commit, "commit"), 200);
+    assert.equal(vault.current(), commit.value);
+    assert.equal(vault.swaps(), 2);
+    vault.stallRead();
+    const read = yield* Effect.forkChild(post(config));
+    yield* Deferred.await(vault.resolving);
+    yield* clock.adjust(4999);
+    assert.equal(read.pollUnsafe(), undefined);
+    yield* clock.adjust(1);
+    assert.equal(
+      yield* Fiber.join(read).pipe(
+        Effect.timeout(1500),
+        Effect.provideService(Clock.Clock, live)
+      ),
+      403
+    );
+    assert.equal(vault.swaps(), 2);
+    assert.equal(vault.current(), commit.value);
+  }).pipe(
+    Effect.provide(vault.backend),
+    Effect.provideService(Clock.Clock, clock)
+  );
+}).pipe(Effect.scoped);
