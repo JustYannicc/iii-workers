@@ -28,16 +28,39 @@ const reconciled = (data: Restart, telemetry: Telemetry, first: number) => {
   );
 };
 
+// Old cutoffs have one unmarked range. A split prefix always has its
+// opening slot, even after pruning, since the later slot expires last.
+const orderedRanges = (ranges: Restart["ranges"]) =>
+  ranges.every((range, i) => {
+    const previous = ranges[i - 1];
+    if (
+      previous &&
+      ((range.opening === undefined) !== (previous.opening === undefined) ||
+        range.generation < previous.generation ||
+        (range.generation === previous.generation &&
+          previous.opening !== false))
+    ) {
+      return false;
+    }
+    if (range.opening === false) {
+      const opening = ranges[i + 1];
+      return (
+        opening?.opening === true &&
+        opening.generation === range.generation &&
+        opening.first === range.through + quarter
+      );
+    }
+    return range.opening === undefined || range.first === range.through;
+  });
+
 const closedRanges = (data: Restart, fence: number, intervalDays: number) => {
   // A sweep may have removed the beginning of a range. Its end stays
   // pinned until the last covered quarter expires.
   const oldest = Math.ceil((fence - intervalDays * day) / quarter) * quarter;
   let next = data.cursor.first;
-  let prior = 0;
   let index = 0;
   for (const range of data.ranges) {
     if (
-      range.generation <= prior ||
       range.generation > data.writer.generation ||
       range.first < next ||
       range.through < Math.max(oldest, range.first) ||
@@ -55,12 +78,15 @@ const closedRanges = (data: Restart, fence: number, intervalDays: number) => {
     ) {
       const row = data.losses[index];
       index += 1;
-      if (row?.bucket !== at || row.generation !== range.generation) {
+      if (
+        row?.bucket !== at ||
+        row.generation !== range.generation ||
+        row.opening !== range.opening
+      ) {
         return false;
       }
     }
     next = range.through + quarter;
-    prior = range.generation;
   }
   return index === data.losses.length;
 };
@@ -91,6 +117,7 @@ export const matchedRestart = (
     completeRestart(expected) &&
     canonical(expected) === canonical(actual) &&
     reconciled(expected, telemetry, first) &&
+    orderedRanges(expected.ranges) &&
     closedRanges(expected, fence, coverage.intervalDays) &&
     expected.losses.every(
       (row) => row.bucket >= now - coverage.intervalDays * day

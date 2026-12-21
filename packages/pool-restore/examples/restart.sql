@@ -9,11 +9,11 @@ WITH writer AS (
     encode(sha256(convert_to(to_jsonb(p)::text, 'UTF8')), 'hex') AS digest
   FROM :"gateway_schema".gateway_usage_progress AS p WHERE singleton
 ), ranges AS (
-  SELECT generation, first_bucket AS first, through_bucket AS through, finalized_at AS "finalizedAt",
+  SELECT generation, opening, first_bucket AS first, through_bucket AS through, finalized_at AS "finalizedAt",
     encode(sha256(convert_to(to_jsonb(r)::text, 'UTF8')), 'hex') AS digest
   FROM :"gateway_schema".gateway_usage_ranges AS r
 ), losses AS (
-  SELECT bucket, generation,
+  SELECT bucket, generation, opening,
     encode(sha256(convert_to(to_jsonb(l)::text, 'UTF8')), 'hex') AS digest
   FROM :"usage_schema".ledger_usage_losses AS l
 ), admissions AS (
@@ -31,7 +31,7 @@ SELECT jsonb_build_object(
   ),
   'writer', (SELECT to_jsonb(w) FROM writer AS w),
   'cursor', (SELECT to_jsonb(p) FROM progress AS p),
-  'ranges', coalesce((SELECT jsonb_agg(r ORDER BY generation) FROM ranges AS r), '[]'::jsonb),
+  'ranges', coalesce((SELECT jsonb_agg(r ORDER BY generation, first) FROM ranges AS r), '[]'::jsonb),
   'losses', coalesce((SELECT jsonb_agg(l ORDER BY bucket) FROM losses AS l), '[]'::jsonb),
   'admissions', coalesce((SELECT jsonb_agg(a ORDER BY key COLLATE "C") FROM admissions AS a), '[]'::jsonb)
 ) AS restart;
