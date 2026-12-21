@@ -785,7 +785,13 @@ Status: **issue** to iii-hq/workers (`memory`).
 
 Status: **filed** [iii-hq/workers#2434](https://github.com/iii-hq/workers/pull/2434), open.
 
-A form that opens its worker's page can leave the new pane hidden behind Settings. The proposed `requestCloseSettings` callback lets a form request the same check for unsaved changes as the workspace's Close button.
+A form that requests a pane can leave Settings covering the workspace. The proposed `requestCloseSettings` callback uses the same guard as the Close button. It waits for the latest draft, including edits submitted in a React transition, before checking for unsaved changes.
+
+### `ade`: list worker settings without a registered form
+
+Status: **filed** [iii-hq/workers#2443](https://github.com/iii-hq/workers/pull/2443), open.
+
+Settings can hide a worker's configuration when the worker provides no form. The proposed change makes the entry searchable by name and description and explains why the editor is unavailable. Editing and field search still require a form.
 
 ### `ade`: tell a worker page when its pane is visible
 
@@ -986,6 +992,12 @@ When a harness turn requests JSON without a schema, the harness falls back to `s
 Status: **filed** [iii-hq/workers#2412](https://github.com/iii-hq/workers/pull/2412), open.
 
 A reader can highlight each word as it plays. The change adds optional word timings and per-request voice settings to `provider::elevenlabs::speak`, reports audio duration and billed characters, lists available voices through `provider::elevenlabs::voices` and adds Eleven v4.
+
+### Distinguish documented model inputs from provider support
+
+Status: **filed** [iii-hq/workers#2444](https://github.com/iii-hq/workers/pull/2444), open.
+
+The proposed `inputs` field records what a model accepts by route, input kind and transport. A provider build separately advertises which combinations it maps to vendor requests in its stream function's `chat_inputs` metadata. Missing information leaves support unknown.
 
 ### List voices and return speech timings through the router
 
