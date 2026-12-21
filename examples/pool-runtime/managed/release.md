@@ -90,6 +90,8 @@ For the other database steps replace `workers/pools/src/setup/NAME.ts` with `com
 
 ## 4. Start on the runtime host
 
+Run as root on one dedicated host. Reserve the persistent [host control directory](supervisor.md#3-start-one-task) at `/var/lib/managed-pool` across installs, replacements and rollbacks. After a failed start or an unverified stop, [reconcile the recorded project](supervisor.md#5-reconcile-a-blocked-host) before starting again.
+
 Stage the files in [supervisor step 2](supervisor.md#2-stage-the-inputs) under `INPUTS`. The archive includes `guides/access.md` for `access.json`, `guides/watch.md` for `watch.json`, `guides/proxy.md` for the authorized slots in `accounts.json` and `guides/pools.md` for pool settings. Use the release commands here when a reference shows checkout paths.
 
 Write `egress.json` as one JSON object. Set `route` to the Tailscale route name, `port` to its integer loopback SOCKS port, `exits` to an object mapping each allowed exit name to an array of its expected public IP addresses and `hosts` to the exact lowercase destination names required by the active providers. Match `expect_addresses` and the route probes in `tailscale.yaml`. Verify the observed exit address differs from the direct address. Never allow direct fallback.

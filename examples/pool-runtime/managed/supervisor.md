@@ -31,6 +31,10 @@ The launcher copies inputs into a new task directory, mounts separate read-only 
 
 ## 3. Start one task
 
+Run as root. Both start commands share one nonblocking host lock, regardless of the pool name, release or task directory. Reserve `/var/lib/managed-pool` on persistent local storage with a physical, root-owned parent. The launcher creates the directory with mode 0700 and keeps `host.lock` and `control.json` there with mode 0600. Keep this directory separate from the release, inputs, task and every service bind. Keep the same Docker daemon and client configuration through recovery. Never replace the lock file or delete the directory to unblock a start.
+
+The lock protects one dedicated host. Keep other hosts fenced from its stores and use the launcher for every start. A database lease cannot exclude an old process from the vault or engine files. A busy lock refuses immediately. Even after a reboot, an active or blocked record requires [manual reconciliation](#5-reconcile-a-blocked-host).
+
 From the repository root set `BASE` to the prepared base file, `POOLS_IMAGE` to the Pools image including its digest and `POOL_NAME` to the installed pool. Choose an unused absolute `TASK` path under a trusted, administrator-owned directory on private tmpfs. Use letters, digits, dashes, underscores, dots and slashes only. The last directory must not exist.
 
 ```sh
@@ -86,3 +90,17 @@ A stalled database can leave the writer waiting for a transaction reply even aft
 The timer exits without querying PostgreSQL or clearing the lease. A process that cannot run its timers still depends on the outer stop limits. A transaction sent before exit can commit even if its reply never arrives. Treat a lost commit reply as an unknown outcome. Check the current state and private audit log before acting. Do not repeat a sign-in or credential exchange. The supervisor does not restart the task.
 
 Expect exit zero. A forced stop is a failure. If Watch cannot confirm a clean drain the supervisor kills Pools so the lease expires naturally. If writer exit cannot be verified, it skips automatic project teardown. Keep the task isolated, stop Watch and confirm writer death before removing any dependencies. On failure keep traffic closed, check the reported project with `docker ps -a --filter "label=com.docker.compose.project=$PROJECT"`, and verify the old writer and receivers have stopped. Reconcile outstanding work before replacing a forced task. Never clear a lease manually or replay a request. Stop the old observers with the same Compose files and `down` after confirming the task's final state. Retire the private task directory and any remaining task-local socket volumes. Keep persistent vault and Events data. Use a fresh task path for every attempt, including rollback. Wait for expiry if the old lease survived. Check the new generation is higher before restoring admission.
+
+## 5. Reconcile a blocked host
+
+The supervisor records the project as active before preflight. It holds the lock through cleanup and checks Docker for remaining managed project containers, stopped ones included. Independent observer projects can stay up. A clean stop records `stopped`. Failure records `blocked`. A killed supervisor can leave `active` even when Docker shows nothing. A failed start can also block before any container exists.
+
+1. Keep traffic closed. Read the project from the private control record. Verify that the supervisor has exited and no outstanding Docker or Compose operation can still create a container. Fence the old host and all persistent stores before attempting a replacement elsewhere.
+2. Complete [the shutdown checks](#4-observe-and-stop) for every old managed project. Verify writer and receiver death, reconcile uncertain work, retire the old project and wait for any surviving lease to expire. Never replay a request or credential exchange. A preflight refusal before creation needs its failed prerequisite fixed.
+3. Only after those checks, set `PROJECT` to the exact recorded project. From the release root run the following command. In a checkout run it from `examples/pool-runtime`.
+
+```sh
+python3 -IBS managed/host_control.py --acknowledge-stopped "$PROJECT"
+```
+
+Expect `Manual reconciliation acknowledged. No task was started.` This takes the same lock, checks the recorded project and refuses remaining managed containers. The operator owns the checks on outstanding operations, stores, deliveries and lease expiry. Start explicitly with a fresh task directory. If the control files are missing, damaged or untrusted, keep the host isolated and restore trusted control state after fencing and reconciliation. Never substitute an empty record.
