@@ -177,11 +177,11 @@ func (a *slot) readAgain(r *rotation) chan struct{} {
 		close(out)
 		return out
 	}
+	order := a.beginLocked()
 	ctx, finish := g.trackRead(context.Background())
 	g.mu.Unlock()
 	r.reading = out
 	version, c, held := r.version, r.cred, r.shown.notRotated
-	order := a.beginObservation()
 	go func() {
 		defer finish()
 		next := a.observe(ctx, version, c, held)

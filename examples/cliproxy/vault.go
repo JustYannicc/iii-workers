@@ -223,6 +223,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	if err != nil || result != "swapped" {
 		return "", unconfirmed
 	}
+	a.quota.fence(operation == signIn)
 	a.reading = reading{}
 	// A confirmed local replacement is the new reference for any polls
 	// still to come during this gate holder's work.
