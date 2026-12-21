@@ -1123,3 +1123,109 @@ test("a resolution taken just before a run was cut short counts as taken: later 
   assert.equal(phone.text("note.md"), "the vault's, later\n");
   assert.equal(await onDisk(root, "note.md"), "the vault's, later\n");
 });
+
+test("a lost answer under an id the vault knows for other edits never makes the unsent edit look agreed", async () => {
+  const root = await serverVault();
+  const laptop = memoryVault({ "Note.md": "first\n" });
+  const store = memoryStore();
+  const real = remoteOf(root);
+  // An id given twice: the vault keeps the first push under it and refuses the second.
+  const sameId = (remote: Remote) =>
+    createSync({
+      device: { id: "laptop", name: "laptop" },
+      maxFileBytes: 1_000_000,
+      operation: () => "laptop-one-id",
+      remote,
+      store,
+      vault: laptop.vault,
+    });
+  await sameId(real).run();
+  laptop.disk.set("Note.md", utf8("not sent yet\n"));
+  const lost: Remote = {
+    ...real,
+    push: async (input) => {
+      await real.push(input).catch(() => null);
+      throw new Error("the answer never arrived");
+    },
+  };
+  await assert.rejects(sameId(lost).run());
+  await device(root, "laptop", laptop.vault, real, store).run();
+  assert.equal(laptop.text("Note.md"), "not sent yet\n");
+  assert.equal(await onDisk(root, "Note.md"), "not sent yet\n");
+});
+
+test("a file renamed between the scan and the push is never sent as a delete", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "one\n",
+  });
+  const store = memoryStore();
+  await store.save(laptopSync.state());
+  laptop.disk.set("Note.md", utf8("two\n"));
+  let reads = 0;
+  const renaming: LocalVault = {
+    ...laptop.vault,
+    read: async (path) => {
+      reads += 1;
+      // The scan has read the note; the person renames it before the push reads it again.
+      if (reads === 2) {
+        laptop.disk.delete("Note.md");
+        laptop.disk.set("NOTE.md", utf8("two\n"));
+      }
+      return await laptop.vault.read(path);
+    },
+  };
+  await device(root, "laptop", renaming, remoteOf(root), store).run();
+  await phoneSync.run();
+  assert.equal(phone.trash.size, 0);
+  assert.equal(phone.text("Note.md"), "one\n");
+  await device(root, "laptop", laptop.vault, remoteOf(root), store).run();
+  await phoneSync.run();
+  assert.equal(phone.trash.size, 0);
+  assert.equal(phone.text("Note.md"), "two\n");
+});
+
+test("a resolution's trash cut short before it was saved, then the note restored elsewhere, brings the note back", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "old\n",
+  });
+  laptop.disk.delete("Note.md");
+  await laptopSync.run();
+  phone.disk.set("Note.md", utf8("new\n"));
+  const clash = await phoneSync.run();
+  await onEngine(
+    root,
+    call(resolve, {
+      choices: [{ keep: "vault", path: "Note.md" }],
+      conflict: clash.conflicts[0] ?? "",
+    })
+  );
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  const cutShort: LocalVault = {
+    ...phone.vault,
+    trash: async (path, expected) => {
+      await phone.vault.trash(path, expected);
+      throw new Error("Obsidian closed");
+    },
+  };
+  await assert.rejects(
+    device(root, "phone", cutShort, remoteOf(root), store).run()
+  );
+  laptop.disk.set("Note.md", utf8("new\n"));
+  await laptopSync.run();
+  await device(root, "phone", phone.vault, remoteOf(root), store).run();
+  assert.equal(phone.text("Note.md"), "new\n");
+  assert.equal(await onDisk(root, "Note.md"), "new\n");
+});
+
+test("a name whose lowercase composes differently (J̌ to ǰ) syncs once and then rests", async () => {
+  const name = "J\u030C.md";
+  const { laptopSync, phone, phoneSync } = await twoSynced({ [name]: "old\n" });
+  assert.equal(phone.text(name.normalize("NFC")), "old\n");
+  const phoneAgain = await phoneSync.run();
+  const laptopAgain = await laptopSync.run();
+  assert.deepEqual(
+    [phoneAgain.pushed, laptopAgain.pushed, phoneAgain.pulled],
+    [0, 0, 0]
+  );
+});

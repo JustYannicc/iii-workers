@@ -6,8 +6,13 @@
 
 import type { SyncState } from "./types.ts";
 
-/** A path's identity: as the vault compares it, Unicode NFC and lowercase. */
-export const same = (path: string) => path.normalize("NFC").toLowerCase();
+/**
+ * A path's identity: as the vault compares it, Unicode NFC and lowercase. Composed again after
+ * lowercasing, since a lowercase letter can have a composed form its capital lacks (`J̌` to `ǰ`), so
+ * an identity is its own identity.
+ */
+export const same = (path: string) =>
+  path.normalize("NFC").toLowerCase().normalize("NFC");
 
 export interface LocalIndex {
   /** Each identity of a file here, by the one file's own spelling; clashing identities left out. */
