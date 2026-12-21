@@ -1,4 +1,4 @@
-# Opt in with a second -f, alongside a base with separate engine and gateway services.
+# Opt in with a second -f, alongside a base with separate engine, proxy and gateway services.
 services:
   gateway:
     user: "10003:10004"
@@ -18,6 +18,24 @@ services:
         target: /run/managed
         read_only: true
         volume: { nocopy: true }
+  proxy:
+    user: "10008:10008"
+    network_mode: none
+    read_only: true
+    environment: &sidecar-paths
+      POOL_PROXY_SOCKET: /run/pool/in/proxy.sock
+      POOL_VAULT_SOCKET: /run/pool/out/vault.sock
+      POOL_SOCKS_SOCKET: /run/pool/out/socks.sock
+    volumes:
+      - type: volume
+        source: inbound
+        target: /run/pool/in
+        volume: { nocopy: true }
+      - type: volume
+        source: outbound
+        target: /run/pool/out
+        read_only: true
+        volume: { nocopy: true }
   pools:
     image: ${POOLS_IMAGE:?Supply the managed worker image by digest}
     user: "10002:10004"
@@ -26,6 +44,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     network_mode: service:engine
     environment:
+      <<: *sidecar-paths
       III_URL: ws://127.0.0.1:39874
       III_DISABLE_TRACE_PAYLOADS: "1"
       POOLS_PEER_UID: "10003"
@@ -42,7 +61,28 @@ services:
         source: managed-socket
         target: /run/managed
         volume: { nocopy: true }
+      - type: volume
+        source: inbound
+        target: /run/pool/in
+        read_only: true
+        volume: { nocopy: true }
+      - type: volume
+        source: outbound
+        target: /run/pool/out
+        volume: { nocopy: true }
 volumes:
+  inbound:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=10008,gid=10008,mode=0700,size=1m,nosuid,nodev,noexec"
+  outbound:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=10002,gid=10004,mode=0700,size=1m,nosuid,nodev,noexec"
   managed-socket:
     driver: local
     driver_opts:

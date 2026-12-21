@@ -8,9 +8,13 @@ SOCKET = "managed-socket"
 PEERS = {"gateway": "10003:10004", "pools": "10002:10004"}
 
 
+class LayoutError(ValueError):
+    pass
+
+
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise LayoutError(message)
 
 
 def writer_file(services):
@@ -33,10 +37,53 @@ def writer_file(services):
                 require(root != source and root not in source.parents, "shared writer file")
 
 
+SIDE = {"inbound": ("/run/pool/in", "proxy"), "outbound": ("/run/pool/out", "pools")}
+PATHS = {
+    "POOL_PROXY_SOCKET": "/run/pool/in/proxy.sock",
+    "POOL_VAULT_SOCKET": "/run/pool/out/vault.sock",
+    "POOL_SOCKS_SOCKET": "/run/pool/out/socks.sock",
+}
+
+
+def sidecar(plan):
+    services = plan["services"]
+    proxy = services["proxy"]
+    require(proxy["user"] == "10008:10008" and proxy["network_mode"] == "none"
+            and proxy["read_only"] and not proxy.get("ports")
+            and "no-new-privileges:true" in proxy["security_opt"]
+            and re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", proxy["image"]),
+            "proxy needs its dedicated unprivileged identity, pinned image and no network")
+    for role in ("proxy", "pools"):
+        require(PATHS.items() <= services[role]["environment"].items(),
+                "wrong proxy, vault or SOCKS socket path")
+    for source, (target, server) in SIDE.items():
+        uid, gid = ("10008", "10008") if server == "proxy" else ("10002", "10004")
+        v = plan["volumes"][source]
+        require(v["name"] == plan["name"] + "_" + source and not v.get("external")
+                and sum(x["name"] == v["name"] for x in plan["volumes"].values()) == 1
+                and v["driver"] == "local" and v["driver_opts"] == {
+                    "type": "tmpfs", "device": "tmpfs",
+                    "o": f"uid={uid},gid={gid},mode=0700,size=1m,nosuid,nodev,noexec",
+                }, "wrong or aliased private socket volume")
+        for role, service in services.items():
+            mounts = [m for m in service.get("volumes", [])
+                      if m.get("source") == source or m["target"] == target
+                      or PurePosixPath(target) in PurePosixPath(m["target"]).parents]
+            if role not in ("pools", "proxy"):
+                require(not mounts, "private socket volume exposed to another service")
+                continue
+            require(len(mounts) == 1 and mounts[0].get("source") == source
+                    and mounts[0]["type"] == "volume" and mounts[0]["target"] == target
+                    and mounts[0].get("read_only", False) == (role != server)
+                    and mounts[0]["volume"] == {"nocopy": True},
+                    "wrong private socket mount or direction")
+
+
 def validate(plan):
     services = plan["services"]
     require({"engine", *PEERS} <= services.keys(), "missing service")
     writer_file(services)
+    sidecar(plan)
     volume = plan["volumes"][SOCKET]
     require(volume["name"] == plan["name"] + "_" + SOCKET and not volume.get("external")
             and volume["driver"] == "local" and volume["driver_opts"] == {
@@ -50,6 +97,9 @@ def validate(plan):
             "group_add", "privileged", "cap_add", "volumes_from", "pid", "userns_mode",
         )) and service.get("cap_drop") == ["ALL"], "unexpected privileges")
         mounts = [m for m in service.get("volumes", []) if m.get("source") == SOCKET]
+        if name == "proxy":
+            require(not mounts, "proxy may not mount the managed socket")
+            continue
         if name not in PEERS:
             require(service.get("user") == "10001:10001" and not mounts, "unexpected worker identity or mount")
             continue
@@ -86,6 +136,8 @@ def validate(plan):
 if __name__ == "__main__":
     try:
         validate(json.load(sys.stdin))
-    except (ValueError, TypeError, KeyError, AttributeError):
+    except LayoutError as error:
+        sys.exit(f"Invalid managed socket layout: {error}")
+    except (TypeError, KeyError, AttributeError, ValueError):
         sys.exit("Invalid managed socket layout")
     print("Managed socket declarations match")

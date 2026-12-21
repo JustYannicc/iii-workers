@@ -7,9 +7,9 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { Redacted } from "effect";
+import { Redacted, Schema } from "effect";
 
-export const address = (file: string | undefined) => {
+const privateFile = (file: string | undefined, maxBytes: number) => {
   if (file === undefined || !path.isAbsolute(file)) {
     throw new Error("Missing database file");
   }
@@ -24,26 +24,42 @@ export const address = (file: string | undefined) => {
       stat.nlink !== 1 ||
       stat.uid !== process.geteuid?.() ||
       stat.mode % 64 !== 0 ||
-      stat.size > 8192
+      stat.size > maxBytes
     ) {
       throw new Error("Private database file required");
     }
-    const value = readFileSync(fd, "utf-8").trim();
-    const url = new URL(value);
-    if (
-      !["postgres:", "postgresql:"].includes(url.protocol) ||
-      !url.hostname ||
-      !url.username ||
-      url.pathname.length < 2 ||
-      [...url.searchParams.keys()].some((key) => key !== "sslmode") ||
-      url.searchParams.getAll("sslmode").length > 1 ||
-      (url.hostname !== "127.0.0.1" &&
-        url.searchParams.get("sslmode") !== "verify-full")
-    ) {
-      throw new Error("Invalid database address");
-    }
-    return Redacted.make(value);
+    return readFileSync(fd, "utf-8").trim();
   } finally {
     closeSync(fd);
   }
 };
+
+const databaseAddress = (value: string) => {
+  if (value !== value.trim() || value.length > 8192) {
+    throw new Error("Invalid database address");
+  }
+  const url = new URL(value);
+  if (
+    !["postgres:", "postgresql:"].includes(url.protocol) ||
+    !url.hostname ||
+    !url.username ||
+    url.pathname.length < 2 ||
+    [...url.searchParams.keys()].some((key) => key !== "sslmode") ||
+    url.searchParams.getAll("sslmode").length > 1 ||
+    (url.hostname !== "127.0.0.1" &&
+      url.searchParams.get("sslmode") !== "verify-full")
+  ) {
+    throw new Error("Invalid database address");
+  }
+  return Redacted.make(value);
+};
+
+export const address = (file: string | undefined) =>
+  databaseAddress(privateFile(file, 8192));
+
+const decodeAccess = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ databaseUrl: Schema.String }))
+);
+
+export const accessAddress = (file: string | undefined) =>
+  databaseAddress(decodeAccess(privateFile(file, 1_048_576)).databaseUrl);

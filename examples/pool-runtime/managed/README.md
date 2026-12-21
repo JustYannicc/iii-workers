@@ -2,15 +2,15 @@
 
 This optional **Docker Compose** overlay runs the managed worker (`pools`) under a dedicated UID. Gateway and the worker connect to one iii engine. The private Unix socket carries the application stream. The existing Gateway endpoint stays in place. No second public listener or authentication protocol is needed.
 
-This is a layout and connector example. It requires a compatible ordinary Gateway and managed worker. The personal-only Gateway rejects `GATEWAY_MODE=managed`. The two-container Fargate example in the parent directory launches Gateway as the engine user. It cannot use this overlay. Do not add the socket to that container or either proxy volume.
+This is a layout and connector example. The ordinary Gateway must support managed mode before it can hand off a request. It requires a compatible ordinary Gateway and managed worker. The personal-only Gateway rejects `GATEWAY_MODE=managed`. The two-container Fargate example in the parent directory launches Gateway as the engine user. It cannot use this overlay. Do not add the socket to that container or either proxy volume.
 
 ## Select the profile
 
 [Prepare the database](database.md) before starting the managed workers.
 
-Personal installations omit this file entirely. Keep the existing Gateway image, command, port mappings and engine. The managed profile requires a base Docker Compose file with separate `engine` and `gateway` services. Gateway already shares the engine's network namespace. Set `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]` on Gateway in the base file. The overlay inherits both lists because some Compose versions append duplicate entries and reject the result. The engine listens on loopback port 39869 for Gateway and the other workers, and 39874 for Pools. Configure [both listeners](#release-a-frozen-workers-name) before starting the overlay. Any existing port publication belongs on the engine service. Use a fresh project and volume per task, including after a crash.
+Personal installations omit this file entirely. Keep the existing Gateway image, command, port mappings and engine. The managed profile requires a base Docker Compose file with separate `engine`, `proxy` and `gateway` services. Gateway already shares the engine's network namespace. Set `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]` on Gateway and Proxy in the base file. The overlay inherits both lists because some Compose versions append duplicate entries and reject the result. The engine listens on loopback port 39869 for Gateway and the other workers, and 39874 for Pools. Configure [both listeners](#release-a-frozen-workers-name) before starting the overlay. Any existing port publication belongs on the engine service. Use a fresh project and volume per task, including after a crash.
 
-Pin both application images by digest. The worker image must start the worker itself. Keep the Gateway image identical in both modes and bundle [unix-peer](../../../packages/unix-peer) inside each artifact. Both images need an immutable `/usr/bin/python3` with the standard library, a trusted Node runtime and root-controlled parent directories. Neither process may modify them. Use separate PID namespaces and the same UID mapping across containers.
+Pin all three application images by digest. The Pools image must start the worker independently of iii Compose. The proxy image must keep the Unix-only network restriction. Keep the Gateway image identical in both modes and bundle [unix-peer](../../../packages/unix-peer) inside each artifact. Both images need an immutable `/usr/bin/python3` with the standard library, a trusted Node runtime and root-controlled parent directories. Neither process may modify them. Use separate PID namespaces and the same UID mapping across containers.
 
 Review the merged declarations before launch. Set `POOLS_IMAGE` to the worker image reference and `POOLS_DSN_FILE` to an absolute host file path. The file holds the managed writer’s PostgreSQL connection string. Make it readable only by the mapped worker UID, outside every shared tree. From this directory run
 
@@ -20,17 +20,39 @@ docker compose -p "$PROJECT" -f "$BASE" -f compose.yaml config --format json |
   python3 -IBS check_layout.py
 ```
 
-The check rejects conflicting declarations such as additional groups. It checks a narrow base contract. It cannot attest images, host paths, volume freshness, actual process identities, database policy or the live engine. Check the deployment independently. Never supply a control socket, host filesystem, credentials or unrelated files through a code mount. Reserve the two UIDs and the group exclusively for these roles. No extra processes under either UID, privileged workers, shared PID namespace or capability grants.
+The check rejects conflicting declarations such as additional groups. It checks a narrow base contract. It cannot attest images, host paths, volume freshness, actual process identities, database policy or the live engine. Check the deployment independently. Never supply a control socket, host filesystem, credentials or unrelated files through a code mount. Reserve the three service UIDs and their groups exclusively for these roles. No unrelated processes under those UIDs, privileged workers, shared PID namespace or capability grants.
 
-| Process                         | UID:GID     | Socket mount |
-| ------------------------------- | ----------- | ------------ |
-| Managed worker                  | 10002:10004 | Read/write   |
-| Gateway                         | 10003:10004 | Read-only    |
-| Engine, other workers and proxy | 10001:10001 | Absent       |
+| Process                  | UID:GID     | /run/managed |
+| ------------------------ | ----------- | ------------ |
+| Managed worker           | 10002:10004 | Read/write   |
+| Gateway                  | 10003:10004 | Read-only    |
+| Proxy                    | 10008:10008 | Absent       |
+| Engine and other workers | 10001:10001 | Absent       |
 
 The Docker local volume driver mounts a fresh tmpfs at `/run/managed` owned by 10002:10004 with mode 0710. Gateway can traverse the directory and connect to a known socket. It cannot list, write, rename or unlink entries. Neither proxy volume carries the socket. No worker receives supplementary groups. A stale socket must stop startup. Retire the whole project and its task-local volume after all clients and workers have stopped.
 
-Only `pools` receives the writer file, mounted read-only at `/private/pools.dsn` and selected by `POOL_DATABASE_URL_FILE`. Gateway must have no database settings. Workers with separate database roles may use that setting for their own files. The team-only assembler and task in the parent directory expose a private configuration directory to the engine and its Gateway child. Do not use them to launch a managed Gateway. Keep lease ownership, database grants, private inputs and state mounts out of Gateway, including through iii settings and process environment. A shared network namespace still permits loopback traffic. The database must require authentication even on loopback, with no usable credential or trusted local rule for Gateway. This check covers only the Gateway-to-worker socket. It does not establish trust in another worker, a service on a TCP port or a database generation.
+Only `pools` receives the writer file, mounted read-only at `/private/pools.dsn` and selected by `POOL_DATABASE_URL_FILE`. Gateway must have no database settings. Workers with separate database roles may use that setting for their own files. The team-only assembler and task in the parent directory expose a private configuration directory to the engine and its Gateway child. Do not use them to launch a managed Gateway. Keep lease ownership, database grants, private inputs and state mounts out of Gateway, including through iii settings and process environment. A shared network namespace still permits loopback traffic. The database must require authentication even on loopback, with no usable credential or trusted local rule for Gateway. The declaration check covers both the Gateway socket and the two sidecar volumes. It does not establish trust in another worker, a service on a TCP port or a database generation.
+
+## Share the proxy listeners on Linux
+
+The old proxy UID 10001 cannot reach the mode 0600 vault or SOCKS sockets owned by Pools (10002). Pools cannot reach a mode 0600 proxy socket under a different UID either. Ordinary shared mounts leave those connections closed. Use two additional task-local tmpfs volumes with Linux POSIX ACL support. Keep Gateway off both. Give each runtime only the numeric identity in the table, with no supplementary groups. Supply Python 3 with the standard library in both containers.
+
+| Directory | Writable by | Read-only client | Listeners |
+| --- | --- | --- | --- |
+| `/run/pool/in` | Proxy | Pools | `proxy.sock` |
+| `/run/pool/out` | Pools | Proxy | `vault.sock`, `socks.sock` |
+
+Use [socket_access.py](socket_access.py) in each container under its service UID, from an immutable directory. Reserve these mounts for sockets alone. The helper checks numeric credentials. No account names or root helpers are required. The overlay sets the socket paths and mount directions. It needs the base services and their other inputs. It does not start the programs for you.
+
+Before starting either service, stage the same fresh per-task proxy key in two separate owner-only files, one per service UID. Mount each read-only outside the socket directories and set `POOL_PROXY_KEY_FILE` in each service to its own copy. Give both services their private `POOL_ACCOUNTS_FILE` and give only Proxy the separate `POOL_VAULT_KEY_FILE`. See [the proxy inputs](../../cliproxy/README.md). Do not put keys in `/run/pool/out` as in the parent example.
+
+1. Before binding, run `python3 -IBS socket_access.py publish proxy` in the proxy container. Wait for `proxy waiting for listeners` on stdout. Each publisher requires its own server directory to be empty, owned by the service and mode 0700. It checks that the client mount is read-only. Keep the publisher running.
+2. Start `/bin/restrict /bin/pool-proxy` in that container. It binds with umask 0177. Wait for `proxy listeners shared` and exit zero from the publisher. Run `/bin/restrict /bin/pool-proxy check` in the same container and require exit zero before starting Pools.
+3. Run `python3 -IBS socket_access.py publish pools` in the Pools container. Wait for `pools waiting for listeners`, then start the managed worker with **umask 0077**. Its vault and SOCKS sockets must start at 0700 so the publisher can wait for both listen callbacks to set 0600. Pools sets its own mask for the Gateway socket. Expect `pools listeners shared` and exit zero. Each publisher waits up to 180 seconds. Stop the task on a publisher failure, a failed check or the exit of a long-running service.
+4. After all listeners bind, run `python3 -IBS socket_access.py check proxy` and `python3 -IBS socket_access.py check pools` in their respective containers. For a compatible Gateway, also run `python3 -IBS socket_access.py check gateway` in its container. Expect each role to report `socket layout verified`. Check service readiness separately. A stale inode can retain correct metadata.
+5. On refusal or replacement, stop the whole task and discard its socket volumes. Never reuse, unlink or repair a listener while serving.
+
+The publisher requires private mode 0600 listeners. It grants only the named client UID read/write access to each socket and then search permission on the directory. Modes become 0660 and 0710. The group bits show the ACL mask. The owning group and everyone else have zero access. A second user in the Gateway group therefore cannot use these listeners. The operating system must preserve numeric IDs and ACLs across mounts. The Linux check uses synthetic listeners. Actual service images, a host's users and mounts and any cloud environment need separate verification.
 
 ## Release a frozen worker's name
 
@@ -69,7 +91,7 @@ The two services validate their own environment at startup. Both use the same pa
 
 - Call `requirePeerSupport()` before either managed endpoint binds or registers. A failed probe stops startup. Personal mode never runs the probe.
 - The managed worker must require `POOLS_SOCKET=/run/managed/worker.sock`, refuse an existing entry without removing it, and bind with umask 0117 for socket mode 0660. Accept paused connections. Before reading anything or attaching a parser, await `verifyPeer(socket, options)`. Reject on false or error.
-- On each managed request Gateway awaits `connectManaged(options)`. Only then give the returned paused socket to the HTTP client. Use that exact connection once. Do not reconnect by pathname, pool it across replacements or retry after sending. Fail closed when the peer is unavailable. Never fall back to personal processing.
+- A compatible Gateway must await `connectManaged(options)`. Only then give the returned paused socket to the HTTP client. Use that exact connection once. Do not reconnect by pathname, pool it across replacements or retry after sending. Fail closed when the peer is unavailable. Never fall back to personal processing.
 - Node's public `net.Socket` API does not expose Linux peer credentials. The check passes the same open socket to a short-lived Python process as descriptor 3 via Node's supported child process stdio. The interpreter and snippet are fixed, the environment is empty, and configuration goes to standard input. The helper reports only success on standard output. Only a successful check within the two-second child timeout permits use. Budget a process per side per connection and bound concurrent accepts and requests in the host applications.
 - [SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html) reports credentials captured at connection or listen time. Each side verifies the other UID and primary GID in addition to the path, mount and file metadata. PID is not an identity across container namespaces. A different listener UID is rejected even with matching filesystem metadata. This binds the connection to the dedicated identity. It cannot authenticate code running as that identity, detect a compromised host, distinguish two generations sharing a UID or prevent a trusted peer from handing off a descriptor. Keep readiness, fencing, user authentication and authorization independent.
 
@@ -81,7 +103,7 @@ Use a disposable Linux x64 or ARM64 Docker host with Docker Compose, a local cop
 python3 -IBS tests/check.py
 ```
 
-The fixture uses a real isolated iii engine, synthetic workers and one loopback HTTP endpoint. It publishes no ports and pulls no images. It checks both profiles with the same bundle, owner-file absence, a synthetic writer file readable only in the managed worker container, refusal of unrelated identities, a stale socket and a replacement that receives no application bytes. Only the isolated replacement fixture gets SETUID to bind and listen under different UIDs. The test never starts the actual application workers or a database. The timing samples are local observations, not a throughput guarantee.
+The managed fixture also runs both publishers, exchanges synthetic bytes over all three sidecar sockets and checks the read-only mounts, denial for the Gateway identity, stale directory refusal and detection of changed socket permissions. The fixture uses a real isolated iii engine, synthetic workers and one loopback HTTP endpoint. It publishes no ports and pulls no images. It checks both profiles with the same bundle, owner-file absence, a synthetic writer file readable only in the managed worker container, refusal of unrelated identities, a stale socket and a replacement that receives no application bytes. Only the isolated replacement fixture gets SETUID to bind and listen under different UIDs. The test never starts the actual application workers or a database. The timing samples are local observations, not a throughput guarantee.
 
 The test kills the managed stub after binding but before worker registration. It verifies that teardown removes the project and its socket volume, then restarts under the same project name and requires an empty socket directory before binding. It also interrupts the replacement fixture immediately after container creation and checks cleanup before reusing the name.
 
