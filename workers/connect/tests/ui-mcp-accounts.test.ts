@@ -11,8 +11,49 @@ import { catalogue } from "../ui/src/service-list.ts";
 import { suitesOf, signInsOf } from "../ui/src/suites.ts";
 import { countsOf, servicesLine, tabsOf } from "../ui/src/tally.ts";
 import { MCP_URL, mcpWorld } from "./mcp-world.ts";
+import { service } from "./service-answers.ts";
 
 const work = { label: "work", service: "cloudflare" };
+
+test("a blocked web sign-in keeps its exit route beside an available MCP service", () => {
+  const block = {
+    exit: { configuration: "tailscale", route: "office" },
+    message: "The exit route is offline.",
+  };
+  const { rows } = catalogue(
+    {
+      accounts: [],
+      clients: [],
+      services: [
+        service("example", "Example", "web"),
+        service("cloudflare", "Cloudflare", "mcp_client"),
+      ],
+    },
+    [],
+    [],
+    undefined,
+    new Map([["example", block]]),
+    [
+      {
+        accounts: [],
+        guard: "ready",
+        guard_glob: "mcp::cloudflare-*::*",
+        mcp_client: "ready",
+        service: "cloudflare",
+      },
+    ]
+  );
+  const tabs = tabsOf(rows);
+  assert.deepEqual(
+    rows.map((row) => row.name),
+    ["Cloudflare", "Example"]
+  );
+  assert.deepEqual(rows[1]?.suites[0]?.cannotStart, block);
+  assert.deepEqual(
+    tabs.available.flatMap((row) => row.mcp.map((entry) => entry.id)),
+    ["cloudflare"]
+  );
+});
 
 test("the Services tabs count one Cloudflare row with multiple accounts and no key form", async () => {
   const { mcp, run } = mcpWorld();
