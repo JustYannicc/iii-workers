@@ -1398,6 +1398,7 @@ test("a refused sign-in check shows only the status and clears on connection", a
   assert.ok(Exit.isSuccess(exit));
   const [row] = exit.value.refused.accounts;
   assert.equal(row?.status, "needs_sign_in");
+  assert.ok(row.services !== undefined);
   assert.match(row.reason ?? "", /429.*later/u);
   assert.doesNotMatch(JSON.stringify(row), /private site message/u);
   assert.equal(exit.value.connected.accounts[0]?.status, "connected");
