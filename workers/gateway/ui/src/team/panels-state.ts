@@ -5,6 +5,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { teamUsage } from "../../../src/contracts.ts";
 import {
   TeamNotConfigured,
+  teamForecast,
   teamHealth,
   teamPool,
 } from "../../../src/team/panels-contract.ts";
@@ -50,6 +51,17 @@ export const usageRead = Atom.make((get) =>
   freshRead(
     teamUsage,
     { days: get(usageDays) },
+    (failure) => failure instanceof TeamNotConfigured
+  )
+);
+
+// The forecast for current enrolment, and for one addition of people the administrator asks for
+// (0: none). Each addition is its own read, so switching back never shows an older answer.
+export const forecastAdded = Atom.make(0);
+export const forecastFor = Atom.family((added: number) =>
+  freshRead(
+    teamForecast,
+    { teamSizes: added === 0 ? [] : [added] },
     (failure) => failure instanceof TeamNotConfigured
   )
 );

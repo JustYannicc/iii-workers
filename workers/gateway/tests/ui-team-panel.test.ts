@@ -140,7 +140,12 @@ test("only a gateway reporting team mode mounts a team panel", () => {
   assert.equal(personal, "personal");
   assert.equal(team, "team");
   assert.deepEqual(teamPanelsFor(personal), []);
-  assert.deepEqual(teamPanelsFor(team), ["pool", "health", "usage"]);
+  assert.deepEqual(teamPanelsFor(team), [
+    "pool",
+    "health",
+    "usage",
+    "forecast",
+  ]);
   assert.deepEqual(teamPanelsFor(pageFor(AsyncResult.initial(true))), []);
   assert.deepEqual(
     teamPanelsFor(pageFor(AsyncResult.fail(new Error("unread")))),
@@ -163,6 +168,7 @@ test("the personal page's own source names no team panel", () => {
     "HealthPanel",
     "PoolStatus",
     "UsagePanel",
+    "ForecastPanel",
     "teamPanelsFor",
     "team/",
   ]) {

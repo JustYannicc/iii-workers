@@ -49,6 +49,8 @@ const contracts = [
       "src/status-unavailable.ts",
       "src/usage.ts",
       "src/view.ts",
+      "src/forecast.ts",
+      "src/forecast-view.ts",
     ],
   },
 ];

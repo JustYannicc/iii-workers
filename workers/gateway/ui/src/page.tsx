@@ -31,6 +31,7 @@ import { SummaryOverview } from "./pool/summary-view.tsx";
 import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
 import * as State from "./state.ts";
+import { ForecastPanel } from "./team/forecast-panel.tsx";
 import { HealthPanel } from "./team/health-panel.tsx";
 import { pageFor, teamPanelsFor } from "./team/mount.ts";
 import { OperatorPage } from "./team/page.tsx";
@@ -276,6 +277,7 @@ export const GatewayPage = (props: PageRenderProps) => {
               {teamPanelsFor(page).includes("pool") && <PoolStatus />}
               {teamPanelsFor(page).includes("health") && <HealthPanel />}
               {teamPanelsFor(page).includes("usage") && <UsagePanel />}
+              {teamPanelsFor(page).includes("forecast") && <ForecastPanel />}
               <OperatorPage />
             </>
           ) : (

@@ -2,6 +2,10 @@
 // The team panels' reads: what the gateway's page in a managed team pool may show, and nothing
 // more. Safe to import into the page: it names no other worker's functions.
 import * as Schema from "effect/Schema";
+import {
+  ForecastInput,
+  ForecastView as forecastView,
+} from "health-contract/forecast-view";
 import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
@@ -14,6 +18,12 @@ export { StatusView } from "health-contract/view";
 export type StatusView = typeof healthView.Type;
 export type ProviderView = StatusView["providers"][number];
 export type IncidentView = StatusView["incidents"][number];
+// The capacity forecast, as Watch publishes it: the figures derived from measured usage are null
+// unless Watch decides otherwise, in one place of its own.
+export { ForecastView } from "health-contract/forecast-view";
+export type ForecastView = typeof forecastView.Type;
+export type ForecastProviderView =
+  ForecastView["stages"][number]["providers"][number];
 
 export class TeamNotConfigured extends Schema.TaggedError<TeamNotConfigured>()(
   "TeamNotConfigured",
@@ -62,5 +72,25 @@ export const teamPool = defineFunction({
   input: Schema.Record(Schema.String, Schema.Never),
   internal: true,
   output: poolStatus,
+  readOnly: true,
+});
+
+// Exactly the source's parameter: a request carrying any other key is refused, not trimmed.
+const forecastInput: Schema.Codec<typeof ForecastInput.Type> =
+  Schema.StructWithRest(ForecastInput, [
+    Schema.Record(Schema.String, Schema.Unknown),
+  ]).check(
+    Schema.isPropertyNames(Schema.Literals(Object.keys(ForecastInput.fields)))
+  );
+
+export const teamForecast = defineFunction({
+  callers: "app",
+  description:
+    "The team pool's capacity forecast as the Watch worker publishes it, handed on unchanged: per provider, the accounts current enrolment needs and what each asked addition of people would need, with cost. Reads only.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::forecast",
+  input: forecastInput,
+  internal: true,
+  output: forecastView,
   readOnly: true,
 });

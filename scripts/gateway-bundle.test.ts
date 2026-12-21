@@ -111,6 +111,8 @@ for (const file of [
   "packages/health-contract/src/view.ts",
   "packages/health-contract/src/status.ts",
   "packages/health-contract/src/status-unavailable.ts",
+  "packages/health-contract/src/forecast.ts",
+  "packages/health-contract/src/forecast-view.ts",
 ]) {
   test(`${file} is allowed but cannot bring Watch along`, async () => {
     const clean = await contractInput(file, "export const value = 1");
