@@ -11,12 +11,11 @@ import type * as Schema from "effect/Schema";
 import { handoverRoutes } from "managed-contract/routes";
 import { test } from "vitest";
 
-import {
-  deviceStartBackstop,
-  managedAccess,
-} from "../src/team/managed-http.ts";
+import { observeAccess } from "../src/team/managed-control.ts";
+import { managedRoutes } from "../src/team/managed-http.ts";
 import type { Observed } from "../src/team/managed-http.ts";
-import { closedControl, observeAccess } from "../src/team/runtime.ts";
+import { deviceStartBackstop } from "../src/team/managed-relay.ts";
+import { closedControl } from "../src/team/runtime.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
 import { accepting, directory, open } from "./team-socket-fixture.ts";
 
@@ -45,16 +44,17 @@ const door = async (
     calls.push({ path, body: Buffer.from(body).toString(), session });
     return await reply();
   };
+  const routes = managedRoutes({
+    exchange,
+    serving,
+    observe: (event) => {
+      events.push(event);
+    },
+  });
   const options: DoorOptions = {
     authorize: async () => await Promise.reject(new Error("not in this test")),
-    access: managedAccess({
-      exchange,
-      serving,
-      observe: (event) => {
-        events.push(event);
-      },
-    }),
-    console: closedControl,
+    access: routes.access,
+    console: routes.console,
     health: async () => await Promise.resolve(true),
     totalMs: 60_000,
   };
@@ -425,7 +425,7 @@ test("row 1's backstop admits 120 starts a minute across all peers", () => {
 
 test("row 1 over the backstop answers 429 without reaching Access", async () => {
   const calls: string[] = [];
-  const handler = managedAccess({
+  const { access: handler } = managedRoutes({
     exchange: async (path) => {
       calls.push(path);
       return await json(200, {})();
