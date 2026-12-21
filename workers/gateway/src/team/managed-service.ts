@@ -6,21 +6,21 @@ import type { TeamConfig } from "./config.ts";
 type ServiceConfig = Pick<TeamConfig, "database" | "renewMs"> &
   Partial<Pick<TeamConfig, "auditHealth">>;
 
-export type ManagedService = (
+export type ManagedService<C extends ServiceConfig = ServiceConfig> = (
   owner: Pick<StartedPoolRuntime, "token" | "fresh" | "isStopped"> & {
     readonly run: (
       task: Effect.Effect<void, unknown>
     ) => Effect.Effect<void, unknown>;
   },
-  config: ServiceConfig
+  config: C
 ) => Effect.Effect<void>;
 
 // Only for optional observations. The service must check fresh immediately
 // before signing or publishing. It never owns a request or a usage write.
-export const startService = (
-  service: ManagedService,
+export const startService = <C extends ServiceConfig>(
+  service: ManagedService<C>,
   runtime: StartedPoolRuntime,
-  config: ServiceConfig
+  config: C
 ) =>
   Effect.gen(function* startObservation() {
     let closing = false;

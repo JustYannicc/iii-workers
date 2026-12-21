@@ -62,7 +62,7 @@ const decode = Schema.decodeUnknownOption(
   }
 );
 
-const windows = (entry: typeof Account.Type) => {
+export const windows = (entry: typeof Account.Type) => {
   const { bucket, account, service, inactive, claudeWindows } = entry;
   if (service !== (entry.provider === "gemini-api") || (inactive && !service)) {
     return;
@@ -101,7 +101,7 @@ const target = (entry: { provider: string; model: string }) =>
 // Each policy transition adds or removes exactly one provider/model pair.
 const validExclusions = (
   excluded: ReadonlySet<string>,
-  host: typeof Host.Type
+  host: Pick<typeof Host.Type, "revision" | "exclusions">
 ) =>
   excluded.size === host.exclusions.length &&
   excluded.size <= host.revision &&
@@ -115,8 +115,8 @@ const method = (entry: typeof Account.Type) => {
 };
 
 const project = (
-  host: typeof Host.Type,
-  evidence: typeof Evidence.Type
+  host: Pick<typeof Host.Type, "revision" | "exclusions" | "slots">,
+  evidence: Pick<typeof Evidence.Type, "accounts">
 ): readonly ExpectedQuotaSlot[] | undefined => {
   const pending = new Map(host.slots.map((s) => [s.account, s]));
   const excluded = new Set(host.exclusions.map(target));
@@ -214,3 +214,50 @@ export const expectedQuota = (
   }
   return project(host, evidence);
 };
+
+// The operator attests topology for a bounded period. The live store still
+// supplies the generation and policy at both ends of each capture.
+export const inventoryLifetime = 30 * 86_400_000;
+export const operatorInventory = Schema.Struct({
+  schema: Schema.Literal("pool-expected-inventory-v1"),
+  pool: scope.pool,
+  validFrom: positive,
+  validUntil: positive,
+  accounts: Evidence.fields.accounts,
+}).check(
+  Schema.makeFilter(
+    (v) =>
+      v.validUntil > v.validFrom &&
+      v.validUntil - v.validFrom <= inventoryLifetime
+  )
+);
+export type OperatorInventory = typeof operatorInventory.Type;
+
+const decodeOperator = Schema.decodeUnknownOption(
+  Schema.Struct({ host: Host, evidence: operatorInventory }),
+  { onExcessProperty: "error" }
+);
+
+export const expectedOperatorQuota = (
+  current: Current,
+  input: Schema.Json | undefined
+): readonly ExpectedQuotaSlot[] | undefined => {
+  const parsed = decodeOperator({ host: current, evidence: input });
+  if (parsed._tag === "None") {
+    return;
+  }
+  const { host, evidence } = parsed.value;
+  if (
+    host.pool !== evidence.pool ||
+    host.now < evidence.validFrom ||
+    host.now >= evidence.validUntil
+  ) {
+    return;
+  }
+  return project(host, evidence);
+};
+
+// A draft has no lease or routing policy. Check only the slot topology.
+export const validDraft = (value: OperatorInventory) =>
+  project({ slots: value.accounts, revision: 0, exclusions: [] }, value) !==
+  undefined;

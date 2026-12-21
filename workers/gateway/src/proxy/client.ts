@@ -5,7 +5,7 @@ import { request } from "node:http";
 import pathsNode from "node:path";
 import { Readable } from "node:stream";
 
-import { Schema } from "effect";
+import { Data, Schema } from "effect";
 import type { Route } from "pool-routing";
 
 export type { Route, Window } from "pool-routing";
@@ -70,6 +70,20 @@ const routes = Schema.Array(
   })
 );
 
+const snapshot = Schema.Struct({
+  inventory: routes,
+  capabilities: Schema.Array(
+    Schema.Struct({
+      ...capability.fields,
+      observedAt: Schema.Int.check(Schema.isGreaterThan(0)),
+    })
+  ),
+});
+
+export const SnapshotUnavailableError = Data.TaggedError(
+  "SnapshotUnavailableError"
+);
+
 interface Target {
   readonly account: string;
   readonly provider: string;
@@ -95,15 +109,54 @@ const signInReply = async (response: Response) => {
 };
 
 const unavailable = () => new Error("The private proxy is unavailable.");
+export const ProxyReplyTooLargeError = Data.TaggedError(
+  "ProxyReplyTooLargeError"
+);
+
+const boundedJson = async (
+  response: Response,
+  maxBytes: number
+): Promise<Schema.Json> => {
+  if (!response.body || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throw unavailable();
+  }
+  const bytes = Buffer.alloc(maxBytes);
+  let size = 0;
+  // Leaving the async iterator cancels the stream, even before EOF.
+  for await (const chunk of response.body) {
+    if (!(chunk instanceof Uint8Array)) {
+      throw unavailable();
+    }
+    if (chunk.length > maxBytes - size) {
+      throw new ProxyReplyTooLargeError<{ message: string }>({
+        message: "The private proxy reply exceeded the size limit.",
+      });
+    }
+    bytes.set(chunk, size);
+    size += chunk.length;
+  }
+  try {
+    return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size))
+    );
+  } catch {
+    throw unavailable();
+  }
+};
+
 const json = async <A>(
   response: Response,
-  schema: Schema.Schema<A>
+  schema: Schema.Schema<A>,
+  maxBytes?: number
 ): Promise<A> => {
   if (!response.ok) {
     await response.body?.cancel();
     throw unavailable();
   }
-  const result: unknown = await response.json().catch(() => null);
+  const result: unknown =
+    maxBytes === undefined
+      ? await response.json().catch(() => null)
+      : await boundedJson(response, maxBytes);
   if (!Schema.is(schema)(result)) {
     throw unavailable();
   }
@@ -121,6 +174,13 @@ export interface ExpectedSlot {
   readonly service?: boolean | undefined;
   readonly inactive?: boolean | undefined;
 }
+const matchesMethod = (row: Capability, want: ExpectedSlot) => {
+  if (row.status === "unavailable" || row.status === "unsupported") {
+    return row.method === "unavailable";
+  }
+  return row.method === (want.service === true ? "service" : "loopback");
+};
+
 const descriptors = Schema.Array(
   Schema.Struct({
     account: Schema.String,
@@ -261,6 +321,40 @@ export const proxyClient = (
       await check("/vault-ready", signal, ticket),
     async accounting(signal?: AbortSignal): Promise<readonly Route[]> {
       return await json(await send("/accounting", {}, "", signal), routes);
+    },
+    async snapshot(signal: AbortSignal, maxBytes: number) {
+      const response = await send("/snapshot", {}, "", signal);
+      if (response.status === 503) {
+        await response.body?.cancel();
+        throw new SnapshotUnavailableError<{ message: string }>({
+          message: "Quota snapshot unavailable.",
+        });
+      }
+      if (
+        response.status !== 200 ||
+        response.headers
+          .get("content-type")
+          ?.split(";")[0]
+          ?.trim()
+          .toLowerCase() !== "application/json"
+      ) {
+        await response.body?.cancel();
+        throw unavailable();
+      }
+      const result = await json(response, snapshot, maxBytes);
+      if (
+        expected !== undefined &&
+        !sameSlots(expected, result.capabilities, (row, want) =>
+          want.inactive === true
+            ? row.status === "inactive" && row.method === "unavailable"
+            : row.status !== "inactive" &&
+              row.status !== "not_rotated" &&
+              matchesMethod(row, want)
+        )
+      ) {
+        throw unavailable();
+      }
+      return result;
     },
     async capabilities(signal?: AbortSignal): Promise<readonly Capability[]> {
       const rows = await json(

@@ -34,14 +34,16 @@ export interface ExpectedQuotaSlot {
   }[];
 }
 
+type SampledCapability = Capability & { readonly observedAt?: number };
 interface Inputs {
+  readonly requireCapabilityTimes?: boolean;
   readonly validAt?: (at: number) => boolean;
   readonly expected: Effect.Effect<
     readonly ExpectedQuotaSlot[] | undefined,
     unknown
   >;
   readonly inventory: Effect.Effect<readonly Route[], unknown>;
-  readonly capabilities: Effect.Effect<readonly Capability[], unknown>;
+  readonly capabilities: Effect.Effect<readonly SampledCapability[], unknown>;
 }
 
 interface Source extends Inputs {
@@ -250,7 +252,15 @@ export const sampleQuota = (
     const capabilities = yield* read(source.capabilities);
     const { validAt } = source;
     const current = (at: number) =>
-      capabilitiesCurrent(readAt, at) && (validAt?.(at) ?? true);
+      capabilitiesCurrent(readAt, at) &&
+      (source.requireCapabilityTimes !== true ||
+        capabilities.every(
+          ({ observedAt }) =>
+            observedAt !== undefined &&
+            observedAt > 0 &&
+            capabilitiesCurrent(observedAt, at)
+        )) &&
+      (validAt?.(at) ?? true);
     yield* sql.withTransaction(
       Effect.gen(function* record() {
         // Separate router reads need a stable snapshot. The checked view

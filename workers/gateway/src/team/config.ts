@@ -201,24 +201,24 @@ const healthReports = (
       throw refuse();
     }
     reserve("POOLS_CAPTURE_KEY_FILE", entry("POOLS_CAPTURE_KEY_FILE", key));
-    for (const output of [
-      socket,
-      env.POOL_PROXY_SOCKET,
-      env.POOL_VAULT_SOCKET,
-      env.POOL_SOCKS_SOCKET,
-      env.POOL_AUDIT_HEALTH,
-      env.POOL_USAGE_HEALTH,
-    ]) {
-      if (output === undefined) {
-        continue;
-      }
-      const value = entry("output", output);
+    return directory;
+  };
+  const reserveManaged = (socketPath: string) => {
+    const root = env.POOLS_CAPTURE_DIR;
+    if (root === undefined && env.POOLS_CAPTURE_KEY_FILE !== undefined) {
+      throw refuse();
+    }
+    const directory = root === undefined ? undefined : reserveCapture(root);
+    const separate = (value: string) => {
       const id = identity(value);
       if (
         names("output", value).some((name) => reserved.has(name)) ||
         (id !== undefined && files.has(id))
       ) {
         throw refuse();
+      }
+      if (directory === undefined) {
+        return;
       }
       let parent = pathsNode.dirname(value);
       while (true) {
@@ -231,14 +231,39 @@ const healthReports = (
         }
         parent = next;
       }
+    };
+    if (env.POOLS_EXPECTED_INVENTORY_FILE !== undefined) {
+      for (const file of [
+        env.POOLS_EXPECTED_INVENTORY_FILE,
+        env.POOL_WATCH_ALIAS_FILE,
+      ]) {
+        if (file === undefined) {
+          continue;
+        }
+        if (!pathsNode.isAbsolute(file) || entry("inventory", file) !== file) {
+          throw refuse();
+        }
+        separate(file);
+        reserve("inventory", file);
+      }
+    }
+    if (reserved.size > 0) {
+      for (const output of [
+        socketPath,
+        env.POOL_PROXY_SOCKET,
+        env.POOL_VAULT_SOCKET,
+        env.POOL_SOCKS_SOCKET,
+        env.POOL_AUDIT_HEALTH,
+        env.POOL_USAGE_HEALTH,
+      ]) {
+        if (output !== undefined) {
+          separate(entry("output", output));
+        }
+      }
     }
   };
   if (socket !== undefined) {
-    if (env.POOLS_CAPTURE_DIR !== undefined) {
-      reserveCapture(env.POOLS_CAPTURE_DIR);
-    } else if (env.POOLS_CAPTURE_KEY_FILE !== undefined) {
-      throw refuse();
-    }
+    reserveManaged(socket);
   }
   if (
     env.POOL_AUDIT_HEALTH !== undefined ||
@@ -293,6 +318,11 @@ const healthReports = (
     return value;
   };
   return {
+    ...(socket !== undefined &&
+      env.POOLS_EXPECTED_INVENTORY_FILE !== undefined && {
+        expectedInventoryFile: env.POOLS_EXPECTED_INVENTORY_FILE,
+        watchAliasFile: env.POOL_WATCH_ALIAS_FILE,
+      }),
     auditHealth: report("POOL_AUDIT_HEALTH"),
     usageHealth: report("POOL_USAGE_HEALTH"),
   };
