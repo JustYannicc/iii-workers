@@ -15,13 +15,14 @@ export const createRouteState = Effect.gen(function* routeTable() {
 });
 
 interface WireFaults {
+  readonly withhold?: (response: Buffer) => boolean;
   readonly loseCommit?: () => boolean;
   readonly beforeRollbackReply?: () => void;
 }
 
-const stream = (
+export const postgresWire = (
   db: PGlite,
-  { loseCommit, beforeRollbackReply }: WireFaults
+  { loseCommit, beforeRollbackReply, withhold }: WireFaults
 ) => {
   let startup = true;
   const wire = new Duplex({
@@ -50,7 +51,7 @@ const stream = (
       // CommandComplete. A new connection still observes the same database.
       if (loseCommit && response.includes("COMMIT\0") && loseCommit()) {
         wire.destroy(new Error("lost commit response"));
-      } else {
+      } else if (withhold?.(response) !== true) {
         wire.push(response);
       }
       done();
@@ -70,7 +71,7 @@ export const postgresWithFaults = (faults: WireFaults) =>
     ).pipe(
       Effect.map((db) =>
         PgClient.layer({
-          stream: () => stream(db, faults),
+          stream: () => postgresWire(db, faults),
           ssl: false,
           minConnections: 1,
           maxConnections: 1,

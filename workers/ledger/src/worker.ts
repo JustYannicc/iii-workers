@@ -7,6 +7,7 @@ import { FetchHttpClient } from "effect/http";
 import { EvlogLogger, implement, serve } from "iii-effect";
 import type { layer } from "iii-effect";
 import { fenced } from "iii-effect-adapters/generation";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
@@ -54,11 +55,11 @@ const configuration = () => {
 
 const databaseLayer = (
   url: Redacted.Redacted,
+  budgetMs: number,
   parameters: Record<string, string> = {}
 ) =>
-  PgClient.layer({
+  managedSession(PgClient, budgetMs, {
     url,
-    maxConnections: 1,
     connectTimeout: "5 seconds",
     startupParameters: {
       ...parameters,
@@ -74,7 +75,7 @@ const intakeConfiguration = (): Intake | null => {
   try {
     const { pool, url } = poolTransport(process.env.POOL_DATABASE_URL_FILE);
     const trust = trustFromEnvironment(pool, process.env);
-    return trust ? { trust, database: databaseLayer(url) } : null;
+    return trust ? { trust, database: databaseLayer(url, 20_000) } : null;
   } catch {
     return null;
   }
@@ -84,7 +85,7 @@ const intakeConfiguration = (): Intake | null => {
 const toolReader = () => {
   try {
     const { url } = poolTransport(process.env.LEDGER_TOOLS_DATABASE_URL_FILE);
-    return databaseLayer(url, { default_transaction_read_only: "on" });
+    return databaseLayer(url, 20_000, { default_transaction_read_only: "on" });
   } catch {
     return null;
   }
@@ -114,7 +115,7 @@ export const ledger = (connect: typeof layer, enabled: boolean) => {
     Effect.gen(function* bindTask() {
       const { pool, task, url, days, pricing } =
         yield* Effect.try(configuration);
-      const database = databaseLayer(url);
+      const database = databaseLayer(url, 30_000);
       const token = yield* startupGeneration(pool, task).pipe(
         Effect.provide(database),
         restricted

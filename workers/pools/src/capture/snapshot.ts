@@ -4,6 +4,7 @@ import type { Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { check, heldFor } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { bucketTime, quarter } from "ledger/contracts";
 import { day, retentionTime } from "ledger/ingest";
 import { telemetryMessage, telemetryScope } from "pool-restore/telemetry";
@@ -12,9 +13,8 @@ import type { Coverage, Telemetry } from "pool-restore/telemetry";
 import { unavailable } from "./pin.ts";
 
 export const session = (url: Redacted.Redacted, transactionMs: number) =>
-  PgClient.layer({
+  managedSession(PgClient, transactionMs, {
     url,
-    maxConnections: 1,
     connectTimeout: 1000,
     startupParameters: {
       search_path: "pg_catalog, public",

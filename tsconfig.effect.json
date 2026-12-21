@@ -64,11 +64,10 @@
         ],
         "overrides": [
           {
-            // Keep quota sampling on the same PostgreSQL session that proved its database.
-            "include": ["workers/gateway/src/team/scheduled-quota.ts"],
+            // Bound a job on the single PostgreSQL session it opened.
+            "include": ["packages/iii-effect-adapters/src/managed-postgres.ts"],
             "options": {
               "allowedUnstableApis": [
-                "effect/sql/SqlClient#SqlClient",
                 "@effect/sql-pg/PgClient#layerFrom",
                 "@effect/sql-pg/PgClient#makeClient"
               ]

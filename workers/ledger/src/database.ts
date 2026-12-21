@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 
 import { PgClient } from "@effect/sql-pg";
 import { Redacted } from "effect";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 
 // The database address comes from an owner-only file. Remote hosts need
 // verified TLS, and no other URL option is taken.
@@ -29,13 +30,9 @@ export const transport = () => databaseUrl(process.env.POOL_DATABASE_URL_FILE);
 // Reports hold no lease and write nothing: one read-only session, opened for
 // the call and closed when it ends, with a statement and connection budget.
 export const readDatabase = (url: Redacted.Redacted) =>
-  PgClient.layer({
+  managedSession(PgClient, 30_000, {
     url,
-    maxConnections: 1,
     connectTimeout: "5 seconds",
-    acquireTimeout: "5 seconds",
-    connectionTTL: "1 minute",
-    idleTimeout: "10 seconds",
     startupParameters: {
       default_transaction_read_only: "on",
       statement_timeout: "15000",

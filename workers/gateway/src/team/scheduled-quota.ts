@@ -8,6 +8,7 @@ import {
   withConfirmation,
 } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
+import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { initialize } from "watch/collector";
 
@@ -78,20 +79,18 @@ export type QuotaSignal =
 
 export const quotaSession = (database: string) =>
   // A reconnect must repeat the two-login check before it can write.
-  PgClient.layerFrom(
-    PgClient.makeClient({
-      url: Redacted.make(database),
-      applicationName: "pools-quota",
-      connectTimeout: 1000,
-      startupParameters: {
-        statement_timeout: "750",
-        default_transaction_isolation: "read committed",
-        transaction_timeout: "3000",
-        idle_in_transaction_session_timeout: "1000",
-        row_security: "off",
-      },
-    })
-  );
+  managedSession(PgClient, 3500, {
+    url: Redacted.make(database),
+    applicationName: "pools-quota",
+    connectTimeout: 1000,
+    startupParameters: {
+      statement_timeout: "750",
+      default_transaction_isolation: "read committed",
+      transaction_timeout: "3000",
+      idle_in_transaction_session_timeout: "1000",
+      row_security: "off",
+    },
+  });
 
 // Watch and Access have views in separate schemas. Only visible relations,
 // including any temporary ones, can shadow the sampler's tables.
