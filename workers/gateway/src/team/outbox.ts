@@ -239,6 +239,15 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       })
     );
 
+    // A cut after the first throttle commit can leave a retry pending.
+    // A flush with no ready deliveries cannot establish settlement.
+    const confirmSettled = run(
+      false,
+      sql`SELECT 1 FROM gateway_outbox WHERE turn->>'kind' IS DISTINCT FROM 'tool_week' LIMIT 1`.pipe(
+        Effect.flatMap((rows) => (rows.length ? invalid : Effect.void))
+      )
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
     // Waiting for one tracked call must not make the quarter open at
     // shutdown eligible. The regular tick and final pass share this cap.
     let drainQuarter: number | undefined;
@@ -323,6 +332,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       flush,
       certify,
       expiredPending,
+      confirmSettled,
       beginDrain,
       tools,
       flushWeeks,
