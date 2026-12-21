@@ -111,6 +111,7 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
         project, token = wait_ready(child, task, log)
         assert token > previous
         container = observe.verify(project, images, task, revision, host / "engine", previous != 0)
+        first = observe.writer_snapshot(task, release, token)
         if previous == 0:
             sampling.bootstrap(host, release, project, task, container)
             after = 0
@@ -118,7 +119,10 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
             before, since = renewals.begin_pair(cluster, before)
             after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at), since=since)
             renewals.confirm(cluster, before, 2)
-        with observe.observe(project, task, images["watch"], after):
+        with observe.observe(project, task, images["watch"], after) as readers:
+            observe.verify_writer(readers, task, release, token, first, after)
+            if previous and revision == 1 and not test_hold:
+                observe.verify_gap(readers, task, release, token, cluster)
             if test_hold:
                 renewals.verify_override(cluster, token, release, task, project, container, after, before)
             check(project, images)
