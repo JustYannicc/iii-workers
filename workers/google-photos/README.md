@@ -46,6 +46,12 @@ Changed while the worker runs with `configuration::set` on the worker's entry.
 | `exportBucket` | `photos` | Existing storage bucket for downloads under `media/` and Takeout files under `takeout/<archive id>/` |
 | `exportEntryMaxMegabytes` | 64 | The largest file one `google-photos::exports::read` call copies, in MB. Each 4 MB is one ranged read through `google-drive`, one after another within the call, so a caller should wait at least a second for each 4 MB |
 
+### Upgrading existing connections
+
+Pause automated Photos calls before upgrading. Update Connect to a version that supports `api.media_origins`, then update Google Photos. Once the new service descriptions are registered, reconnect each Google account that already uses Picker or Library and confirm the media origin before resuming calls.
+
+**Other Google services can be interrupted.** A Photos request made with the old account binding can mark the shared Google account `needs_sign_in`. Calls to other services on that account, including Gmail and Drive, can then fail until the person reconnects. Retrying the request cannot approve the new origin.
+
 ### Connect an account
 
 Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Photos Picker API** and the **Photos Library API** in its Google Cloud project. A person then opens `<public_url>/connect`, ticks Photos and Photos Library under **Google**, presses **Connect Google** and agrees at Google.
