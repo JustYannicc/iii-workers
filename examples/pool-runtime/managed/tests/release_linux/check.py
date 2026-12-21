@@ -19,6 +19,7 @@ import build
 import database
 import fixtures
 import observe
+import renewals
 import routes
 import sampling
 from build import run
@@ -103,7 +104,8 @@ def supervise(host, release, task, mode):
             assert result == 0 and not (task / "ready").exists()
 
 
-def generation(host, release, images, task, revision, previous, check):
+def generation(host, release, images, task, revision, previous, check, cluster, *, test_hold=False):
+    before = renewals.counts(cluster)
     mode = "--snapshot-only" if previous == 0 else "--sampling-inputs"
     with supervise(host, release, task, mode) as (child, log):
         project, token = wait_ready(child, task, log)
@@ -113,8 +115,12 @@ def generation(host, release, images, task, revision, previous, check):
             sampling.bootstrap(host, release, project, task, container)
             after = 0
         else:
-            after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at))
+            before, since = renewals.begin_pair(cluster, before)
+            after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at), since=since)
+            renewals.confirm(cluster, before, 2)
         with observe.observe(project, task, images["watch"], after):
+            if test_hold:
+                renewals.verify_override(cluster, token, release, task, project, container, after, before)
             check(project, images)
             print("Identity and administrator routes passed over the managed socket")
             database.compete(task)
@@ -178,7 +184,7 @@ def exercise(work, host, tasks):
     fixtures.reject_newline(host, first["proxy"])
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
-    with database.provision(host, release, ca) as dsn, routes.issuer(host, ca, dsn) as check:
+    with database.provision(host, release, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
         print("Packaged database init passed with restricted PostgreSQL 18 logins")
         fixtures.prepare(host, ca)
         check_private_ca(host, release, tasks)
@@ -188,15 +194,15 @@ def exercise(work, host, tasks):
             "ACCESS_CONFIG_FILE": str(inputs / "access.json")})
         assert "Both logins reach public.events_admin_outbox." in result
         print("Packaged two-login outbox check passed")
-        token = generation(host, release, first, tasks / "initial", 1, 0, check)
+        token = generation(host, release, first, tasks / "initial", 1, 0, check, cluster)
         print("Enabling sampling from the same unpacked release with a fresh task")
-        token = generation(host, release, first, tasks / "enabled", 1, token, check)
+        token = generation(host, release, first, tasks / "enabled", 1, token, check, cluster)
         replacement, second = install(work, host, approved[1], 2, 2)
         assert all(second[role] != ref for role, ref in first.items())
-        token = generation(host, replacement, second, tasks / "replacement", 2, token, check)
+        token = generation(host, replacement, second, tasks / "replacement", 2, token, check, cluster)
         rollback, previous = install(work, host, approved[0], 1, 3)
         assert previous == first
-        generation(host, rollback, previous, tasks / "rollback", 1, token, check)
+        generation(host, rollback, previous, tasks / "rollback", 1, token, check, cluster, test_hold=True)
 
 
 def main():

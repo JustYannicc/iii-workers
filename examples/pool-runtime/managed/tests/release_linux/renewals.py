@@ -1,0 +1,89 @@
+"""Observe the packaged sampler and inject one disposable journal hold."""
+import time
+
+import database
+import sampling
+
+
+def counts(cluster):
+    # Read only aggregate counts. The extension is in the maintenance database.
+    row = cluster.admin("""
+        SELECT
+          coalesce(sum(calls) FILTER (WHERE userid='pool_sampler'::regrole
+            AND query LIKE '%pg_try_advisory_xact_lock%'), 0),
+          coalesce(sum(calls) FILTER (WHERE userid='pool_writer'::regrole
+            AND query LIKE '%pg_catalog.pg_locks%objsubid%AS shared%'), 0),
+          coalesce(sum(calls) FILTER (WHERE userid='pool_writer'::regrole
+            AND query LIKE '%SELECT account,id::text AS id FROM %pool_account_audit%reconciled_at IS NULL%'), 0)
+        FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname='managed');
+    """)
+    challenge, answer, checks = map(int, row.strip().split(b"|"))
+    return challenge, answer, checks
+
+
+def begin_pair(cluster, startup):
+    # Pools starts before the supervisor publishes readiness. Keep the
+    # startup challenge but count lookups only across two future ticks.
+    # The previous tick can start through second 6 and run for 30 seconds.
+    phase = time.time() % 60
+    if phase < 40 or phase >= 55:
+        time.sleep((40 - phase) % 60)
+    start = time.time_ns() // 1_000_000
+    checks = counts(cluster)[2]
+    now = time.time_ns() // 1_000_000
+    assert 40_000 <= start % 60_000 < 55_000 and start // 60_000 == now // 60_000
+    return (*startup[:2], checks), now
+
+
+def confirm(cluster, before, ticks):
+    challenge, answer, checks = (end - start for start, end in zip(before, counts(cluster)))
+    print("Sampler challenges", challenge, "writer confirmations", answer, "renewal queries", checks)
+    assert (challenge, answer, checks) == (1, 1, ticks)
+
+
+def hold(cluster, token):
+    # Only the disposable test database. Never change a Watch row or clear a hold.
+    assert type(token) is int and token > 0
+    result = cluster.admin(f"""
+        SET ROLE pool_writer;
+        INSERT INTO public.pool_account_audit(id,pool,generation,account,operation,phase,outcome,resolved_at)
+        SELECT gen_random_uuid(),pool,generation,'a2','refresh','claimed','uncertain',clock_timestamp()
+        FROM public.pool_leases WHERE pool='proof' AND generation={token} AND expires_at > clock_timestamp()
+        RETURNING generation;
+        SELECT account, phase FROM public.pool_account_audit
+        WHERE pool='proof' AND reconciled_at IS NULL AND (outcome IS NULL OR outcome='uncertain');
+    """, db="managed")
+    assert result.splitlines() == [str(token).encode(), b"a2|claimed"]
+
+
+def verify_override(cluster, token, release, task, project, container, previous, before):
+    # A hold can block the next active vault read. Let the scheduled
+    # probe at second 35 finish before changing the journal.
+    sweep = previous - previous % 60_000 + 35_000
+    time.sleep(max(0, sweep / 1000 - time.time()))
+    sampling.observations(container, "complete", since=sweep, until=sweep + 20_000)
+    boundary = time.time_ns() // 1_000_000
+    assert sweep <= boundary < sweep + 20_000
+    hold(cluster, token)
+    start = time.time_ns() // 1_000_000
+    sampling.observations(container, "complete", since=sweep, until=boundary, once=True)
+    sampling.check_draft(release, sampling.draft_command(project, start, start + 7 * 86_400_000))
+    assert time.time_ns() // 1_000_000 < sweep + 26_000
+    print("Private journal confirmed one hold while the passive snapshot and draft check stayed healthy")
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        row = sampling.capture(sampling.status(release, task))
+        assert row is not None
+        at, age = row
+        if at == previous:
+            time.sleep(2)
+            continue
+        assert at > start and at // 60_000 == previous // 60_000 + 1
+        sampling.observations(container, "complete", since=sweep, until=boundary, once=True)
+        assert time.time_ns() // 1_000_000 < sweep + 60_000
+        database.check_routes(task, at, held=True)
+        confirm(cluster, before, 3)
+        print("Verified needs_reconciliation at", at, "age ms", age,
+              "with no windows. Healthy accounts fell from two to one.")
+        return
+    raise TimeoutError("Missing regular capture after the journal hold")
