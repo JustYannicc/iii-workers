@@ -159,8 +159,10 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
     account !== undefined &&
     ordinary.some((row) => row.account === account)
   ) {
+    // A removal between the listing and the read still needs the suite's missing-account reply.
     const row = yield* getRegular(suite, account, service.id).pipe(
-      Effect.option
+      Effect.map(Option.some),
+      Effect.catchTag("AccountNotFound", () => Effect.succeed(Option.none()))
     );
     if (Option.isSome(row)) {
       return { ...row.value, default: account === fallback };
