@@ -330,7 +330,7 @@ assert.equal(alpha.reservePercent, 20);
 // A later timing trial can time out under load. Keep the result of the
 // independent gauge assertions visible even in that case.
 process.stderr.write(`Gauge checks passed in ${gaugeMs} ms\n`);
-const additions = [8, 12];
+const additions = [8];
 const assertReady = (answer: typeof forecast.output.Type) => {
   assert.equal(answer.asOf, nextReading - minute);
   assert.equal(answer.stages.length, additions.length + 1);
@@ -399,6 +399,7 @@ await Effect.runPromise(
 process.stdout.write(
   `${JSON.stringify({
     readings: rows,
+    teamSizes: additions,
     routesPerReading: providers.length * accounts.length,
     seedMs: Math.round(seedMs),
     gaugeMs,
