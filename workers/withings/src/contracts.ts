@@ -41,7 +41,6 @@ export {
   Failure,
   RangeRefused,
   RATE_LIMITED,
-  SignInNotOffered,
   WithingsRefused,
 } from "./contracts/shared.ts";
 

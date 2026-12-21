@@ -229,11 +229,10 @@ const storedTrial = Effect.fnUntraced(function* storedTrial(
   // Amazon, so it would prove nothing: an account marked as waiting for a person on purpose (its
   // suite's sign-in changed, Amazon refused a renewed token) would come back on its own when its
   // sign-in moved in the store, as a rename moves it. Signing in again is how it comes back.
-  // An ID token is never stored, and a refresh may omit it. Do not spend a grant
-  // on a trial that cannot establish the account's identity.
+  // A token-only identity requires a direct sign-in. A trial cannot establish it.
   if (
     members.some(
-      (member) => isAmazon(member) || member.identity?.from === "id_token"
+      (member) => isAmazon(member) || member.identity?.from !== undefined
     )
   ) {
     return Option.none<AccountRecord>();

@@ -126,7 +126,7 @@ export const appOf = (
     result.givenApp = clients.length > 1 ? shared : current;
     result.newApp = setup;
     const chosen = clients.find((client) => client.isDefault);
-    if (chosen !== undefined) {
+    if (chosen !== undefined && first.id !== "withings") {
       result.importHere =
         first.site === undefined
           ? { clientId: chosen.clientId }

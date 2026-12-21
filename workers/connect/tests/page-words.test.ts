@@ -275,6 +275,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "services.errors-at",
       "services.header-cannot-carry",
       "services.headers-may-not-set",
+      "services.withings-description",
       "services.id-token-description",
       "services.id-token-openid",
       "services.identity-path",

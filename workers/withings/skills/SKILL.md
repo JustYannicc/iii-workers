@@ -1,7 +1,7 @@
 ---
 name: withings
 description: >-
-  Reads a person's Withings data: sleep from a Sleep Analyzer or Sleep Rx mat or a watch (stages, score, heart and breathing rate, snoring, minute by minute), weight and body composition, blood pressure, temperature, ECGs, activity days, workouts, goals and devices. Use it when a person asks about their Withings sleep, weight, heart or measurements in Withings' own terms; for health across sources, use the health worker, which this one feeds. Connect offers no Withings sign-in, so no account can be connected and every function says so.
+  Reads a person's Withings data: sleep from a Sleep Analyzer or Sleep Rx mat or a watch (stages, score, heart and breathing rate, snoring, minute by minute), weight and body composition, blood pressure, temperature, ECGs, activity days, workouts, goals and devices. Use it when a person asks about their Withings sleep, weight, heart or measurements in Withings' own terms; for health across sources, use the health worker, which this one feeds.
 ---
 
 # withings
@@ -10,7 +10,7 @@ This worker reads Withings, for any Withings account a person connected by signi
 
 It does two jobs. It is the Withings source of the `health` layer, which calls `withings::health::pull` on its own schedule. And it keeps what only Withings has reachable under its own name: every measure type, heart rate zones, ECGs, a night at full resolution.
 
-**No Withings account can be connected.** Connect cannot make Withings' token request or tell who signed in from its answer, so connect offers no Withings sign-in and every function that would ask Withings fails with `SignInNotOffered`, saying so, and nothing is sent. Tell the person that plainly; do not send them to sign in, and do not retry.
+Only access health data when authorized. For setup, direct the person to Connections → Withings. They register the callback shown there, save the client ID and secret there, and sign in separately for each named account. Never request a client secret, code or token in chat.
 
 ## When to Use
 

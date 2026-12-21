@@ -1,31 +1,15 @@
 // The pull as the health layer drives it: to the end with health's own drainPull, one account at
-// a time in turns, and refused, saying why, while no Withings sign-in is offered.
+// a time in turns.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
 import { PullRefused } from "health/backend";
 import { drainPull } from "health/testing";
 import { call } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import {
-  confirmMeasures,
-  getGoals,
-  getHeart,
-  intraday,
-  listActivity,
-  listDevices,
-  listHeart,
-  listMeasures,
-  listSleep,
-  listWorkouts,
-  pull,
-  SignInNotOffered,
-  sleepSeries,
-} from "../src/contracts.ts";
+import { pull } from "../src/contracts.ts";
 import { readCursor } from "../src/cursor.ts";
-import { service, SignIn } from "../src/service.ts";
+import { service } from "../src/service.ts";
 import { accountNamed, fake, measures, ok, withings } from "./fixtures.ts";
 
 test("drained the way the layer drains it, every record is one the layer keeps, and no answer is over its limit", async () => {
@@ -139,62 +123,14 @@ test("an account waiting for a person is passed over; when every one waits, the 
   assert.equal(none.sent.length, 0);
 });
 
-const DAYS = { from: "2026-12-01", to: "2026-12-10" };
-const HOURS = { end: "2026-12-10T08:00:00Z", start: "2026-12-09T22:00:00Z" };
-
-// Every function that asks Withings, the one write among them.
-const asking = {
-  "withings::activity::list": call(listActivity, DAYS),
-  "withings::devices::list": call(listDevices, {}),
-  "withings::goals::get": call(getGoals, {}),
-  "withings::heart::get": call(getHeart, { signal: 4001 }),
-  "withings::heart::list": call(listHeart, { start: "2026-12-01T00:00:00Z" }),
-  "withings::intraday::get": call(intraday, HOURS),
-  "withings::measures::confirm": call(confirmMeasures, {
-    group: 102,
-    theirs: true,
-  }),
-  "withings::measures::list": call(listMeasures, {}),
-  "withings::sleep::list": call(listSleep, DAYS),
-  "withings::sleep::series": call(sleepSeries, HOURS),
-  "withings::workouts::list": call(listWorkouts, DAYS),
-} as const;
-
-// Each call's answer is set aside: only whether it refused matters.
-const refusals = Object.entries(asking).map(
-  ([id, asked]) =>
-    [id, Effect.asVoid<unknown, unknown, IIIWorker>(asked)] as const
-);
-
-test("while connect cannot sign anyone in to Withings, the pull and every function that asks Withings refuse saying why, and nothing is sent", async () => {
-  const stand = withings(fake(), { signIn: "refused" });
-  const pulled = await stand.run(call(pull, {}));
-  assert.ok(pulled._tag === "Failure" && pulled.failure instanceof PullRefused);
-  assert.match(pulled.failure.reason, /connect offers no Withings sign-in/u);
-  assert.match(pulled.failure.reason, /action=requesttoken/u);
-  assert.match(pulled.failure.reason, /userid/u);
-  assert.equal(pulled.failure.sign_in_url, undefined);
-
-  assert.equal(refusals.length, 11);
-  const results = await Promise.all(
-    refusals.map(async ([id, asked]) => [id, await stand.run(asked)] as const)
+test("Connections offers the app setup and identifies the account from the token response", () => {
+  const { connecting, identity, auth } = service.service;
+  assert.equal(connecting?.not_yet, undefined);
+  assert.equal(
+    connecting?.app_from?.url,
+    "https://developer.withings.com/dashboard/"
   );
-  for (const [id, result] of results) {
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof SignInNotOffered,
-      `${id}: ${JSON.stringify(result)}`
-    );
-  }
-  assert.equal(stand.sent.length, 0);
-});
-
-test("left to its default, the worker offers no Withings sign-in", async () => {
-  const signIn = await Effect.runPromise(
-    Effect.gen(function* reading() {
-      return yield* SignIn;
-    })
-  );
-  assert.equal(signIn, "refused");
-  assert.match(service.service.connecting?.not_yet ?? "", /token request/u);
-  assert.equal(service.service.connecting?.app_from, undefined);
+  assert.match(connecting?.app_from?.how ?? "", /Callback URL/u);
+  assert.deepEqual(identity, { from: "withings", id: "body.userid" });
+  assert.ok(auth.type === "oauth2" && auth.checks_pkce === false);
 });

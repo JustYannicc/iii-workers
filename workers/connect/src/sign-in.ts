@@ -321,6 +321,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             "service",
             say("sign-in.no-identity", { detail, service: nameOf(service) })
           );
+        if (service.identity?.from === "withings") {
+          return tokens.identity ?? (yield* refused(say("sign-in.no-answer")));
+        }
         if (service.identity?.from === "id_token") {
           return (
             tokens.identity ?? (yield* refused(say("sign-in.invalid-id-token")))

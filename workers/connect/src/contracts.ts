@@ -916,9 +916,9 @@ export const Service = Schema.Struct({
         })
       ),
       from: Schema.optionalKey(
-        Schema.Literal("id_token").annotate({
+        Schema.Literals(["id_token", "withings"]).annotate({
           description:
-            "Read claims from the OAuth token endpoint's ID token instead of making a GET.",
+            "Read identity from the OAuth token answer. id_token validates claims. withings reads body.userid on signed-in and renewed Withings grants.",
         })
       ),
       issuer: Schema.optionalKey(

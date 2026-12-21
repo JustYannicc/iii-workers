@@ -218,7 +218,7 @@ test("workouts and devices read as Withings has them", async () => {
   );
 });
 
-test("a refusal in Withings' body reaches the caller with its status and words", async () => {
+test("a refusal in Withings' body reaches the caller with only its status", async () => {
   const stand = withings(refusal(503, "Invalid params"));
   const result = await stand.run(call(listDevices, {}));
   assert.ok(
@@ -227,7 +227,7 @@ test("a refusal in Withings' body reaches the caller with its status and words",
   assert.equal(result.failure.status, 503);
   assert.equal(
     result.failure.message,
-    "Withings refused the request (status 503): Invalid params"
+    "Withings refused the request (status 503): Check the Withings response status."
   );
 });
 

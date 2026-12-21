@@ -1,16 +1,7 @@
-// How Withings signs people in and where its API lives, as far as connect's description reaches,
-// and the one switch that says whether a sign-in is offered at all. Connect cannot make Withings'
-// token request (README.md, "Needs from Connect"), so the worker does not register this
-// description and every function refuses with SignInNotOffered. The description has no identity:
-// an account is known by the name it has in connect.
 import { defineService } from "connect/service";
-import { Context } from "effect";
 
 /** Withings' numeric statuses that connect reports to the worker as a 401 on a JSON answer. */
 export const TOKEN_REFUSED = ["100", "101", "102", "200", "401"];
-
-const reason =
-  "Connect cannot make the Withings token request or identify the person from its answer. Registering an app alone cannot enable sign-in.";
 
 export const service = defineService({
   api: {
@@ -36,20 +27,13 @@ export const service = defineService({
     token_path: "body",
     type: "oauth2",
   },
-  connecting: { not_yet: reason },
+  connecting: {
+    app_from: {
+      how: "Create a Public Health Data API app. Set Callback URL to the redirect URI shown here. Save the app, then enter its client ID and client secret here. Sign in to each Withings account separately.",
+      url: "https://developer.withings.com/dashboard/",
+    },
+  },
+  identity: { from: "withings", id: "body.userid" },
   id: "withings",
   name: "Withings",
 });
-
-/**
- * Whether a Withings sign-in is offered. It is `refused`: connect cannot exchange Withings' code
- * nor read who signed in from the token answer. Tests set `offered` to exercise the requests the
- * worker sends with a sign-in.
- */
-export const SignIn = Context.Reference<"refused" | "offered">(
-  "withings/SignIn",
-  { defaultValue: () => "refused" }
-);
-
-/** Why no Withings account can be connected, for a person to read. */
-export const NOT_OFFERED = `${reason} Withings needs action=requesttoken and returns the account as body.userid, so connect offers no Withings sign-in. Nothing was asked of Withings.`;

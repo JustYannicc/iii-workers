@@ -194,22 +194,14 @@ test("every declared sign-in reaches the page with its owner, including each sui
       const expected = new Map<string, string>();
       const byHand = new Set<string>();
       for (const { dir, worker, descriptions } of groups) {
-        const offered: Description[] = descriptions.filter((service) => {
-          // Withings withholds its OAuth description until Connect can exchange its code.
-          if (worker !== "withings" || service.id !== "withings") {
-            return true;
-          }
-          assert.ok(service.connecting?.not_yet !== undefined);
-          return false;
-        });
-        const held = descriptions.length - offered.length;
+        const offered: Description[] = [...descriptions];
         if (worker === "aws") {
           offered.push(aws);
         }
         if (worker === "audible") {
           offered.push(yield* audibleSite);
         }
-        if (checkCoverage(dir, worker, offered.length + held)) {
+        if (checkCoverage(dir, worker, offered.length)) {
           byHand.add(worker);
         }
         for (const service of offered) {
@@ -254,10 +246,7 @@ test("every declared sign-in reaches the page with its owner, including each sui
           (needs.includes("account") || needs.includes("sign_in_by_hand")) &&
           !owners.has(worker)
       );
-      assert.deepEqual(
-        unmatched.map(({ worker }) => worker),
-        ["withings"]
-      );
+      assert.deepEqual(unmatched, []);
       for (const { worker, needs } of workers) {
         if (byHand.has(worker)) {
           assert.ok(needs.includes("sign_in_by_hand"), worker);

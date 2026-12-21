@@ -42,6 +42,7 @@ import {
   suiteNameOf,
 } from "./said.ts";
 import { keyName, TokenStore } from "./token-store.ts";
+import { withingsTransport } from "./withings-oauth.ts";
 
 /** Nobody can sign in yet: the service needs an OAuth app from whoever runs the engine. */
 export class OAuthNotSetUp extends Schema.TaggedError<OAuthNotSetUp>()(
@@ -55,7 +56,7 @@ export class OAuthNotSetUp extends Schema.TaggedError<OAuthNotSetUp>()(
 
 /** What a token endpoint hands out. */
 export interface Tokens {
-  /** Only the filtered claims. Absent when omitted on refresh, null when validation failed. */
+  /** Only the filtered identity. Absent on an optional omission, null when validation failed. */
   readonly identity?: { readonly id: string; readonly name: string } | null;
   readonly accessToken: Redacted.Redacted;
   readonly refreshToken: Option.Option<Redacted.Redacted>;
@@ -389,6 +390,20 @@ const tokenTransport = (
   previous?: Redacted.Redacted
 ) => {
   const { identity } = service;
+  if (identity?.from === "withings") {
+    const reader = withingsTransport(send);
+    return {
+      options: (issuer: string, signal: AbortSignal) => ({
+        ...transport(issuer, signal),
+        additionalParameters: { action: "requesttoken" },
+        [oauth.customFetch]: reader.request,
+      }),
+      finish: (tokens: Tokens): Tokens => ({
+        ...tokens,
+        identity: reader.identity(),
+      }),
+    };
+  }
   let received: Redacted.Redacted | null | undefined;
   const take = (value: string | null) => {
     received = value === null ? null : Redacted.make(value);
@@ -685,7 +700,12 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
             suite: suiteOf(service),
           });
         }
-        if (Option.isNone(operator) && service.auth.client.type !== "dynamic") {
+        if (
+          (Option.isNone(operator) && service.auth.client.type !== "dynamic") ||
+          (service.identity?.from === "withings" &&
+            (Option.isNone(operator) ||
+              operator.value.client_secret === undefined))
+        ) {
           return yield* new OAuthNotSetUp({ suite: suiteOf(service) });
         }
         const clientId = Option.isSome(operator)

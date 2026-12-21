@@ -11,7 +11,7 @@ import { TestClock } from "effect/testing";
 import { implement, serve } from "iii-effect";
 
 import { functions } from "../src/functions.ts";
-import { service, SignIn } from "../src/service.ts";
+import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
 type Settings = typeof settings.schema.Type;
@@ -42,8 +42,6 @@ export interface Options {
   readonly settings?: Partial<Settings>;
   /** The accounts connect lists; one connected account, `work`, unless given. */
   readonly accounts?: readonly Account[];
-  /** Whether a sign-in is offered; `offered` unless given, to exercise the requests. */
-  readonly signIn?: "offered" | "refused";
 }
 
 /** The worker's functions with connect's account list standing in, at NOW. */
@@ -61,26 +59,17 @@ export const workerLayer = (options: Options = {}) => {
   return Layer.mergeAll(
     functions.pipe(
       Layer.provide(settings.of({ ...defaults, ...options.settings })),
-      Layer.provide(clock),
-      Layer.provide(Layer.succeed(SignIn, options.signIn ?? "offered"))
+      Layer.provide(clock)
     ),
     accounts
   );
-};
-
-// Connect's stand-in takes only a description connect would register, and connect registers no
-// sign-in without an identity. The worker's description has none (Withings' identity is the token
-// answer's userid, which connect cannot read), so the tests add one here, for the stand-in only.
-const described = {
-  ...service.service,
-  identity: { id: "body.userid", name: "body.userid", path: "/v2/user" },
 };
 
 /** The worker with connect standing in. */
 export const withings = (
   answer: Answer | ConnectFailure | ((sent: Sent) => Answer | ConnectFailure),
   options: Options = {}
-) => withConnect(workerLayer(options), answer, { service: described });
+) => withConnect(workerLayer(options), answer, { service: service.service });
 
 /** Withings' success: HTTP 200, status 0, the body inside. */
 export const ok = (body: Schema.Json): Answer => ({
