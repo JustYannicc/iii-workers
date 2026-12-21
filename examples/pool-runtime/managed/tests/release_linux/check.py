@@ -139,6 +139,7 @@ def exercise(work, host, tasks):
     approved = json.loads((work / "approved.json").read_bytes())
     release, first = install(work, host, approved[0], 1, 1)
     binds.check_missing_source(host, release, first)
+    fixtures.reject_newline(host, first["proxy"])
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
     with database.provision(host, release, ca) as dsn, routes.issuer(host, ca, dsn) as check:

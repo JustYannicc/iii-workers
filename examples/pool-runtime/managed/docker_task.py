@@ -10,7 +10,7 @@ import sys
 import time
 
 from managed.check_layout import BindLayoutError
-from managed.task_files import MANAGER, WORKERS, check_plan, prepare
+from managed.task_files import MANAGER, WORKERS, VaultKeyError, check_plan, prepare
 from supervise import validate_report_zone
 
 HERE = Path(__file__).resolve().parent
@@ -101,6 +101,10 @@ class DockerTask:
                 # These writer-owned tables exist only after the first bootstrap.
                 # Refuse before any container can use a sampler login.
                 self.grant("grant-sampling")
+        except VaultKeyError:
+            print("Preflight failed checking vault.key. Supply 64 lowercase hex digits with no newline.",
+                  file=sys.stderr)
+            raise
         except BindLayoutError:
             print("Preflight failed checking Compose bind options. Require rprivate and no host path creation.",
                   file=sys.stderr)

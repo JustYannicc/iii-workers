@@ -88,8 +88,8 @@ def prepare(host: Path) -> None:
         ("watch.json", watch),
     ):
         _write(inputs / name, (json.dumps(value, separators=(",", ":")) + "\n").encode(), 0o600)
-    _write(inputs / "routing.key", (secrets.token_hex(32) + "\n").encode(), 0o600)
-    _write(inputs / "vault.key", (secrets.token_hex(32) + "\n").encode(), 0o600)
+    _write(inputs / "routing.key", secrets.token_hex(32).encode(), 0o600)
+    _write(inputs / "vault.key", secrets.token_hex(32).encode(), 0o600)
 
     engine = host / "engine"
     engine.mkdir(mode=0o700)
@@ -149,3 +149,21 @@ def prepare(host: Path) -> None:
         0o600,
         10001,
     )
+
+
+def reject_newline(host, image):
+    # Replay the malformed input against the packaged Go executable. Only a
+    # fixed diagnostic is public. No valid credentials or network are needed.
+    path = host / "invalid.key"
+    _write(path, secrets.token_hex(32).encode() + b"\n", 0o400, 10008)
+    result = subprocess.run([
+        "docker", "run", "--rm", "--pull", "never", "--read-only", "--network", "none",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--user", "10008:10008",
+        "--mount", f"type=bind,source={path},target=/invalid.key,readonly",
+        "-e", "POOL_VAULT_KEY_FILE=/invalid.key", "-e", "POOL_PROXY_SOCKET=/proxy.sock",
+        "-e", "POOL_VAULT_SOCKET=/vault.sock", "-e", "POOL_SOCKS_SOCKET=/socks.sock",
+        "--entrypoint", "/bin/restrict", image, "/bin/pool-proxy",
+    ], capture_output=True, check=False, timeout=20)
+    assert result.returncode == 1
+    assert b"POOL_VAULT_KEY_FILE must hold 64 lowercase hex digits" in result.stderr
+    print("Packaged proxy refused vault.key with a trailing newline")
