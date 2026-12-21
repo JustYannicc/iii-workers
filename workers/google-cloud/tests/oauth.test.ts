@@ -16,9 +16,18 @@ const mcp = "https://example.org/two/mcp-client/oauth/callback";
 const inventory = "private-inventory-marker";
 const injected = "https://example.net/injected";
 
-const suite = (id: string, redirect_uri: string, state = "needed") => ({
+type ClientRow = (typeof listClients.output.Type.clients)[number];
+
+const suite = (
+  id: string,
+  redirect_uri: string,
+  state: ClientRow["state"] = "needed"
+): ClientRow => ({
+  accounts_bound: [],
+  default: state === "set",
   name: id,
   redirect_uri,
+  secret_set: state === "set",
   services: [id],
   state,
   client_id: "example-client",
@@ -28,7 +37,7 @@ const suite = (id: string, redirect_uri: string, state = "needed") => ({
 const setup = async (
   google?: string | null,
   callback_url?: string | null,
-  state = "needed"
+  state: ClientRow["state"] = "needed"
 ) => {
   const events: WideEvent[] = [];
   const calls: string[] = [];
