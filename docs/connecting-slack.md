@@ -140,7 +140,7 @@ Read scopes only, for the reads of `slack`:
 | `users:read`, `users:read.email`, `users.profile:read` | `slack::users::list`, `::info`, `::lookup-by-email`, `::profile-get` |
 | `reactions:read`, `pins:read`, `files:read` | `slack::reactions::get`, `slack::pins::list`, `slack::files::info`, `::list`, `::download` |
 
-Posting, reacting, pinning, uploading and managing bookmarks need additional scopes (`chat:write`, `reactions:write`, `pins:write`, `files:write` and `bookmarks:write`). If you want any of these actions, add the corresponding scopes to both the app manifest and the declaration, then sign in again for each affected workspace.
+Posting, reacting, pinning, uploading and managing bookmarks need additional scopes (`chat:write`, `reactions:write`, `pins:write`, `files:write` and `bookmarks:write`). If you want any of these actions, add the corresponding scopes to both the app manifest and the declaration, then sign in again and approve the new permissions for each affected workspace.
 
 ## What only the workspace's member can do
 
@@ -151,3 +151,11 @@ Repeat these steps for each workspace.
 3. Return to **Connections**. The account shows **Not in use yet**. Make sure its name matches the token reference in the `slack` settings. The first account starts as `main`. Use **Name it** or **Rename** to change it to `work` for the example above.
 4. Choose **Review** beside that account. You may see “Connect could not check all the permissions granted to this account.” If so, return to **Connections** and choose **Reconnect** from that account's menu. Sign in to the same workspace, then choose **Review** again.
 5. When Connect asks **Let slack use your Slack sign-in?**, check the account, your Slack identity, the receiving worker (`slack`) and the scopes Slack granted. Choose **Allow slack** to let Connect copy this account's token, or **Cancel** to leave it with Connect. Each workspace needs its own approval.
+
+### When to approve again
+
+If Slack adds or removes a granted scope, Connect withdraws that account's token copy, even if the same person signs in again. Choose **Review** for the affected account, check the new permissions and choose **Allow slack** if you agree.
+
+If Connect saved an older approval without a fingerprint of the granted scopes, choose **Review** and **Allow slack** again. If the sign-in itself lacks the full scope list, use **Reconnect** first as described in step 4.
+
+Reordering or repeating scopes leaves approval in place. If a token renewal omits the scope list, Connect uses the previously recorded list when available.
