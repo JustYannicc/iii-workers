@@ -16,6 +16,8 @@ import { aliases } from "./aliases.ts";
 import { Digest, Notice } from "./notice.ts";
 import type { Target } from "./notice.ts";
 import type { Delivery, DeliveryResult } from "./outbox.ts";
+import { actionLines, weeklyActions } from "./weekly-actions.ts";
+import type { WeeklyActions } from "./weekly-actions.ts";
 
 // Stock Slack's PostMessageReq and flattened SlackResponse. Do not send
 // extra parameters. The operator supplies a bot-only default workspace.
@@ -70,6 +72,8 @@ const slots = () => {
   }
   return [];
 };
+
+export const digestActions = (config: Target) => weeklyActions(config, slots());
 
 // Never send the stored incident key or alias. Only a configured slot
 // whose two bindings match the incident may be shown.
@@ -158,7 +162,8 @@ const render = (
   item: Delivery,
   config: Target,
   slot: string | undefined,
-  now: number
+  now: number,
+  current: WeeklyActions | undefined
 ) => {
   if (!uuid(item.eventId) || item.payload.length > 12_000) {
     return;
@@ -179,6 +184,7 @@ const render = (
         : "no disconnect observed";
       return `${v.provider}: ${outcome}, coverage ${v.coverage}`;
     });
+    lines.push(...actionLines(current, week, now, config));
     return `INFO · Service checks for week starting ${week}\n${lines.join("\n")}\n${footer}`;
   }
   const n = parseNotice(item.payload);
@@ -198,9 +204,20 @@ const render = (
 
 const retry = { kind: "failed", failure: "transient" } as const;
 
-export const deliver = (item: Delivery, config: Target, slot?: string) =>
+export const deliver = (
+  item: Delivery,
+  config: Target,
+  slot?: string,
+  current?: WeeklyActions
+) =>
   Effect.gen(function* send() {
-    const text = render(item, config, slot, yield* Clock.currentTimeMillis);
+    const text = render(
+      item,
+      config,
+      slot,
+      yield* Clock.currentTimeMillis,
+      current
+    );
     if (text === undefined || config.functionId !== postMessage.id) {
       return retry;
     }
