@@ -72,3 +72,19 @@ export const savedOrFresh = (
   found._tag === "Some"
     ? { settings: found.value.settings ?? {}, states: found.value.states ?? {} }
     : { settings: {}, states: {} };
+
+/** Trailing slashes of the address part of a state's key (`<address> <device id>`). */
+const SLASHES_BEFORE_DEVICE = /\/+(?= [^ ]*$)/u;
+
+/**
+ * The state kept under `key`, or under the same address with trailing slashes, as a version that
+ * kept them saved it; undefined when there is none.
+ */
+export const stateUnder = (
+  states: Readonly<Record<string, SyncState>>,
+  key: string
+) =>
+  states[key] ??
+  Object.entries(states).find(
+    ([saved]) => saved.replace(SLASHES_BEFORE_DEVICE, "") === key
+  )?.[1];

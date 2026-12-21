@@ -179,7 +179,8 @@ export const createPull = (core: Core) => {
         if (outcome === "cannot" || outcome === "failed") {
           named.push(here.path ?? remotePath);
         }
-        if (outcome === "cannot") {
+        if (outcome === "cannot" || outcome === "failed") {
+          // Not again this run: a failed one comes back at the next start, by its kept record.
           passed.add(identity);
         }
         if (outcome === "made") {

@@ -115,23 +115,24 @@ export const createPush = (core: Core) => {
    * soon as the next file would not fit, so what is sent and recorded is what is on disk and a
    * device holds one push at a time. A file grown past the limit since the scan stays here, named.
    */
-  /** Null (a delete) while no file here has the identity, undefined once one does. */
-  const stillGone = (identity: string) => {
-    const index = localIndex(vault.list());
-    return index.here.has(identity) || clashes(index, identity)
-      ? undefined
-      : null;
-  };
-
   const pushGroup = async (base: string | null, items: readonly Changed[]) => {
     const grown: string[] = [];
     const outcomes: Outcome[] = [];
     let part: Ready[] = [];
     let size = 0;
+    // The files here, listed again for each push: a delete goes only while no file has its name.
+    let listed: LocalIndex | undefined;
+    const stillGone = (identity: string) => {
+      listed ??= localIndex(vault.list());
+      return listed.here.has(identity) || clashes(listed, identity)
+        ? undefined
+        : null;
+    };
     const flush = async () => {
       const sending = part;
       part = [];
       size = 0;
+      listed = undefined;
       if (sending.length > 0) {
         outcomes.push(...(await deliver(base, sending)));
       }
@@ -167,7 +168,7 @@ export const createPush = (core: Core) => {
    * files too large, named like another file but for case, or refused for good and unchanged since.
    */
   const changedHere = async (index: LocalIndex) => {
-    const { files, frozen, refused } = core.state();
+    const { applying, files, frozen, refused } = core.state();
     const identities = [
       ...new Set([
         ...index.here.keys(),
@@ -180,7 +181,13 @@ export const createPush = (core: Core) => {
     const skipped = [...index.clashing.values()].flat();
     const cleared: string[] = [];
     await inOrder(identities, async (identity) => {
-      if (frozen[identity] !== undefined || clashes(index, identity)) {
+      // A write or trash Obsidian failed on may have happened: it waits until the next start
+      // settles it by what the file became, never pushed as an edit or delete meanwhile.
+      if (
+        frozen[identity] !== undefined ||
+        applying[identity] !== undefined ||
+        clashes(index, identity)
+      ) {
         return;
       }
       const here = spelledHere(index, identity);
@@ -286,8 +293,10 @@ export const createPush = (core: Core) => {
           made.set(same(path), blob);
         }
       }
-      const ours = Object.entries(pending.sent).every(
-        ([path, blob]) => made.has(same(path)) && made.get(same(path)) === blob
+      const ours = Object.entries(pending.sent).every(([path, blob]) =>
+        made.has(same(path))
+          ? made.get(same(path)) === blob
+          : blob === null && pending.base === null
       );
       await (ours
         ? core.save(settle(core.state(), pending, landing))
