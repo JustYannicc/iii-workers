@@ -129,7 +129,7 @@ def observe(project, task, image, after):
     dc = ["docker", "compose", "-p", project + "-observers", "-f", base, "-f", task / "observers.json"]
     try:
         run(*dc, "up", "-d", "--no-build", "--pull", "never")
-        for name, leaf in (("pools", "audit"), ("watch", "watch")):
+        for name, leaf in (("pools", "audit"), ("pools", "usage"), ("watch", "watch")):
             reader = name + "-observer"
             row = processes(project + "-observers")[reader]
             binds.verify(row)
@@ -147,6 +147,11 @@ def observe(project, task, image, after):
                 assert time.monotonic() < deadline
                 time.sleep(0.5)
             now = time.time_ns() // 1000000
+            if leaf == "usage":
+                assert type(value["checkedAt"]) is int and 0 <= now - value["checkedAt"] <= 90_000
+                assert value["expiredPending"] is False
+                print("External reader usage ok")
+                continue
             watch = name == "watch"
             assert type(value["healthy"]) is bool
             verdict = alarm(value, watch, now)

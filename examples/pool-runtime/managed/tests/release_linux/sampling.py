@@ -67,17 +67,24 @@ def bootstrap(host, release, project, task, container):
     end = start + 7 * 86_400_000
     draft = inputs / "draft.json"
     command = [sys.executable, "-IBS", "managed/installed.py", "draft-inventory", "--project", project,
-               "--valid-from", str(start), "--valid-until", str(end), "--output", draft]
-    refused = subprocess.run(command, cwd=release, capture_output=True, timeout=60)
-    assert refused.returncode == 1 and not refused.stdout and not os.path.lexists(draft)
-    assert refused.stderr.startswith(b"Cannot draft inventory.")
-    print("Draft refused with a missing subscription window and left no file")
+               "--valid-from", str(start), "--valid-until", str(end)]
+    for args in (["--check"], ["--output", draft]):
+        refused = subprocess.run([*command, *args], cwd=release, capture_output=True, timeout=60)
+        assert refused.returncode == 1 and not refused.stdout and not os.path.lexists(draft)
+        assert refused.stderr == b"subscription_windows_missing count=1\n"
+    print("Check and draft refused: subscription_windows_missing count=1. No file written.")
 
     # Change only the synthetic response. Wait for the next passive publication.
     (state / "publish-both").touch(exist_ok=False)
     observations(container, "complete")
-    accepted = subprocess.run(command, cwd=release, capture_output=True, check=True, timeout=60)
-    assert accepted.stdout.startswith(b"Private draft written.") and not accepted.stderr
+    checked = subprocess.run([*command, "--check"], cwd=release, capture_output=True, check=True, timeout=60)
+    assert checked.stdout == b"Draft checks passed. No file written.\n"
+    assert not checked.stderr and not os.path.lexists(draft)
+    print("Packaged check passed on the same task without creating a file")
+    accepted = subprocess.run([*command, "--output", draft], cwd=release,
+                              capture_output=True, check=True, timeout=60)
+    assert accepted.stdout == b"Private draft written. Review every slot and plan before installing it.\n"
+    assert not accepted.stderr
     review(draft, start, end)
     draft.rename(inputs / "expected-inventory.json")
     (host / "provision/sampler.dsn").rename(inputs / "sampler.dsn")
@@ -116,7 +123,7 @@ def verify_history(host, release, task, verify_routes):
                 verify_routes(at)
                 print("Verified regular capture for both slots at", at, "age ms", age)
                 if previous is not None:
-                    assert at // 60_000 > previous // 60_000
+                    assert at // 60_000 == previous // 60_000 + 1
                     return at
                 previous = at
         # Check soon after the next minute starts. Allow time for commit.
