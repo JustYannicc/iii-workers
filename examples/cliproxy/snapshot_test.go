@@ -86,7 +86,7 @@ func TestSnapshotIsPassive(t *testing.T) {
 		original := a.probe(t.Context())
 		f.publishSnapshot()
 		first := getSnapshot(t, f.pool)
-		time.Sleep(46 * time.Second)
+		time.Sleep(76 * time.Second)
 		now := time.Now()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -220,7 +220,7 @@ func TestSnapshotWarmupAndInvalidation(t *testing.T) {
 		})
 		f.enableSnapshot("1")
 		initial := a.probe(t.Context())
-		time.Sleep(44 * time.Second)
+		time.Sleep(74 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		if calls != 1 {

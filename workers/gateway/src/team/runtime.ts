@@ -12,6 +12,7 @@ import { handoverRoute } from "managed-contract/routes";
 
 import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
+import { idleProbe } from "./idle-probe.ts";
 import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { startService } from "./managed-service.ts";
@@ -179,6 +180,15 @@ export const runTeam = (
     );
     yield* Effect.forkScoped(state.tick);
     yield* Effect.forkScoped(state.weekTick);
+    yield* Effect.forkScoped(
+      idleProbe(
+        runtime,
+        state.inventory,
+        () => status.draining,
+        state.ledger,
+        loggers
+      )
+    );
     const stopService = service
       ? yield* startService(service, runtime, config)
       : undefined;

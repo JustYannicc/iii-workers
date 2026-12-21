@@ -12,13 +12,13 @@ import (
 // operation, credential decoding or snapshot encoding under that lock.
 type observer struct {
 	latest             evidence
+	activeAt           int64
 	started, published uint64
 	checking           string
 	invalidated        bool
 	permits            chan struct{}
 	next               time.Time
 	cancel             context.CancelFunc
-	backoff            time.Duration
 }
 
 type evidence struct {
@@ -72,8 +72,10 @@ func (a *slot) rememberDuring(r reading, owner *rotation, order uint64) {
 	defer g.mu.Unlock()
 	// A side read may outlive the rotation or return after a newer
 	// observation under the same gate, including a provider rejection.
-	if !g.observer.invalidated && (owner == nil || g.view == owner) {
-		g.observer.record(r, order)
+	if !r.paused && !g.observer.invalidated && (owner == nil || g.view == owner) {
+		if g.observer.record(r, order) && r.Healthy {
+			g.observer.activeAt = r.ObservedAt
+		}
 	}
 }
 
@@ -129,14 +131,30 @@ func (a *slot) stopObservationUnless(keep string) {
 	o.latest.version = ""
 }
 
-// Respect provider pauses from ordinary quota reads too, without changing
-// their retry policy. Never shorten an existing pause.
+// The provider's pause is shared. The observer's own cadence and local
+// failure delay must never block an ordinary inventory read.
+type usagePause struct {
+	until   time.Time
+	backoff time.Duration
+}
+
+func (a *slot) usagePaused() bool {
+	a.gate.mu.Lock()
+	defer a.gate.mu.Unlock()
+	return time.Now().Before(a.usage.until)
+}
+
+func (a *slot) usageSucceeded() {
+	a.gate.mu.Lock()
+	defer a.gate.mu.Unlock()
+	if !time.Now().Before(a.usage.until) {
+		a.usage.backoff = 0
+	}
+}
+
 func (a *slot) deferObservation(value string, status int) {
 	g := &a.gate
-	o := g.observer
-	if o == nil {
-		return
-	}
+	o := &a.usage
 	now := time.Now()
 	until, err := http.ParseTime(value)
 	if err != nil {
@@ -152,8 +170,8 @@ func (a *slot) deferObservation(value string, status int) {
 			until = pause
 		}
 	}
-	if until.After(o.next) {
-		o.next = until
+	if until.After(o.until) {
+		o.until = until
 	}
 }
 
@@ -167,13 +185,15 @@ func (a *slot) scheduleObservation(ctx context.Context) {
 	defer g.mu.Unlock()
 	o := g.observer
 	now := time.Now()
-	if g.done != nil || o.cancel != nil || now.Before(o.next) || ctx.Err() != nil {
+	if g.done != nil || o.cancel != nil || now.Before(o.next) || now.Before(a.usage.until) || ctx.Err() != nil {
 		return
 	}
 	// The only credential source is the sealed record already held by the
 	// ordinary cache. A failed or uncertain change revokes its use here.
 	version := a.reading.version
-	if version == "" || version != o.latest.version || now.UnixMilli()-o.latest.at < reuseMs {
+	// Give a minute probe 15 seconds of slack. A cache hit does not
+	// advance ObservedAt, and a failed read has no balance timestamp.
+	if version == "" || version != o.latest.version || now.UnixMilli()-o.activeAt < 75_000 {
 		return
 	}
 	select {
@@ -207,7 +227,7 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 	}
 	g.mu.Lock()
 	now := time.Now()
-	if g.done != nil || ctx.Err() != nil || started != o.started || now.Before(o.next) {
+	if g.done != nil || ctx.Err() != nil || started != o.started || now.Before(o.next) || now.Before(a.usage.until) {
 		g.mu.Unlock()
 		return
 	}
@@ -219,6 +239,9 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 	r := a.observe(ctx, version, c, false)
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if r.paused {
+		return
+	}
 	// An attempted GET consumes its retry budget even if a change
 	// canceled it or a later active observation superseded the answer.
 	if pause := time.Now().Add(2 * time.Minute); !r.Healthy && pause.After(o.next) {
@@ -228,13 +251,7 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 		return
 	}
 	// A later active observation wins even when this GET completed last.
-	if o.record(r, order) {
-		// Another read may already have received a 429 but still be
-		// closing its response before publishing its observation.
-		if r.Healthy && !o.next.After(now.Add(time.Minute)) {
-			o.backoff = 0
-		}
-	}
+	o.record(r, order)
 }
 
 func (p *pool) observeUsage(ctx context.Context) {

@@ -37,7 +37,7 @@ func TestSnapshotUnchangedWatchAllowsRecovery(t *testing.T) {
 		if calls != 2 || getSnapshot(t, f.pool).Inventory[0].ObservedAt != time.Now().UnixMilli() {
 			t.Fatal("unchanged watch blocked the successful active read")
 		}
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		if calls != 3 {
@@ -58,7 +58,7 @@ func TestSnapshotOtherVaultAnswers(t *testing.T) {
 				f.enableSnapshot("1")
 				initial := a.probe(t.Context())
 				f.store.data["one"] = "empty"
-				time.Sleep(44 * time.Second)
+				time.Sleep(74 * time.Second)
 				if source == "start" {
 					if _, err := a.start(t.Context(), session); err != nil {
 						t.Fatal(err)
@@ -126,7 +126,7 @@ func TestSnapshotCanceledFollowUp(t *testing.T) {
 			return nil, req.Context().Err()
 		})
 		a.look(ctx, version, c)
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		f.publishSnapshot()
@@ -151,7 +151,7 @@ func TestSnapshotWatchExitsBeforeDelivery(t *testing.T) {
 		go a.poll(ctx, time.Second, time.Now(), make(chan look))
 		synctest.Wait()
 		cancel()
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		if calls != 1 {
@@ -174,7 +174,7 @@ func TestSnapshotCanceledFailurePause(t *testing.T) {
 		})
 		f.enableSnapshot("1")
 		a.probe(t.Context())
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		if !a.gate.enter(t.Context(), true) {
@@ -182,7 +182,7 @@ func TestSnapshotCanceledFailurePause(t *testing.T) {
 		}
 		a.gate.leave()
 		synctest.Wait()
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		if calls != 2 {
