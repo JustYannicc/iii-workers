@@ -36,7 +36,7 @@ export type StepResult =
 // names, and what it does once both checks have passed.
 export interface AdminStep<I> {
   readonly action: AdminAction;
-  readonly decode: (value: JsonObject) => I | undefined;
+  readonly decode: (value: JsonObject, bytes: Buffer) => I | undefined;
   readonly account?: (input: I) => string;
   readonly run: (
     principal: Principal,
@@ -162,7 +162,7 @@ export const serveAdmin = async <I>(
   }
   const actor = first.principal.caller;
   const body = await readBody(req, row.maxBodyBytes, signal);
-  const input = body.ok ? step.decode(body.value) : undefined;
+  const input = body.ok ? step.decode(body.value, body.bytes) : undefined;
   if (!deps.serving()) {
     return { answer: unavailable };
   }

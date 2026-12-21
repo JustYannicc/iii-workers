@@ -11,6 +11,8 @@ import type { Router } from "../routing/router.ts";
 import { adminJournal } from "./managed-admin-audit.ts";
 import { serveAdmin } from "./managed-admin.ts";
 import type { AdminDeps, AdminStep } from "./managed-admin.ts";
+import { disconnectStep } from "./managed-disconnect.ts";
+import type { Disconnect } from "./managed-disconnect.ts";
 import type {
   AdminRoute,
   Observed,
@@ -58,6 +60,7 @@ export interface AdminSources {
   >;
   readonly router: Pick<Router, "catalog" | "setEnabled">;
   readonly proxy: AccountControl & StatusProxy;
+  readonly disconnect: Disconnect;
   readonly slots: readonly ExpectedSlot[];
   readonly journal: (account: string, signal: AbortSignal) => Promise<Journal>;
   readonly run: RunTask;
@@ -79,6 +82,7 @@ export const adminRoutes = (
   return new Map<string, AdminRoute>([
     ["/access/v1/keys/list", route(deps, listKeysStep(sources.keys))],
     ["/access/v1/keys/revoke", route(deps, revokeKeyStep(sources.keys))],
+    ["/pool/v1/accounts/disconnect", route(deps, disconnectStep(sources))],
     ["/pool/v1/sign-in/start", route(deps, signIn.start)],
     ["/pool/v1/sign-in/complete", route(deps, signIn.complete)],
     ["/pool/v1/models/set-enabled", route(deps, setEnabledStep(policy))],
@@ -101,6 +105,7 @@ export interface ControlInputs {
   >;
   readonly router: Pick<Router, "catalog" | "setEnabled">;
   readonly proxy: AccountControl & StatusProxy;
+  readonly disconnect: Disconnect;
   readonly slots: readonly ExpectedSlot[];
   readonly run: RunTask;
   readonly token: Generation;
@@ -127,6 +132,7 @@ export const controlRoutes = (inputs: ControlInputs) => {
       router: inputs.router,
       proxy: inputs.proxy,
       slots: inputs.slots,
+      disconnect: inputs.disconnect,
       journal: journalReader(inputs.token, inputs.run),
       run: inputs.run,
     }),

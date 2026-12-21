@@ -114,6 +114,13 @@ export const handoverRoutes = [
     maxBodyBytes: 4096,
     bearer: "admin",
   },
+  {
+    path: "/pool/v1/accounts/disconnect",
+    maxReplyBytes: 16_384,
+    deadlineMs: 150_000,
+    maxBodyBytes: 4096,
+    bearer: "admin",
+  },
 ] as const satisfies readonly HandoverRoute[];
 
 export type HandoverPath = (typeof handoverRoutes)[number]["path"];

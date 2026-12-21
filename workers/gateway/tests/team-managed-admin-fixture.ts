@@ -92,6 +92,7 @@ export const unusedExchange: Access["exchange"] = async () =>
   await Promise.reject(new Error("not in this test"));
 
 export interface Harness {
+  readonly disconnect?: Parameters<typeof controlRoutes>[0]["disconnect"];
   readonly verify?: Verify;
   readonly keys?: Partial<Pick<Access, "listKeys" | "revokeKey">>;
   readonly router?: Partial<Router>;
@@ -308,6 +309,8 @@ export const harness = async (
       const context = yield* Effect.context<SqlClient.SqlClient>();
       const runPromise = Effect.runPromiseWith(context);
       const routes = controlRoutes({
+        disconnect:
+          options.disconnect ?? (() => Effect.die("unexpected disconnect")),
         access,
         router,
         proxy,

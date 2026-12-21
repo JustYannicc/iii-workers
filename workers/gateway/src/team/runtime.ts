@@ -182,7 +182,10 @@ export const runTeam = (
       !status.draining &&
       (config.pauseMs !== 10_000 || runtime.fresh());
     const stopping = () => status.draining;
-    const { restored, available } = yield* state.activate(runtime, stopping);
+    const { restored, available, disconnect } = yield* state.activate(
+      runtime,
+      stopping
+    );
     yield* Effect.forkScoped(state.tick);
     yield* Effect.forkScoped(state.weekTick);
     yield* Effect.forkScoped(
@@ -218,6 +221,7 @@ export const runTeam = (
         )
       )) && serving();
     const control = controlRoutes({
+      disconnect,
       access,
       tools: config.tools
         ? yield* uploads.bind(

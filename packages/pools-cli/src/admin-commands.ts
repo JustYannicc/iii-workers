@@ -145,8 +145,8 @@ export const runAdmin = async (
   if (version !== undefined) {
     throw usage();
   }
-  if (command === "status" && args.length === 2) {
-    await connectAccount(rt, target, url, true);
+  if ((command === "status" || command === "disconnect") && args.length === 2) {
+    await connectAccount(rt, target, url, command);
     return;
   }
   if (command === "revoke" && args.length === 2) {
@@ -197,6 +197,6 @@ export const runAdmin = async (
     return;
   }
   throw new NoticeError(
-    "Use pools admin keys, revoke, status, models or rebaseline-enrollment. See pools --help."
+    "Use pools admin keys, revoke, status, disconnect, models or rebaseline-enrollment. See pools --help."
   );
 };
