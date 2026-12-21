@@ -216,6 +216,9 @@ const drill = async (cluster: Cluster) => {
       run("capture", "managed", "database_not_isolated");
     })
   );
+  // Release records microseconds. Take the millisecond fence after
+  // the last writer connection has actually closed.
+  fencedAtMs = Date.now();
   await checkCutoffs(source, (reason) => {
     run("capture", "managed", reason);
   });
