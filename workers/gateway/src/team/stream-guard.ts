@@ -90,11 +90,17 @@ export const monitor = (auth: StreamAuthority, stop: AbortController) => {
     },
     { once: true }
   );
-  const beforeOutput = async (attempt: AbortSignal) => {
-    await confirmFresh(auth, attempt);
+  // A fixed refusal needs no new lease, but nothing may pass a pending
+  // periodic check. A failed check closes the stream without a reply.
+  const beforeRefusal = async () => {
     if (pending && auth.waitForConfirmation) {
       await pending;
     }
+    signal.throwIfAborted();
+  };
+  const beforeOutput = async (attempt: AbortSignal) => {
+    await confirmFresh(auth, attempt);
+    await beforeRefusal();
     attempt.throwIfAborted();
     assertCurrent();
   };
@@ -105,6 +111,7 @@ export const monitor = (auth: StreamAuthority, stop: AbortController) => {
     }
   };
   return {
+    beforeRefusal,
     beforeOutput,
     assertCurrent,
     recheck: async () => {
