@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
 
 import { Clock, Deferred, Effect, Fiber, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
@@ -13,9 +11,7 @@ import { idleProbe, nextProbe } from "../src/team/idle-probe.ts";
 import { managedInventory } from "../src/team/managed-recovery.ts";
 import { replayStore } from "./routing-shadow.ts";
 import { route } from "./team-dispatch-fixture.ts";
-import { owner } from "./team-managed-owner.ts";
-import { postgres } from "./team-postgres.ts";
-import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
+import { configFor } from "./team-vault-fixture.ts";
 
 const live = {
   isStopped: () => false,
@@ -130,51 +126,6 @@ test("admission joins a running idle probe and a planned stop lets the read fini
       yield* Fiber.join(task);
       assert.equal(calls, 1);
     })
-  );
-});
-
-test("a newly activated managed writer reads inventory without a client request", async () => {
-  await Effect.runPromise(
-    Effect.gen(function* exercise() {
-      const config = configFor(yield* directory);
-      const arrived = Promise.withResolvers<undefined>();
-      const server = createServer((req, res) => {
-        req.resume();
-        switch (req.url ?? "") {
-          case "/accounting": {
-            res.end("[]");
-            break;
-          }
-          case "/vault-ready": {
-            res.end(JSON.stringify(config.slots));
-            break;
-          }
-          case "/inventory": {
-            res.end(JSON.stringify([route]));
-            arrived.resolve(undefined);
-            break;
-          }
-          default: {
-            res.writeHead(404).end();
-          }
-        }
-      });
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          server.closeAllConnections();
-          server.close();
-        })
-      );
-      server.listen(config.proxySocket);
-      yield* Effect.promise(async () => {
-        await once(server, "listening");
-      });
-      const active = yield* owner(config, yield* vaultFixture, 1);
-      yield* active.scheduler.adjust(100);
-      yield* Effect.promise(async () => {
-        await arrived.promise;
-      });
-    }).pipe(Effect.scoped, Effect.provide(postgres))
   );
 });
 

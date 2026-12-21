@@ -84,7 +84,7 @@ These tests started replacements on fresh socket paths. The timeout does not sta
 
 Each writer starts [active inventory probes](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#keeping-idle-accounts-signed-in) automatically on startup and takeover, then at second 35 of every UTC minute. The probe shares a pending inventory read with admission. It works with quota sampling and the passive snapshot disabled. Check the writer log for `Scheduled inventory available` or `Scheduled inventory unavailable` on startup and when the result changes. A successful read can still contain unavailable slots.
 
-A request held through a full drain in the final nine minutes of a credential may be interrupted once for renewal, even in an otherwise idle pool. A rotation already in flight when the writer stops may require [manual reconciliation](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#unresolved-claims).
+A request held through a full drain in the final nine minutes of a credential may be interrupted once for renewal, even in an otherwise idle pool. A planned stop refuses new claims and waits for accepted rotations to commit. A claim still unresolved at the drain deadline or after lease loss may require [manual reconciliation](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#unresolved-claims).
 
 ## Weekly tool counts
 

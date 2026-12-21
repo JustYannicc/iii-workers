@@ -143,22 +143,28 @@ test("a stop during final verification abandons the unsent claim", async () => {
   );
 });
 
-test("an admitted discovery reaching active inventory during drain cannot start a claim", async () => {
+const lateDiscovery = async (atSignal: boolean) => {
   await Effect.runPromise(
     Effect.gen(function* lateRead() {
       const config = configFor(yield* directory);
       const vault = yield* vaultFixture;
+      const startup = Promise.withResolvers<undefined>();
       const checking = Promise.withResolvers<() => void>();
       const attempted = Promise.withResolvers<number>();
       let pause = false;
+      let discoveryResumed = false;
       const proxy = createServer((req, res) => {
         req.resume();
         if (req.url === "/vault-ready") {
           res.end(JSON.stringify(config.slots));
         } else if (req.url === "/accounting" && pause) {
           checking.resolve(() => {
+            discoveryResumed = true;
             res.end("[]");
           });
+        } else if (req.url === "/inventory" && !discoveryResumed) {
+          res.end("[]");
+          startup.resolve(undefined);
         } else if (req.url === "/inventory") {
           const claim = { expected: vault.current(), value: envelope() };
           // Keep the admitted discovery alive until the claim has answered.
@@ -186,6 +192,11 @@ test("an admitted discovery reaching active inventory during drain cannot start 
         await once(proxy, "listening");
       });
       const first = yield* owner(config, vault, 1);
+      // Let startup inventory answer before admitting the discovery.
+      yield* first.scheduler.adjust(100);
+      yield* Effect.promise(async () => {
+        await startup.promise;
+      });
       const { signal } = new AbortController();
       const session = yield* Effect.promise(
         async () => await first.door.authorize(accessKey(), signal)
@@ -193,22 +204,39 @@ test("an admitted discovery reaching active inventory during drain cannot start 
       pause = true;
       const discovery = session.discover(signal).catch(() => null);
       const resume = yield* Effect.promise(async () => await checking.promise);
-      first.service.interruptUnsafe();
-      yield* Effect.yieldNow.pipe(
-        Effect.repeat({ while: () => !first.status.draining })
-      );
+      if (atSignal) {
+        // Freeze the first step of the finalizer. Closing runtime admission
+        // would also refuse this claim, masking a missing vault stop check.
+        first.status.draining = true;
+      } else {
+        first.service.interruptUnsafe();
+        yield* Effect.yieldNow.pipe(
+          Effect.repeat({ while: () => !first.status.draining })
+        );
+      }
       resume();
       assert.equal(
         yield* Effect.promise(async () => await attempted.promise),
         403
       );
       yield* Effect.promise(async () => await discovery);
+      if (atSignal) {
+        first.service.interruptUnsafe();
+      }
       yield* first.stopped;
       assert.equal(vault.swaps(), 0);
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(yield* sql`SELECT phase FROM pool_account_audit`, []);
     }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(10_000))
   );
+};
+
+test("an admitted discovery reaching active inventory during drain cannot start a claim", async () => {
+  await lateDiscovery(false);
+});
+
+test("an admitted discovery reaching active inventory at the stop signal cannot start a claim", async () => {
+  await lateDiscovery(true);
 });
 
 test("a matching continuation cannot commit after another writer takes over", async () => {
