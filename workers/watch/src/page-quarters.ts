@@ -57,32 +57,6 @@ const connected = (route: RouteReading, at: number, through: number) =>
   route.unavailable !== true &&
   fresh(route.observedAt, at, through);
 
-export const calendarResetAt = (
-  routes: readonly RouteReading[],
-  at: number,
-  now: number
-) => {
-  const calendar: Calendar = new Map();
-  let next = Number.POSITIVE_INFINITY;
-  for (const route of routes) {
-    if (!connected(route, at, now)) {
-      continue;
-    }
-    for (const w of route.windows) {
-      if (
-        (w.cadence === "calendar_day" || w.cadence === "calendar_month") &&
-        fresh(w.observedAt, at, now) &&
-        w.resetAt !== null &&
-        w.resetAt > now &&
-        reset(w, calendar) !== null
-      ) {
-        next = Math.min(next, w.resetAt);
-      }
-    }
-  }
-  return Number.isFinite(next) ? boundary(next) : null;
-};
-
 const severity = { ok: 0, unknown: 1, tight: 2, exhausted: 3 };
 type Candidate = keyof typeof severity;
 const worse = (a: Candidate, b: Candidate) =>

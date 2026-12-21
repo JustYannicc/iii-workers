@@ -98,12 +98,13 @@ test("the two first-use histories really differ in when their window opened, and
   ]);
 });
 
-test("a first-use window answers no next reset, and a calendar window the next midnight", () => {
+test("neither a first-use window nor an undeclared calendar publishes a reset", () => {
   const view = statusAt(basePool(), T);
   const reset = Object.fromEntries(
     view.providers.map((provider) => [provider.provider, provider.nextResetAt])
   );
-  assert.deepEqual(reset, { claude: MIDNIGHT + 24 * HOUR, codex: null });
+  assert.equal(windowAt(basePool(), "claude", T)?.end, MIDNIGHT + 24 * HOUR);
+  assert.deepEqual(reset, { claude: null, codex: null });
   assert.ok(firstUseWindows(basePool(), "codex").length > 1);
 });
 
