@@ -113,29 +113,30 @@ const decodeObject = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.JsonObject)
 );
 
-// A JSON object in strict UTF-8, a byte-order mark refused, or undefined.
-export const parseObject = (body: Buffer): JsonObject | undefined => {
-  let text: string;
+// Keep a byte-order mark in the text so the JSON parser refuses it.
+export const utf8 = (body: Buffer) => {
   try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
       body
     );
   } catch {
-    return undefined;
+    return null;
   }
-  return Option.getOrUndefined(decodeObject(text));
 };
+
+export const parseObject = (body: Buffer): JsonObject | undefined =>
+  Option.getOrUndefined(decodeObject(utf8(body)));
 
 export type Body =
   | { readonly ok: true; readonly bytes: Buffer; readonly value: JsonObject }
   | { readonly ok: false };
 
-// Reads exactly the declared body, a JSON object in strict UTF-8.
-export const readBody = async (
+// Called after framing has checked the declared size.
+export const readBytes = async (
   req: IncomingMessage,
   limit: number,
   signal: AbortSignal
-): Promise<Body> => {
+): Promise<Buffer | undefined> => {
   const chunks: Buffer[] = [];
   let size = 0;
   let over = false;
@@ -152,14 +153,30 @@ export const readBody = async (
   try {
     await finished(req, { cleanup: true, signal });
   } catch {
-    return { ok: false };
+    return;
   } finally {
     req.off("data", onData);
   }
-  if (over || size === 0 || !req.complete) {
+  if (
+    over ||
+    size === 0 ||
+    !req.complete ||
+    size !== Number(req.headers["content-length"])
+  ) {
+    return;
+  }
+  return Buffer.concat(chunks, size);
+};
+
+export const readBody = async (
+  req: IncomingMessage,
+  limit: number,
+  signal: AbortSignal
+): Promise<Body> => {
+  const bytes = await readBytes(req, limit, signal);
+  if (!bytes) {
     return { ok: false };
   }
-  const bytes = Buffer.concat(chunks, size);
   const value = parseObject(bytes);
   return value === undefined ? { ok: false } : { ok: true, bytes, value };
 };

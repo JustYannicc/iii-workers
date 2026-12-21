@@ -36,6 +36,10 @@ export const owner = (
     };
     const challenge = Promise.withResolvers<() => void>();
     let paused = false;
+    const toolKey = accessKey();
+    const claim = Promise.withResolvers<() => void>();
+    let hold = false;
+    let consumed = false;
     const access = createServer((req, res) => {
       req.resume();
       if (req.url === "/internal/ready") {
@@ -52,6 +56,35 @@ export const owner = (
         } else {
           reply();
         }
+        return;
+      }
+      if (
+        config.tools &&
+        (req.url === "/internal/tools" || req.url === "/internal/tools/consume")
+      ) {
+        if (consumed || req.headers.authorization !== `Bearer ${toolKey}`) {
+          res
+            .writeHead(401, { "content-type": "application/json" })
+            .end('{"error":"access_denied"}');
+          return;
+        }
+        const reply = () => {
+          res.writeHead(200, { "content-type": "application/json" }).end(
+            JSON.stringify({
+              ...principal,
+              directoryRevision: 1,
+              directoryHistory: "d".repeat(64),
+            })
+          );
+        };
+        if (req.url === "/internal/tools/consume") {
+          consumed = true;
+          if (hold) {
+            claim.resolve(reply);
+            return;
+          }
+        }
+        reply();
         return;
       }
       assert.equal(req.url, "/internal/verify");
@@ -111,6 +144,11 @@ export const owner = (
     assert.equal(reason, undefined);
     return {
       door,
+      toolKey,
+      holdClaim: async () => {
+        hold = true;
+        return await claim.promise;
+      },
       token,
       elapsed,
       scheduler,

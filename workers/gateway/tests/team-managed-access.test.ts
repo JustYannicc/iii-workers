@@ -170,7 +170,7 @@ test("rows 1–5, 13 and 14 relay the body once through the bound exchange and p
   });
 });
 
-test("row 6 is not yet served: 404, nothing reaches Access, and the upload timer is ended", async () => {
+test("disabled tool uploads return 404 without reaching Access or logging the request", async () => {
   const { path, calls, events } = await door();
   const answer = await call(path, 6, "{}", [bearer]);
   assert.equal(answer.status, 404);
@@ -179,10 +179,7 @@ test("row 6 is not yet served: 404, nothing reaches Access, and the upload timer
   const unframed = await call(path, 6, "{}", []);
   assert.equal(unframed.status, 404);
   assert.deepEqual(calls, []);
-  assert.deepEqual(
-    events.map((event) => event.phase),
-    ["not_served", "not_served"]
-  );
+  assert.deepEqual(events, []);
 });
 
 test("rows 7–12 and 15 stay closed in this change", async () => {

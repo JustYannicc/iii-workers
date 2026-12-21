@@ -107,6 +107,8 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_writer | pool_admin_audit | Owner, INSERT | Pools | First administrator audit |
 | pool_writer | gateway_usage_takeovers | Owner, INSERT | Pools | First takeover |
 | pool_writer | gateway_outbox and gateway_pending index | Owner, SELECT, INSERT, UPDATE, DELETE | Pools | Pools startup |
+| pool_writer | pool_tool_calendar | Owner, SELECT, INSERT, UPDATE | Pools | Pools startup with tool counting enabled |
+| pool_writer | pool_tool_weeks | Owner, SELECT, INSERT, DELETE | Pools | Pools startup with tool counting enabled |
 | pool_writer | ledger_attempts, ledger_intervals, ledger_tool_weeks | SELECT, INSERT | Pools | init |
 | pool_writer | ledger_rates, ledger_evidence | SELECT | Pools | init |
 | pool_writer | gateway_usage_progress | SELECT, INSERT, UPDATE(generation, next_bucket) | Pools | init |

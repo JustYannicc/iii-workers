@@ -1,5 +1,5 @@
 // Assembles the identity and administration routes from the managed
-// runtime's own Access client, router and lease, and records each request.
+// runtime's own Access client, router and lease. Tool uploads stay unlogged.
 import type { boundAccessClient } from "access/client";
 import { Effect, References } from "effect";
 import type { Generation } from "iii-effect-adapters/generation";
@@ -11,7 +11,11 @@ import type { Router } from "../routing/router.ts";
 import { adminJournal } from "./managed-admin-audit.ts";
 import { serveAdmin } from "./managed-admin.ts";
 import type { AdminDeps, AdminStep } from "./managed-admin.ts";
-import type { AdminRoute, Observed } from "./managed-http.ts";
+import type {
+  AdminRoute,
+  Observed,
+  ManagedRoutesOptions,
+} from "./managed-http.ts";
 import { managedRoutes } from "./managed-http.ts";
 import { listKeysStep, revokeKeyStep } from "./managed-keys.ts";
 import { policyStep, setEnabledStep } from "./managed-models.ts";
@@ -90,6 +94,7 @@ export const adminRoutes = (
 };
 
 export interface ControlInputs {
+  readonly tools?: ManagedRoutesOptions["tools"];
   readonly access: Pick<
     ReturnType<typeof boundAccessClient>,
     "exchange" | "verifySession" | "listKeys" | "revokeKey"
@@ -115,6 +120,7 @@ export const controlRoutes = (inputs: ControlInputs) => {
   };
   return managedRoutes({
     exchange: inputs.access.exchange,
+    tools: inputs.tools,
     serving: inputs.serving,
     admin: adminRoutes(deps, {
       keys: inputs.access,

@@ -17,6 +17,7 @@ import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { startService } from "./managed-service.ts";
 import type { ManagedService } from "./managed-service.ts";
 import { serviceProbe } from "./readiness.ts";
+import { toolGate } from "./tool-gate.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
 import { reportTakeover } from "./usage-takeover.ts";
@@ -144,6 +145,7 @@ export const runTeam = (
 ) =>
   Effect.gen(function* manageTeam() {
     const ready = yield* Deferred.make<Recovered>();
+    const uploads = toolGate();
     const runtime = yield* startRuntime({
       pool: config.pool,
       owner: config.owner,
@@ -151,7 +153,9 @@ export const runTeam = (
       renewMs: config.renewMs,
       drainMs: config.drainMs,
       beforeRelease: Deferred.await(ready).pipe(
-        Effect.flatMap((state) => state.drain)
+        Effect.flatMap((state) =>
+          uploads.empty.pipe(Effect.andThen(state.drain))
+        )
       ),
       recover: (token) =>
         reportTakeover(token, loggers, config.renewMs).pipe(
@@ -197,6 +201,14 @@ export const runTeam = (
       )) && !runtime.isStopped();
     const control = controlRoutes({
       access,
+      tools: config.tools
+        ? yield* uploads.bind(
+            runtime,
+            () => state.ledger.healthy && !status.draining,
+            access,
+            outbox.tools
+          )
+        : undefined,
       router,
       proxy,
       slots: config.slots,
