@@ -15,7 +15,12 @@ import {
 } from "./catalog.ts";
 import type { Counter } from "./catalog.ts";
 import { aggregate } from "./privacy.ts";
-import { ToolWeekSchema } from "./report.ts";
+import {
+  closedWeeks,
+  reportClients,
+  ToolWeekSchema,
+  unavailableWeek,
+} from "./report.ts";
 import type { ToolReportData, ToolWeek } from "./report.ts";
 
 type Operation<A> = Effect.Effect<A, unknown, SqlClient.SqlClient>;
@@ -87,7 +92,7 @@ const readRelease = (week: string, payload: string): ToolWeek => {
   ) {
     return parsed.value.report;
   }
-  return { week, count: null, failures: null, recognized: null, actions: [] };
+  return unavailableWeek(week);
 };
 
 // One active gateway. A restart loses the open sample and all its threshold
@@ -392,8 +397,7 @@ export const createCollector = (
           const rows = yield* fenced(sql<{ week: string; payload: string }>`
         SELECT week, payload FROM pool_tool_weeks
         WHERE pool = ${pool} AND week >= ${weekOf(end - 4 * weekMs)} AND week < ${weekOf(end)} ORDER BY week`);
-          const weeks = [4, 3, 2, 1].map((offset) => {
-            const week = weekOf(end - offset * weekMs);
+          const weeks = closedWeeks(end + graceMs).map((week) => {
             const payload = rows.find((row) => row.week === week)?.payload;
             return readRelease(
               week,
@@ -403,10 +407,7 @@ export const createCollector = (
             );
           });
           return {
-            clients: [
-              "Codex (successes only)",
-              "Claude Code (successes and reported failures)",
-            ],
+            clients: reportClients,
             weeks,
           };
         })

@@ -1,6 +1,6 @@
 # ledger
 
-Measure pooled model usage without collecting conversation content or caller identifiers. The trusted gateway records attempts and closes complete intervals in PostgreSQL. The worker removes expired data and refreshes a public price catalog. Reports stay inside the authorized service.
+Measure pooled model usage without collecting conversation content or caller identifiers. The trusted gateway records attempts and closes complete intervals in PostgreSQL. The worker removes expired data and refreshes a public price catalog. The internal weekly tool report contains only figures approved for the whole pool.
 
 ## Install
 
@@ -8,7 +8,7 @@ Measure pooled model usage without collecting conversation content or caller ide
 iii call compose::add worker=ledger
 ```
 
-Maintenance needs the stock cron worker, an isolated PostgreSQL database per pool and an active writer lease. At startup Ledger waits up to two minutes for its tables and a valid lease belonging to this task. It checks once a second without writing. Once bound, it never adopts a replacement generation. Provision the tables once with `initialize` from `ledger/ingest` using a schema owner. Once the tables and index exist, startup skips DDL. Grant the gateway insert and select on the usage tables and select on the rates. Grant the maintenance role select and delete on ledger tables, insert on rates and the permissions required to check the lease. Keep these roles and the database off public query surfaces. Use verified TLS for remote connections.
+Maintenance needs the stock cron worker, an isolated PostgreSQL database per pool and an active writer lease. At startup Ledger waits up to two minutes for its tables and a valid lease belonging to this task. It checks once a second without writing. Once bound, it never adopts a replacement generation. Provision the tables once with `initialize` from `ledger/ingest` using a schema owner. Once the tables and index exist, startup skips DDL. Grant the managed writer insert and select on attempts and intervals and select on rates. Weekly tool grants are listed below. Grant the maintenance role select and delete on ledger tables, insert on rates and the permissions required to check the lease. Keep these roles and the database off public query surfaces. Use verified TLS for remote connections.
 
 ## Quickstart
 
@@ -28,6 +28,7 @@ No settings in the console. The operator supplies startup policy and private fil
 | `LEDGER_MAINTENANCE` | Worker | Set to `enabled` to run the retention and pricing job on startup and every quarter hour. |
 | `LEDGER_PRICING` | Worker | Set to `offline` to run retention without downloading prices, even with an empty catalog. Existing prices still apply and missing estimates remain unknown. Defaults to `online` when maintenance is enabled. |
 | `POOL_DATABASE_URL_FILE` | Worker | Owner-only file containing a PostgreSQL URL. Remote hosts require `sslmode=verify-full`. Other URL options are refused. |
+| `LEDGER_TOOLS_DATABASE_URL_FILE` | Worker | Owner-only PostgreSQL URL file for the weekly report reader, with the same transport checks as `POOL_DATABASE_URL_FILE`. Requires `POOL_NAME`. A missing file disables the read. |
 | `POOL_NAME`, `POOL_OWNER_FILE` | Worker | Lease scope and protected file containing this task's unique owner ID. |
 | `LEDGER_INTERVAL_DAYS` | Worker | Retain interval summaries for 30 to 366 elapsed days. The default of 181 covers two 90-day periods in UTC. A longer local day can leave the previous period incomplete. |
 | `LEDGER_RATE_PROVIDERS` | Worker | Optional JSON array of provider mappings such as `[{"provider":"hosted","catalog":"example"}]`. A mapping only copies exact model IDs into the next snapshot. It cannot replace an existing catalog provider. |
@@ -39,13 +40,26 @@ No settings in the console. The operator supplies startup policy and private fil
 
 Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused. Recording and closing a quarter share a transaction lock against cleanup and check expiry against PostgreSQL’s clock after waiting, as cleanup does. Keep the database clock accurate.
 
-A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exclusively on its own connection with `pg_advisory_lock` before it begins its repeatable-read, read-only snapshot, and releases it with `pg_advisory_unlock` after it commits. Recording, closing a quarter and saving a price version take the shared side inside their transactions, and cleanup takes it exclusively, so none of them commits between the lock and the snapshot. A lock taken inside the capture's own transaction would not do: the snapshot is fixed at its first statement, before the lock is granted. `pnpm exec node live/capture-barrier.ts`, with `LEDGER_TEST_PORT` and `LEDGER_TEST_PASSWORD` for a fresh disposable database, shows a price write waiting for a capture, record, seal, a price write and cleanup finishing behind a capture, a capture waiting for record, seal and a price write held together and for cleanup, and all of them at once, with no deadlock. Gateway's own outbox writes do not take this key; Gateway fences them itself.
+A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exclusively on its own connection with `pg_advisory_lock` before it begins its repeatable-read, read-only snapshot, and releases it with `pg_advisory_unlock` after it commits. Recording a turn or tool week, closing a quarter and saving a price version take the shared side inside their transactions, and cleanup takes it exclusively, so none of them commits between the lock and the snapshot. A lock taken inside the capture's own transaction would not do: the snapshot is fixed at its first statement, before the lock is granted. `pnpm exec node live/capture-barrier.ts`, with `LEDGER_TEST_PORT` and `LEDGER_TEST_PASSWORD` for a fresh disposable database, shows a price write waiting for a capture, record, seal, a price write and cleanup finishing behind a capture, a capture waiting for record, seal and a price write held together and for cleanup, and all of them at once, with no deadlock. Gateway's own outbox writes do not take this key; Gateway fences them itself.
 
 ## Functions
 
 - `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last run.
+- `ledger::tools::report` reads the last four closed UTC weeks for the gateway. See [Weekly tool counts](#weekly-tool-counts).
 - `ledger::evidence::put` stores one signed hourly capture of the pool, internal, for the pools worker's issuer. See [Signed captures](#signed-captures).
 - `ledger::maintain` runs only on the scheduled tick when enabled. A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
+
+## Weekly tool counts
+
+`ledger::tools::report {}` returns `clients` (the supported counting methods) and four Monday–Sunday `weeks`, oldest first. The window moves at Tuesday 00:00 UTC after a day for late uploads, by the database clock. A caller cannot select dates, a team or a client. A missing week and a withheld week look identical. Both have the Monday date, null `count`, `recognized` and `failures`, and empty `actions`. Null never means zero. The same applies to an unreadable release. A failed read returns `ToolsUnavailable`.
+
+Only the collector checks distinct callers. It can publish the pool count while withholding the action list or failure counts. The report trusts that decision. Treat the result as readable by every worker, since the gateway name check only routes the request. Totals are exact for the observations released. Someone who knows their own count can subtract it, and a total of three calls from three people means one each. Use these voluntary counts only for aggregate trends.
+
+Provision the table with `initialize` as schema owner before upgrading restricted writers or maintenance. Run [tool-week-grants.sql](tool-week-grants.sql) with psql variables `writer` (managed writer), `reader` (report), `maintenance` and `gateway` (ordinary Gateway) set to distinct non-owner roles without inherited privileges. The writer can select and insert, the reader can only select, and maintenance can select and delete. PUBLIC and the ordinary Gateway get nothing. The reader opens read-only connections and never falls back to the maintenance URL.
+
+`recordToolWeek({ week, payload })` in `ledger/ingest` takes the Monday date and the exact compact JSON of the released `ToolWeek`. The pool's `ledger_tool_weeks` table stores only those two text fields and `recorded_at` in database milliseconds. No upload, caller, salt or counting sketch belongs here. Identical bytes return `duplicate: true`. Different valid bytes for a stored week give a permanent `conflict`. Keep the original and stop retrying the conflict. The interval sweep removes a week only after 181 days from the following Monday at 00:00 UTC, regardless of `LEDGER_INTERVAL_DAYS`. Expired releases cannot be inserted again. Run `pnpm exec node live/tool-weeks.ts` against a fresh disposable cluster with the test variables above to check privileges, replays and expiry.
+
+For restore, select `coverage.toolWeeks: true` at capture and verification with [the tool-week projection](https://github.com/JustYannicc/iii-workers/blob/main/packages/pool-restore/examples/telemetry-with-tools.sql). Keep this five-table signed restore cutoff separately. The hourly `ledger::evidence::put` intake accepts only the four-table coverage and will refuse a cutoff with tool weeks. Hold startup on a mismatch. Even a signed week missing after expiry needs operator review (`expired_missing`). If the calendar is older, preserve Ledger's first release. If Ledger is older, leave lost weeks unavailable. When both stores roll back, the calendar alone cannot prove what was published. Keep the database clock accurate and never backfill a week from partial counts.
 
 ## Signed captures
 
@@ -114,4 +128,4 @@ Both rolling periods must be complete with equal exposure. The fixed weeks need 
 
 ## Permissions
 
-Agents may read maintenance state only. Private intake, interval closure, operational counters and reporting have no engine call surface. Function payload tracing is disabled.
+Agents may read maintenance state only. Deny `ledger::tools::report` and `ledger::evidence::put` to agents. Turn intake, interval closure and operational counters have no engine call surface. Function payload tracing is disabled.

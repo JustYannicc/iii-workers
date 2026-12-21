@@ -3,4 +3,5 @@ rules:
   - "!ledger::maintain"
   # The issuer's intake: never offered to agents.
   - "!ledger::evidence::put"
+  - "!ledger::tools::report"
   - ledger::status

@@ -3,7 +3,13 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { LeaseLost, lookup } from "iii-effect-adapters/generation";
 
-import { day, LedgerError, retentionTime, tables } from "./ingest.ts";
+import {
+  day,
+  LedgerError,
+  retentionTime,
+  tables,
+  toolLifetime,
+} from "./ingest.ts";
 import { snapshot } from "./prices.ts";
 
 // Compose may start this process before the gateway. Only the initial
@@ -38,6 +44,9 @@ const prune = (intervalDays: number) =>
     const now = yield* retentionTime;
     yield* sql`DELETE FROM ledger_attempts WHERE bucket < ${now - 30 * day}`;
     yield* sql`DELETE FROM ledger_intervals WHERE bucket < ${now - intervalDays * day}`;
+    // Monday at exactly the cutoff is still covered by a signed capture.
+    const through = new Date(now - toolLifetime - 1).toISOString().slice(0, 10);
+    yield* sql`DELETE FROM ledger_tool_weeks WHERE week <= ${through}`;
     // Preserve the preceding version for late attempts, even during a prolonged outage.
     yield* sql`DELETE FROM ledger_rates WHERE retrieved < (
     SELECT MAX(retrieved) FROM ledger_rates WHERE retrieved < ${now - intervalDays * day})`;
