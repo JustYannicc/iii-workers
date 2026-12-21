@@ -112,8 +112,11 @@ export const store = (policy: Policy, fence: Fence) => {
   const fingerprint = digest(JSON.stringify(policy));
   // Track only our own row writes while holding its lock. A different writer,
   // a restore or a database restart invalidates all earlier witness evidence.
-  // On rollback the next read also disagrees, which safely withholds a count.
+  // Our own update counts only once a later read sees it: a row version names
+  // the transaction that wrote it, so only a committed write of ours can show
+  // up. A rollback leaves the row, and the history, as they were.
   let expectedRow: string | undefined;
+  let writtenRow: string | undefined;
   let directoryInstance = {};
   // Keep probes off the credential write lock. Allow one database probe at a
   // time, including the engine status read, and bound time in the queue too.
@@ -176,10 +179,10 @@ export const store = (policy: Policy, fence: Fence) => {
             // A schema failure can contain the entire directory.
             Effect.mapError(() => new DeniedError(503, "unavailable"))
           );
-          if (clock.version !== expectedRow) {
+          if (clock.version !== expectedRow && clock.version !== writtenRow) {
             directoryInstance = {};
-            expectedRow = clock.version;
           }
+          expectedRow = clock.version;
           const tx: Transaction = {
             policy,
             state,
@@ -225,7 +228,7 @@ export const store = (policy: Policy, fence: Fence) => {
                 new DeniedError(500, "outcome_unknown")
               );
             }
-            expectedRow = updated.version;
+            writtenRow = updated.version;
           }
           if (initialize || revision !== state.revision) {
             yield* recordCounts(tx);
