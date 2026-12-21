@@ -1,0 +1,13 @@
+iii: v1
+name: npm
+language: javascript
+description: Read the saved connection status of an npm account through Connect.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - npm
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.29.0"
