@@ -212,14 +212,25 @@ const testCap = (cores = runCores()) => {
 };
 
 const test = (scope: Scope): boolean => {
-  const { concurrency, env } = testCap();
-  if (scope.all) {
-    return run("pnpm", ["-r", ...concurrency, "--if-present", "test"], env);
+  if (!scope.all && scope.packages.length === 0) {
+    return true;
   }
-  const filters = scope.packages.flatMap((item) => ["--filter", item.name]);
-  return (
-    filters.length === 0 ||
-    run("pnpm", ["-r", ...concurrency, "--if-present", ...filters, "test"], env)
+  const { concurrency, env } = testCap();
+  const filters = scope.all
+    ? []
+    : scope.packages.flatMap((item) => ["--filter", item.name]);
+  // The workspace stays silent for `pnpm call`. Show package output only for tests.
+  return run(
+    "pnpm",
+    [
+      "-r",
+      "--reporter=append-only",
+      ...concurrency,
+      "--if-present",
+      ...filters,
+      "test",
+    ],
+    env
   );
 };
 
