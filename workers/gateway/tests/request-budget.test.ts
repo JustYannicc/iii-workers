@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
 import { RequestBudget, withRequestBudget } from "../src/request-budget.ts";
@@ -225,7 +226,16 @@ test("dispatch uses the checked tool definition even with a repeated nested fiel
 test("unavailable, invalid, mixed billing and contested budgets fail closed", async () => {
   const f = fixture(JSON.stringify(budget(1)));
   const base = f.connect();
+  const entry = { id: randomUUID(), kind: "generate", retry: false };
   const reads = [
+    Effect.succeed(JSON.stringify({ ...budget(3), debits: [entry, entry] })),
+    Effect.succeed(JSON.stringify({ ...budget(0), debits: [entry] })),
+    Effect.succeed(
+      JSON.stringify({
+        ...budget(1, 0),
+        debits: [{ ...entry, kind: "discover" }],
+      })
+    ),
     Effect.fail("offline"),
     Effect.succeed(undefined),
     Effect.succeed("{"),
@@ -244,6 +254,22 @@ test("unavailable, invalid, mixed billing and contested budgets fail closed", as
   );
   assert.equal(f.sent.length, 0);
   assert.deepEqual(f.debits(), []);
+});
+
+test("a stalled reservation times out before dispatch", async () => {
+  const f = fixture(JSON.stringify(budget(1)));
+  const store = { ...f.connect(), swap: () => Effect.never };
+  await Effect.runPromise(
+    Effect.gen(function* timeout() {
+      const pending = yield* Effect.forkChild(
+        withRequestBudget(store, attempt(), messages, f.forward)
+      );
+      yield* TestClock.adjust("5 seconds");
+      const result = yield* Fiber.join(pending);
+      assert.equal(result.kind, "unavailable");
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.equal(f.sent.length, 0);
 });
 
 test("a lost acknowledgement leaves a debit but no permission to send on replay", async () => {
