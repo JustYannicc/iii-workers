@@ -9,6 +9,7 @@ import * as hub from "./contracts.ts";
 import { BackendFailure, Chat, Message } from "./model.ts";
 import * as op from "./operations.ts";
 
+export { displayName, titleOf } from "./display.ts";
 export {
   Account,
   AccountStatus,

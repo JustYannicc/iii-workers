@@ -3,6 +3,7 @@
 // with an account, so theirs are the network's as they are.
 import { Effect, Option, Schema } from "effect";
 
+import { personLabel, titleOf } from "./display.ts";
 import { BACKEND_NAME, BackendName, BadId } from "./model.ts";
 import type {
   Account,
@@ -71,6 +72,7 @@ export const tag = (backend: string) => {
     account: id(each.account),
     attachments: each.attachments.map(attachment),
     chat: id(each.chat),
+    sender: personLabel(each.sender),
   });
   return {
     account: (each: Account): Account => ({
@@ -80,7 +82,13 @@ export const tag = (backend: string) => {
     }),
     attachment,
     chat: (each: Chat): Chat => {
-      const chat = { ...each, account: id(each.account), id: id(each.id) };
+      const chat = {
+        ...each,
+        account: id(each.account),
+        id: id(each.id),
+        title: titleOf(each),
+        participants: each.participants.map(personLabel),
+      };
       return each.last_message === undefined
         ? chat
         : { ...chat, last_message: message(each.last_message) };

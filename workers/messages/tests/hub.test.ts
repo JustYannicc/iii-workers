@@ -83,6 +83,7 @@ import { historyLayer, historyReady } from "../src/history-state.ts";
 import { ROUTE_LEAD } from "../src/model.ts";
 import type { Chat, Message } from "../src/model.ts";
 import { OwnChats } from "../src/own.ts";
+import { recipientsOf } from "../src/recipients.ts";
 import { settings } from "../src/settings.ts";
 import {
   deleteObject,
@@ -1433,15 +1434,20 @@ test("Signal approval labels a phone-less recipient but checks the original reci
   const read = await run(call(chatsGet, { chat: room }));
   assert.ok(read.result._tag === "Success");
   const { shown } = read.result.success;
-  assert.equal(shown.to, signalId);
-  assert.equal(shown.recipients, `${signalId} (${signalUser})`);
+  assert.equal(shown.to, "a Signal contact");
+  assert.equal(
+    shown.recipients,
+    "a Signal contact (Signal user #69b26a8a71ab on example.org)"
+  );
   const input = { ...shown, chat: room, text: "hello" };
   const line = await run(call(describeSend, { arguments: input }));
   assert.ok(line.result._tag === "Success");
   const { summary } = line.result.success;
   assert.ok(!summary.includes(signalId), summary);
   assert.ok(
-    summary.endsWith("seen by Signal user #69b26a8a71ab on example.org)"),
+    summary.endsWith(
+      "seen by a Signal contact (Signal user #69b26a8a71ab on example.org))"
+    ),
     summary
   );
 
@@ -1486,7 +1492,7 @@ test("long identical Signal names keep distinct handles through read-back and ap
   const second = await signalApproval("alpha:signal-long-other");
   assert.ok(first.summary.endsWith(`… (${firstLabel}))`), first.summary);
   assert.ok(second.summary.endsWith(`… (${secondLabel}))`), second.summary);
-  assert.equal(first.input.recipients, `${"🦊".repeat(40)}… (${signalUser})`);
+  assert.equal(first.input.recipients, `${"🦊".repeat(96 - firstLabel.length)}… (${firstLabel})`);
   const swapped = { ...first.input, recipients: second.input.recipients };
   gate.allow(send, swapped, "s_1");
   const mismatch = await run(call(send, swapped, fromSession), asHarness);
@@ -1548,7 +1554,7 @@ test("a pending Signal summary never prints a clipped UUID or invents its refere
   );
 });
 
-test("Signal labels distinguish recipients and leave quoted content and other networks alone", async () => {
+test("UUID labels distinguish recipients on every network and leave quoted content alone", async () => {
   const other = "bbbbbbbb-0000-4000-8000-222222222222";
   const account = { account: "alpha:acc", from: FROM, network: "Signal" };
   const person = { id: signalUser, name: "Ada" };
@@ -1593,9 +1599,9 @@ test("Signal labels distinguish recipients and leave quoted content and other ne
   assert.ok(!signal.summary.includes(signalId), signal.summary);
   assert.equal(
     whatsapp.summary,
-    `Send "hello", in chat alpha:room (${signalUser}, WhatsApp, from ${FROM}, seen by ${signalUser})`
+    `Send "hello", in chat alpha:room (a WhatsApp contact, WhatsApp, from ${FROM}, seen by WhatsApp user #69b26a8a71ab on example.org)`
   );
-  assert.equal(x.summary, whatsapp.summary.replace("WhatsApp", "X"));
+  assert.equal(x.summary, whatsapp.summary.replaceAll("WhatsApp", "X"));
   assert.ok(
     group.summary.startsWith(
       "Add Ada (Signal user #69b26a8a71ab on example.org)"
@@ -1605,6 +1611,67 @@ test("Signal labels distinguish recipients and leave quoted content and other ne
     group.summary.endsWith(
       "seen by a group of 2 besides the account: Signal user #69b26a8a71ab on example.org, Ada (Signal user #f8a61aad9b0f))"
     )
+  );
+});
+
+test("approval descriptions hide UUIDs even in supplied chat and member labels", async () => {
+  const uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const person = { id: `@contact_${uuid}:example.org`, name: uuid };
+  const target = {
+    ...toAda,
+    network: "Signal",
+    to: uuid,
+    recipients: `Group: ${uuid} (${person.id}), Ada`,
+  };
+  const { result } = await run(
+    Effect.all([
+      call(describeSend, { arguments: target }),
+      call(describeMembers, { arguments: { ...target, add: [person] } }),
+    ])
+  );
+  assert.ok(result._tag === "Success");
+  for (const { summary } of result.success) {
+    assert.ok(!summary.includes(uuid), summary);
+    assert.match(summary, /a Signal contact/u);
+    assert.match(summary, /Ada/u);
+  }
+});
+
+test("WhatsApp numbers and X handles stay visible in send approvals", async () => {
+  const whatsapp = recipientsOf({
+    ...chatAt("room"),
+    participants: [
+      me,
+      { id: "contact", name: "+15550100", phone: "+15550100" },
+    ],
+  });
+  const x = recipientsOf({
+    ...chatAt("room"),
+    network: "X",
+    participants: [me, { id: "contact", name: "Ada", username: "@ada" }],
+  });
+  const { result } = await run(
+    Effect.all([
+      call(describeSend, {
+        arguments: { ...toAda, to: "+15550100", recipients: whatsapp },
+      }),
+      call(describeSend, {
+        arguments: {
+          ...toAda,
+          network: "X",
+          from: "@me (alpha:acc)",
+          recipients: x,
+        },
+      }),
+    ])
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.map(({ summary }) => summary),
+    [
+      'Send "hello", in chat alpha:room (+15550100, WhatsApp, from +15550199 (alpha:acc), seen by +15550100)',
+      'Send "hello", in chat alpha:room (Ada, X, from @me (alpha:acc), seen by Ada (@ada))',
+    ]
   );
 });
 

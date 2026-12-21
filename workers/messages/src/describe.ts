@@ -58,6 +58,7 @@ import type {
   storiesPost,
   typing,
 } from "./contracts.ts";
+import { displayName, reference } from "./display.ts";
 import { fromParts } from "./shown.ts";
 
 type In<S extends { readonly input: { readonly Type: unknown } }> =
@@ -77,12 +78,14 @@ const chatOf = (input: {
   readonly recipients?: string;
   readonly to: string;
 }) => {
-  const title = recipientLabel(input.network, input.to);
+  const native = input.chat.slice(input.chat.indexOf(":") + 1);
+  const title =
+    displayName(input.to, input.chat, native) ?? `a ${input.network} contact`;
   const seen =
     input.recipients === undefined
       ? ""
       : `, seen by ${seenBy(input.network, input.recipients)}`;
-  return `chat ${input.chat} (${title}, ${input.network}, from ${senderLabel(input.from)}${seen})`;
+  return `chat ${reference(input.chat)} (${title}, ${input.network}, from ${senderLabel(input.from)}${seen})`;
 };
 const inChatOf = (input: Parameters<typeof chatOf>[0]) => `in ${chatOf(input)}`;
 
@@ -283,7 +286,7 @@ export const describeReportLive = implementDescription(
 export const describeForwardLive = implementDescription(
   describeForward,
   (input: In<typeof forward>) =>
-    `Forward message ${input.message} of chat ${input.from_chat} to ${chatOf(input)}`
+    `Forward message ${input.message} of chat ${reference(input.from_chat)} to ${chatOf(input)}`
 );
 
 export const descriptions = [

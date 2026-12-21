@@ -11,6 +11,7 @@ import { implement } from "iii-effect";
 
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
+import { personLabel } from "./display.ts";
 import { attachmentsBucket, fileIn, keep, mostBytes } from "./files.ts";
 import { listHistory } from "./history-away.ts";
 import { availability, historyIsOn, stored } from "./history-state.ts";
@@ -159,8 +160,9 @@ export const chatsGetLive = implement(c.chatsGet, (input) =>
       Effect.map((listed) => listed.accounts),
       Effect.orElseSucceed(() => [])
     );
+    const chat = tag(backend).chat(answer.chat);
     return {
-      chat: tag(backend).chat(answer.chat),
+      chat,
       shown: {
         from: fromOf(
           accounts.find((each) => each.id === answer.chat.account),
@@ -168,7 +170,7 @@ export const chatsGetLive = implement(c.chatsGet, (input) =>
         ),
         network: answer.chat.network,
         recipients: recipientsOf(answer.chat),
-        to: answer.chat.title,
+        to: chat.title,
       },
     };
   })
@@ -212,7 +214,7 @@ export const peopleSearchLive = implement(c.peopleSearch, (input) =>
   Effect.gen(function* searching() {
     const { answer } = yield* via("account", input, (b) => b.people);
     yield* note({ found: answer.people.length });
-    return answer;
+    return { ...answer, people: answer.people.map(personLabel) };
   })
 );
 
