@@ -8,12 +8,15 @@ const unexpectedFragment = () => {
 };
 
 // Compile the report statements and supply the result rows in memory.
-export const reportClient = (execute: SqlConnection.Connection["execute"]) => {
+export const reportClient = (
+  execute: SqlConnection.Connection["execute"],
+  executeUnprepared: SqlConnection.Connection["executeUnprepared"] = unsupported
+) => {
   const connection: SqlConnection.Connection = {
     execute,
     executeRaw: unsupported,
     executeStream: () => Stream.empty,
-    executeUnprepared: unsupported,
+    executeUnprepared,
     executeValues: unsupported,
     executeValuesUnprepared: unsupported,
   };
