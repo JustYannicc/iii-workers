@@ -463,6 +463,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 | `Facts`, `GuardFacts` (type), `GuardDeclaration` (type) | What a function states about a call, as a schema and a type; what a contract's `guard` holds. |
 | `defineSession` | One wide event for work that spans invocations: `.set`, `.add`, `.close`, `.layer`. See [Sessions](#sessions). |
 | `EvlogLogger` | The current wide event (re-exported from `evlog/effect`). |
+| `asUnit(action, fields)` | Give work that outlives its invocation a separate wide event with the same outcome reporting and defect redaction. Apply it inside the detached fiber, for example `Effect.forkDetach(work.pipe(asUnit("example::refresh", {})))`. Choose fields that are safe to log. Defect redaction does not filter arbitrary fields. |
 | `IIIWorker` (type) | What `call`, `observe` and `serve` need; `layer` and `testLayer` provide it. |
 | `CurrentInvocation`, `Invocation` (type) | The invocation a handler runs in: its function, id, caller, observer, the call's `metadata`, and `payload`, the input as it arrived before the contract decoded it (what a hook in front of the call saw). `undefined` outside an invocation. |
 | `CallFailed`, `ObserveFailed` | The failures the package adds. `CallFailed` is a schema, so a contract can declare it. |
