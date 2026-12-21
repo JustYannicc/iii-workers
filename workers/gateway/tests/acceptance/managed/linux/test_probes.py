@@ -7,7 +7,7 @@ import socket
 import subprocess
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 probes = runpy.run_path(str(HERE / "probes.py"))
@@ -31,6 +31,14 @@ class RefusalTests(unittest.TestCase):
             stream.connect.assert_called_once_with("test")
             stream.sendall.assert_called_once_with(probes["REQUEST"])
 
+    def test_production_timeout_is_not_a_refusal(self):
+        for response in (b"", ConnectionResetError()):
+            stream = Mock()
+            stream.recv.side_effect = [response]
+            with patch.dict(probe.__globals__, monotonic=Mock(side_effect=[0, 2])):
+                with self.assertRaises(RuntimeError):
+                    probe(stream, "test", True)
+
     def test_timeout_or_any_bytes_fail(self):
         for response in (b"H", b"\0", socket.timeout(), OSError(errno.EIO, "io")):
             stream = Mock()
@@ -48,6 +56,17 @@ class RefusalTests(unittest.TestCase):
             else:
                 with self.assertRaises(RuntimeError):
                     probe(stream, "test", False)
+
+    def test_private_listener_needs_exact_permission_error(self):
+        sidecar = probes["sidecar"]
+        with patch.dict(sidecar.__globals__, check_entry=Mock()):
+            stream = Mock()
+            stream.connect.side_effect = PermissionError(errno.EACCES, "denied")
+            sidecar(stream, "private")
+            for error in (None, FileNotFoundError(), PermissionError(errno.EPERM, "other")):
+                stream.connect.side_effect = error
+                with self.assertRaises(RuntimeError):
+                    sidecar(stream, "private")
 
     def test_flag_required_even_in_ci(self):
         result = subprocess.run([sys.executable, "-IBS", HERE / "check.py"],

@@ -23,9 +23,11 @@ GATEWAY = (10003, 10004)
 SOCKET = "/mnt/managed/worker.sock"
 
 
-def run(*args):
-    subprocess.run(args, check=True, timeout=15, env=ENV,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def run(*args, expected=None):
+    result = subprocess.run(args, check=True, timeout=15, env=ENV,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if expected is not None and result.stdout != expected:
+        raise RuntimeError("missing probe result")
 
 
 def mount(*args):
@@ -98,7 +100,8 @@ def wait(stage, seconds, *children):
 
 def probe(case, identity=GATEWAY):
     run(*command(identity, PYTHON, "-IBS", TESTS / "probes.py", case,
-                 readonly=case not in ("private", "owner"), extra=case == "gid"))
+                 readonly=case not in ("private", "owner", "shared"), extra=case == "gid"),
+        expected=f"checked {case}\n".encode())
 
 
 def refusals():
@@ -112,7 +115,8 @@ def refusals():
     run(*command(POOLS, "chmod", "0666", SOCKET))
     try:
         probe("mode")
-        run(*command(GATEWAY, NODE, TESTS / "client.ts", "refuse", readonly=True))
+        run(*command(GATEWAY, NODE, TESTS / "client.ts", "refuse", readonly=True),
+            expected=b"checked client\n")
     finally:
         run(*command(POOLS, "chmod", "0660", SOCKET))
     probe("control")
@@ -129,6 +133,11 @@ def exercise():
     probe("private", POOLS)
     print("PASS legacy proxy 0600 returned EACCES to Pools. New sidecar layout untested")
     run(*command(FIXTURE, "setfacl", "-m", f"u:{POOLS[0]}:rw", "/mnt/proxy/proxy.sock"))
+    probe("shared", POOLS)
+    print("PASS Pools connected to fixture proxy after named ACL")
+    # The event signer requires an owner-only file, without an ACL mask.
+    run(*command(POOLS, "install", "-m", "0600", "/mnt/fixture/run/pool/events-admin.key",
+                 "/mnt/pools/events-admin.key"))
     print("START production Pools and verified client")
     client = start(GATEWAY, "/mnt/relay", TESTS / "client.ts", readonly=True)
     with open("/mnt/pools.log", "xb") as log:

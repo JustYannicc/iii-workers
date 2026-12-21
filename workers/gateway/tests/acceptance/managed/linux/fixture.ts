@@ -23,6 +23,7 @@ const prepare = (run: Run) => {
   const launch = `${home}/pools.env`;
   const env = {
     ...run.files.env,
+    EVENTS_ADMIN_KEY_FILE: "/mnt/pools/events-admin.key",
     III_URL: run.engine.url,
     ACCESS_PORT: String(run.access.port),
     POOLS_SOCKET: "/mnt/managed/worker.sock",
@@ -47,7 +48,7 @@ const prepare = (run: Run) => {
     runDir,
     run.files.dir,
   ]);
-  const files = Object.entries(env)
+  const files = Object.entries(run.files.env)
     .filter(([key]) => key.endsWith("_FILE"))
     .map(([, value]) => value);
   execFileSync("setfacl", ["-m", `u:${poolsUid}:r`, launch, ...files]);
@@ -122,7 +123,10 @@ const proof = async () => {
   );
   prepare(run);
   await routes(run);
-  await stopAll();
+  const exits = Object.values(await stopAll());
+  assert.ok(
+    exits.length >= 4 && exits.every((exit) => exit.code === 0 && !exit.forced)
+  );
   await run.collect();
   assert.ok(run.assertions.every((item) => item.pass));
   await scope.disposeAsync();
