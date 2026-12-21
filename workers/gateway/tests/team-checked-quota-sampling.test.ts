@@ -6,9 +6,11 @@ import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
 
 import {
+  balancesCurrent,
   quotaCheck,
   sampleCheckedQuota,
 } from "../src/team/checked-quota-sampling.ts";
+import { route } from "./team-dispatch-fixture.ts";
 
 const fixture = () => {
   const token = { pool: "example", owner: "writer", generation: 2 };
@@ -108,9 +110,7 @@ test("the checked adapter rejects an engine SQL client before any input", async 
       capabilities: unexpected,
       current: unexpected,
       router: {
-        snapshot: unexpected,
-        verifyInventory: () => unexpected,
-        enabled: () => unexpected,
+        quotaView: () => unexpected,
       },
     },
     "regular"
@@ -123,4 +123,57 @@ test("the checked adapter rejects an engine SQL client before any input", async 
   );
   assert.equal(failure._tag, "CaptureUnconfirmed");
   assert.equal(reads, 0);
+});
+
+test("a balance cannot outlive the routing debit it might need, even when the database clock leads", () => {
+  const connected = {
+    provider: "codex",
+    account: "one",
+    method: "loopback",
+    status: "connected",
+  } as const;
+  const at = 180_000;
+  const inventory = [
+    {
+      ...route,
+      ...connected,
+      observedAt: at,
+      windows: route.windows.map((w) => ({ ...w, observedAt: at - 60_000 })),
+    },
+  ];
+  const accepts = (input: typeof route) =>
+    balancesCurrent([input], [connected], at, at, 60_000);
+  const base = { ...route, ...connected, observedAt: at };
+  assert.ok(!accepts({ ...base, observedAt: at + 1, windows: [] }));
+  assert.ok(!accepts({ ...base, observedAt: at - 60_001, windows: [] }));
+  const windows = (observedAt: number, resetAt: number) =>
+    base.windows.map((w) => ({ ...w, observedAt, resetAt }));
+  assert.ok(!accepts({ ...base, windows: windows(at + 1, at + 2) }));
+  assert.ok(
+    !accepts({ ...base, billing: "metered", windows: windows(at, at) })
+  );
+  assert.ok(
+    accepts({ ...base, billing: "metered", windows: windows(at, at + 1) })
+  );
+  assert.ok(balancesCurrent(inventory, [connected], at, at, 60_000));
+  assert.ok(!balancesCurrent(inventory, [connected], at + 1, at, 60_000));
+  assert.ok(!balancesCurrent(inventory, [connected], at, at + 1, 60_000));
+  assert.ok(
+    !balancesCurrent(
+      inventory,
+      [{ ...connected, status: "not_rotated" }],
+      at + 1,
+      at,
+      60_000
+    )
+  );
+  assert.ok(
+    balancesCurrent(
+      inventory,
+      [{ ...connected, status: "disconnected" }],
+      at + 1,
+      at,
+      60_000
+    )
+  );
 });
