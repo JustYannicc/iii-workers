@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -176,5 +178,58 @@ func TestRestartReportsTheNextClaim(t *testing.T) {
 				t.Fatal("the restarted sidecar reported without claiming")
 			}
 		})
+	}
+}
+
+func TestSignInEndsNotRotated(t *testing.T) {
+	f, a := refusedOnce(t, time.Hour)
+	refuseDrains(f, "", "")
+	loginSlot(t, a)
+	if got := statusOfOne(t, f); got != "connected" {
+		t.Fatal("a new sign-in still reported", got)
+	}
+}
+
+// A refusal that leaves the last fresh reading in place, as a drain shorter
+// than the 45-second reuse window does, still reports the slot.
+func TestRefusalOverAFreshReading(t *testing.T) {
+	f := setup(t)
+	a := f.slots["one"]
+	loginSlot(t, a)
+	plant(t, a, "old", time.Time{}, time.Hour)
+	a.claimAfter = time.Now().Add(time.Hour)
+	if got := statusOfOne(t, f); got != "connected" {
+		t.Fatal("a due slot inside its backoff reported", got)
+	}
+	refuseDrains(f, drainRefusal, "")
+	backoffPassed(a)
+	version := a.reading.version
+	if got := statusOfOne(t, f); got != "not_rotated" || a.reading.version != version {
+		t.Fatal("a refusal over a fresh reading reported", got)
+	}
+}
+
+// A credential the provider stops accepting is unavailable, refused drain or not.
+func TestRevokedCredentialOutranksNotRotated(t *testing.T) {
+	var revoked atomic.Bool
+	var f *lab
+	f = setupWithHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if revoked.Load() && r.URL.Path == "/backend-api/wham/usage" {
+			w.WriteHeader(401)
+			return
+		}
+		f.vendor(w, r)
+	}))
+	a := f.slots["one"]
+	loginSlot(t, a)
+	plant(t, a, "old", time.Time{}, time.Hour)
+	refuseDrains(f, drainRefusal, "")
+	if got := statusOfOne(t, f); got != "not_rotated" {
+		t.Fatal("a refused drain above the floor reported", got)
+	}
+	revoked.Store(true)
+	a.reading.ObservedAt = 0
+	if got := statusOfOne(t, f); got != "unavailable" {
+		t.Fatal("a revoked credential reported", got)
 	}
 }
