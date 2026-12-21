@@ -184,15 +184,15 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
   return { basis: "unclassified", decision: "deny", worker: fn.worker };
 };
 
+export const alwaysDenied = (functionId: string): boolean =>
+  OWN_WRITES.includes(functionId) || functionId.endsWith("::failure-detail");
+
 /**
  * The verdict for one call. A call that names no namespace may reach any registration of the id,
  * so it goes on only when every one of them would.
  */
 export const decide = (known: Known, call: Call): Verdict => {
-  if (
-    OWN_WRITES.includes(call.functionId) ||
-    call.functionId.endsWith("::failure-detail")
-  ) {
+  if (alwaysDenied(call.functionId)) {
     return { basis: "list", decision: "deny", matched: call.functionId };
   }
   const matched = firstMatch(known.deny, call.functionId, call.namespace);

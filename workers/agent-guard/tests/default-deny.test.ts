@@ -541,7 +541,8 @@ const runWorker = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   listed: Ref.Ref<readonly Listed[]>,
   gate: Ref.Ref<typeof GateEntry.Type> | undefined,
-  asks: readonly string[] = []
+  asks: readonly string[] = [],
+  deny: readonly string[] = DEFAULT_DENY
 ) => {
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
   const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
@@ -565,7 +566,7 @@ const runWorker = async <A, E>(
         ownSessionReads: [],
         rateLimits: [],
         asks,
-        deny: DEFAULT_DENY,
+        deny,
         mode: "default_deny",
         readOnlyOnly: [],
         trustedMcpServers: [],
@@ -673,6 +674,44 @@ test("on the worker: asks goes on only while the gate holds it, and classify put
   assert.equal(result.held.decision, "continue");
   assert.equal(result.unheld.decision, "deny");
   assert.match(result.unheld.reason ?? "", /approval-gate would not hold it/u);
+});
+
+test("the page still denies guard writes and failure details missing from an older list", async () => {
+  const listed = Ref.makeUnsafe<readonly Listed[]>(
+    [
+      "agent-guard::classify",
+      "agent-guard::registry::refresh",
+      "tool::failure-detail",
+      "tool::read",
+      "tool::write",
+    ].map((function_id) => ({
+      description: function_id,
+      function_id,
+      namespace: "default",
+      worker_name: "tool",
+    }))
+  );
+  const page = await runWorker(
+    call(functions, { only: "all" }),
+    listed,
+    undefined,
+    [],
+    ["other/tool::*", "default/tool::write"]
+  );
+  assert.deepEqual(
+    page.functions.map((row) => [
+      row.function_id,
+      row.standing,
+      row.decided_by,
+    ]),
+    [
+      ["agent-guard::classify", "denied_by_list", "list"],
+      ["agent-guard::registry::refresh", "denied_by_list", "list"],
+      ["tool::failure-detail", "denied_by_list", "list"],
+      ["tool::read", "unclassified", "nobody"],
+      ["tool::write", "denied_by_list", "list"],
+    ]
+  );
 });
 
 test("on the worker: the page lists what waits for the person, with what the worker claims", async () => {

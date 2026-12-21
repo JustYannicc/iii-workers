@@ -17,7 +17,7 @@ import { preCall, status } from "./contracts.ts";
 import { decide, decideRegistered } from "./decide.ts";
 import type { Basis, Known, Verdict } from "./decide.ts";
 import { gateHolds, PAGE_SESSION } from "./gate.ts";
-import { firstMatch } from "./globs.ts";
+import { firstMatch, inventoryMatcher } from "./globs.ts";
 import { markOfFunction } from "./marks.ts";
 import { holdsFile, otherSession, scopeOf, unchecked } from "./own-session.ts";
 import type { CallArguments } from "./own-session.ts";
@@ -230,14 +230,22 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
  * How many registered functions the deny list does not name and nobody classified: those an agent
  * cannot call in mode default_deny until the person decides, counted in either mode.
  */
-export const unclassifiedCount = (known: Known): number =>
-  known.registry === undefined
-    ? 0
-    : [...known.registry.values()].filter(
-        (fn) =>
-          firstMatch(known.deny, fn.function_id, fn.namespace) === undefined &&
-          decideRegistered(known, fn).basis === "unclassified"
-      ).length;
+export const unclassifiedCount = (known: Known): number => {
+  if (known.registry === undefined) {
+    return 0;
+  }
+  const match = inventoryMatcher(known.deny);
+  let count = 0;
+  for (const fn of known.registry.values()) {
+    if (
+      match(fn.function_id, fn.namespace) === undefined &&
+      decideRegistered(known, fn).basis === "unclassified"
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+};
 
 /** The engine's own list of observers, as `engine::functions::info` describes it on 0.27.1. */
 const listObservers = defineFunction({
