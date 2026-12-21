@@ -393,11 +393,12 @@ func (p *pool) observeCapabilities(ctx context.Context, probe observeSlot) []cap
 		case !r.Connected:
 			c.Method = "unavailable"
 			c.Status = "unavailable"
-		case r.notRotated:
-			// Still serving on the old credential: the gateway routes to it.
-			c.Status = "not_rotated"
 		case !r.fresh(now):
 			c.Status = "unknown_quota"
+		case r.notRotated:
+			// Only in place of connected: a fresh reading on the old credential,
+			// which the gateway routes to and Watch counts as connected.
+			c.Status = "not_rotated"
 		}
 		caps = append(caps, c)
 	}

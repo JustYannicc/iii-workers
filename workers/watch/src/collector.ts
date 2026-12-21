@@ -97,8 +97,8 @@ export const captureUnavailable = (token: Generation, cadence?: Cadence) =>
 
 /** A slot whose balances Watch keeps: connected and serving. A `not_rotated`
  * slot still serves on its old credential and the gateway still routes to it,
- * so it reads exactly as `connected`. Only the proxy's own capability answer
- * tells the two apart; nothing Watch stores or publishes may. */
+ * so it reads exactly as `connected`: Watch stores and publishes the two
+ * identically, and only the proxy's own capability answer names the status. */
 export const keepsBalances = (status: string) =>
   status === "connected" || status === "not_rotated";
 
