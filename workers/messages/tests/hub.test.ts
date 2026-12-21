@@ -1526,7 +1526,10 @@ test("long identical Signal names keep distinct handles through read-back and ap
   const second = await signalApproval("alpha:signal-long-other");
   assert.ok(first.summary.endsWith(`… (${firstLabel}))`), first.summary);
   assert.ok(second.summary.endsWith(`… (${secondLabel}))`), second.summary);
-  assert.equal(first.input.recipients, `${"🦊".repeat(96 - firstLabel.length)}… (${firstLabel})`);
+  assert.equal(
+    first.input.recipients,
+    `${"🦊".repeat(96 - firstLabel.length)}… (${firstLabel})`
+  );
   const swapped = { ...first.input, recipients: second.input.recipients };
   gate.allow(send, swapped, "s_1");
   const mismatch = await run(call(send, swapped, fromSession), asHarness);

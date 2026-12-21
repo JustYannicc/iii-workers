@@ -5,13 +5,7 @@
 // from the call's arguments alone: nothing is looked up, and nothing changes.
 import { implementDescription } from "person-approval";
 
-import {
-  named,
-  namesOf,
-  recipientLabel,
-  seenBy,
-  senderLabel,
-} from "./approval-labels.ts";
+import { named, namesOf, seenBy, senderLabel } from "./approval-labels.ts";
 import {
   describeAdmins,
   describeBlock,

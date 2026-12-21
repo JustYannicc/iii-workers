@@ -20,11 +20,11 @@ export const displayName = (name: string | undefined, ...ids: string[]) => {
 };
 
 /** Stable references distinguish equally named contacts and accounts without printing UUIDs. */
+export const shortReference = (uuid: string) =>
+  `#${createHash("sha256").update(uuid).digest("hex").slice(0, 12)}`;
+
 export const reference = (value: string) =>
-  value.replaceAll(
-    UUID,
-    (uuid) => `#${createHash("sha256").update(uuid).digest("hex").slice(0, 12)}`
-  );
+  value.replaceAll(UUID, shortReference);
 
 export const personLabel = (person: Person): Person => {
   if (
