@@ -9,8 +9,8 @@ import type { ClassesRef } from "./classes.ts";
 import { classify, functions, GateUnavailable } from "./contracts.ts";
 import type { FunctionRow } from "./contracts.ts";
 import {
+  alwaysDenied,
   classOf,
-  decide,
   decideRegistered,
   keyOf,
   releaseOf,
@@ -18,6 +18,7 @@ import {
 } from "./decide.ts";
 import type { Known, Registered } from "./decide.ts";
 import { gateHolds, holdInGate, PAGE_SESSION } from "./gate.ts";
+import { inventoryMatcher } from "./globs.ts";
 import { knownNow } from "./guard.ts";
 import type { RegistryRef } from "./registry.ts";
 
@@ -38,12 +39,15 @@ interface Placed {
   readonly decidedBy: DecidedBy;
 }
 
-const standingOf = (known: Known, fn: Registered): Placed => {
-  const listed = decide(
-    { ...known, mode: "list" },
-    { functionId: fn.function_id, namespace: fn.namespace }
-  );
-  if (listed.decision === "deny") {
+const standingOf = (
+  known: Known,
+  fn: Registered,
+  match: ReturnType<typeof inventoryMatcher>
+): Placed => {
+  if (
+    alwaysDenied(fn.function_id) ||
+    match(fn.function_id, fn.namespace) !== undefined
+  ) {
     return { decidedBy: "list", standing: "denied_by_list" };
   }
   const classified = classOf(known, fn);
@@ -115,8 +119,9 @@ export const functionsLive = (registry: RegistryRef, classes: ClassesRef) =>
       const known = yield* knownNow(registry, classes);
       const want = only ?? "unclassified";
       const rows: Row[] = [];
+      const match = inventoryMatcher(known.deny);
       for (const fn of known.registry?.values() ?? []) {
-        const { standing, decidedBy } = standingOf(known, fn);
+        const { standing, decidedBy } = standingOf(known, fn, match);
         const open = standing === "unclassified";
         if (
           (want === "unclassified" && !open) ||
