@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -117,7 +119,7 @@ func TestGeminiBoundary(t *testing.T) {
 		if api.ValidKey(invalid) {
 			t.Fatal("invalid service key accepted")
 		}
-		if _, err := api.Probe(t.Context(), invalid, nil, "project-a", true); err == nil {
+		if _, err := api.Probe(t.Context(), invalid, nil, "project-a", true, time.Time{}); err == nil {
 			t.Fatal("invalid grant produced usable limits")
 		}
 		if provider, selected := api.Executor(invalid, "slot-a"); provider != nil || selected != nil {
@@ -154,6 +156,95 @@ func TestGeminiBoundary(t *testing.T) {
 	}
 	if api.Validate(request, key, "alias", []byte(payload)) || api.Validate(request, key, geminiModel, []byte(strings.Replace(payload, geminiModel, "other", 1))) {
 		t.Fatal("model substitution")
+	}
+}
+
+func TestGeminiAdmissionClock(t *testing.T) {
+	p, err := configure([]byte("["+geminiSlot+"]"), strings.Repeat("a", 64), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := p.slots["slot-a"]
+	before := time.Now()
+	at := a.clock.time()
+	if at.Before(before) || at.After(time.Now()) || p.clock.now != nil {
+		t.Fatal("configured slot must default to wall time")
+	}
+}
+
+func TestGeminiAdmissionRollover(t *testing.T) {
+	f := setup(t)
+	f.store.mu.Lock()
+	f.store.service = strings.Repeat("k", 32)
+	f.store.mu.Unlock()
+	base := f.slots["one"]
+	p, err := configure([]byte("["+geminiSlot+"]"), f.key, base.vault, base.transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := p.slots["slot-a"]
+	if err := a.enroll(t.Context(), session); err != nil {
+		t.Fatal(err)
+	}
+	var now time.Time
+	p.clock.now = func() time.Time { return now }
+	admit := func(t *testing.T, want bool) {
+		t.Helper()
+		if _, _, err := a.admit(t.Context(), nil); (err == nil) != want {
+			t.Fatalf("admission at %v, want success %t, got %v", now, want, err)
+		}
+	}
+	for _, boundary := range []struct {
+		name  string
+		reset time.Time
+	}{
+		{"minute", time.Date(2028, 2, 29, 12, 0, 0, 0, time.UTC)},
+		{"Pacific day", time.Date(2026, 3, 8, 8, 0, 0, 0, time.UTC)},
+		{"UTC month", time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC)},
+	} {
+		t.Run(boundary.name, func(t *testing.T) {
+			now = boundary.reset.Add(-time.Millisecond)
+			cached := a.probe(t.Context())
+			cached.Windows = slices.Clone(cached.Windows)
+			admit(t, true)
+			for _, offset := range []time.Duration{0, time.Millisecond} {
+				now = boundary.reset.Add(offset)
+				admit(t, true)
+				got := a.admissionReading(now)
+				want := cached
+				want.Windows = a.meter.Windows(a.Bucket, now)
+				if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(a.reading, cached) {
+					t.Fatal("rollover changed the observation or used the wrong limits")
+				}
+			}
+			now = boundary.reset.Add(time.Minute - time.Millisecond)
+			admit(t, true)
+			now = now.Add(time.Millisecond)
+			admit(t, false)
+		})
+	}
+}
+
+func TestGeminiRolloverRequiresIntactReading(t *testing.T) {
+	p, err := configure([]byte("["+geminiSlot+"]"), strings.Repeat("a", 64), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := p.slots["slot-a"]
+	reset := time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC)
+	before := reset.Add(-time.Millisecond)
+	for name, damage := range map[string]func(*reading){
+		"unhealthy":    func(r *reading) { r.Healthy = false },
+		"disconnected": func(r *reading) { r.Connected = false },
+		"missing":      func(r *reading) { r.Windows = r.Windows[1:] },
+		"depleted":     func(r *reading) { r.Windows[1].Remaining = 0 },
+		"changed":      func(r *reading) { r.Windows[4].Limit++ },
+	} {
+		a.reading = reading{Connected: true, Healthy: true, ObservedAt: before.UnixMilli(), Windows: a.meter.Windows(a.Bucket, before)}
+		damage(&a.reading)
+		if a.admissionReading(reset).usableAt(reset.UnixMilli()) {
+			t.Fatal("accepted", name)
+		}
 	}
 }
 
@@ -203,6 +294,8 @@ func TestGeminiDispatch(t *testing.T) {
 		scopes[scope] = true
 		return base.transport.RoundTrip(request)
 	})
+	reset := time.Date(2028, 2, 29, 12, 0, 0, 0, time.UTC)
+	now := reset.Add(-time.Millisecond)
 	load := func(inactive bool) *pool {
 		t.Helper()
 		slot := geminiSlot
@@ -213,6 +306,7 @@ func TestGeminiDispatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		configured.clock.now = func() time.Time { return now }
 		return configured
 	}
 	configured := load(false)
@@ -286,6 +380,7 @@ func TestGeminiDispatch(t *testing.T) {
 		t.Fatal("truncated Chat must retain the first delta without a terminal event")
 	}
 	truncate.Store(false)
+	now = reset
 	for _, code := range []int32{429, 307, 503} {
 		status.Store(code)
 		want := 502
@@ -295,6 +390,8 @@ func TestGeminiDispatch(t *testing.T) {
 		call(chat, geminiChat, want, 1)
 	}
 	status.Store(0)
+	now = reset.Add(time.Millisecond)
+	call(chat, geminiChat, 200, 1)
 	grant(strings.Repeat("k", 31) + "r")
 	call(chat, geminiChat, 503, 0)
 	call("/enroll", enrollment, 403, 0)

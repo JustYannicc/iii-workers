@@ -207,3 +207,23 @@ func TestQuotaCacheRecovery(t *testing.T) {
 		}
 	})
 }
+
+func TestAdmissionRefusesExpiredProviderWindow(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		t.Run(provider, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				_, a := quotaSlot(t, provider, func(w http.ResponseWriter, _ *http.Request) {
+					fmt.Fprint(w, quotaBody(provider, 20))
+				})
+				a.probe(t.Context())
+				if _, _, err := a.admit(t.Context(), nil); err != nil {
+					t.Fatal("fresh provider balance refused", err)
+				}
+				a.reading.Windows[0].ResetAt = time.Now().UnixMilli()
+				if _, _, err := a.admit(t.Context(), nil); err == nil {
+					t.Fatal("expired provider balance admitted")
+				}
+			})
+		})
+	}
+}

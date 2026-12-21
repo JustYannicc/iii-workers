@@ -28,6 +28,7 @@ import (
 )
 
 type pool struct {
+	clock     readingClock
 	key       string
 	slots     map[string]*slot
 	order     []string
@@ -123,6 +124,9 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 			}
 		}
 		p.slots[a.Account] = &slot{meter: meter, account: a, transport: transport, vault: v, rotations: p.rotations, watchTimes: defaultWatch, report: report}
+		if meter != nil {
+			p.slots[a.Account].clock = &p.clock
+		}
 		p.order = append(p.order, a.Account)
 	}
 	return p, nil

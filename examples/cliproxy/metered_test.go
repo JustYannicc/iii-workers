@@ -18,8 +18,8 @@ func (testMeter) Supports(model string) bool                                  { 
 func (testMeter) SameProject(other meteredProvider) bool                      { return true }
 func (testMeter) Executor(string, string) (auth.ProviderExecutor, *auth.Auth) { return nil, nil }
 func (testMeter) Validate(*http.Request, string, string, []byte) bool         { return false }
-func (m testMeter) Probe(context.Context, string, http.RoundTripper, string, bool) ([]window, error) {
-	return m.Windows("", time.Now()), nil
+func (m testMeter) Probe(_ context.Context, _ string, _ http.RoundTripper, _ string, _ bool, at time.Time) ([]window, error) {
+	return m.Windows("", at), nil
 }
 func (testMeter) Windows(_ string, at time.Time) []window {
 	now := at.UnixMilli()

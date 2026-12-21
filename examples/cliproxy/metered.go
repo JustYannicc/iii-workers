@@ -18,7 +18,7 @@ type meteredProvider interface {
 	ValidKey(key string) bool
 	Windows(bucket string, now time.Time) []window
 	SameProject(other meteredProvider) bool
-	Probe(ctx context.Context, key string, transport http.RoundTripper, bucket string, shared bool) ([]window, error)
+	Probe(ctx context.Context, key string, transport http.RoundTripper, bucket string, shared bool, at time.Time) ([]window, error)
 	Executor(key, account string) (auth.ProviderExecutor, *auth.Auth)
 	Validate(req *http.Request, key, model string, body []byte) bool
 }
@@ -95,11 +95,12 @@ func (a *slot) serviceKey(ctx context.Context) (string, credential, error) {
 
 func (a *slot) serviceReading(ctx context.Context, version string, c credential) reading {
 	r := reading{version: version, Connected: true, Windows: []window{}}
-	windows, err := a.meter.Probe(ctx, c.Access, a.transport, a.Bucket, a.Shared)
+	at := a.clock.time()
+	windows, err := a.meter.Probe(ctx, c.Access, a.transport, a.Bucket, a.Shared, at)
 	if err != nil {
 		return r
 	}
-	now := time.Now().UnixMilli()
+	now := at.UnixMilli()
 	spend, rate := map[bool]bool{}, map[bool]bool{}
 	for _, w := range windows {
 		if w.ResetAt <= now || w.ObservedAt <= 0 || w.ObservedAt > now || w.Limit <= 0 || w.Remaining < 0 || w.Remaining > w.Limit || w.PeriodMs <= 0 {
