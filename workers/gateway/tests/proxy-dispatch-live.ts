@@ -27,7 +27,7 @@ import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { accountAudit } from "../src/proxy/account-audit.ts";
 import type { VaultOperation } from "../src/proxy/account-audit.ts";
-import { serveVault } from "../src/proxy/vault.ts";
+import { claimDigestKey, serveVault } from "../src/proxy/vault.ts";
 import { proxyDatabase } from "./proxy-audit-live.ts";
 
 const envelope = () => randomBytes(48).toString("base64url");
@@ -120,7 +120,7 @@ const scenario = (dir: string, operation: VaultOperation, fault: Fault) =>
     if (operation === "refresh") {
       yield* journal.perform(target, "refresh", Effect.succeed("applied"), {
         step: "claim",
-        digest: createHmac("sha256", Buffer.from(key, "hex"))
+        digest: createHmac("sha256", claimDigestKey(key))
           .update(expected)
           .digest("hex"),
       });
