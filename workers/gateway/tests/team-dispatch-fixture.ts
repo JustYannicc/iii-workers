@@ -78,6 +78,8 @@ export const fixture = (
   controls?: {
     fresh: (calls: readonly (string | Refusal)[]) => boolean;
     response?: () => Response;
+    admissionCaller?: string;
+    onSettlement?: (owner: string | undefined) => void;
   }
 ) => {
   let stopped = stop === "before";
@@ -167,6 +169,15 @@ export const fixture = (
     check: recordStep("lease"),
     router: {
       ...router,
+      admit: (input, begin) =>
+        router.admit(input, (ticket, verified) =>
+          begin(
+            ticket,
+            controls?.admissionCaller === undefined
+              ? verified
+              : { ...verified, caller: controls.admissionCaller }
+          )
+        ),
       discover: (...args) =>
         recordStep("catalog").pipe(Effect.andThen(router.discover(...args))),
       retry: (ticket, rejection, input, onDispatch, onFinish, onSettled) => {
@@ -214,9 +225,11 @@ export const fixture = (
           admitted = true;
           calls.push("begin");
         }),
-      finish: (_id, status, _usage, stage) =>
+      finish: (_id, status, _usage, stage, owner) =>
         Effect.gen(function* finish() {
-          const entry = stage ?? status;
+          controls?.onSettlement?.(owner);
+          const entry =
+            stage === "reselecting" || stage === "retried" ? stage : status;
           if (refused) {
             const sql = Option.getOrThrow(
               yield* Effect.serviceOption(SqlClient.SqlClient)
