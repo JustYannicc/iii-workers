@@ -3,9 +3,13 @@ import { isIP } from "node:net";
 import pathsNode from "node:path";
 
 import { Redacted, Schema } from "effect";
+import type { maxTeamRequestMs } from "ledger/request-lifetime";
 
 import { parseAccounts } from "./config-accounts.ts";
 import { TeamConfigInvalidError } from "./config-error.ts";
+
+// Personal startup reads gatewayMode. Keep Ledger out of its bundle.
+const lifetime: typeof maxTeamRequestMs = 3_600_000;
 
 // Every refusal names a setting, never its value or a path.
 const refuse = (what?: string) => new TeamConfigInvalidError(what);
@@ -342,11 +346,11 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
     renewMs: amount("POOL_RENEW_MS", 5000),
     // The slot drain deadline is strictly below two minutes.
     drainMs: amount("POOL_DRAIN_MS", 90_000, 119_999),
-    totalMs: amount("POOL_TOTAL_MS", 3_600_000),
+    totalMs: amount("POOL_TOTAL_MS", lifetime, lifetime),
     // Routing accepts evidence up to and including this operator limit.
     maxAgeMs: amount("POOL_MAX_AGE_MS", 120_000),
     maxQueue: amount("POOL_MAX_QUEUE", 128),
-    maxWaitMs: amount("POOL_MAX_WAIT_MS", 5000),
+    maxWaitMs: amount("POOL_MAX_WAIT_MS", 5000, lifetime),
     pinMs: amount("POOL_PIN_MS", 300_000),
     tools: env.POOL_TOOLS === "enabled",
     reserve: {

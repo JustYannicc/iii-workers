@@ -57,14 +57,24 @@ export const fairQueue = (limit: number, waitMs: number) => {
       Deferred.doneUnsafe(next.ready, Effect.void);
     }
   };
-  return <A, E, R>({ caller, team }: Principal, work: Effect.Effect<A, E, R>) =>
+  return <A, E, R>(
+    { caller, team }: Principal,
+    work: Effect.Effect<A, E, R>,
+    signal?: AbortSignal
+  ) =>
     Effect.suspend(() => {
-      if (running && size >= limit) {
+      if (signal?.aborted === true || (running && size >= limit)) {
         return Effect.fail(refusal("queue_full"));
       }
       const entry: Waiter = { caller, team, ready: Deferred.makeUnsafe() };
       let wait: Effect.Effect<void, ReturnType<typeof refusal>> = Effect.void;
+      // A retry waits inside the settlement mask. Wake just the waiter,
+      // leaving an admission that already owns the turn to commit or fail.
+      const cancel = () => {
+        Deferred.doneUnsafe(entry.ready, Effect.void);
+      };
       if (running) {
+        signal?.addEventListener("abort", cancel, { once: true });
         const callers = teams.get(team) ?? new Map<string, Waiter[]>();
         const queue = callers.get(caller) ?? [];
         queue.push(entry);
@@ -81,9 +91,15 @@ export const fairQueue = (limit: number, waitMs: number) => {
         running = entry;
       }
       return wait.pipe(
+        Effect.andThen(() =>
+          signal?.aborted === true
+            ? Effect.fail(refusal("queue_full"))
+            : Effect.void
+        ),
         Effect.andThen(work),
         Effect.ensuring(
           Effect.sync(() => {
+            signal?.removeEventListener("abort", cancel);
             release(entry);
           })
         )

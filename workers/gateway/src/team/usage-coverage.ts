@@ -11,6 +11,7 @@ const confirmationMs = 100;
 class Interval {
   certifiedDayStart: number | undefined;
   pending = 0;
+  recheckAt: number | undefined;
   lost = false;
   readonly deliveries = new Set<string>();
   witnesses: Contributions | undefined;
@@ -69,30 +70,27 @@ export const coverage = (first: number) => {
     )
   );
 
-  // Both callbacks run after commit. A missed admission leaves a gap.
-  // A missed settlement simply supplies no witness.
-  const confirmInTime = (
+  // The commit confirms delivery coverage. Only a settlement confirmed
+  // entirely inside the open quarter can also supply a witness.
+  const confirm = (
     bucket: number,
-    confirmed: (witnesses: Contributions) => void
+    committed: (witnesses: Contributions | undefined) => void
   ) =>
-    Effect.gen(function* confirm() {
+    Effect.gen(function* confirmCommit() {
       const start = performance.now();
       const now = yield* time.pipe(
         Effect.interruptible,
         Effect.timeout(confirmationMs)
       );
       const elapsed = Math.ceil(performance.now() - start);
-      const witnesses = intervals.get(bucket)?.witnesses;
-      if (
-        elapsed < confirmationMs &&
-        bucketTime(now) === bucket &&
-        now + elapsed < bucket + quarter &&
-        bucket >= next &&
-        bucket >= closedBefore &&
-        witnesses
-      ) {
-        confirmed(witnesses);
+      if (elapsed >= confirmationMs || now < bucket || bucket < next) {
+        return;
       }
+      committed(
+        now + elapsed < bucket + quarter && bucket >= closedBefore
+          ? intervals.get(bucket)?.witnesses
+          : undefined
+      );
     }).pipe(Effect.ignoreCause);
 
   const reserve = (
@@ -106,19 +104,39 @@ export const coverage = (first: number) => {
       return Effect.void;
     }
     const current = interval(bucket);
-    // This marker survives rollback, a lost COMMIT reply or a late callback.
+    // A lost callback or a rollback leaves this reservation unconfirmed.
     current.pending += 1;
     const directory = evidence && {
       directoryRevision: evidence.directoryRevision,
       directoryHistory: evidence.directoryHistory,
     };
-    return confirmInTime(bucket, (witnesses) => {
+    return confirm(bucket, (witnesses) => {
       const id = deliveryId.toLowerCase();
       if (current.deliveries.has(id)) {
         return;
       }
-      witnesses.admit(delivery, caller, directory);
-      if (!day) {
+      if (bucket < closedBefore) {
+        // A newly populated cell cannot inherit an idle segment seal.
+        const frozen = current.freeze(bucket);
+        if (
+          frozen &&
+          frozen.cells?.some(
+            (cell) =>
+              cell.team === turn.team &&
+              cell.provider === turn.provider &&
+              cell.model === turn.model
+          ) !== true
+        ) {
+          current.snapshot = { ...frozen, segments: false };
+        }
+      } else {
+        current.witnesses?.admit(
+          delivery,
+          caller,
+          witnesses ? directory : undefined
+        );
+      }
+      if (witnesses && !day) {
         const range = usageDay(bucket);
         if (range && range.from >= completeFrom) {
           day = dayContributions(range);
@@ -134,8 +152,9 @@ export const coverage = (first: number) => {
     time,
     reserve,
     settle(delivery: Delivery, caller: string) {
-      return confirmInTime(delivery.turn.bucket, (witnesses) => {
-        witnesses.complete(delivery, caller, day);
+      const { bucket } = delivery.turn;
+      return confirm(bucket, (witnesses) => {
+        witnesses?.complete(delivery, caller, day);
       });
     },
     get next() {
@@ -145,6 +164,16 @@ export const coverage = (first: number) => {
       if (bucket >= next) {
         interval(bucket).lost = true;
       }
+    },
+    // A denial can commit ready and flush on another connection before
+    // its admission callback runs. Give that callback one bounded chance.
+    confirming(now: number) {
+      const current = intervals.get(next);
+      if (!current || current.pending === 0) {
+        return false;
+      }
+      current.recheckAt ??= now + confirmationMs;
+      return now < current.recheckAt;
     },
     candidate() {
       const current = interval(next);

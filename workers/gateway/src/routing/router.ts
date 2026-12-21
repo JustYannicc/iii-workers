@@ -385,7 +385,8 @@ export const routerWithStore = (
             return [decision.state, decision.ticket] as const;
           })
         );
-      })
+      }),
+      request.signal
     );
 
   const finish = (

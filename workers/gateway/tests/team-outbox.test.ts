@@ -278,3 +278,14 @@ test("settlement must match the admitted owner and cell", async () => {
   assert.equal(seal.poolSafe, false);
   assert.equal(seal.poolDaySafe, false);
 });
+
+test("a flushed denial may beat its confirmation, but a lost callback eventually leaves a gap", async () => {
+  const history = coverage(quarter);
+  const delivery = await Effect.runPromise(initial);
+  assert.ok(Effect.isEffect(history.reserve(delivery, "one")));
+  history.observe(2 * quarter);
+  assert.equal(history.confirming(2 * quarter), true);
+  assert.equal(history.confirming(2 * quarter + 99), true);
+  assert.equal(history.confirming(2 * quarter + 100), false);
+  assert.equal(history.candidate(), undefined);
+});
