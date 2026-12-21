@@ -413,9 +413,15 @@ test("editing a bound client keeps its ID, shows redirects and never reads back 
     /No secret saved\. You can add one here\./u
   );
   assert.doesNotMatch(container.textContent, /keep the saved secret/u);
-  assert.match(container.textContent ?? "", /Now/u);
+  assert.doesNotMatch(
+    container.textContent ?? "",
+    /engine\.example|old\.example/u
+  );
   assert.match(container.textContent ?? "", /After the move/u);
-  assert.match(container.textContent ?? "", /Sign-in address at setup/u);
+  assert.equal(
+    container.querySelector("code")?.textContent,
+    existingClient.redirects.next
+  );
   assert.match(container.textContent ?? "", /Open the app settings\./u);
 
   act(() => {

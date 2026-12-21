@@ -138,7 +138,7 @@ test("a move distinguishes the active, planned and recorded callbacks without cl
   );
   assert.match(row.textContent, /no edit is needed/u);
   assert.match(row.textContent, /sign-in address has since changed/u);
-  assert.match(row.textContent, /Sign-ins still use the address below/u);
+  assert.match(row.textContent, /Sign-ins still use a different address/u);
   assert.doesNotMatch(
     row.textContent,
     /add both|add the address shown under Now/iu
@@ -146,7 +146,9 @@ test("a move distinguishes the active, planned and recorded callbacks without cl
   assert.equal(row.querySelector("code")?.textContent, NEXT);
   assert.equal([...row.querySelectorAll("code")].at(-1)?.textContent, OLD);
   await copy(row, "After the move", NEXT);
-  await copy(row, "Now", NOW);
+  assert.equal(row.querySelector("details")?.open, false);
+  assert.equal(row.querySelector("details button"), null);
+  assert.equal(row.querySelector("details")?.textContent.includes(NOW), true);
 });
 
 test("a service supplies its own directions, with a fallback for a missing description", () => {
