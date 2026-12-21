@@ -134,7 +134,7 @@ export const readBody = async (
   const bytes = Buffer.concat(chunks, size);
   try {
     const value: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+      new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)
     );
     return isObject(value) ? { ok: true, bytes, value } : { ok: false };
   } catch {
@@ -198,7 +198,7 @@ export const routeOf = (req: IncomingMessage) =>
 export const parseObject = (body: Buffer): object | undefined => {
   try {
     const value: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(body)
+      new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body)
     );
     return isObject(value) ? value : undefined;
   } catch {

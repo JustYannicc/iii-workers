@@ -35,7 +35,10 @@ type JsonValue = typeof Schema.Json.Type;
 const json = (status: number, body: JsonValue) => async () =>
   await Promise.resolve(Response.json(body, { status }));
 
-const door = async (reply: Reply = json(200, { ok: true })) => {
+const door = async (
+  reply: Reply = json(200, { ok: true }),
+  serving: () => boolean = () => true
+) => {
   const calls: Call[] = [];
   const events: Observed[] = [];
   const exchange: AccessExchange = async (path, body, session) => {
@@ -46,6 +49,7 @@ const door = async (reply: Reply = json(200, { ok: true })) => {
     authorize: async () => await Promise.reject(new Error("not in this test")),
     access: managedAccess({
       exchange,
+      serving,
       observe: (event) => {
         events.push(event);
       },
@@ -208,12 +212,30 @@ test("a request target that is not byte for byte a table path is 404 and never r
     const answer = await raw(path, request(target));
     assert.equal(answer.status, 404, target);
   });
-  await each(["GET", "PUT", "OPTIONS"], async (method) => {
+  await each(["GET", "PUT", "OPTIONS", "DELETE", "PATCH"], async (method) => {
     const answer = await raw(
       path,
       request("/access/v1/device/start", "{}", [], method)
     );
-    assert.ok([400, 404].includes(answer.status), method);
+    assert.equal(answer.status, 404, method);
+    assert.equal(answer.body, "", method);
+  });
+  const upgrades = ["GET", "POST"].map((method) =>
+    [
+      `${method} /access/v1/device/start HTTP/1.1`,
+      "Host: pools",
+      "Connection: Upgrade",
+      "Upgrade: websocket",
+      "Sec-WebSocket-Version: 13",
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+      "",
+      "",
+    ].join("\r\n")
+  );
+  await each(upgrades, async (text) => {
+    const answer = await raw(path, text);
+    assert.equal(answer.status, 404);
+    assert.equal(answer.body, "");
   });
   assert.deepEqual(calls, []);
 });
@@ -245,6 +267,7 @@ test("framing refusals are fixed 400s before anything is relayed", async () => {
     ["Basic scheme", request(issue, "{}", [`Authorization: Basic ${SESSION}`])],
     ["a body that is not a JSON object", request(start, "[]")],
     ["a body that is not JSON", request(start, "nope")],
+    ["a body with a byte-order mark", request(start, "\uFEFF{}")],
     [
       "Content-Type with a parameter",
       request(start, "{}").replace(
@@ -304,6 +327,7 @@ test("Access's refusals pass only as the row's fixed codes", async () => {
     [5, 401, "access_denied"],
     [13, 429, "rate_limited"],
     [14, 400, "access_denied"],
+    [14, 400, "expired_token"],
   ];
   await each(expected, async ([number, status, error]) => {
     const { path } = await door(json(status, { error }));
@@ -406,6 +430,7 @@ test("row 1 over the backstop answers 429 without reaching Access", async () => 
       calls.push(path);
       return await json(200, {})();
     },
+    serving: () => true,
     now: () => 0,
   });
   const options: DoorOptions = {
@@ -457,4 +482,36 @@ test("the worker's record of a request is its row, status, duration and phase, a
       [],
     ]),
   ]);
+});
+
+test("Access's bare 429 at its pending-grant cap reaches the caller as row 1's rate limit", async () => {
+  const { path } = await door(json(429, { error: "access_denied" }));
+  const answer = await call(path, 1);
+  assert.equal(answer.status, 429);
+  assert.equal(answer.body, '{"error":"rate_limited"}');
+  assert.ok(answer.headers.includes("retry-after: 1"));
+});
+
+test("Access's own 503 on row 14 is 503, and a 404 on a row that does not take it is 502", async () => {
+  const unavailableNow = await door(json(503, { error: "unavailable" }));
+  const complete = await call(unavailableNow.path, 14);
+  assert.equal(complete.status, 503);
+  assert.equal(complete.body, '{"error":"managed_unavailable"}');
+  const missing = await door(emptyNotFound);
+  const issue = await call(missing.path, 3);
+  assert.equal(issue.status, 502);
+  assert.equal(issue.body, '{"error":"outcome_unknown"}');
+});
+
+test("a draining or stopped worker relays no identity request", async () => {
+  const { path, calls, events } = await door(json(200, {}), () => false);
+  const answers = await Promise.all(
+    served.map(async (number) => await call(path, number))
+  );
+  for (const answer of answers) {
+    assert.equal(answer.status, 503);
+    assert.equal(answer.body, '{"error":"managed_unavailable"}');
+  }
+  assert.deepEqual(calls, []);
+  assert.ok(events.every((event) => event.phase === "unavailable"));
 });

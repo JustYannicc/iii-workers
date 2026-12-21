@@ -232,6 +232,11 @@ const inference = async (
   res.end();
 };
 
+// The identity and administration rows of the managed handover table.
+const isControl = (req: IncomingMessage) =>
+  req.url?.startsWith("/access/v1/") === true ||
+  req.url?.startsWith("/pool/v1/") === true;
+
 const handle = async (
   options: DoorOptions,
   req: IncomingMessage,
@@ -239,6 +244,14 @@ const handle = async (
 ) => {
   res.setHeader("cache-control", "no-store");
   res.setHeader("x-content-type-options", "nosniff");
+  const control = isControl(req);
+  // The identity and administration rows take POST only: any other method
+  // is the same empty 404 as a path outside the table, before any framing.
+  if (control && req.method !== "POST") {
+    res.writeHead(404, { connection: "close", "content-length": 0 });
+    res.end();
+    return;
+  }
   if (req.rawHeaders.length > 256 || "refused" in framingOf(req)) {
     reject(res, invalid);
     return;
@@ -403,6 +416,16 @@ const upgrade = async (
   socket.on("error", () => {
     socket.destroy();
   });
+  // No identity or administration row is ever an upgrade.
+  if (isControl(req)) {
+    socket.write(
+      "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+      () => {
+        socket.destroy();
+      }
+    );
+    return;
+  }
   if (
     req.rawHeaders.length > 256 ||
     req.url !== "/v1/responses" ||
