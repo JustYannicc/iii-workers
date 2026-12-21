@@ -161,3 +161,48 @@ test("standalone setup, writes and recovery use the quoted lease schema regardle
     })
   );
 });
+
+test("managed startup refuses split lease and route schemas before creating or recovering a journal", async () => {
+  await run(
+    Effect.gen(function* splitStartup() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* createLeaseTable;
+      const first = yield* acquire(randomUUID(), randomUUID(), 60_000);
+      yield* sql`CREATE SCHEMA routing`;
+      yield* sql`SET search_path TO routing, public`;
+      yield* createRouteState;
+      const drain = {
+        accounts: [account],
+        liveHolds: countHolds,
+        drainMs: 200,
+      };
+      assert.ok(
+        (yield* Effect.flip(accountAudit(first, drain))) instanceof
+          AccountBlocked
+      );
+      assert.deepEqual(
+        yield* sql`SELECT schemaname FROM pg_tables WHERE tablename='pool_account_audit'`,
+        []
+      );
+      const standalone = yield* accountAudit(first);
+      yield* standalone.perform(account, "refresh", Effect.succeed("applied"), {
+        step: "claim",
+        digest: "b".repeat(64),
+      });
+      yield* release(first);
+      const next = yield* acquire(first.pool, randomUUID(), 60_000);
+      assert.ok(
+        (yield* Effect.flip(accountAudit(next, drain))) instanceof
+          AccountBlocked
+      );
+      assert.deepEqual(
+        yield* sql`SELECT phase,outcome FROM public.pool_account_audit`,
+        [{ phase: "claimed", outcome: null }]
+      );
+      assert.deepEqual(
+        yield* sql`SELECT schemaname FROM pg_tables WHERE tablename='pool_account_audit'`,
+        [{ schemaname: "public" }]
+      );
+    })
+  );
+});

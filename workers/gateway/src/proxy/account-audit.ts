@@ -101,12 +101,12 @@ const checkProducer = ({ regclass }: Journal) =>
     }
   });
 
-const initialize = (token: Generation) =>
+const initialize = (token: Generation, managed: boolean) =>
   Effect.gen(function* recoverAccounts() {
     const sql = yield* SqlClient.SqlClient;
     yield* initializeAdminAuditInTransaction;
     // The router may not have initialized its state yet. Bootstrap beside the lease.
-    const journal = yield* journalTable("lease");
+    const journal = yield* journalTable(managed ? "bootstrap" : "lease");
     yield* prepareJournal(journal);
     yield* checkProducer(journal);
     // Draining was never permitted to send. Only pending could have sent.
@@ -221,7 +221,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
         );
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql), privateSql);
     const mode = drain ? "route" : "lease";
-    yield* transaction(initialize(token));
+    yield* transaction(initialize(token, drain !== undefined));
 
     const isAvailable = (account: string) =>
       transaction(
@@ -268,6 +268,8 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
             if (refresh?.step === "commit") {
               // The claim already excludes this slot. Consume it atomically
               // so two commits cannot both enter the external swap.
+              // The digest only decides whether the second drain can be
+              // skipped. A mismatch waits for idle before the swap.
               const [claim] = yield* sql<{
                 id: string;
                 phase: string;

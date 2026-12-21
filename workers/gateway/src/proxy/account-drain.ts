@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Effect, Exit, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Generation } from "iii-effect-adapters/generation";
 
@@ -30,7 +30,10 @@ export const lockSlot = (token: Generation, account: string, drain: Drain) =>
     ) {
       return yield* blocked;
     }
-    const count = yield* drain.liveHolds(token, account);
+    // Keep transaction conflicts intact for the fenced retry.
+    const count = yield* drain
+      .liveHolds(token, account)
+      .pipe(Effect.catchTag("RoutingError", () => blocked));
     if (!Number.isSafeInteger(count) || count < 0) {
       return yield* blocked;
     }
@@ -39,10 +42,15 @@ export const lockSlot = (token: Generation, account: string, drain: Drain) =>
 
 // Standalone writers use the lease schema. Managed startup may create the
 // journal before Routing creates its state, but a reservation cannot.
-export const journalTable = (mode: "lease" | "route" | "reserve") =>
+export const journalTable = (
+  mode: "lease" | "bootstrap" | "route" | "reserve"
+) =>
   Effect.gen(function* locateJournal() {
     const sql = yield* SqlClient.SqlClient;
-    const anchor = mode === "lease" ? "pool_leases" : "gateway_route_state";
+    const anchor =
+      mode === "lease" || mode === "bootstrap"
+        ? "pool_leases"
+        : "gateway_route_state";
     const [row] = yield* sql<{
       qualified: string;
       together: boolean | null;
@@ -51,6 +59,10 @@ export const journalTable = (mode: "lease" | "route" | "reserve") =>
       CASE WHEN ${mode === "reserve"} THEN
         r.relnamespace = (SELECT relnamespace FROM pg_catalog.pg_class
           WHERE oid = pg_catalog.to_regclass('pool_account_audit'))
+      WHEN ${mode === "bootstrap"} THEN
+        pg_catalog.to_regclass('gateway_route_state') IS NULL OR
+        r.relnamespace = (SELECT relnamespace FROM pg_catalog.pg_class
+          WHERE oid = pg_catalog.to_regclass('gateway_route_state'))
       ELSE true END AS together
       FROM pg_catalog.pg_class r
       JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
@@ -176,10 +188,20 @@ export const reserveAndDrain = <E>(
             )
           : Effect.void;
       yield* restore(idle).pipe(
-        Effect.onInterrupt(() =>
-          transaction(
-            move(token, id, "abandoned", "unsent", drain ? "route" : "lease")
-          ).pipe(Effect.mapError(() => new AccountBlocked()))
+        // No swap has started. Keep the original failure even if cleanup
+        // cannot reach the journal. Startup recovers any remaining intent.
+        Effect.onExit((exit) =>
+          Exit.isFailure(exit)
+            ? transaction(
+                move(
+                  token,
+                  id,
+                  "abandoned",
+                  "unsent",
+                  drain ? "route" : "lease"
+                )
+              ).pipe(Effect.ignoreCause)
+            : Effect.void
         )
       );
       return id;
