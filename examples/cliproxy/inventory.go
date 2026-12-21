@@ -37,6 +37,7 @@ type account struct {
 	MaxStreams int             `json:"maxStreams"`
 }
 type slot struct {
+	quota *quotaMember
 	meter meteredProvider
 	clock *readingClock
 	account
@@ -202,9 +203,11 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	return r
 }
 
+const quotaAgeMs = 60000
+
 // Exhaustion is a valid observation. Only admission requires spare capacity.
 func (r reading) fresh(now int64) bool {
-	if !r.Healthy || !r.Connected || len(r.Windows) == 0 || now-r.ObservedAt > 60000 || now < r.ObservedAt {
+	if !r.Healthy || !r.Connected || len(r.Windows) == 0 || now-r.ObservedAt > quotaAgeMs || now < r.ObservedAt {
 		return false
 	}
 	for _, w := range r.Windows {
@@ -428,7 +431,7 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 			}
 			for j, w := range other.Windows {
 				own := &r.Windows[j]
-				if own.Bucket != w.Bucket || own.Cadence != w.Cadence || own.PeriodMs != w.PeriodMs || own.ResetAt != w.ResetAt {
+				if !sameWindow(*own, w) {
 					r.Healthy = false
 					break
 				}

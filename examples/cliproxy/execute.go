@@ -103,8 +103,13 @@ func (a *slot) admit(ctx context.Context, end context.CancelCauseFunc) (credenti
 	}
 	defer a.gate.leave()
 	version, c, err := a.current(ctx, false)
+	if err != nil || version != a.reading.version {
+		return credential{}, nil, unavailable
+	}
+	group := a.quota.snapshot()
 	at := a.clock.time()
-	if err != nil || version != a.reading.version || !a.admissionReading(at).usableAt(at.UnixMilli()) {
+	selected := a.admissionReading(at)
+	if !selected.usableAt(at.UnixMilli()) || !group.allows(selected, at.UnixMilli()) {
 		return credential{}, nil, unavailable
 	}
 	if end == nil {
