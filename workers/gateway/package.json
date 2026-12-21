@@ -25,6 +25,7 @@
     "effect": "4.2.1",
     "events": "workspace:*",
     "evlog": "2.39.0",
+    "health-contract": "workspace:*",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "ledger": "workspace:*",

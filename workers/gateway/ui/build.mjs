@@ -4,8 +4,15 @@
 //   node ui/build.mjs            (from workers/gateway; --watch rebuilds on change)
 import { buildWorkerUi } from "@iii-dev/console-ui/build-worker-ui";
 
+import { gatewayBundle } from "../../../scripts/gateway-bundle.ts";
+
 // The folder from the module's own URL, without Node's path helpers: the type-aware lint reads
 // this file with the page's browser tsconfig, which has no Node types.
 const root = decodeURIComponent(new URL(".", import.meta.url).pathname);
 
-await buildWorkerUi({ lint: { strict: true }, root, scope: "gateway" });
+await buildWorkerUi({
+  lint: { strict: true },
+  plugins: [gatewayBundle],
+  root,
+  scope: "gateway",
+});

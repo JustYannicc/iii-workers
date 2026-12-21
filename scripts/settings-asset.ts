@@ -2,8 +2,9 @@
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
+import type { Plugin } from "esbuild";
 
-export const settingsAsset = async () => {
+export const settingsAsset = async (plugins: Plugin[] = []) => {
   const result = await build({
     bundle: true,
     entryPoints: [
@@ -18,6 +19,7 @@ export const settingsAsset = async () => {
     format: "esm",
     jsx: "automatic",
     platform: "browser",
+    plugins,
     target: "es2022",
     write: false,
   });
