@@ -4,9 +4,9 @@
 // lease, and holds no session, key, body, URL, state, callback or token:
 // only the pool, the Access caller id, a fixed action, an account slot where
 // the step has one, a fixed outcome and the time.
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
-import { fenced } from "iii-effect-adapters/generation";
+import { fenced, lockCreation } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 
 export type AdminAction =
@@ -47,6 +47,7 @@ export const outcomeOf = (status: number): AdminOutcome => {
 
 const create = Effect.gen(function* createAudit() {
   const sql = yield* SqlClient.SqlClient;
+  yield* lockCreation("pool_admin_audit");
   yield* sql`CREATE TABLE IF NOT EXISTS pool_admin_audit (
     pool text NOT NULL,
     actor text NOT NULL,
@@ -62,23 +63,27 @@ const create = Effect.gen(function* createAudit() {
 // Writes one row under the lease. The first write also creates the table if
 // it is missing; a failed write creates nothing and is tried again next time.
 export const adminJournal = (token: Generation) => {
+  const first = Semaphore.makeUnsafe(1);
   let created = false;
-  return (entry: AdminEntry) =>
-    fenced(
+  return (entry: AdminEntry) => {
+    const write = fenced(
       token,
       Effect.gen(function* insertEntry() {
         const sql = yield* SqlClient.SqlClient;
         if (!created) {
           yield* create;
+          yield* sql.afterCommit(
+            Effect.sync(() => {
+              created = true;
+            })
+          );
         }
         yield* sql`INSERT INTO pool_admin_audit (pool, actor, action, account, outcome)
           VALUES (${token.pool}, ${entry.actor}, ${entry.action}, ${entry.account}, ${entry.outcome})`;
       })
-    ).pipe(
-      Effect.tap(() =>
-        Effect.sync(() => {
-          created = true;
-        })
-      )
     );
+    return Effect.suspend(() =>
+      created ? write : first.withPermits(1)(write)
+    );
+  };
 };

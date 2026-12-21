@@ -1,6 +1,6 @@
 import { Effect, References } from "effect";
 import { SqlClient } from "effect/sql";
-import { fenced } from "iii-effect-adapters/generation";
+import { fenced, lockCreation } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { bucketTime } from "ledger/contracts";
@@ -34,6 +34,7 @@ export const reportTakeover = (
         const [table] = yield* sql<{ present: boolean }>`SELECT
           to_regclass('gateway_usage_takeovers') IS NOT NULL AS present`;
         if (table?.present === false) {
+          yield* lockCreation("gateway_usage_takeovers");
           yield* sql`CREATE TABLE IF NOT EXISTS gateway_usage_takeovers (
           pool text NOT NULL, generation bigint NOT NULL, quarter bigint NOT NULL,
           PRIMARY KEY (pool, generation))`;

@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 
 import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
+import { lockCreation } from "iii-effect-adapters/generation";
 
 import { transaction as runTransaction } from "./transaction.ts";
 import { RoutingError, refusal } from "./types.ts";
@@ -130,8 +131,8 @@ export const makeStore = (options: RouterOptions) => {
       return state;
     });
 
-  const initialize = transaction(
-    Effect.gen(function* init() {
+  const createTables = transaction(
+    Effect.gen(function* prepare() {
       if (
         !pool.trim() ||
         Redacted.value(options.key).length < 32 ||
@@ -146,12 +147,20 @@ export const makeStore = (options: RouterOptions) => {
         return yield* refusal("unavailable");
       }
       const sql = yield* SqlClient.SqlClient;
+      yield* lockCreation("gateway_route_state", "gateway_policy_audit");
       yield* sql`CREATE TABLE IF NOT EXISTS gateway_route_state(
       pool text PRIMARY KEY, body text NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS gateway_policy_audit(
       pool text NOT NULL, revision bigint NOT NULL, actor text NOT NULL,
       provider text NOT NULL, model text NOT NULL, enabled boolean NOT NULL,
       changed_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(pool,revision))`;
+    })
+  );
+
+  // Release the creation lock before taking route rows or checking feeds.
+  const initializeState = transaction(
+    Effect.gen(function* init() {
+      const sql = yield* SqlClient.SqlClient;
       // Replacement must not silently restore default-on policy after loss of state.
       if (generation === 1) {
         const empty: State = {
@@ -193,6 +202,8 @@ export const makeStore = (options: RouterOptions) => {
       }
     })
   );
+
+  const initialize = createTables.pipe(Effect.andThen(initializeState));
 
   const locked = <A>(work: (state: State) => Work<A>, recovering = false) =>
     transaction(
