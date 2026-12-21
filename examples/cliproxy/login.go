@@ -150,8 +150,10 @@ func (a *slot) signInPending() (bool, error) {
 	if a.meter != nil || !a.supported() {
 		return false, unavailable
 	}
-	p := a.pending.Load()
-	return a.gate.busy() || p != nil && time.Now().Before(p.until), nil
+	return a.gate.busyOr(func() bool {
+		p := a.pending.Load()
+		return p != nil && time.Now().Before(p.until)
+	}), nil
 }
 
 // complete finishes the sign-in its binding started. A refusal on the
