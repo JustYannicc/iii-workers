@@ -20,53 +20,76 @@ const ttl = 30_000;
 
 // Start the contenders outside the transaction so they use their own sessions.
 // Commit only once PostgreSQL has actually blocked them on the lease row.
-const contend = (previous: Generation, hold: "renew" | "expire" | "shared") =>
+const behindLock = <A, E>(
+  previous: Generation,
+  hold: "renew" | "expire" | "shared",
+  count: number,
+  operation: Effect.Effect<A, E, SqlClient.SqlClient>
+) =>
   Effect.gen(function* race() {
     const sql = yield* SqlClient.SqlClient;
     const ready = yield* Deferred.make<undefined>();
-    const owners =
-      hold === "shared" ? [randomUUID(), randomUUID()] : [randomUUID()];
     const attempts = yield* Effect.forkChild(
-      Deferred.await(ready).pipe(
-        Effect.andThen(
-          Effect.forEach(
-            owners,
-            (owner) => Effect.result(takeOver(previous, owner, ttl)),
-            { concurrency: "unbounded" }
-          )
-        )
-      )
+      Deferred.await(ready).pipe(Effect.andThen(operation))
     );
     yield* sql.withTransaction(
       Effect.gen(function* holdLease() {
-        if (hold === "renew") {
-          yield* renew(previous, ttl);
-        } else if (hold === "expire") {
-          // The old row is still live in the contender's statement snapshot.
-          yield* release(previous);
-        } else {
+        if (hold === "shared") {
           // Expiry alone cannot dislodge a backend holding a shared lock.
           const held = yield* sql`SELECT 1 FROM pool_leases
             WHERE pool=${previous.pool} AND expires_at <= clock_timestamp() FOR SHARE`;
           assert.equal(held.length, 1);
+        } else {
+          yield* renew(previous, ttl);
         }
         yield* Deferred.succeed(ready, undefined);
         yield* waitFor(
-          "successors waiting for the lease",
+          "sessions waiting for the lease",
           sql`WITH RECURSIVE waiting(pid) AS (
                 SELECT pg_backend_pid()
                 UNION
                 SELECT l.pid FROM pg_locks l JOIN waiting w
                   ON w.pid = ANY(pg_blocking_pids(l.pid)) WHERE NOT l.granted
               ) SELECT pid FROM waiting WHERE pid <> pg_backend_pid()`.pipe(
-            Effect.map((rows) => rows.length === owners.length),
+            Effect.map((rows) => rows.length === count),
             Effect.orDie
           ),
           { within: 5000 }
         );
+        if (hold === "expire") {
+          // Shorten the live lease only after observing the waiter. Keep
+          // the row locked until the database itself reports expiry.
+          yield* renew(previous, 10);
+          yield* waitFor(
+            "lease expiry under lock",
+            sql`SELECT 1 FROM pool_leases WHERE pool=${previous.pool}
+              AND expires_at <= clock_timestamp()`.pipe(
+              Effect.map((rows) => rows.length === 1),
+              Effect.orDie
+            ),
+            { within: 5000 }
+          );
+          assert.equal(attempts.pollUnsafe(), undefined);
+        }
       })
     );
-    const results = yield* Fiber.join(attempts);
+    return yield* Fiber.join(attempts);
+  });
+
+const contend = (previous: Generation, hold: "renew" | "expire" | "shared") =>
+  Effect.gen(function* successors() {
+    const owners =
+      hold === "shared" ? [randomUUID(), randomUUID()] : [randomUUID()];
+    const results = yield* behindLock(
+      previous,
+      hold,
+      owners.length,
+      Effect.forEach(
+        owners,
+        (owner) => Effect.result(takeOver(previous, owner, ttl)),
+        { concurrency: "unbounded" }
+      )
+    );
     const winners = results.filter(Result.isSuccess);
     assert.equal(winners.length, hold === "renew" ? 0 : 1);
     for (const result of results.filter(Result.isFailure)) {
@@ -91,7 +114,14 @@ export const proveTakeover = Effect.gen(function* proveTakeover() {
   assert.equal((yield* refused(first))._tag, "LeaseLost");
   yield* contend(first, "renew");
   yield* check(first);
-  yield* release(first);
+  const delayed = yield* behindLock(
+    first,
+    "expire",
+    1,
+    Effect.flip(renew(first, ttl))
+  );
+  assert.equal(delayed._tag, "LeaseLost");
+  assert.equal((yield* Effect.flip(check(first)))._tag, "LeaseLost");
   assert.equal(
     (yield* refused({ ...first, owner: randomUUID() }))._tag,
     "LeaseLost"
@@ -136,8 +166,8 @@ export const proveTakeover = Effect.gen(function* proveTakeover() {
     generation: other.generation + 1,
   });
   yield* check(replacement);
-  const afterRelease = yield* contend(replacement, "expire");
-  assert.ok(afterRelease);
-  assert.equal(afterRelease.generation, replacement.generation + 1);
-  yield* check(afterRelease);
+  const afterExpiry = yield* contend(replacement, "expire");
+  assert.ok(afterExpiry);
+  assert.equal(afterExpiry.generation, replacement.generation + 1);
+  yield* check(afterExpiry);
 });
