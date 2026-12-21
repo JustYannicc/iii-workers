@@ -4,11 +4,14 @@ import { SqlClient } from "effect/sql";
 
 import { address } from "./address.ts";
 import { initialize, upgradeGrants } from "./initialize.ts";
-import { linkWorker } from "./permissions.ts";
+import { grantRestartCoverage, linkWorker } from "./permissions.ts";
 
 const operation = (command: string) => {
   if (command === "init") {
     return initialize;
+  }
+  if (command === "grant-restart-coverage") {
+    return grantRestartCoverage;
   }
   return command === "migrate-grants" ? upgradeGrants : linkWorker(command);
 };
@@ -32,14 +35,28 @@ const run = async (command: string) => {
     program.pipe(Effect.provide(database))
   );
   if (Exit.isSuccess(result)) {
-    return true;
+    return result.value ?? "complete";
   }
-  if (Option.getOrUndefined(Cause.findErrorOption(result.cause)) === "held") {
+  const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+  if (error === "held") {
     console.error(
       "Reconcile held grants without a pool before starting any writer."
     );
   }
-  return false;
+  if (error === "restart_claim") {
+    console.error(
+      "Run grant-restart-coverage as pool_writer, then rerun init."
+    );
+  }
+  if (error === "restart_claim_missing") {
+    console.error("Restore public.gateway_usage_writer before rerunning init.");
+  }
+  if (error === "restart_claim_permissions") {
+    console.error(
+      "Remove excessive pool_ledger privileges on public.gateway_usage_writer before rerunning init."
+    );
+  }
+  return null;
 };
 
 const [command] = process.argv.slice(2);
@@ -52,17 +69,25 @@ if (
     "grant-enrollment",
     "link-enrollment",
     "grant-sampling",
+    "grant-restart-coverage",
   ].includes(command)
 ) {
   console.error(
-    "Choose init, migrate-grants, grant-enrollment, link-enrollment or grant-sampling."
+    "Choose init, migrate-grants, grant-enrollment, link-enrollment, grant-sampling or grant-restart-coverage."
   );
   process.exitCode = 2;
-} else if (await run(command).catch(() => false)) {
-  console.log(`${command} complete`);
 } else {
-  console.error(
-    `${command} failed. Check the private files, database role and prerequisites.`
-  );
-  process.exitCode = 1;
+  const result = await run(command).catch(() => null);
+  if (result === null) {
+    console.error(
+      `${command} failed. Check the private files, database role and prerequisites.`
+    );
+    process.exitCode = 1;
+  } else {
+    console.log(
+      result === "already_available"
+        ? "Restart coverage is already available."
+        : `${command} complete`
+    );
+  }
 }

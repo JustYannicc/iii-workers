@@ -25,6 +25,7 @@ import { checkCutoffs } from "./restore-cutoffs.ts";
 import { startSource } from "./restore-source.ts";
 import { writerStates } from "./restore-writer.ts";
 import { passwords, prepare } from "./setup-logins.ts";
+import { restartRestoredWriter } from "./setup-reader.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "restore-"));
 const file = (name: string) => path.join(dir, name);
@@ -204,7 +205,7 @@ const drill = async (cluster: Cluster) => {
   for (const row of installed) {
     const entry = layout.get(row.name);
     assert.ok(entry, row.name);
-    assert.equal(row.owner, entry.owner, row.name);
+    assert.ok(entry.owners.includes(row.owner), row.name);
     assert.equal(row.columns, entry.columns, row.name);
   }
   console.log("Complete catalog classified");
@@ -281,6 +282,16 @@ const drill = async (cluster: Cluster) => {
   const target = async (sql: string) => await query("restored", sql);
   await clone();
   run("check", "restored");
+  // A legacy writer-owned claim has identical contents. Grants must
+  // still be checked separately before starting the restored workers.
+  await target("ALTER TABLE gateway_usage_writer OWNER TO pool_writer");
+  run("check", "restored");
+  await target("GRANT CONNECT ON DATABASE restored TO pool_writer");
+  await restartRestoredWriter(db);
+  await clone();
+  await target("ALTER TABLE gateway_usage_writer OWNER TO pool_watch");
+  run("check", "restored", "unexpected_table_or_permissions");
+  await clone();
   run("check-telemetry", "restored", "lease_present");
   const pin = readFileSync(file("PIN"));
   rmSync(file("PIN"));

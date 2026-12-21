@@ -19,8 +19,8 @@ import { finalizeLosses } from "./usage-loss.ts";
 import {
   admitUsage,
   advanceProgress,
+  claimWriter,
   claimProgress,
-  previousWriter,
 } from "./usage-progress.ts";
 import { trackingAvailable } from "./usage-storage.ts";
 import type { Admission, PendingRow } from "./usage-turn.ts";
@@ -50,17 +50,7 @@ const recover = (token: Generation) =>
       "gateway_pending"
     );
     yield* initialize;
-    yield* sql`CREATE TABLE IF NOT EXISTS gateway_usage_writer (
-      singleton boolean PRIMARY KEY CHECK (singleton), pool text NOT NULL, generation bigint NOT NULL)`;
-    const previous = yield* previousWriter;
-    const claimed =
-      yield* sql`INSERT INTO gateway_usage_writer VALUES (true, ${token.pool}, ${token.generation})
-      ON CONFLICT (singleton) DO UPDATE SET generation=excluded.generation
-      WHERE gateway_usage_writer.pool=excluded.pool AND gateway_usage_writer.generation < excluded.generation
-      RETURNING singleton`;
-    if (claimed.length !== 1) {
-      return yield* invalid;
-    }
+    const previous = yield* claimWriter(token);
     yield* sql`CREATE TABLE IF NOT EXISTS gateway_outbox (
       delivery uuid PRIMARY KEY, bucket bigint NOT NULL, turn jsonb NOT NULL,
       ready boolean NOT NULL DEFAULT false)`;

@@ -3,7 +3,11 @@ import type { Rule } from "./cutoff.ts";
 
 // Every base column, including non-temporal data, has a rule. The native
 // drill compares this list with the installed catalog including lazy tables.
-const relation = (owner: string, groups: Partial<Record<Rule, string>>) => {
+const relation = (
+  owner: string,
+  groups: Partial<Record<Rule, string>>,
+  ...otherOwners: string[]
+) => {
   const columns: string[] = [];
   const times: string[] = [];
   for (const [rule, fields] of Object.entries(groups)) {
@@ -19,7 +23,7 @@ const relation = (owner: string, groups: Partial<Record<Rule, string>>) => {
     }
   }
   return {
-    owner,
+    owners: [owner, ...otherOwners],
     columns: columns.toSorted().join(" "),
     observed:
       times.length > 0 ? `greatest(${times.join(",")})` : "NULL::bigint",
@@ -182,10 +186,14 @@ export const layout = new Map([
   ],
   [
     "public.gateway_usage_writer",
-    relation("pool_writer", {
-      data: "singleton:bool pool:text",
-      order: "generation:int8",
-    }),
+    relation(
+      "pool_owner",
+      {
+        data: "singleton:bool pool:text",
+        order: "generation:int8",
+      },
+      "pool_writer"
+    ),
   ],
   [
     "public.ledger_attempts",

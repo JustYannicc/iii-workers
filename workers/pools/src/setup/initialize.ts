@@ -5,6 +5,7 @@ import { initialize as initializeLedger } from "ledger/ingest";
 
 import { initializeAdminAuditInTransaction } from "../../../events/src/admin.ts";
 import { findGrantStore } from "../../../gateway/src/team/grant-recovery.ts";
+import { initializeWriterClaim } from "../../../gateway/src/team/usage-progress.ts";
 import { initializeUsageStorage } from "../../../gateway/src/team/usage-storage.ts";
 import { evidenceTable } from "../../../ledger/src/evidence-intake.ts";
 import { initialize as initializeHistory } from "../../../watch/src/collector.ts";
@@ -75,6 +76,22 @@ const stopped = Effect.gen(function* checkStopped() {
   }
 });
 
+// A claim can be added to an unused earlier setup. Once any writer has held
+// a lease, its missing claim is lost history and init must leave it alone.
+const checkWriterClaimHistory = Effect.gen(function* preserveWriterClaim() {
+  const sql = yield* SqlClient.SqlClient;
+  const [claim] = yield* sql<{ present: boolean }>`SELECT
+    to_regclass('public.gateway_usage_writer') IS NOT NULL AS present`;
+  if (!claim || claim.present) {
+    return;
+  }
+  const [used] = yield* sql<{ started: boolean }>`SELECT EXISTS (
+    SELECT FROM pool_leases) AS started`;
+  if (used?.started === true) {
+    return yield* Effect.fail("restart_claim_missing");
+  }
+});
+
 // A pre-drain store has no pool column or feed. Never replace a feed
 // missing from a store that has already been migrated.
 export const upgradeGrants = Effect.gen(function* upgradeGrantTables() {
@@ -108,6 +125,10 @@ export const initialize = Effect.gen(function* prepareDatabase() {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ledger_rates'))`;
   yield* initializeLedger;
+  yield* checkWriterClaimHistory;
+  // The definition is shared with the standalone writer's first-use path.
+  // Keeping it here makes the claim available before managed runtime starts.
+  yield* initializeWriterClaim;
   yield* initializeUsageStorage;
   yield* evidenceTable;
   yield* initializeHistory;

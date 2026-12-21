@@ -9,15 +9,48 @@ import { InvalidAttempt } from "./usage-turn.ts";
 
 const invalid = Effect.fail(new InvalidAttempt());
 
+// Both init and the writer use this definition. On a managed database init
+// creates it as pool_owner and grants the runtime its narrow write access.
+// An older standalone writer can still create it on first use.
+export const initializeWriterClaim = SqlClient.SqlClient.use(
+  (sql) => sql`CREATE TABLE IF NOT EXISTS gateway_usage_writer (
+    singleton boolean PRIMARY KEY CHECK (singleton), pool text NOT NULL, generation bigint NOT NULL)`
+);
+
+const ensureWriterClaim = Effect.gen(function* ensureClaim() {
+  const sql = yield* SqlClient.SqlClient;
+  const [claim] = yield* sql<{ present: boolean }>`SELECT
+    to_regclass('gateway_usage_writer') IS NOT NULL AS present`;
+  if (claim?.present !== true) {
+    yield* initializeWriterClaim;
+  }
+});
+
 // The lease has excluded the previous process. Read its claim before the
 // writer replaces it, so a cursor from another backup cannot move forward.
-export const previousWriter = SqlClient.SqlClient.use((sql) =>
+const previousWriter = SqlClient.SqlClient.use((sql) =>
   sql<{
     generation: number;
   }>`SELECT generation::float8 FROM gateway_usage_writer FOR UPDATE`.pipe(
     Effect.map(([row]) => row?.generation)
   )
 );
+
+export const claimWriter = (token: Generation) =>
+  Effect.gen(function* claimGeneration() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* ensureWriterClaim;
+    const previous = yield* previousWriter;
+    const claimed =
+      yield* sql`INSERT INTO gateway_usage_writer VALUES (true, ${token.pool}, ${token.generation})
+      ON CONFLICT (singleton) DO UPDATE SET generation=excluded.generation
+      WHERE gateway_usage_writer.pool=excluded.pool AND gateway_usage_writer.generation < excluded.generation
+      RETURNING singleton`;
+    if (claimed.length !== 1) {
+      return yield* invalid;
+    }
+    return previous;
+  });
 
 export const claimProgress = (
   token: Generation,

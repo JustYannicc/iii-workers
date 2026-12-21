@@ -58,7 +58,7 @@ const presentTables = (names: readonly string[], full: boolean) =>
       const identity = full && row.name === sequence;
       if (
         !spec ||
-        spec.owner !== row.owner ||
+        !spec.owners.includes(row.owner) ||
         (!identity && (!row.valid || !names.includes(row.name)))
       ) {
         return yield* Effect.fail("unexpected_table_or_permissions");

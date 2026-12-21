@@ -35,21 +35,26 @@ export const prepare = async (
       port,
       username: role,
       password: Redacted.make(passwords.get(role) ?? password),
-      database: role === username ? "postgres" : database,
+      database,
       maxConnections: 1,
     });
   const run = async <A, E>(
     role: string,
     effect: Effect.Effect<A, E, SqlClient.SqlClient>,
-    database = "managed"
+    database = role === username ? "postgres" : "managed"
   ) =>
     await Effect.runPromise(
       effect.pipe(Effect.provide(connect(role, database)))
     );
-  const query = async <A extends object = object>(role: string, text: string) =>
+  const query = async <A extends object = object>(
+    role: string,
+    text: string,
+    database = role === username ? "postgres" : "managed"
+  ) =>
     await run(
       role,
-      SqlClient.SqlClient.use((sql) => sql.unsafe<A>(text))
+      SqlClient.SqlClient.use((sql) => sql.unsafe<A>(text)),
+      database
     );
   const created: string[] = [];
   cleanup.defer(async () => {
@@ -92,13 +97,15 @@ export const checkUsageRetention = async ({
         AND has_table_privilege('pool_ledger', oid, 'DELETE')
         AND NOT has_table_privilege('pool_ledger', oid, 'INSERT')
         AND NOT has_table_privilege('pool_ledger', oid, 'UPDATE')) AS limited,
-      NOT has_table_privilege('pool_ledger', 'public.gateway_usage_progress', 'SELECT')
-        AND NOT has_table_privilege('pool_ledger', 'public.gateway_usage_progress', 'DELETE') AS no_progress_access
+      has_table_privilege('pool_ledger', 'public.gateway_usage_progress', 'SELECT')
+        AND NOT has_table_privilege('pool_ledger', 'public.gateway_usage_progress', 'INSERT')
+        AND NOT has_table_privilege('pool_ledger', 'public.gateway_usage_progress', 'UPDATE')
+        AND NOT has_table_privilege('pool_ledger', 'public.gateway_usage_progress', 'DELETE') AS progress_read_only
     FROM pg_class WHERE relnamespace='public'::regnamespace AND relname IN
       ('gateway_usage_admissions','gateway_usage_ranges','ledger_usage_losses')`
   );
   assert.deepEqual(grants, [
-    { tables: 3, limited: true, no_progress_access: true },
+    { tables: 3, limited: true, progress_read_only: true },
   ]);
   await assert.rejects(
     query(
@@ -111,6 +118,10 @@ export const checkUsageRetention = async ({
       "pool_ledger",
       "UPDATE gateway_usage_ranges SET through_bucket=0 WHERE false"
     )
+  );
+  await query("pool_ledger", "SELECT generation FROM gateway_usage_progress");
+  await assert.rejects(
+    query("pool_ledger", "UPDATE gateway_usage_progress SET generation=2")
   );
 
   const day = 86_400_000;

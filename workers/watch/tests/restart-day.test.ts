@@ -9,6 +9,10 @@ import { initialize, record, seal } from "ledger/ingest";
 import { operations, performance, report } from "ledger/queries";
 import { test, vi } from "vitest";
 
+import { initializeWriterClaim } from "../../gateway/src/team/usage-progress.ts";
+import { initializeUsageStorage } from "../../gateway/src/team/usage-storage.ts";
+import { usageAnswer, usageWindow } from "../../ledger/src/period.ts";
+import { readUsage } from "../../ledger/src/usage-coverage.ts";
 import { buildPlan } from "../src/planning.ts";
 import { day, from, provider, start, training } from "./planning-data.ts";
 import { pgliteClient, startPostgres } from "./support/pglite.ts";
@@ -85,6 +89,32 @@ const inspect = Effect.gen(function* readHistory() {
   };
 });
 
+const finalize = Effect.gen(function* finalizeLostQuarter() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* initializeUsageStorage;
+  yield* initializeWriterClaim;
+  yield* sql`INSERT INTO gateway_usage_writer VALUES (true,'example',2)`;
+  yield* sql`INSERT INTO gateway_usage_progress VALUES (true,2,${active},${end})`;
+  yield* sql`INSERT INTO gateway_usage_admissions SELECT delivery,bucket FROM ledger_attempts`;
+  yield* sql`INSERT INTO gateway_usage_ranges VALUES (2,${lost},${lost},${end},true)`;
+  yield* sql`INSERT INTO ledger_usage_losses VALUES (${lost},2,true)`;
+  const release = end + 65 * 60_000;
+  yield* TestClock.setTime(release);
+  yield* sql`SELECT set_config('fixture.millis', ${String(release)}, false)`;
+  const { zone } = training.policy;
+  const window = usageWindow(release, 1, zone);
+  const snapshot = yield* readUsage(window);
+  const dashboard = usageAnswer({
+    ...snapshot,
+    window,
+    zone,
+    days: 1,
+    breakdown: true,
+    enrollment: window.ranges.map((range) => ({ ...range, total: 4 })),
+  });
+  assert.deepEqual(dashboard.current.pool, { tokens: 303 });
+});
+
 test("unsealed attempts leave Watch learning and full-coverage reports missing", async () => {
   const db = await startPostgres();
   vi.stubEnv("LEDGER_ZONE", training.policy.zone);
@@ -135,6 +165,10 @@ test("unsealed attempts leave Watch learning and full-coverage reports missing",
           yield* attempt(lost, input);
           assert.deepEqual(yield* inspect, before);
         }
+        // The dashboard can keep the preceding 303 tokens. The lost pair
+        // still supplies neither a counter nor a training observation.
+        yield* finalize;
+        assert.deepEqual(yield* inspect, before);
       }).pipe(Effect.provide([pgliteClient(db), TestClock.layer()]))
     );
   } finally {

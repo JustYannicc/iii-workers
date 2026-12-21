@@ -1,6 +1,79 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+const inspectWriterClaim = Effect.gen(function* inspectClaim() {
+  const sql = yield* SqlClient.SqlClient;
+  const [claim] = yield* sql<{
+    owner: string;
+    ownerIsSetup: boolean;
+    caller: string;
+    ledgerCanReadGeneration: boolean;
+    ledgerHasExcessAccess: boolean;
+  }>`SELECT table_owner.rolname AS owner,
+    c.relowner = current_user::regrole AS "ownerIsSetup",
+    current_user AS caller,
+    has_column_privilege('pool_ledger', c.oid, generation.attnum, 'SELECT')
+      AS "ledgerCanReadGeneration",
+    (has_table_privilege('pool_ledger', c.oid,
+      'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+      OR has_any_column_privilege('pool_ledger', c.oid, 'INSERT,UPDATE,REFERENCES')
+      OR EXISTS (SELECT FROM pg_catalog.pg_attribute other
+        WHERE other.attrelid=c.oid AND other.attnum > 0 AND NOT other.attisdropped
+          AND other.attname <> 'generation'
+          AND has_column_privilege('pool_ledger', c.oid, other.attnum, 'SELECT'))) AS "ledgerHasExcessAccess"
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_roles table_owner ON table_owner.oid = c.relowner
+    JOIN pg_catalog.pg_attribute generation ON generation.attrelid = c.oid
+      AND generation.attname = 'generation' AND generation.attnum > 0
+      AND NOT generation.attisdropped
+    WHERE c.oid = to_regclass('public.gateway_usage_writer')`;
+  return claim;
+});
+
+const grantWriterClaimAccess = Effect.gen(function* configureWriterClaim() {
+  const sql = yield* SqlClient.SqlClient;
+  const claim = yield* inspectWriterClaim;
+  if (!claim) {
+    return yield* Effect.fail("restart_claim_missing");
+  }
+  if (claim.ledgerHasExcessAccess) {
+    return yield* Effect.fail("restart_claim_permissions");
+  }
+  if (claim.ownerIsSetup) {
+    yield* sql`GRANT SELECT, INSERT ON public.gateway_usage_writer TO pool_writer`;
+    yield* sql`GRANT UPDATE(generation) ON public.gateway_usage_writer TO pool_writer`;
+    yield* sql`GRANT SELECT(generation) ON public.gateway_usage_writer TO pool_ledger`;
+    return;
+  }
+  if (claim.owner !== "pool_writer") {
+    return yield* Effect.fail("restart_claim_missing");
+  }
+  if (!claim.ledgerCanReadGeneration) {
+    return yield* Effect.fail("restart_claim");
+  }
+});
+
+// The legacy writer owns this relation and can add the one read needed by
+// Ledger. On a newly initialised database that grant already exists.
+export const grantRestartCoverage = Effect.gen(function* grantCoverage() {
+  const sql = yield* SqlClient.SqlClient;
+  const claim = yield* inspectWriterClaim;
+  if (!claim || claim.caller !== "pool_writer") {
+    return yield* Effect.fail("role");
+  }
+  if (claim.ledgerHasExcessAccess) {
+    return yield* Effect.fail("role");
+  }
+  if (claim.ledgerCanReadGeneration) {
+    return "already_available" as const;
+  }
+  if (claim.owner !== "pool_writer") {
+    return yield* Effect.fail("role");
+  }
+  yield* sql`GRANT SELECT(generation) ON public.gateway_usage_writer TO pool_ledger`;
+  return "granted" as const;
+});
+
 export const grantRouting = Effect.gen(function* grantRoutingAccess() {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`GRANT SELECT, UPDATE ON watch_grant_attempts TO pool_writer`;
@@ -45,8 +118,10 @@ export const permissions = Effect.gen(function* grantPermissions() {
   yield* sql`GRANT SELECT ON ledger_rates, ledger_evidence TO pool_writer`;
   yield* sql`GRANT SELECT, INSERT ON gateway_usage_progress, gateway_usage_ranges,
     gateway_usage_admissions, ledger_usage_losses TO pool_writer`;
+  yield* sql`GRANT SELECT ON gateway_usage_progress TO pool_ledger`;
   yield* sql`GRANT UPDATE(generation, next_bucket) ON gateway_usage_progress TO pool_writer`;
   yield* sql`GRANT UPDATE(finalized_at) ON gateway_usage_ranges TO pool_writer`;
+  yield* grantWriterClaimAccess;
   yield* sql`GRANT SELECT, DELETE ON ledger_attempts, ledger_intervals, ledger_rates, ledger_tool_weeks, ledger_evidence TO pool_ledger`;
   yield* sql`GRANT SELECT, DELETE ON gateway_usage_admissions, gateway_usage_ranges,
     ledger_usage_losses TO pool_ledger`;

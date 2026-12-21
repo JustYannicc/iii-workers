@@ -7,9 +7,9 @@ import type { Range } from "./calendar.ts";
 import { UsageReport, UsageUnavailable, usageReport } from "./contracts.ts";
 import { readDatabase, transport } from "./database.ts";
 import { restricted } from "./ingest.ts";
-import { read } from "./intervals.ts";
-import type { Interval } from "./intervals.ts";
 import { usageAnswer, usageWindow } from "./period.ts";
+import { readUsage } from "./usage-coverage.ts";
+import type { UsageSnapshot } from "./usage-coverage.ts";
 
 const unavailable = () => new UsageUnavailable({ reason: "unavailable" });
 const valid = Schema.is(UsageReport);
@@ -20,20 +20,19 @@ const stored = (range: Range) =>
       try: transport,
       catch: unavailable,
     });
-    return yield* read(range).pipe(
+    return yield* readUsage(range).pipe(
       Effect.provide(readDatabase(url)),
       restricted,
       Effect.mapError(unavailable)
     );
   });
 
-type Source = (
-  range: Range
-) => Effect.Effect<readonly Interval[], UsageUnavailable>;
+type Source = (range: Range) => Effect.Effect<UsageSnapshot, UsageUnavailable>;
 
-export const usageHandler = (load: Source) =>
-  implement(usageReport, ({ days }) =>
-    Effect.gen(function* readUsage() {
+export const usageHandler = (load: Source) => {
+  let warned = false;
+  return implement(usageReport, ({ days }) =>
+    Effect.gen(function* reportUsage() {
       // This is routing hygiene. The worker name does not authenticate anyone.
       if ((yield* CurrentInvocation)?.caller?.worker !== "gateway") {
         return yield* unavailable();
@@ -42,21 +41,26 @@ export const usageHandler = (load: Source) =>
       log.set({ ledger: { days } });
       const zone = reportZone();
       const window = usageWindow(yield* Clock.currentTimeMillis, days, zone);
-      const intervals = yield* load({
+      const { rows, lost, access } = yield* load({
         from: window.from,
         to: window.releasedTo,
       });
+      log.set({ ledger: { days, restartCoverage: access === "ready" } });
+      if (access === "claim" && !warned) {
+        warned = true;
+        yield* Effect.logWarning(
+          "Restart coverage unavailable. Ledger cannot read the writer claim."
+        );
+      }
       const enrollment = yield* call(dailyEnrollment, {
         windows: window.ranges,
       }).pipe(Effect.mapError(unavailable));
-      const rows = new Map(
-        intervals.map((row) => [row.certificate.bucket, row])
-      );
       const answer = usageAnswer({
         days,
         zone,
         window,
         rows,
+        lost,
         enrollment: enrollment.days,
         breakdown: process.env.LEDGER_BREAKDOWN === "enabled",
       });
@@ -67,5 +71,6 @@ export const usageHandler = (load: Source) =>
       return answer;
     }).pipe(Effect.catchCause(() => Effect.fail(unavailable())))
   );
+};
 
 export const usageReportLive = usageHandler(stored);
