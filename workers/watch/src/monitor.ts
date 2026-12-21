@@ -184,7 +184,7 @@ export const checkMinute = (config: Monitor) =>
       "pool",
       ...status.providers.map((p) => p.provider),
     ];
-    const incidents = yield* fenced(
+    yield* fenced(
       token,
       Effect.gen(function* recordObservations() {
         yield* aliases;
@@ -246,10 +246,12 @@ export const checkMinute = (config: Monitor) =>
         });
       })
     );
+    // Any worker can read this event. Open incidents come from Ledger's
+    // uncertified failure counts, and `healthy` from stream saturation, so
+    // one person's requests can move either. The operator reads both in the
+    // heartbeat file and in watch_incidents.
     log.set({
       watch: {
-        healthy,
-        open: incidents.length,
         providers: status.providers.length,
         planningAvailable: forecast !== emptyPlan,
       },
