@@ -292,7 +292,10 @@ test.each(["before", "during"])(
         // Even if the database clock moved backwards, a deliberate hold wins
         // over an exact match to the last sealed replacement.
         // As a disconnect takes a hold: the slot's one open row, after
-        // reconciling the renewal's own in the same transaction.
+        // reconciling the renewal's own in the same transaction. That
+        // reconciliation already makes recovery ineligible; the explicit
+        // hold check in eligible() is the second guard, for a hold that
+        // arrives while the readback is outstanding.
         const hold = sql.withTransaction(
           sql`UPDATE pool_account_audit SET outcome='uncertain',
     resolved_at=COALESCE(resolved_at,clock_timestamp()),reconciled_at=clock_timestamp()

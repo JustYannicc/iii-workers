@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
+import { AccountBlocked } from "../src/proxy/account-blocked.ts";
 import { account, arrange, run } from "./proxy-drain-fixture.ts";
 
 const actor = randomUUID();
@@ -179,3 +180,30 @@ test("the journal never abandons a disconnect when the owner stops", async () =>
     })
   );
 });
+
+test.each([
+  [
+    "a check coupling phase with the actor",
+    `ALTER TABLE pool_account_audit DROP CONSTRAINT pool_account_audit_phase_check,
+      ADD CONSTRAINT pool_account_audit_phase_check CHECK (
+        (phase IN ('draining','pending','claimed','abandoned') AND disconnect_actor IS NULL) OR
+        (phase IN ('disconnecting','disconnected','superseded') AND disconnect_actor IS NOT NULL))`,
+  ],
+  [
+    "an index on the disconnect phase",
+    "CREATE UNIQUE INDEX pool_account_disconnect ON pool_account_audit(pool,account) WHERE phase='disconnecting'",
+  ],
+])(
+  "a journal with %s, left by neither release, refuses to start",
+  async (_leftover, ddl) => {
+    await run(
+      Effect.gen(function* unreleasedJournal() {
+        const { takeover } = yield* arrange(false);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql.unsafe(ddl);
+        const refused = yield* Effect.flip(takeover);
+        assert.ok(refused instanceof AccountBlocked);
+      })
+    );
+  }
+);

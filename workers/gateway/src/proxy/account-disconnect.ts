@@ -26,7 +26,11 @@ const blocked = Effect.fail(new AccountBlocked());
 export const disconnectSchema = ({ table, regclass }: Journal) =>
   Effect.gen(function* upgrade() {
     const sql = yield* SqlClient.SqlClient;
-    const [current] = yield* sql<{ present: boolean; widened: boolean }>`SELECT
+    const [current] = yield* sql<{
+      present: boolean;
+      widened: boolean;
+      unknown: boolean;
+    }>`SELECT
      EXISTS(
        SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=${regclass}
        AND attname='disconnect_actor' AND NOT attisdropped
@@ -35,8 +39,19 @@ export const disconnectSchema = ({ table, regclass }: Journal) =>
        SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid=${regclass}
        AND conname='pool_account_audit_phase_check'
        AND pg_catalog.pg_get_constraintdef(oid) LIKE '%superseded%'
-     ) AS widened`;
-    if (!current) {
+     ) AS widened,
+     EXISTS(
+       SELECT 1 FROM pg_catalog.pg_index i
+       JOIN pg_catalog.pg_class x ON x.oid=i.indexrelid
+       WHERE i.indrelid=${regclass} AND (x.relname='pool_account_disconnect'
+         OR pg_catalog.pg_get_expr(i.indpred, i.indrelid) LIKE '%disconnecting%')
+     ) OR EXISTS(
+       SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid=${regclass}
+       AND pg_catalog.pg_get_constraintdef(oid) LIKE '%disconnect_actor%'
+     ) AS unknown`;
+    // A journal shaped by an unreleased candidate (an index on phase, or a
+    // check coupling phase with the actor) is not one this writer can use.
+    if (!current || current.unknown) {
       return yield* blocked;
     }
     if (current.present && current.widened) {
