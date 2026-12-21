@@ -123,44 +123,49 @@ export const setEnabledStep = (
     Option.getOrUndefined(
       Schema.decodeUnknownOption(ChangeInput)(value, strict)
     ),
-  run: async (principal, session, change, signal) => {
-    let started = false;
+  run: async (principal, session, change, signal, remainingMs) => {
+    let writing = false;
+    let committed: number | undefined;
+    const success = (revision: number): StepResult => ({
+      data: Buffer.from(JSON.stringify({ revision })),
+      // An effective change is already in gateway_policy_audit.
+      journal: revision === change.revision,
+    });
+    const interrupted = () =>
+      committed === undefined
+        ? refused(writing ? unknown : unavailable)
+        : success(committed);
     let exit: Exit.Exit<number, unknown>;
     try {
       exit = await deps.run(
-        Effect.sync(() => {
-          started = true;
-        }).pipe(
-          Effect.andThen(
-            Effect.exit(
-              deps.router.setEnabled(
-                sameAdmin(deps, session, principal, signal),
-                change
-              )
-            )
+        Effect.exit(
+          deps.router.setEnabled(
+            sameAdmin(deps, session, principal, signal),
+            change,
+            {
+              // Leave 2 s of the operation for the transaction or refusal and reply.
+              remainingMs: () => Math.max(0, remainingMs() - 2000),
+              writing: () => {
+                writing = true;
+              },
+              committed: (revision) => {
+                committed = revision;
+              },
+            }
           )
         ),
         signal
       );
     } catch {
-      // Nothing ran when the runtime refused the task before it started.
-      return refused(started ? unknown : unavailable);
+      return interrupted();
     }
     if (Exit.isSuccess(exit)) {
-      return {
-        data: Buffer.from(JSON.stringify({ revision: exit.value })),
-        // An effective change is already in gateway_policy_audit.
-        journal: exit.value === change.revision,
-      };
+      return success(exit.value);
     }
     const failure = Option.getOrUndefined(Exit.findErrorOption(exit));
-    // The router's store reports a failed commit as unavailable too, so only
-    // a refusal that names its reason is known to have changed nothing.
-    return refused(
-      failure instanceof RoutingError && failure.reason !== "unavailable"
-        ? answerOf(failure)
-        : unknown
-    );
+    return failure instanceof RoutingError && failure.reason !== "unavailable"
+      ? refused(answerOf(failure))
+      : interrupted();
   },
 });
 

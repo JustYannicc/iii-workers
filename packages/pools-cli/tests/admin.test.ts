@@ -361,21 +361,70 @@ it.each([
 );
 
 it.each([
-  { outcome: "unavailable", status: 200, connected: false },
+  { connected: false },
+  {
+    connected: false,
+    confirmation: { written: true, check: "/pool/v1/sign-in/status" },
+  },
+])(
+  "reports storage once and asks for another read when status is unavailable",
+  async (reply) => {
+    const f = fixture();
+    const pending = attempt();
+    await f.signed();
+    f.replies.push(
+      Response.json({ url: pending.url }),
+      Response.json(reply),
+      Response.json({ error: "managed_unavailable" }, { status: 503 })
+    );
+    await run(
+      f.browser(async () => {
+        await send(pending.callback);
+      }),
+      login
+    );
+    expect(f.notes).toEqual([
+      "Sign-in stored. Connectivity is not confirmed yet. Run pools admin status <account> --url <same-origin>. Never resubmit the callback.",
+    ]);
+    await expect(run(f.rt, ["admin", "status", "slot-a"])).rejects.toThrow(
+      "Could not check connectivity right now. Retry pools admin status <account> --url <same-origin> later. Do not repeat the sign-in."
+    );
+    expect(f.requests.map((req) => new URL(req.url).pathname)).toEqual([
+      "/pool/v1/sign-in/start",
+      "/pool/v1/sign-in/complete",
+      "/pool/v1/sign-in/status",
+    ]);
+    expect(f.output).toEqual([]);
+  }
+);
+
+it.each([
+  { outcome: "unexpected fields", status: 200, connected: false },
+  { outcome: "contradictory", status: 200, connected: false },
+  { outcome: "untrusted status path", status: 200, connected: false },
   { outcome: "malformed", status: 200, connected: "invalid" },
   { outcome: "accepted", status: 202, connected: true },
   { outcome: "lost", status: undefined, connected: undefined },
 ])(
   "requires an audit check after a submitted callback with $outcome confirmation",
-  async ({ status, connected }) => {
+  async ({ status, connected, outcome }) => {
     const f = fixture();
     const pending = attempt();
     await f.signed();
     f.replies.push(Response.json({ url: pending.url }));
     if (status !== undefined) {
-      f.replies.push(
-        Response.json({ connected, detail: pending.code }, { status })
-      );
+      const confirmation = {
+        written: outcome !== "contradictory",
+        check:
+          outcome === "untrusted status path"
+            ? pending.code
+            : "/pool/v1/sign-in/status",
+      };
+      const body =
+        outcome === "contradictory" || outcome === "untrusted status path"
+          ? { connected, confirmation }
+          : { connected, detail: pending.code };
+      f.replies.push(Response.json(body, { status }));
     }
     const openBrowser = async () => {
       await send(pending.callback);

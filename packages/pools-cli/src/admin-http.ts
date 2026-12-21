@@ -32,6 +32,8 @@ export interface AdminSession {
 }
 export const unconfirmed = (route: Route) => {
   const messages: Partial<Record<Route, string>> = {
+    status:
+      "Could not check connectivity right now. Retry pools admin status <account> --url <same-origin> later. Do not repeat the sign-in.",
     revoke:
       "Key revocation unconfirmed. Check pools admin keys --url <same-origin> and the private audit log before deciding whether to try again.",
     set: "Policy change unconfirmed. Read pools admin models --url <same-origin> and check the private audit log before deciding whether to try again.",
@@ -74,6 +76,22 @@ const missing = (route: Route, code: string | undefined) => {
   }
   return routeUnavailable();
 };
+const unavailable = (route: Route, code: string | undefined) => {
+  if (route === "status") {
+    return unconfirmed(route);
+  }
+  if (route === "set") {
+    return code === "managed_unavailable"
+      ? new NoticeError(
+          "Policy change was not applied. Check pools admin models --url <same-origin>."
+        )
+      : unconfirmed(route);
+  }
+  return new NoticeError(
+    "Service unavailable (HTTP 503). Start a new command later."
+  );
+};
+
 const failure = (route: Route, status: number, body: Schema.Json) => {
   const code = Schema.is(Schema.Struct({ error: Schema.String }))(body)
     ? body.error
@@ -108,9 +126,7 @@ const failure = (route: Route, status: number, body: Schema.Json) => {
     return new NoticeError("Rate limited. Retry later.");
   }
   if (status === 503) {
-    return new NoticeError(
-      "Service unavailable (HTTP 503). Start a new command later."
-    );
+    return unavailable(route, code);
   }
   if (status >= 500 || (status >= 200 && status < 300)) {
     return unconfirmed(route);

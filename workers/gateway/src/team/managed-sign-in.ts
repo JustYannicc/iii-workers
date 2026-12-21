@@ -6,6 +6,7 @@
 // restart between the steps leaves the old start unreachable (Proxy answers
 // 409 until it expires) and the administrator starts again.
 import { createHmac, generateKeySync } from "node:crypto";
+import { once } from "node:events";
 
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -19,6 +20,7 @@ import {
 import type { AccountControl } from "../pool-sign-in.ts";
 import { SignInBlockedError } from "../proxy/client.ts";
 import type { ExpectedSlot } from "../proxy/client.ts";
+import { JOURNAL_MS } from "./managed-admin.ts";
 import type { AdminStep, StepResult } from "./managed-admin.ts";
 import { unknown } from "./managed-framing.ts";
 import type { Answer } from "./managed-framing.ts";
@@ -59,6 +61,42 @@ const targetOf =
     const provider = slot && signInProvider(slot.provider);
     return provider === undefined ? undefined : { account, provider };
   };
+
+// Five fresh synthetic reads after a swap took 1–2 ms each. Allow for a
+// network round trip, but leave the audit its full bound and 1 s to reply.
+const CONNECTIVITY_MS = 1000;
+const REPLY_MS = 1000;
+
+const connectedNow = async (
+  proxy: AccountControl,
+  { account, provider }: Target,
+  signal: AbortSignal,
+  remainingMs: number
+) => {
+  const ms = Math.min(CONNECTIVITY_MS, remainingMs - JOURNAL_MS - REPLY_MS);
+  if (ms <= 0 || signal.aborted) {
+    return false;
+  }
+  // A shared read may have started before the credential changed.
+  const check = AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+  try {
+    const rows = await Promise.race([
+      once(check, "abort").then(() => [] as const),
+      proxy.inventory(check),
+    ]);
+    return (
+      !check.aborted &&
+      rows.some(
+        (row) =>
+          row.account === account &&
+          row.provider === provider.id &&
+          row.connected
+      )
+    );
+  } catch {
+    return false;
+  }
+};
 
 export const signInSteps = (
   proxy: AccountControl,
@@ -108,7 +146,8 @@ export const signInSteps = (
       _principal,
       session,
       { account, provider, callback },
-      signal
+      signal,
+      remainingMs
     ) => {
       // The provider's fixed loopback callback, checked as data and never
       // fetched; Proxy checks it again against its single-use state.
@@ -120,22 +159,20 @@ export const signInSteps = (
       } catch (error) {
         return journaled(proxyFailure(error instanceof SignInBlockedError));
       }
-      // Proxy confirmed the write. Whether the slot reads connected yet is
-      // the inventory's answer; until it does, row 15 says what it is.
-      let connected = false;
-      try {
-        const rows = await proxy.inventory(signal);
-        connected = rows.some(
-          (row) =>
-            row.account === account &&
-            row.provider === provider.id &&
-            row.connected
-        );
-      } catch {
-        connected = false;
-      }
+      const connected = await connectedNow(
+        proxy,
+        { account, provider },
+        signal,
+        remainingMs()
+      );
+      const reply = connected
+        ? { connected }
+        : {
+            connected,
+            confirmation: { written: true, check: "/pool/v1/sign-in/status" },
+          };
       return {
-        data: Buffer.from(JSON.stringify({ connected })),
+        data: Buffer.from(JSON.stringify(reply)),
         journal: true,
         applied: true,
       };

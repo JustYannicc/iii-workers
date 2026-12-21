@@ -2,6 +2,7 @@
 // sign-in through Proxy, and a slot's sign-in status.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 
 import { AccessVerificationError } from "access/client";
 import { Effect } from "effect";
@@ -10,6 +11,7 @@ import { SqlClient } from "effect/sql";
 import { test } from "vitest";
 
 import { SignInBlockedError } from "../src/proxy/client.ts";
+import { signInSteps } from "../src/team/managed-sign-in.ts";
 import {
   ADMIN,
   AUTHORIZE,
@@ -21,6 +23,7 @@ import {
   harness,
   MARKER,
   post,
+  SLOTS,
   stale,
 } from "./team-managed-admin-fixture.ts";
 import type { Proxy, Verify } from "./team-managed-admin-fixture.ts";
@@ -33,6 +36,11 @@ const start = (account = "slot-a") => JSON.stringify({ account });
 const complete = (callback = CALLBACK, account = "slot-a") =>
   JSON.stringify({ account, callback });
 const status = (account = "slot-a") => JSON.stringify({ account });
+
+const storedReply = JSON.stringify({
+  connected: false,
+  confirmation: { written: true, check: "/pool/v1/sign-in/status" },
+});
 
 const signInRows = [
   [9, start()],
@@ -293,14 +301,14 @@ test("row 10 answers blocked or uncertain as the contract says, and a confirmed 
           ]),
       },
       200,
-      '{"connected":false}',
+      storedReply,
       "ok",
     ],
     [
       "stored, inventory unreadable",
       { inventory: async () => await Promise.reject(new Error(MARKER)) },
       200,
-      '{"connected":false}',
+      storedReply,
       "ok",
     ],
   ];
@@ -318,6 +326,73 @@ test("row 10 answers blocked or uncertain as the contract says, and a confirmed 
     );
   });
 });
+
+test("row 10 leaves the last six seconds for audit and reply after a late swap", async () => {
+  let remaining = 30_000;
+  let reads = 0;
+  const step = signInSteps(
+    {
+      signIn: async () => await Promise.reject(new Error(MARKER)),
+      complete: async () => {
+        remaining = 6000;
+        await Promise.resolve();
+      },
+      inventory: async () => {
+        reads += 1;
+        return await Promise.resolve([]);
+      },
+    },
+    SLOTS
+  ).complete;
+  const input = step.decode({ account: "slot-a", callback: CALLBACK });
+  assert.ok(input);
+  const result = await step.run(
+    byDefault(ADMIN, 1),
+    ADMIN,
+    input,
+    new AbortController().signal,
+    () => remaining
+  );
+  assert.deepEqual(result, {
+    data: Buffer.from(storedReply),
+    journal: true,
+    applied: true,
+  });
+  assert.equal(reads, 0);
+});
+
+test.each([12_000, 19_000])(
+  "row 10 stops waiting for a %i ms read without repeating the swap",
+  async (ms) => {
+    let aborted = false;
+    const { calls, audit } = await harness(
+      {
+        proxy: {
+          inventory: async (signal) => {
+            await once(
+              AbortSignal.any([signal, AbortSignal.timeout(ms)]),
+              "abort"
+            );
+            ({ aborted } = signal);
+            return [{ account: "slot-a", provider: "codex", connected: true }];
+          },
+        },
+      },
+      async (path) => {
+        const answer = await post(path, 10, ADMIN, complete(), false);
+        assert.equal(answer.status, 200);
+        assert.equal(answer.body, storedReply);
+      }
+    );
+    assert.equal(aborted, true);
+    assert.equal(calls.complete.length, 1);
+    assert.equal(calls.inventory, 1);
+    assert.deepEqual(
+      audit.map((row) => row.outcome),
+      ["ok"]
+    );
+  }
+);
 
 test("a stored credential whose journal row cannot be written answers 502, never 503", async () => {
   const { calls } = await harness({ before: refusing }, async (path) => {

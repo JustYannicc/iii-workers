@@ -72,6 +72,11 @@ it.each([
   },
   { status: 404, error: "not_found", message: "route unavailable" },
   { status: 502, error: "outcome_unknown", message: "unconfirmed" },
+  {
+    status: 503,
+    error: "managed_unavailable",
+    message: "Policy change was not applied. Check pools admin models",
+  },
   { status: 200, error: "bad reply", message: "unconfirmed" },
 ])(
   "does not retry, refresh a revision or disclose server details on $error",

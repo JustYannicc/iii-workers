@@ -252,14 +252,18 @@ export const harness = async (
           })
         );
       }),
-    setEnabled: (verifyAdmin, change) =>
+    setEnabled: (verifyAdmin, change, control) =>
       Effect.suspend(() => {
         calls.changes.push(change);
         return (
-          options.router?.setEnabled?.(verifyAdmin, change) ??
+          options.router?.setEnabled?.(verifyAdmin, change, control) ??
           verifyAdmin.pipe(
             Effect.mapError(() => refusal("forbidden")),
-            Effect.as(change.revision + 1)
+            Effect.map(() => {
+              control?.writing();
+              control?.committed(change.revision + 1);
+              return change.revision + 1;
+            })
           )
         );
       }),

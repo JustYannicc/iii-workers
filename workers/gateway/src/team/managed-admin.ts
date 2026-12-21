@@ -42,7 +42,8 @@ export interface AdminStep<I> {
     principal: Principal,
     session: string,
     input: I,
-    signal: AbortSignal
+    signal: AbortSignal,
+    remainingMs: () => number
   ) => Promise<StepResult>;
 }
 
@@ -90,7 +91,7 @@ export const checkAdmin = async (
   return { ok: true, principal };
 };
 
-const JOURNAL_MS = 5000;
+export const JOURNAL_MS = 5000;
 
 const deadline = (res: ServerResponse, ms: number) => {
   const closed = new AbortController();
@@ -122,6 +123,7 @@ export const serveAdmin = async <I>(
     return { answer: unavailable };
   }
   const { session } = framed;
+  const end = performance.now() + row.deadlineMs;
   const signal = deadline(res, row.deadlineMs);
   // A journal row that cannot be written withholds the answer: a refusal or
   // read becomes 503, and a step that applied or may have applied is 502.
@@ -172,7 +174,9 @@ export const serveAdmin = async <I>(
   }
   let result: StepResult;
   try {
-    result = await step.run(second.principal, session, input, signal);
+    result = await step.run(second.principal, session, input, signal, () =>
+      Math.max(0, Math.floor(end - performance.now()))
+    );
   } catch {
     // A step reports its own outcomes; anything it throws may have applied.
     result = { answer: unknown, journal: true };

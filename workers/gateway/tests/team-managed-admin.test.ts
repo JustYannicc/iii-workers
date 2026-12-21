@@ -321,7 +321,11 @@ test("row 11's unchanged setting, stale revision and unknown pair answer as the 
     ],
     [
       "not committed for certain",
-      () => Effect.die(new Error(MARKER)),
+      (_verify, _change, control) =>
+        Effect.sync(() => {
+          control?.writing();
+          throw new Error(MARKER);
+        }),
       502,
       '{"error":"outcome_unknown"}',
       "uncertain",
@@ -505,7 +509,7 @@ test("row 11's check inside the router refuses an administrator who is no longer
   });
 });
 
-test("row 11 answers 502 once its task has started under the runtime, and 503 only when it never ran", async () => {
+test("row 11 keeps an acknowledged revision across a runtime failure and refuses a task that never ran", async () => {
   const refusedBeforeStart = await harness(
     {
       run: () => async () => await Promise.reject(new Error(MARKER)),
@@ -527,16 +531,25 @@ test("row 11 answers 502 once its task has started under the runtime, and 503 on
     },
     async (path) => {
       const answer = await post(path, 11, ADMIN, bodies[11]);
-      assert.equal(answer.status, 502);
-      assert.equal(answer.body, '{"error":"outcome_unknown"}');
+      assert.equal(answer.status, 200);
+      assert.equal(answer.body, '{"revision":4}');
     }
   );
   assert.equal(failedAfterStart.calls.changes.length, 1);
+  assert.deepEqual(failedAfterStart.audit, []);
 });
 
-test("row 11 treats the router's unavailable as possibly committed: 502, journaled uncertain", async () => {
+test("row 11 treats an unavailable write without acknowledgement as uncertain", async () => {
   const { audit } = await harness(
-    { router: { setEnabled: () => Effect.fail(refusal("unavailable")) } },
+    {
+      router: {
+        setEnabled: (_verify, _change, control) =>
+          Effect.suspend(() => {
+            control?.writing();
+            return Effect.fail(refusal("unavailable"));
+          }),
+      },
+    },
     async (path) => {
       const answer = await post(path, 11, ADMIN, bodies[11]);
       assert.equal(answer.status, 502);
@@ -545,6 +558,22 @@ test("row 11 treats the router's unavailable as possibly committed: 502, journal
   assert.deepEqual(
     audit.map((row) => row.outcome),
     ["uncertain"]
+  );
+});
+
+test("row 11 journals a failed preflight as refused, with no write", async () => {
+  const { audit, calls } = await harness(
+    { router: { setEnabled: () => Effect.fail(refusal("unavailable")) } },
+    async (path) => {
+      const answer = await post(path, 11, ADMIN, bodies[11]);
+      assert.equal(answer.status, 503);
+      assert.equal(answer.body, '{"error":"managed_unavailable"}');
+    }
+  );
+  assert.equal(calls.changes.length, 1);
+  assert.deepEqual(
+    audit.map((row) => row.outcome),
+    ["refused"]
   );
 });
 

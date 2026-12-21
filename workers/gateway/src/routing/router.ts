@@ -325,11 +325,8 @@ export const routerWithStore = (
       return model;
     });
 
-  const setEnabled = (
-    verifyAdmin: Effect.Effect<Principal, unknown>,
-    change: Change
-  ) =>
-    Effect.gen(function* changePolicy() {
+  const prepareChange = (verifyAdmin: Effect.Effect<Principal, unknown>) =>
+    Effect.gen(function* verifyChange() {
       const admin = structuredClone(yield* authenticate(verifyAdmin));
       if (!verified(admin, yield* Clock.currentTimeMillis) || !admin.admin) {
         return yield* refusal("forbidden");
@@ -345,6 +342,31 @@ export const routerWithStore = (
         !isDeepStrictEqual(admin, fresh)
       ) {
         return yield* refusal("forbidden");
+      }
+      return { admin, routes };
+    });
+
+  const setEnabled = (
+    verifyAdmin: Effect.Effect<Principal, unknown>,
+    change: Change,
+    control?: {
+      readonly remainingMs: () => number;
+      readonly writing: () => void;
+      readonly committed: (revision: number) => void;
+    }
+  ) =>
+    Effect.gen(function* changePolicy() {
+      const prepare = prepareChange(verifyAdmin);
+      const { admin, routes } = yield* control
+        ? prepare.pipe(
+            Effect.timeoutOrElse({
+              duration: control.remainingMs(),
+              orElse: () => Effect.fail(refusal("unavailable")),
+            })
+          )
+        : prepare;
+      if (control && control.remainingMs() <= 0) {
+        return yield* refusal("unavailable");
       }
       return yield* db.update<number>((state, now) =>
         Effect.gen(function* recordChange() {
@@ -370,12 +392,21 @@ export const routerWithStore = (
             ? state.exclusions.filter((m) => !sameModel(m, change))
             : [...state.exclusions, { provider, model }];
           const sql = yield* SqlClient.SqlClient;
+          control?.writing();
           yield* sql`INSERT INTO gateway_policy_audit(pool,revision,actor,provider,model,enabled)
           VALUES(${options.pool},${revision + 1},${admin.caller},${provider},${model},${enabled})`;
           yield* recordAdminAudit({
             operation: enabled ? "model.enable" : "model.disable",
             outcome: "applied",
           });
+          if (control) {
+            // Survives interruption after COMMIT. Rollback discards the callback.
+            yield* sql.afterCommit(
+              Effect.sync(() => {
+                control.committed(revision + 1);
+              })
+            );
+          }
           return [
             { ...state, exclusions, revision: revision + 1 },
             revision + 1,

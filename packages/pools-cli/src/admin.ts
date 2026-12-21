@@ -214,11 +214,26 @@ export const connectAccount = async (
     if (rt.now() >= deadline) {
       throw new NoticeError("Account sign-in expired. Start again.");
     }
-    requireReply(
-      Schema.Struct({ connected: Schema.Literal(true) }),
+    const result = requireReply(
+      Schema.Union([
+        Schema.Struct({ connected: Schema.Literal(true) }),
+        Schema.Struct({
+          connected: Schema.Literal(false),
+          confirmation: Schema.optionalKey(
+            Schema.Struct({
+              written: Schema.Literal(true),
+              check: Schema.Literal("/pool/v1/sign-in/status"),
+            })
+          ),
+        }),
+      ]),
       await admin.post("finish", { account, callback }),
       "finish"
     );
-    rt.tell("Account connected.");
+    rt.tell(
+      result.connected
+        ? "Account connected."
+        : "Sign-in stored. Connectivity is not confirmed yet. Run pools admin status <account> --url <same-origin>. Never resubmit the callback."
+    );
   });
 };
