@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Only active subscription probes publish here. Readers take one immutable
@@ -14,22 +15,29 @@ type quotaGroup struct {
 }
 
 type quotaMember struct {
-	group             *quotaGroup
-	index             int
-	started           atomic.Uint64
-	fenced, published uint64 // under group.mu
+	group            *quotaGroup
+	index            int
+	started          atomic.Uint64
+	fenced, replaced uint64 // under group.mu
 }
 
 type quotaView []contribution
 
 // Keep neither credentials nor the sealed record version in this view.
 type contribution struct {
-	at             int64
-	windows        []window
-	exhaustedUntil int64
+	active []quotaSample
 	// A new sign-in's positive observation cannot vouch for a request
 	// still using a reading older than the departed member's last zero.
 	departed []exhaustion
+}
+
+// Only a read started after publication can supersede a sample.
+// Overlapping reads keep their independent observation and reset times.
+type quotaSample struct {
+	published      uint64
+	at             int64
+	windows        []window
+	exhaustedUntil int64
 }
 
 // A second departure may have an earlier reset. Keep the time bounds
@@ -67,73 +75,77 @@ func (m *quotaMember) begin() uint64 {
 	return m.started.Add(1)
 }
 
-// A refresh commit or forget fences old reads without replenishing quota.
-// Forget precedes the vault clear. Only a confirmed empty record or a
-// replacement sign-in withdraws the previous member's terms.
+// Forget cancels outstanding usage reads. It does not itself replace a
+// grant, or invalidate a concurrent vault read that confirms the clear.
+func (m *quotaMember) forget() {
+	if m == nil {
+		return
+	}
+	m.group.mu.Lock()
+	defer m.group.mu.Unlock()
+	m.fenced = m.begin()
+}
+
+// A refresh keeps the subscription. A confirmed vacancy or sign-in
+// withdraws the previous member's terms, preserving its fresh zeros.
 func (m *quotaMember) fence(order uint64, withdraw bool) {
 	if m == nil {
 		return
 	}
-	g := m.group
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	// A watch or readiness read can outlive a new sign-in or probe.
-	if order <= m.fenced || order <= m.published {
+	m.group.mu.Lock()
+	defer m.group.mu.Unlock()
+	if order <= m.replaced {
 		return
 	}
-	m.fenced = order
+	m.replaced = order
+	m.fenced = max(m.fenced, order)
 	if !withdraw {
 		return
 	}
-	prior := (*g.view.Load())[m.index]
-	if len(prior.windows) == 0 {
+	prior := (*m.group.view.Load())[m.index]
+	if len(prior.active) == 0 {
 		return
 	}
-	if prior.exhaustedUntil > 0 {
-		zero := exhaustion{prior.at, min(prior.exhaustedUntil, prior.at+quotaAgeMs+1)}
-		keep := []exhaustion{zero}
-		for _, old := range prior.departed {
-			// This zero also covers all earlier observations that expire first.
-			if old.until > zero.until {
-				keep = append(keep, old)
-			}
+	next := contribution{}
+	for _, old := range prior.departed {
+		if old.until > time.Now().UnixMilli() {
+			next.departed = append(next.departed, old)
 		}
-		prior.departed = keep
 	}
-	prior.windows = nil
-	prior.exhaustedUntil = 0
-	m.store(prior)
+	for _, sample := range prior.active {
+		if sample.exhaustedUntil > 0 {
+			next.departed = append(next.departed, exhaustion{sample.at, sample.exhaustedUntil})
+		}
+	}
+	m.store(next)
 }
 
-// Failed reads add no evidence. A late positive cannot undo a later-started
-// read, but a zero returned by an overlapping active probe still counts
-// while the credential is current. ObservedAt, not lock acquisition, dates it.
+// The start order fences old credentials. Publication order establishes
+// overlap even if a goroutine pauses after dating its response. No lock
+// is held during the provider call.
 func (m *quotaMember) publish(order uint64, r reading) {
 	if !r.Healthy || !r.Connected {
 		return
 	}
-	g := m.group
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	prior := (*g.view.Load())[m.index]
-	if order <= m.fenced || r.ObservedAt < prior.at {
+	m.group.mu.Lock()
+	defer m.group.mu.Unlock()
+	if order <= m.fenced {
 		return
 	}
-	var until int64
+	sample := quotaSample{published: m.begin(), at: r.ObservedAt, windows: slices.Clone(r.Windows)}
 	for _, w := range r.Windows {
 		if w.Remaining <= 0 {
-			until = max(until, w.ResetAt)
+			sample.exhaustedUntil = max(sample.exhaustedUntil, min(w.ResetAt, r.ObservedAt+quotaAgeMs+1))
 		}
 	}
-	if order <= m.published && until == 0 {
-		return
+	prior := (*m.group.view.Load())[m.index]
+	next := contribution{active: []quotaSample{sample}, departed: prior.departed}
+	for _, old := range prior.active {
+		if order <= old.published || sample.at <= old.at {
+			next.active = append(next.active, old)
+		}
 	}
-	m.published = max(m.published, order)
-	if prior.at == r.ObservedAt {
-		until = max(until, prior.exhaustedUntil)
-	}
-	prior.at, prior.windows, prior.exhaustedUntil = r.ObservedAt, slices.Clone(r.Windows), until
-	m.store(prior)
+	m.store(next)
 }
 
 // Writers hold group.mu. Readers only load the published slice.
@@ -160,17 +172,19 @@ func (v quotaView) allows(selected reading, now int64) bool {
 				return false
 			}
 		}
-		if len(peer.windows) == 0 || now < peer.at || now-peer.at > quotaAgeMs {
-			continue
-		}
-		if peer.exhaustedUntil > now {
-			return false
-		}
-		if slices.ContainsFunc(peer.windows, func(w window) bool { return w.ResetAt <= now }) {
-			continue
-		}
-		if !slices.EqualFunc(selected.Windows, peer.windows, sameWindow) {
-			return false
+		for _, sample := range peer.active {
+			if now < sample.at || now-sample.at > quotaAgeMs {
+				continue
+			}
+			if sample.exhaustedUntil > now {
+				return false
+			}
+			if slices.ContainsFunc(sample.windows, func(w window) bool { return w.ResetAt <= now }) {
+				continue
+			}
+			if !slices.EqualFunc(selected.Windows, sample.windows, sameWindow) {
+				return false
+			}
 		}
 	}
 	return true

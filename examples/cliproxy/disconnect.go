@@ -62,7 +62,8 @@ func (a *slot) forget(ctx context.Context) bool {
 				cancel()
 				reads = append(reads, done)
 			}
-			a.quota.fence(a.quota.begin(), false)
+			a.quota.forget()
+			a.unconfirmedSignIn.Store(nil)
 			a.pending.Store(nil)
 			a.reading = reading{}
 			a.refused, a.failed = "", ""
