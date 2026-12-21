@@ -54,6 +54,7 @@ import {
   words,
 } from "./settings-fields.ts";
 import type { Document } from "./settings-fields.ts";
+import { useSettingsFocus } from "./settings-focus.ts";
 
 type Models = ModelOption[] | null | undefined;
 
@@ -76,7 +77,7 @@ const scalar = (field: Field, props: SettingsFieldControlProps) => {
   if (empty) {
     const stored = words(value);
     return (
-      <fieldset {...props} aria-label={field.label}>
+      <fieldset {...props} tabIndex={-1} aria-label={field.label}>
         <ModelPicker
           value={stored || null}
           options={modelOptions(field.models, stored)}
@@ -311,6 +312,7 @@ const group = (field: Field, keys?: readonly string[]) => {
           return (
             <SettingsRow
               key={key}
+              data-setting-path={pointer([...path, key])}
               label={label}
               description={words(child.description)}
               control={
@@ -416,7 +418,7 @@ const collection = (
   }
   return (
     <details>
-      <summary>
+      <summary data-setting-path={pointer(field.path)}>
         {label} ({count}) {source !== null && <strong>{source}</strong>}
       </summary>
       <SettingsSection description={words(schema.description)}>
@@ -466,6 +468,7 @@ const editor = (field: Field): ReactNode => {
   if (isReference(schema)) {
     return (
       <SettingsRow
+        data-setting-path={pointer(path)}
         label={label}
         description={referenceState(value)}
         meta={source}
@@ -515,6 +518,7 @@ const editor = (field: Field): ReactNode => {
   return (
     <SettingsField
       field={path.join(".")}
+      data-setting-path={pointer(path)}
       label={label}
       description={description}
       meta={fieldHint(field)}
@@ -747,9 +751,16 @@ export const registerSettings = (
       words(node(field)["x-chat-model-empty"])
     );
     const status = useStatus(host, worker, id, wantsModels);
+    const editable = schema !== null && (value === null || isObject(value));
+    const root = useSettingsFocus(
+      id,
+      editable ? props.focusField : undefined,
+      status.models !== undefined
+    );
     return (
       <Panels value={host.panels}>
         <SettingsSection
+          ref={root}
           title="Worker status"
           description="Saved changes apply without a restart."
         >
@@ -758,7 +769,7 @@ export const registerSettings = (
             worker={worker}
             missingFields={missingLabels(schema, value)}
           />
-          {schema && (value === null || isObject(value)) ? (
+          {editable ? (
             formFields({
               schema,
               path: [],
