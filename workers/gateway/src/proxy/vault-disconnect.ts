@@ -69,7 +69,8 @@ export const disconnectAccount = (
   source: Source,
   account: string,
   actor: string,
-  record: DisconnectWork<never>["record"]
+  record: DisconnectWork<never>["record"],
+  deadline?: number
 ) =>
   Effect.gen(function* disconnect() {
     if (
@@ -100,6 +101,7 @@ export const disconnectAccount = (
       account,
       actor,
       record,
+      deadline,
       pending,
       stopping: source.stopping,
       cut: () => {

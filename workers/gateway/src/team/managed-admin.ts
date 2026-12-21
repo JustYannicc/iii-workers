@@ -29,6 +29,8 @@ export type StepResult =
       readonly data: Buffer;
       readonly journal: boolean;
       readonly applied?: true;
+      /** A success that is not yet complete is audited as uncertain. */
+      readonly outcome?: "uncertain";
     }
   | { readonly answer: Answer; readonly journal: boolean };
 
@@ -131,7 +133,8 @@ export const serveAdmin = async <I>(
     actor: string,
     input: I | undefined,
     result: AdminOutcome,
-    applied = false
+    applied = false,
+    partial = false
   ): Promise<AdminOutcome> => {
     const status = "data" in result ? 200 : result.answer.status;
     try {
@@ -143,7 +146,7 @@ export const serveAdmin = async <I>(
             input === undefined || step.account === undefined
               ? null
               : step.account(input),
-          outcome: outcomeOf(status),
+          outcome: partial ? "uncertain" : outcomeOf(status),
         },
         // Its own bound, not the request's: a caller who hangs up after a
         // refusal still leaves the refused row.
@@ -194,7 +197,8 @@ export const serveAdmin = async <I>(
         actor,
         input,
         outcome,
-        "data" in result && result.applied === true
+        "data" in result && result.applied === true,
+        "data" in result && result.outcome === "uncertain"
       )
     : outcome;
 };

@@ -72,6 +72,8 @@ export interface DisconnectWork<R> {
   readonly forget: Effect.Effect<void, unknown, R>;
   readonly clear: Effect.Effect<void, unknown, R>;
   readonly record: (actor: string) => Effect.Effect<void, unknown, Sql>;
+  /** `performance.now()` by which the work after the hold must answer. */
+  readonly deadline?: number | undefined;
 }
 
 export const disconnectJournal = (
@@ -153,12 +155,13 @@ export const disconnectJournal = (
       }
       // The committed hold cancels local work even during suspension.
       work.cut();
-      const apply = Effect.gen(function* apply() {
+      // The hold survives a timeout and a pause. Only a new administrator
+      // request on a writer that still holds the pool can complete it. No
+      // network operation runs under a database lock.
+      const prepare = Effect.gen(function* prepare() {
         if (stopping()) {
           return yield* blocked;
         }
-        // The hold survives a timeout. Only a new administrator request
-        // can complete it. No network operation runs under a database lock.
         yield* transaction(locked.pipe(Effect.map(({ count }) => count))).pipe(
           Effect.repeat({
             while: (count) => count > 0,
@@ -174,7 +177,22 @@ export const disconnectJournal = (
           return yield* blocked;
         }
         yield* work.clear;
-        yield* transaction(
+      });
+      // Once the hold is written the answer is never unknown: the waits
+      // before the clear stop at the caller's deadline and say so. The
+      // resolving transaction is never cut short, so an answer of
+      // disconnecting never hides a commit that recorded the clear.
+      const left =
+        work.deadline === undefined
+          ? undefined
+          : Math.floor(work.deadline - performance.now());
+      const bounded =
+        left === undefined
+          ? prepare
+          : prepare.pipe(Effect.timeout(Math.max(0, left)));
+      const apply = Effect.gen(function* apply() {
+        yield* bounded;
+        return yield* transaction(
           Effect.gen(function* resolve() {
             const { sql, table, count } = yield* locked;
             if (count !== 0) {
@@ -202,9 +220,11 @@ export const disconnectJournal = (
               outcome: "applied",
             });
             yield* work.record(intent.disconnect_actor);
+            return intent.disconnect_actor === actor
+              ? ("disconnected" as const)
+              : ("completed" as const);
           })
         );
-        return "disconnected" as const;
       });
       return yield* apply.pipe(
         Effect.orElseSucceed(() => "disconnecting" as const)

@@ -273,7 +273,7 @@ it.each(["code", "state", "codeVerifier", "session"] as const)(
 const disconnect = ["admin", "disconnect", "slot-a"];
 // Repeating a disconnect is safe; signing in before it is confirmed is not.
 const unconfirmedDisconnect =
-  /unconfirmed.*same pools admin disconnect.*again is safe.*Do not sign the account in again until.*shows it disconnected/u;
+  /unconfirmed.*same pools admin disconnect.*again is safe.*Do not sign the account in again until.*disconnected by an administrator/u;
 it("disconnects one slot with a fresh administrator session and no provider login", async () => {
   const f = adminFixture();
   await f.signed();
