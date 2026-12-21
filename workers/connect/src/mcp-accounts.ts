@@ -44,7 +44,11 @@ import {
   signOut,
   validated,
 } from "./mcp-client-calls.ts";
-import { clearGrant, withoutGrant } from "./mcp-grant-state.ts";
+import {
+  clearGrant,
+  currentForGrant,
+  withoutGrant,
+} from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelFits, nameCollides, serverName, stateOf } from "./mcp-names.ts";
 import { matchesSignIn, templateProblem } from "./mcp-oauth.ts";
@@ -137,13 +141,12 @@ export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
   start(input, false).pipe(Effect.map((url) => ({ authorize_url: url })))
 );
 
-/** Check ownership again on every action. A local record can outlive the managed entry. */
-export const owned = Effect.fn("connect.mcpOwned")(function* owned(
+/** A bad record is never treated as an interrupted add with no local record. */
+const recordFor = Effect.fn("connect.mcpRecordFor")(function* recordFor(
   service: McpService,
-  label: string,
-  action: "sign_out" | "remove" | "grant"
+  server: string,
+  label: string
 ) {
-  const server = yield* nameFor(service, label);
   const saved = yield* mcpAccounts.read(server);
   if (saved._tag === "unreadable") {
     return yield* refused("cant_check");
@@ -151,12 +154,27 @@ export const owned = Effect.fn("connect.mcpOwned")(function* owned(
   const record = saved._tag === "present" ? saved.value : undefined;
   if (
     record !== undefined &&
-    (record.service !== service.id || record.url !== service.auth.url)
+    (record.service !== service.id ||
+      record.url !== service.auth.url ||
+      record.server !== server ||
+      record.label !== label)
   ) {
     return yield* refused("changed");
   }
+  return record;
+});
+
+/** Check ownership again on every action. A local record can outlive the managed entry. */
+export const owned = Effect.fn("connect.mcpOwned")(function* owned(
+  service: McpService,
+  label: string,
+  action: "sign_out" | "remove" | "grant"
+) {
+  const server = yield* nameFor(service, label);
+  const record = yield* recordFor(service, server, label);
   const listed = yield* serversList;
-  const { servers, templates } = yield* managedSnapshot;
+  const snapshot = yield* managedSnapshot;
+  const { servers, templates } = snapshot;
   const mine = findManaged(servers, server);
   if (mine === undefined) {
     if (record === undefined) {
@@ -173,6 +191,14 @@ export const owned = Effect.fn("connect.mcpOwned")(function* owned(
   }
   if (mine.conflict) {
     return yield* refused("set_up_by_hand");
+  }
+  if (
+    action === "grant" &&
+    (record === undefined ||
+      listed.get(server) !== "ready" ||
+      !currentForGrant(service, record, snapshot))
+  ) {
+    return yield* refused("changed");
   }
   // An interrupted first put can leave the only copy of the old fingerprint in
   // mcp-client's list for this caller. Use it solely to remove that stale entry.

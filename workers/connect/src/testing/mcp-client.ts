@@ -211,6 +211,9 @@ const handlers = (world: McpClientWorld) =>
         if (world.conflicts.has(server)) {
           return managedError("MANUAL_CONFLICT");
         }
+        if (stale(world, server, entry)) {
+          return managedError("INVALID_ENTRY");
+        }
         const signed =
           entry.state === "ready" && entry.generation !== undefined;
         return {

@@ -663,3 +663,32 @@ test("stop is available even when the guard or mcp-client cannot answer", async 
     payload: { service: "cloudflare", label: "work" },
   });
 });
+
+test("a stale entry keeps Stop available while it waits for removal", async () => {
+  const page = draw(
+    {
+      ...ROW,
+      accounts: [
+        {
+          by: "connect",
+          label: "work",
+          server: "cloudflare-work",
+          state: "remove_and_add",
+          access: { state: "unknown", revision: "saved" },
+        },
+      ],
+    },
+    () => ({ stopped: true })
+  );
+  assert.equal(page.button("Remove work").disabled, false);
+  assert.equal(page.button("Sign in again to work").disabled, true);
+  assert.equal(
+    page.container.querySelector('[aria-label="Allow agent reads for work"]'),
+    null
+  );
+  page.press("Stop agent access for work");
+  await settled(() => {
+    assert.equal(page.calls.length, 1);
+  });
+  assert.equal(page.calls[0]?.functionId, "connect::mcp-grants::stop");
+});

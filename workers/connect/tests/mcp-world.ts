@@ -15,7 +15,7 @@ import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
 import { registerDeclared } from "../src/declared.ts";
 import { makeWorld, open } from "./harness.ts";
-import type { World } from "./harness.ts";
+import type { Intercept, World } from "./harness.ts";
 
 /** What a test's effect may use: everything connect's test world provides. */
 type InWorld = Layer.Success<World["layer"]>;
@@ -68,10 +68,17 @@ export const mcpWorld = (
   options: {
     readonly entries?: readonly unknown[];
     readonly deny?: readonly string[];
+    readonly intercept?: Intercept;
   } = {}
 ) => {
   const standIn = mcpClientStandIn({ deny: [...(options.deny ?? [GLOB])] });
-  const made = makeWorld({ caller: { worker: "connect" } }, standIn.intercept);
+  const made = makeWorld(
+    { caller: { worker: "connect" } },
+    (request, proceed) => {
+      const send = standIn.intercept(request, proceed);
+      return options.intercept?.(request, send) ?? send;
+    }
+  );
   const opened = open(made);
   onTestFinished(opened.close);
   let declarations = declarationsOf(options.entries ?? [CLOUDFLARE]);
