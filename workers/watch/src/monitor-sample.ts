@@ -1,0 +1,54 @@
+import { Clock, Effect } from "effect";
+
+import { authorizedInventory } from "./inventory-head.ts";
+import { inventoryKnown, unverifiedReadings } from "./monitor-readings.ts";
+import type { Monitor } from "./monitor.ts";
+import { latestForMonitor } from "./queries.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { scopeOf } from "./scheduled-inventory.ts";
+
+// The cheap capacity check also runs when a previous plan is still busy.
+export const sampleCapacity = (config: Monitor, now: number) =>
+  Effect.gen(function* sample() {
+    // Only the file the inventory head names may count. A restored or
+    // superseded file holds its providers like a missing one.
+    const input = config.inventory
+      ? yield* authorizedInventory(yield* config.inventory)
+      : undefined;
+    const expected = scopeOf(input);
+    const through = yield* Clock.currentTimeMillis;
+    const { status, routes, current } = yield* latestForMonitor(
+      input,
+      "scheduled",
+      through
+    );
+    const cutoff = { through, capture: status.asOf };
+    const missing =
+      status.providers.length === 0 ||
+      status.asOf === null ||
+      now - status.asOf >= DEFAULT_MAX_SAMPLE_GAP_MS;
+
+    const healthy =
+      !missing &&
+      inventoryKnown(status, expected) &&
+      !status.providers.some(
+        (p) =>
+          p.state === "exhausted" ||
+          p.state === "disconnected" ||
+          p.state === "stale"
+      ) &&
+      (!expected ||
+        expected.size === 0 ||
+        unverifiedReadings(current, input, yield* Clock.currentTimeMillis)
+          .size === 0);
+    return {
+      status,
+      routes,
+      current,
+      input,
+      expected,
+      missing,
+      cutoff,
+      healthy,
+    };
+  });
