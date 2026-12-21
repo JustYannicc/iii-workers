@@ -1,0 +1,58 @@
+name: Managed acceptance
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  pause:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the worker revision
+        run: |
+          set -eu
+          git rev-parse HEAD HEAD^
+          test "$(git rev-parse HEAD^)" = 54d4e707cc4b244c2295db12effecf1a9e4f2f37
+          git diff --exit-code HEAD^ HEAD -- packages workers/pools workers/access workers/gateway/src
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Install PostgreSQL 18
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common lsof
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18
+      - uses: actions/checkout@v5
+        with:
+          ref: 09668a19b6acc8202f3722fa84f39f0193cfb34d
+          path: test-source
+          sparse-checkout: workers/gateway/tests/acceptance/managed
+          persist-credentials: false
+      - name: Use the public real-entry fixture
+        run: |
+          set -eu
+          dir=workers/gateway/tests/acceptance/managed
+          for name in context fixture-host pools processes writer-exit; do
+            cp "test-source/$dir/$name.ts" "$dir/"
+          done
+      - name: Check callers and writer continuity during database pauses
+        shell: bash
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+        run: |
+          set -eu
+          umask 077
+          scratch=$(mktemp -d "$RUNNER_TEMP/pause.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          status=0
+          node workers/gateway/tests/acceptance/managed/pause.ts 3>"$scratch/result" >"$scratch/worker.log" 2>&1 || status=$?
+          cat "$scratch/result"
+          exit "$status"
