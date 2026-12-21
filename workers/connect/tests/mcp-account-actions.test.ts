@@ -22,6 +22,36 @@ import {
 
 const work = { label: "work", service: "cloudflare" };
 
+test("a waiting service stops both sign-in paths before mcp-client and still allows cleanup", async () => {
+  const { mcp, run, declare } = mcpWorld();
+  assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));
+  const reason = "Sign-in is temporarily unavailable.";
+  declare([
+    {
+      ...CLOUDFLARE,
+      description: {
+        ...CLOUDFLARE.description,
+        connecting: { not_yet: reason },
+      },
+    },
+  ]);
+  mcp.calls.length = 0;
+  const result = await run(
+    Effect.all([
+      Effect.flip(mcpAccountsAddLive.handler(work)),
+      Effect.flip(mcpAccountsSignInLive.handler(work)),
+    ])
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+  for (const failure of result.value) {
+    assert.equal(failure._tag, "SignInFailed");
+    assert.equal(failure.reason, reason);
+  }
+  assert.ok(!mcp.calls.some((id) => id.startsWith("mcp-client::")));
+  assert.ok(Exit.isSuccess(await run(mcpAccountsSignOutLive.handler(work))));
+  assert.ok(Exit.isSuccess(await run(mcpAccountsRemoveLive.handler(work))));
+});
+
 test("losing the guard stops a fresh sign-in but still allows sign-out and removal", async () => {
   const { mcp, run } = mcpWorld();
   assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));

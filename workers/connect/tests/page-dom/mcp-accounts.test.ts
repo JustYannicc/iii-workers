@@ -85,7 +85,7 @@ const settled = async (check: () => void) => {
 /** How the stand-in console answers a call, as fakeConsole takes it. */
 type Answer = Parameters<typeof fakeConsole>[0];
 
-const draw = (row: McpRow | undefined, answer: Answer) => {
+const draw = (row: McpRow | undefined, answer: Answer, notYet?: string) => {
   const client = fakeConsole(answer);
   const container = document.createElement("div");
   document.body.append(container);
@@ -109,7 +109,7 @@ const draw = (row: McpRow | undefined, answer: Answer) => {
           },
           openTab: () => tab.opener,
           row,
-          service: SERVICE,
+          service: { ...SERVICE, notYet },
         }),
         host: client,
       })
@@ -266,6 +266,15 @@ test("NOT_OWNER on mcp-client's side reads as not set up to let this page manage
     await alertOf(page),
     /isn't set up to let this page manage accounts, or it was just starting\. Try again in a moment\./u
   );
+});
+
+test("a waiting service shows its reason instead of the form and keeps cleanup available", () => {
+  const page = draw(ROW, () => ({}), "Waiting for setup.");
+  assert.match(page.container.textContent, /Waiting for setup\./u);
+  assert.equal(page.container.querySelector("form"), null);
+  assert.equal(page.button("Sign in again to work").disabled, true);
+  assert.equal(page.button("Sign out of work").disabled, false);
+  assert.equal(page.button("Remove work").disabled, false);
 });
 
 test("waiting for the guard names the deny entry, and Add is off until it is there", () => {

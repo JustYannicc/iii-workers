@@ -133,7 +133,10 @@ export const McpAccountsCard = ({
       ? "Can't check these accounts right now."
       : waitingFor(row);
   const canSignIn =
-    row !== undefined && row.mcp_client === "ready" && row.guard === "ready";
+    service.notYet === undefined &&
+    row !== undefined &&
+    row.mcp_client === "ready" &&
+    row.guard === "ready";
   /** Runs one click, busy meanwhile, what it did or why not said under the form. */
   const run = async (step: () => Promise<string>) => {
     setBusy(true);
@@ -215,7 +218,11 @@ export const McpAccountsCard = ({
             ? "connected"
             : "disconnected"
         }
-        description={waiting ?? `Sign in to each account on ${service.name}.`}
+        description={
+          service.notYet ??
+          waiting ??
+          `Sign in to each account on ${service.name}.`
+        }
       />
       <div className="flex flex-col gap-3 pb-4 @md:pl-13">
         {accounts.length > 0 && (
@@ -239,37 +246,39 @@ export const McpAccountsCard = ({
             ))}
           </ul>
         )}
-        <form
-          className="flex flex-wrap items-end gap-2"
-          noValidate
-          onSubmit={submit}
-        >
-          <Field className="min-w-0 flex-1 basis-48" data-invalid={bad}>
-            <FieldLabel htmlFor={field}>Account name</FieldLabel>
-            <Input
-              aria-describedby={rule}
-              aria-invalid={bad}
-              autoComplete="off"
-              disabled={!canSignIn || busy}
-              id={field}
-              onChange={(event) => {
-                setTyped(event.currentTarget.value);
-                setBad(false);
-              }}
-              value={typed}
-            />
-            {bad ? (
-              <FieldError id={rule}>
-                {LABEL_RULE} Use at most {23 - service.id.length} characters.
-              </FieldError>
-            ) : (
-              <FieldDescription id={rule}>{LABEL_RULE}</FieldDescription>
-            )}
-          </Field>
-          <Button disabled={!canSignIn || busy} type="submit">
-            Add account
-          </Button>
-        </form>
+        {service.notYet === undefined && (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            noValidate
+            onSubmit={submit}
+          >
+            <Field className="min-w-0 flex-1 basis-48" data-invalid={bad}>
+              <FieldLabel htmlFor={field}>Account name</FieldLabel>
+              <Input
+                aria-describedby={rule}
+                aria-invalid={bad}
+                autoComplete="off"
+                disabled={!canSignIn || busy}
+                id={field}
+                onChange={(event) => {
+                  setTyped(event.currentTarget.value);
+                  setBad(false);
+                }}
+                value={typed}
+              />
+              {bad ? (
+                <FieldError id={rule}>
+                  {LABEL_RULE} Use at most {23 - service.id.length} characters.
+                </FieldError>
+              ) : (
+                <FieldDescription id={rule}>{LABEL_RULE}</FieldDescription>
+              )}
+            </Field>
+            <Button disabled={!canSignIn || busy} type="submit">
+              Add account
+            </Button>
+          </form>
+        )}
         {said !== null &&
           (said.failed ? (
             <p className="text-destructive text-sm" role="alert">
