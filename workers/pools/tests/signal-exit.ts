@@ -11,6 +11,21 @@ runWriter((observeWriter) =>
       signals.generation(7);
       signals.record("scheduled_inventory_available");
       const action = process.argv.at(2);
+      const lifetime = yield* WriterLifetime;
+      if (action === "stop-then-fault" || action === "shutdown") {
+        // Fail during the drain, after TERM has started closing the layer.
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* drain() {
+            signals.fault("settlement_deadline");
+            lifetime?.fault();
+            if (action === "shutdown") {
+              return yield* Effect.never;
+            }
+          })
+        );
+        process.kill(process.pid, "SIGTERM");
+        return yield* Effect.never;
+      }
       if (action === "SIGTERM" || action === "SIGINT") {
         process.kill(process.pid, action);
         return yield* Effect.never;
@@ -21,9 +36,11 @@ runWriter((observeWriter) =>
         process.kill(process.pid, "SIGTERM");
         return yield* Effect.never;
       }
-      if (action === "watchdog") {
-        const lifetime = yield* WriterLifetime;
+      if (action === "freshness" || action === "watchdog") {
         lifetime?.fault();
+        if (action === "freshness") {
+          lifetime?.confirmed(0);
+        }
         return yield* Effect.never;
       }
       return yield* Effect.fail("stopped");

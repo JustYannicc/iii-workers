@@ -20,7 +20,14 @@ import { readSupervision } from "../src/observe-writer.ts";
 const runSequence = 12;
 const launchOrdinal = 4;
 
-const actions = ["fault", "watchdog", "fault-then-stop", "SIGTERM", "SIGINT"];
+const actions = [
+  ["fault", 81, "admission_deadline", false],
+  ["watchdog", 81, "admission_deadline", false],
+  ["fault-then-stop", 81, "admission_deadline", true],
+  ["stop-then-fault", 81, "settlement_deadline", true],
+  ["SIGTERM", 0, null, true],
+  ["SIGINT", 0, null, true],
+] as const;
 const results = new Map<
   string,
   { raw: string; status: number | null; owner: string; dir: string }
@@ -37,7 +44,7 @@ const decode = Schema.decodeUnknownSync(
   )
 );
 beforeAll(() => {
-  for (const action of actions) {
+  for (const [action] of actions) {
     const dir = mkdtempSync(path.join(tmpdir(), "writer-exit-"));
     try {
       const input = path.join(dir, "supervision.json");
@@ -75,12 +82,11 @@ beforeAll(() => {
 });
 test.each(actions)(
   "the last snapshot survives prompt %s teardown with output discarded",
-  (action) => {
+  (action, status, fault, stopRequested) => {
     const result = results.get(action);
     assert.ok(result);
     const { raw, owner, dir } = result;
-    const fault = action !== "SIGTERM" && action !== "SIGINT";
-    assert.equal(result.status, fault ? 81 : 0);
+    assert.equal(result.status, status);
     assert.ok(!raw.includes(owner));
     assert.ok(!raw.includes(dir));
     assert.ok(!raw.includes("previous"));
@@ -88,15 +94,8 @@ test.each(actions)(
     assert.equal(snapshot.runSequence, runSequence);
     assert.equal(snapshot.launchOrdinal, launchOrdinal);
     assert.equal(snapshot.generation, 7);
-    assert.equal(
-      snapshot.stopRequested,
-      !fault || action === "fault-then-stop"
-    );
-    if (fault) {
-      assert.equal(snapshot.firstFault?.code, "admission_deadline");
-    } else {
-      assert.equal(snapshot.firstFault, null);
-    }
+    assert.equal(snapshot.stopRequested, stopRequested);
+    assert.equal(snapshot.firstFault?.code ?? null, fault);
   }
 );
 
