@@ -68,7 +68,7 @@ The 20-second inventory budget and a one-second snapshot publication tick leave 
 
 A cache hit can also miss a quarter close. For example, a 14:13:35 probe can reuse a 14:12:55 reading. The 14:14:01 capture sees 66-second-old evidence. At 14:15:00 it is 125 seconds old, so Watch withholds that capture from the close. With timely checks the next capture has fresh evidence.
 
-A draining writer starts no new scheduled read. A rotation can outlive the read that started it. If the writer stops after a claim and before the replacement is saved, the next writer can quarantine the slot. Follow the [recovery instructions for an unresolved claim](#unresolved-claims) before relying on that slot.
+A draining writer starts no new scheduled read and refuses new rotation claims. A rotation can outlive the read that started it. During a planned stop the writer waits for the matching commit of an accepted claim within the drain budget. If the lease is lost or the deadline passes before the replacement is saved, the next writer can quarantine the slot. Follow the [recovery instructions for an unresolved claim](#unresolved-claims) before relying on that slot.
 
 ## Passive quota snapshot
 
