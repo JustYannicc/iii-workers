@@ -186,7 +186,7 @@ func (a *slot) readRecord(ctx context.Context, ticket string) (string, credentia
 
 func (a *slot) decodeRecord(raw string) (string, credential, error) {
 	var c credential
-	if raw == "empty" {
+	if raw == "empty" || a.meter == nil && retired(raw) {
 		return raw, c, nil
 	}
 	blob, err := base64.RawURLEncoding.DecodeString(raw)
@@ -246,7 +246,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	if err != nil {
 		a.stopObservationUnless("")
 	}
-	if err == nil && raw == "empty" {
+	if err == nil && vacant(raw) {
 		return raw, credential{}, unavailable
 	}
 	if err != nil || c.Access == "" || c.Refresh == "" {

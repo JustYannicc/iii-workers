@@ -107,6 +107,9 @@ export const refreshCommits = (
         AND j.generation=${row.generation}::bigint AND j.operation='refresh'
         AND j.phase IN ('claimed','pending') AND j.outcome='uncertain' AND j.reconciled_at IS NULL
         AND j.claim_digest=${row.tag} AND NOT pg_catalog.row_security_active(${regclass})
+        AND NOT EXISTS (SELECT 1 FROM ${table} held
+          WHERE held.pool=j.pool AND held.account=j.account
+          AND held.phase IN ('disconnecting','disconnected'))
         AND NOT EXISTS (SELECT 1 FROM ${table} newer
           WHERE newer.pool=j.pool AND newer.account=j.account AND newer.id<>j.id
           AND (newer.generation>j.generation OR

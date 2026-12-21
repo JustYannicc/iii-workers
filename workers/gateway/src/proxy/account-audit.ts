@@ -17,6 +17,7 @@ import { snapshotPerStatement } from "../routing/drain.ts";
 import { anyProvider } from "../routing/types.ts";
 import type { RouterOptions, Slot } from "../routing/types.ts";
 import { AccountBlocked } from "./account-blocked.ts";
+import { disconnectJournal, disconnectSchema } from "./account-disconnect.ts";
 import {
   abandonUnsent,
   journalTable,
@@ -128,6 +129,7 @@ const initialize = (token: Generation, managed: boolean) =>
     // The router may not have initialized its state yet. Bootstrap beside the lease.
     const journal = yield* journalTable(managed ? "bootstrap" : "lease");
     yield* prepareJournal(journal);
+    yield* disconnectSchema(journal);
     yield* checkProducer(journal);
     // Draining was never permitted to send. Only pending could have sent.
     yield* sql`UPDATE ${journal.table} SET phase='abandoned', outcome='abandoned', resolved_at=clock_timestamp()
@@ -137,7 +139,7 @@ const initialize = (token: Generation, managed: boolean) =>
     const abandoned = yield* sql<{ operation: VaultOperation }>`
       UPDATE ${journal.table} SET outcome='uncertain', resolved_at=clock_timestamp(),
       phase=CASE WHEN claim_digest IS NOT NULL THEN 'claimed' ELSE phase END
-      WHERE pool=${token.pool} AND generation < ${token.generation} AND outcome IS NULL
+      WHERE pool=${token.pool} AND generation < ${token.generation} AND outcome IS NULL AND phase <> 'disconnecting'
       RETURNING operation`;
     for (const { operation } of abandoned) {
       if (operation !== "refresh") {
@@ -194,7 +196,7 @@ export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
       account: string;
     }>`SELECT DISTINCT account FROM ${sql.literal(journal.schema)}.pool_account_audit
       WHERE pool=${pool}
-      AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
+      AND (phase='disconnected' OR outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
     return rows.map(({ account }): Slot => ({
       provider: anyProvider,
       account,
@@ -243,21 +245,36 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
     const mode = drain ? "route" : "lease";
     yield* transaction(initialize(token, drain !== undefined));
 
-    const isAvailable = (account: string) =>
+    const access = (account: string) =>
       transaction(
         Effect.gen(function* checkAccount() {
           const journal = yield* journalTable(mode);
           yield* checkProducer(journal);
-          const rows = yield* sql`SELECT 1 FROM ${journal.table}
+          const rows = yield* sql<{
+            phase: string;
+          }>`SELECT phase FROM ${journal.table}
           WHERE pool=${token.pool} AND account=${account}
-          AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
-          return rows.length === 0;
+          AND (phase='disconnected' OR outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
+          if (rows.some((row) => row.phase !== "disconnected")) {
+            return "blocked" as const;
+          }
+          return rows.length
+            ? ("disconnected" as const)
+            : ("available" as const);
         })
       );
 
+    const isAvailable = (account: string) =>
+      access(account).pipe(Effect.map((state) => state !== "blocked"));
     const available = (account: string) =>
-      isAvailable(account).pipe(
-        Effect.flatMap((ok) => (ok ? Effect.void : blocked))
+      access(account).pipe(
+        Effect.flatMap((state) =>
+          state === "blocked"
+            ? blocked
+            : Effect.succeed(
+                state === "disconnected" ? ("disconnected" as const) : undefined
+              )
+        )
       );
 
     // The callback must check ownership at dispatch and keep SDK payload
@@ -267,7 +284,8 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
       operation: VaultOperation,
       swap: Effect.Effect<"applied" | "failed" | "denied" | "abandoned", E, R>,
       refresh?: RefreshStep,
-      disconnected?: AbortSignal
+      disconnected?: AbortSignal,
+      fromMarker = false
     ) =>
       Effect.gen(function* auditedReplacement() {
         // A journal without a drain accepts a refresh without steps; the
@@ -289,6 +307,12 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
             // Read after the route lock, before either consuming a claim
             // or creating an intent. The lock lasts through commit.
             yield* checkGrant(token.pool, account, drain);
+            const [hold] = yield* sql`SELECT 1 FROM ${journal.table}
+              WHERE pool=${token.pool} AND account=${account}
+              AND (phase='disconnecting' OR (phase='disconnected' AND ${operation !== "account.sign_in" || !fromMarker}))`;
+            if (hold) {
+              return yield* blocked;
+            }
             if (refresh?.step === "commit") {
               // The claim already excludes this slot. Consume it atomically
               // so two commits cannot both enter the external swap.
@@ -326,7 +350,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
             (id,pool,generation,account,operation,phase)
             VALUES (${created},${token.pool},${token.generation},${account},${operation},${drain ? "draining" : "pending"})
             ON CONFLICT (pool,account)
-            WHERE outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL)
+            WHERE phase <> 'disconnecting' AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))
             DO NOTHING RETURNING id`;
             if (rows.length !== 1) {
               return yield* blocked;
@@ -381,6 +405,10 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
             if (rows.length !== 1) {
               return yield* blocked;
             }
+            if (operation === "account.sign_in" && outcome === "applied") {
+              yield* sql`UPDATE ${journal.table} SET phase='superseded'
+                WHERE pool=${token.pool} AND account=${account} AND phase='disconnected'`;
+            }
             if (operation !== "refresh" && outcome !== "denied") {
               yield* recordAdminAudit({ operation, outcome });
             }
@@ -390,7 +418,21 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
           return yield* blocked;
         }
       });
-    return { available, isAvailable, perform };
+    const disconnect = disconnectJournal(
+      token,
+      drain,
+      transaction,
+      checkProducer
+    );
+    return { available, isAvailable, perform, disconnect };
   });
 
-export type AccountAudit = Effect.Success<ReturnType<typeof accountAudit>>;
+export type AccountAudit = Pick<
+  Effect.Success<ReturnType<typeof accountAudit>>,
+  "isAvailable" | "perform"
+> & {
+  readonly available: (
+    account: string
+  ) => Effect.Effect<undefined | "disconnected", unknown>;
+  readonly disconnect?: ReturnType<typeof disconnectJournal>;
+};

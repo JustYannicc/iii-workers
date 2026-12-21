@@ -148,6 +148,7 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.sendSnapshot(w, r)
 		return
 	case "/slots", "/vault-ready":
+		w.Header().Set("X-Pool-Empty", "pool-v1")
 		if r.URL.Path == "/vault-ready" {
 			ticket := r.Header.Get("X-Pool-Probe")
 			if len(r.Header.Values("X-Pool-Probe")) > 1 || ticket != "" && !digest.MatchString(ticket) || !p.checkRecords(r.Context(), ticket) {
@@ -200,6 +201,12 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/sign-in/forget":
+		if string(body) == "{}" && len(r.Header.Values("X-Pool-Account")) == 1 && a.forget(r.Context()) {
+			w.Header().Set("X-Pool-Empty", "pool-v1")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 	case "/sign-in/pending":
 		if in.Session == "" && in.Callback == "" {
 			if pending, e := a.signInPending(); e == nil {

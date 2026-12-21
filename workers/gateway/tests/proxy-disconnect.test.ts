@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+import { Deferred, Effect, Fiber } from "effect";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { test } from "vitest";
+
+import { account, arrange, run } from "./proxy-drain-fixture.ts";
+
+const actor = randomUUID();
+const applied = Effect.succeed("applied" as const);
+const work = () => {
+  const recorded: string[] = [];
+  const cuts: string[] = [];
+  const request = {
+    account,
+    actor,
+    stopping: () => false,
+    pending: false,
+    cut: () => {
+      cuts.push(account);
+    },
+    forget: Effect.void,
+    clear: Effect.void,
+    record: (who: string) =>
+      Effect.sync(() => {
+        recorded.push(who);
+      }),
+  };
+  return { request, recorded, cuts };
+};
+
+test("a timed-out disconnect keeps routing closed until a confirmed new sign-in", async () => {
+  await run(
+    Effect.gen(function* cutoff() {
+      const { request, recorded, cuts } = work();
+      const { admit, audit, router, principal, drain, exclusions, poll } =
+        yield* arrange(false);
+      const ticket = yield* admit;
+      const clearing = yield* Effect.forkChild(
+        audit.disconnect({ ...request, clear: Effect.die("live ticket") })
+      );
+      yield* Deferred.await(poll);
+      assert.deepEqual(cuts, [account]);
+      assert.equal(
+        (yield* Effect.flip(router.checkDispatch(ticket, principal, "version")))
+          .reason,
+        "capacity"
+      );
+      yield* TestClock.adjust(drain.drainMs);
+      assert.equal(yield* Fiber.join(clearing), "disconnecting");
+      assert.equal(yield* audit.isAvailable(account), false);
+      yield* router.finish(ticket, { kind: "never_dispatched" });
+      yield* Effect.flip(audit.perform(account, "account.sign_in", applied));
+      assert.equal(
+        yield* audit.disconnect({ ...request, actor: randomUUID() }),
+        "disconnected"
+      );
+      assert.deepEqual(recorded, [actor]);
+      assert.equal(
+        yield* audit.disconnect({
+          ...request,
+          clear: Effect.die("second clear"),
+        }),
+        "disconnected"
+      );
+      assert.deepEqual(recorded, [actor]);
+      assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
+      yield* Effect.flip(
+        audit.perform(account, "account.sign_in", Effect.succeed("failed"))
+      );
+      assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
+      yield* audit.perform(
+        account,
+        "account.sign_in",
+        applied,
+        undefined,
+        undefined,
+        true
+      );
+      assert.deepEqual(yield* exclusions, []);
+      assert.equal((yield* admit).account, account);
+    })
+  );
+});
+
+test.each(["claim", "uncertain"])(
+  "a clear supersedes a prior %s only after readback and audit commit",
+  async (prior) => {
+    await run(
+      Effect.gen(function* quarantined() {
+        const { request, recorded } = work();
+        const { audit, exclusions, token } = yield* arrange(false);
+        const sql = yield* SqlClient.SqlClient;
+        const digest = "a".repeat(64);
+        yield* prior === "claim"
+          ? audit.perform(account, "refresh", applied, {
+              step: "claim",
+              digest,
+            })
+          : Effect.flip(
+              audit.perform(account, "account.sign_in", Effect.fail("lost"))
+            );
+        assert.equal(
+          yield* audit.disconnect({
+            ...request,
+            clear: Effect.fail("unconfirmed"),
+          }),
+          "disconnecting"
+        );
+        assert.equal(
+          yield* audit.disconnect({
+            ...request,
+            record: () => Effect.fail("offline"),
+          }),
+          "disconnecting"
+        );
+        const history = sql`SELECT phase,outcome,reconciled_at IS NOT NULL AS reconciled FROM pool_account_audit
+    WHERE pool=${token.pool} AND account=${account} AND operation<>'account.retire'`;
+        assert.deepEqual(yield* history, [
+          {
+            phase: prior === "claim" ? "claimed" : "pending",
+            outcome: prior === "claim" ? null : "uncertain",
+            reconciled: false,
+          },
+        ]);
+        yield* Effect.flip(
+          audit.perform(account, "refresh", applied, { step: "commit", digest })
+        );
+        assert.deepEqual(recorded, []);
+        assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
+        assert.equal(yield* audit.disconnect(request), "disconnected");
+        assert.deepEqual(yield* history, [
+          {
+            phase: prior === "claim" ? "claimed" : "pending",
+            outcome: "uncertain",
+            reconciled: true,
+          },
+        ]);
+        assert.deepEqual(
+          yield* sql`SELECT outcome FROM events_admin_outbox WHERE operation='account.retire'`,
+          [{ outcome: "applied" }]
+        );
+        assert.deepEqual(recorded, [actor]);
+        assert.equal(yield* audit.isAvailable(account), true);
+      })
+    );
+  }
+);
+
+test("the journal never abandons a disconnect when the owner stops", async () => {
+  await run(
+    Effect.gen(function* replace() {
+      const { request } = work();
+      const { audit, takeover, rows } = yield* arrange(false);
+      yield* Effect.flip(
+        audit.disconnect({ ...request, stopping: () => true })
+      );
+      assert.deepEqual(yield* rows, []);
+      yield* Effect.exit(
+        audit.disconnect({ ...request, forget: Effect.interrupt })
+      );
+      const successor = yield* takeover;
+      assert.equal(yield* successor.isAvailable(account), false);
+      assert.deepEqual(yield* rows, [
+        { phase: "disconnecting", outcome: null },
+      ]);
+    })
+  );
+});

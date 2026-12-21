@@ -109,7 +109,7 @@ const exercise = (operation: VaultOperation, fault: Fault, ttlMs = 30_000) =>
     const outcomes: string[] = [];
     // Stands in for the journal: one intent at a time, outcome recorded.
     const audit: AccountAudit = {
-      available: () => Effect.void,
+      available: () => Effect.undefined,
       isAvailable: () => Effect.succeed(true),
       perform: (_account, _operation, swap) =>
         Effect.gen(function* recordIntent() {

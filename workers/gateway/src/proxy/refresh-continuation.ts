@@ -76,5 +76,13 @@ export const refreshContinuations = () => {
       return "swapped";
     });
 
-  return { hold, submit };
+  // The durable disconnect hold rejects every subsequent commit. Release
+  // the waiting runtime task even if the proxy never comes back.
+  const cancel = (account: string) => {
+    const entry = waiting.get(account);
+    if (entry) {
+      Deferred.doneUnsafe(entry.next, Effect.interrupt);
+    }
+  };
+  return { hold, submit, cancel };
 };

@@ -99,7 +99,7 @@ func (a *slot) start(ctx context.Context, session string) (string, error) {
 		return "", blocked
 	}
 	version, current, err := a.read(ctx)
-	if err != nil || version != "empty" && (current.Access == "" || current.Refresh == "") {
+	if err != nil || !vacant(version) && (current.Access == "" || current.Refresh == "") {
 		return "", blocked
 	}
 	nonce := make([]byte, 32)

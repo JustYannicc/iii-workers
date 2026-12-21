@@ -67,7 +67,7 @@ const send =
 interface Setup {
   readonly service?: boolean;
   readonly current?: string;
-  readonly available?: Effect.Effect<void, LeaseLost>;
+  readonly available?: Effect.Effect<undefined, LeaseLost>;
   readonly isAvailable?: Effect.Effect<boolean, LeaseLost>;
   readonly holds?: (forMs: number) => Effect.Effect<void, Refused>;
   readonly onResolve?: Effect.Effect<void>;
@@ -89,7 +89,7 @@ const vault = (setup: Setup = {}) =>
     const performed: string[] = [];
     const state = { swaps: 0, performed };
     const audit: AccountAudit = {
-      available: () => setup.available ?? Effect.void,
+      available: () => setup.available ?? Effect.undefined,
       isAvailable: () => setup.isAvailable ?? Effect.succeed(true),
       perform: (_account, operation, swap) =>
         Effect.gen(function* recordIntent() {

@@ -122,6 +122,7 @@ test("readiness compares opaque slot identities and flags before accepting grant
   const slots = [a, b];
   const probe = randomBytes(32).toString("hex");
   const probes: (string | string[] | undefined)[] = [];
+  let compatible = false;
   let ready = false;
   const server = createServer((req, res) => {
     if (req.url === "/vault-ready") {
@@ -132,6 +133,14 @@ test("readiness compares opaque slot identities and flags before accepting grant
       req.method !== "POST"
     ) {
       res.writeHead(403);
+      res.end();
+      return;
+    }
+    if (compatible) {
+      res.setHeader("x-pool-empty", "pool-v1");
+    }
+    if (req.url === "/sign-in/forget") {
+      res.writeHead(req.headers["x-pool-account"] === b.account ? 204 : 403);
       res.end();
       return;
     }
@@ -154,6 +163,13 @@ test("readiness compares opaque slot identities and flags before accepting grant
       a,
     ]);
     assert.equal(await client.matchesSlots(), true);
+    const signal = AbortSignal.timeout(5000);
+    assert.equal(await client.supportsDisconnect(signal), false);
+    assert.equal(await client.forget(b.account, signal), false);
+    compatible = true;
+    assert.equal(await client.supportsDisconnect(signal), true);
+    assert.equal(await client.forget(b.account, signal), true);
+    assert.equal(await client.forget(a.account, signal), false);
     assert.equal(await client.vaultReady(), false);
     assert.deepEqual(await client.accounting(), []);
     ready = true;
@@ -172,6 +188,7 @@ test("readiness compares opaque slot identities and flags before accepting grant
       ].map(async (invalid) => {
         const mismatched = proxyClient(socket, key, invalid);
         assert.equal(await mismatched.matchesSlots(), false);
+        assert.equal(await mismatched.supportsDisconnect(signal), false);
         assert.equal(await mismatched.vaultReady(), false);
       })
     );
