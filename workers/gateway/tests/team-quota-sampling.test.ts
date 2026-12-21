@@ -89,6 +89,20 @@ test("connected quota needs every expected bucket exactly once", () => {
   assert.ok(!accepts([slot], [{ ...route, connected: false }]));
 });
 
+test("a slot that could not rotate keeps its balances, so its buckets are checked like a connected slot's", () => {
+  const notRotated = [{ ...capability, status: "not_rotated" as const }];
+  assert.ok(accepts([slot], [route], notRotated));
+  assert.ok(!accepts([slot], [{ ...route, windows: [] }], notRotated));
+  assert.ok(
+    !accepts(
+      [{ ...slot, models: [{ ...model, buckets: ["minute", "day"] }] }],
+      [route],
+      notRotated
+    )
+  );
+  assert.ok(!accepts([slot], [{ ...route, connected: false }], notRotated));
+});
+
 test("a router omission alone cannot establish that a model is disabled", () => {
   const other = { ...route, model: "v2" };
   const routes = [route, other];

@@ -95,6 +95,13 @@ export const captureUnavailable = (token: Generation, cadence?: Cadence) =>
     )
   );
 
+/** A slot whose balances Watch keeps: connected and serving. A `not_rotated`
+ * slot still serves on its old credential and the gateway still routes to it,
+ * so it reads exactly as `connected`. Only the proxy's own capability answer
+ * tells the two apart; nothing Watch stores or publishes may. */
+export const keepsBalances = (status: string) =>
+  status === "connected" || status === "not_rotated";
+
 const observation = (route: Route, capabilities: readonly Capability[]) => {
   const matches = capabilities.filter(
     (row) => row.provider === route.provider && row.account === route.account
@@ -112,7 +119,7 @@ const observation = (route: Route, capabilities: readonly Capability[]) => {
       if (state.status === "disconnected") {
         return "disconnected";
       }
-      if (state.status === "connected" && route.connected) {
+      if (keepsBalances(state.status) && route.connected) {
         return "connected";
       }
     }
