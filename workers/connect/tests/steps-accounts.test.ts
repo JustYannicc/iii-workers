@@ -326,6 +326,47 @@ const ordinaryRecord = (service: string, account = "main") =>
 const ordinary = (service: string, account?: string) =>
   saveAccount(ordinaryRecord(service, account));
 
+const olderAccount = stepAccounts.set(accountKey(SERVICE, "Main"), {
+  account: "Main",
+  connected_at: "2025-01-01T00:00:00.000Z",
+  identity: IDENTITY,
+  service: SERVICE,
+  status: "needs_sign_in",
+});
+
+test("an older invalid label leaves the other accounts readable and both stores intact", async () => {
+  const steps = opened();
+  await signIn(steps);
+  success(await steps.run(ordinary("alpha")));
+  const expected = await listed(steps);
+  assert.equal(expected.length, 2);
+  assert.deepEqual(expected[1], phone);
+
+  success(await steps.run(olderAccount));
+  const stored = () => [
+    steps.world.records("connect.step-accounts"),
+    steps.world.records("connect.accounts"),
+  ];
+  const before = structuredClone(stored());
+  assert.deepEqual(await listed(steps), expected);
+  assert.deepEqual(await listed(steps, { service: SERVICE }), [phone]);
+  assert.deepEqual(await listed(steps, { needs_person: true }), []);
+  assert.deepEqual(stored(), before);
+  assert.ok(!eventText(steps.events).includes("Main"));
+});
+
+test("an invalid label alone cannot make another account the default", async () => {
+  const steps = opened();
+  success(await steps.run(olderAccount));
+  assert.deepEqual(await listed(steps), []);
+  success(await steps.run(ordinary(SERVICE, "old")));
+  const rows = await listed(steps);
+  assert.deepEqual(
+    rows.map((row) => [row.account, row.default]),
+    [["old", false]]
+  );
+});
+
 test("a shared label appears once in service order and the registered sign-in decides which record wins", async () => {
   const steps = opened();
   assert.ok("done" in (await signIn(steps)));
