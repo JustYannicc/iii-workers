@@ -5,6 +5,8 @@ import * as Schema from "effect/Schema";
 import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
+import { Reason } from "./pending-sources.ts";
+
 // The page shares the view with Watch without importing the function id.
 // `deficit`, `exhaustionAt`, `exactAt` and `unit` are null-only, incident kinds are the three
 // independent health checks, and the gateway refuses any answer that breaks that shape.
@@ -33,5 +35,32 @@ export const teamHealth = defineFunction({
   input: Schema.Struct({}),
   internal: true,
   output: healthView,
+  readOnly: true,
+});
+
+// The source module also defines its function id. Keep that out of the page
+// and check the incoming answer against the source's Status in panel-pool.
+const poolFields = Schema.Struct({
+  protocol: Schema.Literal(1),
+  ready: Schema.Boolean,
+  reason: Schema.optionalKey(Reason),
+});
+
+const poolStatus: Schema.Codec<typeof poolFields.Type> = Schema.StructWithRest(
+  poolFields,
+  [Schema.Record(Schema.String, Schema.Unknown)]
+).check(
+  Schema.isPropertyNames(Schema.Literals(Object.keys(poolFields.fields)))
+);
+
+export const teamPool = defineFunction({
+  callers: "app",
+  description:
+    "Whether the team pool is ready to serve requests, with its reason when unavailable.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::pool",
+  input: Schema.Struct({}),
+  internal: true,
+  output: poolStatus,
   readOnly: true,
 });

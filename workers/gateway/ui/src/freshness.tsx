@@ -11,6 +11,7 @@ export const Freshness = ({
   now,
   onRetry,
   error,
+  status,
 }: {
   observedAt: string | null;
   updating: boolean;
@@ -18,6 +19,7 @@ export const Freshness = ({
   now: number;
   onRetry: () => void;
   error?: string | null;
+  status?: string | undefined;
 }) => {
   const at = observedAt === null ? Number.NaN : Date.parse(observedAt);
   const known = Number.isFinite(at);
@@ -26,6 +28,7 @@ export const Freshness = ({
       className="gateway-ui-freshness"
       title={known ? `Updated ${formatMoment(at)}` : undefined}
     >
+      {status !== undefined && <span>{status}</span>}
       {known && (
         <span>
           Updated{" "}

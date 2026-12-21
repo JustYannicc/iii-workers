@@ -7,7 +7,7 @@ import { parse } from "yaml";
 
 import { expectedRegistrations } from "../../../scripts/registration.ts";
 import { isRecord, matches, ruleOf } from "../../../scripts/worker-shape.ts";
-import { teamHealth } from "../src/team/panels-contract.ts";
+import { teamHealth, teamPool } from "../src/team/panels-contract.ts";
 
 test("agent permissions name every personal and team gateway function", async () => {
   // The bundle check reads all exported contracts, including the team panels,
@@ -25,9 +25,11 @@ test("agent permissions name every personal and team gateway function", async ()
     []
   );
 
-  // The first matching rule wins, even if a later rule names Health explicitly.
-  const health = rules.find(
-    (rule) => rule !== undefined && matches(rule.pattern, teamHealth.id)
-  );
-  assert.equal(health?.deny, true);
+  // The first matching rule wins, even if a later rule names the function explicitly.
+  for (const panel of [teamHealth, teamPool]) {
+    const first = rules.find(
+      (rule) => rule !== undefined && matches(rule.pattern, panel.id)
+    );
+    assert.equal(first?.deny, true, panel.id);
+  }
 });

@@ -17,5 +17,5 @@ export const pageFor = <E>(
 };
 
 /** The team panels a page mounts: none on the personal page, nor while the mode is unknown. */
-export const teamPanelsFor = (page: Mounted): readonly "health"[] =>
-  page === "team" ? ["health"] : [];
+export const teamPanelsFor = (page: Mounted): readonly ("pool" | "health")[] =>
+  page === "team" ? ["pool", "health"] : [];

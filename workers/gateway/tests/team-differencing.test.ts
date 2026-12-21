@@ -267,9 +267,6 @@ const pendingCalls = (fn: string) =>
 
 // Not passed on by the gateway yet: each runs here once the gateway serves it.
 test.todo(
-  `pending pools::status: case 27 (no live counts reach the page) and its ${pendingCalls("pools::status")} calls`
-);
-test.todo(
   `pending ledger::usage::report: cases 1-9, 13-16, 28b and 28c, ${pendingCalls("ledger::usage::report")} calls`
 );
 test.todo(

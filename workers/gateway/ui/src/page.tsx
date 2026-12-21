@@ -34,6 +34,7 @@ import * as State from "./state.ts";
 import { HealthPanel } from "./team/health-panel.tsx";
 import { pageFor, teamPanelsFor } from "./team/mount.ts";
 import { OperatorPage } from "./team/page.tsx";
+import { PoolStatus } from "./team/pool-status.tsx";
 import type { AccountList, BalanceExplain, SignInProvider } from "./types.ts";
 
 const readError = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
@@ -271,6 +272,7 @@ export const GatewayPage = (props: PageRenderProps) => {
         <div className="gateway-ui-content">
           {page === "team" ? (
             <>
+              {teamPanelsFor(page).includes("pool") && <PoolStatus />}
               {teamPanelsFor(page).includes("health") && <HealthPanel />}
               <OperatorPage />
             </>

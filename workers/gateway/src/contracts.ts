@@ -30,6 +30,7 @@ export { poolMode } from "./pool-contracts.ts";
 export {
   TeamNotConfigured,
   teamHealth,
+  teamPool,
   UnexpectedTeamAnswer,
 } from "./team/panels-contract.ts";
 export { Turn, turn } from "./turn-contract.ts";
