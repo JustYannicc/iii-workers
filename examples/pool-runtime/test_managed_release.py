@@ -1,0 +1,234 @@
+"""Exercise the release handoff with a fake registry and no running services."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from managed import installed, release
+from managed.task_files import UID, check_plan
+import test_managed_task
+
+RUNTIME = "example.invalid/runtime@sha256:" + "1" * 64
+NAMES = installed.SERVICES
+
+
+def context(path, *_):
+    path.mkdir()
+    (path / "Dockerfile").write_text("test fixture")
+
+
+def commands(path):
+    path.mkdir()
+    for name in ("generation", "outbox", "database", "scope", "restore"):
+        (path / (name + ".mjs")).write_text("process.exit(2)")
+
+
+def engine_files(root):
+    root.mkdir(mode=0o700)
+    for name in ("state", "config", "vault", "data"):
+        (root / name).mkdir(mode=0o700)
+    for name in ("vault/vault.json", "tailscale.yaml", "secrets.key", "bootstrap"):
+        (root / name).write_bytes(b"fixture")
+        (root / name).chmod(0o600)
+
+
+def render(root, images, limits=None):
+    if limits is None:
+        limits = {role: {"cpus": 0.5, "memoryMiB": 64} for role in NAMES}
+    with patch.dict(UID, engine=os.geteuid()):
+        return installed.base(images, "onepassword", root, "https://example.org", limits)
+
+
+class Release(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.stage = self.root / "stage"
+        self.archive = self.root / "release.tar.gz"
+        self.engine = self.root / "engine"
+        engine_files(self.engine)
+        self.args = argparse.Namespace(output=self.stage, runtime=RUNTIME, backend="onepassword",
+                                       vault="test", iii=None, tailscale=None, tailscale_sha256=None,
+                                       archives=None, receipts=None, proxy=None)
+        with patch.object(release, "stage_engine", context), patch.object(release, "stage_proxy", context), \
+                patch.object(release, "stage_worker", context), patch.object(release, "stage_commands", commands):
+            self.checksum = release.stage(self.args)
+        self.args = argparse.Namespace(output=self.archive, stage=self.stage, sha256=self.checksum,
+                                       repository="example.invalid/private")
+
+    def publish(self, digit):
+        def registry(args, **kwargs):
+            self.assertEqual(args[:3], ["docker", "buildx", "build"])
+            self.assertIn("RUNTIME=" + RUNTIME, args)
+            self.assertIn("linux/arm64", args)
+            self.assertIn("push-by-digest=true", args[args.index("--output") + 1])
+            path = args[args.index("--metadata-file") + 1]
+            self.assertEqual(path.name, args[-1].name)
+            path.write_text(json.dumps({"containerimage.digest": "sha256:" + digit * 64}))
+
+        with patch.object(subprocess, "run", side_effect=registry) as run:
+            checksum = release.publish(self.args)
+            self.assertEqual(run.call_count, len(NAMES))
+            self.assertEqual(checksum, release.digest(self.args.output))
+        return checksum
+
+    def install(self, path, directory):
+        with tarfile.open(path) as archive:
+            for item in archive:
+                self.assertTrue(item.isfile() or item.isdir())
+                if item.isfile():
+                    target = directory / item.name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(archive.extractfile(item).read())
+        recovery = directory / "recovery"
+        entry = recovery / "workers/pools/src/restore/command.mjs"
+        self.assertTrue(entry.is_file())
+        self.assertIn(entry.relative_to(recovery).as_posix(), (recovery / "restore.mjs").read_text())
+        for name in ("access", "telemetry", "telemetry-with-tools", "restart"):
+            sql = Path("packages/pool-restore/examples") / (name + ".sql")
+            self.assertEqual((entry.parent / "../../../.." / sql).read_bytes(),
+                             (release.HERE.parents[2] / sql).read_bytes())
+        supervisor = (directory / "managed/supervisor.md").read_text()
+        for name in ("access", "pools", "proxy", "watch"):
+            self.assertIn(f"../guides/{name}.md", supervisor)
+            self.assertTrue((directory / "guides" / (name + ".md")).is_file())
+        guide = (directory / "recovery/README.md").read_text()
+        for name in ("reader.sql", "enable-reader.sql"):
+            self.assertTrue((directory / "recovery/examples" / name).is_file())
+            self.assertIn("psql -X -v ON_ERROR_STOP=1 -f recovery/examples/" + name, guide)
+        self.assertIn("node recovery/restore.mjs check", guide)
+        self.assertFalse((directory / "commands/restore.mjs").exists())
+        self.assertTrue((directory / "commands/database.mjs").is_file())
+        self.assertFalse((directory / "engine").exists())
+        self.assertFalse((directory / "workers").exists())
+        result = subprocess.run([sys.executable, "-IBS", "managed/installed.py", "start", "--help"],
+                                cwd=directory, capture_output=True, check=True)
+        self.assertIn(b"--limits", result.stdout)
+        return installed.read_json(directory / "release.json")["images"]
+
+    def test_clean_install_and_select_previous_release(self):
+        first = self.publish("a")
+        self.args.output = self.root / "next.tar.gz"
+        second = self.publish("b")
+        self.assertNotEqual(first, second)
+        for digit, path in (("b", self.args.output), ("a", self.archive)):
+            images = self.install(path, self.root / digit)
+            self.assertEqual(set(images), set(NAMES))
+            for name in NAMES:
+                self.assertEqual(images[name], f"example.invalid/private/{name}@sha256:" + digit * 64)
+            base = render(self.engine, images)["services"]
+            self.assertEqual(base["engine"]["image"], images["engine"])
+            state = next(item for item in base["engine"]["volumes"]
+                         if item["target"] == "/opt/pool/project/data")
+            self.assertEqual(state["source"], str(self.engine / "data"))
+            self.assertFalse(state["read_only"])
+            self.assertNotIn("image", base["pools"])
+            self.assertFalse(any("ports" in service for service in base.values()))
+            self.assertFalse(any("volumes" in base[name] for name in NAMES if name != "engine"))
+
+    def test_installed_start_uses_release_pins_and_forwards_supervisor_exit(self):
+        self.publish("e")
+        root = self.root / "installed"
+        pins = self.install(self.archive, root)
+        limits = self.root / "limits.json"
+        limits.write_text(json.dumps({name: {"cpus": 1, "memoryMiB": 128} for name in NAMES}))
+        args = ["installed.py", "start", "--limits", str(limits), "--engine", str(self.engine),
+                "--origin", "https://example.org", "--pool", "example",
+                "--task", str(self.root / "task"), "--inputs", str(self.root / "inputs")]
+
+        def launch(argv):
+            self.assertEqual(argv[0], "--base")
+            services = installed.read_json(Path(argv[1]))["services"]
+            self.assertEqual(services["watch"]["image"], pins["watch"])
+            self.assertEqual(services["pools"]["environment"]["POOL_SECRETS_BACKEND"], "onepassword")
+            self.assertEqual(os.environ["POOLS_IMAGE"], pins["pools"])
+            self.assertNotIn("--sampling-inputs", argv)
+            return 1
+
+        with patch.object(sys, "argv", args), patch.object(installed, "HERE", root / "managed"), \
+                patch.object(installed.launch, "main", launch), patch.dict(UID, engine=os.geteuid()), \
+                patch.dict(os.environ, POOLS_IMAGE="wrong"), \
+                patch.object(subprocess, "check_output", return_value=b"v26.15.0"):
+            self.assertEqual(installed.main(), 1)
+
+    @unittest.skipUnless(os.environ.get("LINUX_NODE"), "Linux peer CI has the pinned build tools")
+    def test_host_commands_run_outside_the_checkout(self):
+        path = self.root / "detached"
+        release.stage_host(path)
+        for name, status, refusal in (
+            ("database", 2, "Choose init"),
+            ("generation", 1, "No verified live generation"),
+            ("scope", 1, "Check the pool name"),
+            ("outbox", 1, "Audit outbox check failed"),
+            ("restore", 2, "Choose capture"),
+        ):
+            command = path / ("recovery" if name == "restore" else "commands") / (name + ".mjs")
+            result = subprocess.run([os.environ["LINUX_NODE"], command],
+                                    cwd=path, env={"PATH": os.defpath}, capture_output=True,
+                                    text=True, timeout=10)
+            self.assertEqual(result.returncode, status, name)
+            self.assertIn(refusal, result.stderr, name)
+            self.assertFalse(result.stdout)
+
+    def test_refuse_changes_before_build(self):
+        for path in (self.stage / "host/commands/database.mjs", self.stage / "proxy/Dockerfile"):
+            original = path.read_bytes()
+            path.write_bytes(b"changed")
+            with patch.object(release, "build") as build, self.assertRaises(ValueError):
+                release.publish(self.args)
+            build.assert_not_called()
+            path.write_bytes(original)
+        (self.stage / "extra").symlink_to(self.engine)
+        with self.assertRaises(ValueError):
+            release.publish(self.args)
+        self.assertFalse(self.archive.exists())
+
+    def test_incomplete_image_set_never_releases(self):
+        with self.assertRaises(ValueError):
+            self.publish("x")
+        with patch.object(release, "build", side_effect=[RUNTIME, RuntimeError]), self.assertRaises(RuntimeError):
+            release.publish(self.args)
+        self.assertFalse(self.archive.exists())
+
+    def test_origin_matches_the_canonical_https_form(self):
+        images = {name: RUNTIME for name in NAMES}
+        sizes = {name: {"cpus": 1, "memoryMiB": 128} for name in NAMES}
+        with patch.dict(UID, engine=os.geteuid()):
+            for suffix in ("/", ":443", ":0", ":65536", "?query", "#fragment"):
+                with self.assertRaises(ValueError):
+                    installed.base(images, "onepassword", self.engine, "https://example.org" + suffix, sizes)
+
+    def test_require_limits_and_private_restored_engine_inputs(self):
+        images = {name: RUNTIME for name in NAMES}
+        with self.assertRaises(ValueError):
+            render(self.engine, images, {})
+        for name in ("vault/vault.json", "secrets.key", "bootstrap", "tailscale.yaml"):
+            source = self.engine / name
+            source.chmod(0o640)
+            with self.assertRaises(ValueError):
+                render(self.engine, images)
+            source.chmod(0o600)
+        (self.engine / "vault/vault.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            render(self.engine, images)
+
+    @unittest.skipUnless(os.environ.get("LINUX_III"), "Linux peer CI renders the real Compose merge")
+    def test_compose_merge_without_starting_services(self):
+        fixture = test_managed_task.TaskFiles()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        additions = fixture.prepare()
+        images = {name: RUNTIME for name in NAMES}
+        fixture.base.write_text(json.dumps(render(self.engine, images)))
+        fixture.driver.host["POOLS_IMAGE"] = images["pools"]
+        config = json.loads(fixture.driver.dc("config", "--format", "json", timeout=15))
+        self.assertEqual(check_plan(config, additions, fixture.task), "onepassword")
+        for name in NAMES:
+            self.assertEqual(config["services"][name]["image"], images[name])

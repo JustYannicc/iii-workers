@@ -12,7 +12,7 @@ from managed.task_files import MANAGER, WORKERS, check_plan, prepare
 from supervise import validate_report_zone
 
 HERE = Path(__file__).resolve().parent
-SETUP = HERE.parents[2] / "workers/pools/src/setup"
+COMMANDS = HERE.parent / "commands"
 SOCKET = ["python3", "-IBS", "/opt/pool/socket_access.py"]
 ROLES = {"grant-enrollment": "access", "link-enrollment": "watch", "grant-sampling": "writer"}
 
@@ -65,7 +65,11 @@ class DockerTask:
         return command("docker", *args, timeout=timeout, env=self.host, stopping=self.probe_stop)
 
     def setup(self, script, *args, role="writer", timeout=10):
-        return command("node", SETUP / script, *args, timeout=timeout, stopping=self.probe_stop, env={
+        if (HERE.parent / "release.json").is_file():
+            entry = COMMANDS / Path(script).with_suffix(".mjs")
+        else:
+            entry = HERE.parents[2] / "workers/pools/src/setup" / script
+        return command("node", entry, *args, timeout=timeout, stopping=self.probe_stop, env={
             "PATH": self.host["PATH"], "POOL_NAME": self.pool,
             "POOL_OWNER_FILE": str(self.task / "owner"),
             "POOL_DATABASE_URL_FILE": str(self.task / (role + ".dsn")),
