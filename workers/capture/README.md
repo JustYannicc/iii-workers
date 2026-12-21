@@ -22,7 +22,7 @@ environment:
   CAPTURE_BUCKET: files
 ```
 
-Set `CAPTURE_ALLOWED_LOGIN` in the environment Compose reads. Leaving it empty keeps the listener off. Point private Tailscale Serve at `127.0.0.1:8765` and follow the proxy and disk requirements under Configuration. Back up state and storage together. The worker’s data directory holds temporary files only.
+Set `CAPTURE_ALLOWED_LOGIN` in the environment Compose reads. Leaving it empty keeps the listener off. For the TCP example above, point private Tailscale Serve at `127.0.0.1:8765`. Check [who can reach the listener](#who-can-reach-the-listener) before enabling it. Back up state and storage together. The worker’s data directory holds temporary files only.
 
 ## Quickstart
 
@@ -40,11 +40,24 @@ This reports the protocol version and speech function name. It does not start a 
 
 Saving works while the model is unavailable. The first line or a voice label stands in until a title is saved. A new transcript replaces a caption-only title. The job resumes on startup, new saves and setting changes, and retries pending work after 15 idle minutes. The worker stops after two unusable model answers per note, even across restarts. A new transcript gets a fresh budget. Router outages, unavailable accounts, timeouts, adapter errors and failed title writes delay the next attempt by 15 minutes, doubling up to 24 hours on repeated failures. Changing the model or older-note setting can clear the delay once per note in a rolling hour. The two-answer limit still applies. Long titles are shortened locally at grapheme boundaries. Turning the setting off stops new generations and keeps existing titles. Transcription is still an explicit request.
 
-Configure the trusted device boundary at deployment. `CAPTURE_ALLOWED_LOGIN` enables the listener for exactly one Tailscale login. Without a login the listener is off. By default it listens on `127.0.0.1` at `CAPTURE_PORT`. Expose only /v1 over private Tailscale Serve HTTPS. The proxy must remove client-supplied identity headers and authenticate the user. Local processes on the host are trusted. Do not use a public proxy or Funnel. `CAPTURE_BUCKET` selects a persistent storage bucket, default `files`. Keep it stable for the lifetime of the index.
+`CAPTURE_BUCKET` selects a persistent storage bucket, default `files`. Keep it stable for the lifetime of the index.
 
-For a Unix socket instead of TCP, set `CAPTURE_SOCKET` to a short absolute path such as `/run/capture/devices.sock`. This takes precedence over `CAPTURE_PORT`. Use a dedicated local directory that supports hard links, owned by the worker and writable only by that user. Create it before startup. Keep the directory path to 80 bytes or fewer for portability. The socket defaults to mode `0600`. Set `CAPTURE_SOCKET_MODE` to three or four octal digits up to `0777` to change it. A failed socket start never falls back to TCP.
+### Who can reach the listener
 
-The worker replaces a stale socket it owns only after a refused connection. An active listener, an inconclusive probe or a different file at the path stops startup. The worker reserves names starting with `.cap-t` and `.cap-g` for temporary sockets in that directory. It cleans up abandoned temporary sockets on startup and removes its own socket on shutdown.
+The device listener stays off when `CAPTURE_ALLOWED_LOGIN` is missing or blank. It accepts exactly one `Tailscale-User-Login` header matching that login, ignoring case and surrounding whitespace. Use private Tailscale Serve HTTPS on the tailnet only. Serve removes incoming identity headers and supplies the connecting user’s login. Tagged devices and Funnel requests get no user login and Capture returns 403. Never publish Capture through Funnel.
+
+**Anyone who can connect directly to the listener can supply the login header.** Restrict access to the backend as well as the HTTPS endpoint. Mount Serve at `/` on a dedicated HTTPS port so it preserves the `/v1/...` paths.
+
+- **TCP (default).** Capture listens on `127.0.0.1` at `CAPTURE_PORT`. Other local users and containers sharing the host network can reach that port. With Tailscale userspace networking, connections to the node’s tailnet address can also be forwarded to the same loopback port. Keep the backend port out of tailnet grants and allow only the Serve HTTPS port.
+- **Unix socket (optional).** Set `CAPTURE_SOCKET` to a short absolute path such as `/run/capture/devices.sock`. This selects the socket even when `CAPTURE_PORT` is set. A failed start never falls back to TCP. Configure Serve with a Unix socket target such as `unix:/run/capture/devices.sock`. The proxy must be able to traverse the directory and connect to the socket.
+
+Create a dedicated local directory that supports hard links, owned by the worker’s user and writable only by that user. Keep the directory path to 80 bytes or fewer for portability. The socket defaults to mode `0600`. Set `CAPTURE_SOCKET_MODE` to three or four octal digits up to `0777` to change it. Restrict directory traversal to trusted users too, since socket permissions vary by platform. Treat the worker’s user, root and every process allowed to connect as trusted.
+
+**Stop the old listener before starting a replacement.** If the socket accepts a connection, the probe is inconclusive or the path holds a different file type, startup stops. Capture replaces a socket only if its user owns it, the connection is refused and the device and inode still match. Two rare cases can make a live socket look stale. On macOS a full connection queue can cause a refusal. A filesystem can also reuse the same inode between checks.
+
+Reserve names beginning with `.cap-t` and `.cap-g` in this directory for temporary sockets. Capture cleans up abandoned temporary sockets on startup and removes its own socket on shutdown.
+
+### Disk and download limits
 
 Set `CAPTURE_DATA_DIR` to a private, disk-backed directory writable by the worker. The default is `data/capture` under its working directory. With the device listener enabled, startup creates the directory if needed and verifies a private file can be opened, unlinked and written. An existing directory must belong to the worker and have mode 0700. A failed check stops startup without falling back to system temporary storage. Device detail and legacy history keep up to 2 MiB of encoded JSON in memory. Larger responses need temporary space for the complete JSON. If the directory is unavailable or full after startup, history and detail responses larger than 2 MiB return 503 and smaller responses still work. The worker unlinks each file before writing any content and closes it when the transfer ends. Keep this directory off memory-backed filesystems.
 
@@ -78,4 +91,25 @@ Keep the byte limit below the disk and memory space available to the worker. The
 
 ## Permissions
 
-Only the worker and its console page call the content functions. The device listener checks the login separately. Original bytes travel over signed storage URLs. Keep request payload tracing off. The private state index holds references to originals, samples, transcripts and titles. Back up the state and storage data together. The first preview of an older large note streams it through a digest check and stores a reusable sample. Device detail and the legacy list verify each referenced object before sending a response. The device needs enough memory for the opened note.
+The worker’s agent permissions expose only `capture::status`, which returns no capture content.
+
+### Who can read captures
+
+- **Devices** can read history, detail and original audio through the [device listener](#who-can-reach-the-listener). Its login check is separate from engine permissions.
+- **Console and engine.** `capture::get`, `capture::recent`, `capture::put` and `capture::transcribe` use `callers: "app"`. This admits Capture itself and any engine connection identified as a console browser. Pages in the same tab share that identity. Restrict access to the console and worker port.
+- **Storage.** The private state index holds references to originals, samples, transcripts and titles. The objects in `CAPTURE_BUCKET` contain readable text and audio. Hashed names and signed transfers do not isolate the bucket from other workers with storage access. Restrict bucket access and protect signed URLs, backups and logs. Keep request payload tracing off.
+
+The first preview of an older large note streams it through a digest check and stores a reusable sample. Device detail and the legacy list verify each referenced object before sending a response. The device needs enough memory for the opened note.
+
+## Rollback
+
+**Run `compose::remove` first** in the running Compose project before reverting to a definition without Capture. Removing an entry from a separate deployment file can leave the old worker running.
+
+```sh
+iii call compose::remove worker=capture
+iii call compose::status
+```
+
+Wait for removal to finish and confirm Capture is no longer running before applying the previous definition. Retire the Serve route before reusing its target. Keep pending items on devices.
+
+Preserve the state index and storage bucket together. If restoring from backup, restore both from the same point in time. A missing object can make detail or history return 503.
