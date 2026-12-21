@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Option, Schema } from "effect";
+import { Cause, Context, Effect, Exit, Fiber, Option, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
 import type { RouterOptions } from "./types.ts";
@@ -93,6 +93,7 @@ export const transaction = <A>(
     const sql = yield* SqlClient.SqlClient;
     // Local to this execution, even when the same Effect is run again.
     const releases: (() => void)[] = [];
+    let committing = false;
     const fenced = Effect.gen(function* fenced() {
       yield* check;
       // Only a fresh attempt after a definite rollback gets here again.
@@ -121,20 +122,30 @@ export const transaction = <A>(
           })
         );
         // Last action before handing the successful body to COMMIT.
+        committing = true;
         observer.pending(result);
       }
       return result;
     });
     const write = sql.withTransaction(fenced);
+    // Cancellation must still stop acquisition and the body. Once COMMIT
+    // starts, let this attempt finish cleanup and read its own exit before
+    // delivering cancellation. Otherwise interruption can hide a rejection.
     const observed = observer
-      ? write.pipe(
-          Effect.onError((cause) =>
-            Effect.sync(() => {
-              if (rejected(cause)) {
+      ? Effect.acquireUseRelease(
+          Effect.forkChild(write),
+          Fiber.join,
+          (fiber) => {
+            if (!committing) {
+              return Fiber.interrupt(fiber);
+            }
+            return Effect.map(Fiber.await(fiber), (exit) => {
+              committing = false;
+              if (Exit.isFailure(exit) && rejected(exit.cause)) {
                 observer.pending(undefined);
               }
-            })
-          )
+            });
+          }
         )
       : write;
     return yield* observed.pipe(
