@@ -25,8 +25,11 @@ const pin = (name: string) => `registry.example/pool/${name}@sha256:${digest}`;
 const childScript = `
   import { readFileSync } from "node:fs";
   const data = readFileSync(0, "utf8");
+  // macOS can add its own text encoding even with an explicit environment.
+  const keys = Object.keys(process.env).filter(key => key !== "__CF_USER_TEXT_ENCODING");
   if (!/^[A-Za-z0-9_-]{43}$/.test(data) ||
-      Object.keys(process.env).sort().join(",") !== "ACCESS_CONFIG_FILE,POOL_NAME" ||
+      [...process.argv, ...Object.values(process.env)].some(value => value.includes(data)) ||
+      keys.sort().join(",") !== "ACCESS_CONFIG_FILE,POOL_NAME" ||
       process.argv.slice(2).join(" ") !== "rebaseline-enrollment") {
     process.exitCode = 2;
   } else {
