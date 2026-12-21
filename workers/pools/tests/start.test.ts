@@ -123,6 +123,25 @@ test("missing peer support stops startup before the worker is built", () => {
   assert.deepEqual(refusals, [72]);
 });
 
+test("a declared invalid launch refuses before building the worker", () => {
+  const refusals: number[] = [];
+  assert.throws(
+    () =>
+      startPools(
+        { ...env, POOL_SUPERVISION_FILE: "relative" },
+        10_002,
+        { ...unusedPeer, require: () => {} },
+        () => assert.fail("unexpected worker"),
+        linuxPeer(10_002, 10_004),
+        (code) => {
+          refusals.push(code);
+        }
+      ),
+    /Invalid managed supervision file/u
+  );
+  assert.deepEqual(refusals, [71]);
+});
+
 test("each connection is checked against the options read at startup", async () => {
   const seen: unknown[] = [];
   const accept = bindPeer(

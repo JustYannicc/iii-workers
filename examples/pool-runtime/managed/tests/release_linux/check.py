@@ -22,6 +22,7 @@ import grace
 import host_observer
 import observe
 import renewals
+import replacements
 import routes
 import sampling
 from build import run
@@ -139,12 +140,19 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
             database.compete(task)
             assert child.poll() is None and int((task / "ready").read_text()) == token
             print("Competing writer refused with the original generation still serving")
+            active = task
+            if test_hold:
+                active, project, token = replacements.exercise(
+                    child, host_reader, cluster, task, project, container, token)
             child.terminate()
             assert child.wait(timeout=270) == 0
-            assert not (task / "ready").exists() and not observe.containers(project)
+            assert not (active / "ready").exists() and not observe.containers(project)
             print("TERM removed readiness and drained all services")
     for volume in ("managed-socket", "inbound", "outbound"):
         assert project + "_" + volume not in run("docker", "volume", "ls", "-q").splitlines()
+    if test_hold:
+        for ordinal in (1, 2):
+            shutil.rmtree(task.with_name(f"{task.name}.restart-{ordinal}"))
     shutil.rmtree(task)
     print("Observer project and disposable task retired")
     host_reader.terminal(token, run_sequence)

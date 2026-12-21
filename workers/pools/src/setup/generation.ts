@@ -1,14 +1,15 @@
-// Read only the live lease belonging to the task's own protected owner file.
+// Check the current lease, or lock and inspect a retired writer's predecessor.
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Exit } from "effect";
 import { lookup } from "iii-effect-adapters/generation";
 
 import { address, privateFile } from "./address.ts";
 import { generationFailure } from "./generation-failure.ts";
+import { inspectPredecessor } from "./predecessor.ts";
 
 const current = async () => {
   const pool = process.env.POOL_NAME;
-  if (pool === undefined || !pool.trim() || process.argv.length !== 2) {
+  if (pool === undefined || !pool.trim()) {
     return { code: 1 };
   }
   const owner = privateFile(process.env.POOL_OWNER_FILE, 128);
@@ -21,11 +22,31 @@ const current = async () => {
     connectTimeout: "3 seconds",
     startupParameters: { statement_timeout: "3000" },
   });
+  if (process.argv.length !== 2) {
+    const generation = Number(process.argv[3]);
+    if (
+      process.argv.length !== 4 ||
+      process.argv[2] !== "predecessor" ||
+      !Number.isSafeInteger(generation) ||
+      generation < 1 ||
+      String(generation) !== process.argv[3]
+    ) {
+      return { code: 1 };
+    }
+    const result = await Effect.runPromiseExit(
+      inspectPredecessor({ pool, owner, generation }).pipe(
+        Effect.provide(database)
+      )
+    );
+    return Exit.isSuccess(result)
+      ? { output: result.value }
+      : { code: generationFailure(result.cause) };
+  }
   const result = await Effect.runPromiseExit(
     lookup(pool, owner).pipe(Effect.provide(database))
   );
   return Exit.isSuccess(result)
-    ? { generation: result.value.generation }
+    ? { output: result.value.generation }
     : { code: generationFailure(result.cause) };
 };
 
@@ -34,5 +55,5 @@ if ("code" in result) {
   console.error("No verified live generation for this task.");
   process.exitCode = result.code;
 } else {
-  console.log(result.generation);
+  console.log(result.output);
 }
