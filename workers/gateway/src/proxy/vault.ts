@@ -592,6 +592,17 @@ export const serveVault = (options: Options) =>
                       !res.writableEnded
                     ) {
                       if (answer === notRotated) {
+                        // Even without a retry ID, a 409 can tell the proxy
+                        // to cut live streams. Check again at the wire.
+                        if (
+                          options.consumer === "pools" &&
+                          options.stopping()
+                        ) {
+                          res.removeHeader(retryHeader);
+                          res.writeHead(403);
+                          res.end();
+                          return;
+                        }
                         res.writeHead(409, {
                           "content-type": "application/json",
                         });
