@@ -3,8 +3,10 @@ import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
 import { ToolsUnavailable } from "./tools-error.ts";
+import { UsageUnavailable } from "./usage-error.ts";
 
 export { ToolsUnavailable } from "./tools-error.ts";
+export { UsageUnavailable } from "./usage-error.ts";
 
 export const quarter = 900_000;
 export const bucketTime = (ms: number) => Math.floor(ms / quarter) * quarter;
@@ -151,15 +153,6 @@ export const evidencePut = defineFunction({
   }),
   error: EvidenceRefused,
 });
-
-export class UsageUnavailable extends Schema.TaggedError<UsageUnavailable>()(
-  "UsageUnavailable",
-  { reason: Schema.Literal("unavailable") }
-) {
-  override get message() {
-    return `The usage report is ${this.reason}`;
-  }
-}
 
 // The private Report contains measures the dashboard must never release.
 const UsageTotals = Schema.Struct({
