@@ -117,6 +117,8 @@ let declarations = 0;
 export const defineSettings = <A>(spec: {
   readonly description: string;
   readonly schema: WireSchema<A>;
+  /** Built console module that registers the form in place of the default script. */
+  readonly form?: URL;
   /**
    * Hold the layer, and so the functions served on it, until the stored settings have been read
    * once or this much time has passed. Absent: start on the defaults at once.
@@ -270,7 +272,7 @@ export const defineSettings = <A>(spec: {
       if (spec.chatModels && Object.keys(spec.chatModels).length > 0) {
         yield* Layer.build(serveModels(worker.name));
       }
-      yield* settingsForm(worker.name);
+      yield* settingsForm(worker.name, spec.form);
       const ensure = call(ensureEntry, {
         description: spec.description,
         id: entry,

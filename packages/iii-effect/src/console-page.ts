@@ -50,6 +50,9 @@ const contentContract = (worker: string, id: string) =>
 export const uiContent = (worker: string) =>
   contentContract(worker, uiContentId(worker));
 
+export const settingsContent = (worker: string) =>
+  contentContract(worker, settingsContentId(worker));
+
 declare global {
   interface ImportMeta {
     /** Filled in by pack-worker. Development builds the same module on demand. */
@@ -62,17 +65,22 @@ const developmentForm = async () => {
   return await source.settingsAsset();
 };
 
-const formSource = async () =>
-  await (import.meta.settingsScript ?? developmentForm());
+const formSource = async (worker: string, form?: URL) => {
+  if (form) {
+    return await readFile(form, "utf-8");
+  }
+  const script = await (import.meta.settingsScript ?? developmentForm());
+  return `${script}\nexport default host => registerSettings(host, ${JSON.stringify(worker)});`;
+};
 
-export const settingsForm = (worker: string) => {
+export const settingsForm = (worker: string, form?: URL) => {
   const path = `${worker}/settings.js`;
-  const contract = contentContract(worker, settingsContentId(worker));
+  const contract = settingsContent(worker);
   const content = implement(contract, (input) =>
     input.path === path
       ? Effect.tryPromise({
           try: async () => ({
-            content: `${await formSource()}\nexport default host => registerSettings(host, ${JSON.stringify(worker)});`,
+            content: await formSource(worker, form),
             content_type: "text/javascript",
           }),
           catch: () => new UiAssetMissing({ path }),
