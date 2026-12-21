@@ -100,14 +100,7 @@ func TestSharedLostReplacementReply(t *testing.T) {
 			t.Fatal("missing peer")
 		}
 		original := b.vault.client.Transport
-		b.vault.client.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
-			res, err := original.RoundTrip(r)
-			if err != nil {
-				return nil, err
-			}
-			res.Body.Close()
-			return nil, unavailable
-		})
+		b.vault.client.Transport = withoutReply(original)
 		if _, err := b.swap(ctx, raw, c, signIn); err != unconfirmed {
 			t.Fatal("expected missing reply")
 		}
