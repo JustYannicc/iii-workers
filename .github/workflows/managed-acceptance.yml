@@ -1,0 +1,106 @@
+name: Managed acceptance
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: e1f3ef11820652e0d76522e33d3e04e2b17b68c6
+          persist-credentials: false
+      - name: Verify the worker and harness revision
+        run: |
+          set -eu
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = e1f3ef11820652e0d76522e33d3e04e2b17b68c6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Install PostgreSQL 18
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common lsof
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18
+      - uses: actions/setup-go@v6
+        continue-on-error: true
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Prepare the personal drill
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/router-for-me/CLIProxyAPI/v8/cmd/server@v8.1.29
+      - name: Run each drill in a disposable scratch engine
+        shell: bash
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+        run: |
+          set -eu
+          umask 077
+          export PROOF_EVIDENCE="$RUNNER_TEMP/proofs"
+          export CLI_PROXY_BIN="$RUNNER_TEMP/bin/server"
+          mkdir -p "$PROOF_EVIDENCE"
+          failed=0
+          dir=workers/gateway/tests/acceptance/managed
+          names=$(node --input-type=module -e "import {drills} from './$dir/run.ts'; process.stdout.write(Object.keys(drills).join(' '))")
+          for required in renewal up d1 admin d3 d4 grant d5 d5b drain; do
+            [[ " $names " == *" $required "* ]] || exit 1
+          done
+          trap 'rm -rf -- "$PROOF_EVIDENCE"' EXIT
+          for drill in $names; do
+            if [[ "$drill" = d3 && ! -x "$CLI_PROXY_BIN" ]]; then
+              echo '::warning::d3 unavailable because the public proxy build failed'
+              failed=1
+              continue
+            fi
+            status=0
+            pnpm exec node workers/gateway/tests/acceptance/managed/run.ts "$drill" > "$PROOF_EVIDENCE/$drill.log" 2>&1 || status=$?
+            echo "$drill runner exit $status"
+            if [[ "$status" != 0 && ! ( "$status" = 3 && "$drill" = d5b ) ]]; then failed=1; fi
+            python3 -IBS - "$PROOF_EVIDENCE" "$drill" <<'PYTHON' || failed=1
+          import hashlib, json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          receipt, = (root/'runs').glob(sys.argv[2]+'-*/receipt.json')
+          assert hashlib.sha256(receipt.read_bytes()).hexdigest() == (receipt.parent/'SHA256SUMS').read_text().split()[0]
+          data = json.loads(receipt.read_text())
+          print(data['head'], data['drill'], data['result'], data['inspection'])
+          print('receipt sha256', hashlib.sha256(receipt.read_bytes()).hexdigest())
+          for error in data['errors']:
+              print('Error phase', error.split(':', 1)[0])
+          exits = set()
+          for row in data['assertions'] or []:
+              if 'exit and operator snapshot' in row['name'] and row.get('detail'):
+                  detail = row['detail']
+                  expected = detail['expected']
+                  exits.add(expected)
+                  print('writer', expected, 'code', detail['exit']['code'], 'signal', detail['exit']['signal'])
+                  if expected == 'expired':
+                      assert detail['exit']['code'] == 81 and detail['snapshot']['firstFault']['code'] == 'lease_lost'
+                  if expected == 'frozen':
+                      assert detail['exit']['code'] == 82
+              if not row['pass'] or 'exit and operator snapshot' in row['name'] or data['drill'] == 'renewal':
+                  print(row['name'], row['pass'])
+              if row.get('knownLimit') == 'frozen-owner':
+                  print('registration conflicts', int(row['detail']['conflicts']), 'blocked ms', int(row['detail']['blockedMs']))
+          assert data['head'] == 'e1f3ef11820652e0d76522e33d3e04e2b17b68c6'
+          if data['drill'] == 'd5b':
+              assert {'expired','frozen','stop'} <= exits
+          assert data['writer'] == 'workers/pools/src/index.ts'
+          assert data['inspection'] == dict(complete=True, running=0, stopped=0)
+          assert data['drill'] == sys.argv[2] and not data['errors']
+          if data['result'] == 'expected_failure':
+              assert data['drill'] == 'd5b'
+              assert [a['name'] for a in data['assertions'] if not a['pass']] == ['replacement registers on its first attempt after lease expiry']
+          else:
+              assert data['result'] == 'pass'
+          PYTHON
+          done
+          exit "$failed"
