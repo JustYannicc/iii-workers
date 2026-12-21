@@ -235,4 +235,8 @@ export const gaugeThread = (
     { role: "watch-gauges", database: Redacted.value(database) },
     spawn,
     GaugeView
-  ).pipe(Effect.mapError(unavailable));
+  ).pipe(
+    Effect.mapError((failure) =>
+      failure instanceof PlanTimeout ? failure : unavailable()
+    )
+  );

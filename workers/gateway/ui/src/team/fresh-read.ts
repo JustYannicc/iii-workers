@@ -18,12 +18,17 @@ export type Panel<A> =
   | { readonly kind: "reading" }
   | { readonly kind: "shown"; readonly value: A }
   | { readonly kind: "unavailable" }
-  | { readonly kind: "failed"; readonly timedOut: boolean };
+  | {
+      readonly kind: "failed";
+      readonly timedOut: boolean;
+      readonly busy?: true;
+    };
 
 /** What a panel shows for a read's state: only a settled success carries a value. */
 export const panelOf = <A, E>(
   result: AsyncResult.AsyncResult<A, E>,
-  unavailable: (failure: E) => boolean
+  unavailable: (failure: E) => boolean,
+  reason?: (failure: E) => "busy" | "timeout" | undefined
 ): Panel<A> => {
   if (result.waiting || AsyncResult.isInitial(result)) {
     return { kind: "reading" };
@@ -35,31 +40,42 @@ export const panelOf = <A, E>(
   if (failure._tag === "Some" && unavailable(failure.value)) {
     return { kind: "unavailable" };
   }
+  const retry = failure._tag === "Some" ? reason?.(failure.value) : undefined;
   return {
     kind: "failed",
-    timedOut: failure._tag === "Some" && Cause.isTimeoutError(failure.value),
+    ...(retry === "busy" && { busy: true }),
+    timedOut:
+      retry === "timeout" ||
+      (failure._tag === "Some" && Cause.isTimeoutError(failure.value)),
   };
 };
 
 /**
  * `contract` read with `input`, again whenever one of `refreshOn` runs (or the person comes back
  * to the tab) and whenever `retry` is set. `unavailable` picks the failure that means there is
- * nothing to show here at all, which hides the panel instead of failing it.
+ * nothing to show here at all. Manual reads skip tab returns. A reason can distinguish a busy
+ * source from a read that took too long, without passing through its error text.
  */
 export const freshRead = <I, O, E>(
   contract: FunctionSpec<I, O, E>,
   input: I,
   unavailable: (failure: E | CallFailed | Cause.TimeoutError) => boolean,
-  refreshOn: readonly Source[] = []
+  refreshOn: readonly Source[] | "manual" = [],
+  reason?: (
+    failure: E | CallFailed | Cause.TimeoutError
+  ) => "busy" | "timeout" | undefined
 ) => {
-  const changed = consoleRuntime.atom(changes(refreshOn));
+  const changed =
+    refreshOn === "manual" ? null : consoleRuntime.atom(changes(refreshOn));
   const result = consoleRuntime.atom((get) => {
-    get(changed);
+    if (changed) {
+      get(changed);
+    }
     return call(contract, input, { timeout: READ_TIMEOUT_MS }).pipe(
       Effect.timeout(Duration.millis(READ_TIMEOUT_MS))
     );
   });
-  const panel = Atom.make((get) => panelOf(get(result), unavailable));
+  const panel = Atom.make((get) => panelOf(get(result), unavailable, reason));
   const retry = Atom.fnSync<undefined>()((_input, get) => {
     get.refresh(result);
   });

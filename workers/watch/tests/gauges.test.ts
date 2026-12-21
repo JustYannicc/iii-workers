@@ -78,7 +78,7 @@ test("only the gateway reads gauges and agents are denied", async () => {
   assert.match(rules, /^\s*- "!watch::gauges"$/mu);
 });
 
-test("offline, defects, typed failures and timeouts carry no source details", async () => {
+test("offline, defects and typed failures carry no source details", async () => {
   const events: WideEvent[] = [];
   const failures = await Effect.runPromise(
     Effect.all(
@@ -86,8 +86,7 @@ test("offline, defects, typed failures and timeouts carry no source details", as
         undefined,
         Effect.die(new Error(marker)),
         Effect.fail(new WatchUnavailable({ message: marker })),
-        Effect.never,
-      ].map((read) => Effect.flip(ask(read, "gateway", events, "15 millis")))
+      ].map((read) => Effect.flip(ask(read, "gateway", events)))
     )
   );
   for (const failure of failures) {
@@ -154,4 +153,29 @@ test("the gauge thread accepts only the closed view and ends on reply", async ()
     assert.equal(failure._tag, "WatchUnavailable");
     assert.ok(!JSON.stringify(failure).includes(marker));
   }
+});
+
+test("a gauge deadline returns only the timeout reason, including a deadline inside the thread", async () => {
+  const inner = gaugeThread(
+    Redacted.make(marker),
+    () =>
+      new Worker(
+        `const {parentPort} = require("node:worker_threads");
+    parentPort.postMessage({ok:false, reason:"timeout"});`,
+        { eval: true, env: {}, execArgv: [] }
+      )
+  );
+  const events: WideEvent[] = [];
+  const failures = await Effect.runPromise(
+    Effect.all([
+      Effect.flip(ask(Effect.never, "gateway", events, "15 millis")),
+      Effect.flip(ask(inner, "gateway", events)),
+    ])
+  );
+  for (const failure of failures) {
+    assert.ok(failure._tag === "GaugeFailure");
+    assert.equal(failure.reason, "timeout");
+    assert.ok(!JSON.stringify(failure).includes(marker));
+  }
+  assert.ok(!eventText(events).includes(marker));
 });

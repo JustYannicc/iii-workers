@@ -6,12 +6,13 @@ import { callerIs, EvlogLogger, implement } from "iii-effect";
 import { GaugeFailure, gauges } from "./contracts.ts";
 import type { WatchUnavailable } from "./failure.ts";
 import { freshGauges } from "./gauge-projection.ts";
+import { PlanTimeout } from "./planning-inputs.ts";
 import { readSlot } from "./read-slot.ts";
 
 const unavailable = () => new GaugeFailure({ reason: "unavailable" });
 
 export const gaugesLive = (
-  read?: Effect.Effect<Gauges, WatchUnavailable>,
+  read?: Effect.Effect<Gauges, WatchUnavailable | PlanTimeout>,
   deadline: Duration.Input = "20 seconds",
   slot = readSlot()
 ) =>
@@ -25,7 +26,17 @@ export const gaugesLive = (
         return yield* unavailable();
       }
       const view = yield* slot.page(
-        read.pipe(Effect.timeout(deadline), Effect.mapError(unavailable)),
+        read.pipe(
+          Effect.timeoutOrElse({
+            duration: deadline,
+            orElse: () => Effect.fail(new PlanTimeout()),
+          }),
+          Effect.mapError((failure) =>
+            failure instanceof PlanTimeout
+              ? new GaugeFailure({ reason: "timeout" })
+              : unavailable()
+          )
+        ),
         new GaugeFailure({ reason: "busy" })
       );
       log.set({ gauges: "ok" });

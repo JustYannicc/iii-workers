@@ -6,7 +6,7 @@ import { GaugeView } from "./gauges.ts";
 
 export class GaugeFailure extends Schema.TaggedError<GaugeFailure>()(
   "GaugeFailure",
-  { reason: Schema.Literals(["refused", "busy", "unavailable"]) }
+  { reason: Schema.Literals(["refused", "busy", "timeout", "unavailable"]) }
 ) {}
 
 export const gauges = defineFunction({

@@ -1,5 +1,5 @@
 import { Clock, Effect, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { readings } from "./collector.ts";
@@ -12,7 +12,7 @@ import { openIncidents } from "./incidents.ts";
 import { monitorReadings } from "./monitor-readings.ts";
 import { boundary, firstClose, minute } from "./page-quarters.ts";
 import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
-import { planningEvidence } from "./planning-inputs.ts";
+import { planningEvidence, PlanTimeout } from "./planning-inputs.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
 import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
@@ -300,10 +300,14 @@ const prepare = (
 
 export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
   Effect.map(gaugeView),
-  privateSql,
-  Effect.mapError(
-    () => new WatchUnavailable({ message: "Projection unavailable" })
-  )
+  Effect.mapError((failure) =>
+    failure instanceof PlanTimeout ||
+    (SqlError.isSqlError(failure) &&
+      failure.reason._tag === "StatementTimeoutError")
+      ? new PlanTimeout()
+      : new WatchUnavailable({ message: "Projection unavailable" })
+  ),
+  privateSql
 );
 
 export const plan = (

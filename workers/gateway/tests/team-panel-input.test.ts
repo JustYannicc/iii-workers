@@ -8,6 +8,7 @@ import {
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { forecast } from "health-contract/forecast";
+import { gauges } from "health-contract/gauge-source";
 import { status } from "health-contract/status";
 import { call, eventText, serve, testLayer } from "iii-effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
@@ -16,12 +17,14 @@ import { test } from "vitest";
 
 import { teamUsage } from "../src/contracts.ts";
 import { teamForecastLive } from "../src/team/panel-forecast.ts";
+import { teamGaugesLive } from "../src/team/panel-gauges.ts";
 import { teamHealthLive } from "../src/team/panel-health.ts";
 import { teamPoolLive } from "../src/team/panel-pool.ts";
 import { teamToolsLive, toolsSource } from "../src/team/panel-tools.ts";
 import { teamUsageLive, usageSource } from "../src/team/panel-usage.ts";
 import {
   teamForecast,
+  teamGauges,
   teamHealth,
   teamPool,
   teamTools,
@@ -38,6 +41,7 @@ const period = {
   teams: [],
 };
 const panels = [
+  { panel: teamGauges, source: gauges, input: {}, answer: { providers: [] } },
   {
     panel: teamPool,
     source: poolStatus,
@@ -100,6 +104,7 @@ for (const { panel, source, input, answer } of panels) {
     const gateway = serve(
       teamPoolLive,
       teamForecastLive,
+      teamGaugesLive,
       teamHealthLive,
       teamToolsLive,
       teamUsageLive
@@ -156,7 +161,12 @@ for (const { panel, source, input, answer } of panels) {
     assert.deepEqual(asked, []);
   });
 
-  if (panel === teamTools || panel === teamPool || panel === teamForecast) {
+  if (
+    panel === teamGauges ||
+    panel === teamTools ||
+    panel === teamPool ||
+    panel === teamForecast
+  ) {
     test(`${panel.id} drops engine metadata when decoding`, () => {
       const decode = Schema.decodeUnknownSync(panel.json.input);
       assert.deepEqual(decode({ ...input, _caller_worker_id: marker }), input);

@@ -225,3 +225,57 @@ test("a fresh poll with an impossible current cycle or balance has no needle", (
     assert.equal(state({ ...input, inventoryNow }), "unavailable");
   }
 });
+
+test("a withheld gauge counts distinct accounts without identifying a slot or team", () => {
+  const input = snapshot(25);
+  const [route] = input.inventoryNow.routes;
+  assert.ok(route);
+  const read = (prefix: string, now: number) => {
+    const routes = Array.from({ length: 10 }, (_, i) => ({
+      ...route,
+      account: `${prefix}-account-${i}`,
+      model: `${prefix}-model`,
+      ...(i === 9 && { windows: [], unavailable: true, healthy: false }),
+    })).flatMap((r) => [r, { ...r, model: `${prefix}-second` }]);
+    return gaugeView({
+      ...input,
+      now,
+      inventoryNow: {
+        ...input.inventoryNow,
+        routes,
+      },
+    });
+  };
+  const view = read("private-team", input.now);
+  assert.deepEqual(view, read("different-team", input.now));
+  assert.deepEqual(view.providers, [
+    {
+      provider: "provider",
+      state: "unavailable",
+      observedAt: input.now,
+      accounts: { measured: 9, unknown: 1 },
+    },
+  ]);
+  const decode = Schema.decodeUnknownSync(GaugeView, {
+    onExcessProperty: "error",
+  });
+  assert.deepEqual(decode(view), view);
+  const accounts = { measured: 9, unknown: 1 };
+  assert.throws(() => decode({ providers: [{ ...estimate(25), accounts }] }));
+  assert.throws(() =>
+    decode({
+      providers: [
+        {
+          ...view.providers[0],
+          accounts: { ...accounts, team: marker },
+        },
+      ],
+    })
+  );
+  assert.deepEqual(freshGauges(view, input.now + 120_000).providers, [
+    { provider: "provider", state: "stale", observedAt: input.now },
+  ]);
+  assert.ok(
+    !("accounts" in (read(marker, input.now + 120_000).providers[0] ?? {}))
+  );
+});

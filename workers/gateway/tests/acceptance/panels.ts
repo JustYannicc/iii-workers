@@ -7,6 +7,7 @@ import { call, layer, serve } from "iii-effect";
 
 import { teamUsage } from "../../src/contracts.ts";
 import { teamForecastLive } from "../../src/team/panel-forecast.ts";
+import { teamGaugesLive } from "../../src/team/panel-gauges.ts";
 import { teamHealthLive } from "../../src/team/panel-health.ts";
 import { teamPoolLive } from "../../src/team/panel-pool.ts";
 import { teamToolsLive } from "../../src/team/panel-tools.ts";
@@ -14,6 +15,7 @@ import { teamUsageLive } from "../../src/team/panel-usage.ts";
 import {
   TeamNotConfigured,
   teamForecast,
+  teamGauges,
   teamHealth,
   teamPool,
   teamTools,
@@ -25,6 +27,7 @@ await using scope = new AsyncDisposableStack();
 const { url } = await scratch(scope, {});
 const gateway = serve(
   teamPoolLive,
+  teamGaugesLive,
   teamHealthLive,
   teamToolsLive,
   teamUsageLive,
@@ -47,6 +50,7 @@ const gateway = serve(
 const remote = { dispatch: "remote" } as const;
 const failures = await Effect.runPromise(
   Effect.all([
+    Effect.flip(call(teamGauges, {}, remote)),
     Effect.flip(call(teamPool, {}, remote)),
     Effect.flip(call(teamHealth, {}, remote)),
     Effect.flip(call(teamTools, {}, remote)),

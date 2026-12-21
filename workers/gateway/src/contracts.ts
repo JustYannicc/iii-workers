@@ -47,6 +47,7 @@ export { poolMode } from "./pool-contracts.ts";
 export {
   TeamNotConfigured,
   teamForecast,
+  teamGauges,
   teamHealth,
   teamPool,
   teamTools,

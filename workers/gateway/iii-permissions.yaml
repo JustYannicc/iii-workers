@@ -12,6 +12,7 @@ rules:
   - "!gateway::team::tools"
   - "!gateway::team::usage"
   - "!gateway::team::forecast"
+  - "!gateway::team::gauges"
   - "!gateway::turn"
   - "!gateway::caps::list"
   - "!gateway::history::sync"

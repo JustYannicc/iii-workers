@@ -52,6 +52,8 @@ const contracts = [
       "src/view.ts",
       "src/forecast.ts",
       "src/forecast-view.ts",
+      "src/gauges.ts",
+      "src/gauge-source.ts",
       "src/dashboard-input.ts",
     ],
   },
