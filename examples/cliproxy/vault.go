@@ -182,14 +182,26 @@ func (a *slot) readRecord(ctx context.Context, ticket string) (string, credentia
 	return a.decodeRecord(raw)
 }
 
+type pendingReplacement struct {
+	previous string
+	order    uint64
+}
+
 // Every vault reader can be the first to confirm a disconnect. Order
 // the read before I/O so a late empty answer cannot retire a new grant.
 func (a *slot) readRaw(ctx context.Context, ticket string) (string, error) {
+	pending := a.unconfirmedSignIn.Load()
 	order := a.quota.begin()
 	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", ticket)
 	if err == nil {
 		if vacant(raw) {
 			a.quota.fence(order, true)
+		}
+		// Use the same order for every confirmation of a lost sign-in
+		// reply. A second reader must not withdraw the new grant again.
+		if pending != nil && raw != pending.previous {
+			a.quota.fence(pending.order, true)
+			a.unconfirmedSignIn.CompareAndSwap(pending, nil)
 		}
 		a.stopObservationUnless(raw)
 	}
@@ -233,6 +245,9 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	}
 	// The write was sent: without "swapped" nobody knows whether it landed.
 	if err != nil || result != "swapped" {
+		if operation == signIn && a.quota != nil {
+			a.unconfirmedSignIn.Store(&pendingReplacement{expected, a.quota.begin()})
+		}
 		return "", unconfirmed
 	}
 	// A claim has not replaced the provider credential yet. The rotation
@@ -240,6 +255,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	if operation != refreshClaim {
 		a.quota.fence(a.quota.begin(), operation == signIn)
 	}
+	a.unconfirmedSignIn.Store(nil)
 	a.reading = reading{}
 	// A confirmed local replacement is the new reference for any polls
 	// still to come during this gate holder's work.
