@@ -28,7 +28,7 @@ import { activeDispatches, inventoryDeadlineMs } from "./dispatch-attempt.ts";
 import { wireGrants } from "./grant-wiring.ts";
 import type { GrantWiring } from "./grant-wiring.ts";
 import { usageReporter } from "./health-file.ts";
-import { ScheduledProbe } from "./idle-probe.ts";
+import { inventorySkipped, ScheduledProbe } from "./idle-probe.ts";
 import { adminJournal } from "./managed-admin-audit.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
@@ -141,31 +141,34 @@ export const managedInventory = (
   fresh?: () => boolean
 ) =>
   shareInventory(
-    Effect.gen(function* readInventory() {
-      const probe = yield* ScheduledProbe;
-      if (probe) {
-        probe.checkingLease = true;
-      }
-      if (probe || fresh) {
-        yield* lease;
-      }
-      return yield* Effect.tryPromise({
-        try: async (signal) => {
-          if ((probe && !probe.current()) || fresh?.() === false) {
-            throw unavailable();
-          }
-          if (probe) {
-            probe.checkingLease = false;
-          }
-          const routes = await proxy.inventory(signal);
-          if (!matchesInventory(slots, routes, false)) {
-            throw unavailable();
-          }
-          return routes;
-        },
-        catch: unavailable,
-      });
-    }).pipe(Effect.timeout(inventoryDeadlineMs))
+    Effect.suspend(() => {
+      // The shared source knows whether the proxy read started, even if
+      // the scheduler joined a request during its lease check.
+      let started = false;
+      return Effect.gen(function* readInventory() {
+        const current = yield* ScheduledProbe;
+        if (current || fresh) {
+          yield* lease;
+        }
+        return yield* Effect.tryPromise({
+          try: async (signal) => {
+            if ((current && !current()) || fresh?.() === false) {
+              throw unavailable();
+            }
+            started = true;
+            const routes = await proxy.inventory(signal);
+            if (!matchesInventory(slots, routes, false)) {
+              throw unavailable();
+            }
+            return routes;
+          },
+          catch: unavailable,
+        });
+      }).pipe(
+        Effect.timeout(inventoryDeadlineMs),
+        Effect.mapError((failure) => (started ? failure : inventorySkipped))
+      );
+    })
   );
 
 export const recover = (

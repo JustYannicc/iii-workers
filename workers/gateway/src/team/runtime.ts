@@ -161,6 +161,7 @@ export const runTeam = (
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
       pauseMs: config.pauseMs,
+      onLeaseFault: signals?.fault,
       heartbeat,
       drainMs: config.drainMs,
       confirmSettled: Deferred.await(ready).pipe(
