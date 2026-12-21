@@ -3,10 +3,12 @@ import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { waitFor } from "iii-effect";
 import {
   acquire,
   createLeaseTable,
   release,
+  withConfirmation,
 } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
@@ -14,7 +16,8 @@ import {
   readRenewalHolds,
   withRenewalEvidence,
 } from "../src/team/renewal-holds.ts";
-import { postgres } from "./team-postgres.ts";
+import { start } from "./team-pause-fixture.ts";
+import { postgres, postgresWithFaults } from "./team-postgres.ts";
 
 const slot = {
   provider: "codex",
@@ -29,6 +32,58 @@ const connected = {
   method: "loopback" as const,
   observedAt: 1,
 };
+
+test("the sampler gets no renewal evidence or journal transaction until the writer renews", async () => {
+  let transactions = 0;
+  const database = postgresWithFaults({
+    loseCommit: () => {
+      transactions += 1;
+      return false;
+    },
+    beforeRollbackReply: () => {
+      transactions += 1;
+    },
+  });
+  await Effect.runPromise(
+    Effect.gen(function* suspended() {
+      const { runtime, scheduler, elapsed } = yield* start();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE pool_account_audit(
+        pool text,account text,id uuid,operation text,outcome text,phase text,
+        claim_digest text, reconciled_at timestamptz)`;
+      // Count fence entry as well as COMMIT and ROLLBACK. A reader which
+      // waits for renewal and then times out would also return null.
+      assert.ok(runtime.waitForConfirmation);
+      let checks = 0;
+      const token = withConfirmation(runtime.token, {
+        fresh: runtime.fresh,
+        wait: Effect.sync(() => {
+          checks += 1;
+        }).pipe(Effect.andThen(runtime.waitForConfirmation)),
+        fault: runtime.fault,
+      });
+      const read = readRenewalHolds(
+        { token, slots, key: randomUUID() },
+        runtime.fresh
+      );
+      const before = transactions;
+      assert.deepEqual(yield* read, []);
+      assert.equal(transactions, before + 1);
+      const confirmed = checks;
+      assert.ok(confirmed > 0);
+      yield* elapsed.adjust(10_000);
+      assert.equal(runtime.fresh(), false);
+      assert.equal(yield* read, null);
+      assert.equal(checks, confirmed);
+      assert.equal(transactions, before + 1);
+      yield* scheduler.adjust(5000);
+      yield* waitFor("same generation renewed", runtime.fresh);
+      assert.deepEqual(yield* read, []);
+      assert.ok(checks > confirmed);
+      assert.equal(transactions, before + 2);
+    }).pipe(Effect.scoped, Effect.provide(database))
+  );
+});
 
 test("only an unreconciled uncertain refresh produces a stable, generation-independent alias", async () => {
   await Effect.runPromise(
