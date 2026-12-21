@@ -243,7 +243,7 @@ class TaskFiles(unittest.TestCase):
         with patch.object(self.driver, "dc") as dc, patch.object(self.driver, "setup") as setup, \
                 patch.object(docker, "check_plan", return_value="backend"), \
                 patch.object(docker, "validate_report_zone"), patch("os.fchown"), patch("os.chown"):
-            dc.side_effect = [json.dumps({"name": self.driver.project}).encode(), b""]
+            dc.side_effect = [json.dumps({"name": self.driver.project, "services": {"pools": {"environment": {}}}}).encode(), b""]
             setup.side_effect = subprocess.CalledProcessError(1, "sensitive input")
             output = StringIO()
             with self.assertRaises(subprocess.CalledProcessError), redirect_stderr(output):
@@ -367,7 +367,7 @@ class TaskFiles(unittest.TestCase):
         with patch.object(docker, "prepare", return_value={"pools": {"environment": {"LEDGER_ZONE": "UTC"}}}), \
                 patch.object(self.driver, "dc") as dc, patch.object(self.driver, "setup") as setup, \
                 patch.object(docker, "check_plan", return_value="backend"), patch.object(docker, "validate_report_zone"):
-            dc.side_effect = [json.dumps({"name": self.driver.project}).encode(), b""]
+            dc.side_effect = [json.dumps({"name": self.driver.project, "services": {"pools": {"environment": {}}}}).encode(), b""]
             setup.side_effect = [b"", b"", subprocess.CalledProcessError(1, "node")]
             with self.assertRaises(subprocess.CalledProcessError):
                 self.driver.preflight()
