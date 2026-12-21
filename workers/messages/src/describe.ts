@@ -9,6 +9,7 @@ import {
   named,
   namesOf,
   recipientLabel,
+  seenBy,
   senderLabel,
 } from "./approval-labels.ts";
 import {
@@ -80,7 +81,7 @@ const chatOf = (input: {
   const seen =
     input.recipients === undefined
       ? ""
-      : `, seen by ${recipientLabel(input.network, input.recipients)}`;
+      : `, seen by ${seenBy(input.network, input.recipients)}`;
   return `chat ${input.chat} (${title}, ${input.network}, from ${senderLabel(input.from)}${seen})`;
 };
 const inChatOf = (input: Parameters<typeof chatOf>[0]) => `in ${chatOf(input)}`;

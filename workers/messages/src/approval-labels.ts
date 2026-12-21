@@ -1,7 +1,8 @@
 // Only for approval summaries. The call and the checks before dispatch keep the original ids.
 import { createHash } from "node:crypto";
 
-const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu;
+import { isSignal, UUID } from "./recipients.ts";
+
 const reference = (uuid: string) =>
   `#${createHash("sha256").update(uuid).digest("hex").slice(0, 12)}`;
 
@@ -20,7 +21,7 @@ const SIGNAL_USER = new RegExp(
 );
 
 export const recipientLabel = (network: string, value: string) => {
-  if (network.trim().toLowerCase() !== "signal") {
+  if (!isSignal(network)) {
     return value;
   }
   return value
@@ -32,6 +33,18 @@ export const recipientLabel = (network: string, value: string) => {
         : `Signal user ${id} on `;
     });
 };
+
+// A pending call may still carry a handle clipped by an older hub. There is no
+// complete id to label. The read-back check will refuse the stale recipient.
+const CLIPPED_ID = / \((?:@signal_)?[0-9a-f-]{1,35}…(?=, |$)/giu;
+
+export const seenBy = (network: string, recipients: string) =>
+  isSignal(network)
+    ? recipientLabel(
+        network,
+        recipients.replaceAll(CLIPPED_ID, " (incomplete Signal id)")
+      )
+    : recipients;
 
 interface NamedPerson {
   readonly id: string;
