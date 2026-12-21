@@ -145,7 +145,11 @@ func (v *vault) exchange(ctx context.Context, account, expected, value string, o
 		return "", unavailable
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 65537))
-	if err != nil || len(data) == 0 || len(data) > 65536 {
+	if err != nil {
+		// Headers without a whole body are no answer either.
+		return "", unanswered
+	}
+	if len(data) == 0 || len(data) > 65536 {
 		return "", unavailable
 	}
 	return string(data), nil
