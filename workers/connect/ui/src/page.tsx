@@ -45,7 +45,8 @@ import {
   goesHere,
   inBrowserOf,
 } from "./here.ts";
-import { accountTitle, renameInput } from "./look.ts";
+import { accountTitle } from "./look.ts";
+import { useManage } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
@@ -58,19 +59,13 @@ import {
   canSignInHere,
   webReadiness,
   hereFallback,
-  checkImportHere,
   continueSignIn,
   forgetInput,
   giveInput,
   openingNow,
-  importHere,
-  labelHere,
   consentHere,
   linkKeyHere,
-  makeDefault,
   problems as suiteProblems,
-  removeHere,
-  renameHere,
   pastedOnce,
   saveApp,
   shown,
@@ -452,42 +447,7 @@ export const AccountsPage = ({
     [askConsent, forgetOne, giveOne, link, save, secretField, sends]
   );
 
-  const setDefault = useAtomSet(makeDefault);
-  const rename = useAtomSet(renameHere);
-  const label = useAtomSet(labelHere);
-  const remove = useAtomSet(removeHere);
-  const check = useAtomSet(checkImportHere, { mode: "promise" });
-  const bringIn = useAtomSet(importHere, { mode: "promise" });
-  const manage = useMemo<Manage>(
-    () => ({
-      bringIn: async (given) => {
-        await bringIn(given);
-      },
-      checkImport: async (given) => await check(given),
-      label: (suite, row, labels) => {
-        label({
-          account: row.account,
-          labels,
-          suite,
-          who: accountTitle(row).title,
-        });
-      },
-      makeDefault: (suite, row) => {
-        setDefault({
-          account: row.account,
-          suite,
-          who: accountTitle(row).title,
-        });
-      },
-      remove: (suite, row) => {
-        remove({ account: row.account, suite, who: accountTitle(row).title });
-      },
-      rename: (suite, row, to) => {
-        rename(renameInput(suite, row, to));
-      },
-    }),
-    [bringIn, check, label, remove, rename, setDefault]
-  );
+  const manage = useManage();
 
   const onStart = useCallback<Start>(
     (suite, action, way = "here") => {

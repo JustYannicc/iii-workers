@@ -3,7 +3,7 @@
 // was asked to the page, which keeps a refusal for the suite. Bringing in an account signed in
 // elsewhere is import-account.tsx, through the same Manage. The account is named by who it is at
 // the service; connect's name for it is what Rename changes.
-import { ConfirmDialog } from "@iii-dev/console-ui";
+import type { ConfirmDialog } from "@iii-dev/console-ui";
 import { Button } from "console-blocks/ui/button";
 import {
   DropdownMenu,
@@ -12,14 +12,29 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "console-blocks/ui/dropdown-menu";
+import { useAtomSet } from "iii-effect-ui/react";
 import { Ellipsis, ExternalLink, Pencil } from "lucide-react";
-import { useContext, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
-import { accountAt, removalWords, renameStart } from "./look.ts";
+import {
+  accountAt,
+  accountTitle,
+  removalWords,
+  renameInput,
+  renameStart,
+} from "./look.ts";
 import { OneLine } from "./one-line.tsx";
+import {
+  checkImportHere,
+  importHere,
+  labelHere,
+  makeDefault,
+  removeHere,
+  renameHere,
+} from "./state.ts";
 import type { ImportGiven } from "./state.ts";
 import { labelsOf, tidyName } from "./suites.ts";
 import type { Action, AccountRow, SuiteRow } from "./suites.ts";
@@ -41,6 +56,45 @@ export interface Manage {
   readonly checkImport: (given: ImportGiven) => Promise<ImportChecked>;
   readonly bringIn: (given: ImportGiven) => Promise<void>;
 }
+
+export const useManage = () => {
+  const setDefault = useAtomSet(makeDefault);
+  const rename = useAtomSet(renameHere);
+  const label = useAtomSet(labelHere);
+  const remove = useAtomSet(removeHere);
+  const check = useAtomSet(checkImportHere, { mode: "promise" });
+  const bringIn = useAtomSet(importHere, { mode: "promise" });
+  return useMemo<Manage>(
+    () => ({
+      bringIn: async (given) => {
+        await bringIn(given);
+      },
+      checkImport: async (given) => await check(given),
+      label: (suite, row, labels) => {
+        label({
+          account: row.account,
+          labels,
+          suite,
+          who: accountTitle(row).title,
+        });
+      },
+      makeDefault: (suite, row) => {
+        setDefault({
+          account: row.account,
+          suite,
+          who: accountTitle(row).title,
+        });
+      },
+      remove: (suite, row) => {
+        remove({ account: row.account, suite, who: accountTitle(row).title });
+      },
+      rename: (suite, row, to) => {
+        rename(renameInput(suite, row, to));
+      },
+    }),
+    [bringIn, check, label, remove, rename, setDefault]
+  );
+};
 
 /** Why a new name for an account cannot be used, if it cannot. */
 const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
@@ -105,11 +159,13 @@ export const RenameAccount = ({
 
 /** The account's other actions, behind one control beside Reconnect. */
 export const AccountMenu = ({
+  ConfirmRemoval,
   row,
   suite,
   manage,
   reconnect,
 }: {
+  ConfirmRemoval: typeof ConfirmDialog;
   row: AccountRow;
   suite: SuiteRow;
   manage: Manage;
@@ -202,7 +258,7 @@ export const AccountMenu = ({
         submit="Save labels"
         title={`Labels of ${named}`}
       />
-      <ConfirmDialog
+      <ConfirmRemoval
         confirmLabel="Remove"
         description={removalWords(suite)}
         onConfirm={() => {

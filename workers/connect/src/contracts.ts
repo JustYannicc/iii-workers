@@ -1786,7 +1786,7 @@ export const listServices = defineFunction({
   readOnly: true,
 });
 
-const ListedAccount = Schema.Struct({
+export const ListedAccount = Schema.Struct({
   ...Account.fields,
   delivers: Schema.optionalKey(
     Schema.Literal(true).annotate({

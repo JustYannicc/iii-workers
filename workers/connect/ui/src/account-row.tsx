@@ -1,7 +1,7 @@
 // One account of a suite: who it is at the service (its identity, never connect's name for it),
 // its state, the services it has on with their logos, what its services still ask of the person,
 // and what can be done with it. connect's name for it is a tag the person may rename.
-import { useConfirm } from "@iii-dev/console-ui";
+import { ConfirmDialog, useConfirm } from "@iii-dev/console-ui";
 import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { statusToneClasses } from "console-blocks/blocks/status-label";
 import { Tag } from "console-blocks/blocks/tag";
@@ -176,6 +176,7 @@ const AccountActions = ({
         />
       )}
       <AccountMenu
+        ConfirmRemoval={ConfirmDialog}
         manage={manage}
         reconnect={
           inMenu && renewal !== undefined

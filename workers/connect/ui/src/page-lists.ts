@@ -4,8 +4,8 @@ import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 
 import {
-  Account,
   KeptMcpClient,
+  ListedAccount,
   mcpClientsShown,
   listAccounts,
   listConnections,
@@ -62,7 +62,7 @@ export const withStepNames = ({ listed, names }: typeof stepAnswers.Type) => ({
 const accounts = Schema.Struct({
   accounts: Schema.Array(
     Schema.Struct({
-      ...Account.fields,
+      ...ListedAccount.fields,
       display_name: Schema.optionalKey(Schema.String),
     })
   ),
