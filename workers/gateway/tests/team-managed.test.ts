@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { connect } from "node:net";
-import { tmpdir } from "node:os";
 import pathsNode from "node:path";
 
 import { boundAccessClient } from "access/client";
-import { Effect, Exit, Scope, Redacted, Layer } from "effect";
+import { Effect, Exit, Redacted, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { testLayer } from "iii-effect";
 import {
@@ -17,7 +14,7 @@ import {
   check,
 } from "iii-effect-adapters/generation";
 import { handoverRoutes } from "managed-contract/routes";
-import { onTestFinished, test } from "vitest";
+import { test } from "vitest";
 
 import { makeRouter } from "../src/routing/router.ts";
 import { authorization } from "../src/team/dispatch.ts";
@@ -25,81 +22,14 @@ import { readStatus, socketDoor } from "../src/team/managed.ts";
 import type { AcceptPeer } from "../src/team/managed.ts";
 import { openOutbox } from "../src/team/outbox.ts";
 import { statusHolder } from "../src/team/runtime.ts";
-import type { DoorOptions } from "../src/team/transport.ts";
 import { postgres } from "./team-postgres.ts";
-
-// A door whose every dependency records that it was reached. No test here
-// gets as far as admission: the socket and its routes are the subject.
-const recorder = () => {
-  const reached: string[] = [];
-  const options: DoorOptions = {
-    authorize: async () => {
-      reached.push("authorize");
-      return await Promise.reject(new Error("not in this test"));
-    },
-    access: async () => {
-      reached.push("access");
-      await Promise.reject(new Error("unexpected access route"));
-    },
-    console: async () => {
-      reached.push("console");
-      await Promise.reject(new Error("unexpected console route"));
-    },
-    health: async (probe) => {
-      reached.push(probe);
-      return await Promise.resolve(true);
-    },
-    totalMs: 60_000,
-  };
-  return { reached, options };
-};
-
-const directory = () => {
-  const dir = mkdtempSync(pathsNode.join(tmpdir(), "pools-socket-"));
-  onTestFinished(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-  return dir;
-};
-
-const open = async (path: string, accept: AcceptPeer, options: DoorOptions) => {
-  const scope = Scope.makeUnsafe();
-  const exit = await Effect.runPromiseExit(
-    socketDoor(path, accept)
-      .open(options)
-      .pipe(Effect.provideService(Scope.Scope, scope))
-  );
-  const close = async () => {
-    await Effect.runPromise(Scope.close(scope, Exit.void));
-  };
-  onTestFinished(close);
-  return { exit, close };
-};
-
-const get = async (path: string, url: string) => {
-  const { promise, resolve } = Promise.withResolvers<
-    { status: number; body: string } | "closed"
-  >();
-  const req = request({ socketPath: path, path: url, method: "GET" }, (res) => {
-    const chunks: Buffer[] = [];
-    res.on("data", (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    res.on("end", () => {
-      resolve({
-        status: res.statusCode ?? 0,
-        body: Buffer.concat(chunks).toString(),
-      });
-    });
-  });
-  req.on("error", () => {
-    resolve("closed");
-  });
-  req.end();
-  return await promise;
-};
-
-const accepting: AcceptPeer = async () => await Promise.resolve(true);
+import {
+  accepting,
+  directory,
+  get,
+  open,
+  recorder,
+} from "./team-socket-fixture.ts";
 
 test("an existing path is never replaced: startup refuses", async () => {
   const path = pathsNode.join(directory(), "worker.sock");
@@ -114,8 +44,13 @@ test("an existing path is never replaced: startup refuses", async () => {
 test("the socket is created for its owner and group only", async () => {
   const path = pathsNode.join(directory(), "worker.sock");
   const { options } = recorder();
-  const { exit } = await open(path, accepting, options);
-  assert.equal(Exit.isSuccess(exit), true);
+  const before = process.umask(0o077);
+  try {
+    const { exit } = await open(path, accepting, options);
+    assert.equal(Exit.isSuccess(exit), true);
+  } finally {
+    assert.equal(process.umask(before), 0o077);
+  }
   const stat = statSync(path);
   assert.equal(stat.isSocket(), true);
   assert.equal(stat.mode % 0o1000, 0o660);
@@ -304,25 +239,6 @@ test("the listener checks the declared body cap of each closed row before routin
   assert.deepEqual(reached, []);
 });
 
-test("malformed and noncanonical socket paths refuse before binding", async () => {
-  const { options } = recorder();
-  const dir = directory();
-  await Promise.all(
-    [
-      "relative",
-      `${dir}//a`,
-      `${dir}/./b`,
-      `${dir}/../c`,
-      `${dir}/`,
-      `/${"a".repeat(108)}`,
-      `${dir}/bad\0socket`,
-    ].map(async (path) => {
-      const { exit } = await open(path, accepting, options);
-      assert.ok(Exit.isFailure(exit), path);
-    })
-  );
-});
-
 test("a hanging peer check closes the socket without reading a request", async () => {
   const path = pathsNode.join(directory(), "worker.sock");
   const { options, reached } = recorder();
@@ -406,24 +322,4 @@ test("a personal proxy key cannot reach dispatch, the outbox or personal turn ev
   );
   assert.equal(upstream, 0);
   assert.deepEqual(events, []);
-});
-
-test("the managed socket closes even a 404 and never runs a pipelined request", async () => {
-  const path = pathsNode.join(directory(), "worker.sock");
-  const { options, reached } = recorder();
-  await open(path, accepting, options);
-  const socket = connect(path);
-  const chunks: Buffer[] = [];
-  socket.on("data", (chunk: Buffer) => {
-    chunks.push(chunk);
-  });
-  const closed = once(socket, "close");
-  socket.write(
-    "POST /pool/v1/unknown HTTP/1.1\r\nHost: fixture\r\nContent-Length: 0\r\n\r\nGET /livez HTTP/1.1\r\nHost: fixture\r\n\r\n"
-  );
-  await closed;
-  const response = Buffer.concat(chunks).toString();
-  assert.match(response, /^HTTP\/1\.1 404/u);
-  assert.match(response, /\r\nconnection: close\r\n/iu);
-  assert.deepEqual(reached, []);
 });
