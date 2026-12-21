@@ -14,6 +14,7 @@ import {
   refusalTag,
   settle,
   toWire,
+  treeAt,
 } from "./transfer.ts";
 import type { WireEdit } from "./transfer.ts";
 import type { Core, Landing, Pending } from "./types.ts";
@@ -128,8 +129,11 @@ export const createPush = (core: Core) => {
       }
     };
     await inOrder(items, async ({ here, identity, path }) => {
-      const bytes =
-        here === undefined ? null : ((await vault.read(here)) ?? null);
+      const bytes = here === undefined ? null : await vault.read(here);
+      if (bytes === undefined) {
+        // Renamed or gone since the scan: never sent as a delete, it is looked at again next run.
+        return;
+      }
       if (bytes !== null && bytes.length > core.maxFileBytes) {
         grown.push(path);
         return;
@@ -255,7 +259,15 @@ export const createPush = (core: Core) => {
     }
     const { landing } = await remote.status({ operation: pending.operation });
     if (landing !== null) {
-      await core.save(settle(core.state(), pending, landing));
+      // The record is taken only when its commit holds what was sent: an id the vault knows with
+      // other edits would otherwise make an edit never sent look agreed, and a pull replace it.
+      const tree = await treeAt(remote, device.id, landing.commit);
+      const ours = Object.entries(pending.sent).every(
+        ([path, blob]) => (tree.get(same(path))?.blob ?? null) === blob
+      );
+      await (ours
+        ? core.save(settle(core.state(), pending, landing))
+        : forget());
       return;
     }
     const sent = Object.entries(pending.sent);

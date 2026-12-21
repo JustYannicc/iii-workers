@@ -98,8 +98,13 @@ export const linksIn = (text: string): Link[] => {
   return links;
 };
 
-/** A path as compared: Unicode NFC (macOS may store NFD) and lowercase (most disks ignore case). */
-export const same = (path: string) => path.normalize("NFC").toLowerCase();
+/**
+ * A path as compared: Unicode NFC (macOS may store NFD) and lowercase (most disks ignore case),
+ * composed again after lowercasing (`J̌` lowercases to a pair that composes to `ǰ`), so comparing a
+ * compared path again changes nothing. The device plugin compares paths the same way.
+ */
+export const same = (path: string) =>
+  path.normalize("NFC").toLowerCase().normalize("NFC");
 
 /** `[[Plan#Goals|the plan]]` and `Plan#Goals` as the name they link to, `Plan`. */
 export const linkName = (given: string) =>
