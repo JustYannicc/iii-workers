@@ -83,10 +83,13 @@ export const managedListener = (
     if (route && req.headers.upgrade === undefined) {
       used.add(req.socket);
       res.shouldKeepAlive = false;
-      const done = observe("access");
-      res.once("close", () => {
-        done(res.headersSent ? res.statusCode : 499);
-      });
+      // Even a refusal or disconnect would reveal when someone uploaded.
+      if (route.bearer !== "tools") {
+        const done = observe("access");
+        res.once("close", () => {
+          done(res.headersSent ? res.statusCode : 499);
+        });
+      }
       await access(req, res, route, current());
       return;
     }
