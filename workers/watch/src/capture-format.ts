@@ -35,9 +35,10 @@ const expand = (
       };
     }),
   }));
-  return pattern.links.map(({ at, ids, model }, i) => {
+  return pattern.links.map(({ at, windowsAt, ids, model }, i) => {
     const row = rows[at];
-    if (!row) {
+    const owner = rows[windowsAt];
+    if (!row || !owner) {
       throw invalidHistory();
     }
     return withPosition(
@@ -45,7 +46,7 @@ const expand = (
         ...row,
         model,
         windows: ids.map((id) => {
-          const w = row.windows[id];
+          const w = owner.windows[id];
           if (!w) {
             throw invalidHistory();
           }
@@ -65,8 +66,9 @@ const patterns = new WeakMap<
     readonly order: readonly number[];
   }
 >();
-// Only verified v2 captures have this view. Each link addresses one slot
-// and its window indexes. order[i] belongs to links[i] even for ties.
+// Only verified v2 captures have this view. Each link uses
+// at for route state and windowsAt for the account's counter indexes.
+// order[i] belongs to links[i] even for ties.
 export const compactCapture = (row: Reading) => patterns.get(row);
 export const patternOf = (row: Reading) => patterns.get(row)?.pattern;
 export const providersOf = (row: Reading) =>

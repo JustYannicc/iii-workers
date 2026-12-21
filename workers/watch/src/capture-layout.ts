@@ -45,6 +45,9 @@ export const modelLimit = (
   return null;
 };
 
+const accountKey = (row: Pick<Route, "provider" | "account">) =>
+  JSON.stringify([row.provider, row.account]);
+
 // Every capture is self-contained. Repeated layout text can be decoded
 // once per read, even when every timestamp and balance changes.
 const index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -99,6 +102,9 @@ export const encodeCapture = ({ routes, ...minute }: Minute) => {
     ids: Map<string, number>;
   }[] = [];
   const bySlot = new Map<string, number>();
+  // Models may disagree about route health or occupancy. The first
+  // slot owns this account's counters, including those seen only later.
+  const owner = new Map<string, number>();
   const links = routes.map(({ model, windows, ...row }) => {
     const key = JSON.stringify(row);
     const at = bySlot.get(key) ?? slots.length;
@@ -106,7 +112,10 @@ export const encodeCapture = ({ routes, ...minute }: Minute) => {
       slots.push({ row, windows: [], ids: new Map() });
       bySlot.set(key, at);
     }
-    const entry = slots[at];
+    const account = accountKey(row);
+    const source = owner.get(account) ?? at;
+    owner.set(account, source);
+    const entry = slots[source];
     if (!entry) {
       throw invalidHistory();
     }
@@ -167,26 +176,29 @@ export const compile = (text: string) => {
     }).toString(),
     { onExcessProperty: "error" }
   );
-  const accounts = new Set<string>();
+  const accounts = new Map<string, number>();
   const providers = new Set<string>();
   let length = 0;
   let windows = 0;
-  const entries = slots.map((s) => {
+  const entries = slots.map((s, i) => {
     const offset = length;
     length += 2 + s.windows.length * 4;
     windows += s.windows.length;
-    accounts.add(JSON.stringify([s.provider, s.account]));
+    const key = accountKey(s);
+    const owner = accounts.get(key) ?? i;
+    accounts.set(key, owner);
     providers.add(s.provider);
-    return { s, offset, models: s.windows.map(() => new Set<string>()) };
+    return { s, offset, owner, models: s.windows.map(() => new Set<string>()) };
   });
   const positions = new Map<Set<string>, number>();
   const links = routes.map(({ model, slot: at, windows: ids }) => {
     const entry = entries[at];
-    if (!entry || ids.some((i) => i >= entry.s.windows.length)) {
+    const source = entry && entries[entry.owner];
+    if (!entry || !source || ids.some((i) => i >= source.s.windows.length)) {
       throw invalidHistory();
     }
     for (const i of ids) {
-      const scope = entry.models[i];
+      const scope = source.models[i];
       if (!scope) {
         throw invalidHistory();
       }
@@ -200,6 +212,7 @@ export const compile = (text: string) => {
       account: entry.s.account,
       model,
       at,
+      windowsAt: entry.owner,
       ids,
     };
   });
