@@ -16,10 +16,25 @@ WRITER_UID = 10002
 
 FAULT_CODES = frozenset("admission_unknown admission_deadline retry_unknown retry_deadline settlement_failed settlement_deadline freshness_expired renewal_unconfirmed lease_lost writer_defect".split())
 INVENTORY_CODES = frozenset("scheduled_inventory_available scheduled_inventory_unavailable scheduled_inventory_skipped".split())
-OCCURRENCE_CODES = frozenset("tracking_refused_progress tracking_refused_ranges tracking_refused_admissions tracking_refused_losses usage_coverage_gap tool_week_conflict drain_abandon_failed".split())
-SAMPLING_CODES = frozenset("sampling_off sampling_snapshot_only sampling_expected".split())
-RECONCILIATION_CODES = frozenset("reconciliation_required_codex reconciliation_required_claude reconciliation_required_gemini_api".split())
-STATE_CODES = INVENTORY_CODES | SAMPLING_CODES | RECONCILIATION_CODES
+LEGACY_OCCURRENCE_CODES = frozenset("tracking_refused_progress tracking_refused_ranges tracking_refused_admissions tracking_refused_losses usage_coverage_gap tool_week_conflict drain_abandon_failed".split())
+SAMPLING_CODES = frozenset("sampling_off sampling_snapshot_only sampling_expected sampling_mode_unconfirmed".split())
+SAMPLER_LIFECYCLE_CODES = frozenset("sampler_starting sampler_started sampler_restarted sampler_waiting sampler_sampling sampler_spawn_failed sampler_thread_stopped".split())
+SAMPLER_TICK_CODES = frozenset("snapshot_not_ready snapshot_disabled_or_unavailable inventory_unavailable capture_unconfirmed recorded".split())
+POLICY_CODES = frozenset("quota_policy_permission_denied quota_policy_authorized".split())
+DECLARATION_CODES = frozenset("current expires_soon expired not_yet_valid invalid".split())
+RECONCILIATION_GROUPS = tuple(frozenset((code,)) for code in "reconciliation_required_codex reconciliation_required_claude reconciliation_required_gemini_api".split())
+SAMPLER_OCCURRENCE_CODES = frozenset("sampler_startup_timeout sampler_tick_timeout sampler_capture_timeout renewal_too_short database_unavailable database_mismatch schema_invalid history_unavailable lease_short".split())
+STATE_GROUPS = (
+    INVENTORY_CODES,
+    SAMPLING_CODES,
+    *RECONCILIATION_GROUPS,
+    SAMPLER_LIFECYCLE_CODES,
+    SAMPLER_TICK_CODES,
+    POLICY_CODES,
+    DECLARATION_CODES,
+)
+STATE_CODES = frozenset().union(*STATE_GROUPS)
+OCCURRENCE_CODES = LEGACY_OCCURRENCE_CODES | SAMPLER_OCCURRENCE_CODES
 ROW_CODES = STATE_CODES | OCCURRENCE_CODES
 TOP_FIELDS = frozenset("version source runSequence launchOrdinal generation startedAt checkedAt sequence firstFault stopRequested rows".split())
 ROW_FIELDS = frozenset("code lastAt observedAt count current".split())
@@ -118,7 +133,7 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
         if code in OCCURRENCE_CODES and (current or last_at != observed_at):
             raise InvalidSnapshot()
         output_rows.append({key: row[key] for key in ("code", "lastAt", "observedAt", "count", "current")})
-    for group in (INVENTORY_CODES, SAMPLING_CODES):
+    for group in STATE_GROUPS:
         history = [row for row in output_rows if row["code"] in group]
         if not history:
             continue
@@ -127,12 +142,6 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
             row["observedAt"] > active[0]["lastAt"] for row in history if not row["current"]
         ):
             raise InvalidSnapshot()
-    if any(
-        row["code"] in RECONCILIATION_CODES and not row["current"]
-        for row in output_rows
-    ):
-        raise InvalidSnapshot()
-
     output_rows.sort(key=lambda row: row["code"])
     return {
         "version": 1,

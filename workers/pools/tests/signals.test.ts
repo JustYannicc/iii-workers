@@ -200,6 +200,83 @@ test.each(modes)(
   }
 );
 
+test("keeps sampler diagnosis, child state, declaration, and mode separate", async () => {
+  const root = await directory();
+  const file = path.join(root, "operator.json");
+  try {
+    const signals = writerSignals(file);
+    signals.record("sampling_expected");
+    signals.record("sampling_mode_unconfirmed");
+    signals.record("sampler_starting");
+    signals.record("recorded");
+    signals.record("sampler_tick_timeout");
+    signals.record("sampler_waiting");
+    signals.record("expired");
+    signals.record("quota_policy_permission_denied");
+    signals.record("lease_short");
+    await signals.close();
+
+    const snapshot = await readSnapshot(file);
+    assert.deepEqual(
+      snapshot.rows
+        .filter((row) => row.current)
+        .map((row) => row.code)
+        .toSorted(),
+      [
+        "expired",
+        "quota_policy_permission_denied",
+        "recorded",
+        "sampler_waiting",
+        "sampling_mode_unconfirmed",
+      ]
+    );
+    const states = new Map(snapshot.rows.map((row) => [row.code, row]));
+    assert.equal(states.get("sampler_starting")?.current, false);
+    assert.equal(states.get("sampler_tick_timeout")?.current, false);
+    assert.equal(states.get("lease_short")?.current, false);
+    assert.equal(states.get("sampling_expected")?.current, false);
+    assert.equal(states.get("sampling_mode_unconfirmed")?.current, true);
+    assert.equal(states.get("recorded")?.current, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("policy denial persists across unrelated readings and clears on authorization", async () => {
+  const root = await directory();
+  const beforeFile = path.join(root, "before.json");
+  const afterFile = path.join(root, "after.json");
+  try {
+    const signals = writerSignals(beforeFile);
+    signals.record("quota_policy_permission_denied");
+    signals.record("quota_policy_permission_denied");
+    signals.record("lease_short");
+    signals.record("inventory_unavailable");
+    await signals.close();
+
+    const { rows: beforeRows } = await readSnapshot(beforeFile);
+    const before = new Map(beforeRows.map((row) => [row.code, row]));
+    assert.equal(before.get("quota_policy_permission_denied")?.count, 1);
+    assert.equal(before.get("quota_policy_permission_denied")?.current, true);
+    assert.equal(before.get("inventory_unavailable")?.current, true);
+
+    const authorized = writerSignals(afterFile);
+    authorized.record("quota_policy_permission_denied");
+    authorized.record("quota_policy_authorized");
+    authorized.record("inventory_unavailable");
+    await authorized.close();
+
+    const { rows } = await readSnapshot(afterFile);
+    const state = new Map(rows.map((row) => [row.code, row]));
+    assert.equal(state.get("quota_policy_permission_denied")?.count, 1);
+    assert.equal(state.get("quota_policy_permission_denied")?.current, false);
+    assert.equal(state.get("quota_policy_authorized")?.current, true);
+    assert.equal(state.get("inventory_unavailable")?.current, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("returns from a burst of observations before starting file publication", async () => {
   const root = await directory();
   const file = path.join(root, "operator.json");
