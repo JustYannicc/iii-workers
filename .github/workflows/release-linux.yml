@@ -1,0 +1,51 @@
+name: Managed release on ARM64
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/release-linux.yml"
+      - "examples/pool-runtime/managed/**"
+permissions:
+  contents: read
+jobs:
+  release-linux:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Install locked dependencies and PostgreSQL
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          pnpm install --frozen-lockfile --reporter=append-only
+          sudo -n /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          # Only the harness should own a cluster on this VM.
+          echo 'create_main_cluster = false' | sudo -n tee -a /etc/postgresql-common/createcluster.conf
+          sudo -n apt-get install -y --no-install-recommends postgresql-18
+      - name: Build, install, replace and roll back from local digests
+        env:
+          BASELINE_SHA: "a53692104ed70dab68b3cc8d0d30820a74b84295"
+          SAMPLING_SHA: "eef9614eb16a6faaeb0b335e6977e14130c21942"
+          EARLIER_SHA: "a53692104ed70dab68b3cc8d0d30820a74b84295"
+          LATER_SHA: "3b5eaebe68867c30ae2a73e52ead338ddb084fc9"
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BASELINE_SHA" "$EARLIER_SHA"
+          git merge-base --is-ancestor "$SAMPLING_SHA" "$EARLIER_SHA"
+          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build "$EARLIER_SHA" "$LATER_SHA"
+          if pgrep -x postgres >/dev/null; then
+            echo "PostgreSQL still running"
+            exit 1
+          fi
