@@ -53,6 +53,10 @@ class ServingDriver(Driver):
         return self.current.get("live", True)
 
     def serving_registered(self):
+        if self.current.get("registration_timeout"):
+            timeout = self.bounded(5)
+            self.now += timeout
+            raise subprocess.TimeoutExpired("list", timeout)
         return self.current.get("registered", True)
 
     def status(self, name):
@@ -116,6 +120,21 @@ class ServingGrace(unittest.TestCase):
         self.assertEqual(driver.markers, [True] + [False] * 6)
         self.assertEqual(driver.trace.count("ready"), 2)
         self.assertIsNone(driver.serving_failure)
+
+    def test_registration_timeout_retries_until_the_original_deadline(self):
+        timeout = {"registration_timeout": True}
+        driver, errors = self.exercise([timeout, {}], 0)
+        self.assertEqual(errors, "")
+        self.assertEqual(driver.markers, [True, False])
+        self.assertEqual(driver.trace.count("ready"), 2)
+        self.assertEqual(driver.bounds, [7])
+
+        driver, errors = self.exercise([timeout] * 4, 1)
+        self.assertIn("readiness grace expired", errors)
+        self.assertIsNone(driver.serving_failure)
+        self.assertEqual(driver.markers, [True, False, False, False])
+        self.assertEqual(driver.now, 22)
+        self.assertEqual(driver.trace.count("ready"), 1)
 
     def test_only_final_database_failure_identifies_grace_expiry(self):
         for reply, cause in [
