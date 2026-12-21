@@ -4,6 +4,8 @@ Keep the Gateway and PostgreSQL hosts synchronized to within one second. If they
 
 ## Restarts and daily usage
 
+A frozen Pools process can keep its worker name after the lease expires. With a six-second test lease, the next generation took 63 seconds on iii 0.28.0 defaults and about 7.3 seconds with a [six-second timeout on the Pools listener](../../examples/pool-runtime/managed/README.md#release-a-frozen-workers-name), including a seven-second wait before launch. After a process kill the replacement was ready in about 8.47 seconds including a 7.5-second wait. The default database lease lasts 30 seconds. See [Pools recovery](../pools/README.md#recovery-time) before changing either timer. Keep team traffic closed until the replacement is ready.
+
 Batch planned restarts. Even a clean restart during an idle quarter costs the usage figure for that local day. The replacement can cover only whole quarters after it opens. It cannot reconstruct the previous writer’s in-memory proof of deliveries and witnesses. Every unsealed quarter through takeover leaves a gap. A gap across local midnight costs both days. A longer outage can cost more.
 
 A database operator can check for a takeover even when nobody used the service. The quarter is the PostgreSQL time at the start of recovery, rounded down to 15 minutes. Read it in the reporting zone (`LEDGER_ZONE`). Check the previous shutdown time for earlier gaps. Too few contributors alone never produce a takeover record.

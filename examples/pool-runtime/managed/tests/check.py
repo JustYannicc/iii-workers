@@ -39,7 +39,8 @@ def bundle(folder):
         shutil.copyfile(os.environ["LINUX_" + name.upper()], target)
         assert sha256(target.read_bytes()).hexdigest() == pin, name
         target.chmod(0o555)
-    for path in (HERE / "engine.yaml", HERE / "probe.py", REPO / "node_modules/iii-sdk/package.json"):
+    for path in (HERE / "engine.yaml", HERE.parent / "managed-engine.yaml", HERE / "probe.py",
+                 REPO / "node_modules/iii-sdk/package.json"):
         shutil.copyfile(path, folder / path.name)
         (folder / path.name).chmod(0o444)
     output = folder / "dist/stub.mjs"
@@ -169,7 +170,8 @@ def check_layout(spec):
     validator = [sys.executable, "-IBS", HERE.parent / "check_layout.py"]
     subprocess.run(validator, input=json.dumps(spec), text=True, check=True)
     gateway = spec["services"]["gateway"]
-    mounts = spec["services"]["pools"]["volumes"]
+    worker = spec["services"]["pools"]
+    mounts = worker["volumes"]
     writer = next(m for m in mounts if m["target"] == "/private/pools.dsn")
     rest = [m for m in mounts if m != writer]
     shared = next(m for m in gateway["volumes"] if m["target"] == "/proof")
@@ -179,6 +181,7 @@ def check_layout(spec):
         ("gateway", "security_opt", []),
         ("gateway", "environment", {**gateway["environment"], "POOL_DATABASE_URL_FILE": writer["target"]}),
         ("other", "environment", {"POOL_DATABASE_URL_FILE": writer["target"]}),
+        ("pools", "environment", {**worker["environment"], "III_URL": URL}),
         ("pools", "volumes", rest),
         ("pools", "volumes", [*rest, {**writer, "read_only": False}]),
         ("pools", "volumes", [*rest, {**writer, "bind": {"create_host_path": True}}]),
