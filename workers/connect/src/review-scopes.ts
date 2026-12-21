@@ -1,11 +1,16 @@
 // The Allow page shows what the token permits. Only the private grant holds extra scopes.
-import { Effect, Option } from "effect";
+import { Effect, Option, Redacted } from "effect";
 
 import { suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { acceptedEntries } from "./declared-entries.ts";
+import { fingerprintOf } from "./delivery-secrets.ts";
+import { unavailable } from "./failures.ts";
+import { scopeSet } from "./grant.ts";
+import { say } from "./said.ts";
+import { keyName, TokenStore } from "./token-store.ts";
 
 /** Keep the actual scope answer in the secret grant, separate from requested account scopes. */
 export const reviewExtras = Effect.fnUntraced(function* reviewExtras(
@@ -29,4 +34,36 @@ export const scopesForReview = Effect.fnUntraced(function* scopesForReview(
   return service.auth.type === "oauth2"
     ? yield* (yield* Credentials).reviewScopes(record)
     : Option.some(record.scopes);
+});
+
+/** OAuth tokens renew under one grant. A replacement key needs its own decision. */
+export const reviewStamp = Effect.fnUntraced(function* reviewStamp(
+  service: Service,
+  record: AccountRecord,
+  scopes: readonly string[],
+  supplied?: Redacted.Redacted
+) {
+  const failed = () => unavailable(service.id, say("credentials.store-silent"));
+  const parts = ["connect.review", JSON.stringify(scopeSet(scopes))];
+  if (service.auth.type === "api_key") {
+    const name = keyName(record.secret);
+    if (name === undefined) {
+      return yield* failed();
+    }
+    const key =
+      supplied ??
+      (yield* (yield* TokenStore)
+        .read(name)
+        .pipe(Effect.map(Option.getOrUndefined), Effect.mapError(failed)));
+    if (key === undefined) {
+      return yield* failed();
+    }
+    parts.push(
+      record.key_revision ?? "",
+      yield* fingerprintOf(key).pipe(Effect.mapError(failed))
+    );
+  }
+  return yield* fingerprintOf(Redacted.make(JSON.stringify(parts))).pipe(
+    Effect.mapError(failed)
+  );
 });

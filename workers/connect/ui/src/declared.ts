@@ -89,6 +89,12 @@ export const declaredLook = (
   }
   if (
     working.length === 0 &&
+    suite.accounts.some((row) => row.reviewUnknown === true)
+  ) {
+    return CANT_CHECK;
+  }
+  if (
+    working.length === 0 &&
     suite.accounts.some((row) => waitsOnPage(row) && !row.needsPerson)
   ) {
     return NOT_IN_USE;
@@ -150,6 +156,9 @@ export const declaredAccountLook = (
   if (declared.held === true || declared.owner !== "running") {
     return CANT_CHECK;
   }
+  if (row.reviewUnknown === true) {
+    return CANT_CHECK;
+  }
   if (waitsOnPage(row)) {
     return NOT_IN_USE;
   }
@@ -171,6 +180,9 @@ export const declaredAccountLine = (
   }
   if (row.signInAgain === true) {
     return `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`;
+  }
+  if (row.reviewUnknown === true) {
+    return "Your previous approval couldn’t be checked. This account may still be in use. Try again later.";
   }
   if (row.review === undefined) {
     return undefined;

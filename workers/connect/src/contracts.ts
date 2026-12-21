@@ -1751,6 +1751,12 @@ export const listServices = defineFunction({
                   "The accounts whose sign-in or key did not begin on connect's page in the console, so connect writes no copy of them: each needs signing in again from that page.",
               })
             ),
+            review_unknown_accounts: Schema.optionalKey(
+              Schema.Array(AccountLabel).annotate({
+                description:
+                  "Accounts whose existing approval Connect could not check right now. Their copies may still be in use.",
+              })
+            ),
             review_accounts: Schema.optionalKey(
               Schema.Array(
                 Schema.Struct({

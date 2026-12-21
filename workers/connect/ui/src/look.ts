@@ -131,7 +131,7 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
 
 /** An account that works and whose credential is in use: not one whose copy waits on another key. */
 const inUse = (row: AccountRow): boolean =>
-  !row.needsPerson && !waitsOnPage(row);
+  !row.needsPerson && row.reviewUnknown !== true && !waitsOnPage(row);
 
 /**
  * Whether an account of the suite works now, as connect can vouch for it: a key nobody has checked

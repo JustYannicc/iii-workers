@@ -1,4 +1,5 @@
 // The authority for a declared copy. Only a person's Review can authorize deliver_on_allow.
+import type { Redacted } from "effect";
 import { Effect, Option } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
@@ -13,18 +14,21 @@ import type { Reviewed } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { deliveryKey } from "./delivery-rules.ts";
-import { scopeStamp } from "./grant.ts";
-import { scopesForReview } from "./review-scopes.ts";
+import { reviewStamp, scopesForReview } from "./review-scopes.ts";
 
 export type Permission = "declared" | Reviewed;
 
-export const matchesScopes = Effect.fnUntraced(function* matchesScopes(
+export const matchesReview = Effect.fnUntraced(function* matchesReview(
   service: Service,
   record: AccountRecord,
-  stamp: string
+  stamp: string,
+  token?: Redacted.Redacted
 ) {
   const scopes = yield* scopesForReview(service, record);
-  return Option.isSome(scopes) && scopeStamp(scopes.value) === stamp;
+  return (
+    Option.isSome(scopes) &&
+    (yield* reviewStamp(service, record, scopes.value, token)) === stamp
+  );
 });
 
 /** Carry the original decision to the write, even when getting a token renews it. */
@@ -54,7 +58,7 @@ export const permissionFor = Effect.fnUntraced(function* permissionFor(
     copy?.account !== record.account ||
     copy.secret !== name ||
     !sameReaders(copy.readers, handover.readers) ||
-    !(yield* matchesScopes(service, record, review.scopes))
+    !(yield* matchesReview(service, record, review.scopes))
   ) {
     return;
   }

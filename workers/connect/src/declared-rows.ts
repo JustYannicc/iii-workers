@@ -193,13 +193,18 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
     const waiting: string[] = [];
     const again: string[] = [];
     const review: string[] = [];
+    const unchecked: string[] = [];
     for (const record of yield* accountsFor(service, handover)) {
       const key = deliveryKey(service.id, record.account, perAccount);
       const name = nameFor(handover, record.account);
       const permission = yield* permissionFor(service, handover, record).pipe(
-        Effect.catchTag("ServiceUnavailable", () => Effect.succeed(undefined))
+        Effect.catchTag("ServiceUnavailable", () =>
+          Effect.succeed("unavailable" as const)
+        )
       );
-      if (permission !== undefined) {
+      if (permission === "unavailable") {
+        unchecked.push(record.account);
+      } else if (permission !== undefined) {
         if (perAccount ? yield* held(key, name) : blocked) {
           waiting.push(record.account);
         }
@@ -209,7 +214,7 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
         review.push(record.account);
       }
     }
-    return { again, review, waiting };
+    return { again, review, unchecked, waiting };
   }
 );
 
@@ -236,10 +241,10 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const { blocked, unknown, unreadable } = perAccount
       ? { blocked: false, unknown: false, unreadable: false }
       : yield* oneName(service.id, handover.secret);
-    const { again, review, waiting } =
+    const { again, review, unchecked, waiting } =
       kind === "key"
         ? yield* accountStates(service, handover, blocked)
-        : { again: [], review: [], waiting: [] };
+        : { again: [], review: [], unchecked: [], waiting: [] };
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
     const row: DeclaredShown = { kind, owner, readers, ...logo };
@@ -252,6 +257,9 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     }
     if (again.length > 0) {
       row.sign_in_again_accounts = again;
+    }
+    if (unchecked.length > 0) {
+      row.review_unknown_accounts = unchecked;
     }
     if (review.length > 0) {
       row.review_accounts = yield* reviewsOf(service.id, review);

@@ -34,7 +34,7 @@ import {
 } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { keep, letGo } from "./declared-leftovers.ts";
-import { matchesScopes, permissionFor } from "./declared-permission.ts";
+import { matchesReview, permissionFor } from "./declared-permission.ts";
 import type { Permission } from "./declared-permission.ts";
 import { freshToken } from "./deliver.ts";
 import { deliveryKey, nameTaken } from "./delivery-rules.ts";
@@ -226,7 +226,7 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
       return "changed";
     }
     // Fetching the token can renew it. The answer must still cover the permissions now granted.
-    if (!(yield* matchesScopes(service, current, review.scopes))) {
+    if (!(yield* matchesReview(service, current, review.scopes, token))) {
       const key = deliveryKey(
         service.id,
         record.account,

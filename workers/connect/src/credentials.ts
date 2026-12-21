@@ -67,7 +67,7 @@ import {
   expiry,
   extrasOf,
   grantOf,
-  scopeStamp,
+  scopeSet,
 } from "./grant.ts";
 import type { Grant, GrantExtras, Written } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
@@ -269,7 +269,8 @@ const ownGrant = (grant: Grant, record: AccountRecord) =>
 const renewedReview = (grant: Grant, tokens: Tokens) =>
   grant.review_scopes === undefined ||
   Option.isNone(tokens.scopes) ||
-  scopeStamp(grant.review_scopes) === scopeStamp(tokens.scopes.value)
+  JSON.stringify(scopeSet(grant.review_scopes)) ===
+    JSON.stringify(scopeSet(tokens.scopes.value))
     ? undefined
     : tokens.scopes.value;
 
