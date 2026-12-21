@@ -13,7 +13,8 @@ const transient = (error: LeaseLost | SqlError.SqlError) =>
 export type LeaseFault =
   | "freshness_expired"
   | "lease_lost"
-  | "renewal_unconfirmed";
+  | "renewal_unconfirmed"
+  | "writer_defect";
 
 interface Options {
   readonly acquired: Generation;
@@ -22,7 +23,7 @@ interface Options {
   readonly ttlMs: number;
   readonly renewMs: number;
   readonly pauseMs: number;
-  readonly fault: (reason?: LeaseFault) => Effect.Effect<void>;
+  readonly fault: (reason: LeaseFault) => Effect.Effect<void>;
   readonly stopped: () => boolean;
   readonly end: Effect.Effect<void>;
   readonly report: (remainingMs: number) => void;
@@ -118,7 +119,7 @@ export const confirmation = (options: Options) => {
           return lost;
         }
         if (!transient(cause)) {
-          return fault();
+          return fault("writer_defect");
         }
         return pauseMs ? missed(version) : fault("renewal_unconfirmed");
       };
@@ -132,7 +133,7 @@ export const confirmation = (options: Options) => {
         return checked.pipe(
           Effect.timeoutOrElse({
             duration: renewMs,
-            orElse: () => Effect.as(fault(), false),
+            orElse: () => Effect.as(fault("renewal_unconfirmed"), false),
           })
         );
       }
@@ -194,7 +195,7 @@ export const confirmation = (options: Options) => {
       publish();
       notify();
     }
-  }).pipe(Effect.catchCause(() => fault()));
+  }).pipe(Effect.catchCause(() => fault("writer_defect")));
   options.report(remaining());
   publish();
   return {
