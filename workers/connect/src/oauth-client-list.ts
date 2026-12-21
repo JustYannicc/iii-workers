@@ -23,6 +23,7 @@ import { Operator } from "./operator.ts";
 import { ownPlace } from "./place.ts";
 import { say, suiteNameOf } from "./said.ts";
 import { settings } from "./settings.ts";
+import { firstSignIns } from "./sign-in-plan.ts";
 import { atSite, isSite } from "./sites.ts";
 import type { Place } from "./sites.ts";
 
@@ -124,9 +125,14 @@ const suiteRows = (
       at?.includes("{site}") === true
         ? site.site !== undefined
         : clientServes(client, at);
+    const firstSignIn =
+      usable && records.length === 0
+        ? firstSignIns(members, client, redirect.redirect_uri)
+        : {};
     return {
       ...base,
       ...site,
+      ...firstSignIn,
       accounts_bound: boundAccounts(view, client, records, first),
       ...recordedRedirect(
         redirect.redirect_uri,

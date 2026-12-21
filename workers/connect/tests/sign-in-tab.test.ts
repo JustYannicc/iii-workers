@@ -7,7 +7,9 @@ import { onTestFinished, test } from "vitest";
 import { accountsOf, services } from "../src/accounts.ts";
 import { signInTab } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
+import { suites } from "../src/kit.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
+import { listClientsLive } from "../src/oauth-client-list.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { expectEnded, expectWaiting } from "./attempt-checks.ts";
@@ -190,4 +192,101 @@ test("only a console caller may request a provider address", async () => {
       }
     })
   );
+});
+
+test("the first Google click uses the listed app and active callback, rejecting stale grants", async () => {
+  const base = "https://auth.example.com";
+  const { run, close } = open(
+    makeWorld({
+      public_address: base,
+      next_public_url: "https://later.example.com",
+    })
+  );
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* google() {
+      const gmail = suites.google({
+        id: "gmail",
+        name: "Gmail",
+        base_url: "https://gmail.googleapis.com",
+        scopes: ["read"],
+      });
+      yield* services.set(gmail.id, gmail);
+      yield* addClientLive.handler({
+        name: "Personal",
+        client_id: "personal",
+        suite: "google",
+      });
+      const office = yield* addClientLive.handler({
+        name: "Office",
+        client_id: "office",
+        suite: "google",
+      });
+      const { clients } = yield* listClientsLive.handler({});
+      const first = clients.find((entry) => entry.default)?.first_sign_ins?.[0];
+      const named = clients.find(
+        (entry) => entry.client_ref === office.client_ref
+      )?.first_sign_ins?.[0];
+      assert.ok(first && named);
+      assert.equal(first.account, "main");
+      assert.equal(first.address, "https://accounts.google.com");
+      assert.deepEqual(first.services, ["Gmail"]);
+      for (const [review, input] of [
+        [first, { service: gmail.id }],
+        [named, { service: gmail.id, client_ref: office.client_ref }],
+      ] as const) {
+        const result = yield* signInTabLive.handler({
+          ...input,
+          confirm: review.confirm,
+        });
+        assert.ok("url" in result);
+        const url = new URL(result.url);
+        assert.equal(result.account, "main");
+        assert.equal(
+          url.origin + url.pathname,
+          "https://accounts.google.com/o/oauth2/v2/auth"
+        );
+        assert.equal(
+          url.searchParams.get("client_id"),
+          review.client.toLowerCase()
+        );
+        assert.equal(
+          url.searchParams.get("redirect_uri"),
+          `${base}/connect/callback`
+        );
+        assert.equal(url.searchParams.has("track"), false);
+      }
+      const original = { service: gmail.id, confirm: first.confirm };
+      yield* signInTabLive
+        .handler({ ...original, client_ref: office.client_ref })
+        .pipe(Effect.flip);
+      assert.ok(gmail.auth.type === "oauth2");
+      yield* services.set(gmail.id, {
+        ...gmail,
+        auth: { ...gmail.auth, scopes: ["read", "extra"] },
+      });
+      yield* signInTabLive.handler(original).pipe(Effect.flip);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an app that registers itself confirms discovery before registering or opening consent", async () => {
+  const before = provider.registeredRedirects.length;
+  const exit = await world()(
+    Effect.gen(function* dynamic() {
+      yield* services.set(provider.service.id, provider.service);
+      const input = { service: provider.service.id };
+      const review = yield* prepare(input);
+      assert.equal(provider.registeredRedirects.length, before);
+      const started = yield* signInTabLive.handler({
+        ...input,
+        confirm: review.confirm,
+      });
+      assert.ok("url" in started);
+      assert.equal(new URL(started.url).origin, review.address);
+      assert.equal(provider.registeredRedirects.length, before + 1);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });

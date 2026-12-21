@@ -3,17 +3,11 @@
 // does not block it; it is cut from this page (no opener) before it goes anywhere, and closed
 // again when there is nowhere it can go. A web account's sign-in opens no tab: it waits in a
 // private tab of iii's Browser app, which the console opens beside this page as a panel.
-import type { Host, useConfirm } from "@iii-dev/console-ui";
+import type { Host } from "@iii-dev/console-ui";
 
-import type {
-  signInTab,
-  signIn,
-  signInHereFn,
-  webSignInFn,
-} from "../../src/contracts.ts";
-import { signInAddress } from "../../src/sign-in-address.ts";
+import type { signIn, signInHereFn, webSignInFn } from "../../src/contracts.ts";
 import { whyNotOpen } from "../../src/sign-in-link.ts";
-import { GENERIC, SaidHere } from "./failure-words.ts";
+import { SaidHere } from "./failure-words.ts";
 import type { Action, Mutable, SignInInput, SuiteRow } from "./suites.ts";
 
 /** What opening a sign-in needs of connect: the link it makes for a sign-in (connect::accounts::sign-in). */
@@ -46,7 +40,9 @@ export const openSignIn = async (
   action: Action,
   api: SignInLinks,
   browser: Opener,
-  review?: ProviderReview
+  destination?: (
+    link: typeof signIn.output.Type
+  ) => { readonly href: string } | { readonly why: string }
 ): Promise<Pick<typeof signIn.output.Type, "account" | "attempt">> => {
   const tab = browser.open("", "_blank");
   if (tab === null) {
@@ -59,9 +55,9 @@ export const openSignIn = async (
   try {
     const link = await api.signIn(action.input);
     const where =
-      review === undefined
+      destination === undefined
         ? whyNotOpen(link.url, browser.host)
-        : providerAddress(link, review, action.input.service, browser.host);
+        : destination(link);
     if ("why" in where) {
       throw new SaidHere({ message: where.why });
     }
@@ -76,109 +72,6 @@ export const openSignIn = async (
     tab.close();
     throw error;
   }
-};
-
-type ProviderReview = Extract<
-  typeof signInTab.output.Type,
-  { confirm: string }
->;
-export type ConfirmProvider = ReturnType<typeof useConfirm>["confirm"];
-
-const providerAddress = (
-  link: typeof signIn.output.Type,
-  review: ProviderReview,
-  service: string,
-  host: string
-) => {
-  const target = signInAddress(link.url, host);
-  if ("why" in target) {
-    return target;
-  }
-  if (
-    link.account !== review.account ||
-    link.service !== service ||
-    target.origin !== review.address ||
-    target.username !== "" ||
-    target.password !== "" ||
-    target.hash !== "" ||
-    target.pathname.endsWith("/connect/start") ||
-    target.searchParams.get("redirect_uri") !== review.callback ||
-    target.searchParams.get("response_type") !== "code" ||
-    target.searchParams.get("code_challenge_method") !== "S256" ||
-    (target.searchParams.get("state") ?? "") === "" ||
-    (target.searchParams.get("code_challenge") ?? "") === ""
-  ) {
-    return { why: GENERIC };
-  }
-  return target;
-};
-
-/** Confirm on Connections before opening a tab. Cancellation never requests a sign-in URL. */
-export const openProvider = async (
-  action: Action,
-  browser: Opener,
-  confirm: ConfirmProvider,
-  ask: (
-    input: typeof signInTab.input.Type
-  ) => Promise<typeof signInTab.output.Type>
-) => {
-  const review = await ask(action.input);
-  if (
-    !("confirm" in review) ||
-    (action.input.account !== undefined &&
-      action.input.account !== review.account)
-  ) {
-    throw new SaidHere({ message: GENERIC });
-  }
-  const callback = signInAddress(review.callback, browser.host);
-  if ("why" in callback) {
-    throw new SaidHere({ message: callback.why });
-  }
-  const destination = signInAddress(review.address, browser.host);
-  if (
-    "why" in destination ||
-    destination.origin !== review.address ||
-    callback.username !== "" ||
-    callback.password !== "" ||
-    callback.search !== "" ||
-    callback.hash !== "" ||
-    !callback.pathname.endsWith("/connect/callback")
-  ) {
-    throw new SaidHere({ message: GENERIC });
-  }
-  const changes = review.moves.map(
-    ({ name, from, to }) => `${name} moved from ${from} to ${to}.`
-  );
-  const accepted = await confirm({
-    title: `Sign in at ${review.address}?`,
-    description: [
-      `Connect ${review.services.join(", ")} as ${review.account} using ${review.client}.`,
-      ...changes,
-    ].join(" "),
-    confirmLabel: "Continue",
-  });
-  if (!accepted) {
-    return;
-  }
-  return await openSignIn(
-    action,
-    {
-      signIn: async (input) => {
-        const confirmed = { ...input, confirm: review.confirm };
-        const started = await ask(
-          action.replace === undefined
-            ? confirmed
-            : { ...confirmed, replace: action.replace }
-        );
-        if (!("url" in started)) {
-          throw new SaidHere({ message: GENERIC });
-        }
-        return started;
-      },
-    },
-    browser,
-    review
-  );
 };
 
 /** The console's panels (host.panels): the page passes the real one; tests a stand-in. */

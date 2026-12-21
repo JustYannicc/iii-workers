@@ -45,11 +45,14 @@ export interface Snapshot {
   readonly warning?: (typeof listServices.output.Type)["warning"];
 }
 
+export type ProviderReview = NonNullable<ClientEntry["first_sign_ins"]>[number];
+
 /**
  * The sign-in a click requests. The page chooses the browser and confirms any
  * registered app before opening its provider in a new tab.
  */
 export interface Action {
+  readonly first?: ProviderReview;
   readonly origin?: string;
   readonly appAccount?: string;
   readonly kind: "sign-in";
@@ -227,6 +230,7 @@ export interface AppRedirects {
 }
 
 export interface OAuthApp {
+  readonly firstSignIns?: ClientEntry["first_sign_ins"];
   /** The validated host or label. redirects.site is the form prompt. */
   readonly site?: string | undefined;
   readonly ref: string;
@@ -240,6 +244,7 @@ export interface OAuthApp {
 }
 
 export interface SuiteRow {
+  readonly providerTab?: true;
   readonly clients?: readonly OAuthApp[];
   /** Separate sign-ins on this row, each keeping its own accounts and actions. */
   readonly otherWays?: readonly SuiteRow[];

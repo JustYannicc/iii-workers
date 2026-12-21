@@ -99,8 +99,9 @@ import {
   agentsForPage,
   servicesForPage,
 } from "./page-lists.ts";
+import { openProvider } from "./provider-tab.ts";
+import type { ConfirmProvider } from "./provider-tab.ts";
 import {
-  openProvider,
   openSignIn,
   openSignInHere,
   openWebSignIn,
@@ -108,7 +109,6 @@ import {
   webSignInOf,
 } from "./sign-in-tab.ts";
 import type {
-  ConfirmProvider,
   HereSignIns,
   Opener,
   Panels,
@@ -980,7 +980,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           if (browser === undefined) {
             throw new SaidHere({ message: NO_TAB });
           }
-          if (suite.givenApp !== undefined) {
+          if (suite.providerTab === true) {
             if (confirm === undefined) {
               throw new SaidHere({ message: GENERIC });
             }
