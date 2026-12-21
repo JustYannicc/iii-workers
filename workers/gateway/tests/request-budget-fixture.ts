@@ -32,7 +32,8 @@ const principal = {
 };
 const model = "version";
 const provider = "lab";
-const endpoint = "/v1/responses";
+type Endpoint = (typeof RequestBudget.Type)["routes"][number]["endpoint"];
+const responses = "/v1/responses";
 const quota = (account: string): Route => ({
   account,
   model,
@@ -65,7 +66,7 @@ export const paid = meter(first, "paid", now);
 
 export const create = (generate = true): BudgetRequest => ({
   method: "GET",
-  target: endpoint,
+  target: responses,
   transport: "text",
   body: Buffer.from(
     JSON.stringify({
@@ -78,7 +79,11 @@ export const create = (generate = true): BudgetRequest => ({
 });
 
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(RequestBudget));
-export const allowance = (requests?: number, path = ":memory:") => {
+export const allowance = (
+  requests?: number,
+  path = ":memory:",
+  endpoint: Endpoint = responses
+) => {
   const db = new DatabaseSync(path);
   if (requests !== undefined) {
     db.exec("CREATE TABLE budget (value TEXT NOT NULL)");
@@ -122,7 +127,8 @@ interface Recording {
 
 export const fixture = (
   store: BudgetStore,
-  routes: readonly Route[] = [first, second]
+  routes: readonly Route[] = [first, second],
+  endpoint: Endpoint = responses
 ) => {
   const sent: Recording[] = [];
   const control = {
