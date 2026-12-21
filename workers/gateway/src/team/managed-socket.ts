@@ -60,12 +60,21 @@ const listen =
       // Node's request count omits upgrades. Check the same socket in
       // both handlers before either can start work.
       const used = new WeakSet<Socket>();
-      const door = teamDoor(options, (req) => {
-        if (req.httpVersion !== "1.1" || used.has(req.socket)) {
-          return false;
-        }
-        used.add(req.socket);
-        return true;
+      const door = teamDoor(options, {
+        // Host does not select a destination here. Let admission see a
+        // hostless message before Node can answer it on its own.
+        requireHostHeader: false,
+        admit: (req) => {
+          if (req.httpVersion !== "1.1" || used.has(req.socket)) {
+            return false;
+          }
+          used.add(req.socket);
+          return true;
+        },
+      });
+      // Unsupported expectations also bypass the request handler.
+      door.server.on("checkExpectation", (req) => {
+        req.socket.destroy();
       });
       door.server.maxRequestsPerSocket = 1;
       const front = createServer({ pauseOnConnect: true }, (socket) => {
