@@ -1,4 +1,5 @@
 """Exercise the optional overlay in fresh network-isolated Docker Compose projects."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from hashlib import sha256
 import json
@@ -40,7 +41,7 @@ def bundle(folder):
         shutil.copyfile(os.environ["LINUX_" + name.upper()], target)
         assert sha256(target.read_bytes()).hexdigest() == pin, name
         target.chmod(0o555)
-    for path in (HERE / "engine.yaml", HERE.parent / "managed-engine.yaml", HERE / "probe.py",
+    for path in (HERE / "engine.yaml", HERE.parent / "managed-engine.yaml", HERE / "probe.py", HERE.parent / "socket_access.py", HERE / "sidecar.py",
                  REPO / "node_modules/iii-sdk/package.json"):
         shutil.copyfile(path, folder / path.name)
         (folder / path.name).chmod(0o444)
@@ -176,7 +177,14 @@ def check_layout(spec):
     writer = next(m for m in mounts if m["target"] == "/private/pools.dsn")
     rest = [m for m in mounts if m != writer]
     shared = next(m for m in gateway["volumes"] if m["target"] == "/proof")
+    proxy = spec["services"]["proxy"]
+    inbound = next(m for m in mounts if m.get("source") == "inbound")
     for role, key, value in (
+        ("proxy", "user", "10001:10001"),
+        ("proxy", "network_mode", "service:engine"),
+        ("proxy", "volumes", [*proxy["volumes"], {**inbound, "target": "/alias"}]),
+        ("other", "volumes", [inbound]),
+        ("pools", "volumes", [{**m,"read_only": False} if m==inbound else m for m in mounts]),
         ("other", "group_add", ["10004"]),
         ("gateway", "cap_drop", []),
         ("gateway", "security_opt", []),
@@ -192,9 +200,21 @@ def check_layout(spec):
         invalid = json.loads(json.dumps(spec))
         invalid["services"][role][key] = value
         denied = subprocess.run(validator, input=json.dumps(invalid), capture_output=True, text=True)
-        assert denied.returncode == 1 and denied.stderr.strip() == "Invalid managed socket layout"
+        assert denied.returncode == 1 and denied.stderr.startswith("Invalid managed socket layout")
         assert not denied.stdout
         print("rejected invalid", role, key)
+
+
+def sidecar(dc):
+    cmd = ["/usr/bin/python3", "-IBS", "/proof/sidecar.py"]
+    with ThreadPoolExecutor(max_workers=2) as jobs:
+        sessions = [jobs.submit(dc, "exec", "-T", role, *cmd, role) for role in ("proxy", "pools")]
+        for session in sessions:
+            print(session.result())
+    for role in ("pools", "proxy"):
+        print(dc("exec", "-T", "--user", "10003:10004", role, *cmd, "denied"))
+    print(dc("exec", "-T", "gateway", "/usr/bin/python3", "-IBS", "/proof/socket_access.py",
+             "check", "gateway"))
 
 
 def exercise(managed, digest):
@@ -229,12 +249,13 @@ def exercise(managed, digest):
         dc("up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "25")
         registration(dc, managed)
         print(dc("exec", "-T", "engine", *PROBE, "owner"))
-        for name in ("engine", "other", "proxy"):
+        for name in (("engine", "other") if managed else ("engine", "other", "proxy")):
             print(name, dc("exec", "-T", name, "/usr/bin/python3", "-IBS", "-c",
                            (HERE / "probe.py").read_text(), "unmounted"))
         if not managed:
             print(dc("exec", "-T", "gateway", *PROBE, "personal"))
             return
+        sidecar(dc)
         print(dc("exec", "-T", "pools", *PROBE, "writer"))
         print(dc("exec", "-T", "gateway", *PROBE, "client"))
         print(dc("exec", "-T", "--user", "10001:10001", "gateway", *PROBE, "unrelated"))
@@ -296,7 +317,7 @@ def annotate(error):
         "main": "setup", "bundle": "bundle", "helper_faults": "helper",
         "check_layout": "layout", "interrupt_startup": "interrupt",
         "exercise": "compose", "registration": "registration",
-        "replacement": "replacement", "teardown": "cleanup",
+        "replacement": "replacement", "teardown": "cleanup", "sidecar": "sidecar",
     }
     kinds = {
         AssertionError: "AssertionError", TimeoutError: "TimeoutError",

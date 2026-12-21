@@ -35,6 +35,21 @@ const actions = [
 ];
 const responses = new Map<string, ReturnType<typeof run>>();
 beforeAll(() => {
+  responses.set(
+    "outbox",
+    spawnSync(
+      process.execPath,
+      [path.join(import.meta.dirname, "../src/setup/outbox.ts")],
+      {
+        env: {
+          POOL_DATABASE_URL_FILE: "/missing/private-writer",
+          ACCESS_CONFIG_FILE: "/missing/private-access",
+        },
+        encoding: "utf-8",
+        timeout: 10_000,
+      }
+    )
+  );
   responses.set("usage", run("init", "unprintable"));
   for (const action of actions) {
     responses.set(action, run(action));
@@ -90,4 +105,13 @@ test("only a private regular file with a valid transport is accepted", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("audit preflight refuses absent files without printing the input", () => {
+  const result = responses.get("outbox");
+  assert.ok(result);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /Keep workers stopped\./u);
+  assert.doesNotMatch(result.stderr, /missing|private-writer|private-access/u);
 });

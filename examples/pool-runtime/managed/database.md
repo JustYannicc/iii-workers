@@ -43,7 +43,19 @@ POOL_DATABASE_URL_FILE="$DB_FILES/owner.dsn" node workers/pools/src/setup/databa
 
 Expect `migrate-grants complete`. The command preserves attempts and runs Watch’s migration, including the feed and its writer grants. Keep writers stopped. Run `init` before startup. If an active legacy attempt has no pool, `init` refuses. [Reconcile held grants](../../../workers/gateway/TEAM.md#reconciling-a-held-grant) offline and repeat `init`. Never start a writer to resolve an unowned attempt. It refuses a missing feed after migration. It does not convert unrelated schemas or prove that restored records are complete. A new installation needs only `init`.
 
-## 3. Finish grants after first startup
+## 3. Verify both audit producers before startup
+
+On a trusted setup host stage private copies of the exact Pools writer URL file and Access JSON configuration intended for this task. Use the same file ownership rules as above. Use the complete Access configuration including its `databaseUrl`. Do not mount either role’s copy in the other worker. Run this after `init` and before either worker starts, including on replacement or a change to either connection.
+
+```sh
+POOL_DATABASE_URL_FILE="$DB_FILES/writer.dsn" ACCESS_CONFIG_FILE="$DB_FILES/access.json" node workers/pools/src/setup/outbox.ts
+```
+
+Expect `Both logins reach public.events_admin_outbox.` The check uses each login’s actual search path. It verifies the writer table and Access’s owner-created two-column view over that table, including the base schema, relation ID, ownership and insert rights. The Access connection must see a fresh transaction lock held by the writer in the same database. Even a copy with matching table IDs fails. The command inserts no event.
+
+On failure keep workers stopped. Check the login names, grants, database targets and search paths. Check for a shadow table, modified view, extra rule or trigger. Preserve pending events and reconcile divergent stores before retrying. Never fix the check by creating a second outbox. Remove the staged copies after the check. With the same PostgreSQL test prerequisites as below, `node workers/pools/tests/setup-outbox-identity.ts` exercises the two-login check and denial cases.
+
+## 4. Finish grants after first startup
 
 The writer and Access own tables that only exist after startup. Keep admission closed. Start Pools with `writer.dsn` after its other dependencies are running. From the private engine host check the worker.
 

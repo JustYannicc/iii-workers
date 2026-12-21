@@ -3,6 +3,9 @@ services:
   engine:
     entrypoint:
       [/proof/iii, --no-update-check, --config, /proof/managed-engine.yaml]
+  proxy:
+    volumes:
+      - ${TEST_BIN:?}:/proof:ro
   pools:
     init: true
     depends_on:
