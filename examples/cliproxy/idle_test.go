@@ -92,7 +92,7 @@ func TestMinuteInventoryAndObserverShareUsage(t *testing.T) {
 				for sec := 1; sec < 3600; sec++ {
 					time.Sleep(time.Second)
 					synctest.Wait()
-					if sec >= 15 && (sec-seconds)%60 == 0 {
+					if sec >= seconds && (sec-seconds)%60 == 0 {
 						f.inventory(ctx)
 					}
 					if (sec-seconds-26)%60 == 0 {

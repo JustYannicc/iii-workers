@@ -174,20 +174,12 @@ export const runTeam = (
     const state = yield* Deferred.await(ready);
     const { router, proxy, outbox, token, access } = state;
     status.restartTracking = outbox.restartTracking;
-    const { restored, available } = yield* state.activate(
-      runtime,
-      () => status.draining
-    );
+    const stopping = () => status.draining;
+    const { restored, available } = yield* state.activate(runtime, stopping);
     yield* Effect.forkScoped(state.tick);
     yield* Effect.forkScoped(state.weekTick);
     yield* Effect.forkScoped(
-      idleProbe(
-        runtime,
-        state.inventory,
-        () => status.draining,
-        state.ledger,
-        loggers
-      )
+      idleProbe(runtime, state.inventory, stopping, state.ledger, loggers)
     );
     const stopService = service
       ? yield* startService(service, runtime, config)
