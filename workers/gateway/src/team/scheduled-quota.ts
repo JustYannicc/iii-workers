@@ -38,6 +38,8 @@ export const quotaInput = (config: TeamConfig, token: Generation) => ({
 export type QuotaInput = ReturnType<typeof quotaInput>;
 export type QuotaSignal =
   | ReturnType<typeof inventoryState>
+  | "waiting"
+  | "sampling"
   | "snapshot_not_ready"
   | "snapshot_disabled_or_unavailable"
   | "lease_short"
@@ -220,16 +222,21 @@ export const nextCapture = (now: number) =>
 
 // Start at second one, including in the last minute of each quarter.
 // Skip elapsed slots, even after an uncertain write or a clock correction.
-export const everyMinute = <E, R>(tick: Effect.Effect<void, E, R>) =>
+export const everyMinute = <E, R>(
+  tick: Effect.Effect<void, E, R>,
+  phase: (state: "waiting" | "sampling") => void
+) =>
   Effect.gen(function* schedule() {
     let last = 0;
     while (true) {
       const now = yield* Clock.currentTimeMillis;
       const due = nextCapture(Math.max(now, last));
+      phase("waiting");
       yield* Effect.sleep(due - now);
       const at = yield* Clock.currentTimeMillis;
       if (at >= due && at < due + 5000) {
         last = due;
+        phase("sampling");
         yield* tick;
       }
     }
@@ -258,7 +265,7 @@ export const scheduledQuota = (
       signal("history_unavailable");
       return;
     }
-    return yield* everyMinute(quotaTick(input, signal));
+    return yield* everyMinute(quotaTick(input, signal), signal);
   }).pipe(
     Effect.provide(quotaSession(Redacted.value(database)), { local: true }),
     privateSql,

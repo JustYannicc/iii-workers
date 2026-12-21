@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 
-import { Deferred, Effect, Logger, References, Schema } from "effect";
+import { Deferred, Effect, Logger, Queue, References, Schema } from "effect";
 import { quotaInput } from "gateway/managed";
 import type {
   ManagedService,
@@ -14,6 +14,8 @@ import type { Challenge } from "./quota-database.ts";
 
 const messages = {
   current: "",
+  waiting: "",
+  sampling: "",
   snapshot_not_ready: "Quota snapshot is not ready yet.",
   snapshot_disabled_or_unavailable:
     "Check POOL_PROXY_SNAPSHOT=1, completion of the first round and the 8 MiB snapshot limit.",
@@ -97,20 +99,46 @@ export const isQuotaInput = Schema.is(
   })
 );
 
+type Progress = "waiting" | "sampling" | "exited";
+
+// PostgreSQL cannot time out a reply lost on the wire. Keep the deadline
+// outside the sampler, including while it opens or closes its connection.
+export const awaitQuotaExit = (progress: Queue.Dequeue<Progress>) =>
+  Effect.gen(function* monitorQuota() {
+    let deadline = 30_000;
+    let started = false;
+    while (true) {
+      const failure: "database_unavailable" | "capture_unconfirmed" = started
+        ? "capture_unconfirmed"
+        : "database_unavailable";
+      const phase = yield* Queue.take(progress).pipe(
+        Effect.timeout(deadline),
+        Effect.mapError(() => failure)
+      );
+      if (phase === "exited") {
+        return;
+      }
+      started = true;
+      deadline = phase === "waiting" ? 90_000 : 30_000;
+    }
+  });
+
 // Cleanup belongs to this observation alone. No request, seal or release
 // waits for the thread to unwind a blocked proxy read.
 const supervise = (spawn: () => Worker) =>
   Effect.scoped(
     Effect.gen(function* superviseThread() {
       const challenge = yield* Deferred.make<Challenge>();
-      const exited = yield* Deferred.make<undefined>();
+      const progress = yield* Queue.unbounded<Progress>();
       const thread = yield* Effect.acquireRelease(Effect.try(spawn), (worker) =>
         Effect.promise(async () => {
           await worker.terminate();
         })
       );
       thread.on("message", (message: QuotaSignal | Challenge) => {
-        if (isChallenge(message)) {
+        if (message === "waiting" || message === "sampling") {
+          Queue.offerUnsafe(progress, message);
+        } else if (isChallenge(message)) {
           Deferred.doneUnsafe(challenge, Effect.succeed(message));
         } else if (
           Schema.is(Schema.String)(message) &&
@@ -123,7 +151,7 @@ const supervise = (spawn: () => Worker) =>
         thread.unref();
       });
       thread.once("exit", () => {
-        Deferred.doneUnsafe(exited, Effect.succeed(undefined));
+        Queue.offerUnsafe(progress, "exited");
       });
       yield* Effect.forkChild(
         Effect.gen(function* confirmDatabase() {
@@ -132,7 +160,13 @@ const supervise = (spawn: () => Worker) =>
           thread.postMessage(shared, []);
         })
       );
-      yield* Deferred.await(exited);
+      yield* awaitQuotaExit(progress).pipe(
+        Effect.tapError((state) =>
+          Effect.sync(() => {
+            warn(state);
+          })
+        )
+      );
     })
   ).pipe(Effect.ignore);
 

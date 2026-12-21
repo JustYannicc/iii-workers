@@ -190,6 +190,7 @@ test("each tick opens only a bounded, private, unlinked declaration and never re
 
 test("regular ticks start early in every wall minute and never drift with the work", async () => {
   const times: number[] = [];
+  const phases: string[] = [];
   const quarter = 900_000;
   assert.equal(nextCapture(quarter - 60_000), quarter - 59_000);
   assert.equal(nextCapture(quarter - 59_000), quarter + 1000);
@@ -201,13 +202,24 @@ test("regular ticks start early in every wall minute and never drift with the wo
           Effect.gen(function* record() {
             times.push(yield* Clock.currentTimeMillis);
             yield* Effect.sleep(7000);
-          })
+          }),
+          (phase) => {
+            phases.push(phase);
+          }
         )
       );
       yield* TestClock.adjust(125_000);
       yield* Fiber.interrupt(run);
     }).pipe(Effect.provide(TestClock.layer()))
   );
+  assert.deepEqual(phases, [
+    "waiting",
+    "sampling",
+    "waiting",
+    "sampling",
+    "waiting",
+    "sampling",
+  ]);
   assert.deepEqual(times, [
     quarter - 119_000,
     quarter - 59_000,
