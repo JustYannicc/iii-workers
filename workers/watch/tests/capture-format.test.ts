@@ -101,6 +101,45 @@ test("four and eight models share observations, never their tie order or counter
   }
 });
 
+test("route health and occupancy never multiply identical account windows", () => {
+  const row = multi(20, 2);
+  const mixed = reopen({
+    ...row,
+    routes: row.routes.map((r, i) =>
+      i % 2 === 0
+        ? r
+        : {
+            ...r,
+            healthy: false,
+            streams: 1,
+            observedAt: r.observedAt - 1,
+          }
+    ),
+  });
+  const view = compactCapture(mixed);
+  assert.equal(view?.pattern.windows, 120);
+  assert.equal(view?.pattern.accounts, 20);
+  assert.equal(planningWarning(mixed), null);
+  assert.equal(compactWindows(mixed, "claude")?.[0]?.models.length, 2);
+  assert.equal(view?.pattern.links[1]?.windowsAt, 0);
+  assert.equal(view?.pattern.links[1]?.at, 1);
+  const conflict = reopen({
+    ...row,
+    routes: mixed.routes.map((r, i) =>
+      i === 1
+        ? {
+            ...r,
+            windows: r.windows.map((w, j) =>
+              j === 0 ? { ...w, remaining: 80 } : w
+            ),
+          }
+        : r
+    ),
+  });
+  assert.equal(compactCapture(conflict)?.pattern.windows, 121);
+  assert.equal(planningWarning(conflict), "windows");
+});
+
 test("subsets, conflicts, shared quotas and stale observations agree with expanded history", () => {
   const first = route("one", "z", minute);
   const second = route("one", "a", minute);
