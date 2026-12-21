@@ -16,8 +16,9 @@ import { offer } from "./delivery-offers.ts";
 import type { Offer } from "./delivery-offers.ts";
 import { sameTarget } from "./delivery-rules.ts";
 import type { Target } from "./delivery-rules.ts";
+import { scopeStamp } from "./grant.ts";
 import * as pages from "./pages.ts";
-import { scopeStamp, scopesForReview } from "./review-scopes.ts";
+import { scopesForReview } from "./review-scopes.ts";
 
 /** The account a copy on allow may be allowed for now: one the copy is for, signed in on the page. */
 const allowable = Effect.fn("connect.allowable")(function* allowable(
@@ -80,7 +81,13 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
       "That service hands nothing to another worker."
     );
   }
-  const found = yield* allowable(service, declared.handover, account);
+  const found = yield* allowable(service, declared.handover, account).pipe(
+    Effect.catchTag("ServiceUnavailable", () =>
+      Effect.succeed({
+        why: "Connect cannot check this account right now. Try again later.",
+      })
+    )
+  );
   if ("why" in found) {
     return pages.failedPage(base, 400, found.why);
   }
@@ -137,17 +144,7 @@ export const confirmOnAllow = Effect.fn("connect.confirmOnAllow")(
     if (shown.scopes !== scopeStamp(found.scopes)) {
       return changed;
     }
-    const put = yield* writeReviewed(
-      service,
-      handover,
-      record,
-      {
-        account_id: accountId,
-        identity: shown.identity,
-        template: shown.template,
-      },
-      shown.scopes
-    );
+    const put = yield* writeReviewed(service, handover, record, shown);
     if (put === "written" || put === "same") {
       yield* Effect.logInfo(`declared copy allowed: ${service.id}`);
       return Option.none<string>();

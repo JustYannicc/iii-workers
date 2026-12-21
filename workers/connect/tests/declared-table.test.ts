@@ -404,7 +404,7 @@ const startsOf = (made: World, refreshToken: string) => ({
     linkNewKeyLive.handler({ key: NOTES_KEY, service: "notes" })
   ),
   // A marked account's key replaced on the page: Replace key sends the account, and the copy
-  // follows the account's page mark (keys.ts link, pageMarkOf; declared-copies.ts mayCopy).
+  // follows the account's page mark (keys.ts link, pageMarkOf; declared-permission.ts permissionFor).
   "key-replace": tried(
     Effect.gen(function* keyReplace() {
       yield* tried(
