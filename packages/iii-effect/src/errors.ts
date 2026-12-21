@@ -104,7 +104,7 @@ const isReporterSeverity = Schema.is(ReporterSeverity);
 
 /** Copy only the safe ErrorReporter controls, never arbitrary domain attributes. */
 export const reporterAnnotationsOf = (
-  failure: unknown
+  failure: FailureIdentitySource
 ): ReporterAnnotations => {
   try {
     const ignored =
