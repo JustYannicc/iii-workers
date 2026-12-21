@@ -47,6 +47,7 @@ import {
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelFits, nameCollides, serverName, stateOf } from "./mcp-names.ts";
 import { mayRedirect, originOf } from "./redirects.ts";
+import { mayStart } from "./start-service.ts";
 
 /** The address the person signs an entry in at: only at the server's own origin or one declared. */
 const signInAddress = Effect.fn("connect.mcpSignInAddress")(
@@ -166,6 +167,7 @@ export const mcpAccountsAddLive = implement(mcpAccountsAdd, (input) =>
   Effect.gen(function* addAccount() {
     const log = yield* EvlogLogger;
     const service = yield* mcpService(input.service);
+    yield* mayStart(service);
     log.set({ connect: { mcp_account: input.label, service: service.id } });
     const server = yield* nameFor(service, input.label);
     const entry = entryOf(service);
@@ -242,6 +244,7 @@ export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
   Effect.gen(function* signInAgain() {
     const log = yield* EvlogLogger;
     const service = yield* mcpService(input.service);
+    yield* mayStart(service);
     log.set({ connect: { mcp_account: input.label, service: service.id } });
     const { server, record } = yield* owned(service, input.label, "sign_in");
     yield* guarded(service.id);

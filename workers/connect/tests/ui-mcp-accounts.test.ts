@@ -10,10 +10,43 @@ import { listServicesLive } from "../src/services.ts";
 import { catalogue } from "../ui/src/service-list.ts";
 import { suitesOf, signInsOf } from "../ui/src/suites.ts";
 import { countsOf, servicesLine, tabsOf } from "../ui/src/tally.ts";
-import { MCP_URL, mcpWorld } from "./mcp-world.ts";
+import { CLOUDFLARE, MCP_URL, mcpWorld } from "./mcp-world.ts";
 import { service } from "./service-answers.ts";
 
 const work = { label: "work", service: "cloudflare" };
+
+test("a managed service that cannot start shows the declared reason only under All", async () => {
+  const reason = "Waiting for setup.";
+  const { run } = mcpWorld({
+    entries: [
+      {
+        ...CLOUDFLARE,
+        description: {
+          ...CLOUDFLARE.description,
+          connecting: { not_yet: reason },
+        },
+      },
+    ],
+  });
+  const services = await run(listServicesLive.handler({}));
+  const accounts = await run(mcpAccountsListLive.handler({}));
+  assert.ok(Exit.isSuccess(services) && Exit.isSuccess(accounts));
+  const { rows } = catalogue(
+    { ...services.value, accounts: [], clients: [] },
+    [],
+    [],
+    undefined,
+    undefined,
+    accounts.value.services
+  );
+  assert.equal(rows[0]?.mcp[0]?.notYet, reason);
+  assert.deepEqual(countsOf(tabsOf(rows)), {
+    all: 1,
+    attention: 0,
+    connected: 0,
+    available: 0,
+  });
+});
 
 test("a blocked web sign-in keeps its exit route beside an available MCP service", () => {
   const block = {

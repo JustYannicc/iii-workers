@@ -163,6 +163,7 @@ export interface McpServiceShown {
   readonly id: string;
   readonly name: string;
   readonly logo?: string | undefined;
+  readonly notYet?: string | undefined;
   readonly row?: McpRow | undefined;
 }
 
@@ -170,13 +171,14 @@ export const mcpServicesOf = (
   services: readonly ServiceEntry[],
   rows: readonly McpRow[]
 ): readonly McpServiceShown[] =>
-  services.flatMap(({ takes, id, name, declared }) =>
+  services.flatMap(({ takes, id, name, declared, connecting }) =>
     takes === "mcp_client"
       ? [
           {
             id,
             name,
             logo: declared?.logo,
+            notYet: connecting?.not_yet,
             row: rows.find((row) => row.service === id),
           },
         ]
@@ -187,12 +189,15 @@ export const mcpUnder = (services: readonly McpServiceShown[], tab: Tab) => {
   if (tab === "all") {
     return services;
   }
-  return services.filter(({ row }) => {
+  return services.filter(({ row, notYet }) => {
     if (tab === "connected") {
       return (
         row !== undefined &&
         row.accounts.some((account) => account.state === "connected")
       );
+    }
+    if (notYet !== undefined) {
+      return false;
     }
     if (tab === "available") {
       return row?.accounts.length === 0 && waitingFor(row) === null;

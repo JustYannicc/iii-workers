@@ -2656,7 +2656,7 @@ export const mcpAccountsAdd = defineFunction({
   callers: "app",
   description:
     "For connect's own page: adds an account of a declared MCP server as an entry mcp-client keeps for connect, approves exactly that entry once agent-guard denies agents its tools, and answers the address where the person signs it in. Trying again after it stopped picks up where it was.",
-  error: Schema.Union([UnknownService, McpAccountRefused]),
+  error: Schema.Union([UnknownService, McpAccountRefused, SignInFailed]),
   id: "connect::mcp-accounts::add",
   input: McpAccountRef,
   internal: true,
@@ -2672,7 +2672,7 @@ export const mcpAccountsSignIn = defineFunction({
   callers: "app",
   description:
     "For connect's own page: starts mcp-client's sign-in for an account connect added, and answers its address.",
-  error: Schema.Union([UnknownService, McpAccountRefused]),
+  error: Schema.Union([UnknownService, McpAccountRefused, SignInFailed]),
   id: "connect::mcp-accounts::sign-in-again",
   input: McpAccountRef,
   internal: true,
