@@ -2,6 +2,7 @@
 from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
+import select
 import signal
 import time
 
@@ -88,10 +89,41 @@ def same_writer(project, writer):
     assert current["Id"] == writer and current["State"]["Running"] and current["RestartCount"] == 0
 
 
-def pause(cluster, project, writer, child, log, timing, task, token, *, expire):
+@contextmanager
+def writer_process(writer):
+    # Docker's comm is a thread name. Pin the worker itself before either
+    # freeze, independently of the socket wrapper and container init.
+    rows = run("docker", "top", writer, "-eo", "pid,comm").splitlines()
+    assert rows[0].split()[0] == "PID"
+    with ExitStack() as stack:
+        matches = []
+        for row in rows[1:]:
+            pid, comm = row.split(maxsplit=1)
+            pid = int(pid)
+            proc = Path(f"/proc/{pid}")
+            try:
+                fd = os.pidfd_open(pid)
+                stack.callback(os.close, fd)
+                if (proc / "exe").readlink().name != "node":
+                    continue
+                if (proc / "cmdline").read_bytes().split(b"\0")[1:] == [b"/opt/pool/worker/dist/index.js", b""]:
+                    matches.append((fd, comm == "node"))
+            except (FileNotFoundError, ProcessLookupError):
+                # A transient Docker exec probe may already have exited.
+                continue
+        print("Matching Pools worker processes before pause:", len(matches))
+        (worker, named_node), = matches
+        poller = select.poll()
+        poller.register(worker, select.POLLIN)
+        print("Pinned the Pools worker before both pauses. Worker comm is node:", named_node)
+        yield lambda: bool(poller.poll(0))
+
+
+def pause(cluster, project, writer, child, log, timing, task, token, *, exited, expire):
     ready = task / "ready"
     assert int(ready.read_text()) == token
     same_writer(project, writer)
+    assert not exited()
     fresh_grant(cluster, token)
     withdrawn = None
     failure = None
@@ -110,8 +142,9 @@ def pause(cluster, project, writer, child, log, timing, task, token, *, expire):
                 assert expire and withdrawn is not None
                 # The launcher made this decision while the writer was still
                 # alive. An earlier writer watchdog exit proves a different case.
+                print("Launcher reported", failure, "after", round(elapsed, 3), "seconds frozen")
+                assert not exited()
                 same_writer(project, writer)
-                assert "node" in run("docker", "top", writer, "-eo", "pid,comm").split()
                 break
             if not expire and elapsed >= 10:
                 break
@@ -126,6 +159,7 @@ def pause(cluster, project, writer, child, log, timing, task, token, *, expire):
             time.sleep(0.025)
         assert int(ready.read_text()) == token
         same_writer(project, writer)
+        assert not exited()
     events = entries(timing)
     first = max(at for event, at in events if event == "call" and at <= withdrawn)
     last = next(at for event, at in events if event == "return" and at >= withdrawn)
