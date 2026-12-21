@@ -1,12 +1,13 @@
 // The rows of services whose own worker signs them in, wired to their atoms (steps-state.ts): the
 // list as connect reads it, each row's sign-in on this page, and its clicks. A tab of iii's browser
 // a step names opens in the Browser panel beside the page, never anywhere else.
-import { useConfirm } from "@iii-dev/console-ui";
+
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { useCallback, useMemo } from "react";
 
+import { useRowDialogs } from "./row-dialogs.ts";
 import { BROWSER_PAGE } from "./sign-in-tab.ts";
 import type { Panels } from "./sign-in-tab.ts";
 import { StepServiceRow } from "./step-row.tsx";
@@ -86,7 +87,7 @@ export const StepRowView = ({
   const forget = useAtomSet(forgetStepAccount);
   const rename = useAtomSet(renameStepAccount);
   const renaming = useAtomValue(renameProblems);
-  const { confirm, dialog } = useConfirm();
+  const { confirm } = useRowDialogs();
   const openTab = useCallback(
     (tab: string) => {
       panels?.open({ context: { sessionId: tab }, pageId: BROWSER_PAGE });
@@ -154,16 +155,13 @@ export const StepRowView = ({
     [renaming, row.id]
   );
   return (
-    <>
-      {dialog}
-      <StepServiceRow
-        secondary={secondary}
-        actions={actions}
-        phase={phase}
-        problems={mine}
-        renameProblems={mineRenaming}
-        row={row}
-      />
-    </>
+    <StepServiceRow
+      secondary={secondary}
+      actions={actions}
+      phase={phase}
+      problems={mine}
+      renameProblems={mineRenaming}
+      row={row}
+    />
   );
 };

@@ -121,7 +121,7 @@ test("a mixed suite starts with an available member and never offers Turn on for
 
 test("an app that cannot be connected here appears under All alone", () => {
   const { rows } = catalogue(
-    { ...listed, services: [] },
+    { ...listed, services: [], unserved: [] },
     [],
     [{ worker: "withings", needs: ["account"] }],
     undefined

@@ -63,7 +63,7 @@ test("installed apps show what they need without naming the setting or machine v
   );
   assert.match(
     draw({ worker: "withings", needs: ["account"] }).body.textContent,
-    /Needs an account/u
+    /Sign-in unavailable.*Withings is installed/u
   );
 });
 

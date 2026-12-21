@@ -11,7 +11,7 @@ import type { Installation } from "./page-lists.ts";
 import { stepsUnder } from "./steps.ts";
 import type { StepRow } from "./steps.ts";
 import { suitesOf } from "./suites.ts";
-import type { Snapshot, SuiteRow } from "./suites.ts";
+import type { Snapshot, SuiteRow, Unserved } from "./suites.ts";
 import type { WebReadiness } from "./web-readiness.ts";
 
 export interface ServiceRow {
@@ -19,6 +19,7 @@ export interface ServiceRow {
   readonly suites: SuiteRow[];
   readonly steps: StepRow[];
   readonly apps: Installation[];
+  readonly unserved: Unserved[];
   readonly mcp: McpServiceShown[];
 }
 
@@ -54,7 +55,8 @@ export const serviceRows = (
   steps: readonly StepRow[],
   apps: readonly Installation[] = [],
   keeper?: KeeperAnswer | null,
-  managed: readonly McpServiceShown[] = []
+  managed: readonly McpServiceShown[] = [],
+  unserved: readonly Unserved[] = []
 ): readonly ServiceRow[] => {
   const names = new Map<string, ServiceRow>();
   const ids = new Map<string, ServiceRow>();
@@ -64,7 +66,14 @@ export const serviceRows = (
     if (current !== undefined) {
       return current;
     }
-    const row: ServiceRow = { apps: [], mcp: [], name, steps: [], suites: [] };
+    const row: ServiceRow = {
+      apps: [],
+      mcp: [],
+      name,
+      steps: [],
+      suites: [],
+      unserved: [],
+    };
     names.set(key, row);
     return row;
   };
@@ -100,6 +109,9 @@ export const serviceRows = (
       row.apps.push(app);
     }
   }
+  for (const stored of unserved) {
+    rowFor(stored.name).unserved.push(stored);
+  }
   return [...names.values()].toSorted((a, b) => byName.compare(a.name, b.name));
 };
 
@@ -126,7 +138,8 @@ export const catalogue = (
         (app) => !owners.has(app.worker) || app.worker === "onepassword"
       ),
       keeper,
-      mcpServicesOf(services, mcp)
+      mcpServicesOf(services, mcp),
+      data.unserved?.filter((stored) => !setupOnly(stored.id))
     ),
   };
 };

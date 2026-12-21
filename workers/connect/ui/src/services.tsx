@@ -7,6 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from "console-blocks/ui/card";
+import { Input } from "console-blocks/ui/input";
 import {
   Tabs,
   TabsContent,
@@ -24,9 +25,11 @@ import type { McpServiceShown } from "./mcp-accounts.ts";
 import { RefusedRegistration, refusedUnder } from "./refused-registration.tsx";
 import { withRefusals } from "./service-list.ts";
 import type { ServiceRow } from "./service-list.ts";
+import { searchServices } from "./service-search.ts";
 import type { StepRow } from "./steps.ts";
 import type { ServiceEntry, Snapshot, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine, tabsOf } from "./tally.ts";
+import { UnservedRow } from "./unserved.tsx";
 
 const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
   { label: "All", value: "all" },
@@ -121,6 +124,7 @@ export const Services = ({
   renderMcp: (service: McpServiceShown, onStart: () => () => void) => ReactNode;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
 }) => {
+  const [search, setSearch] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [lastMcpStart, setLastMcpStart] = useState<{ id: string }>();
   const startMcp = (id: string) => {
@@ -144,6 +148,7 @@ export const Services = ({
   ) {
     setSelected(panelContext.id);
     setTab("all");
+    setSearch("");
     setLastMcpStart(undefined);
     setKeep(new Map());
   }
@@ -174,8 +179,9 @@ export const Services = ({
       },
       index > 0
     );
+  const filtered = searchServices(rows, refused, search);
   const under = tabsOf(
-    rows,
+    filtered.rows,
     tab,
     new Set(
       [...keep].flatMap(([id, parent]) =>
@@ -183,11 +189,14 @@ export const Services = ({
       )
     )
   );
-  const counts = countsOf(under, refused.length);
+  const counts = countsOf(under, filtered.refused.length);
   // A blocked start can move its row out of the current tab. Keep the reason here,
   // without counting an unavailable service as available.
   const moved =
     lastMcpStart === undefined ||
+    !filtered.rows.some((row) =>
+      row.mcp.some((entry) => entry.id === lastMcpStart.id)
+    ) ||
     under[tab].some((row) =>
       row.mcp.some((entry) => entry.id === lastMcpStart.id)
     )
@@ -205,6 +214,17 @@ export const Services = ({
         <CardDescription>{servicesLine(counts)}</CardDescription>
       </CardHeader>
       <CardContent>
+        <Input
+          aria-label="Search services and accounts"
+          autoComplete="off"
+          className="mb-3"
+          onChange={(event) => {
+            setSearch(event.currentTarget.value);
+          }}
+          placeholder="Search services and accounts"
+          type="search"
+          value={search}
+        />
         <Tabs
           onValueChange={(value) => {
             const found = TABS.find((each) => each.value === value);
@@ -241,13 +261,15 @@ export const Services = ({
           {TABS.map((each) => {
             const listed = withRefusals(
               under[each.value],
-              refusedUnder(refused, each.value)
+              refusedUnder(filtered.refused, each.value)
             );
             return (
               <TabsContent className="mt-2" key={each.value} value={each.value}>
                 {listed.length === 0 ? (
                   <p className="text-muted-foreground border-t py-8 text-center text-sm">
-                    {EMPTY_TAB[each.value]}
+                    {search.trim() === ""
+                      ? EMPTY_TAB[each.value]
+                      : "No matches in this tab."}
                   </p>
                 ) : (
                   <ul className="flex flex-col divide-y border-t">
@@ -276,6 +298,9 @@ export const Services = ({
                           )}
                           {row.apps.map((app) => (
                             <AppConnection app={app} key={app.worker} />
+                          ))}
+                          {row.unserved.map((stored) => (
+                            <UnservedRow key={stored.id} row={stored} />
                           ))}
                         </li>
                       )
