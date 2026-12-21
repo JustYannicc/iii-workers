@@ -56,8 +56,10 @@ const page = (
       ]
     : [{ ...service("example", "Example", "web"), owner: "example-worker" }];
   if (managed) {
-    services.push(service("cloudflare", "Cloudflare", "mcp_client"));
-    services.push(service("cloudflare-dns", "Cloudflare DNS", "key"));
+    services.push(
+      service("cloudflare", "Cloudflare", "mcp_client"),
+      service("cloudflare-dns", "Cloudflare DNS", "key")
+    );
   }
   const selected = () => {
     const id = container

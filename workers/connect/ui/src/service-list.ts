@@ -52,6 +52,15 @@ const actionable = (app: Installation) =>
     app.status !== undefined ||
     app.settings !== undefined);
 
+const showKeeper = (
+  apps: readonly Installation[],
+  keeper: KeeperAnswer | null
+) =>
+  !reportsVault(apps) &&
+  (keeper === null ||
+    keeper.keeper === "onepassword" ||
+    keeper.state === "not_in_use");
+
 export const serviceRows = (
   suites: readonly SuiteRow[],
   steps: readonly StepRow[],
@@ -91,12 +100,7 @@ export const serviceRows = (
     row.steps.push(step);
     ids.set(step.id, row);
   }
-  if (
-    !reportsVault(apps) &&
-    (keeper === null ||
-      keeper?.keeper === "onepassword" ||
-      keeper?.state === "not_in_use")
-  ) {
+  if (keeper !== undefined && showKeeper(apps, keeper)) {
     const row = ids.get("onepassword") ?? rowFor("1Password");
     row.keeper = keeper;
     ids.set("onepassword", row);
