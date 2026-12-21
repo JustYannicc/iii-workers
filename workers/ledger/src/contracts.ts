@@ -163,6 +163,7 @@ export class UsageUnavailable extends Schema.TaggedError<UsageUnavailable>()(
 
 // The private Report contains measures the dashboard must never release.
 const UsageTotals = Schema.Struct({
+  // Sum input + output only when both are known. Cache tokens are already in input.
   tokens: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 });
 const UsagePeriodSchema = Schema.Struct({
