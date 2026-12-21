@@ -114,6 +114,7 @@ export const recover = (config: TeamConfig, token: Generation) =>
     // accountAudit runs initializeAdminAuditInTransaction under this lease
     // before either the router or the vault can record a change.
     const audit = yield* accountAudit(token, {
+      grantPhases: grants.phases,
       liveHolds,
       accounts: config.accounts,
       drainMs: config.drainMs,

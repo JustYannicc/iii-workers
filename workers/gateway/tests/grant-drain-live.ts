@@ -8,109 +8,41 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { PgClient } from "@effect/sql-pg";
-import { Effect, Fiber, Layer, Redacted } from "effect";
-import type { Context } from "effect";
+import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   acquire,
   check,
   createLeaseTable,
 } from "iii-effect-adapters/generation";
-import type { Route } from "pool-routing";
 import {
   abandonGrantAttempt,
   drainGrantAttempt,
   migrateGrantStore,
-  sweepGrantDrains,
 } from "watch/grants";
 
 import { accountAudit } from "../src/proxy/account-audit.ts";
 import { DrainTimeout } from "../src/proxy/account-drain.ts";
+import { GrantBlocked } from "../src/proxy/grant-check.ts";
 import { liveHolds } from "../src/routing/drain.ts";
 import { RoutingError, makeRouter } from "../src/routing/router.ts";
-import type { Principal, Request } from "../src/routing/router.ts";
 import { wireGrants } from "../src/team/grant-wiring.ts";
 import { managedExclusions } from "../src/team/managed-recovery.ts";
-import { grantInput } from "./team-grant-fixture.ts";
+import {
+  connect,
+  on,
+  route,
+  who,
+  request,
+  open,
+} from "./grant-live-fixture.ts";
+import type { On } from "./grant-live-fixture.ts";
+import { leastPrivilege } from "./grant-roles-live.ts";
+import { account, grantInput } from "./team-grant-fixture.ts";
 
-const url = new URL(process.env.ROUTING_PG_URL ?? "");
-assert.equal(url.hostname, "127.0.0.1", "loopback PostgreSQL only");
-const connect = (
-  name: string,
-  as?: {
-    readonly user?: string;
-    readonly database: string;
-    readonly schema: string;
-  }
-) => {
-  const address = new URL(url.href);
-  if (as) {
-    address.username = as.user ?? address.username;
-    address.pathname = `/${as.database}`;
-  }
-  return PgClient.layer({
-    url: Redacted.make(address.href),
-    applicationName: name,
-    maxConnections: 2,
-    ...(as && { startupParameters: { search_path: as.schema } }),
-  });
-};
-type On = <A, E>(
-  effect: Effect.Effect<A, E, SqlClient.SqlClient>
-) => Effect.Effect<A, E>;
-const on =
-  (context: Context.Context<SqlClient.SqlClient>): On =>
-  (effect) =>
-    Effect.provideContext(effect, context);
+const ROUNDS = 40;
 
-const account = "slot-one";
-const ROUNDS = 24;
-const reading = Date.now();
-const route: Route = {
-  provider: "lab",
-  model: "version",
-  account,
-  aliases: [],
-  restriction: null,
-  connected: true,
-  healthy: true,
-  observedAt: reading,
-  maxStreams: 8,
-  billing: "quota",
-  windows: [
-    {
-      bucket: "bucket",
-      unit: "requests",
-      kind: "quota",
-      shared: false,
-      observedAt: reading,
-      resetAt: reading + 590_000,
-      periodMs: 600_000,
-      limit: 1000,
-      remaining: 1000,
-    },
-  ],
-};
-const who: Principal = {
-  caller: "caller",
-  credential: "credential",
-  team: "team",
-  admin: false,
-  maxConcurrent: 64,
-  expiresAt: reading + 600_000,
-  entitlements: [],
-};
-const request: Request = {
-  principal: who,
-  verify: Effect.succeed(who),
-  provider: "lab",
-  model: "version",
-  estimate: { requests: 1 },
-};
-const open = () => Effect.void;
-
-// Waits until a drain's row has committed.
+// Observe actual lock contention before letting the first reservation commit.
 const begun = (query: Effect.Effect<readonly { ok: boolean }[], unknown>) =>
   Effect.gen(function* waitForRow() {
     for (;;) {
@@ -142,8 +74,26 @@ const round = (
       wireGrants(token, { accounts: [account], drainMs })
     );
     assert.ok(grants.drain);
+    const vaultFirst = index % 2 === 0;
+    const locked = yield* Deferred.make<undefined>();
+    const resume = yield* Deferred.make<undefined>();
+    const pause: typeof liveHolds = (lease, slot) =>
+      liveHolds(lease, slot).pipe(
+        Effect.tap(() =>
+          Deferred.succeed(locked, undefined).pipe(
+            Effect.andThen(Deferred.await(resume)),
+            Effect.timeout(10_000),
+            Effect.orDie
+          )
+        )
+      );
     const audit = yield* vault(
-      accountAudit(token, { accounts: [account], liveHolds, drainMs })
+      accountAudit(token, {
+        accounts: [account],
+        liveHolds: vaultFirst ? pause : liveHolds,
+        drainMs,
+        grantPhases: grants.phases,
+      })
     );
     const options = { pool: token.pool, generation: token.generation };
     const routing = makeRouter({
@@ -175,19 +125,23 @@ const round = (
       Effect.result(
         drainGrantAttempt(
           token,
-          grants.drain,
+          { ...grants.drain, liveHolds: vaultFirst ? liveHolds : pause },
           grantInput(randomUUID()),
           Date.now
         )
       )
     );
     const sql = yield* router(SqlClient.SqlClient);
-    const vaultBegun = router(sql<{ ok: boolean }>`SELECT EXISTS (
-      SELECT 1 FROM pool_account_audit
-      WHERE pool = ${token.pool} AND phase = 'draining') AS ok`);
-    const grantBegun = router(sql<{ ok: boolean }>`SELECT EXISTS (
-      SELECT 1 FROM watch_grant_attempts
-      WHERE pool = ${token.pool} AND state = 'draining') AS ok`);
+    const first = vaultFirst ? "vault" : "grant";
+    const second = vaultFirst ? "grant" : "vault";
+    const wait = begun(
+      router(sql<{ ok: boolean }>`SELECT EXISTS (
+      SELECT 1 FROM pg_stat_activity waiter JOIN pg_stat_activity holder
+        ON holder.pid = ANY(pg_blocking_pids(waiter.pid))
+      WHERE waiter.application_name=${second} AND holder.application_name=${first}
+        AND waiter.wait_event_type='Lock' AND waiter.query LIKE '%gateway_route_state%'
+    ) AS ok`)
+    );
     // Admissions from the router's connections. One that commits after a
     // drain's row is what this proves cannot happen: a success makes `flip`
     // fail the round with its ticket.
@@ -205,49 +159,44 @@ const round = (
         { concurrency: 2 }
       );
     const holds = router(sql.withTransaction(liveHolds(options, account)));
-    // Alternate which drain starts first. Once its row has committed, the
-    // second starts while admissions keep coming: none may commit between
-    // the two drains or while either still drains.
-    const inOrder = <A, B, E, F>(
-      first: Effect.Effect<A, E>,
-      firstBegun: Effect.Effect<unknown, unknown>,
-      second: Effect.Effect<B, F>,
-      secondBegun: Effect.Effect<unknown, unknown>
+    const launch = <A, B, E, F>(
+      one: Effect.Effect<A, E>,
+      two: Effect.Effect<B, F>
     ) =>
-      Effect.gen(function* startBoth() {
-        const one = yield* Effect.forkChild(first);
-        yield* firstBegun;
+      Effect.gen(function* contend() {
+        const winner = yield* Effect.forkChild(one);
+        yield* Deferred.await(locked).pipe(Effect.timeout(10_000));
+        const loser = yield* Effect.forkChild(two);
+        yield* wait;
         const racing = yield* Effect.forkChild(refusals(12));
-        const two = yield* Effect.forkChild(second);
-        yield* secondBegun;
-        return { one, two, raced: yield* Fiber.join(racing) };
+        yield* Deferred.succeed(resume, undefined);
+        return [winner, loser, yield* Fiber.join(racing)] as const;
       });
-    const { vaultFiber, grantFiber, raced } =
-      index % 2 === 0
-        ? yield* inOrder(
-            vaultDrain,
-            begun(vaultBegun),
-            grantDrain,
-            begun(grantBegun)
-          ).pipe(
-            Effect.map(({ one, two, raced: r }) => ({
-              vaultFiber: one,
-              grantFiber: two,
-              raced: r,
-            }))
-          )
-        : yield* inOrder(
-            grantDrain,
-            begun(grantBegun),
-            vaultDrain,
-            begun(vaultBegun)
-          ).pipe(
-            Effect.map(({ one, two, raced: r }) => ({
-              vaultFiber: two,
-              grantFiber: one,
-              raced: r,
-            }))
-          );
+    const [vaultFiber, grantFiber, raced] = vaultFirst
+      ? yield* launch(vaultDrain, grantDrain)
+      : yield* launch(grantDrain, vaultDrain).pipe(
+          Effect.map(([g, v, r]) => [v, g, r] as const)
+        );
+    const bound = Effect.timeout(drainMs + 5000);
+    if (vaultFirst) {
+      const refused = yield* Fiber.join(grantFiber).pipe(bound);
+      assert.ok(
+        refused._tag === "Failure" && refused.failure.reason === "swap_open"
+      );
+    } else {
+      const refused = yield* Fiber.join(vaultFiber).pipe(bound);
+      assert.ok(
+        refused._tag === "Failure" && refused.failure instanceof GrantBlocked
+      );
+      assert.equal(refused.failure.reason, "grant_open");
+    }
+    const [rows] = yield* router(sql<{ swaps: number; grants: number }>`SELECT
+      (SELECT count(*)::int FROM pool_account_audit WHERE pool=${token.pool}) AS swaps,
+      (SELECT count(*)::int FROM watch_grant_attempts WHERE pool=${token.pool}) AS grants`);
+    assert.deepEqual(rows, {
+      swaps: Number(vaultFirst),
+      grants: Number(!vaultFirst),
+    });
     const after = yield* refusals(12);
     for (const reason of [...raced, ...after]) {
       assert.equal(reason, "capacity");
@@ -258,139 +207,45 @@ const round = (
     if (settle) {
       yield* router(routing.finish(live, { kind: "completed" }));
     }
-    // A deadlock between the drains would hold both past their bounds.
-    const bound = Effect.timeout(drainMs + 5000);
     const vaultEnd = yield* Fiber.join(vaultFiber).pipe(bound);
     const grantEnd = yield* Fiber.join(grantFiber).pipe(bound);
-    assert.ok(grantEnd._tag === "Success", String(grantEnd));
-    if (settle) {
-      assert.equal(vaultEnd._tag, "Success");
-      assert.equal(swaps, 1);
-      assert.equal(grantEnd.success.kind, "prepared");
-      // Prepared still keeps the account out. No redemption is wired, so
-      // the attempt is given up.
-      assert.deepEqual(yield* refusals(1), ["capacity"]);
+    if (vaultFirst) {
+      if (settle) {
+        assert.equal(vaultEnd._tag, "Success");
+      } else {
+        assert.ok(
+          vaultEnd._tag === "Failure" &&
+            vaultEnd.failure instanceof DrainTimeout
+        );
+      }
+      assert.equal(swaps, Number(settle));
+    } else {
+      assert.ok(grantEnd._tag === "Success");
+      assert.equal(grantEnd.success.kind, settle ? "prepared" : "abandoned");
+      if (settle) {
+        assert.deepEqual(yield* refusals(1), ["capacity"]);
+        yield* grant(
+          abandonGrantAttempt(token, grantEnd.success.attempt, Date.now())
+        );
+      }
+    }
+    if (!settle) {
+      yield* router(routing.finish(live, { kind: "completed" }));
+    }
+    if (vaultFirst) {
+      const retry = yield* grantDrain;
+      assert.ok(retry._tag === "Success" && retry.success.kind === "prepared");
       yield* grant(
-        abandonGrantAttempt(token, grantEnd.success.attempt, Date.now())
+        abandonGrantAttempt(token, retry.success.attempt, Date.now())
       );
     } else {
-      assert.ok(
-        vaultEnd._tag === "Failure" && vaultEnd.failure instanceof DrainTimeout
-      );
-      assert.equal(swaps, 0);
-      assert.equal(grantEnd.success.kind, "abandoned");
+      assert.equal((yield* vaultDrain)._tag, "Success");
+      assert.equal(swaps, 1);
     }
     const next = yield* router(routing.admit(request, open));
     assert.equal(next.account, account);
     yield* router(routing.finish(next, { kind: "never_dispatched" }));
-    if (!settle) {
-      yield* router(routing.finish(live, { kind: "completed" }));
-    }
   });
-
-// A writer whose role owns none of the grant tables: the grants TEAM.md
-// lists are enough to start, admit, recover and sweep, and without UPDATE on
-// the attempts startup refuses.
-const leastPrivilege = (server: On) =>
-  Effect.scoped(
-    Effect.gen(function* routerRole() {
-      const root = yield* server(SqlClient.SqlClient);
-      const id = randomUUID().replaceAll("-", "");
-      // Its own database: a store in any other schema would refuse startup.
-      const database = `grants_${id}`;
-      const schema = `grants_${id}`;
-      const user = `grant_router_${id}`;
-      yield* server(root`CREATE DATABASE ${root(database)}`);
-      yield* server(root`CREATE ROLE ${root(user)} LOGIN`);
-      const owner = on(
-        yield* Layer.build(connect("owner", { database, schema }))
-      );
-      const admin = yield* owner(SqlClient.SqlClient);
-      yield* owner(admin`CREATE SCHEMA ${admin(schema)}`);
-      yield* owner(
-        admin`GRANT USAGE, CREATE ON SCHEMA ${admin(schema)} TO ${admin(user)}`
-      );
-      yield* owner(migrateGrantStore);
-      const table = (name: string) => admin`${admin(schema)}.${admin(name)}`;
-      yield* owner(
-        admin`GRANT SELECT ON ${table("watch_grant_attempts")} TO ${admin(user)}`
-      );
-      yield* owner(
-        admin`GRANT SELECT, INSERT, UPDATE ON ${table("watch_grant_feed")} TO ${admin(user)}`
-      );
-      const writer = on(
-        yield* Layer.build(connect("router-role", { user, database, schema }))
-      );
-      const start = Effect.gen(function* startWriter() {
-        yield* createLeaseTable;
-        const token = yield* acquire(
-          `pool-${randomUUID()}`,
-          randomUUID(),
-          600_000
-        );
-        const grants = yield* wireGrants(token, {
-          accounts: [account],
-          drainMs: 90_000,
-        });
-        yield* accountAudit(token, {
-          accounts: [account],
-          liveHolds,
-          drainMs: 90_000,
-        });
-        const options = { pool: token.pool, generation: token.generation };
-        const routing = makeRouter({
-          grantExclusions: yield* managedExclusions(
-            token,
-            options,
-            grants.feed
-          ),
-          ...options,
-          check: check(token),
-          key: Redacted.make(randomUUID() + randomUUID()),
-          inventory: Effect.succeed([route]),
-          maxQueue: 8,
-          maxWaitMs: 10_000,
-          pinMs: 300_000,
-          maxAgeMs: 120_000,
-        });
-        yield* routing.initialize;
-        yield* grants.recover;
-        yield* routing.recover;
-        return { token, routing };
-      });
-      // Twice, so the second runs with everything the first created.
-      assert.equal(yield* writer(Effect.isFailure(start)), true);
-      assert.equal(yield* writer(Effect.isFailure(start)), true);
-      yield* owner(
-        admin`GRANT UPDATE ON ${table("watch_grant_attempts")} TO ${admin(user)}`
-      );
-      const { token, routing } = yield* writer(start);
-      const ticket = yield* writer(routing.admit(request, open));
-      assert.equal(ticket.account, account);
-      yield* writer(routing.finish(ticket, { kind: "never_dispatched" }));
-      // A drain of this generation past its bound, whose waiter stopped.
-      yield* owner(admin`INSERT INTO ${table("watch_grant_attempts")} (
-          attempt_id, pool, generation, account_id, grant_id, provider, state,
-          created_at, updated_at, drain_deadline, before_state, expected_state
-        ) VALUES (
-          ${randomUUID()}, ${token.pool}, ${token.generation}, ${account}, 'grant',
-          'synthetic-provider', 'draining', 0, 0, pg_catalog.clock_timestamp(),
-          '{"remainingGrantCount":1,"windows":[]}', '{"remainingGrantCount":0,"windows":[]}'
-        )`);
-      assert.deepEqual(
-        yield* writer(Effect.flip(routing.admit(request, open))).pipe(
-          Effect.map((failure) => failure.reason)
-        ),
-        "capacity"
-      );
-      yield* writer(sweepGrantDrains(token, Date.now()));
-      const again = yield* writer(routing.admit(request, open));
-      yield* writer(routing.finish(again, { kind: "never_dispatched" }));
-      console.log(
-        "PASS a router role with SELECT on the attempts, SELECT, INSERT and UPDATE on the feed, and UPDATE on the attempts starts, admits, recovers and sweeps; without UPDATE on the attempts it does not start"
-      );
-    })
-  );
 
 const main = Effect.scoped(
   Effect.gen(function* proofs() {
@@ -407,12 +262,12 @@ const main = Effect.scoped(
     // The operator creates the store once, as the table owner.
     yield* router(migrateGrantStore);
     for (let index = 0; index < ROUNDS; index += 1) {
-      const settle = index % 3 !== 2;
+      const settle = index >= 2;
       yield* round(router, vault, grant, index, settle);
       console.log(`round ${index} ${settle ? "settled" : "timed out"}`);
     }
     console.log(
-      `PASS ${ROUNDS} rounds: a grant drain and a vault drain on one account, each order first, never deadlocked, let no admission in between them or while either drained, and each ended applied, prepared or abandoned`
+      `PASS ${ROUNDS} rounds: a grant drain and a vault drain on one account, both lock orders observed, exactly one reservation, typed refusal, no admission while held, retry after release`
     );
   })
 );

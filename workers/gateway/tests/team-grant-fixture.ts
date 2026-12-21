@@ -105,7 +105,12 @@ export const arrange = (
       accounts: [account],
       drainMs: 87_654,
     });
-    const vaultDrain = { accounts: [account], liveHolds, drainMs: 5000 };
+    const vaultDrain = {
+      grantPhases: grants.phases,
+      accounts: [account],
+      liveHolds,
+      drainMs: 5000,
+    };
     const audit = yield* accountAudit(token, vaultDrain);
     const options = { pool, generation: token.generation };
     const grantExclusions = yield* managedExclusions(

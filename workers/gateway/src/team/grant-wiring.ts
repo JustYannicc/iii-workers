@@ -16,6 +16,7 @@ import {
 } from "watch/grants";
 import type { GrantDrain } from "watch/grants";
 
+import { journalExclusions } from "../proxy/account-audit.ts";
 import { liveHolds } from "../routing/drain.ts";
 import type { RouterOptions } from "../routing/types.ts";
 import { findGrantStore, requireNoGrantStore } from "./grant-recovery.ts";
@@ -41,6 +42,8 @@ export interface GrantWiring {
   ) => Effect.Effect<void, never, Sql>;
   /** What a redemption drains with; absent without a store. */
   readonly drain?: GrantDrain;
+  /** Read active attempts at swap reservation, without marking the router feed. */
+  readonly phases?: typeof grantPhases;
 }
 
 const noStore: GrantWiring = {
@@ -92,7 +95,9 @@ export const wireGrants = (
       restored: grantPhases(lease.pool).pipe(Effect.asVoid),
       recover,
       sweep,
+      phases: grantPhases,
       drain: {
+        journalExclusions,
         accounts: options.accounts,
         liveHolds,
         drainMs: options.drainMs,

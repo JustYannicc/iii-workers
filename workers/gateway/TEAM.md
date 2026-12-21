@@ -31,6 +31,8 @@ The managed worker journals every account change before sending it to the vault.
 | `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. A restart marks the claim uncertain and keeps the slot excluded. |
 | `pending`, `uncertain` | The writer could not confirm the result. | Reconcile the slot before using it again. |
 
+The first grant or credential change to reserve a slot holds it across all providers. A vault operation, including either step of a refresh, returns `GrantBlocked` with reason `grant_open` while a grant is active. Check the [grant phases](#grants) before retrying. An `uncertain` or `quarantined` grant blocks swaps indefinitely, even after restart, until an operator reconciles it. If the writer cannot read a configured grant store, or a store appears under a writer started without one, the reason is `store_unavailable`. Check the schema and permissions, then restart with the correct store. A writer started without grants checks only for the presence of a store. These reasons are internal to the operator path. The vault socket still returns an empty HTTP 403.
+
 A plain vault read has five seconds in total, including admission and secret lookup. If it times out, the vault returns HTTP 403 with an empty body. Probe tickets and writes keep their own deadlines.
 
 If the writer can still run when a renewal fails, it aborts the upstream request and closes the client stream without a terminal event. The takeover test verifies that both sockets close before the database lease expires. The next writer can then acquire the lease, recover the unsettled turn and swap the account.
@@ -85,6 +87,10 @@ FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamesp
 WHERE c.relname IN ('gateway_route_state', 'watch_grant_attempts', 'watch_grant_decisions', 'watch_grant_feed')
   AND NOT pg_catalog.pg_is_other_temp_schema(c.relnamespace);
 ```
+
+A grant drain returns `GrantUnavailable` with reason `swap_open` while the vault journal has a `draining`, `pending` or `claimed` change without an outcome, or an unreconciled `uncertain` outcome, including one from an older writer. Wait for the change to finish or [reconcile the held slot](#reconciling-a-held-slot), then retry. If an older writer left both holds, recovery processes each independently. Stop all writers and follow both reconciliation procedures for any remaining holds before restarting. Resolving one does not release the other.
+
+The managed writer already needs SELECT on `watch_grant_attempts` for routing. Its vault reservations use the same permission. The role running a Watch grant drain also needs SELECT on `pool_account_audit` in the route state's schema, including when that role is separate from the router. The journal is mandatory. A missing or misplaced journal fails the routing check (`routing`), and a refused journal read returns `journal_unavailable`. Neither allows an attempt to open.
 
 Each router generation records in `watch_grant_feed` that it reads the table, and a drain refuses until its own generation has. A grant drain waits at most `POOL_DRAIN_MS`, as a vault swap does. Give the writer's role SELECT and UPDATE on `watch_grant_attempts` (recovery and the sweep move rows), SELECT, INSERT and UPDATE on `watch_grant_feed`, and CREATE on the schema as the route state already needs, and keep both tables beside the route state without row security, or the writer does not start or every admission refuses. A drain also counts holds through routing's `liveHolds`, which needs the vault journal (`pool_account_audit`) beside the route state. No redemption is wired yet, so no attempt passes `prepared`.
 

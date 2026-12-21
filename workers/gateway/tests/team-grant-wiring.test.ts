@@ -10,6 +10,7 @@ import { test } from "vitest";
 import { abandonGrantAttempt, drainGrantAttempt } from "watch/grants";
 
 import { DrainTimeout } from "../src/proxy/account-drain.ts";
+import { GrantBlocked } from "../src/proxy/grant-check.ts";
 import { SWEEP_MS, wireGrants } from "../src/team/grant-wiring.ts";
 import { account, arrange, grantInput, run } from "./team-grant-fixture.ts";
 
@@ -17,27 +18,14 @@ const capacity = <A, E extends { readonly reason?: unknown }, R>(
   admit: Effect.Effect<A, E, R>
 ) => Effect.flip(admit).pipe(Effect.map((failure) => failure.reason));
 
-// Forks two drains in order, letting the first take its first step alone.
-const forkInOrder = <A, B, E, F, R, S>(
-  one: Effect.Effect<A, E, R>,
-  two: Effect.Effect<B, F, S>
-) =>
-  Effect.gen(function* forkBoth() {
-    const early = yield* Effect.forkChild(one);
-    yield* TestClock.adjust(50);
-    const late = yield* Effect.forkChild(two);
-    yield* TestClock.adjust(50);
-    return [early, late] as const;
-  });
-
 test.each([
-  ["grant first", "settled"],
-  ["vault first", "settled"],
-  ["grant first", "vault times out"],
-  ["vault first", "grant times out"],
+  ["grant", "settled"],
+  ["vault", "settled"],
+  ["grant", "timeout"],
+  ["vault", "timeout"],
 ] as const)(
-  "a grant drain and a vault drain on one account never let an admission in and each ends (%s, %s)",
-  async (order, ending) => {
+  "%s opens first and keeps the other writer and admissions out until %s",
+  async (first, ending) => {
     await run(
       Effect.gen(function* bothDrains() {
         const fixture = yield* arrange(true);
@@ -47,95 +35,140 @@ test.each([
         const live = yield* admit;
         yield* router.checkDispatch(live, principal, "version");
         let swaps = 0;
-        const swap = Effect.sync(() => {
-          swaps += 1;
-          return "applied" as const;
-        });
-        const vault = Effect.result(
-          audit.perform(account, "account.sign_in", swap)
+        const vault = audit.perform(
+          account,
+          "account.sign_in",
+          Effect.sync(() => {
+            swaps += 1;
+            return "applied" as const;
+          })
         );
-        const grant = Effect.result(
-          drainGrantAttempt(token, grants.drain, grantInput("a"), Date.now)
+        const grant = drainGrantAttempt(
+          token,
+          grants.drain,
+          grantInput("a"),
+          Date.now
         );
-        const [grantFiber, vaultFiber] =
-          order === "grant first"
-            ? yield* forkInOrder(grant, vault)
-            : yield* forkInOrder(vault, grant).pipe(
-                Effect.map(([v, g]) => [g, v] as const)
-              );
-        assert.deepEqual(yield* fixture.journal, [
-          { phase: "draining", outcome: null },
-        ]);
-        assert.deepEqual(yield* fixture.attempts, [{ state: "draining" }]);
-        // While both drain, every admission refuses and no hold commits.
-        for (let i = 0; i < 3; i += 1) {
-          assert.equal(yield* capacity(admit), "capacity");
-          yield* TestClock.adjust(50);
-        }
-        assert.equal(yield* fixture.holds, 1);
-        assert.equal(swaps, 0);
-
-        if (ending === "settled") {
-          yield* router.finish(live, { kind: "completed" });
-          yield* TestClock.adjust(50);
-          const vaultEnd = yield* Fiber.join(vaultFiber);
-          const grantEnd = yield* Fiber.join(grantFiber);
-          assert.equal(vaultEnd._tag, "Success");
-          assert.equal(swaps, 1);
-          assert.ok(grantEnd._tag === "Success");
-          assert.equal(grantEnd.success.kind, "prepared");
-          // Prepared still keeps the account out; no redemption is wired,
-          // so the attempt is given up.
-          assert.equal(yield* capacity(admit), "capacity");
-          yield* abandonGrantAttempt(token, grantEnd.success.attempt, 1);
-        } else if (ending === "vault times out") {
-          yield* TestClock.adjust(fixture.vaultDrain.drainMs);
-          const vaultEnd = yield* Fiber.join(vaultFiber);
-          assert.ok(
-            vaultEnd._tag === "Failure" &&
-              vaultEnd.failure instanceof DrainTimeout
-          );
-          assert.deepEqual(yield* fixture.journal, [
-            { phase: "abandoned", outcome: "abandoned" },
-          ]);
-          // The grant's draining row alone still keeps the account out.
-          assert.equal(yield* capacity(admit), "capacity");
-          assert.deepEqual(yield* fixture.attempts, [{ state: "draining" }]);
-          // Its bound passes on the database's clock.
-          yield* sql`UPDATE watch_grant_attempts
-            SET drain_deadline = pg_catalog.clock_timestamp() WHERE pool = ${pool}`;
-          yield* TestClock.adjust(50);
-          const grantEnd = yield* Fiber.join(grantFiber);
-          assert.ok(grantEnd._tag === "Success");
-          assert.equal(grantEnd.success.kind, "abandoned");
-          assert.equal(swaps, 0);
-        } else {
-          yield* sql`UPDATE watch_grant_attempts
-            SET drain_deadline = pg_catalog.clock_timestamp() WHERE pool = ${pool}`;
-          yield* TestClock.adjust(50);
-          const grantEnd = yield* Fiber.join(grantFiber);
-          assert.ok(grantEnd._tag === "Success");
-          assert.equal(grantEnd.success.kind, "abandoned");
-          // The vault's draining row alone still keeps the account out.
+        const checkHold = Effect.gen(function* held() {
           assert.equal(yield* capacity(admit), "capacity");
           assert.equal(yield* fixture.holds, 1);
+          assert.equal(swaps, 0);
+        });
+        if (first === "grant") {
+          const fiber = yield* Effect.forkChild(grant);
+          yield* TestClock.adjust(50);
+          assert.deepEqual(yield* fixture.attempts, [{ state: "draining" }]);
+          const refused = yield* Effect.flip(vault);
+          assert.ok(refused instanceof GrantBlocked);
+          assert.equal(refused.reason, "grant_open");
+          assert.deepEqual(yield* fixture.journal, []);
+          yield* checkHold;
+          if (ending === "timeout") {
+            yield* sql`UPDATE watch_grant_attempts
+              SET drain_deadline = pg_catalog.clock_timestamp() WHERE pool = ${pool}`;
+            yield* TestClock.adjust(50);
+          }
           yield* router.finish(live, { kind: "completed" });
           yield* TestClock.adjust(50);
-          assert.equal((yield* Fiber.join(vaultFiber))._tag, "Success");
-          assert.equal(swaps, 1);
+          const result = yield* Fiber.join(fiber);
+          if (ending === "settled") {
+            assert.equal(result.kind, "prepared");
+            assert.equal(yield* capacity(admit), "capacity");
+            assert.ok((yield* Effect.flip(vault)) instanceof GrantBlocked);
+            yield* abandonGrantAttempt(token, result.attempt, 1);
+          } else {
+            assert.equal(result.kind, "abandoned");
+          }
+          yield* vault;
+        } else {
+          const fiber = yield* Effect.forkChild(Effect.result(vault));
+          yield* TestClock.adjust(50);
+          assert.deepEqual(yield* fixture.journal, [
+            { phase: "draining", outcome: null },
+          ]);
+          assert.equal((yield* Effect.flip(grant)).reason, "swap_open");
+          assert.deepEqual(yield* fixture.attempts, []);
+          yield* checkHold;
+          if (ending === "timeout") {
+            yield* TestClock.adjust(fixture.vaultDrain.drainMs);
+          }
+          yield* router.finish(live, { kind: "completed" });
+          yield* TestClock.adjust(50);
+          const result = yield* Fiber.join(fiber);
+          if (ending === "timeout") {
+            assert.ok(
+              result._tag === "Failure" &&
+                result.failure instanceof DrainTimeout
+            );
+            assert.deepEqual(yield* fixture.journal, [
+              { phase: "abandoned", outcome: "abandoned" },
+            ]);
+          } else {
+            assert.equal(result._tag, "Success");
+          }
+          const prepared = yield* grant;
+          assert.equal(prepared.kind, "prepared");
+          yield* abandonGrantAttempt(token, prepared.attempt, 1);
         }
+        assert.equal(swaps, first === "vault" && ending === "timeout" ? 0 : 1);
         assert.deepEqual(yield* fixture.attempts, [{ state: "abandoned" }]);
-        const next = yield* admit;
-        assert.equal(next.account, account);
+        assert.equal((yield* admit).account, account);
       })
     );
   }
 );
 
+test("a refresh claim and a prepared grant each exclude the other until released", async () => {
+  await run(
+    Effect.gen(function* refreshClaim() {
+      const { audit, grants, token, attempts, journal, sql, pool } =
+        yield* arrange(true);
+      assert.ok(grants.drain);
+      const grant = drainGrantAttempt(
+        token,
+        grants.drain,
+        grantInput("refresh"),
+        Date.now
+      );
+      const refresh = (step: "claim" | "commit") =>
+        audit.perform(account, "refresh", Effect.succeed("applied"), {
+          step,
+          digest: "a".repeat(64),
+        });
+      yield* refresh("claim");
+      assert.equal((yield* Effect.flip(grant)).reason, "swap_open");
+      assert.deepEqual(yield* attempts, []);
+      yield* refresh("commit");
+      const result = yield* grant;
+      assert.equal(result.kind, "prepared");
+      const refused = yield* Effect.flip(refresh("claim"));
+      assert.ok(refused instanceof GrantBlocked);
+      assert.equal(refused.reason, "grant_open");
+      assert.deepEqual(yield* journal, [
+        { phase: "pending", outcome: "applied" },
+      ]);
+      // A claim and an attempt could coexist before mutual exclusion.
+      yield* sql`INSERT INTO pool_account_audit(id,pool,generation,account,operation,phase,claim_digest)
+      VALUES (gen_random_uuid(),${pool},${token.generation},${account},'refresh','claimed',${"a".repeat(64)})`;
+      const commit = yield* Effect.flip(refresh("commit"));
+      assert.ok(commit instanceof GrantBlocked);
+      assert.equal(commit.reason, "grant_open");
+      yield* abandonGrantAttempt(token, result.attempt, 1);
+      yield* refresh("commit");
+    })
+  );
+});
+
 test("a pool without a grant store routes on the journal alone and creates no store", async () => {
   await run(
     Effect.gen(function* noStore() {
-      const { admit, grants, sql, router } = yield* arrange(false);
+      const { admit, grants, sql, router, audit } = yield* arrange(false);
+      const swap = audit.perform(
+        account,
+        "account.sign_in",
+        Effect.succeed("applied")
+      );
+      yield* swap;
       assert.equal(grants.feed, undefined);
       assert.equal(grants.drain, undefined);
       assert.ok(grants.admissionCheck);
@@ -153,6 +186,9 @@ test("a pool without a grant store routes on the journal alone and creates no st
       yield* sql`CREATE TABLE elsewhere.watch_grant_attempts(attempt_id text)`;
       assert.equal(yield* Effect.isFailure(admit), true);
       assert.equal(yield* Effect.isFailure(grants.restored), true);
+      const refused = yield* Effect.flip(swap);
+      assert.ok(refused instanceof GrantBlocked);
+      assert.equal(refused.reason, "store_unavailable");
     })
   );
 });
@@ -201,13 +237,29 @@ test("routing refuses when either the journal or the grant feed cannot answer", 
       assert.equal(yield* Effect.isFailure(grantSide.grants.restored), true);
       yield* grantSide.sql`ALTER TABLE watch_grant_feed_moved RENAME TO watch_grant_feed`;
       assert.equal((yield* grantSide.admit).account, account);
+      yield* grantSide.sql`ALTER TABLE watch_grant_attempts RENAME TO moved`;
+      const refused = yield* Effect.flip(
+        grantSide.audit.perform(
+          account,
+          "account.retire",
+          Effect.succeed("applied")
+        )
+      );
+      assert.ok(refused instanceof GrantBlocked);
+      assert.equal(refused.reason, "store_unavailable");
+      assert.deepEqual(yield* grantSide.journal, []);
     })
   );
   await run(
     Effect.gen(function* journalSide() {
-      const { admit, sql } = yield* arrange(true);
+      const { admit, sql, token, grants } = yield* arrange(true);
+      assert.ok(grants.drain);
       yield* sql`ALTER TABLE pool_account_audit RENAME TO pool_account_audit_moved`;
       assert.equal(yield* capacity(admit), "unavailable");
+      const failure = yield* Effect.flip(
+        drainGrantAttempt(token, grants.drain, grantInput("a"), Date.now)
+      );
+      assert.equal(failure.reason, "routing");
     })
   );
 });

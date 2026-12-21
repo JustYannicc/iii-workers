@@ -2,6 +2,7 @@ import { Clock, Effect, Exit, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { LeaseLost } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
+import type { grantPhases } from "watch/grants";
 
 import type { liveHolds } from "../routing/drain.ts";
 import { AccountBlocked } from "./account-blocked.ts";
@@ -18,6 +19,7 @@ export type LiveHolds = typeof liveHolds;
 export interface Drain {
   readonly accounts: readonly string[];
   readonly liveHolds: LiveHolds;
+  readonly grantPhases?: typeof grantPhases | undefined;
   readonly drainMs: number;
 }
 
