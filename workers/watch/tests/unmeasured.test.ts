@@ -5,10 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Effect, Layer } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { testLayer } from "iii-effect";
-import { layer as sqlClient } from "iii-effect-adapters/sql-client";
-import { databaseInMemory } from "iii-effect-adapters/testing/database";
+import { initialize as initializeLedger } from "ledger/ingest";
 import { test, vi } from "vitest";
 
 import { published } from "../src/capacity-forecast.ts";
@@ -16,8 +15,50 @@ import { capture, initialize, readings } from "../src/collector.ts";
 import { monitorReadings } from "../src/monitor-readings.ts";
 import { pageStatus } from "../src/page-status.ts";
 import { buildPlan } from "../src/planning.ts";
+import { initializePolicy, savePolicy } from "../src/policy.ts";
+import { readGauges } from "../src/queries.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "../src/readings.ts";
 import { from, training } from "./planning-data.ts";
+import { pgliteClient, startPostgres } from "./support/pglite.ts";
+
+const unavailable = (provider: string) => ({
+  provider,
+  state: "unavailable",
+  observedAt: null,
+});
+
+const checkGauges = Effect.gen(function* loadMixedPool() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* initializeLedger;
+  yield* initializePolicy;
+  yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
+  yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
+  yield* savePolicy({ ...training.policy, prices: [] });
+  const unpriced = yield* readGauges;
+  assert.deepEqual(
+    unpriced.providers.map((row) => row.provider),
+    ["claude", "codex", "meta"]
+  );
+  assert.equal(unpriced.providers[0]?.state, "learning");
+  assert.deepEqual(unpriced.providers[1], unavailable("codex"));
+  assert.deepEqual(unpriced.providers[2], unavailable("meta"));
+  yield* savePolicy({
+    ...training.policy,
+    prices: [
+      {
+        provider: "google-ultra",
+        priceAsOf: from,
+        fixedMonthlyUsd: 0,
+        monthlyUsdPerAccount: 25,
+      },
+    ],
+  });
+  const priced = yield* readGauges;
+  assert.deepEqual(
+    priced.providers.find((row) => row.provider === "google-ultra"),
+    unavailable("google-ultra")
+  );
+});
 
 test("slot counts survive history without changing measured inventory, alarms or forecasts", async ({
   onTestFinished,
@@ -31,13 +72,11 @@ test("slot counts survive history without changing measured inventory, alarms or
   await writeFile(file, randomBytes(32), { mode: 0o600 });
   vi.stubEnv("POOL_NAME", "example");
   vi.stubEnv("POOL_WATCH_ALIAS_FILE", file);
-  const live = sqlClient().pipe(
-    Layer.provide(
-      databaseInMemory().layer.pipe(
-        Layer.provideMerge(testLayer({ name: "watch" }))
-      )
-    )
-  );
+  const db = await startPostgres();
+  onTestFinished(async () => {
+    await db.close();
+  });
+  const live = pgliteClient(db);
   const measured = ["codex", "codex", "claude"].map((provider, index) => ({
     account: `account-${index}`,
     provider,
@@ -53,6 +92,7 @@ test("slot counts survive history without changing measured inventory, alarms or
       {
         bucket: `balance-${index}`,
         kind: "quota" as const,
+        cadence: "fixed" as const,
         unit: "tokens" as const,
         limit: 50,
         remaining: 50,
@@ -111,7 +151,48 @@ test("slot counts survive history without changing measured inventory, alarms or
         ],
         "regular"
       );
-      return yield* readings(from, from + 2);
+      const stored = yield* readings(from, from + 2);
+      // Only prior history names one unsupported provider. The other
+      // appears in a gauge only after the operator sets a price.
+      const prior = { ...first, provider: "meta", account: "third" };
+      yield* TestClock.setTime(from + 3);
+      yield* capture(
+        [prior],
+        snapshot,
+        [{ ...prior, status: "connected" }],
+        "regular"
+      );
+      yield* TestClock.setTime(from + 4);
+      yield* capture(
+        measured.map((route, index) =>
+          index === 0 ? { ...route, healthy: false, windows: [] } : route
+        ),
+        snapshot,
+        [
+          ...supported.map((state, index) =>
+            index === 0 ? { ...state, status: "unknown_quota" } : state
+          ),
+          slot,
+          { ...slot, provider: "meta", account: "third" },
+        ],
+        "regular"
+      );
+      const [latest] = yield* readings(from + 4, from + 4);
+      assert.deepEqual(
+        latest?.routes
+          .filter((route) => route.provider === "codex")
+          .map((route) => [
+            route.connected,
+            route.healthy,
+            route.windows.length,
+          ]),
+        [
+          [true, false, 0],
+          [true, true, 1],
+        ]
+      );
+      yield* checkGauges;
+      return stored;
     }).pipe(Effect.provide(Layer.merge(live, TestClock.layer())))
   );
   const [plain, mixed, multiple] = history;
