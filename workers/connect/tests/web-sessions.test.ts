@@ -1672,3 +1672,55 @@ test("an account web-sessions forgot while a sign-in waited ends the wait and sa
   assert.ok(Exit.isSuccess(exit));
   assert.deepEqual(exit.value, { first: 1, after: 2 });
 });
+
+const connectedTab = (id: string, checked: string) =>
+  applyWebState(
+    state("work", "connected", {
+      checked_at: checked,
+      sign_ins: [{ id, state: "connected" }],
+    })
+  );
+
+for (const earlyTab of ["previous", "current"]) {
+  test(`a result from the ${earlyTab} tab arrives while a reconnect opens`, async () => {
+    const { run, close } = open(makeWorld());
+    const opening = Effect.runSync(Deferred.make<true>());
+    const answer = Effect.runSync(Deferred.make<true>());
+    const keeper = keeperAs("web-sessions", {
+      beforeAnswer: Deferred.succeed(opening, true).pipe(
+        Effect.andThen(Deferred.await(answer)),
+        Effect.asVoid
+      ),
+      opened: () => ({ tab: "t1", sign_in_id: "current" }),
+    });
+    const result = await run(
+      Effect.gen(function* reconnect() {
+        yield* services.set(network.id, network);
+        yield* keep("work");
+        yield* connectedTab("original", "2026-01-01T00:00:00Z");
+        const start = yield* Effect.forkChild(
+          webSignInLive.handler({
+            account: "work",
+            service: network.id,
+            again: true,
+          })
+        );
+        yield* Deferred.await(opening);
+        yield* connectedTab(earlyTab, "2026-01-02T00:00:00Z");
+        yield* Deferred.succeed(answer, true);
+        const { attempt } = yield* Fiber.join(start);
+        if (earlyTab === "previous") {
+          yield* expectWaiting(attempt, network.id);
+          const pending = yield* listAccountsLive.handler({});
+          assert.equal(pending.accounts[0]?.status, "needs_sign_in");
+          yield* connectedTab("current", "2026-01-03T00:00:00Z");
+        }
+        yield* expectEnded(attempt, network.id, { account: "work" });
+        const done = yield* listAccountsLive.handler({});
+        assert.equal(done.accounts[0]?.status, "connected");
+      }).pipe(Effect.provide(keeper))
+    );
+    await close();
+    assert.ok(Exit.isSuccess(result), String(result));
+  });
+}
