@@ -858,7 +858,7 @@ const forecastFor = (
 ): Forecast => {
   const periods = completedPeriods(provider);
   const reason = learningReason(provider);
-  if (incomparable(provider)) {
+  if (provider.unavailableReason !== undefined || incomparable(provider)) {
     return {
       trend: growthRate([]),
       baseline: null,

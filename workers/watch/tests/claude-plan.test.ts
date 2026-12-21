@@ -197,3 +197,27 @@ test("the weekly counter retains a burst erased from the session at its reset", 
   assert.equal(3400 - sessionEstimate, 1000);
   assert.equal(period.burn, 150 + 120);
 });
+
+test("a withheld two-counter plan cannot report a zero baseline for unknown demand", () => {
+  const history = [...source.history];
+  for (let i = 1; i <= 4; i += 1) {
+    const index = (i * week) / minute - 1;
+    const at = start + index * minute;
+    history[index] = sample(
+      at,
+      models.map((m) => route(at, [0, 0], "a", m))
+    );
+  }
+  history[history.length - 1] = sample(
+    now,
+    models.map((m) => route(now, [0, 0], "a", m))
+  );
+  const plan = prepareCapacity({ ...source, history }, [], false);
+  const row = projectCapacity(plan.request, plan.verify).stages[0]
+    ?.providers[0];
+  assert.equal(row?.reason, refusal.terms.reason);
+  assert.equal(row.baseline, null);
+  assert.equal(row.demand, null);
+  assert.equal(row.peakGap, null);
+  assert.equal(row.weeklyGap, null);
+});
