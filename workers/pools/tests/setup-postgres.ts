@@ -27,6 +27,7 @@ import { openOutbox } from "../../gateway/src/team/outbox.ts";
 import { startCluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import { sweep } from "../../ledger/src/maintenance.ts";
 import { setup } from "../../watch/src/monitor.ts";
+import { checkAuditGrants } from "./setup-audit.ts";
 import { passwords, prepare } from "./setup-logins.ts";
 import { race } from "./setup-race.ts";
 import { checkRestartGrants } from "./setup-restart.ts";
@@ -214,20 +215,7 @@ const proof = async (port: number, username: string, password: string) => {
       }
     )
   );
-  await query(
-    "pool_access",
-    "INSERT INTO events_admin_outbox(operation,outcome) VALUES ('key.revoke','applied')"
-  );
-  await query(
-    "pool_writer",
-    "INSERT INTO events_admin_outbox(operation,outcome) VALUES ('model.enable','applied')"
-  );
-  const recorded = await query(
-    "pool_owner",
-    "SELECT * FROM events_admin_outbox"
-  );
-  assert.equal(recorded.length, 2);
-  await assert.rejects(query("pool_writer", "DELETE FROM events_admin_outbox"));
+  await checkAuditGrants(db, token, dir);
   await query(
     "pool_watch",
     "SELECT * FROM access_enrollment, ledger_intervals"

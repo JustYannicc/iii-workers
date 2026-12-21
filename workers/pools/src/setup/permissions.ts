@@ -38,7 +38,8 @@ export const permissions = Effect.gen(function* grantPermissions() {
   }
   yield* sql`CREATE OR REPLACE VIEW pool_access.events_admin_outbox AS SELECT operation, outcome FROM public.events_admin_outbox`;
   yield* sql`GRANT INSERT(operation, outcome) ON pool_access.events_admin_outbox TO pool_access`;
-  yield* sql`GRANT INSERT(operation, outcome) ON events_admin_outbox TO pool_writer`;
+  yield* sql`GRANT INSERT(operation, outcome), SELECT, UPDATE(attempts, retry_at), DELETE
+    ON public.events_admin_outbox TO pool_writer`;
 
   yield* sql`GRANT SELECT, INSERT ON ledger_attempts, ledger_intervals, ledger_tool_weeks TO pool_writer`;
   yield* sql`GRANT SELECT ON ledger_rates, ledger_evidence TO pool_writer`;
