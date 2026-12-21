@@ -8,6 +8,8 @@ import path from "node:path";
 
 import { Option, Schema } from "effect";
 
+import { LinuxIdentity, linuxEngineOf } from "./scratch-linux.ts";
+
 /** iii's default engine port. Reserved: never a scratch engine's, even on loopback. */
 export const RESERVED_PORT = 49_134;
 /** Ports a scratch engine never takes: iii's default, and the placeholder `.env` files carry. */
@@ -30,6 +32,7 @@ export const MarkerSchema = Schema.Struct({
   composePid: Pid,
   httpPort: Port,
   iii: Schema.String,
+  linux: Schema.optionalKey(LinuxIdentity),
   /** The engine process, which listens on `port`. */
   pid: Pid,
   port: Port,
@@ -98,7 +101,7 @@ export const readMarker = (root: string): Marker | undefined =>
 
 /**
  * Whether a process is the engine compose started for `composeDir`, from what `ps` says of it:
- * its executable `comm` (a full path on macOS, the bare name on Linux) and its command line.
+ * its executable `comm` and its command line on systems without the Linux role label.
  * Compose starts the engine as `<path>/iii --config <composeDir>/<namespace>/…`, with the path
  * of the iii that runs compose (the cached copy is absolute). Both must name a binary called
  * `iii`, and the config must follow that binary directly: a shell or another program that only
@@ -121,7 +124,7 @@ export const isEngineCommand = (
 export interface Probes {
   readonly alive: (pid: number) => boolean;
   /** Whether `pid` is the iii engine compose started for the worktree at `root`. */
-  readonly engineOf: (pid: number, root: string) => boolean;
+  readonly engineOf: (pid: number, root: string, marker?: Marker) => boolean;
   readonly listening: (pid: number, port: number) => boolean;
 }
 
@@ -137,7 +140,11 @@ export const systemProbes: Probes = {
       );
     }
   },
-  engineOf: (pid, root) => {
+  engineOf: (pid, root, supplied) => {
+    if (process.platform === "linux") {
+      const marker = supplied ?? readMarker(root);
+      return marker?.pid === pid && linuxEngineOf(marker, root);
+    }
     try {
       const ps = (field: string) =>
         execFileSync("ps", ["-o", `${field}=`, "-p", String(pid)], {
@@ -207,11 +214,15 @@ export const refusal = (
   if (marker.port !== port) {
     return `III_URL is on port ${port}, and this worktree's scratch engine is on port ${marker.port}`;
   }
+  const restart =
+    process.platform === "linux" && !marker.linux
+      ? ". The marker lacks Linux process details. Stop and restart with `pnpm engine stop` and `pnpm engine`"
+      : "";
   if (!probes.alive(marker.pid)) {
-    return `this worktree's scratch engine (pid ${marker.pid}) is not running`;
+    return `this worktree's scratch engine (pid ${marker.pid}) is not running${restart}`;
   }
-  if (!probes.engineOf(marker.pid, root)) {
-    return `process ${marker.pid} is not the iii engine of this worktree's .iii/engine, so it is not its scratch engine`;
+  if (!probes.engineOf(marker.pid, root, marker)) {
+    return `process ${marker.pid} is not the iii engine of this worktree's .iii/engine, so it is not its scratch engine${restart}`;
   }
   if (!probes.listening(marker.pid, marker.port)) {
     return `process ${marker.pid} is not listening on 127.0.0.1:${marker.port}, so it is not this worktree's scratch engine`;

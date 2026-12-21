@@ -41,6 +41,7 @@ import {
   systemProbes,
 } from "./scratch-engine.ts";
 import type { Marker } from "./scratch-engine.ts";
+import { linuxIdentity } from "./scratch-linux.ts";
 
 const root = repoRoot;
 const logFile = path.join(dir, "compose.log");
@@ -117,7 +118,7 @@ const launch = async (
     );
   }
   storeLoopback(dir, httpPort);
-  const marker: Marker = {
+  let marker: Marker = {
     composePid: child.pid,
     httpPort,
     iii: version,
@@ -126,6 +127,19 @@ const launch = async (
     startedAt: new Date().toISOString(),
     url,
   };
+  if (process.platform === "linux") {
+    try {
+      marker = { ...marker, linux: linuxIdentity(iiiBin(), pid, child.pid) };
+    } catch (error) {
+      const stopped = await stopProject();
+      throw new Error(
+        stopped
+          ? "Could not identify the scratch engine on Linux"
+          : "Could not identify or stop the scratch engine on Linux",
+        { cause: error }
+      );
+    }
+  }
   writeFileSync(markerPath(root), `${JSON.stringify(marker, null, 2)}\n`);
   return marker;
 };
