@@ -220,13 +220,17 @@ export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
   privateSql
 );
 
-export const plan = (
+const buildPlan = (
   input: ProjectInput,
-  view: View = "latest",
+  view: View | "forecast",
   cutoff?: PlanningCutoff
 ) =>
-  Effect.gen(function* buildPlan() {
-    const result = yield* prepare(input, view, cutoff);
+  Effect.gen(function* projectSnapshot() {
+    const result = yield* prepare(
+      input,
+      view === "forecast" ? "latest" : view,
+      cutoff
+    );
     if ("enrollment" in result) {
       return {
         projection: {
@@ -241,13 +245,14 @@ export const plan = (
     const { request, verify } = result;
     const { providers } = request;
     const projection = projectCapacity(request, verify);
-    const breaches = new Set(
-      providers.flatMap(({ provider }) =>
-        growthBreach(request, provider, verify)?.breach === true
-          ? [provider]
-          : []
-      )
-    );
+    const breaches = new Set<string>();
+    if (view !== "forecast") {
+      for (const { provider } of providers) {
+        if (growthBreach(request, provider, verify)?.breach === true) {
+          breaches.add(provider);
+        }
+      }
+    }
     const learning = projection.stages[0]?.providers.some(
       (row) => row.quality === "learning"
     );
@@ -259,8 +264,14 @@ export const plan = (
       breaches,
     };
   });
+export const plan = (
+  input: ProjectInput,
+  view: View = "latest",
+  cutoff?: PlanningCutoff
+) => buildPlan(input, view, cutoff);
+
 export const readProject = (input: ProjectInput) =>
-  plan(input).pipe(
+  buildPlan(input, "forecast").pipe(
     Effect.map((row) => row.projection),
     privateSql,
     Effect.mapError(
