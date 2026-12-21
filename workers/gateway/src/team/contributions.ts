@@ -113,21 +113,27 @@ export class Contributions {
     this.#bucket = bucket;
   }
 
-  admit(delivery: Delivery, caller: string, evidence?: DirectoryEvidence) {
-    const { turn, deliveryId } = delivery;
+  populate(turn: Turn) {
     const { bucket, team, provider, model } = turn;
     if (bucket !== this.#bucket) {
       return false;
     }
     // Every populated cell needs coverage, even without usable witnesses.
-    const members = this.teams.get(team) ?? group();
-    this.teams.set(team, members);
     const key = cellKey(turn);
-    const cell = this.cells.get(key) ?? {
-      target: { team, provider, model },
-      members: group(),
-    };
-    this.cells.set(key, cell);
+    if (!this.cells.has(key)) {
+      this.teams.set(team, this.teams.get(team) ?? group());
+      this.cells.set(key, {
+        target: { team, provider, model },
+        members: group(),
+      });
+    }
+    return true;
+  }
+
+  admit(delivery: Delivery, caller: string, evidence?: DirectoryEvidence) {
+    if (!this.populate(delivery.turn)) {
+      return false;
+    }
     const revision = evidence?.directoryRevision;
     const history = evidence?.directoryHistory;
     if (
@@ -140,7 +146,7 @@ export class Contributions {
     const directory = createHash("sha256")
       .update(JSON.stringify([revision, history]))
       .digest("hex");
-    this.#pending.set(deliveryId.toLowerCase(), {
+    this.#pending.set(delivery.deliveryId.toLowerCase(), {
       tag: binding(this.#key, delivery, caller),
       directory,
     });
