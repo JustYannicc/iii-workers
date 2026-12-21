@@ -280,6 +280,10 @@
     "why": "A sign-in in iii's browser on the Connections page: whether it can open there, and opening the service's consent page in a tab allowed back to connect's callback. The person does it on the page; connect refuses every other caller."
   },
   {
+    "glob": "connect::accounts::sign-in-tab",
+    "why": "Only the Connections page can confirm the provider and open a sign-in in the person's browser."
+  },
+  {
     "glob": "connect::accounts::sign-in-here",
     "why": "Opening a service's consent page in a tab of iii's browser allowed back to connect's callback. The person does it on the page; connect refuses every other caller."
   },

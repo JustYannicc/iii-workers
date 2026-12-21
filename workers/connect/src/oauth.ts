@@ -66,6 +66,10 @@ export interface Tokens {
 }
 
 export interface OAuthShape {
+  /** The same declared or discovered endpoint authorize uses. */
+  readonly authorizationEndpoint: (
+    service: Service
+  ) => Effect.Effect<string | undefined, OAuthRejected | OAuthUnavailable>;
   /** The link that sends a person to the service's consent page, and the client it was built for. */
   readonly authorize: (input: {
     readonly service: Service;
@@ -137,7 +141,7 @@ export interface ClientPick {
  * The client a pick names that serves where a service signs in. Reads only, so a list or a page
  * that shows it binds nothing; `operatorFor` binds it.
  */
-const operatorAt = Effect.fnUntraced(function* operatorAt(
+export const operatorAt = Effect.fnUntraced(function* operatorAt(
   service: Service,
   pick: ClientPick
 ) {
@@ -649,6 +653,10 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
     });
 
     return OAuth.of({
+      authorizationEndpoint: (service) =>
+        server(service).pipe(
+          Effect.map((found) => found.authorization_endpoint)
+        ),
       machine: Effect.fn("oauth.machine")(function* machine(input) {
         const { auth } = input.service;
         const as: oauth.AuthorizationServer = {

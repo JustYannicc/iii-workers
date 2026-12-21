@@ -650,7 +650,7 @@ export const NOT_CONNECTED =
 const NOT_HERE = new Map<typeof NotHere.Type, string>([
   [
     "moved",
-    "A service this sign-in asks for has moved. It opens in a new tab, where you confirm the new address.",
+    "A service this sign-in asks for has moved. Check the new address before continuing.",
   ],
   ["no_browser", "iii's browser is not running, so it opens in a new tab."],
   [

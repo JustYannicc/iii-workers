@@ -126,6 +126,7 @@ import {
   signInHereLive,
   signInTabsLive,
 } from "./sign-in-here.ts";
+import { signInTabLive } from "./sign-in-tab.ts";
 import { signInsLive } from "./sign-in.ts";
 import { rolesLive } from "./signed.ts";
 import {
@@ -234,6 +235,7 @@ const functions = serve(
   listConnectionsLive,
   listAccountsLive,
   signInLive,
+  signInTabLive,
   checkAccountLive,
   checkAccountsLive,
   setDefaultAccountLive,

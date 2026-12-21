@@ -1,0 +1,50 @@
+// Only a console click can replace the confirmation on an external link. The page receives
+// the authorization URL once confirmed. The PKCE verifier and the exchange stay in SignIns.
+import { Effect } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import { accountFor, publicUrl, suiteOf } from "./accounts.ts";
+import { isOAuth, signInTab } from "./contracts.ts";
+import { BegunOnPage, consented } from "./declared-gate.ts";
+import { signInFailed } from "./failures.ts";
+import { OAuth } from "./oauth.ts";
+import { say } from "./said.ts";
+import { reviewTab, signInPlan } from "./sign-in-plan.ts";
+import { SignIns } from "./sign-in.ts";
+import { findForStart } from "./start-service.ts";
+
+export const signInTabLive = implement(signInTab, (input) =>
+  Effect.gen(function* signInTabHandler() {
+    const service = yield* findForStart(input.service);
+    if (!isOAuth(service)) {
+      return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
+    }
+    const account = yield* accountFor(suiteOf(service), input.account);
+    (yield* EvlogLogger).set({ connect: { account, service: service.id } });
+    const base = yield* publicUrl;
+    if (input.confirm === undefined) {
+      const plan = yield* signInPlan(
+        service,
+        account,
+        [],
+        input.site,
+        input.again,
+        input.client_ref
+      );
+      return (yield* reviewTab(yield* OAuth, plan, account, base)).publicReview;
+    }
+    const { attempt, url } = yield* (yield* SignIns).start(
+      service,
+      account,
+      [],
+      input.site,
+      input.account !== undefined,
+      base,
+      input.again === true,
+      yield* consented(service, account, input.replace),
+      input.client_ref,
+      input.confirm
+    );
+    return { account, service: service.id, attempt, url };
+  }).pipe(Effect.provideService(BegunOnPage, true))
+);

@@ -64,6 +64,7 @@ rules:
   # A person's acts on the Accounts page: starting a sign-in, linking a key (sent to a site the
   # caller may name), labelling, and the scheduled check of every account.
   - "!connect::accounts::sign-in"
+  - "!connect::accounts::sign-in-tab"
   - "!connect::accounts::attempt"
   - "!connect::accounts::link"
   - "!connect::accounts::link-new-key"

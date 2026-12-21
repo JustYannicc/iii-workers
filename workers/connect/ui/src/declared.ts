@@ -373,14 +373,14 @@ export const pasteKey = async <K extends object>(
 
 /**
  * Starts a sign-in from a declared row. Where a key connect did not write is kept where its
- * account's copy goes, a sign-in in iii's browser asks first and carries the consent connect gave
- * for that copy's name; nothing starts on a no. One that opens a tab of its own starts at once,
+ * account's copy goes, a sign-in confirmed in Connections asks first and carries the consent connect gave
+ * for that copy's name; nothing starts on a no. A sign-in by external link starts at once,
  * in the click (a browser blocks a tab opened later), and connect's own page asks there instead.
  */
 export const startReplacing = async (
   suite: SuiteRow,
   action: Action,
-  here: boolean,
+  onPage: boolean,
   ask: AskReplace,
   consent: GetConsent,
   start: (action: Action) => void
@@ -388,7 +388,7 @@ export const startReplacing = async (
   if (
     action.kind !== "sign-in" ||
     !waitsOnKey(suite, action.input.account) ||
-    !here
+    !onPage
   ) {
     start(action);
     return;

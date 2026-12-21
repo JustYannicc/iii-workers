@@ -1965,6 +1965,34 @@ export const accountAttempt = defineFunction({
   visibility: ["app"],
 });
 
+const SignInInput = Schema.Struct({
+  ...AccountRef.fields,
+  client_ref: Schema.optionalKey(
+    ClientRef.annotate({
+      description:
+        "For a suite with several OAuth clients: the one to sign in with, by its ref from connect::clients::list. Left out, an account that exists signs in with the client it signed in with before, and a new one with the suite's default client. The sign-in keeps this client even if the default changes meanwhile.",
+    })
+  ),
+  again: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Signing an existing account in again: it renews what the account has on and asks for nothing more. A service not on for the account is refused.",
+    })
+  ),
+  site: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "For a service whose address is each account's own, such as a Zendesk subdomain: the new account's. Left out, the page asks the person.",
+    })
+  ),
+  region: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(32)).annotate({
+      description:
+        "For an Identity Center sign-in: the region its Identity Center lives in, such as us-east-1, given with the site. Left out, the page asks the person.",
+    })
+  ),
+});
+
 export const signIn = defineFunction({
   description:
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
@@ -1976,39 +2004,49 @@ export const signIn = defineFunction({
   // choosing.
   callers: "any",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    ...AccountRef.fields,
-    client_ref: Schema.optionalKey(
-      ClientRef.annotate({
-        description:
-          "For a suite with several OAuth clients: the one to sign in with, by its ref from connect::clients::list. Left out, an account that exists signs in with the client it signed in with before, and a new one with the suite's default client. The sign-in keeps this client even if the default changes meanwhile.",
-      })
-    ),
-    again: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Signing an existing account in again: it renews what the account has on and asks for nothing more. A service not on for the account is refused.",
-      })
-    ),
-    site: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "For a service whose address is each account's own, such as a Zendesk subdomain: the new account's. Left out, the page asks the person.",
-      })
-    ),
-    region: Schema.optionalKey(
-      Schema.String.check(Schema.isMaxLength(32)).annotate({
-        description:
-          "For an Identity Center sign-in: the region its Identity Center lives in, such as us-east-1, given with the site. Left out, the page asks the person.",
-      })
-    ),
-  }),
+  input: SignInInput,
   output: Schema.Struct({
     account: AccountLabel,
     attempt: AttemptId,
     service: ServiceId,
     url: Schema.String,
   }),
+});
+
+/** The page confirms where the account is going before asking for a provider URL. */
+export const signInTab = defineFunction({
+  callers: "app",
+  description:
+    "Review an OAuth sign-in in Connections, then open the provider directly in the person's browser. Only the page calls this. A changed destination or account needs a fresh confirmation.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::sign-in-tab",
+  input: Schema.Struct({
+    ...SignInInput.fields,
+    confirm: Schema.optionalKey(Schema.String),
+    replace: Schema.optionalKey(ConsentId),
+  }),
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      account: AccountLabel,
+      address: Schema.String,
+      callback: Schema.String,
+      client: Schema.String,
+      confirm: Schema.String,
+      moves: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          from: Schema.String,
+          to: Schema.String,
+        })
+      ),
+      services: Schema.Array(Schema.String),
+    }),
+    signIn.output,
+  ]),
+  visibility: ["app"],
 });
 
 export const checkAccount = defineFunction({

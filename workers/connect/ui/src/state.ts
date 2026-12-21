@@ -59,6 +59,7 @@ import {
   setDefaultAccount,
   setInput,
   signIn,
+  signInTab,
   SignInFailed,
   canSignInHereFn,
   signInHereFn,
@@ -99,6 +100,7 @@ import {
   servicesForPage,
 } from "./page-lists.ts";
 import {
+  openProvider,
   openSignIn,
   openSignInHere,
   openWebSignIn,
@@ -106,6 +108,7 @@ import {
   webSignInOf,
 } from "./sign-in-tab.ts";
 import type {
+  ConfirmProvider,
   HereSignIns,
   Opener,
   Panels,
@@ -482,7 +485,7 @@ export const hereFallback = Atom.make<Readonly<Record<string, true>>>({}).pipe(
   Atom.keepAlive
 );
 
-// The sign-in link is built without calling a service; it waits on nothing outside the engine.
+// Provider discovery can run while preparing the confirmation.
 const SIGN_IN_TIMEOUT = "20 seconds";
 
 /**
@@ -494,6 +497,7 @@ export interface SignInStart {
   readonly suite: SuiteRow;
   readonly action: Action;
   readonly browser?: Opener;
+  readonly confirm?: ConfirmProvider;
   readonly panels?: Panels;
   /**
    * The person's choice for a sign-in that can open in iii's browser (canSignInHere): there, in
@@ -885,8 +889,8 @@ const expireAfter = (
  * while its sign-in opens does nothing; sign-ins of different suites run side by side.
  */
 export const startSignIn = consoleRuntime.fn<SignInStart>()(
-  ({ action: clicked, browser, inBrowser, panels, suite }) =>
-    Effect.gen(function* signInTab() {
+  ({ action: clicked, browser, confirm, inBrowser, panels, suite }) =>
+    Effect.gen(function* signInClick() {
       const registry = yield* AtomRegistry;
       if (
         suite.cannotStart !== undefined ||
@@ -955,9 +959,8 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         }
         return;
       }
-      // openSignIn (sign-in-tab.ts) is the page's pure, promise-shaped sign-in flow, tested on its
-      // own: it must open the tab before anything awaits, or the browser blocks it. Its one call
-      // to connect runs here, on this atom's engine; its failure comes back as words.
+      // The tab opens in the confirmation click for a registered app, or the original
+      // click for an external link. Neither flow keeps the authorization URL in an atom.
       const engine = yield* Effect.context<IIIWorker>();
       const links: SignInLinks = {
         signIn: async (input) =>
@@ -977,6 +980,23 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           if (browser === undefined) {
             throw new SaidHere({ message: NO_TAB });
           }
+          if (suite.givenApp !== undefined) {
+            if (confirm === undefined) {
+              throw new SaidHere({ message: GENERIC });
+            }
+            return await openProvider(
+              clicked,
+              browser,
+              confirm,
+              async (input) =>
+                await Effect.runPromiseWith(engine)(
+                  inWords(
+                    call(signInTab, input, { timeout: SIGN_IN_TIMEOUT }),
+                    suite.name
+                  )
+                )
+            );
+          }
           return await openSignIn(clicked, links, browser);
         },
       }).pipe(
@@ -988,7 +1008,12 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
               [suite.id]: message,
             });
           },
-          onSuccess: ({ account, attempt }) => {
+          onSuccess: (started) => {
+            if (started === undefined) {
+              registry.set(waitState, { suite: suite.id, type: "stop" });
+              return;
+            }
+            const { account, attempt } = started;
             registry.set(waitState, {
               account,
               attempt,
