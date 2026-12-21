@@ -298,7 +298,26 @@ export const proxyClient = (
     req.setTimeout(150_000, () => {
       req.destroy(unavailable());
     });
-    req.end(body);
+    if (fresh) {
+      // Node can buffer end() until the Unix socket connects. Keep the
+      // body out of that queue so a suspension can still prevent the send.
+      const sendConnected = () => {
+        if (!fresh() || signal?.aborted === true) {
+          req.destroy(unavailable());
+          return;
+        }
+        req.end(body);
+      };
+      req.once("socket", (connection) => {
+        if (connection.connecting) {
+          connection.once("connect", sendConnected);
+        } else {
+          sendConnected();
+        }
+      });
+    } else {
+      req.end(body);
+    }
     return await promise;
   };
   const check = async (

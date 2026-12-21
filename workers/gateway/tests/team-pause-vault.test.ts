@@ -51,6 +51,23 @@ test("a suspended writer opens no inventory or sign-in request on the proxy sock
         await assert.rejects(proxy.signIn("one", "session"));
         assert.deepEqual(paths, []);
         current = true;
+        const closed = Promise.withResolvers<number>();
+        server.once("connection", (connection) => {
+          connection.once("close", () => {
+            closed.resolve(connection.bytesRead);
+          });
+        });
+        const queued = proxy.dispatch(
+          { id: "ticket", account: "one", provider: "lab", model: "version" },
+          "/v1/responses",
+          Buffer.from("{}")
+        );
+        // The request exists, but its private socket has not connected.
+        current = false;
+        await assert.rejects(queued);
+        assert.equal(await closed.promise, 0);
+        assert.deepEqual(paths, []);
+        current = true;
         assert.deepEqual(await proxy.inventory(), []);
         assert.deepEqual(paths, ["/inventory"]);
       });
