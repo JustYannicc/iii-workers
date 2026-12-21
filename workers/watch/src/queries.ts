@@ -6,7 +6,7 @@ import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { gaugeView } from "./gauge-projection.ts";
-import { aggregateHistory } from "./history.ts";
+import { aggregateHistory, currentHistory } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { openIncidents } from "./incidents.ts";
 import { monitorReadings } from "./monitor-readings.ts";
@@ -213,7 +213,7 @@ const prepare = (
     // Keep current inventory, enrollment and pricing. Compute demand only
     // from closed readings: a quota cycle can span the week boundary and
     // otherwise spread the next debit back across the last minute.
-    const aggregate = aggregateHistory({ ...options, readings: history });
+    const aggregate = currentHistory({ ...options, readings: history });
     const cutoff = aggregate.currentWeek.from;
     const closed = history.filter((row) => row.at < cutoff);
     const training = aggregateHistory({ ...options, readings: closed });

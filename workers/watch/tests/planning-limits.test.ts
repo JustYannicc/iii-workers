@@ -10,7 +10,7 @@ import { initialize as initializeLedger } from "ledger/ingest";
 import { afterAll, onTestFinished, test } from "vitest";
 
 import { aliases, initializeHistory } from "../src/aliases.ts";
-import { captureUnavailable, readings } from "../src/collector.ts";
+import { capture, captureUnavailable, readings } from "../src/collector.ts";
 import { monitorPlan } from "../src/monitor-plan.ts";
 import type { MonitorRead } from "../src/monitor-plan.ts";
 import { setup } from "../src/monitor.ts";
@@ -288,6 +288,68 @@ test("a cancelled PostgreSQL statement exposes only the fixed timeout reason", a
       );
       assert.ok(failure instanceof PlanTimeout);
       assert.doesNotMatch(JSON.stringify(failure), /planted-private-field/u);
+    })
+  );
+});
+
+test("the collector refuses oversized model lists and labels without writing a partial minute", async () => {
+  const { run } = await fixture();
+  const slot = { provider: "claude", account: "slot", status: "connected" };
+  const route = (model: string) => ({
+    account: slot.account,
+    provider: slot.provider,
+    model,
+    aliases: [],
+    billing: "quota" as const,
+    connected: true,
+    healthy: true,
+    maxStreams: 1,
+    restriction: null,
+    observedAt: at(0),
+    windows: [
+      {
+        bucket: "slot-seven_day_opus",
+        kind: "quota" as const,
+        unit: "tokens" as const,
+        shared: false,
+        limit: 100,
+        remaining: 80,
+        observedAt: at(0),
+        periodMs: 604_800_000,
+        resetAt: at(1),
+      },
+    ],
+  });
+  const write = (models: string[]) =>
+    timed(
+      at(0),
+      capture(
+        models.map(route),
+        { charges: [], streams: [] },
+        [slot],
+        "regular"
+      )
+    );
+  const models = Array.from({ length: 8 }, (_, i) => String(i));
+  await run(
+    Effect.gen(function* limits() {
+      yield* Effect.flip(write([...models, "extra"]));
+      yield* Effect.flip(write(["é".repeat(65)]));
+      assert.deepEqual(yield* readings(at(0), at(0)), []);
+      yield* write(models);
+      const [sample] = yield* planningReadings(at(0), at(0));
+      assert.deepEqual(
+        sample?.routes.map((row) => row.model),
+        models
+      );
+      assert.equal(
+        sample?.routes[0]?.windows[0]?.claudeWindow,
+        "seven_day_opus"
+      );
+      assert.notEqual(
+        sample?.routes[0]?.windows[0]?.bucket,
+        "slot-seven_day_opus"
+      );
     })
   );
 });

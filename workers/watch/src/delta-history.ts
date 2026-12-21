@@ -43,11 +43,14 @@ const sameTerms = (a: WindowDelta, b: WindowDelta) =>
     (a.modelScope.length === b.modelScope.length &&
       a.modelScope.every((m, i) => m === b.modelScope[i])));
 
-export const deltaHistory = () => {
+export const deltaHistory = (retain: boolean) => {
   const blocks: ReturnType<typeof block>[] = [];
   const latest = new Map<string, WindowDelta>();
   const openings: WindowDelta[] = [];
   const append = (rows: readonly WindowDelta[]) => {
+    if (!retain) {
+      return;
+    }
     for (const row of rows) {
       let chunk = blocks.at(-1);
       if (!chunk || chunk.terms.length === blockSize) {

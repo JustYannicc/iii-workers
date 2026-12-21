@@ -155,6 +155,7 @@ export const openCapture = (
   // reset dates for observations. Interleave the numeric fields once
   // here for indexed access throughout aggregation and replay.
   const values: number[] = [];
+  values.length = pattern.length;
   let time = 0;
   let balance = 0;
   const take = (min: number) => {
@@ -166,10 +167,15 @@ export const openCapture = (
     return value;
   };
   for (const { s } of pattern.entries) {
-    values.push(numberAt(observedAt, time), take(0));
+    values[time + balance] = numberAt(observedAt, time);
+    values[time + balance + 1] = take(0);
     time += 1;
     for (const _window of s.windows) {
-      values.push(numberAt(observedAt, time), take(0), take(0), take(-1));
+      const index = time + balance;
+      values[index] = numberAt(observedAt, time);
+      values[index + 1] = take(0);
+      values[index + 2] = take(0);
+      values[index + 3] = take(-1);
       time += 1;
     }
   }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import { Schema } from "effect";
 import { test } from "vitest";
@@ -169,7 +170,14 @@ test("the bounds reject extra models and bytes without truncation and the counte
   assert.throws(() => openCapture(raw, [1]));
   assert.throws(() =>
     openCapture(
-      { ...raw, layout: raw.layout.replace("seven_day_opus", "unknown") },
+      {
+        ...raw,
+        layout: deflateRawSync(
+          inflateRawSync(Buffer.from(raw.layout, "base64url"))
+            .toString()
+            .replace("seven_day_opus", "unknown")
+        ).toString("base64url"),
+      },
       [0]
     )
   );
