@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
@@ -105,7 +105,8 @@ const parseDigest = Schema.decodeUnknownSync(Schema.fromJsonString(Digest), {
 const summary = (
   notice: typeof Notice.Type,
   config: Target,
-  slot: string | undefined
+  slot: string | undefined,
+  now: number
 ) => {
   const { kind, action, additional, reset, severity } = notice;
   switch (kind) {
@@ -128,15 +129,17 @@ const summary = (
       }
       const pressure =
         severity === "critical" ? "exhausted or near exhaustion" : "low";
+      const stale =
+        notice.guidanceUntil === null || notice.guidanceUntil <= now;
       const suggestion =
-        additional === null
+        stale || additional === null
           ? ""
           : ` Suggested additional accounts: ${additional}.`;
       const calendar =
-        reset === null
+        stale || reset === null || reset <= now
           ? ""
           : ` Scheduled calendar reset: ${new Date(reset).toISOString()}.`;
-      return `Current or forecast capacity: ${pressure}.${suggestion}${calendar}`;
+      return `At detection, current or forecast capacity: ${pressure}.${suggestion}${calendar}`;
     }
     default: {
       return "";
@@ -144,7 +147,12 @@ const summary = (
   }
 };
 
-const render = (item: Delivery, config: Target, slot: string | undefined) => {
+const render = (
+  item: Delivery,
+  config: Target,
+  slot: string | undefined,
+  now: number
+) => {
   if (!uuid(item.eventId) || item.payload.length > 12_000) {
     return;
   }
@@ -178,14 +186,14 @@ const render = (item: Delivery, config: Target, slot: string | undefined) => {
   }
   const heading =
     n.action === "recovered" ? "RECOVERED" : n.severity.toUpperCase();
-  return `${heading} · ${n.provider} · ${n.action}. ${summary(n, config, slot)}\nIncident ${item.incidentId}\n${footer}`;
+  return `${heading} · ${n.provider} · ${n.action}. ${summary(n, config, slot, now)}\nIncident ${item.incidentId}\n${footer}`;
 };
 
 const retry = { kind: "failed", failure: "transient" } as const;
 
 export const deliver = (item: Delivery, config: Target, slot?: string) =>
   Effect.gen(function* send() {
-    const text = render(item, config, slot);
+    const text = render(item, config, slot, yield* Clock.currentTimeMillis);
     if (text === undefined || config.functionId !== postMessage.id) {
       return retry;
     }

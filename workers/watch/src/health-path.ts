@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import { WatchUnavailable } from "./failure.ts";
@@ -7,7 +7,8 @@ import { WatchUnavailable } from "./failure.ts";
 // directory links before comparing paths, even on the first run.
 export const healthPath = (
   file: string,
-  inputs: readonly (string | undefined)[]
+  inputs: readonly (string | undefined)[],
+  roster?: string
 ) => {
   const entry = lstatSync(file, { throwIfNoEntry: false });
   if (
@@ -21,6 +22,13 @@ export const healthPath = (
       ? path.join(realpathSync.native(path.dirname(file)), path.basename(file))
       : realpathSync.native(file);
   if (
+    (roster !== undefined &&
+      path.isAbsolute(roster) &&
+      existsSync(path.dirname(roster)) &&
+      path.join(
+        realpathSync.native(path.dirname(roster)),
+        path.basename(roster)
+      ) === target) ||
     inputs.some(
       (input) => input === undefined || realpathSync.native(input) === target
     )
