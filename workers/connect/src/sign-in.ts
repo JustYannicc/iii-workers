@@ -229,7 +229,7 @@ export interface SignInsShape {
      */
     renew?: boolean,
     /** The person confirmed replacing a key kept elsewhere for the declared copy (Attempt). */
-    replace?: boolean,
+    replace?: boolean | Effect.Effect<boolean, never, AccountsEnv>,
     /**
      * The operator's client to sign in with, by connect's ref. Left out, an existing account signs
      * in with the client it is bound to, refused when that client is gone, and a new one with the
@@ -318,7 +318,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         givenNamed?: boolean,
         base?: string,
         renew?: boolean,
-        replace?: boolean,
+        replace?: boolean | Effect.Effect<boolean, never, AccountsEnv>,
         givenClient?: string,
         confirmed?: string
       ) {
@@ -400,9 +400,23 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                   )
             )
           );
-        if (reviewed !== undefined && started.clientId !== reviewed.id) {
-          return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
+        if (reviewed !== undefined) {
+          const target = URL.parse(started.url);
+          if (
+            started.clientId !== reviewed.id ||
+            target?.origin !== reviewed.publicReview.address ||
+            target.pathname !== reviewed.path
+          ) {
+            return yield* signInFailed(
+              "not_set_up",
+              say("sign-in.unavailable")
+            );
+          }
         }
+        // Spend a page's one-use Replace only after checking the confirmed destination.
+        const replacing = Effect.isEffect(replace)
+          ? yield* replace
+          : replace === true;
         const expiresAt = at + minutes * 60_000;
         const progress = yield* states.start(given.id, expiresAt);
         attempts.set(state, {
@@ -417,7 +431,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           service,
           services: asked,
           renew: renew === true,
-          replace: replace === true,
+          replace: replacing,
           onPage: yield* BegunOnPage,
           site: chosen,
           startedOn,

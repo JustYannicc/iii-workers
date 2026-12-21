@@ -45,6 +45,7 @@ import { linkNewKeyLive } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { startPageLive } from "../src/routes.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
+import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
 import { declaredAccountLine, declaredLines } from "../ui/src/declared.ts";
@@ -1795,6 +1796,39 @@ const startWork = (replace: boolean) =>
       replace
     );
   }).pipe(onPage);
+
+test("an obsolete tab confirmation leaves Replace available for the confirmed sign-in alone", async () => {
+  provider.person = { email: "sam@example.com", id: "u-sam" };
+  const { made, ready, run, within } = keptElsewhereWorld();
+  const exit = await run(
+    Effect.gen(function* confirmTab() {
+      yield* ready;
+      const input = { service: "slack", account: "work" };
+      const { consent } = yield* replaceConsentLive.handler(input);
+      const review = yield* signInTabLive.handler(input);
+      assert.ok("confirm" in review);
+      yield* signInTabLive
+        .handler({ ...input, replace: consent, confirm: "stale" })
+        .pipe(Effect.flip);
+      const started = yield* signInTabLive.handler({
+        ...input,
+        replace: consent,
+        confirm: review.confirm,
+      });
+      assert.ok("url" in started);
+      assert.equal(
+        made.secrets.get("SLACK_WORK_USER_TOKEN"),
+        "someone-elses-token"
+      );
+      yield* (yield* SignIns).finish(provider.consent(started.url));
+      assert.notEqual(
+        made.secrets.get("SLACK_WORK_USER_TOKEN"),
+        "someone-elses-token"
+      );
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
 
 test("a sign-in the person said replace for writes its copy over the key kept elsewhere when it finishes", async () => {
   provider.person = { email: "hal@example.com", id: "u-hal" };

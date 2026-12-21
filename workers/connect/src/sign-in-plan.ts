@@ -23,6 +23,7 @@ import { signInFailed } from "./failures.ts";
 import { boundClient, clientServes, clientsOf } from "./oauth-clients.ts";
 import { operatorAt } from "./oauth.ts";
 import type { OAuth } from "./oauth.ts";
+import { movedAddress } from "./pages.ts";
 import { ownPlace } from "./place.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import { atSite, siteOf } from "./sites.ts";
@@ -148,7 +149,13 @@ export const reviewTab = Effect.fnUntraced(function* reviewTab(
     moves:
       existing === undefined
         ? []
-        : asked.flatMap((member) => movedSince(member, existing)),
+        : asked
+            .flatMap((member) => movedSince(member, existing))
+            .map(({ name, from, to }) => ({
+              name,
+              from: movedAddress(from),
+              to: movedAddress(to),
+            })),
     services: asked.map((member) => member.name),
   };
   const confirm = createHash("sha256")
@@ -173,6 +180,7 @@ export const reviewTab = Effect.fnUntraced(function* reviewTab(
     .digest("hex");
   return {
     publicReview: { ...review, confirm },
+    path: address.pathname,
     ref: app.value.client_ref,
     id: app.value.client_id,
   };

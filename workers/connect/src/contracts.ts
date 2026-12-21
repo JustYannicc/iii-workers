@@ -1985,12 +1985,6 @@ const SignInInput = Schema.Struct({
         "For a service whose address is each account's own, such as a Zendesk subdomain: the new account's. Left out, the page asks the person.",
     })
   ),
-  region: Schema.optionalKey(
-    Schema.String.check(Schema.isMaxLength(32)).annotate({
-      description:
-        "For an Identity Center sign-in: the region its Identity Center lives in, such as us-east-1, given with the site. Left out, the page asks the person.",
-    })
-  ),
 });
 
 export const signIn = defineFunction({
@@ -2004,7 +1998,15 @@ export const signIn = defineFunction({
   // choosing.
   callers: "any",
   onBehalf: "nobody_else",
-  input: SignInInput,
+  input: Schema.Struct({
+    ...SignInInput.fields,
+    region: Schema.optionalKey(
+      Schema.String.check(Schema.isMaxLength(32)).annotate({
+        description:
+          "For an Identity Center sign-in: the region its Identity Center lives in, such as us-east-1, given with the site. Left out, the page asks the person.",
+      })
+    ),
+  }),
   output: Schema.Struct({
     account: AccountLabel,
     attempt: AttemptId,
