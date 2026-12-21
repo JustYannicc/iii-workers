@@ -4,11 +4,11 @@ Keep the Gateway and PostgreSQL hosts synchronized to within one second. If they
 
 ## Capacity forecast
 
-In a managed pool, iii's Models page shows "Do we have enough accounts?" from Watch's planner. It shows the same section, heading, rows and verdict chips as the personal page. For each provider it gives a verdict for the people enrolled now and the accounts they need. A **Plan for more people** field (1 to 1000) adds a second column for that many more people, with the monthly cost of both.
+On a Gateway that serves its team page with team settings, iii's Models page shows "Do we have enough accounts?" from Watch's planner, after the Health panel. As with Health, the startup that gives the Gateway those settings is a separate change: until then every team read answers not configured and no team panel is drawn. It shows the same section, heading, rows and verdict chips as the personal page. For each provider it gives a verdict for the people enrolled now and the accounts they need. A **Plan for more people** field (1 to 1000) adds a second column for that many more people, with the monthly cost of both.
 
 - **Who sees it:** everyone who can open iii's console, call its functions or read its logs. All of them are administrators. Team members reach only the model endpoint, which carries no iii function, so they cannot reach the page or `gateway::team::forecast`. Agents are denied both `gateway::team::forecast` and `watch::forecast`.
 - **What is held back:** the planner's figures derived from measured usage (baseline, demand, weekly and peak gaps, binding time). Watch sends them as null ([Watch's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#capacity-forecast)), and the page has no place to draw one. Asking for many sizes one after another still narrows the demand per person, since `required` steps where demand crosses an account.
-- **Reading it:** a read takes several seconds. Another read already running, an unavailable planner, or a read past its deadline clears the panel and offers **Try again**. A provider the planner cannot size yet says **Learning**, with the planner's reason.
+- **Reading it:** a read takes several seconds, and **Plan** waits until it ends. Another read already running, an unavailable planner, or a read past its deadline clears the panel and offers **Try again**. A provider the planner cannot size yet says **Learning**, with the planner's reason.
 - **Without monitoring:** without Watch's monitoring the panel stays in that failed state. A gateway with no team settings draws no team panel at all.
 
 ## Restarts and daily usage
