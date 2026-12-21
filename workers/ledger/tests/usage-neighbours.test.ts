@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { empty } from "../src/aggregate.ts";
+import { accumulate, empty } from "../src/aggregate.ts";
 import { quarter } from "../src/contracts.ts";
 import type { Interval } from "../src/intervals.ts";
 import type { Days } from "../src/period.ts";
@@ -71,6 +71,59 @@ const history = (length: Days) => {
     });
   return { rows, answer };
 };
+
+test("identical usage needs a pool certificate and separate team evidence", () => {
+  const { rows, answer } = history(1);
+  const bucket = now - quarter;
+  const blue = cell("blue", 3);
+  accumulate(blue.summary, {
+    turn: {
+      bucket,
+      team: blue.team,
+      provider: blue.provider,
+      model: blue.model,
+      status: "interrupted",
+      final: false,
+      input: 5,
+      output: 2,
+      cacheRead: 0,
+      cacheWrite: 0,
+      latencyMs: null,
+      waitMs: null,
+      generationMs: null,
+      peakStreams: null,
+      actualUsd: null,
+    },
+    cost: null,
+    estimate: null,
+    stale: false,
+  });
+  const cells = [blue, cell("green", 3)];
+  const certificate = {
+    bucket,
+    ...version,
+    poolSafe: true,
+    teams: ["blue", "green"],
+  };
+  rows.set(bucket, { certificate, cells });
+  const released = answer().current;
+  assert.deepEqual(released.pool, { requests: 6, tokens: 607 });
+  assert.deepEqual(released.teams, [
+    { team: "blue", totals: { requests: 3, tokens: 307 } },
+  ]);
+  const poolOnly = { ...certificate, teams: [] };
+  rows.set(bucket, { certificate: poolOnly, cells });
+  assert.deepEqual(answer().current, { ...released, teams: [] });
+  rows.set(bucket, { certificate: { ...poolOnly, poolSafe: false }, cells });
+  assert.deepEqual(answer().current, {
+    from: now - fullDay,
+    to: now,
+    state: "missing",
+    pool: null,
+    tokensPerPersonPerDay: null,
+    teams: [],
+  });
+});
 
 test("a lone extra team cannot change which certified teams appear", () => {
   const { rows, answer } = history(1);

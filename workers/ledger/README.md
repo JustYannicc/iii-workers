@@ -52,15 +52,17 @@ A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exc
 
 ## Dashboard usage
 
+**This report requires seals written after the gateway switched to certifying completed usage.** A `witnessVersion: 1` certificate requires at least three distinct people who each completed a final, non-denied request with known positive token usage in the certified group. Older seals count admissions and cannot certify usage for this report.
+
 Set one fixed `LEDGER_ZONE` for the dataset, shared by sealing and reading. Each comparison ends at local midnight. A clock change can give the periods different elapsed lengths (`unequalExposure`). Only `days` is a request parameter.
 
 The report uses `POOL_DATABASE_URL_FILE` even with maintenance off. A reporting role needs only SELECT on `ledger_intervals`. Each call opens a read-only session. The gateway name check is routing hygiene. Worker names do not authenticate callers. Ledger applies all withholding before returning a result.
 
-The pool and each released team show only logical `requests` and total `tokens`. Input already includes cache reads and writes, so tokens are input plus output. The pool alone includes `tokensPerPersonPerDay`, the released token total divided by enrolled person-days. A zero denominator gives null.
+The pool and each released team show only logical `requests` and total `tokens`. Each final attempt counts as one request. Tokens include input and output from every attempt in the released group, including known partial usage from non-final attempts. Cache reads and writes are already included in input. The pool alone includes `tokensPerPersonPerDay`, the released token total divided by enrolled person-days. A zero denominator gives null.
 
 **The day total covers certified quarters only.** It undercounts by what one or two people used alone. In a small pool many days can be unavailable because at least three people must share a quarter-hour. The day certificate changes no published number in this mode. The internal `all` mode can use that certificate on the final seal to sum the whole day. No published function or setting selects it.
 
-Only a seal with `witnessVersion: 1` certifies usage. Its witnesses must have completed a request with positive token usage. Older seals count admissions and cannot establish this. A sealed idle day shows zero. Missing seals, incomplete token measurements in a selected quarter and activity without an eligible quarter all give `missing` with no figures. Longer windows add only available days. A window with no eligible activity shows zero only if every day was observed idle.
+A sealed idle day shows zero. Missing seals, incomplete token measurements in a selected quarter and activity without an eligible quarter all give `missing` with no figures. Longer windows add only available days. A window with no eligible activity shows zero only if every day was observed idle.
 
 When breakdowns are enabled, a team contributes only in quarters certified for that team. Ledger always holds back one certified team per day, chosen by name, even if every team qualified. Subtracting the visible teams from the pool therefore leaves at least one certified group. A team held back on any day stays hidden for the window.
 
