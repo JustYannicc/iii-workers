@@ -43,7 +43,12 @@ export interface Observed {
   readonly phase: Phase;
 }
 
-type Refusals = readonly (readonly [number, Code])[];
+// A refusal Access gives, by status and its code, and the fixed code the
+// worker answers with (the same one unless a third entry says otherwise).
+type Refusals = readonly (
+  | readonly [number, Code]
+  | readonly [number, string, Code]
+)[];
 
 const keyRefusals: Refusals = [
   [400, "invalid_request"],
@@ -55,7 +60,15 @@ const keyRefusals: Refusals = [
 // What each relayed row may answer besides 200, as v3.3 lists it. Any other
 // refusal from Access, or one with an unexpected body, is not passed on.
 const relayed = new Map<AccessPath, Refusals>([
-  ["/access/v1/device/start", [[429, "rate_limited"]]],
+  [
+    "/access/v1/device/start",
+    [
+      [429, "rate_limited"],
+      // Access refuses at its pending-grant cap with a bare 429, whose code
+      // defaults to access_denied. To the caller it is a rate limit.
+      [429, "access_denied", "rate_limited"],
+    ],
+  ],
   [
     "/access/v1/device/poll",
     [
@@ -176,7 +189,7 @@ export const mapReply = async (
     .get(path)
     ?.find(([want, code]) => want === status && code === error);
   if (allowed !== undefined) {
-    const [, code] = allowed;
+    const code = allowed.length === 3 ? allowed[2] : allowed[1];
     return {
       answer:
         status === 429 ? { status, code, retryAfter: 1 } : { status, code },
@@ -221,6 +234,8 @@ const exchangeOnce = async (
 
 export interface ManagedAccessOptions {
   readonly exchange: AccessExchange;
+  // False once the worker drains or stops: no identity request is relayed.
+  readonly serving: () => boolean;
   readonly observe?: (event: Observed) => void;
   readonly now?: () => number;
 }
@@ -252,6 +267,9 @@ export const managedAccess = (options: ManagedAccessOptions) => {
     const { path } = row;
     if (!isRelayed(path)) {
       return closed("not_served");
+    }
+    if (!options.serving()) {
+      return { answer: unavailable, phase: "unavailable" };
     }
     if (path === "/access/v1/device/start" && !admitStart()) {
       return {

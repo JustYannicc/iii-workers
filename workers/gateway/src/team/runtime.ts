@@ -203,6 +203,7 @@ export const runTeam = (
     const failed = yield* open({
       access: managedAccess({
         exchange: access.exchange,
+        serving: () => !runtime.isStopped() && !status.draining,
         observe: observeAccess(loggers),
       }),
       console: closedControl,
