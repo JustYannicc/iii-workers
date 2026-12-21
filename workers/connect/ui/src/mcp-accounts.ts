@@ -145,9 +145,10 @@ export const openInTab = async (
     });
   }
   tab.opener = null;
+  let finishStart: (() => void) | undefined;
   try {
     // Track the request only once the browser has opened the tab.
-    const finishStart = onStart?.();
+    finishStart = onStart?.();
     // Managed accounts open the provider's OAuth address directly.
     const where = signInAddress(await ask(), browser.host);
     if ("why" in where) {
@@ -159,10 +160,15 @@ export const openInTab = async (
       });
     }
     tab.location.replace(where.href);
-    finishStart?.();
   } catch (error) {
+    // Only a setup refusal needs its explanation after the row leaves this tab.
+    if (error instanceof SaidHere && error.serviceNotReady === true) {
+      finishStart = undefined;
+    }
     tab.close();
     throw error;
+  } finally {
+    finishStart?.();
   }
 };
 

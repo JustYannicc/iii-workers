@@ -28,6 +28,8 @@ import type { Saying } from "../../src/said-spec.ts";
 /** A sentence the page itself says, as a failure: shown as it is. */
 export class SaidHere extends Data.TaggedError("SaidHere")<{
   readonly message: string;
+  /** The service list supplies the explanation, even if the row changes tabs. */
+  readonly serviceNotReady?: true;
 }> {}
 
 /** What any failure the page has no sentence of its own for is said as. */
@@ -789,9 +791,12 @@ export const inWords = <A, E extends Failure, R>(
   name?: string
 ) =>
   effect.pipe(
-    Effect.mapError(
-      (failure) => new SaidHere({ message: wordsFor(failure, name) })
-    ),
+    Effect.mapError((failure) => {
+      const message = wordsFor(failure, name);
+      return failure instanceof SaidHere && failure.serviceNotReady === true
+        ? new SaidHere({ message, serviceNotReady: true })
+        : new SaidHere({ message });
+    }),
     Effect.catchDefect(() => Effect.fail(new SaidHere({ message: GENERIC })))
   );
 

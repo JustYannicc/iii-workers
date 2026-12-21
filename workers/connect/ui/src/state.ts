@@ -1812,6 +1812,7 @@ const mcpCall = <A, E extends Failure, R>(write: Effect.Effect<A, E, R>) =>
                 (yield* AtomRegistry).refresh(snapshot);
                 return yield* new SaidHere({
                   message: "This service cannot be connected yet.",
+                  serviceNotReady: true,
                 });
               })
           ),

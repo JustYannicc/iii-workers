@@ -64,6 +64,7 @@ const SERVICE = { id: "cloudflare", logo: "cloudflare", name: "Cloudflare" };
 const tabStandIn = () => {
   const sent: string[] = [];
   let closed = false;
+  let navigationFails = false;
   const tab: SignInTab = {
     close: () => {
       closed = true;
@@ -73,6 +74,9 @@ const tabStandIn = () => {
     },
     location: {
       replace: (url) => {
+        if (navigationFails) {
+          throw new Error("Navigation failed");
+        }
         sent.push(url);
       },
     },
@@ -86,6 +90,9 @@ const tabStandIn = () => {
   return {
     block: () => {
       blocked = true;
+    },
+    failNavigation: () => {
+      navigationFails = true;
     },
     isClosed: () => closed,
     opener,
@@ -512,30 +519,108 @@ test.each([
   }
 );
 
-test("a late Add success cannot clear a newer sign-in attempt for the same service", async () => {
-  const add = Promise.withResolvers<{ authorize_url: string; label: string }>();
-  const again = Promise.withResolvers<never>();
-  const signIn = "connect::mcp-accounts::sign-in-again";
-  let blocked = false;
-  const page = await managedPage(
-    "All",
-    () => blocked,
-    async (id) => await (id === signIn ? again.promise : add.promise)
-  );
-  tryStart(page, "add");
-  page.select("Needs attention");
-  page.press("Sign in again to work");
-  await settled(() => {
-    assert.ok(page.calls.some(({ functionId }) => functionId === signIn));
-  });
-  add.resolve({ authorize_url: authorize, label: "home" });
-  await settled(() => {
-    assert.deepEqual(page.tab.sent, [authorize]);
-  });
-  blocked = true;
-  again.reject(blockedStart(signIn));
-  assert.equal(await alertOf(page), `Cloudflare · ${reason}`);
-});
+test.each([
+  ["add", "Available", "name taken", "That name is taken. Pick another."],
+  ["sign-in-again", "Needs attention", "unknown refusal", GENERIC],
+  [
+    "add",
+    "Available",
+    "invalid link",
+    "connect gave a sign-in link that is not an address. Check public_url in connect's settings.",
+  ],
+  [
+    "sign-in-again",
+    "Needs attention",
+    "closed tab",
+    "The sign-in tab was closed before it opened.",
+  ],
+  ["add", "Available", "navigation error", GENERIC],
+])(
+  "a failed %s on %s reports only the original problem (%s) after opening a tab",
+  async (action, tab, problem, expected) => {
+    let unavailable = false;
+    const page = await managedPage(
+      tab,
+      () => unavailable,
+      (id) => {
+        if (problem === "name taken") {
+          throw typedFailure(id, {
+            _tag: "McpAccountRefused",
+            code: "label_taken",
+          });
+        }
+        if (problem === "unknown refusal") {
+          throw typedFailure(id, {
+            _tag: "SignInFailed",
+            kind: "not_set_up",
+            reason: "Raw failure",
+            said: { id: "connecting.unknown", args: {} },
+          });
+        }
+        if (problem === "closed tab") {
+          page.tab.tab.close();
+        }
+        return {
+          authorize_url: problem === "invalid link" ? "invalid" : authorize,
+          label: "home",
+        };
+      }
+    );
+    if (problem === "navigation error") {
+      page.tab.failNavigation();
+    }
+    tryStart(page, action);
+    assert.equal(await alertOf(page), expected);
+    assert.ok(
+      page.calls.some(
+        ({ functionId }) => functionId === `connect::mcp-accounts::${action}`
+      )
+    );
+    assert.equal(page.tab.tab.opener, null);
+    assert.ok(page.tab.isClosed());
+    assert.deepEqual(page.tab.sent, []);
+    unavailable = true;
+    await checkServiceLeftWithoutAlert(page);
+  }
+);
+
+test.each(["success", "invalid link"])(
+  "a late Add result (%s) cannot clear a newer sign-in attempt for the same service",
+  async (result) => {
+    const add = Promise.withResolvers<{
+      authorize_url: string;
+      label: string;
+    }>();
+    const again = Promise.withResolvers<never>();
+    const signIn = "connect::mcp-accounts::sign-in-again";
+    let blocked = false;
+    const page = await managedPage(
+      "All",
+      () => blocked,
+      async (id) => await (id === signIn ? again.promise : add.promise)
+    );
+    tryStart(page, "add");
+    page.select("Needs attention");
+    page.press("Sign in again to work");
+    await settled(() => {
+      assert.ok(page.calls.some(({ functionId }) => functionId === signIn));
+    });
+    add.resolve({
+      authorize_url: result === "success" ? authorize : "invalid",
+      label: "home",
+    });
+    await settled(() => {
+      if (result === "success") {
+        assert.deepEqual(page.tab.sent, [authorize]);
+      } else {
+        assert.ok(page.tab.isClosed());
+      }
+    });
+    blocked = true;
+    again.reject(blockedStart(signIn));
+    assert.equal(await alertOf(page), `Cloudflare · ${reason}`);
+  }
+);
 
 test.each([
   ["add", "All"],
