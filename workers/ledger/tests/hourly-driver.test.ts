@@ -36,9 +36,10 @@ const database = (
 
 // Runs with a test clock set to `now`, handing the clock to the case.
 const run = async <A, E>(
-  effect: (clock: TestClock.TestClock) => Effect.Effect<A, E>
+  effect: (clock: TestClock.TestClock) => Effect.Effect<A, E>,
+  readZone = zone
 ) => {
-  vi.stubEnv("LEDGER_ZONE", zone);
+  vi.stubEnv("LEDGER_ZONE", readZone);
   try {
     return await Effect.runPromise(
       Effect.scoped(
@@ -104,7 +105,8 @@ test("a read that never answers times out after 20 seconds and releases the laye
       yield* clock.adjust("19999 millis");
       assert.equal(fiber.pollUnsafe(), undefined);
       yield* clock.adjust("1 millis");
-      return yield* Fiber.join(fiber);
+      // The case runs on the real clock, so a timeout left on it would take 20 s.
+      return yield* Fiber.join(fiber).pipe(Effect.timeout("1 second"));
     })
   );
   assert.equal(result._tag, "Success");
@@ -153,7 +155,8 @@ test("a layer that never finishes building also times out after 20 seconds", asy
       yield* clock.adjust("19999 millis");
       assert.equal(fiber.pollUnsafe(), undefined);
       yield* clock.adjust("1 millis");
-      return yield* Fiber.join(fiber);
+      // The case runs on the real clock, so a timeout left on it would take 20 s.
+      return yield* Fiber.join(fiber).pipe(Effect.timeout("1 second"));
     })
   );
   assert.equal(result._tag, "Success");
@@ -174,9 +177,11 @@ test("runHourlyRead judges freshness by the system clock, not the caller's", asy
     return runHourlyRead(layer, good).pipe(
       Effect.provideService(Clock.Clock, clock)
     );
-  });
+    // UTC has no clock changes, so the read always reaches the evidence check.
+  }, "UTC");
   assert.equal(result._tag, "Success");
   const hours = result._tag === "Success" ? result.success.hours : [];
+  assert.equal(hours.length, 48);
   assert.ok(hours.every((h) => h.usage === null));
   assert.equal(released.count, 1);
 });
