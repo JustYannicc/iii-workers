@@ -68,10 +68,10 @@ const watchTime = documentTime(
       ${latest("doc", "$.routes[*].windows[*].observedAt")})
   WHEN doc->'v'='2'::jsonb AND jsonb_typeof(doc->'at')='number'
     AND jsonb_typeof(doc->'layout')='string' AND jsonb_typeof(doc->'values')='array'
-    AND jsonb_typeof(doc->'observedAt')='array' THEN
+    AND jsonb_typeof(doc->'routes')='array' THEN
     greatest((doc->'at')::numeric,
-      (SELECT max(CASE WHEN jsonb_typeof(value)='number' THEN value::numeric ELSE ${invalid} END)
-       FROM jsonb_array_elements(doc->'observedAt') AS stamps(value)))
+      (SELECT max(CASE WHEN jsonb_typeof(value->'observedAt')='number' THEN (value->'observedAt')::numeric ELSE ${invalid} END)
+       FROM jsonb_array_elements(doc->'routes') AS stamps(value)))
   ELSE ${invalid} END FROM (SELECT payload::jsonb AS doc OFFSET 0) AS capture)`
 );
 

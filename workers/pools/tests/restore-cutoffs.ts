@@ -61,7 +61,7 @@ export const checkCutoffs = async (
   // copies test the fence independently of the monitor's proof checks.
   assert.deepEqual(
     await source(`SELECT payload::jsonb->'v' AS version,
-    jsonb_array_length(payload::jsonb->'observedAt') AS width FROM watch_readings`),
+    jsonb_array_length(payload::jsonb->'routes') AS width FROM watch_readings`),
     [{ version: 2, width: 3 }]
   );
   const checkWatch = async (field: string) => {
@@ -70,9 +70,9 @@ export const checkCutoffs = async (
     refuse(field === "v" ? "invalid_watch_capture" : "after_cutoff");
     await source("DELETE FROM watch_readings WHERE at_ms=1");
   };
-  await checkWatch("observedAt,0");
-  await checkWatch("observedAt,1");
-  await checkWatch("observedAt,2");
+  await checkWatch("routes,0,observedAt");
+  await checkWatch("routes,1,observedAt");
+  await checkWatch("routes,2,observedAt");
   await checkWatch("v");
   await source(`INSERT INTO pool_watch.watch_outbox
     (delivery_id,dedupe_key,kind,payload,available_at,created_at)

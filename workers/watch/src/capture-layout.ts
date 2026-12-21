@@ -81,7 +81,9 @@ const envelope = Schema.Struct({
   ...Struct.omit(RecordedMinute.fields, ["routes"]),
   v: Schema.Literal(2),
   layout: Schema.String,
-  observedAt: Schema.Array(index),
+  // The previous restore verifier takes its cutoff from this exact path.
+  // Each stamp belongs to one slot or one of its distinct counters.
+  routes: Schema.Array(Schema.Struct({ observedAt: index })),
   values: Schema.Array(Schema.Finite),
 });
 const decodeLayout = Schema.decodeUnknownSync(Schema.fromJsonString(layout));
@@ -153,7 +155,7 @@ export const encodeCapture = ({ routes, ...minute }: Minute) => {
     layout: oversized
       ? description
       : deflateRawSync(description).toString("base64url"),
-    observedAt: times,
+    routes: times.map((observedAt) => ({ observedAt })),
     values,
   });
 };
