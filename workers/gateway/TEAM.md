@@ -1,6 +1,6 @@
 # Managed team vault
 
-Keep the Gateway and PostgreSQL hosts synchronized to within one second. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
+Keep the pool writer’s clock within one second of PostgreSQL. The writer is Pools in the managed layout and Gateway in the legacy task. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
 
 ## Capacity forecast
 
@@ -17,7 +17,7 @@ A frozen Pools process can keep its worker name after the lease expires. With a 
 
 Batch planned restarts. Even a clean restart during an idle quarter costs the usage figure for that local day. The replacement can cover only whole quarters after it opens. It cannot reconstruct the previous writer’s in-memory proof of deliveries and witnesses. Every unsealed quarter through takeover leaves a gap. A gap across local midnight costs both days. A longer outage can cost more.
 
-A database operator can check for a takeover even when nobody used the service. The quarter is the PostgreSQL time at the start of recovery, rounded down to 15 minutes. Read it in the reporting zone (`LEDGER_ZONE`). Check the previous shutdown time for earlier gaps. Too few contributors alone never produce a takeover record.
+A database operator can check for a takeover even when nobody used the service. The quarter is the PostgreSQL time at the start of recovery, rounded down to 15 minutes. Read it in Ledger’s reporting zone. Set `LEDGER_ZONE` on Ledger and the writer to match Watch’s `policy.zone`. Check the previous shutdown time for earlier gaps. Too few contributors alone never produce a takeover record.
 
 ```sql
 SELECT generation, to_timestamp(quarter / 1000) AS takeover_quarter
@@ -32,7 +32,9 @@ Committed usage and quota charges survive independently of the daily figure. The
 
 ## Vault
 
-The managed worker journals every account change before sending it to the vault. On an existing journal, run the first startup as the table owner to add the phase, digest and abandoned outcome. Give the worker exclusive access to each configured record. A change takes the slot out of selection while existing turns finish. The journal keeps the phase separate from the outcome.
+In the vault protocol, “gateway” means the pool writer. In the managed layout, Pools owns the lease, handles refresh claims and interrupts outstanding dispatches on a confirmed final retry.
+
+The managed worker journals every account change before sending it to the vault. If an older journal lacks `phase`, have the table owner migrate it before starting the restricted writer. The migration adds `phase`, `claim_digest` and the `abandoned` outcome. Give the worker exclusive access to each configured record. A change takes the slot out of selection while existing turns finish. The journal keeps the phase separate from the outcome.
 
 | Journal state | Meaning | Recovery |
 | --- | --- | --- |
@@ -74,7 +76,7 @@ WHERE pool = '<pool>' AND reconciled_at IS NULL
 2. For `claimed`, revoke the credential, reset the record to `empty` and arrange a fresh sign-in. Never replay the refresh. For other phases, inspect the slot's vault record (`pool.<slot>`) with the secrets backend's tools.
    - For retirement, `empty` confirms the change. If an encrypted value remains, the next start can retire it again.
    - For sign-in, refresh or enrolment, revoke the credential with the provider and reset the record to `empty` if its validity is uncertain. Never restore an old credential.
-3. Use the reconciliation role to release the hold. Keep permission to set `reconciled_at` away from the worker role.
+3. Only an operator should release the hold, with all writers stopped. The [managed database setup](../../examples/pool-runtime/managed/database.md) gives the writer ownership of `pool_account_audit`, so it cannot enforce a separate permission for `reconciled_at`. Where a separate owner provisions the table, reserve that column for the reconciliation role.
 
    ```sql
    UPDATE pool_account_audit
@@ -92,7 +94,7 @@ WHERE pool = '<pool>' AND reconciled_at IS NULL
 
 ## Grants
 
-A capacity grant changes an account at the provider, so its redemption waits for the account to be idle, as a vault swap does. The attempts live in Watch's `watch_grant_attempts`, beside the route state. A pool has grants when its database holds Watch's grant tables: with every writer stopped, run Watch's `migrateGrantStore` as the table owner, with the route state's schema first on the search path. A writer that finds them migrates them again under its lease before routing initializes (a store whose shape changes needs the table owner for that start), joins their exclusions to the vault journal's, recovers what an older generation left once routing has initialized, and every five seconds, inside the runtime's `run`, abandons drains past their bound whose waiter stopped. `run` refuses while the lease, ledger or egress is unhealthy, and until it admits again such a drain keeps its account out. A writer whose grant tables are missing, moved out of the route state's schema or behind row security reports not restored. A refusal only the feed raises (the role lost a privilege on `watch_grant_feed`, or an active row has no pool) refuses every admission but leaves readiness as it was. If either the journal or the grant tables cannot answer, every admission refuses. A writer that finds no grant table runs as it did before grants were wired. If any grant table appears while it runs, it refuses every admission for the whole pool until it restarts, so create the grant store before starting the writer, or restart it straight after. Callers then get HTTP 503 `unavailable`, Pools reports `ready: false` with reason `starting`, and the Gateway logs nothing about it. A grant table in any schema other than the route state's, the writer's own temporary schema included, refuses startup: the writer stops before it serves anything, as it does on any other startup failure, and nothing it logs names the table. A table that a test or an earlier setup left in the same database is enough to cause it. Find it by comparing each grant table's schema with the route state's, then drop or move it (or move the route state to its schema) and restart:
+A capacity grant changes an account at the provider, so its redemption waits for the account to be idle, as a vault swap does. The attempts live in Watch's `watch_grant_attempts`, beside the route state. A pool has grants when its database holds Watch's grant tables: with every writer stopped, run Watch's `migrateGrantStore` as the table owner, with the route state's schema first on the search path. For an earlier managed grant store, have the owner run [the offline upgrade](../../examples/pool-runtime/managed/database.md#upgrade-an-earlier-grant-store) and then `init` before starting the restricted writer. Keep owner credentials off runtime hosts. A writer that finds the tables runs the migration again under its lease before routing initializes, joins their exclusions to the vault journal's, recovers what an older generation left once routing has initialized, and every five seconds, inside the runtime's `run`, abandons drains past their bound whose waiter stopped. `run` refuses while the lease, ledger or egress is unhealthy, and until it admits again such a drain keeps its account out. A writer whose grant tables are missing, moved out of the route state's schema or behind row security reports not restored. A refusal only the feed raises (the role lost a privilege on `watch_grant_feed`, or an active row has no pool) refuses every admission but leaves readiness as it was. If either the journal or the grant tables cannot answer, every admission refuses. A writer that finds no grant table runs as it did before grants were wired. If any grant table appears while it runs, it refuses every admission for the whole pool until it restarts, so create the grant store before starting the writer, or restart it straight after. Callers then get HTTP 503 `unavailable`, Pools reports `ready: false` with reason `starting`, and the Gateway logs nothing about it. A grant table in any schema other than the route state's, the writer's own temporary schema included, refuses startup: the writer stops before it serves anything, as it does on any other startup failure, and nothing it logs names the table. A table that a test or an earlier setup left in the same database is enough to cause it. Find it by comparing each grant table's schema with the route state's, then drop or move it (or move the route state to its schema) and restart:
 
 ```sql
 SELECT n.nspname AS schema, c.relname AS name
