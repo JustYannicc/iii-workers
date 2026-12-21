@@ -32,7 +32,8 @@ export type RecordAdmin = (
   signal: AbortSignal
 ) => Promise<void>;
 
-// The outcome of the step as the caller saw it.
+// The outcome of the step as the caller saw it. uncertain is reserved for a
+// step that may have applied.
 export const outcomeOf = (status: number): AdminOutcome => {
   if (status === 200) {
     return "ok";
@@ -40,7 +41,8 @@ export const outcomeOf = (status: number): AdminOutcome => {
   if (status === 409) {
     return "blocked";
   }
-  return status >= 500 ? "uncertain" : "refused";
+  // Only a 502 may have applied; a 503 changed nothing.
+  return status === 502 ? "uncertain" : "refused";
 };
 
 const create = Effect.gen(function* createAudit() {

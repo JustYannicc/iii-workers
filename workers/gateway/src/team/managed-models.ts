@@ -154,9 +154,12 @@ export const setEnabledStep = (
       };
     }
     const failure = Option.getOrUndefined(Exit.findErrorOption(exit));
-    // A typed refusal is rolled back; anything else may have committed.
+    // The router's store reports a failed commit as unavailable too, so only
+    // a refusal that names its reason is known to have changed nothing.
     return refused(
-      failure instanceof RoutingError ? answerOf(failure) : unknown
+      failure instanceof RoutingError && failure.reason !== "unavailable"
+        ? answerOf(failure)
+        : unknown
     );
   },
 });
@@ -198,8 +201,9 @@ export const policyStep = (deps: PolicyDeps): AdminStep<true> => ({
         })),
       })
     );
+    // A read over the row's cap is withheld; it changed nothing.
     return data.byteLength > deps.maxReplyBytes
-      ? refused(unknown)
+      ? refused(unavailable)
       : { data, journal: true };
   },
 });
