@@ -468,8 +468,12 @@ const candidateOf = (
   };
 };
 
+interface Prepared extends Reread {
+  readonly staleRef?: string;
+}
+
 interface RecheckedQueue {
-  readonly currentByNumber: Map<number, Reread>;
+  readonly currentByNumber: Map<number, Prepared>;
   readonly queued: PickQueue["queued"];
 }
 
@@ -496,28 +500,38 @@ const rereadCandidate = (number: number): Reread | undefined => {
   }
 };
 
-const fetchHead = (source: string): string | undefined => {
+const pullHead = (number: number): string => `refs/pull/${number}/head`;
+
+/** One look before the API reads. If it fails, only a matching fetch at stack time can proceed. */
+const advertisedHeads = (
+  candidates: PickQueue["queued"]
+): ReadonlyMap<string, string> => {
+  const heads = new Map<string, string>();
   try {
-    git([
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      "origin",
-      `+${source}:refs/land/head`,
-    ]);
-    return git(["rev-parse", "--verify", "refs/land/head^{commit}"]);
+    const refs = candidates.map(({ number }) => pullHead(number));
+    for (const line of lines(git(["ls-remote", "--refs", "origin", ...refs]))) {
+      const [sha, ref] = line.split("\t");
+      if (ref !== undefined && sha !== undefined && SHA.test(sha)) {
+        heads.set(ref, sha);
+      }
+    }
   } catch {
     throwIfRateLimited();
-    return undefined;
+    reportDiagnosticLine(
+      "Could not list pull refs. Only matching pull refs can join this train."
+    );
   }
+  return heads;
 };
 
 /**
  * A force push can leave the pull ref behind the API. Before any writes, check the queue and
- * eligibility again on disagreement. Fetch only the approved object from origin, never a branch
- * supplied by the pull request. Both the train and the conflict check use that same commit.
+ * eligibility again on disagreement. Only that same stale ref may use the fallback at stack time.
  */
-const prepareCandidate = (number: number): Reread | undefined => {
+const prepareCandidate = (
+  number: number,
+  advertised: string | undefined
+): Prepared | undefined => {
   const current = rereadCandidate(number);
   if (current?.open !== true) {
     return undefined;
@@ -529,8 +543,7 @@ const prepareCandidate = (number: number): Reread | undefined => {
   if (queued.kind !== "approved" || !SHA.test(head)) {
     return undefined;
   }
-  const fetched = fetchHead(`refs/pull/${number}/head`);
-  if (fetched === head) {
+  if (advertised === undefined || advertised === head) {
     return current;
   }
   const fresh = rereadCandidate(number);
@@ -551,25 +564,16 @@ const prepareCandidate = (number: number): Reread | undefined => {
     console.log(`#${number} waits: its approval or readiness changed`);
     return undefined;
   }
-  const difference = `#${number} pull ref ${fetched ?? "unavailable"}, confirmed head ${head}`;
-  if (fetchHead(head) !== head) {
-    const message = `${difference}. Git could not fetch the confirmed commit. The next pick retries while the ${QUEUE_WINDOW_DAYS}-day approval lasts. Check the pushed commit before queuing again.`;
-    console.log(
-      `::warning title=Lander head unavailable::${commandText(message)}`
-    );
-    reportDiagnosticLine(message);
-    return undefined;
-  }
-  reportDiagnosticLine(`${difference}. Fetched the exact commit from origin.`);
-  return fresh;
+  return { ...fresh, staleRef: advertised };
 };
 
 /** Finish any extra reads for stale refs before a rate limit could interrupt a train push. */
 const recheckCandidates = (candidates: PickQueue["queued"]): RecheckedQueue => {
-  const currentByNumber = new Map<number, Reread>();
+  const currentByNumber = new Map<number, Prepared>();
   const queued: PickQueue["queued"] = [];
+  const heads = advertisedHeads(candidates);
   for (const { number } of candidates) {
-    const current = prepareCandidate(number);
+    const current = prepareCandidate(number, heads.get(pullHead(number)));
     if (current === undefined || current.candidate.queued.kind !== "approved") {
       continue;
     }
@@ -837,10 +841,59 @@ const stack = (
   return { head, number, rebased: rebased.commit, tree: rebased.tree };
 };
 
+const fetchHead = (source: string): string | undefined => {
+  try {
+    git([
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "origin",
+      `+${source}:refs/land/head`,
+    ]);
+    return git(["rev-parse", "--verify", "refs/land/head^{commit}"]);
+  } catch {
+    throwIfRateLimited();
+    return undefined;
+  }
+};
+
+/** Check for movement immediately before stacking. Never fetch a branch supplied by a PR. */
+const haveHead = (
+  number: number,
+  head: string,
+  staleRef: string | undefined
+): boolean => {
+  const fetched = fetchHead(pullHead(number));
+  if (fetched === head) {
+    return true;
+  }
+  const difference = `#${number} pull ref ${fetched ?? "unavailable"}, queued head ${head}`;
+  if (
+    fetched !== undefined &&
+    fetched === staleRef &&
+    fetchHead(head) === head
+  ) {
+    reportDiagnosticLine(
+      `${difference}. Fetched the exact commit from origin.`
+    );
+    return true;
+  }
+  const reason =
+    fetched !== undefined && fetched !== staleRef
+      ? "The ref moved or could not be confirmed before stacking."
+      : "Git could not fetch the confirmed commit.";
+  const message = `${difference}. ${reason} The next pick retries while the ${QUEUE_WINDOW_DAYS}-day approval lasts. Check the pushed commit before queuing again.`;
+  console.log(
+    `::warning title=Lander head unavailable::${commandText(message)}`
+  );
+  reportDiagnosticLine(message);
+  return false;
+};
+
 /** Reads one queued pull request and stacks it onto the train if it is ready; what joined. */
 const tryOne = (
   number: number,
-  current: Reread,
+  current: Prepared,
   stacking: Stacking
 ): TrainPull | undefined => {
   const { candidate } = current;
@@ -855,6 +908,9 @@ const tryOne = (
   }
   if (ready.kind === "bounce") {
     verdict(number, candidate.head, ready.reason, true);
+    return undefined;
+  }
+  if (!haveHead(number, candidate.head, current.staleRef)) {
     return undefined;
   }
   return stack(number, candidate.head, stacking);
