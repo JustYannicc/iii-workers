@@ -133,8 +133,9 @@ def observe(project, task, image):
             now = time.time_ns() // 1000000
             watch = name == "watch"
             assert type(value["healthy"]) is bool
-            assert alarm(value, watch, now) in ("ok", "unhealthy")
-            print("External reader", leaf, "current,", alarm(value, watch, now))
+            verdict = alarm(value, watch, now)
+            print("External reader", leaf, verdict)
+            assert verdict == "ok" or (watch and verdict == "unhealthy")
             # Fault the reader input only. Do not modify files the service owns.
             assert alarm(None, watch, now) == "missing"
             assert alarm(value, watch, now + 121000) == "stale"
