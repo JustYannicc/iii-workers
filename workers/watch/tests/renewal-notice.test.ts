@@ -333,3 +333,33 @@ test("an unrecognized hold stays out of capacity and cannot raise a sign-in alar
     }).pipe(Effect.provide(client))
   );
 });
+
+test("a disconnect closes an open renewal notice silently and stays quiet", async () => {
+  const { client, connect, messages } = await fixture();
+  const withdrawn = {
+    status: "unavailable",
+    hold: { kind: "admin_disconnected" as const },
+  };
+  await Effect.runPromise(
+    Effect.gen(function* disconnected() {
+      const { sample, send } = yield* connect;
+      yield* sample(0, held(first));
+      yield* send;
+      assert.equal(messages.length, 1);
+      for (let i = 1; i <= 6; i += 1) {
+        yield* sample(i, withdrawn);
+        yield* send;
+        assert.deepEqual(
+          (yield* openIncidents).filter((x) => x.kind === "disconnected"),
+          []
+        );
+      }
+      assert.equal(messages.length, 1);
+      const page = pageStatus(yield* timed(time(6), readPageStatus()));
+      assert.equal(page.providers[0]?.healthy, 0);
+      assert.equal(page.providers[0]?.paid, 1);
+      assert.equal(page.providers[0]?.adminDisconnected, true);
+      assert.doesNotMatch(JSON.stringify(page), /private-slot/u);
+    }).pipe(Effect.provide(client))
+  );
+});

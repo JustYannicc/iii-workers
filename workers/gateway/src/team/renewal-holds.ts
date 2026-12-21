@@ -10,11 +10,21 @@ import { journalTable } from "../proxy/account-drain.ts";
 import type { Capability } from "../proxy/client.ts";
 import type { QuotaInput } from "./scheduled-quota.ts";
 
+const position = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const entry = Schema.Struct({
-  slot: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  slot: position,
   occurrence: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
 });
-export const renewalHolds = Schema.Array(entry);
+// An administrator disconnect, from the moment its hold stops routing until
+// a fresh sign-in supersedes it. It names no occurrence: it raises nothing.
+// It never carries an occurrence, so a reader of renewal entries sees none.
+const withdrawn = Schema.Struct({
+  slot: position,
+  kind: Schema.Literal("admin_disconnected"),
+  occurrence: Schema.optionalKey(Schema.Never),
+});
+export const renewalHolds = Schema.Array(Schema.Union([entry, withdrawn]));
+type Entry = (typeof renewalHolds.Type)[number];
 export type RenewalHolds = typeof renewalHolds.Type | null;
 
 const subscription = (provider: string) =>
@@ -40,7 +50,26 @@ const inspect = ({ token, slots, key }: Writer) =>
       }>`SELECT account,id::text AS id FROM ${table}
       WHERE pool=${token.pool} AND operation='refresh' AND phase IN ('claimed','pending')
       AND outcome='uncertain' AND reconciled_at IS NULL`;
-      return rows.flatMap(({ account, id }) => {
+      const disconnects = yield* sql<{
+        account: string;
+      }>`SELECT DISTINCT account
+      FROM ${table} WHERE pool=${token.pool} AND operation='account.retire'
+      AND phase IN ('disconnecting','disconnected')`;
+      const out = new Set(disconnects.map(({ account }) => account));
+      const held = slots.flatMap((configured, index): Entry[] =>
+        out.has(configured.account) &&
+        !configured.service &&
+        !configured.inactive &&
+        subscription(configured.provider)
+          ? [{ slot: index, kind: "admin_disconnected" }]
+          : []
+      );
+      // A disconnect reconciles a renewal it supersedes. Should both still
+      // show, the disconnect speaks for the slot: one entry per slot.
+      const renewals = rows.flatMap(({ account, id }): Entry[] => {
+        if (out.has(account)) {
+          return [];
+        }
         const slot = slots.findIndex((s) => s.account === account);
         const configured = slots[slot];
         if (
@@ -64,6 +93,7 @@ const inspect = ({ token, slots, key }: Writer) =>
           .digest("hex");
         return [{ slot, occurrence }];
       });
+      return [...renewals, ...held];
     })
   );
 
@@ -78,6 +108,9 @@ export const readRenewalHolds = (writer: Writer, fresh: () => boolean) =>
   );
 
 type Timed = Capability & { readonly observedAt: number };
+type Hold =
+  | { readonly kind: "needs_reconciliation"; readonly occurrence: string }
+  | { readonly kind: "admin_disconnected" };
 
 // Ask after the snapshot. Its last healthy observation can predate a
 // quarantine. A missing answer gives neither permission nor a diagnosis.
@@ -103,10 +136,10 @@ export const withRenewalEvidence = (
     }
     const observedAt = yield* Clock.currentTimeMillis;
     const answer = yield* read;
-    const holds = new Map<string, string>();
+    const holds = new Map<string, Hold>();
     if (answer) {
-      for (const { slot, occurrence } of answer) {
-        const target = slots[slot];
+      for (const item of answer) {
+        const target = slots[item.slot];
         if (
           !target ||
           !subscription(target.provider) ||
@@ -114,7 +147,12 @@ export const withRenewalEvidence = (
         ) {
           break;
         }
-        holds.set(target.account, occurrence);
+        holds.set(
+          target.account,
+          item.occurrence === undefined
+            ? { kind: "admin_disconnected" }
+            : { kind: "needs_reconciliation", occurrence: item.occurrence }
+        );
       }
     }
     const confirmed = answer !== null && holds.size === answer.length;
@@ -122,8 +160,8 @@ export const withRenewalEvidence = (
       if (!subscription(row.provider)) {
         return row;
       }
-      const occurrence = holds.get(row.account);
-      if (confirmed && occurrence === undefined) {
+      const hold = holds.get(row.account);
+      if (confirmed && hold === undefined) {
         return row;
       }
       return {
@@ -131,8 +169,8 @@ export const withRenewalEvidence = (
         status: "unavailable" as const,
         method: "unavailable" as const,
         observedAt,
-        ...(confirmed && occurrence !== undefined
-          ? { hold: { kind: "needs_reconciliation" as const, occurrence } }
+        ...(confirmed && hold !== undefined
+          ? { hold }
           : { unavailableReason: "writer_unconfirmed" as const }),
       };
     });

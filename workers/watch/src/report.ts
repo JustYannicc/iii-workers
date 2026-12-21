@@ -28,6 +28,8 @@ export const ProviderStatus = Schema.Struct({
     "disconnected",
   ]),
   unit: Schema.NullOr(Schema.String),
+  /** Accounts an administrator disconnected on purpose: some or all of them. */
+  withdrawn: Schema.optionalKey(Schema.Literals(["some", "all"])),
 });
 
 const minutes = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60 }));

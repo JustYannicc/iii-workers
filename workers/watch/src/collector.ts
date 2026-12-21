@@ -49,10 +49,12 @@ const refuseCapture = (
   );
 
 interface Capability {
-  readonly hold?: {
-    readonly kind: "needs_reconciliation";
-    readonly occurrence: string;
-  };
+  readonly hold?:
+    | {
+        readonly kind: "needs_reconciliation";
+        readonly occurrence: string;
+      }
+    | { readonly kind: "admin_disconnected" };
   readonly unavailableReason?: "writer_unconfirmed";
   readonly provider: string;
   readonly account: string;

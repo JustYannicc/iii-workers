@@ -7,7 +7,7 @@ import { readings } from "./collector.ts";
 import { addLocalDays, weekStart } from "./history.ts";
 import type { Target, Digest } from "./notice.ts";
 import { enqueue } from "./outbox.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, withdrawnByAdmin } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 
 const minute = 60_000;
@@ -44,16 +44,19 @@ export const serviceWeek = (providers: Target["providers"]) => {
       return;
     }
     for (const row of state) {
-      const routes = sample.routes.filter(
+      const declared = sample.routes.filter(
         (route) => route.provider === row.provider
       );
+      // A deliberate disconnect is not a broken week: the check of that
+      // account still ran, and it found what the administrator asked for.
+      const routes = declared.filter((route) => !withdrawnByAdmin(route));
       const current = routes.filter(
         (route) =>
           route.unavailable !== true &&
           route.observedAt <= sample.at &&
           sample.at - route.observedAt < DEFAULT_MAX_SAMPLE_GAP_MS
       );
-      if (current.length > 0 && current.length === routes.length) {
+      if (declared.length > 0 && current.length === routes.length) {
         row.minutes.add(Math.floor(sample.at / minute));
       }
       if (

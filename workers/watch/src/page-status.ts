@@ -6,7 +6,7 @@ import {
   quarter,
 } from "./page-quarters.ts";
 import { calendarResetAt } from "./page-reset.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, withdrawnByAdmin } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import type { Status, StatusView } from "./report.ts";
 
@@ -87,7 +87,7 @@ export const pageStatus = ({
       );
       const healthy = new Set(connected.map((r) => r.account)).size;
       const paid = new Set(routes.map((r) => r.account)).size;
-      return {
+      const shown: StatusView["providers"][number] = {
         healthy,
         paid,
         provider,
@@ -98,6 +98,10 @@ export const pageStatus = ({
         exhaustionAt: null,
         unit: null,
       };
+      // Said once per provider: never which account, never how many.
+      return routes.some(withdrawnByAdmin)
+        ? { ...shown, adminDisconnected: true as const }
+        : shown;
     });
   return {
     asOf: current ? boundary(current.at) : null,

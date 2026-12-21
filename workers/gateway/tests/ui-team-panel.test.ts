@@ -242,3 +242,16 @@ test("the page draws the Health panel exactly once, behind the team branch's gua
   );
   assert.notDeepEqual(healthPanelProblems(moved), []);
 });
+
+test("a provider that lost an account on purpose says so, without naming or counting it", () => {
+  const [provider] = view.providers;
+  assert.ok(provider);
+  const [lines] = healthModel(
+    { ...view, providers: [{ ...provider, adminDisconnected: true }] },
+    UTC
+  ).providers;
+  assert.equal(
+    lines?.accounts,
+    "2 healthy · 3 paid · Disconnected by an administrator"
+  );
+});
