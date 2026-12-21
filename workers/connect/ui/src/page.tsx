@@ -35,6 +35,7 @@ import type { ReactNode } from "react";
 
 import { appSend, inputSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { OpenTailscale, useRouteReturn } from "./exit-route.tsx";
 import type { SecretField } from "./give.tsx";
 import {
   NO_READINESS,
@@ -54,7 +55,7 @@ import type { Opener, Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
   canSignInHere,
-  cannotStart,
+  webReadiness,
   hereFallback,
   checkImportHere,
   continueSignIn,
@@ -84,6 +85,7 @@ import { SuiteView, UnservedServices } from "./suite-view.tsx";
 import { retryable } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import type { Waiting, WaitState } from "./waiting.ts";
+import type { WebReadiness } from "./web-readiness.ts";
 
 /**
  * The tab a click opens, inside the click itself so no popup blocker stops it, handed to the
@@ -138,7 +140,8 @@ const Body = ({
   problems,
   clickedHere,
   fallen,
-  notReady,
+  sites,
+  leaving,
   give,
   manage,
   onStart,
@@ -159,7 +162,8 @@ const Body = ({
   clickedHere: Readonly<Record<string, Action>>;
   /** Suites whose last sign-in in iii's browser was refused or ran out. */
   fallen: Readonly<Record<string, true>>;
-  notReady: ReadonlyMap<string, string> | undefined;
+  sites: WebReadiness;
+  leaving: () => void;
   give: Give;
   manage: Manage;
   onStart: Start;
@@ -171,8 +175,8 @@ const Body = ({
     () =>
       data === null
         ? { rows: [] }
-        : catalogue(data, steps.rows, apps, keeper, notReady),
-    [data, steps.rows, apps, keeper, notReady]
+        : catalogue(data, steps.rows, apps, keeper, sites),
+    [data, steps.rows, apps, keeper, sites]
   );
   const tryAgain = (
     <Button onClick={refresh} size="sm" variant="outline">
@@ -229,6 +233,15 @@ const Body = ({
     const wait = waiting.find((each) => each.suite === suite.id);
     return (
       <SuiteView
+        routeAction={
+          suite.cannotStart?.exit === undefined ? null : (
+            <OpenTailscale
+              exit={suite.cannotStart.exit}
+              panels={panels}
+              leaving={leaving}
+            />
+          )
+        }
         secondary={secondary}
         renderWay={(way): ReactNode => (
           <li key={way.id}>{renderSuite(way, start)}</li>
@@ -352,9 +365,10 @@ export const AccountsPage = ({
   }, [checkVault]);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
-  // Why each web suite's sign-in cannot start now; until read, every row offers its sign-in.
-  const notReady = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(cannotStart))
+  const leaving = useRouteReturn(rootRef);
+  const sites = Option.getOrElse(
+    AsyncResult.value(useAtomValue(webReadiness)),
+    () => new Map()
   );
   const pressContinue = useAtomSet(continueSignIn);
   const announcement = useAtomValue(said);
@@ -500,7 +514,10 @@ export const AccountsPage = ({
 
   const onStart = useCallback<Start>(
     (suite, action, way = "here") => {
-      if (opening.includes(suite.id)) {
+      if (
+        opening.includes(suite.id) ||
+        (suite.takes === "web" && sites.get(suite.id) !== null)
+      ) {
         return;
       }
       const given: Mutable<SignInStart> = { action, suite };
@@ -521,7 +538,7 @@ export const AccountsPage = ({
       );
       start(given);
     },
-    [opening, panels, readiness, start]
+    [opening, panels, readiness, sites, start]
   );
 
   const onContinue = useCallback(
@@ -571,7 +588,8 @@ export const AccountsPage = ({
                     error={error}
                     give={give}
                     manage={manage}
-                    notReady={notReady}
+                    sites={sites}
+                    leaving={leaving}
                     onContinue={onContinue}
                     onStart={onStart}
                     onStopWaiting={onStopWaiting}

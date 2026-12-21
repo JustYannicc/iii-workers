@@ -9,6 +9,7 @@ import { stepsUnder } from "./steps.ts";
 import type { StepRow } from "./steps.ts";
 import { suitesOf } from "./suites.ts";
 import type { Snapshot, SuiteRow } from "./suites.ts";
+import type { WebReadiness } from "./web-readiness.ts";
 
 export interface ServiceRow {
   readonly name: string;
@@ -108,13 +109,13 @@ export const catalogue = (
   steps: readonly StepRow[],
   apps: readonly Installation[],
   keeper: KeeperAnswer | null | undefined,
-  notReady?: ReadonlyMap<string, string>
+  readiness?: WebReadiness
 ) => {
   const suites = suitesOf(
     data.services.filter((service) => !setupOnly(service.id)),
     data.accounts,
     data.clients,
-    notReady
+    readiness
   );
   const offered = steps.filter((step) => !setupOnly(step.id));
   const owners = new Set([

@@ -16,7 +16,7 @@ import type { NotReadyAnswer } from "../ui/src/failure-words.ts";
 import { webSignInOf } from "../ui/src/sign-in-tab.ts";
 import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
-  cannotStart,
+  webReadiness,
   continueSignIn,
   problems,
   snapshot,
@@ -25,7 +25,7 @@ import {
 } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
-import { listed } from "./service-answers.ts";
+import { listed, service } from "./service-answers.ts";
 
 const BASE = "https://engine.example.com:3111";
 
@@ -364,24 +364,73 @@ test("a web suite whose sign-in cannot start says why in the page's words for co
     })
   );
   const registry = console.registry();
-  registry.mount(cannotStart);
+  registry.mount(webReadiness);
   await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
   const notReady = await Effect.runPromise(
-    AtomRegistry.getResult(registry, cannotStart, { suspendOnWaiting: true })
+    AtomRegistry.getResult(registry, webReadiness, { suspendOnWaiting: true })
   );
   // Only the web suite is asked.
   assert.deepEqual(
     calledWith(console.calls, "connect::accounts::web-can-sign-in"),
     [{ service: "network" }]
   );
-  assert.deepEqual([...notReady], [["network", why]]);
+  assert.deepEqual([...notReady], [["network", { message: why }]]);
   const rows = suitesOf(services, accounts, sample.clients, notReady);
   const web = rows.find((each) => each.id === "network");
-  assert.equal(web?.cannotStart, why);
+  assert.equal(web?.cannotStart?.message, why);
   assert.equal(
     rows.find((each) => each.id === "todoist")?.cannotStart,
     undefined
   );
+});
+
+test("ASVZ cannot start until a fresh check confirms the route is ready", async ({
+  onTestFinished,
+}) => {
+  const asvz = service("asvz", "ASVZ", "web");
+  let ready = false;
+  const client = fakeConsole(
+    connect({
+      "connect::services::list": () => ({ services: [asvz] }),
+      "connect::accounts::web-can-sign-in": () =>
+        ready
+          ? { ready }
+          : {
+              ready,
+              why: "route_unavailable",
+              route_state: "exit_offline",
+              route: "home",
+              tailscale: { configuration_id: "settings-1", page: true },
+            },
+    })
+  );
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(webReadiness);
+  const read = async () => {
+    const sites = await Effect.runPromise(
+      AtomRegistry.getResult(registry, webReadiness, { suspendOnWaiting: true })
+    );
+    const [row] = suitesOf([asvz], [], [], sites);
+    assert.ok(row);
+    await click(registry, row, row.connect, {});
+    return row;
+  };
+  const blocked = await read();
+  assert.equal(blocked.cannotStart?.exit?.route, "home");
+  assert.deepEqual(
+    calledWith(client.calls, "connect::accounts::web-sign-in"),
+    []
+  );
+  ready = true;
+  registry.refresh(webReadiness);
+  const available = await read();
+  assert.equal(available.cannotStart, undefined);
+  assert.deepEqual(calledWith(client.calls, "connect::accounts::web-sign-in"), [
+    { service: "asvz" },
+  ]);
 });
 
 /** What the page says for ASVZ when its route is not up for `state`, named `given` or not at all. */

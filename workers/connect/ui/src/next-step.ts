@@ -26,7 +26,7 @@ export const nextStep = (suite: SuiteRow): string | null => {
   }
   // A web account's sign-in that cannot start now: why, and no button that cannot work.
   if (suite.cannotStart !== undefined) {
-    return `Cannot connect right now. ${suite.cannotStart}`;
+    return `Cannot connect right now. ${suite.cannotStart.message}`;
   }
   if (suite.otherWays?.some(done) === true) {
     return null;

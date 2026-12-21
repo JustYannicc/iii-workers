@@ -13,6 +13,7 @@ import type {
 } from "../../src/contracts.ts";
 import { accountNames, readable } from "./account-name.ts";
 import type { Installation } from "./page-lists.ts";
+import type { WebBlock, WebReadiness } from "./web-readiness.ts";
 
 export type { Account } from "../../src/contracts.ts";
 
@@ -263,7 +264,7 @@ export interface SuiteRow {
    * For a suite used through a site's own pages: why its sign-in cannot start now, in connect's
    * words (connect::accounts::web-can-sign-in). The row offers no sign-in while it is set.
    */
-  readonly cannotStart?: string;
+  readonly cannotStart?: WebBlock;
   /** For a service whoever runs the engine declared: how its row is drawn. */
   readonly declared?: DeclaredRow;
 }
@@ -550,13 +551,13 @@ const declaredRowOf = (
 
 /**
  * The suites to show, by name, each with its accounts: the default first, then by name. A web
- * suite named in `cannotStart` says why its sign-in cannot start now.
+ * suite that is not ready says why its sign-in cannot start now.
  */
 export const signInsOf = (
   services: readonly ServiceEntry[],
   accounts: readonly Account[],
   clients: readonly ClientEntry[] = [],
-  cannotStart: ReadonlyMap<string, string> = new Map()
+  readiness?: WebReadiness
 ): readonly SuiteRow[] => {
   const bySuite = Map.groupBy(services, (service) => service.suite);
   const apps = new Map(clients.map((client) => [client.suite, client]));
@@ -641,9 +642,11 @@ export const signInsOf = (
         });
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
-      const why = cannotStart.get(id);
-      if (first.takes === "web" && why !== undefined) {
-        row.cannotStart = why;
+      const block = readiness?.get(id);
+      if (first.takes === "web" && readiness !== undefined && block !== null) {
+        row.cannotStart = block ?? {
+          message: "Checking whether sign-in is available.",
+        };
         row.accounts = row.accounts.map((account) => ({
           ...account,
           turnOn: [],
@@ -664,9 +667,9 @@ export const suitesOf = (
   services: readonly ServiceEntry[],
   accounts: readonly Account[],
   clients: readonly ClientEntry[] = [],
-  cannotStart: ReadonlyMap<string, string> = new Map()
+  readiness?: WebReadiness
 ): readonly SuiteRow[] => {
-  const rows = signInsOf(services, accounts, clients, cannotStart);
+  const rows = signInsOf(services, accounts, clients, readiness);
   const byService = new Map(services.map((service) => [service.id, service]));
   const parentOf = new Map<string, string>();
   for (const row of rows) {
