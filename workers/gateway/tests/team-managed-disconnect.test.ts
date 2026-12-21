@@ -4,6 +4,9 @@ import { randomBytes } from "node:crypto";
 import { Effect } from "effect";
 import { test } from "vitest";
 
+import { AccountBlocked } from "../src/proxy/account-blocked.ts";
+import { GrantBlocked } from "../src/proxy/grant-check.ts";
+import { VaultRefused } from "../src/proxy/vault-records.ts";
 import {
   ADMIN,
   DEVICE,
@@ -123,5 +126,87 @@ test("an unknown disconnect is safe to repeat and the audit shows both attempts"
   ]);
   assert.deepEqual(audit, [
     { actor: "admin-1", account: "slot-a", action, outcome: "uncertain" },
+  ]);
+});
+
+test.each([
+  ["a grant", () => new GrantBlocked({ reason: "grant_open" }), 409, "blocked"],
+  ["the account", () => new AccountBlocked(), 409, "blocked"],
+  ["the vault", () => new VaultRefused(), 503, "refused"],
+] as const)(
+  "a refusal by %s before the hold answers without a change and is audited",
+  async (_who, refusal, status, outcome) => {
+    const { audit } = await harness(
+      { disconnect: () => Effect.fail(refusal()) },
+      async (path) => {
+        const answer = await post(path, 16, ADMIN, body);
+        assert.equal(answer.status, status);
+      }
+    );
+    assert.deepEqual(audit, [
+      { actor: "admin-1", account: "slot-a", action, outcome },
+    ]);
+  }
+);
+
+test("a disconnect still clearing answers disconnecting within the deadline and is audited as uncertain", async () => {
+  const deadlines: number[] = [];
+  const { audit } = await harness(
+    {
+      disconnect: (_account, _actor, deadline) =>
+        Effect.sync(() => {
+          deadlines.push(deadline - performance.now());
+          return "disconnecting" as const;
+        }),
+    },
+    async (path) => {
+      const answer = await post(path, 16, ADMIN, body);
+      assert.equal(answer.status, 200);
+      assert.equal(answer.body, '{"state":"disconnecting"}');
+    }
+  );
+  // The work after the hold ends with room for the audit row and the reply.
+  const [left] = deadlines;
+  assert.ok(left !== undefined && left > 0 && left <= 150_000 - 6000);
+  assert.deepEqual(audit, [
+    { actor: "admin-1", account: "slot-a", action, outcome: "uncertain" },
+  ]);
+});
+
+test("an administrator who finishes another's disconnect is audited, and a repeat is not", async () => {
+  const SECOND = "S".repeat(43);
+  const answers = ["disconnecting", "completed", "disconnected"] as const;
+  const calls: string[] = [];
+  const { audit } = await harness(
+    {
+      verify: (session, call) =>
+        session === SECOND
+          ? principal("admin-2", true)
+          : byDefault(session, call),
+      disconnect: (_account, actor) =>
+        Effect.sync(() => {
+          calls.push(actor);
+          return answers[calls.length - 1] ?? "disconnected";
+        }),
+    },
+    async (path) => {
+      // In order: the second administrator acts after the first.
+      const answered = async (session: string, state: string) => {
+        const answer = await post(path, 16, session, body);
+        assert.equal(answer.status, 200);
+        assert.equal(answer.body, JSON.stringify({ state }));
+      };
+      await answered(ADMIN, "disconnecting");
+      await answered(SECOND, "disconnected");
+      await answered(SECOND, "disconnected");
+    }
+  );
+  assert.deepEqual(calls, ["admin-1", "admin-2", "admin-2"]);
+  // With the journal's own ok row under admin-1, the trail reads: admin-1
+  // started it (uncertain), admin-1's disconnect was confirmed (journal, ok),
+  // admin-2 completed it (gate, ok). The no-op repeat leaves nothing.
+  assert.deepEqual(audit, [
+    { actor: "admin-1", account: "slot-a", action, outcome: "uncertain" },
+    { actor: "admin-2", account: "slot-a", action, outcome: "ok" },
   ]);
 });
