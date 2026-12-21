@@ -2,7 +2,7 @@
 import os
 import signal
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from typing import Optional
 from unittest.mock import patch
@@ -19,7 +19,7 @@ class Process:
 
 
 class ManagedEntry(unittest.TestCase):
-    def run_entry(self, role, *, finish=False, stopped=True, failure=None):
+    def run_entry(self, role, *, finish=False, stopped=True, failure=None, code=None):
         events = []
         callbacks = {}
         process = Process()
@@ -59,9 +59,14 @@ class ManagedEntry(unittest.TestCase):
                 callbacks[signal.SIGTERM](signal.SIGTERM, None)
             elif failure == "unexpected exit":
                 process.returncode = 0
+            elif code is not None:
+                process.returncode = code
 
         def stop_child(child, seconds, deadline):
             events.append(("stop", seconds, deadline))
+            if code is not None:
+                child.returncode = code
+                return False
             if stopped:
                 child.returncode = 0
             return stopped
@@ -133,6 +138,21 @@ class ManagedEntry(unittest.TestCase):
         result, events, _ = self.run_entry("pools", finish=True, failure="concurrent crash")
         self.assertEqual(result, 1)
         self.assertNotIn("stop", [row[0] for row in events])
+
+    def test_watchdog_reasons_survive_child_output_suppression(self):
+        for code, reason in ((81, "writer_fault"), (82, "freshness_expired"), (83, "shutdown_timeout")):
+            for stopping in (True, False):
+                with self.subTest(code=code, stopping=stopping), redirect_stderr(StringIO()) as error:
+                    result, _, _ = self.run_entry("pools", finish=stopping, code=code)
+                    self.assertEqual(result, 1)
+                    self.assertEqual(error.getvalue(), f"Pools watchdog exit {code} {reason}\n")
+
+    def test_other_exits_do_not_report_a_writer_timeout(self):
+        for role, code in (("proxy", 81), ("pools", 130), ("pools", -9)):
+            with self.subTest(role=role, code=code), redirect_stderr(StringIO()) as error:
+                result, _, _ = self.run_entry(role, code=code)
+                self.assertEqual(result, 1)
+                self.assertEqual(error.getvalue(), "")
 
     def test_forced_child_stop_is_a_failure(self):
         result, events, _ = self.run_entry("proxy", finish=True, stopped=False)
