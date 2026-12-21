@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 import type { Layer } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
@@ -21,6 +21,7 @@ import {
   workersList,
 } from "../src/callees.ts";
 import type { WebState } from "../src/callees.ts";
+import { getAccount } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   getAccountLive,
@@ -31,6 +32,11 @@ import {
 } from "../src/functions.ts";
 import { startPageLive } from "../src/routes.ts";
 import { PinnedOwners } from "../src/service-owners.ts";
+import {
+  accountKey,
+  stepAccounts,
+  stepServices,
+} from "../src/steps-records.ts";
 import { reconcileWebAccounts } from "../src/web-reconcile.ts";
 import { webSessionLive } from "../src/web-session-custody.ts";
 import {
@@ -234,6 +240,45 @@ test("only this site's exact homes reach sign-in, and omission keeps the default
         { account: "work", site, origin: other },
         { account: "work", site },
       ]);
+    })
+  );
+});
+
+test("a worker sign-in sharing an app label inherits neither its website nor its identity", async () => {
+  await exercise(({ finish }) =>
+    Effect.gen(function* sharedLabel() {
+      yield* webSignInLive.handler(chosen);
+      yield* webContinueLive.handler(web);
+      yield* placeSession;
+      finish("2026-01-02T00:00:00Z");
+      yield* read();
+
+      const regular = yield* getAccountLive.handler(work);
+      const encoded = Schema.encodeSync(getAccount.output)(regular);
+      const decoded = Schema.decodeUnknownSync(getAccount.output)(encoded);
+      assert.deepEqual(decoded.web_accounts, { shop: "work" });
+      const listed = yield* listAccountsLive.handler({ service: app });
+      assert.ok(listed.accounts.every((row) => !("web_accounts" in row)));
+
+      yield* stepServices.set(app, {
+        id: app,
+        kept: "on_machine",
+        name: application.name,
+        worker: site,
+      });
+      yield* stepAccounts.set(accountKey(app, work.account), {
+        ...work,
+        connected_at: "2026-01-03T00:00:00Z",
+        identity: { id: "private", name: "Private login" },
+        status: "connected",
+      });
+      const expected = { ...work, display_name: "work", status: "connected" };
+      assert.deepEqual(yield* getAccountLive.handler(work), expected);
+      const rows = yield* listAccountsLive.handler({ service: app });
+      assert.deepEqual(
+        rows.accounts.filter((row) => row.account === work.account),
+        [expected]
+      );
     })
   );
 });
