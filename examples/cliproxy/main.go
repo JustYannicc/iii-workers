@@ -129,6 +129,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 		}
 		p.order = append(p.order, a.Account)
 	}
+	p.linkQuotas()
 	return p, nil
 }
 
