@@ -876,7 +876,6 @@
     "workers/events/tests/recorder.test.ts": 1,
     "workers/firecrawl/tests/functions.test.ts": 1,
     "workers/gateway/src/accounts.ts": 1,
-    "workers/gateway/src/front-door.ts": 1,
     "workers/gateway/src/limits.ts": 2,
     "workers/gateway/src/usage.ts": 3,
     "workers/gitlab/src/graphql.ts": 5,

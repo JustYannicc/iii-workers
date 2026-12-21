@@ -1,5 +1,5 @@
 import { Clock, Context, Effect, Layer, Option, Schedule } from "effect";
-import { call } from "iii-effect";
+import { call, saidOnce } from "iii-effect";
 import { status } from "managed-contract/status";
 import type { Reason, Status } from "managed-contract/status";
 
@@ -45,8 +45,8 @@ export const managedPool = Layer.effect(TeamPool)(
     const readings = poolReadings();
     const poll = Effect.gen(function* readStatus() {
       const result = yield* call(status, {}, { timeout: "2 seconds" }).pipe(
-        Effect.timeoutOption("2 seconds"),
-        Effect.catchCause(() => Effect.succeed(Option.none()))
+        Effect.timeout("2 seconds"),
+        saidOnce("Managed worker status poll", { say: "kind" })
       );
       readings.update(
         yield* Clock.monotonicTimeNanos,

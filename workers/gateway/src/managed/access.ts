@@ -46,11 +46,11 @@ const framing = (req: IncomingMessage, route: Route) => {
     }
   }
   const size = fields.get("content-length") ?? "";
-  if (!digits.test(size)) {
-    return 400;
-  }
-  if (Number(size) > route.maxBodyBytes) {
+  if (digits.test(size) && Number(size) > route.maxBodyBytes) {
     return 413;
+  }
+  if (!digits.test(size) || size.startsWith("0")) {
+    return 400;
   }
   const authorization = fields.get("authorization");
   if (
@@ -67,7 +67,7 @@ const framing = (req: IncomingMessage, route: Route) => {
       "Content-Type",
       "application/json",
       "Content-Length",
-      String(Number(size)),
+      size,
       ...(authorization === undefined ? [] : ["Authorization", authorization]),
       "Connection",
       "close",
@@ -182,7 +182,11 @@ export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
   ) => {
     const frame = framing(req, route);
     if (frame === 400 || frame === 413) {
-      refuse(res, frame, "invalid_request");
+      refuse(
+        res,
+        frame,
+        frame === 413 ? "request_too_large" : "invalid_request"
+      );
       return;
     }
     const peer = identify(
