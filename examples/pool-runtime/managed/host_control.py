@@ -155,11 +155,22 @@ def locked(*, initialize=False):
 class Run:
     """Available only to the supervisor holding the host lock."""
 
-    def __init__(self, record):
-        self.run_sequence = record["runSequence"]
-        self.launch_ordinal = record["launchOrdinal"]
+    def __init__(self, record, *, previous_owner=None, previous_generation=None):
+        from managed.supervision import Attempt
+
+        # Keep the predecessor private to this launch, outside the control record.
+        self.attempt = Attempt(record["runSequence"], record["launchOrdinal"],
+                               previous_owner, previous_generation)
         self.recovered = record["recovered"]
         self._clean = False
+
+    @property
+    def run_sequence(self):
+        return self.attempt.run_sequence
+
+    @property
+    def launch_ordinal(self):
+        return self.attempt.launch_ordinal
 
     def stopped(self):
         """Confirm cleanup after a successful shutdown, before final publication."""
