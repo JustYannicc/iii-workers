@@ -99,3 +99,109 @@ test("a lying confirmation cannot bypass the synchronous freshness check", async
     name: "StaleOwnerError",
   });
 });
+
+test.each([
+  "denied",
+  "forbidden",
+  "rate_limited",
+  "unavailable",
+  "allowed",
+  "expired",
+] as const)(
+  "periodic verifier outage holds output until renewal and one final answer (%s)",
+  async (ending) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const stop = new AbortController();
+    const renewal = Promise.withResolvers<boolean>();
+    const verifying = Promise.withResolvers<undefined>();
+    const answer = Promise.withResolvers<undefined>();
+    let attempts = 0;
+    let waits = 0;
+    const output: string[] = [];
+    const stream = monitor(
+      {
+        fresh: () => true,
+        waitForConfirmation: async () => await Promise.resolve(true),
+        waitForNextConfirmation: async () => {
+          waits += 1;
+          return await renewal.promise;
+        },
+        recheck: async () => {
+          attempts += 1;
+          if (attempts === 1) {
+            throw new AccessVerificationError("unavailable");
+          }
+          verifying.resolve(undefined);
+          await answer.promise;
+          if (ending !== "allowed" && ending !== "expired") {
+            throw new AccessVerificationError(ending);
+          }
+        },
+      },
+      stop
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(25_000);
+      assert.equal(waits, 1);
+      assert.equal(attempts, 1);
+      const release = async () => {
+        await stream.beforeOutput(stop.signal);
+        stream.assertCurrent();
+        output.push("bytes", "response.completed");
+      };
+      const blocked = release();
+      await Promise.resolve();
+      assert.deepEqual(output, []);
+      renewal.resolve(ending !== "expired");
+      if (ending !== "expired") {
+        await verifying.promise;
+        assert.deepEqual(output, []);
+        assert.throws(stream.assertCurrent, { name: "StaleOwnerError" });
+        answer.resolve(undefined);
+      }
+      if (ending === "allowed") {
+        await blocked;
+        assert.deepEqual(output, ["bytes", "response.completed"]);
+      } else {
+        await assert.rejects(blocked, { name: "AbortError" });
+        assert.ok(stop.signal.aborted);
+        assert.deepEqual(output, []);
+      }
+      assert.equal(attempts, ending === "expired" ? 1 : 2);
+      assert.equal(waits, 1);
+    } finally {
+      stop.abort();
+      vi.useRealTimers();
+    }
+  }
+);
+
+test.each(["denied", "forbidden", "rate_limited", "missing"] as const)(
+  "a first periodic %s is final even with a heartbeat waiter",
+  async (reason) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const stop = new AbortController();
+    let waits = 0;
+    const stream = monitor(
+      {
+        waitForNextConfirmation: async () => {
+          waits += 1;
+          return await Promise.resolve(true);
+        },
+        recheck: async () => {
+          await Promise.reject(new AccessVerificationError(reason));
+        },
+      },
+      stop
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(25_000);
+      assert.ok(stop.signal.aborted);
+      assert.equal(waits, 0);
+      await assert.rejects(stream.beforeOutput(stop.signal));
+    } finally {
+      stop.abort();
+      vi.useRealTimers();
+    }
+  }
+);

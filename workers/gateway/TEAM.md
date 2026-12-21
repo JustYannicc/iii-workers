@@ -86,7 +86,11 @@ The first grant or credential change to reserve a slot holds it across all provi
 
 A plain vault read has five seconds in total, including admission and secret lookup. If it times out, the vault returns HTTP 403 with an empty body. Probe tickets and writes keep their own deadlines.
 
-If the writer can still run when a renewal fails, it aborts the upstream request and closes the client stream without a terminal event. The takeover test verifies that both sockets close before the database lease expires. The next writer can then acquire the lease, recover the unsettled turn and swap the account.
+When Access cannot verify a key at the start of a managed inference request or after the body arrives, the caller gets HTTP 503 (`unavailable`) with `Retry-After: 1`. Keep the key and try again after a second. A rejected key still gets HTTP 401 without a retry hint. The WebSocket handshake follows the same rule.
+
+With database pause tolerance enabled, an open stream holds output while its periodic key check is pending. If Access is unavailable, the writer waits for a new confirmed heartbeat and repeats only that read, once. A rejection, a second outage or expiry of the writer’s freshness window closes the stream without releasing held output. The writer never replays a model request to check a key.
+
+If the writer can still run when it loses the lease or reaches its freshness deadline, it aborts the upstream request and closes the client stream without a terminal event. The takeover test verifies that both sockets close before the database lease expires. The next writer can then acquire the lease, recover the unsettled turn and swap the account.
 
 A frozen writer cannot cancel its upstream request. The example proxy has no whole-stream deadline, so a request using the old credential can overlap the next writer's swap. When the old writer resumes past its freshness window, it discards buffered output and sends no more bytes to the client. Recovery records the interrupted turn without replay. Preventing overlap requires the proxy to end active requests when it replaces a credential or to enforce a deadline that the next writer waits out.
 

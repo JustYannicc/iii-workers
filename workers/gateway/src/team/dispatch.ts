@@ -22,7 +22,11 @@ import { confirmFresh, StaleOwnerError } from "./stream-guard.ts";
 import type { DoorOptions, Output } from "./transport.ts";
 import { arm, close, phase, watched } from "./unresolved.ts";
 import type { Phase } from "./unresolved.ts";
-import { verificationFailure } from "./verification.ts";
+import {
+  unavailableVerifier,
+  verificationFailure,
+  verifierUnavailable,
+} from "./verification.ts";
 
 // How far a retry got: its first settlement unknown, or committed.
 interface RetryProgress {
@@ -423,6 +427,7 @@ export const authorization =
     return {
       fresh: services.fresh,
       waitForConfirmation: services.waitForConfirmation,
+      waitForNextConfirmation: services.waitForNextConfirmation,
       recheck,
       // A stopped owner reads no catalog; the door answers unavailable.
       discover: async (abort) => {
@@ -448,10 +453,12 @@ export const authorization =
           try: async (abort) =>
             await refresh(AbortSignal.any([abort, output.signal])),
           catch: (cause) =>
-            new RoutingError({
-              reason: verificationFailure(cause).reason,
-              retryAfterSeconds: 1,
-            }),
+            verifierUnavailable(cause)
+              ? unavailableVerifier
+              : new RoutingError({
+                  reason: verificationFailure(cause).reason,
+                  retryAfterSeconds: 1,
+                }),
         });
         const reply = await services.run(
           dispatch(services, principal, verify, input, output),

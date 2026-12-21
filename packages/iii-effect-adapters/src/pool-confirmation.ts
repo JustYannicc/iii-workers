@@ -77,25 +77,33 @@ export const confirmation = (options: Options) => {
     (!pauseMs || (!suspended && now() < due()));
   const expired = fault("freshness_expired");
   const lost = fault("lease_lost");
-  const wait = Effect.gen(function* waitForRenewal() {
-    while (!fresh()) {
-      const left = remaining();
-      if (left <= 0 && !stopped()) {
-        yield* expired;
+  // An unavailable identity read can precede the first missed heartbeat.
+  // Waiting for a new proof must not suspend unrelated traffic.
+  const waitForProof = (next: boolean) =>
+    Effect.gen(function* waitForRenewal() {
+      const version = epoch;
+      const confirmedNow = () => fresh() && (!next || version !== epoch);
+      while (!confirmedNow()) {
+        const left = remaining();
+        if (left <= 0 && !stopped()) {
+          yield* expired;
+        }
+        if (!pauseMs || stopped() || left <= 0) {
+          return false;
+        }
+        if (!fresh()) {
+          suspend();
+        }
+        yield* Effect.raceFirst(Deferred.await(change), end).pipe(
+          Effect.timeoutOrElse({
+            duration: Math.ceil(left),
+            orElse: () => Effect.void,
+          })
+        );
       }
-      if (!pauseMs || stopped() || left <= 0) {
-        return false;
-      }
-      suspend();
-      yield* Effect.raceFirst(Deferred.await(change), end).pipe(
-        Effect.timeoutOrElse({
-          duration: Math.ceil(left),
-          orElse: () => Effect.void,
-        })
-      );
-    }
-    return true;
-  });
+      return true;
+    });
+  const wait = waitForProof(false);
   const token = pauseMs
     ? withConfirmation(acquired, { fresh, wait, fault: lost })
     : acquired;
@@ -203,6 +211,7 @@ export const confirmation = (options: Options) => {
     token,
     fresh,
     wait,
+    next: waitForProof(true),
     ready,
     shared,
     close: () => {

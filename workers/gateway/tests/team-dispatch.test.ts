@@ -319,7 +319,11 @@ const proveDispatch = Effect.gen(function* exercise() {
   rejection = new AccessVerificationError("rate_limited");
   assert.equal((yield* submit)?.status, 429);
   rejection = new AccessVerificationError("unavailable");
-  assert.equal((yield* submit)?.status, 503);
+  assert.deepEqual(yield* submit, {
+    status: 503,
+    code: "unavailable",
+    retryAfterSeconds: 1,
+  });
   assert.equal(yield* outbox.flush, 0);
   assert.equal(requests.length, 3);
   rejection = undefined;

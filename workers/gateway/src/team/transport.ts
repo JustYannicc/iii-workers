@@ -17,6 +17,7 @@ import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
 import type { Inference } from "./request.ts";
 import { monitor, StaleOwnerError } from "./stream-guard.ts";
 import type { StreamAuthority } from "./stream-guard.ts";
+import { verifierUnavailable } from "./verification.ts";
 
 export interface Refusal {
   readonly status: 400 | 401 | 403 | 404 | 429 | 502 | 503;
@@ -113,14 +114,16 @@ const reject = (res: ServerResponse, failure: Refusal) => {
 
 export { StaleOwnerError } from "./stream-guard.ts";
 
+const identityUnavailable: Refusal = { ...unavailable, retryAfterSeconds: 1 };
+
 const authenticate = async (
   options: DoorOptions,
   req: IncomingMessage,
   signal: AbortSignal
-): Promise<Authorized | StaleOwnerError | undefined> => {
+): Promise<Authorized | Refusal> => {
   const key = inferenceKey(req);
   if (key === undefined) {
-    return undefined;
+    return unauthorized;
   }
   try {
     return await options.authorize(
@@ -128,7 +131,9 @@ const authenticate = async (
       AbortSignal.any([signal, AbortSignal.timeout(5000)])
     );
   } catch (error) {
-    return error instanceof StaleOwnerError ? error : undefined;
+    return error instanceof StaleOwnerError || verifierUnavailable(error)
+      ? identityUnavailable
+      : unauthorized;
   }
 };
 
@@ -185,12 +190,11 @@ const inference = async (
     clearTimeout(lifetime);
   });
   const auth = await authenticate(options, req, signal);
-  if (auth instanceof StaleOwnerError) {
-    reject(res, unavailable);
+  if (signal.aborted) {
     return;
   }
-  if (!auth || signal.aborted) {
-    reject(res, unauthorized);
+  if ("status" in auth) {
+    reject(res, auth);
     return;
   }
   if (path === undefined) {
@@ -219,7 +223,12 @@ const inference = async (
     await watcher.recheck();
     signal.throwIfAborted();
   } catch (error) {
-    reject(res, error instanceof StaleOwnerError ? unavailable : unauthorized);
+    reject(
+      res,
+      error instanceof StaleOwnerError || verifierUnavailable(error)
+        ? identityUnavailable
+        : unauthorized
+    );
     return;
   }
   const failure = await auth.dispatch(
@@ -446,12 +455,13 @@ const upgrade = async (
   if (socket.destroyed || stop.signal.aborted) {
     return;
   }
-  if (auth instanceof StaleOwnerError) {
-    refuseSocket(socket, "503 Service Unavailable", refusalBody(unavailable));
-    return;
-  }
-  if (!auth) {
-    refuseSocket(socket, "401 Unauthorized", refusalBody(unauthorized));
+  if ("status" in auth) {
+    refuseSocket(
+      socket,
+      auth.status === 503 ? "503 Service Unavailable" : "401 Unauthorized",
+      refusalBody(auth),
+      auth.retryAfterSeconds
+    );
     return;
   }
   server.handleUpgrade(req, socket, head, (ws) => {
