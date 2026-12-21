@@ -51,6 +51,10 @@ type slot struct {
 	// once a refresh commits or the slot signs in again. Kept in memory only.
 	refused   string
 	rotations *rotations
+	// Requests in flight and the watch over them (watch.go).
+	flight     flight
+	watchTimes watchTimes
+	report     io.Writer
 }
 type window struct {
 	TimeZone   string `json:"timeZone,omitempty"`

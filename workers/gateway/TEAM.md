@@ -24,6 +24,8 @@ A drain that gives up returns HTTP 409 with `{"status":"not_rotated","reason":"d
 
 The proxy's `POST /capabilities` reports a slot whose last refresh claim gave up as `not_rotated` while its old credential serves; a slot that stays `not_rotated` keeps timing out its drains and becomes `unavailable` once the old credential is within a minute of expiry. Watch's team status counts it as connected on purpose, so read the status from the proxy; each refused retry claim still shows there as unavailable for the whole drain bound, once per backoff.
 
+When a slot's record changes under a live request, or the vault socket stops answering the proxy's reads for 15 seconds or refuses them for 150, the proxy ends that slot's live requests and writes one stderr line naming the slot and the reason; the turn fails as an upstream failure, `502` before any output or a stream cut off without its final event. That ends a frozen writer's requests before a successor can swap only while `POOL_LEASE_MS` minus `POOL_RENEW_MS` stays above 20 seconds and the drain bound under 150 seconds; the proxy README has the details.
+
 A refresh sends `X-Pool-Operation: refresh` and `X-Pool-Step: claim`, then `X-Pool-Step: commit`. While claimed, the journal holds only a keyed digest of the envelope. A commit without a claim is refused. A commit with a mismatched digest drains again and keeps the prior claim excluded if it times out. To inspect held slots as an operator, read only the slot and phase.
 
 ```sql

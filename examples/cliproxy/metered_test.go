@@ -76,11 +76,11 @@ func TestServiceActivation(t *testing.T) {
 	if err = a.enroll(ctx, session); err != nil || !a.probe(ctx).usable() {
 		t.Fatal("enroll")
 	}
-	if _, err = a.authorize(ctx); err != nil {
+	if _, _, err = a.admit(ctx, nil); err != nil {
 		t.Fatal("activation lost")
 	}
 	setKey("synthetic-two")
-	if _, err = a.authorize(ctx); err == nil {
+	if _, _, err = a.admit(ctx, nil); err == nil {
 		t.Fatal("key changed")
 	}
 	if a.enroll(ctx, session) == nil {

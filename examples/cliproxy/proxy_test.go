@@ -64,13 +64,69 @@ type store struct {
 	drain, drainStep string
 	// When set, a claim waits for it to close before it is answered.
 	hold chan struct{}
+	// Plain record reads, as the watch makes them: never answered (a frozen
+	// gateway), answered late, closed unanswered, or refused (a drain).
+	silent, refuse atomic.Bool
+	delay          atomic.Int64
+	drop           atomic.Int32
+	refused        atomic.Int32
+	counts         sync.Mutex
+	readsBy        map[string]int
+}
+
+func (s *store) readsOf(account string) int {
+	s.counts.Lock()
+	defer s.counts.Unlock()
+	return s.readsBy[account]
+}
+
+// plain stands in for the gateway's handling of a plain read before it
+// reaches the record. It reports whether the read was answered here.
+func (s *store) plain(w http.ResponseWriter, r *http.Request, account string) bool {
+	s.counts.Lock()
+	if s.readsBy == nil {
+		s.readsBy = map[string]int{}
+	}
+	s.readsBy[account]++
+	s.counts.Unlock()
+	// The server notices the client going away only once the body is read.
+	io.Copy(io.Discard, r.Body)
+	if s.silent.Load() {
+		<-r.Context().Done()
+		return true
+	}
+	if d := s.delay.Load(); d > 0 {
+		select {
+		case <-time.After(time.Duration(d)):
+		case <-r.Context().Done():
+			return true
+		}
+	}
+	for n := s.drop.Load(); n > 0; n = s.drop.Load() {
+		if s.drop.CompareAndSwap(n, n-1) {
+			if c, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				c.Close()
+			}
+			return true
+		}
+	}
+	if s.refuse.Load() {
+		s.refused.Add(1)
+		w.WriteHeader(403)
+		return true
+	}
+	return false
 }
 
 func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var in map[string]string
+	decoded := json.NewDecoder(r.Body).Decode(&in) == nil
+	if decoded && in["value"] == "" && in["expected"] == "" && r.Header.Get("X-Pool-Probe") == "" && s.plain(w, r, in["account"]) {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var in map[string]string
-	if json.NewDecoder(r.Body).Decode(&in) != nil || s.denied || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) || r.Header.Get("X-Pool-Probe") != s.wantProbe {
+	if !decoded || s.denied || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) || r.Header.Get("X-Pool-Probe") != s.wantProbe {
 		w.WriteHeader(403)
 		return
 	}

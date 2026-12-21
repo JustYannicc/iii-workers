@@ -88,7 +88,7 @@ func TestQuotaCache(t *testing.T) {
 					if !a.reading.Healthy || !a.reading.Connected || len(a.reading.Windows) != 2 || a.reading.Windows[1].Remaining != (100-used)*100 {
 						t.Fatal("wrong quota observation")
 					}
-					if _, err := a.authorize(t.Context()); (err == nil) != (used < 100) {
+					if _, _, err := a.admit(t.Context(), nil); (err == nil) != (used < 100) {
 						t.Fatal("wrong admission")
 					}
 					if used == 100 && f.request("one", false).Code != 503 {
@@ -141,7 +141,7 @@ func TestQuotaCacheInvalidation(t *testing.T) {
 				if _, err := other.swap(t.Context(), a.reading.version, next, signIn); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := a.authorize(t.Context()); err == nil {
+				if _, _, err := a.admit(t.Context(), nil); err == nil {
 					t.Fatal("old version admitted")
 				}
 				check(4)

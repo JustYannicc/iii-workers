@@ -119,7 +119,7 @@ func TestReadiness(t *testing.T) {
 	if s.enroll(ctx, session) == nil || s.probe(ctx).Connected {
 		t.Fatal("inactive slot allowed")
 	}
-	if _, err := s.authorize(ctx); err == nil {
+	if _, _, err := s.admit(ctx, nil); err == nil {
 		t.Fatal("inactive dispatch")
 	}
 	if f.grants.Load() != 0 || f.hits.Load() != 0 {
