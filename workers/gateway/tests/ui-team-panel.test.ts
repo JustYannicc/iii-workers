@@ -140,7 +140,7 @@ test("only a gateway reporting team mode mounts a team panel", () => {
   assert.equal(personal, "personal");
   assert.equal(team, "team");
   assert.deepEqual(teamPanelsFor(personal), []);
-  assert.deepEqual(teamPanelsFor(team), ["health"]);
+  assert.deepEqual(teamPanelsFor(team), ["pool", "health"]);
   assert.deepEqual(teamPanelsFor(pageFor(AsyncResult.initial(true))), []);
   assert.deepEqual(
     teamPanelsFor(pageFor(AsyncResult.fail(new Error("unread")))),
@@ -159,7 +159,7 @@ test("the personal page's own source names no team panel", () => {
   const end = page.indexOf("export const GatewayPage");
   assert.ok(start !== -1 && end > start, "the page's layout changed");
   const personal = page.slice(start, end);
-  for (const name of ["HealthPanel", "teamPanelsFor", "team/"]) {
+  for (const name of ["HealthPanel", "PoolStatus", "teamPanelsFor", "team/"]) {
     // A string, not a set: `split` counts occurrences of the whole name.
     assert.equal(
       personal.split(name).length,

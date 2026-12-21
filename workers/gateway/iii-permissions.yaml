@@ -8,6 +8,7 @@ rules:
   - "!gateway::settings-status"
   - "!gateway::pool::mode"
   - "!gateway::team::health"
+  - "!gateway::team::pool"
   - "!gateway::turn"
   - "!gateway::caps::list"
   - "!gateway::history::sync"

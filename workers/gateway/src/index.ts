@@ -42,6 +42,7 @@ import { poolModeLive } from "./pool-handlers.ts";
 import { settings } from "./settings.ts";
 import { gatewayMode } from "./team/config.ts";
 import { teamHealthLive } from "./team/panel-health.ts";
+import { teamPoolLive } from "./team/panel-pool.ts";
 import { notConfigured } from "./team/pending-sources.ts";
 import { conversation, turnLive } from "./turns.ts";
 import {
@@ -105,7 +106,8 @@ if (isMainThread) {
             usageSeriesLive,
             capacityRunwayLive,
             capacitySampleLive,
-            teamHealthLive
+            teamHealthLive,
+            teamPoolLive
           )
         )
       ),
