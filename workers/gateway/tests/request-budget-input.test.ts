@@ -84,6 +84,7 @@ test("preparation, generation and deferred local tools preserve their declaratio
   const loaded = {
     ...create,
     input: [
+      { type: "tool_search_call", execution: "client" },
       {
         type: "tool_search_output",
         execution: "client",
@@ -137,6 +138,9 @@ test("search must run on the client and namespaces contain only local definition
     assert.equal(read({ ...create, tools: [fn, tool] }), undefined);
   }
   for (const item of [
+    { type: "tool_search_call", execution: "server" },
+    { type: "tool_search_call", execution: "client", tools: [fn] },
+    { type: "mcp_list_tools", tools: [fn] },
     { type: "tool_search_output", execution: "server", tools: [fn] },
     { type: "tool_search_output", execution: "client", tools: [hosted] },
     { type: "additional_tools", tools: [hosted] },
