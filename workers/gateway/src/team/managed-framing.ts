@@ -1,0 +1,207 @@
+// Framing of the managed identity and administration rows, applied by the
+// worker on its own (contract v3.3, "Framing, at the Gateway and again at the
+// worker"). It never relies on the ordinary Gateway having checked anything.
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { finished } from "node:stream/promises";
+
+import { handoverRoute } from "managed-contract/routes";
+
+export type Row = NonNullable<ReturnType<typeof handoverRoute>>;
+
+// Each answer the worker gives has a fixed body. Nothing from Access, Proxy
+// or an exception is ever written to the caller.
+export type Code =
+  | "invalid_request"
+  | "request_too_large"
+  | "access_denied"
+  | "rate_limited"
+  | "too_many_keys"
+  | "authorization_pending"
+  | "slow_down"
+  | "expired_token"
+  | "outcome_unknown"
+  | "managed_unavailable";
+
+export interface Answer {
+  readonly status: number;
+  readonly code?: Code;
+  readonly retryAfter?: number;
+}
+
+const refused = new Set([
+  "transfer-encoding",
+  "upgrade",
+  "cookie",
+  "origin",
+  "sec-fetch-site",
+  "x-api-key",
+]);
+const bearer = /^Bearer (?<key>[A-Za-z0-9_-]{43})$/u;
+
+// Counts every header as sent, before Node combines or drops duplicates.
+const valuesOf = (req: IncomingMessage) => {
+  const values = new Map<string, string[]>();
+  for (let index = 0; index + 1 < req.rawHeaders.length; index += 2) {
+    const name = (req.rawHeaders[index] ?? "").toLowerCase();
+    const list = values.get(name) ?? [];
+    list.push(req.rawHeaders[index + 1] ?? "");
+    values.set(name, list);
+  }
+  return values;
+};
+
+export type Framed =
+  | { readonly ok: true; readonly session: string | undefined }
+  | { readonly ok: false; readonly answer: Answer };
+
+// A table row only: the caller matched the exact request target and method.
+const oversized = (lengths: readonly string[], limit: number) =>
+  lengths.length === 1 &&
+  /^\d+$/u.test(lengths[0] ?? "") &&
+  Number(lengths[0]) > limit;
+
+// One positive Content-Length, one exact JSON type, none of the refused
+// headers, and exactly as many Authorization headers as the row takes.
+const wellFormed = (values: Map<string, string[]>, wantsBearer: boolean) => {
+  const lengths = values.get("content-length") ?? [];
+  const types = values.get("content-type") ?? [];
+  const auth = values.get("authorization") ?? [];
+  return (
+    lengths.length === 1 &&
+    /^[1-9]\d*$/u.test(lengths[0] ?? "") &&
+    types.length === 1 &&
+    types[0] === "application/json" &&
+    ![...values.keys()].some((name) => refused.has(name)) &&
+    auth.length === (wantsBearer ? 1 : 0)
+  );
+};
+
+export const frame = (req: IncomingMessage, row: Row): Framed => {
+  const values = valuesOf(req);
+  if (oversized(values.get("content-length") ?? [], row.maxBodyBytes)) {
+    return { ok: false, answer: { status: 413, code: "request_too_large" } };
+  }
+  const wantsBearer = row.bearer !== "none";
+  const auth = values.get("authorization") ?? [];
+  if (!wellFormed(values, wantsBearer)) {
+    return { ok: false, answer: { status: 400, code: "invalid_request" } };
+  }
+  if (!wantsBearer) {
+    return { ok: true, session: undefined };
+  }
+  const key = bearer.exec(auth[0] ?? "")?.groups?.key;
+  return key === undefined
+    ? { ok: false, answer: { status: 400, code: "invalid_request" } }
+    : { ok: true, session: key };
+};
+
+const isObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export type Body =
+  | { readonly ok: true; readonly bytes: Buffer; readonly value: object }
+  | { readonly ok: false };
+
+// Reads exactly the declared body, a JSON object in strict UTF-8.
+export const readBody = async (
+  req: IncomingMessage,
+  limit: number,
+  signal: AbortSignal
+): Promise<Body> => {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let over = false;
+  const onData = (chunk: Buffer) => {
+    size += chunk.byteLength;
+    if (size > limit) {
+      over = true;
+      chunks.length = 0;
+    } else if (!over) {
+      chunks.push(chunk);
+    }
+  };
+  req.on("data", onData);
+  try {
+    await finished(req, { cleanup: true, signal });
+  } catch {
+    return { ok: false };
+  } finally {
+    req.off("data", onData);
+  }
+  if (over || size === 0 || !req.complete) {
+    return { ok: false };
+  }
+  const bytes = Buffer.concat(chunks, size);
+  try {
+    const value: unknown = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+    );
+    return isObject(value) ? { ok: true, bytes, value } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+};
+
+const write = (
+  res: ServerResponse,
+  status: number,
+  body: Uint8Array | undefined,
+  retryAfter?: number
+) => {
+  if (res.headersSent || res.destroyed) {
+    res.destroy();
+    return;
+  }
+  if (retryAfter !== undefined) {
+    res.setHeader("retry-after", retryAfter);
+  }
+  if (body !== undefined) {
+    res.setHeader("content-type", "application/json");
+  }
+  res.shouldKeepAlive = false;
+  res.writeHead(status, {
+    "cache-control": "no-store",
+    connection: "close",
+    "content-length": body?.byteLength ?? 0,
+  });
+  res.end(body);
+};
+
+// A fixed answer, or the empty 404 every path outside the served rows gets.
+export const send = (res: ServerResponse, answer: Answer) => {
+  write(
+    res,
+    answer.status,
+    answer.code === undefined
+      ? undefined
+      : Buffer.from(JSON.stringify({ error: answer.code })),
+    answer.retryAfter
+  );
+};
+
+// A success body the caller checked: a JSON object within the row's cap.
+export const sendData = (res: ServerResponse, status: number, body: Buffer) => {
+  write(res, status, body);
+};
+
+export const notFound: Answer = { status: 404 };
+export const unavailable: Answer = {
+  status: 503,
+  code: "managed_unavailable",
+  retryAfter: 1,
+};
+export const unknown: Answer = { status: 502, code: "outcome_unknown" };
+
+export const routeOf = (req: IncomingMessage) =>
+  req.method === "POST" ? handoverRoute(req.url) : undefined;
+
+export const parseObject = (body: Buffer): object | undefined => {
+  try {
+    const value: unknown = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(body)
+    );
+    return isObject(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+};
