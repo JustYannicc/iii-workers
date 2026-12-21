@@ -14,8 +14,9 @@ import { capture, captureUnavailable, readings } from "../src/collector.ts";
 import { monitorPlan } from "../src/monitor-plan.ts";
 import type { MonitorRead } from "../src/monitor-plan.ts";
 import { setup } from "../src/monitor.ts";
+import { pageStatus } from "../src/page-status.ts";
 import { PlanTimeout } from "../src/planning-inputs.ts";
-import { plan } from "../src/queries.ts";
+import { plan, readGauges, readPageStatus } from "../src/queries.ts";
 import { replayPosition } from "../src/reading-order.ts";
 import { planningReadings, PlanTooLarge } from "../src/stored-reading.ts";
 import {
@@ -292,44 +293,51 @@ test("a cancelled PostgreSQL statement exposes only the fixed timeout reason", a
   );
 });
 
+const measuredSlot = {
+  provider: "claude",
+  account: "slot",
+  status: "connected",
+};
+const modelRoute = (model: string) => ({
+  account: measuredSlot.account,
+  provider: measuredSlot.provider,
+  model,
+  aliases: [],
+  billing: "quota" as const,
+  connected: true,
+  healthy: true,
+  maxStreams: 1,
+  restriction: null,
+  observedAt: at(0),
+  windows: [
+    {
+      bucket: "slot-seven_day_opus",
+      kind: "quota" as const,
+      cadence: "fixed" as const,
+      unit: "tokens" as const,
+      shared: false,
+      limit: 100,
+      remaining: 80,
+      observedAt: at(0),
+      periodMs: 604_800_000,
+      resetAt: at(4),
+    },
+  ],
+});
+
+const write = (models: string[]) =>
+  timed(
+    at(0),
+    capture(
+      models.map(modelRoute),
+      { charges: [], streams: [] },
+      [measuredSlot],
+      "regular"
+    )
+  );
+
 test("the collector refuses oversized model lists and labels without writing a partial minute", async () => {
   const { run } = await fixture();
-  const slot = { provider: "claude", account: "slot", status: "connected" };
-  const route = (model: string) => ({
-    account: slot.account,
-    provider: slot.provider,
-    model,
-    aliases: [],
-    billing: "quota" as const,
-    connected: true,
-    healthy: true,
-    maxStreams: 1,
-    restriction: null,
-    observedAt: at(0),
-    windows: [
-      {
-        bucket: "slot-seven_day_opus",
-        kind: "quota" as const,
-        unit: "tokens" as const,
-        shared: false,
-        limit: 100,
-        remaining: 80,
-        observedAt: at(0),
-        periodMs: 604_800_000,
-        resetAt: at(1),
-      },
-    ],
-  });
-  const write = (models: string[]) =>
-    timed(
-      at(0),
-      capture(
-        models.map(route),
-        { charges: [], streams: [] },
-        [slot],
-        "regular"
-      )
-    );
   const models = Array.from({ length: 8 }, (_, i) => String(i));
   await run(
     Effect.gen(function* limits() {
@@ -350,6 +358,54 @@ test("the collector refuses oversized model lists and labels without writing a p
         sample?.routes[0]?.windows[0]?.bucket,
         "slot-seven_day_opus"
       );
+    })
+  );
+});
+
+test("gauge and status read shared windows from either model across differing route health", async () => {
+  const { run, monitor } = await fixture();
+  await run(
+    Effect.gen(function* readMixedHealth() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* initializeLedger;
+      yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
+      yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
+      for (const i of [0, 1]) {
+        const routes = [
+          modelRoute("a"),
+          { ...modelRoute("b"), healthy: false },
+        ];
+        if (i === 1) {
+          routes.reverse();
+        }
+        yield* timed(
+          at(i),
+          capture(
+            [...routes, { ...modelRoute("c"), account: "other", windows: [] }],
+            { charges: [], streams: [] },
+            [
+              measuredSlot,
+              { ...measuredSlot, account: "other", status: "unavailable" },
+            ],
+            "regular"
+          )
+        );
+        yield* tick(monitor, fire(i));
+        const view = yield* timed(fire(i), readGauges);
+        assert.deepEqual(view.providers, [
+          {
+            provider: "claude",
+            state: "unavailable",
+            observedAt: at(i),
+            accounts: { measured: 1, unknown: 1 },
+          },
+        ]);
+        const status = pageStatus(yield* timed(fire(i), readPageStatus()));
+        assert.deepEqual(
+          status.providers.map((p) => [p.healthy, p.paid]),
+          [[1, 2]]
+        );
+      }
     })
   );
 });
