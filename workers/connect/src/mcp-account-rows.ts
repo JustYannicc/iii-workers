@@ -197,16 +197,10 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
         (row) =>
           Effect.gen(function* withAccess() {
             const record = local.find(({ server }) => server === row.server);
-            if (!record) {
+            if (!record || !snapshot || row.state !== "connected") {
               return row;
             }
-            const mine = findManaged(kept, row.server);
-            const ready =
-              problem === undefined &&
-              row.state === "connected" &&
-              mine?.conflict === false &&
-              mine.fingerprint === record.fingerprint;
-            const access = yield* accessForPage(service, record, ready);
+            const access = yield* accessForPage(service, record, snapshot);
             return access === undefined ? row : { ...row, access };
           }),
         { concurrency: 4 }

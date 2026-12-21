@@ -8,6 +8,7 @@ import {
   mcpGrantsList,
   mcpGrantsStop,
   NotOwnerOf,
+  STOCK_READ_TIMEOUT_MS,
 } from "./contracts.ts";
 import {
   mcpAccounts,
@@ -16,9 +17,10 @@ import {
   serviceIds,
 } from "./mcp-account-records.ts";
 import { guarded, owned } from "./mcp-accounts.ts";
-import { refused, signedBinding } from "./mcp-client-calls.ts";
+import { managedSnapshot, refused, signedBinding } from "./mcp-client-calls.ts";
 import {
   clearGrant,
+  currentForGrant,
   matchesAccount,
   revisionOf,
   supportsGrants,
@@ -37,13 +39,22 @@ export const mcpGrantsListLive = implement(mcpGrantsList, () =>
     if (!service) {
       return { grants: [] };
     }
+    // No grant is usable when the manager cannot confirm its current template.
+    const snapshot = yield* managedSnapshot.pipe(
+      Effect.timeout(STOCK_READ_TIMEOUT_MS),
+      Effect.option
+    );
+    if (Option.isNone(snapshot)) {
+      return { grants: [] };
+    }
     const ids = yield* serviceIds;
     const grants = [];
+    // Read decisions after the remote check so Stop takes effect while it is pending.
     for (const account of yield* mcpAccounts.list) {
       const { grant, server, label, fingerprint } = account;
       if (
         grant &&
-        matchesAccount(account, service) &&
+        currentForGrant(service, account, snapshot.value) &&
         grant.binding.fingerprint === fingerprint &&
         !nameCollides(server, service.id, ids)
       ) {
@@ -67,12 +78,7 @@ export const mcpGrantsGrantLive = implement(mcpGrantsGrant, (input) =>
     const service = yield* mcpService(input.service);
     yield* mayStart(service);
     const { server, record } = yield* owned(service, input.label, "grant");
-    if (
-      !record ||
-      !matchesAccount(record, service) ||
-      record.server !== server ||
-      revisionOf(record) !== input.revision
-    ) {
+    if (!record || revisionOf(record) !== input.revision) {
       return yield* refused("grant_changed");
     }
     yield* guarded(service.id);
