@@ -80,14 +80,30 @@ const layout = Schema.Struct({
 });
 type Layout = typeof layout.Type;
 
+const isStamp = (value: unknown): value is { readonly observedAt: number } =>
+  typeof value === "object" &&
+  value !== null &&
+  Object.hasOwn(value, "observedAt") &&
+  "observedAt" in value &&
+  typeof value.observedAt === "number" &&
+  Number.isSafeInteger(value.observedAt) &&
+  value.observedAt >= 0 &&
+  Object.keys(value).length === 1;
+
 const envelope = Schema.Struct({
   ...Struct.omit(RecordedMinute.fields, ["routes"]),
   v: Schema.Literal(2),
   layout: Schema.String,
   // The previous restore verifier takes its cutoff from this exact path.
   // Each stamp belongs to one slot or one of its distinct counters.
-  routes: Schema.Array(Schema.Struct({ observedAt: index })),
-  values: Schema.Array(Schema.Finite),
+  routes: Schema.declare(
+    (input): input is readonly { readonly observedAt: number }[] =>
+      Array.isArray(input) && input.every(isStamp)
+  ),
+  values: Schema.declare(
+    (input): input is readonly number[] =>
+      Array.isArray(input) && input.every(Number.isFinite)
+  ),
 });
 const decodeLayout = Schema.decodeUnknownSync(Schema.fromJsonString(layout));
 export const decodeCapture = Schema.decodeUnknownSync(
