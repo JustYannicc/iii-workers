@@ -137,7 +137,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
               };
             })
           ),
-        go: (url) =>
+        go: (url, mode) =>
           call(
             navigate,
             { session_id, timeout_ms: STEP_MS, url },
@@ -145,7 +145,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           ).pipe(
             Effect.mapError(failed("loading the page")),
             Effect.flatMap((out) =>
-              out.ok && out.timed_out !== true
+              out.ok && (mode !== "document" || out.timed_out !== true)
                 ? Effect.succeed(out.url)
                 : Effect.fail(
                     new BrowserFailed({
@@ -204,8 +204,8 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
                 : Option.none();
             })
           ),
-        probe: (checks) =>
-          exec(session_id, script.probe(checks)).pipe(
+        probe: (checks, mode) =>
+          exec(session_id, script.probe(checks, mode)).pipe(
             Effect.map((v) => {
               const status = keyOf(v, "status");
               const matched = keyOf(v, "matched");

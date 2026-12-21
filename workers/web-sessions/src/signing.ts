@@ -49,7 +49,7 @@ const redirectReason = (site: Site, pathname: string) => {
 /** The result of visiting the declared page. Only its own origin and exact path can prove sign-in. */
 const checkPage = (tab: Tab, site: Site, account: string, endpoint: string) =>
   Effect.gen(function* visit() {
-    const destination = URL.parse(yield* tab.go(endpoint));
+    const destination = URL.parse(yield* tab.go(endpoint, "document"));
     const target = new URL(endpoint);
     if (
       destination?.origin !== target.origin ||
@@ -57,7 +57,7 @@ const checkPage = (tab: Tab, site: Site, account: string, endpoint: string) =>
     ) {
       return yield* needsPerson(site, account, "unexpected_redirect");
     }
-    const seen = yield* tab.probe(checksFor(site));
+    const seen = yield* tab.probe(checksFor(site), "document");
     if (
       seen.origin !== destination.origin ||
       seen.path !== destination.pathname
