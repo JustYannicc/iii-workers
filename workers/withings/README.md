@@ -2,7 +2,7 @@
 
 Withings sleep mats (Sleep Analyzer, Sleep Rx), scales, blood pressure monitors and watches as functions on the engine, for any Withings account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). It is the Withings source of the [`health`](https://github.com/JustYannicc/iii-workers/tree/main/workers/health) layer (`withings::health::pull` hands measurements, activity days, workouts and nights with their stages to it in the layer's shapes), and keeps what only Withings has reachable under its own name: every measure type, heart rate zones, ECGs, a night minute by minute. It holds no token and sends every request through `connect::request`.
 
-**No Withings account can be connected.** The description declares `connecting.not_yet`. Creating an app alone cannot enable sign-in. The worker leaves the service unregistered and refuses before contacting Withings. The pull returns `PullRefused` and other functions return `SignInNotOffered` ([Needs from Connect](#needs-from-connect)). The requests are tested against a stand-in for connect, with answers shaped as Withings' API reference shows them; nothing has run against Withings' live service ([Not established](#not-established)).
+[Connect Withings](#connecting-withings) in the console’s Connections page. Sign-in and renewal have been tested with synthetic responses. [Live behavior remains unverified](#not-established).
 
 ## Install
 
@@ -27,8 +27,6 @@ iii call health::sync providers='["withings"]'
 # { "pulled": [ { "provider": "withings", "status": "done", "account": "main", "received": 412, … } ], … }
 ```
 
-On an engine each of these answers `SignInNotOffered` (the health sync, `status: "failed"` with that reason), since connect offers no Withings sign-in.
-
 ## Configuration
 
 Entry `default-withings` in the default Compose namespace (`withings` when started directly). Change it with `configuration::set`; the next pull uses the new value, without a restart. They shape only `withings::health::pull`.
@@ -48,7 +46,9 @@ Withings limits the requests of the whole app, shared by every connected account
 
 ### Connecting Withings
 
-There is no working Withings sign-in form. [Withings’ OAuth flow](https://developer.withings.com/developer-guide/v3/integration-guide/public-health-data-api/get-access/oauth-web-flow) requires a registered app and a token exchange that Connect cannot perform ([Needs from Connect](#needs-from-connect)). The worker would request `user.info`, `user.metrics` and `user.activity`.
+1. Open **Connections → Withings**. If the app is missing, use the [Withings Developer Dashboard](https://developer.withings.com/dashboard/) to create a Public Health Data API app. Copy the redirect URI shown by Connections into **Callback URL**. The browser must be able to reach that address.
+2. Enter the client ID and client secret in the app setup on Connections. Connect keeps the secret in the secret store. The Withings worker never receives it.
+3. Name the account and sign in in a separate tab. Withings grants access to historical and future account, measurement and activity data, including sleep, under `user.info`, `user.metrics` and `user.activity`. Repeat the sign-in for each account. Use the same Withings profile when reconnecting an existing account.
 
 What the app's plan decides: Withings' [Available Health Data](https://developer.withings.com/developer-guide/v3/data-api/all-available-health-data/) page marks the fields that require its Advanced Biomarkers plan, among them sleep metrics; its [API plans](https://developer.withings.com/developer-guide/v3/withings-solutions/withings-api-plans/) page says what each plan includes. A field the app's plan does not include is absent from Withings' answer: the layer gets a night without it, and `withings::sleep::list` leaves it out.
 
@@ -135,36 +135,24 @@ Every record's `origin.device` is the device by name (`Sleep Analyzer`, `Body+`)
 
 **The cursor** is a JSON string the layer keeps: each account's place, and the accounts still to answer for in this round. An account's place holds, for each of Getmeas, Getactivity, Getworkouts and Getsummary, a `lastupdate` watermark, or the page offset of a sweep under way; a finished sweep's new watermark is when it began, by Withings' clock where it says, ten minutes back. A pull reads a page of each in turn, starting where the last pull's budget ran out, within `requestsPerPull`, keeping room for stages. A page with more records than one answer may hold (the layer takes 5000) is handed in as far as it fits; the sweep stays on that page, same offset and watermark, with how many went in, and the next pull reads it again and hands in the rest. A changed night waits in the cursor (its id and date, never a value) until its stages are read, newest first, `nightsPerPull` a pull; it is never handed in without stages and then again with them, and however many wait (a long backfill), none is dropped. Once every sweep has caught up, a pull reads the last `recentDays` days again by date and declares each type it read whole in `complete`, so what was deleted in Withings is deleted in the layer: Withings has no deletion feed, and `lastupdate` does not see deletions.
 
-## Needs from Connect
+## How sign-in works
 
-The description in `src/service.ts` documents the endpoints and scopes. It has no identity request. The service stays unregistered because the start route can still begin a sign-in for a registered service marked `not_yet`. Withings uses the following flow at `POST https://wbsapi.withings.net/v2/oauth2`.
+Connect uses the [authorization code flow](https://developer.withings.com/developer-guide/v3/integration-guide/public-health-data-api/get-access/oauth-authorization-url). Withings allows 30 seconds to exchange the code. Connect validates the returned state and sends a form POST using the [client secret option](https://developer.withings.com/api-reference#operation/oauth2-getaccesstoken) with `action=requesttoken` for both the exchange and renewal.
 
-1. **`action=requesttoken` in the form body**, beside `grant_type`, on the code exchange and on every renewal. Connect sends no field of a service's own on the token request.
-2. **Signing the exchange.** The [Withings token guide](https://developer.withings.com/developer-guide/v3/integration-guide/public-health-data-api/get-access/access-and-refresh-tokens-no-recover) shows the client ID, nonce and signature in the request. Connect cannot sign this request. Whether Withings also accepts a client secret without a signature is unverified.
-3. **The answer wrapped in `{ status, body }`**: success is `status` 0, with `userid`, `access_token`, `refresh_token`, `expires_in` (3 hours), `scope` and `token_type` inside `body`; any other `status` is a refusal, with HTTP 200 all the same. Connect does not read a status inside a token answer.
-4. **Who signed in is in the token answer**: `body.userid` (Withings' reference: "the unique identifier of the Withings user"), and a public app has no who-am-I to call (`User v2 - Get` answers only Withings' partner SDKs). Connect reads who signed in only from a `GET` answer.
-5. **Refresh tokens that rotate**: use the new token on each renewal. The old one expires after eight hours or when the new access token is used.
-6. **No PKCE**: Withings documents no `code_challenge` on its consent page nor `code_verifier` on the token request, and connect always sends PKCE ([Not established](#not-established)).
-
-And on the requests the worker sends:
-
-- **A failure that is any `status` but 0.** A description names one failure value, so the worker reads `status` itself and fails with `WithingsRefused`.
-- **Refused-token statuses as numbers.** `api.token_refused` with `field: "status"` and `values: ["100", "101", "102", "200", "401"]` works because connect compares a number as its text; the description relies on that.
-- **A form-encoded POST.** Withings' reference sends every action as a `POST` form; connect sends a body only as JSON, so the worker sends `GET` with query parameters.
+Only a successful response with numeric `status` zero and a complete grant in `body` is accepted. Connect binds each account to the [stable Withings userid](https://developer.withings.com/developer-guide/v3/integration-guide/public-health-data-api/get-access/access-and-refresh-tokens-no-recover). Two profiles can share an email. A different user cannot replace an account on reconnect or renewal. Connect saves the replacement refresh token before using the renewed access token. A refresh token alone cannot be imported.
 
 ## Not established
 
 Nothing in this worker has run against Withings' live service; the tests answer with shapes taken from Withings' API reference. What only a live call settles is unverified:
 
 - **`GET` with query parameters in place of a form `POST`.** Withings' reference sends every action as a form `POST`; whether it answers the same action sent as `GET` is unverified. That holds for `withings::measures::confirm` too, the one write: whether Withings accepts Confirmuser sent as `GET` is unverified.
-- **Refusals as JSON.** Before registering Withings, verify the `Content-Type` of a real HTTP 200 token refusal. Tests assume `application/json`. If Withings sends JSON as `text/plain`, connect will miss the refusal. Withings has no identity request to confirm a body refusal, so even a JSON refusal can reach the worker as a 401 while the account still looks connected. Only an HTTP 401 on the request can trigger renewal or end the sign-in. Settle how to detect an expired sign-in before enabling registration.
+- **Refusals as JSON.** Connect treats the documented authentication statuses in a JSON API response as a refusal. Withings has no separate identity request to confirm a body refusal. A refused API request can leave the account marked connected until renewal. The content type of a live refusal is unverified.
 - **Connect's PKCE parameters.** Whether Withings accepts or refuses `code_challenge` on its consent page and `code_verifier` on the token request is unverified.
 
 ## Failures
 
 | Failure | Means | What helps |
 | --- | --- | --- |
-| `SignInNotOffered` | No Withings account can be connected: connect lacks what Withings' sign-in needs. Nothing was asked of Withings | Nothing a person can do; connect lacks it ([Needs from Connect](#needs-from-connect)) |
 | `AccountNotFound` | No Withings account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | Withings refused the sign-in, even after renewing it | A person opens its `sign_in_url` |
 | `WithingsRefused` | Withings said no in its answer's `status`: 601 is its rate limit (try again in a minute), others a bad parameter or a timeout | Read its `status` and `reason` |
@@ -175,7 +163,7 @@ Nothing in this worker has run against Withings' live service; the tests answer 
 | `ServiceRefused` | Withings answered with an HTTP error | Read its `reason` |
 | `UnexpectedAnswer` | Withings answered in a shape this worker does not read; the reason names the fields, never their values | Report it |
 
-`withings::health::pull` answers every failure as `PullRefused` with a reason the `health` worker shows: a refused sign-in carries connect's `sign_in_url`; a rate limit says the next sync goes on from the last cursor; `SignInNotOffered` gives its reason.
+`withings::health::pull` answers every failure as `PullRefused` with a reason the `health` worker shows: a refused sign-in carries connect's `sign_in_url`; a rate limit says the next sync goes on from the last cursor.
 
 ## Permissions
 
@@ -189,7 +177,7 @@ Function payloads stay out of the engine's traces (`III_DISABLE_TRACE_PAYLOADS`)
 
 | File | For |
 | --- | --- |
-| `src/service.ts` | How Withings is reached and signs people in, and whether a sign-in is offered |
+| `src/service.ts` | How Withings is reached and signs people in |
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts and failures |
 | `src/answers.ts`, `src/api.ts` | Withings' answers, and one request with its `status` read |
 | `src/catalog.ts`, `src/mapping.ts`, `src/time.ts` | Withings' codes in words, and its records in the layer's shapes |

@@ -16,6 +16,8 @@ export const oauthClientsPhrases = {
     "{{count}} account signed in with this client and renews with it, so it cannot be removed: sign that account in again with another client, or remove it, first",
   "oauth-clients.remove-bound":
     "{{count}} accounts signed in with this client and renew with it, so it cannot be removed: sign them in again with another client, or remove them, first",
+  "oauth-clients.secret-required":
+    "{{suite}} requires a client secret. Enter it with the client ID.",
   "oauth-clients.secret-shared":
     "that client secret is another OAuth client's of {{suite}}: each client keeps its own",
   "oauth-clients.nothing": "nothing to change was given",

@@ -83,6 +83,7 @@ import {
 } from "./suite-replaced.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 import { isWebSession } from "./web-accounts.ts";
+import { withingsProfile } from "./withings-oauth.ts";
 
 // What connect itself puts on the consent address, or what would move the answer away from
 // its callback.
@@ -169,6 +170,11 @@ const whyNotIdentity = (service: Service): Said | undefined => {
   const { identity } = service;
   if (identity === undefined) {
     return undefined;
+  }
+  if (identity.from === "withings") {
+    return withingsProfile(service)
+      ? undefined
+      : say("services.withings-description");
   }
   if (identity.from === "id_token") {
     return whyNotIdToken(service, identity);

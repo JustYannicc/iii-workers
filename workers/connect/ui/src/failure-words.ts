@@ -412,6 +412,10 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `${name} already has a client with that client ID. Change that one instead.`,
   ],
   [
+    "oauth-clients.secret-required",
+    (name) => `${name} requires a client secret. Enter it with the client ID.`,
+  ],
+  [
     "oauth-clients.secret-shared",
     (name) =>
       `That secret is another of ${name}'s clients'. Give this client its own.`,

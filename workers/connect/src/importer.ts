@@ -198,11 +198,11 @@ const labelsOf = (
   return current?.labels === undefined ? {} : { labels: [...current.labels] };
 };
 
-/** A refresh token cannot establish an ID token account's initial identity. */
+/** A refresh token cannot establish the original sign-in identity. */
 export const importNeedsSignIn = (service: OAuthService) =>
-  service.identity?.from === "id_token"
-    ? say("importer.id-token", { service: nameOf(service) })
-    : undefined;
+  service.identity?.from === undefined
+    ? undefined
+    : say("importer.id-token", { service: nameOf(service) });
 
 export const importLive = implement(importAccount, (input) =>
   Effect.gen(function* importHandler() {

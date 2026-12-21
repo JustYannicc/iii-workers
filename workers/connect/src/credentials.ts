@@ -942,12 +942,17 @@ const credentialsOnly: Layer.Layer<
             })
           )
         );
-        // A renewal may omit its ID token. One it sends must still identify this account.
+        // ID tokens can be omitted on renewal. Withings must confirm the same user each time.
         if (
-          tokens.identity !== undefined &&
+          (service.identity?.from === "withings" ||
+            tokens.identity !== undefined) &&
           tokens.identity?.id !== current.value.identity.id
         ) {
-          return yield* fail(say("credentials.invalid-id-token"));
+          return yield* fail(
+            service.identity?.from === "withings"
+              ? say("credentials.stopped-working")
+              : say("credentials.invalid-id-token")
+          );
         }
         const renewedAt = yield* Clock.currentTimeMillis;
         // The account only lists requested scopes. Review needs the entire grant, even after restart.

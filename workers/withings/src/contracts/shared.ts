@@ -26,26 +26,11 @@ export class RangeRefused extends Schema.TaggedError<RangeRefused>()(
   }
 }
 
-/** Connect offers no Withings sign-in, so nothing was asked of Withings. */
-export class SignInNotOffered extends Schema.TaggedError<SignInNotOffered>()(
-  "SignInNotOffered",
-  {
-    reason: Schema.String.annotate({
-      description: "What connect lacks for a Withings sign-in.",
-    }),
-  }
-) {
-  override get message() {
-    return this.reason;
-  }
-}
-
 /** Withings' status for too many requests: 120 a minute for the whole app. */
 export const RATE_LIMITED = 601;
 
 /** What any Withings function that asks Withings can fail with. */
 export const Failure = Schema.Union([
-  SignInNotOffered,
   ...service.Failure.members,
   WithingsRefused,
 ]);

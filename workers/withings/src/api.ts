@@ -1,24 +1,11 @@
 // One request to Withings through connect, and what its answer means. Withings answers HTTP 200
 // to nearly everything and says how it went in the body's `status`: 0 is success, anything else a
 // refusal with an `error` text. Connect turns the token refusals into a sign-in; the rest arrive
-// here and become `WithingsRefused`. Connect offers no Withings sign-in, so nothing is sent and
-// every request is `SignInNotOffered`.
+// here and become `WithingsRefused`. Service error text may echo private request data.
 import { Effect, Predicate, Schema, SchemaIssue } from "effect";
 
-import {
-  SignInNotOffered,
-  UnexpectedAnswer,
-  WithingsRefused,
-} from "./contracts.ts";
-import { NOT_OFFERED, service, SignIn } from "./service.ts";
-
-/** Goes on only while a Withings sign-in is offered; otherwise fails saying why. */
-export const offered = Effect.gen(function* signingIn() {
-  const signIn = yield* SignIn;
-  return yield* signIn === "offered"
-    ? Effect.void
-    : Effect.fail(new SignInNotOffered({ reason: NOT_OFFERED }));
-});
+import { UnexpectedAnswer, WithingsRefused } from "./contracts.ts";
+import { service } from "./service.ts";
 
 /** One of Withings' operations: a path and its `action`. */
 export interface Endpoint {
@@ -56,11 +43,8 @@ export const nameOf = (endpoint: Endpoint) =>
 
 const Envelope = Schema.Struct({
   body: Schema.optionalKey(Schema.Unknown),
-  error: Schema.optionalKey(Schema.Unknown),
   status: Schema.Finite,
 });
-
-const MOST_REASON = 300;
 
 // Where an answer differed from what is expected, by field path only: the decoder's own words
 // quote the value it found, and a value is a person's health data. Series are keyed by the
@@ -103,7 +87,6 @@ export const ask = <A>(
   schema: Schema.Codec<A, unknown>
 ) =>
   Effect.gen(function* asking() {
-    yield* offered;
     const answer = yield* service.send({
       account,
       method: "GET",
@@ -115,10 +98,7 @@ export const ask = <A>(
     );
     if (envelope.status !== 0) {
       return yield* new WithingsRefused({
-        reason:
-          Predicate.isString(envelope.error) && envelope.error !== ""
-            ? envelope.error.slice(0, MOST_REASON)
-            : "no reason given",
+        reason: "Check the Withings response status.",
         status: envelope.status,
       });
     }

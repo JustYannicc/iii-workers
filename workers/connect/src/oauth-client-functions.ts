@@ -136,6 +136,17 @@ const setDefault = Effect.fnUntraced(function* setDefault(
   const records = yield* accountsOf(suite);
   const after = yield* commit(suite, (current) => {
     const same = byClientId(current, clientId, at);
+    if (
+      service.identity?.from === "withings" &&
+      reference === undefined &&
+      same?.client_secret === undefined
+    ) {
+      return {
+        refused: say("oauth-clients.secret-required", {
+          suite: suiteNameOf(service),
+        }),
+      };
+    }
     const ref = same?.client_ref ?? addedRef;
     if (reference !== undefined && secretShared(current, reference, ref)) {
       return {
@@ -220,6 +231,9 @@ export const addClientLive = implement(addClient, (input) =>
     const at = signsInAt(service.auth);
     const view = yield* clientsOf(suite);
     const whyNot = (current: Clients): Said | undefined => {
+      if (service.identity?.from === "withings" && input.secret === undefined) {
+        return say("oauth-clients.secret-required", { suite: said });
+      }
       if (nameTaken(current, input.name)) {
         return say("oauth-clients.name-taken", { suite: said });
       }

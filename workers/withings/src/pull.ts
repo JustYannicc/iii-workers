@@ -14,7 +14,6 @@ import type { PullOutput } from "health/contracts";
 import { call, EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { offered } from "./api.ts";
 import { pull, RATE_LIMITED } from "./contracts.ts";
 import type { Failure } from "./contracts.ts";
 import {
@@ -119,9 +118,6 @@ const refusal =
           })
         );
       }
-      case "SignInNotOffered": {
-        return refused(failure.reason);
-      }
       case "ServiceRefused": {
         return (failure.status === 401 || failure.status === 403) &&
           account !== undefined
@@ -158,7 +154,6 @@ const refusal =
 
 export const pullLive = implement(pull, ({ cursor }) =>
   Effect.gen(function* pulling() {
-    yield* offered;
     const log = yield* EvlogLogger;
     const config = yield* settings.get;
     const start = readCursor(cursor);
