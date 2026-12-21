@@ -1,8 +1,13 @@
-# Agent policy for the gateway worker, matching the defaults in agent-guard.
+# Agent policy for the gateway worker. The first matching rule wins.
 version: 1
 
 rules:
   - "!gateway::on-config-change"
+  - "!gateway::connections"
+  - "!gateway::settings-content"
+  - "!gateway::settings-status"
+  - "!gateway::pool::mode"
+  - "!gateway::team::health"
   - "!gateway::turn"
   - "!gateway::caps::list"
   - "!gateway::history::sync"
