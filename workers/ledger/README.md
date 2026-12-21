@@ -93,9 +93,9 @@ The report uses `POOL_DATABASE_URL_FILE` even with maintenance off. A reporting 
 
 The pool and each released team show total `tokens` only. Tokens include input and output from every attempt in the released group, including known partial usage from non-final attempts. Cache reads and writes are already included in input. The pool alone includes `tokensPerPersonPerDay`, the released token total divided by enrolled person-days. A zero denominator gives null.
 
-**The day total covers certified quarters only.** It undercounts by what one or two people used alone. In a small pool many days can be unavailable because at least three people must share a quarter-hour. The day certificate changes no published number in this mode. The internal `all` mode can use that certificate on the final seal to sum the whole day. No published function or setting selects it.
+**The day total covers certified quarters only.** It undercounts by what one or two people used alone. In a small pool many days can show zero because at least three people must share a quarter-hour. The day certificate changes no published number in this mode. The internal `all` mode can use that certificate on the final seal to sum the whole day. No published function or setting selects it.
 
-A sealed idle day shows zero. Missing seals, incomplete token measurements in a selected quarter and activity without an eligible quarter all give `missing` with no figures. Longer windows add only available days. A window with no eligible activity shows zero only if every day was observed idle.
+A fully sealed day shows zero both when nobody used the pool and when people used it but never three in the same quarter. A denial alone cannot change the state. A missing or invalid seal makes a day `missing`. Longer windows add only available days. If there is a gap and no certified usage to report, the window is `missing`.
 
 When breakdowns are enabled, a team contributes only in quarters certified for that team. Ledger always holds back one certified team per day, chosen by name, even if every team qualified. Subtracting the visible teams from the pool therefore leaves at least one certified group. A team held back on any day stays hidden for the window.
 
@@ -113,7 +113,11 @@ Ledger sends the same full local days to `access::enrollment::daily`, at most 18
 
 ### Limits of the dashboard report
 
-A certified group with exactly three tokens has exactly three positive contributors. Each used one token. The threshold protects against isolating a group of one or two by subtraction, but at this minimum it reveals the usage of all three positive contributors. The report does not name them.
+Exact totals can reveal that someone used the minimum of one token. A certified total of 3 means three people used 1 token each. The same limit applies even when the displayed numbers are much larger.
+
+- A member who used 1,000 tokens and sees 1,002 knows two other people used 1 each. In a pool of three, the member knows who they are.
+- A pool total of 603 minus a visible team's 600 leaves 3 for the remainder. It includes a withheld certified team, so three people on that team used 1 each.
+- If a visible team of three totals 3, anyone who knows the roster knows each member used 1, regardless of the size of the pool.
 
 ## Recording usage
 

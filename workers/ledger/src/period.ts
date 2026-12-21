@@ -104,8 +104,8 @@ const dayOf = (range: Range, rows: ReadonlyMap<number, Interval>) => {
   }
   const selected = summedQuarters(quarters);
   if (!selected.length) {
-    const active = quarters.some((q) => q.cells.length > 0);
-    return { kind: active ? "unavailable" : "idle" } as const;
+    // Activity outside certified quarters must never change the state.
+    return { kind: "idle" } as const;
   }
   const cells = selected.flatMap((q) => q.cells);
   if (
@@ -123,8 +123,7 @@ const dayOf = (range: Range, rows: ReadonlyMap<number, Interval>) => {
   return { kind: "certified", cells, teams, withheld } as const;
 };
 
-// Every window uses the same daily releases. An unsealed day and a
-// withheld day make the same contribution, including to the response state.
+// Every window uses the same daily releases.
 const period = (
   days: readonly Range[],
   rows: ReadonlyMap<number, Interval>,
