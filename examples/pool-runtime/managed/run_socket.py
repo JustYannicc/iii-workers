@@ -27,11 +27,6 @@ supervisor = load_source("managed_pool_supervise", supervisor_path)
 
 
 Shutdown, stop = supervisor.Shutdown, supervisor.stop
-WRITER_EXITS = {
-    81: "writer_fault",
-    82: "freshness_expired",
-    83: "shutdown_timeout",
-}
 
 
 class ServiceShutdown(Shutdown):
@@ -135,14 +130,14 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
                     failed = True
             elif status != 0:
                 failed = True
-            if role == "pools":
-                code = process.poll()
-                reason = WRITER_EXITS.get(code) if code is not None else None
-                if reason:
-                    print(f"Pools watchdog exit {code} {reason}", file=sys.stderr, flush=True)
-                    failed = True
         if old_mask is not None:
             os.umask(old_mask)
+    # Packaged services have logging disabled. Preserve only the writer's
+    # reserved watchdog statuses for the host to inspect before cleanup.
+    if role == "pools" and process is not None:
+        code = process.poll()
+        if code in (81, 82, 83):
+            return code
     return 1 if failed else 0
 
 

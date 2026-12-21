@@ -15,6 +15,12 @@ from supervise import validate_report_zone
 
 HERE = Path(__file__).resolve().parent
 COMMANDS = HERE.parent / "commands"
+EXIT_STATE = "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}"
+WRITER_EXITS = {
+    b"exited 81 false": "81 writer_fault",
+    b"exited 82 false": "82 freshness_expired",
+    b"exited 83 false": "83 shutdown_timeout",
+}
 SOCKET = ["python3", "-IBS", "/opt/pool/socket_access.py"]
 ROLES = {"grant-enrollment": "access", "link-enrollment": "watch", "grant-sampling": "writer"}
 
@@ -51,6 +57,7 @@ class DockerTask:
         self.started = {}
         self.created = False
         self.release_blocked = False
+        self.watchdog_reported = False
         self.probe_stop = None
         self.backend = None
         self.project = "managed-" + secrets.token_hex(12)
@@ -199,15 +206,23 @@ class DockerTask:
         if self.created:
             (self.task / "ready").unlink(missing_ok=True)
 
+    def report_writer_exit(self, result):
+        # An unsuccessful stop can be followed by a second inspection after KILL.
+        reason = WRITER_EXITS.get(result)
+        if reason and not self.watchdog_reported:
+            self.watchdog_reported = True
+            print(f"Pools watchdog exit {reason}", file=sys.stderr, flush=True)
+
     def stop(self, name, seconds, deadline):
         # Recover a container ID even when the command that started it timed out.
         ident = self.started.get(name) or self.container(name)
         left = min(seconds, deadline - time.monotonic())
         try:
             self.docker("stop", "--time", str(max(0, math.ceil(left))), ident, timeout=left)
-            result = self.docker("inspect", "--format",
-                                 "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}",
-                                 ident, timeout=min(2, deadline - time.monotonic()))
+            result = self.docker("inspect", "--format", EXIT_STATE, ident,
+                                 timeout=min(2, deadline - time.monotonic()))
+            if name == "pools":
+                self.report_writer_exit(result)
             return result == b"exited 0 false"
         except (OSError, subprocess.SubprocessError):
             self.docker("kill", ident, timeout=2)
@@ -221,8 +236,10 @@ class DockerTask:
         except subprocess.SubprocessError:
             # The request may have reached Docker, or the writer may have exited.
             pass
-        if self.docker("inspect", "--format", "{{.State.Status}}", ident) != b"exited":
+        result = self.docker("inspect", "--format", EXIT_STATE, ident)
+        if not re.fullmatch(rb"exited [0-9]+ (true|false)", result):
             raise RuntimeError
+        self.report_writer_exit(result)
         self.release_blocked = False
 
     def cleanup(self):

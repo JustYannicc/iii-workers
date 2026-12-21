@@ -1,4 +1,4 @@
-// run_socket.py translates these child exit codes without forwarding stderr.
+// run_socket.py preserves these exit codes for the host supervisor.
 const ownershipLost = 81;
 const freshnessExpired = 82;
 const shutdownTimedOut = 83;
