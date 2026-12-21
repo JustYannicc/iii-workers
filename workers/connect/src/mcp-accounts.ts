@@ -36,6 +36,7 @@ import {
   guardAnswer,
   loginStart,
   managedList,
+  managedSnapshot,
   put,
   refused,
   removeManaged,
@@ -46,7 +47,7 @@ import {
 import { clearGrant, withoutGrant } from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelFits, nameCollides, serverName, stateOf } from "./mcp-names.ts";
-import { matchesSignIn } from "./mcp-oauth.ts";
+import { matchesSignIn, templateProblem } from "./mcp-oauth.ts";
 import { mayRedirect, originOf } from "./redirects.ts";
 import { mayStart } from "./start-service.ts";
 
@@ -143,7 +144,11 @@ export const owned = Effect.fn("connect.mcpOwned")(function* owned(
   action: "sign_out" | "remove" | "grant"
 ) {
   const server = yield* nameFor(service, label);
-  const record = Option.getOrUndefined(yield* mcpAccounts.get(server));
+  const saved = yield* mcpAccounts.read(server);
+  if (saved._tag === "unreadable") {
+    return yield* refused("cant_check");
+  }
+  const record = saved._tag === "present" ? saved.value : undefined;
   if (
     record !== undefined &&
     (record.service !== service.id || record.url !== service.auth.url)
@@ -151,7 +156,8 @@ export const owned = Effect.fn("connect.mcpOwned")(function* owned(
     return yield* refused("changed");
   }
   const listed = yield* serversList;
-  const mine = findManaged(yield* managedList, server);
+  const { servers, templates } = yield* managedSnapshot;
+  const mine = findManaged(servers, server);
   if (mine === undefined) {
     if (record === undefined) {
       return yield* refused("not_connects");
@@ -161,12 +167,24 @@ export const owned = Effect.fn("connect.mcpOwned")(function* owned(
     }
     // The previous removal may have stopped before confirming the entry was gone.
     if (action === "remove") {
-      return { server, mine };
+      return { server, mine, record };
     }
     return yield* refused("not_connects");
   }
   if (mine.conflict) {
     return yield* refused("set_up_by_hand");
+  }
+  // An interrupted first put can leave the only copy of the old fingerprint in
+  // mcp-client's list for this caller. Use it solely to remove that stale entry.
+  if (mine.stale === true && record === undefined) {
+    if (
+      action !== "remove" ||
+      templates === undefined ||
+      templateProblem(service.id, entryOf(service), templates) !== undefined
+    ) {
+      return yield* refused("changed");
+    }
+    return { server, mine, record };
   }
   // A put can succeed before the local write. Check that entry against the current declaration.
   const fingerprint =
@@ -217,7 +235,11 @@ export const mcpAccountsRemoveLive = implement(mcpAccountsRemove, (input) =>
     const log = yield* EvlogLogger;
     const service = yield* mcpService(input.service);
     log.set({ connect: { mcp_account: input.label, service: service.id } });
-    const { server, mine } = yield* owned(service, input.label, "remove");
+    const { server, mine, record } = yield* owned(
+      service,
+      input.label,
+      "remove"
+    );
     // An entry mcp-client no longer keeps was removed by an earlier try: only confirming is left.
     if (mine !== undefined) {
       // A stale entry is no longer served. managed::remove clears its saved session.
@@ -238,7 +260,9 @@ export const mcpAccountsRemoveLive = implement(mcpAccountsRemove, (input) =>
     if (!(yield* gone(server))) {
       return yield* incomplete(server, "confirm");
     }
-    yield* mcpAccounts.remove(server);
+    if (record !== undefined) {
+      yield* mcpAccounts.remove(server);
+    }
     log.set({ connect: { mcp_step: "removed" } });
     return { removed: true as const };
   })

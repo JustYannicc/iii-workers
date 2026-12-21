@@ -77,7 +77,7 @@ const AccountItem = ({
       <span className="flex flex-wrap gap-2">
         <Button
           aria-label={`Sign in again to ${row.label}`}
-          disabled={busy || !canSignIn}
+          disabled={busy || !canSignIn || row.state === "remove_and_add"}
           onClick={onSignIn}
           size="sm"
           variant={row.state === "sign_in_again" ? "default" : "outline"}
@@ -86,7 +86,7 @@ const AccountItem = ({
         </Button>
         <Button
           aria-label={`Sign out of ${row.label}`}
-          disabled={busy}
+          disabled={busy || row.state === "remove_and_add"}
           onClick={onSignOut}
           size="sm"
           variant="outline"

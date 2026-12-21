@@ -245,6 +245,30 @@ test("each account says its state; only one added here offers Sign in again, Sig
   assert.match(text, /Lowercase letters, digits and dashes, such as work\./u);
 });
 
+test("an account that needs removal offers only Remove until it is added again", () => {
+  const page = draw(
+    {
+      ...ROW,
+      accounts: [
+        {
+          by: "connect",
+          label: "work",
+          server: "cloudflare-work",
+          state: "remove_and_add",
+        },
+      ],
+    },
+    () => ({})
+  );
+  assert.match(
+    page.container.textContent,
+    /Remove this account and add it again/u
+  );
+  assert.equal(page.button("Sign in again to work").disabled, true);
+  assert.equal(page.button("Sign out of work").disabled, true);
+  assert.equal(page.button("Remove work").disabled, false);
+});
+
 test("Add checks the label first, then opens the sign-in in the tab opened in the click", async () => {
   const page = draw(ROW, (id) =>
     id === "connect::mcp-accounts::add"

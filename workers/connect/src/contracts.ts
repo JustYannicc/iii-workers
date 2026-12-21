@@ -2706,6 +2706,7 @@ export const McpAccess = Schema.Struct({
 /** An MCP account's state, from mcp-client's own, said plainly. */
 export const McpAccountState = Schema.Literals([
   "connected",
+  "remove_and_add",
   "sign_in_again",
   "unapproved",
   "config_error",
