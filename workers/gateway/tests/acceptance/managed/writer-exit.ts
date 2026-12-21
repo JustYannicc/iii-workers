@@ -128,14 +128,21 @@ export const writerFiles = (runDir: string, ordinal: number) => {
   mkdirSync(dir, { mode: 0o700 });
   const supervision = path.join(dir, "supervision.json");
   const file = path.join(dir, "operator.json");
+  // Each explicit start is a new run, including a contender for the lease.
+  const runSequence = ordinal + 1;
   writeFileSync(
     supervision,
-    JSON.stringify({ version: 1, runSequence: 1, launchOrdinal: ordinal }),
+    JSON.stringify({
+      version: 1,
+      runSequence,
+      launchOrdinal: 0,
+      previous: null,
+    }),
     { mode: 0o400 }
   );
   const current = () => {
     const result = read(dir);
-    return result?.launchOrdinal === ordinal && result.runSequence === 1
+    return result?.launchOrdinal === 0 && result.runSequence === runSequence
       ? result
       : undefined;
   };

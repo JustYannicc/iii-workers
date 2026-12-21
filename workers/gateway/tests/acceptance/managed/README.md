@@ -36,7 +36,7 @@ pnpm exec node workers/gateway/tests/acceptance/managed/run.ts renewal
 
 Each attempt runs `workers/pools/src/index.ts` directly. The test preload supplies a synthetic Linux identity and peer decision through the existing startup arguments on a private socket. It requires the harness environment and the scratch engine. The worker starts its own watchdog, handles signals and launches its quota sampler without the preload. These drills do not exercise the container launcher, its grace periods or its restart policy.
 
-Each launch gets its own supervision counters and private `operator.json`. The harness calls the [operator reader](../../../../../examples/pool-runtime/managed/signals.py) at readiness and on exit. With UID 10002 it runs the packaged CLI. Other native users run the same `check_writer` with the local effective UID. File ownership, modes, schema and freshness checks still apply. Proof of the packaged UID and CLI requires the hosted Linux harness.
+Each explicit start gets the launcher’s first-launch record with a new `runSequence`, `launchOrdinal` zero and `previous` null. Its private `operator.json` must match both counters. The harness calls the [operator reader](../../../../../examples/pool-runtime/managed/signals.py) at readiness and on exit. With UID 10002 it runs the packaged CLI. Other native users run the same `check_writer` with the local effective UID. File ownership, modes, schema and freshness checks still apply. Proof of the packaged UID and CLI requires the hosted Linux harness.
 
 | Writer | Required outcome |
 | --- | --- |
