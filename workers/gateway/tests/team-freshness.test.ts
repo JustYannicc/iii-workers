@@ -211,3 +211,13 @@ test.each(["before", "during"])(
     );
   }
 );
+
+test("recheck itself refuses freshness lost while Access was answering", async () => {
+  const { authorize, calls } = fixture(undefined, undefined, {
+    fresh: (seen) => seen.length < 2,
+  });
+  const { signal } = new AbortController();
+  const session = await authorize(randomUUID(), signal);
+  await assert.rejects(session.recheck(signal), { name: "StaleOwnerError" });
+  assert.deepEqual(calls, ["authorize", "admission"]);
+});

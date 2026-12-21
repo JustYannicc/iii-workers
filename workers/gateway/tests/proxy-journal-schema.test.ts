@@ -176,9 +176,9 @@ test("managed startup refuses split lease and route schemas before creating or r
         liveHolds: countHolds,
         drainMs: 200,
       };
+      const create = yield* Effect.result(accountAudit(first, drain));
       assert.ok(
-        (yield* Effect.flip(accountAudit(first, drain))) instanceof
-          AccountBlocked
+        create._tag === "Failure" && create.failure instanceof AccountBlocked
       );
       assert.deepEqual(
         yield* sql`SELECT schemaname FROM pg_tables WHERE tablename='pool_account_audit'`,
@@ -191,9 +191,9 @@ test("managed startup refuses split lease and route schemas before creating or r
       });
       yield* release(first);
       const next = yield* acquire(first.pool, randomUUID(), 60_000);
+      const recover = yield* Effect.result(accountAudit(next, drain));
       assert.ok(
-        (yield* Effect.flip(accountAudit(next, drain))) instanceof
-          AccountBlocked
+        recover._tag === "Failure" && recover.failure instanceof AccountBlocked
       );
       assert.deepEqual(
         yield* sql`SELECT phase,outcome FROM public.pool_account_audit`,
