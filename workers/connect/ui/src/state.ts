@@ -33,6 +33,7 @@ import {
   listClients,
   listConnections,
   keeperSettingsChanged,
+  stepsWorkersChanged,
   listSiteIcons,
   siteIconsChanged,
   mcpClientsCreate,
@@ -178,10 +179,15 @@ export const snapshot = consoleRuntime.atom((get) => {
   );
 });
 
-/** Re-read installed status if the keeper chosen in secrets changes. */
+// The sign-in steps and installed apps share one observer. Keep account and
+// settings changes independent if the console refuses worker events.
+export const workersChanged = consoleRuntime.atom(
+  changes([stepsWorkersChanged])
+);
 const settingsChanged = consoleRuntime.atom(changes([keeperSettingsChanged]));
 export const installed = consoleRuntime.atom((get) => {
   get(settingsChanged);
+  get(workersChanged);
   return inWords(call(listConnections, {}, READ)).pipe(
     Effect.map(({ workers }) => workers)
   );
