@@ -65,6 +65,18 @@ export const hasManagedSettings = (env: NodeJS.ProcessEnv) =>
   );
 
 export const gatewayMode = (env: NodeJS.ProcessEnv) => {
+  if (env.GATEWAY_MODE === "managed") {
+    if (
+      env.ACCESS_PORT !== undefined ||
+      Object.keys(env).some((key) => key.startsWith("POOL_"))
+    ) {
+      throw refuse("managed mode does not accept team settings");
+    }
+    return "managed";
+  }
+  if (Object.keys(env).some((key) => key.startsWith("GATEWAY_MANAGED_"))) {
+    throw refuse("managed settings require GATEWAY_MODE=managed");
+  }
   if (env.GATEWAY_MODE === "team") {
     return "team";
   }
@@ -73,7 +85,7 @@ export const gatewayMode = (env: NodeJS.ProcessEnv) => {
     throw refuse(`${stray} is set, which needs GATEWAY_MODE=team`);
   }
   if (env.GATEWAY_MODE !== undefined && env.GATEWAY_MODE !== "personal") {
-    throw refuse("GATEWAY_MODE must be team or personal");
+    throw refuse("GATEWAY_MODE must be personal, team or managed");
   }
   return "personal";
 };

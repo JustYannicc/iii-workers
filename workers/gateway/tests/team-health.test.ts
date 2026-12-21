@@ -16,11 +16,11 @@ import type { StatusView as View } from "watch/report";
 // The Watch worker's own failure and handler; its package exports neither.
 import { StatusUnavailable } from "../../watch/src/status-unavailable.ts";
 import { statusLive } from "../../watch/src/status.ts";
+import { notConfigured } from "../src/team-pool.ts";
 import {
   TeamNotConfigured,
   UnexpectedTeamAnswer,
 } from "../src/team/panels-contract.ts";
-import { notConfigured } from "../src/team/pending-sources.ts";
 import { configured, worldOf } from "./team-world.ts";
 
 const AT = Date.UTC(2026, 11, 14, 12, 0);

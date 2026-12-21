@@ -45,6 +45,19 @@ test("personal streams retain their own 25 minute default and four hour limit", 
   assert.throws(() => decode({ streamTotalMinutes: 241 }));
 });
 
+for (const mode of [undefined, "personal", "team"]) {
+  const env = mode === undefined ? {} : { GATEWAY_MODE: mode };
+  test.each([
+    ["GATEWAY_MANAGED_SOCKET", "/run/example.sock"],
+    ["GATEWAY_MANAGED_LOCAL_UID", "123"],
+    ["GATEWAY_MANAGED_PEER_UID", "456"],
+    ["GATEWAY_MANAGED_PEER_GID", "789"],
+  ] as const)(`${mode ?? "default"} mode refuses %s`, (setting, value) => {
+    assert.throws(() => gatewayMode({ ...env, [setting]: value }));
+    assert.throws(() => gatewayMode({ ...env, [setting]: "" }));
+  });
+}
+
 test("personal is the default, team startup cannot silently fall back", () => {
   assert.equal(gatewayMode({}), "personal");
   assert.equal(gatewayMode({ POOL_SIZE: "1" }), "personal");

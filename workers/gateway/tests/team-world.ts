@@ -14,10 +14,10 @@ import { IIIWorker } from "iii-effect/client";
 import { onTestFinished } from "vitest";
 import { status } from "watch/contracts";
 
+import { TeamPool } from "../src/team-pool.ts";
 import { teamHealthLive } from "../src/team/panel-health.ts";
 import { teamHealth } from "../src/team/panels-contract.ts";
 import type { StatusView } from "../src/team/panels-contract.ts";
-import { TeamPool } from "../src/team/pending-sources.ts";
 
 const asSent = Schema.toCodecJson(Schema.Unknown);
 

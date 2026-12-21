@@ -1,10 +1,10 @@
 # gateway
 
-This build serves personal traffic. Leave `GATEWAY_MODE` unset or set it to `personal`. The worker refuses to start with team gateway settings such as `ACCESS_PORT`, `POOL_NAME`, `POOL_LISTEN`, `POOL_ACCOUNTS_FILE`, `POOL_SECRETS_BACKEND`, `POOL_AUDIT_HEALTH` or `POOL_USAGE_HEALTH`, even if the mode is omitted. This prevents shared model traffic from entering personal usage history.
+Personal mode is the default. Leave `GATEWAY_MODE` unset or set it to `personal`. For the [managed front door](#managed-front-door), set it to `managed`. The separate team runtime still uses `team`, which this entry point refuses. The worker refuses to start with team gateway settings such as `ACCESS_PORT`, `POOL_NAME`, `POOL_LISTEN`, `POOL_ACCOUNTS_FILE`, `POOL_SECRETS_BACKEND`, `POOL_AUDIT_HEALTH` or `POOL_USAGE_HEALTH`, even if the mode is omitted. This prevents shared model traffic from entering personal usage history.
 
 **Where it sits.** iii's `llm-router` and `provider-*` workers are the model layer; this worker does not replace them. The front door is the address their requests go to: a provider's `api_url`. So any worker that calls `router::*`, one pulled from the registry included, gets the subscriptions behind CLIProxyAPI without being changed.
 
-The model front door for an iii engine, in front of CLIProxyAPI. [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
+In personal mode the model front door sits in front of [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI).
 
 - **The front door** listens on an address of its own and relays model traffic to the proxy, its bodies byte for byte: the model routes (`/v1/…`, `/v1beta/…`), including HTTP streams and, for uncapped keys, WebSockets. Nothing else the proxy serves is relayed. iii's `llm-router` providers, coding tools and other programs call it as they would call the proxy, so nothing on the engine signs in to a subscription itself. Each relayed request is recorded as one call of `gateway::turn`, with the caller, model, outcome, timings and tokens, never the text.
 - **Reads** of the proxy's management API: the subscription accounts it holds, how much of every account's limits is used and when they reset, the models it serves, and the requests each account served. GET only; nothing here can change a proxy.
@@ -252,9 +252,23 @@ The gateway keeps the latest result for each instance and vendor at `latest/<ins
   - `status`: `runs-dry`, or `lasts` (no use, or more than 14 days at this pace), or `unknown` (fewer than two readings 20 minutes apart).
 - **Accuracy.** It is a straight line through the recent pace: a burst of use pulls `dryAt` closer, a quiet hour pushes it out.
 
+## Managed front door
+
+Set `GATEWAY_MODE=managed` only when a separate managed worker owns model admission, routing, usage and access. The Models page shows team health even during an outage. Personal history, key caps, balancing and proxy management do not run in this mode. The gateway never switches to a personal proxy.
+
+Use Linux with an executable `/usr/bin/python3` and the [unix-peer socket layout](../../packages/unix-peer). Give the gateway an absolute socket path in `GATEWAY_MANAGED_SOCKET`, its own numeric UID in `GATEWAY_MANAGED_LOCAL_UID`, the worker's distinct UID in `GATEWAY_MANAGED_PEER_UID` and the shared primary GID in `GATEWAY_MANAGED_PEER_GID`. Use positive decimal IDs. Keep `caps` and `instances` empty and omit `GATEWAY_INSTANCES`, `ACCESS_PORT` and all `POOL_*` variables. Only managed mode accepts `GATEWAY_MANAGED_*` settings. A peer check confirms the local connection identity. Both services must trust the host.
+
+The same listener serves model requests and WebSocket upgrades, including model discovery. Each handover uses a fresh verified connection. Model bodies are limited to 8 MiB. The gateway streams the worker's response and never records a personal turn. A managed request records only its class, status, duration and managed flag. The personal `/v1/iii` routes return 404.
+
+Only exact POST targets in the [shared route table](../../packages/managed-contract/src/routes.ts) are eligible for access and pool administration. Send JSON with one content length and no query string. The worker decides which operations are available. A failed connection before sending returns 503 with `Retry-After`. After a write, a lost control reply returns 502 because the operation may have completed. The gateway never retries.
+
+Control requests share 32 connections with at most four per peer. The default peer is the direct client, grouping IPv6 clients by /64. Set `GATEWAY_MANAGED_HOST_IPV6_RANGE` to a host-assigned IPv6 CIDR to count its clients individually. Administrator starts also share a /48 limit. Behind a proxy clients share limits unless `GATEWAY_MANAGED_TRUSTED_HOP` names the proxy's exact IP and it appends the client address to `X-Forwarded-For`. Only that hop's rightmost entry is used.
+
+`GET /livez` checks the process. `GET /readyz` returns a single `ready` boolean and status 200 or 503. The gateway polls `pools::status` every five seconds with a two-second timeout. Failed, incompatible or older-than-ten-second readings stop handover. A ready response also requires a successful peer check. Readiness grants no access.
+
 ## The front door
 
-It listens on `listen` and relays every request to the first instance's `trafficUrl` (else its `url`):
+In personal mode it listens on `listen` and relays every request to the first instance's `trafficUrl` (else its `url`):
 
 - **Model routes only.** It relays a request whose path is a plain path under `/v1/` or `/v1beta/` (OpenAI's and Anthropic's routes, Gemini's), and answers anything else with 404 itself: the proxy's management API and page and its sign-in callbacks stay at the proxy's own address, so whoever reaches the front door reaches models and nothing more, even holding the proxy's management key. A path with a `.` or `..` segment, an empty segment or percent-encoding is refused too, so no spelling of another route gets through, and so are a target in absolute form (`http://example.com/…`) and `CONNECT`. Under `/v1/` it refuses what CLIProxyAPI serves there that is no model call through the front door: `/v1/tunnel` (a WebSocket relay between peers) and the realtime and live routes (`/v1/realtime…`, `/v1/live…`, some of which mint a short-lived key), which stay at the proxy's own address. A refused request never opens a connection to the proxy.
 - **The door builds the request it sends.** Never a copy of the caller's: `GET` or `POST` only (any other method gets 405), the checked path and query, and only headers on an allowlist of names: the key (`Authorization`, `x-api-key`), content negotiation, the vendors' version and feature headers (`anthropic-*`, `openai-*`, `x-codex-*`, `x-openai-*`, `x-goog-*`, `x-stainless-*`) and the session ids below. Anything else, a caller's `Connection`, `Forwarded`, `X-Forwarded-*` or `X-Real-IP` among them, is not sent, and `Host` is the proxy's. The door decides the framing: a `GET` carries no body (one with a body gets 400), a `POST`'s body goes on with the door's own `Content-Length` or chunks, framing stated two ways gets 400, and a caller's `Connection` header removes nothing. Every request goes to the proxy on a connection of its own, so nothing one caller sends reaches the proxy on another's.
