@@ -134,7 +134,8 @@ export const refusalWords = (
  */
 export const openInTab = async (
   browser: Opener,
-  ask: () => Promise<string>
+  ask: () => Promise<string>,
+  onStart?: () => () => void
 ): Promise<void> => {
   const tab = browser.open("", "_blank");
   if (tab === null) {
@@ -145,6 +146,8 @@ export const openInTab = async (
   }
   tab.opener = null;
   try {
+    // Track the request only once the browser has opened the tab.
+    const finishStart = onStart?.();
     // Managed accounts open the provider's OAuth address directly.
     const where = signInAddress(await ask(), browser.host);
     if ("why" in where) {
@@ -156,6 +159,7 @@ export const openInTab = async (
       });
     }
     tab.location.replace(where.href);
+    finishStart?.();
   } catch (error) {
     tab.close();
     throw error;

@@ -165,27 +165,25 @@ export const McpAccountsCard = ({
     if (label === null || !canSignIn || busy) {
       return;
     }
-    const started = onStart?.();
     const tab = openTab();
     void run(async () => {
       await openInTab(
         tab,
-        async () => await add({ label, service: service.id })
+        async () => await add({ label, service: service.id }),
+        onStart
       );
-      started?.();
       setTyped("");
       return `Added ${label}. Finish signing in to ${service.name} in the new tab.`;
     });
   };
   const signInAgain = (label: string) => {
-    const started = onStart?.();
     const tab = openTab();
     void run(async () => {
       await openInTab(
         tab,
-        async () => await signIn({ label, service: service.id })
+        async () => await signIn({ label, service: service.id }),
+        onStart
       );
-      started?.();
       return `Sign in to ${label} in the new tab.`;
     });
   };
