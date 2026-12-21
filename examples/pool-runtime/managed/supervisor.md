@@ -31,7 +31,7 @@ The launcher copies inputs into a new task directory, mounts separate read-only 
 
 ## 3. Start one task
 
-Run as root. Both start commands share one nonblocking host lock, regardless of the pool name, release or task directory. Reserve `/var/lib/managed-pool` on persistent local storage with a physical, root-owned parent. The launcher creates the directory with mode 0700 and keeps `host.lock` and `control.json` there with mode 0600. Keep this directory separate from the release, inputs, task and every service bind. Keep the same Docker daemon and client configuration through recovery. Never replace the lock file or delete the directory to unblock a start.
+Run as root. Both start commands share one nonblocking host lock, regardless of the pool name, release or task directory. Reserve `/var/lib/managed-pool` on persistent local storage with a physical, root-owned parent. The launcher creates the directory with mode 0700 and keeps `host.lock` and `control.json` there with mode 0600. Keep this directory separate from the release, inputs, task and every service bind. Use explicit binds for persistent engine storage and tmpfs for its scratch space. Only the three socket volumes in the overlay may be named volumes. Keep the same Docker daemon and client configuration through recovery. Never replace the lock file or delete the directory to unblock a start.
 
 The lock protects one dedicated host. Keep other hosts fenced from its stores and use the launcher for every start. A database lease cannot exclude an old process from the vault or engine files. A busy lock refuses immediately. Even after a reboot, an active or blocked record requires [manual reconciliation](#5-reconcile-a-blocked-host).
 

@@ -236,7 +236,7 @@ def main(argv=None):
         if not all(host_control.outside_control(path) for path in
                    (HERE.parent, options.base, options.task, options.inputs)):
             sys.exit("Keep the release, base, task and inputs separate from managed host control.")
-        with host_control.running(driver.project) as stopped:
+        with host_control.running(driver.project) as run:
             print("Managed task project", driver.project, flush=True)
             try:
                 result = supervise(driver, stopping, options.drain_ms)
@@ -246,7 +246,7 @@ def main(argv=None):
                 except Exception:
                     sys.exit("Task cleanup failed. Check project containers and private volumes.")
             if result == 0:
-                stopped()
+                run.stopped()
             else:
                 print("Managed host blocked. Verify shutdown and reconcile before starting again.",
                       file=sys.stderr)

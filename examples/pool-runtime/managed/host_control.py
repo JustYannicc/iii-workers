@@ -152,6 +152,21 @@ def locked(*, initialize=False):
         yield directory, record
 
 
+class Run:
+    """Available only to the supervisor holding the host lock."""
+
+    def __init__(self, record):
+        self.run_sequence = record["runSequence"]
+        self.launch_ordinal = record["launchOrdinal"]
+        self.recovered = record["recovered"]
+        self._clean = False
+
+    def stopped(self):
+        """Confirm cleanup after a successful shutdown, before final publication."""
+        require_empty_host()
+        self._clean = True
+
+
 @contextmanager
 def running(project):
     # An advisory lock disappears on process death. The active record must
@@ -165,21 +180,15 @@ def running(project):
                   "launchOrdinal": 0, "launches": 0,
                   "recovered": previous["recovered"] if previous else 0}
         write(directory, record)
-        clean = False
+        run = Run(record)
+        state = "blocked"
         try:
             require_empty_host()
-
-            def stopped():
-                nonlocal clean
-                require_empty_host()
-                clean = True
-
-            yield stopped
-        except BaseException:
-            clean = False
-            raise
+            yield run
+            if run._clean:
+                state = "stopped"
         finally:
-            write(directory, {**record, "state": "stopped" if clean else "blocked"})
+            write(directory, {**record, "state": state})
 
 
 def acknowledge(project):
