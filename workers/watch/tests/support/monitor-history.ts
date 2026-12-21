@@ -186,7 +186,7 @@ export const task = (token: Generation): Monitor => ({
   ...monitorOptions(parsed, pool, configFile, [healthFile]),
 });
 
-const services = Layer.mergeAll(
+export const services = Layer.mergeAll(
   settings.of({ reserve: 0.2, failureRate: 0.05, retentionDays: 36 }),
   testLayer({ name: "watch" })
 );

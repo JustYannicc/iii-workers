@@ -13,7 +13,12 @@ export const readSlot = () => {
           return Effect.fail(busy);
         }
         return slot
-          .withPermitsIfAvailable(1)(read)
+          .withPermitsIfAvailable(1)(
+            // The scheduler may have yielded since the first check.
+            Effect.suspend((): Effect.Effect<A, E | B, R> =>
+              monitors > 0 ? Effect.fail(busy) : read
+            )
+          )
           .pipe(
             Effect.flatMap((result) =>
               Option.isSome(result)

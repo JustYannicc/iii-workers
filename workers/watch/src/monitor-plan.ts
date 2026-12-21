@@ -1,7 +1,9 @@
 import { Effect, Schema } from "effect";
+import { SqlError } from "effect/sql";
 
 import type { WatchUnavailable } from "./failure.ts";
 import { exceedsBudget } from "./projection.ts";
+import type { PlanningCutoff } from "./queries.ts";
 import { plan } from "./queries.ts";
 import { Projection } from "./report.ts";
 import type { PlanTooLarge } from "./stored-reading.ts";
@@ -19,7 +21,10 @@ export class PlanTimeout extends Schema.TaggedError<PlanTimeout>()(
   {}
 ) {}
 
-export type MonitorRead = (limit: number | null) => Effect.Effect<
+export type MonitorRead = (
+  limit: number | null,
+  cutoff: PlanningCutoff
+) => Effect.Effect<
   {
     readonly projection: Projection;
     readonly breaches: ReadonlySet<string>;
@@ -42,8 +47,14 @@ export const alarmEvidence = (
   };
 };
 
-export const monitorPlan = (limit: number | null) =>
-  plan({ teamSizes: [] }, "scheduled").pipe(
+export const monitorPlan = (limit: number | null, cutoff: PlanningCutoff) =>
+  plan({ teamSizes: [] }, "scheduled", cutoff).pipe(
+    Effect.mapError((failure) =>
+      SqlError.isSqlError(failure) &&
+      failure.reason._tag === "StatementTimeoutError"
+        ? new PlanTimeout()
+        : failure
+    ),
     Effect.map(({ projection, breaches }) =>
       alarmEvidence(projection, breaches, limit)
     )

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Worker } from "node:worker_threads";
 
-import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Layer, Redacted, References } from "effect";
 import type { WideEvent } from "evlog";
 import { call, eventText, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
@@ -13,6 +13,7 @@ import { monitorThread, threadRead } from "../src/forecast-thread.ts";
 import { gaugesLive } from "../src/gauges.ts";
 import { readSlot } from "../src/read-slot.ts";
 
+const cutoff = { through: 2000, capture: 1000 };
 const marker = "planted-private-field";
 const database = Redacted.make(marker);
 const empty = { asOf: null, enrolled: null, stages: [] };
@@ -75,6 +76,47 @@ test("a waiting tick owns the handoff even if an administrator keeps asking", as
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(tick);
       assert.deepEqual(yield* gaugesRead, { providers: [] });
+    })
+  );
+});
+
+test("a page yielding between the priority check and acquisition cannot overtake a tick", async () => {
+  // Sweep the operations around admission. A yield on either side of
+  // the permit check must deny the second page during the handoff.
+  await Effect.runPromise(
+    Effect.gen(function* sweep() {
+      for (let budget = 2; budget <= 12; budget += 1) {
+        const slot = readSlot();
+        const order: string[] = [];
+        yield* Effect.gen(function* race() {
+          const first = yield* Effect.forkChild(
+            slot.page(Effect.never, "busy"),
+            {
+              startImmediately: true,
+            }
+          );
+          const other = yield* Effect.forkChild(
+            slot
+              .page(
+                Effect.sync(() => order.push("page")),
+                "busy"
+              )
+              .pipe(
+                Effect.provideService(References.MaxOpsBeforeYield, budget),
+                Effect.ignore
+              ),
+            { startImmediately: true }
+          );
+          const tick = yield* Effect.forkChild(
+            slot.monitor(Effect.sync(() => order.push("tick"))),
+            { startImmediately: true }
+          );
+          yield* Fiber.interrupt(first);
+          yield* Fiber.join(other);
+          yield* Fiber.join(tick);
+        });
+        assert.equal(order[0], "tick");
+      }
     })
   );
 });
@@ -161,7 +203,7 @@ test("a real heap limit fails one read with fixed words and releases the slot af
     /planted-private-field|ERR_WORKER|heap limit/u
   );
   const result = await Effect.runPromise(
-    monitorThread(database, reply, slot)(null)
+    monitorThread(database, reply, slot)(null, cutoff)
   );
   assert.deepEqual(result.breaches, new Set(["example"]));
   assert.equal(
@@ -185,12 +227,12 @@ test("a timed out plan exits before another read starts", async () => {
     return worker;
   };
   const failure = await Effect.runPromise(
-    Effect.flip(monitorThread(database, slow, slot, "10 millis")(null))
+    Effect.flip(monitorThread(database, slow, slot, "10 millis")(null, cutoff))
   );
   assert.equal(failure._tag, "PlanTimeout");
   assert.ok(exited);
   const next = await Effect.runPromise(
-    monitorThread(database, reply, slot)(null)
+    monitorThread(database, reply, slot)(null, cutoff)
   );
   assert.deepEqual(next.projection, empty);
 });
@@ -205,7 +247,9 @@ const oversizedThread = (data: ForecastData) =>
 
 test("an excessive effective heap ceiling refuses before opening the connection", async () => {
   const failed = await Effect.runPromise(
-    Effect.flip(monitorThread(database, oversizedThread, readSlot())(null))
+    Effect.flip(
+      monitorThread(database, oversizedThread, readSlot())(null, cutoff)
+    )
   );
   assert.equal(failed._tag, "PlanTooLarge");
 });
