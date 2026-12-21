@@ -95,9 +95,14 @@ func TestSharedDeparture(t *testing.T) {
 					if _, err = b.swap(ctx, raw, c, signIn); err != nil {
 						t.Fatal("replacement failed")
 					}
+					time.Sleep(time.Second)
+					if !b.probe(ctx).usable() {
+						t.Fatal("replacement did not read positive")
+					}
+					checkAdmission(t, b, true)
 				}
 				checkAdmission(t, a, false)
-				time.Sleep(44 * time.Second)
+				time.Sleep(45*time.Second - time.Since(time.UnixMilli(a.reading.ObservedAt)))
 				a.probe(ctx)
 				checkAdmission(t, a, mode != "idle")
 				time.Sleep(16 * time.Second)
@@ -141,6 +146,12 @@ func TestSharedIncompatiblePeer(t *testing.T) {
 				t.Fatal("inconsistent reset was hidden")
 			}
 		}
+		if !b.forget(t.Context()) {
+			t.Fatal("forget failed")
+		}
+		f.store.data[b.Account] = "pool-v1.empty." + strings.Repeat("b", 64)
+		checkAdmission(t, b, false)
+		checkAdmission(t, a, true)
 	})
 }
 
