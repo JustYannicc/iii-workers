@@ -1,3 +1,4 @@
+import type { ManagedStartupReporter } from "./config-error.ts";
 // Only workers/pools may import the gateway/managed entry point.
 import type { TeamConfig } from "./config.ts";
 import type { PoolService } from "./managed-service.ts";
@@ -15,6 +16,10 @@ export type {
   WriterFault,
   WriterRecorder,
 } from "./writer-signals.ts";
+export type {
+  ManagedStartupCode,
+  ManagedStartupReporter,
+} from "./config-error.ts";
 export { auditService } from "./audit-delivery.ts";
 export {
   draftInventory,
@@ -65,6 +70,7 @@ export const readStatus = async (
 export interface ManagedDoor {
   readonly read: (env: NodeJS.ProcessEnv) => TeamConfig;
   readonly open: Opener;
+  readonly reportRefusal?: ManagedStartupReporter;
 }
 
 export const managedTeam = (
@@ -75,7 +81,14 @@ export const managedTeam = (
   const status = statusHolder();
   return {
     status,
-    layer: managedLayer(door.read, () => door.open, status, service, observe),
+    layer: managedLayer(
+      door.read,
+      () => door.open,
+      status,
+      service,
+      observe,
+      door.reportRefusal
+    ),
   };
 };
 

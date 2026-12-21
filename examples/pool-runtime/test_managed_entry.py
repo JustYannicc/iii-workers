@@ -142,15 +142,15 @@ class ManagedEntry(unittest.TestCase):
         self.assertNotIn("stop", [row[0] for row in events])
 
     def test_writer_status_survives_child_output_suppression(self):
-        for code in (81, 82, 83):
+        for code in (*range(70, 79), 81, 82, 83, 130):
             for stopping in (True, False):
                 with self.subTest(code=code, stopping=stopping), redirect_stderr(StringIO()) as error:
                     result, _, _ = self.run_entry("pools", finish=stopping, code=code)
                     self.assertEqual(result, code)
                     self.assertEqual(error.getvalue(), "")
 
-    def test_real_child_watchdog_exit_reaches_container_entrypoint(self):
-        for code in (81, 82, 83):
+    def test_real_child_reserved_exit_reaches_container_entrypoint(self):
+        for code in (*range(70, 79), 81, 82, 83, 130):
             with (
                 self.subTest(code=code),
                 patch.object(run_socket.socket_access, "prepare"),
@@ -163,7 +163,7 @@ class ManagedEntry(unittest.TestCase):
                 self.assertEqual(run_socket.launch("pools", register=lambda *_: None), code)
 
     def test_other_exits_do_not_report_a_writer_timeout(self):
-        for role, code in (("proxy", 81), ("pools", 130), ("pools", -9)):
+        for role, code in (("proxy", 81), ("proxy", 130), ("pools", 131), ("pools", -9)):
             with self.subTest(role=role, code=code), redirect_stderr(StringIO()) as error:
                 result, _, _ = self.run_entry(role, code=code)
                 self.assertEqual(result, 1)

@@ -289,7 +289,8 @@ def main():
     tests = ("test_managed_supervision.py", "test_managed_launch.py", "test_managed_grace.py",
              "test_managed_entry.py", "test_managed_task.py", "test_managed_apps.py", "test_managed_engine.py",
              "test_managed_commands.py", "test_managed_release.py", "test_managed_host_control.py",
-             "test_managed_signals.py", "test_shutdown.py")
+             "test_managed_signals.py", "test_shutdown.py",
+             "test_managed_host_probes.py", "test_managed_host_signals.py")
     yaml_tests = ("test_assemble.py", "test_offline_stock.py", "test_runtime.py", "test_managed_layout.py")
     # ci.yml runs the helper tests separately before preparing the engine.
     listed = {*tests, *yaml_tests, "test_helper_faults.py"}

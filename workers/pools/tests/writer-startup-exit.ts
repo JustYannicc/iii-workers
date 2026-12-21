@@ -7,8 +7,18 @@ import { runWriter } from "../src/writer-main.ts";
 runWriter((observe) =>
   Layer.effectDiscard(
     Effect.gen(function* startup() {
-      yield* observe(undefined);
-      if (process.argv.at(2) === "lease") {
+      const signals = yield* observe(undefined);
+      const action = process.argv.at(2);
+      if (action === "create") {
+        return yield* new WriterLeaseUnavailable({
+          step: "create_lease_table",
+          kind: "denied",
+        });
+      }
+      if (action === "fault-and-lease") {
+        signals.fault("lease_lost");
+      }
+      if (action === "lease" || action === "fault-and-lease") {
         return yield* new WriterLeaseUnavailable({
           step: "acquire",
           kind: "timeout",

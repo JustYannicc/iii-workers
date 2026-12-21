@@ -132,11 +132,11 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
                 failed = True
         if old_mask is not None:
             os.umask(old_mask)
-    # Packaged services have logging disabled. Preserve only the writer's
-    # reserved watchdog statuses for the host to inspect before cleanup.
+    # Packaged services have logging disabled. Preserve only typed managed
+    # Pools refusals and the established watchdog statuses for host inspection.
     if role == "pools" and process is not None:
         code = process.poll()
-        if code in (81, 82, 83):
+        if code is not None and (70 <= code <= 78 or code in (81, 82, 83, 130)):
             return code
     return 1 if failed else 0
 

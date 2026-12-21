@@ -2,7 +2,9 @@ import { Data, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
-class GrantsUnavailable extends Data.TaggedError("GrantsUnavailable") {}
+export class GrantsUnavailable extends Data.TaggedError("GrantsUnavailable")<{
+  readonly reason: "layout" | "database";
+}> {}
 
 // A runtime that started without a grant store does not coordinate grants.
 // Never let one appear under it, even outside the search path: run on
@@ -16,11 +18,15 @@ export const requireNoGrantStore = Effect.gen(function* checkGrantStore() {
       AND NOT pg_catalog.pg_is_other_temp_schema(c.relnamespace)
   ) AS found`;
   if (row?.found !== false) {
-    return yield* Effect.fail(new GrantsUnavailable());
+    return yield* Effect.fail(new GrantsUnavailable({ reason: "layout" }));
   }
 }).pipe(
   privateSql,
-  Effect.mapError(() => new GrantsUnavailable())
+  Effect.mapError((failure) =>
+    failure instanceof GrantsUnavailable
+      ? failure
+      : new GrantsUnavailable({ reason: "database" })
+  )
 );
 
 /**
@@ -53,12 +59,16 @@ export const findGrantStore = Effect.gen(function* locateGrantStore() {
     WHERE c.relname IN ('watch_grant_attempts', 'watch_grant_decisions', 'watch_grant_feed')
       AND NOT pg_catalog.pg_is_other_temp_schema(c.relnamespace)`;
   if (row?.elsewhere !== false || (row.found && !row.attempts)) {
-    return yield* Effect.fail(new GrantsUnavailable());
+    return yield* Effect.fail(new GrantsUnavailable({ reason: "layout" }));
   }
   return row.found;
 }).pipe(
   privateSql,
-  Effect.mapError(() => new GrantsUnavailable())
+  Effect.mapError((failure) =>
+    failure instanceof GrantsUnavailable
+      ? failure
+      : new GrantsUnavailable({ reason: "database" })
+  )
 );
 
 // A feed mark means a router has already read both stores. The journal
@@ -74,6 +84,6 @@ export const requirePriorJournal = Effect.gen(function* checkJournal() {
       WHERE f.oid = pg_catalog.to_regclass('watch_grant_feed')
         AND j.relname = 'pool_account_audit' AND j.relkind IN ('r','p')) AS ready`;
   if (row?.ready !== true) {
-    return yield* Effect.fail(new GrantsUnavailable());
+    return yield* Effect.fail(new GrantsUnavailable({ reason: "layout" }));
   }
 });

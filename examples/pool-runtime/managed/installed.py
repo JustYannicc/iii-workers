@@ -1,5 +1,6 @@
 """Run a verified managed release on a dedicated Linux ARM64 host."""
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -53,29 +54,43 @@ def engine_mounts(root, backend):
     return mounts
 
 
+class InvalidStart(ValueError):
+    pass
+
+
+@contextmanager
+def checking(code):
+    try:
+        yield
+    except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError, RecursionError):
+        raise InvalidStart(code) from None
+
+
 def base(images, backend, root, origin, limits):
-    url = urlsplit(origin)
-    require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
-    port = "" if url.port in (None, 443) else f":{url.port}"
-    require(origin == f"{url.scheme}://{url.hostname}{port}" and url.port != 0)
-    require(set(limits) == set(SERVICES))
-    services = {}
-    for name in SERVICES:
-        size = limits[name]
-        require(set(size) == {"cpus", "memoryMiB"}
-                and type(size["cpus"]) in (int, float) and 0.01 <= size["cpus"] <= 1024
-                and type(size["memoryMiB"]) is int and size["memoryMiB"] > 0)
-        service = {"init": True, "cpus": size["cpus"], "mem_limit": str(size["memoryMiB"]) + "m",
-                   "logging": {"driver": "none"}}
-        services[name] = service
-        if name == "pools":
-            # compose.yaml supplies the digest, identity and capabilities.
-            service["environment"] = {"POOL_SECRETS_BACKEND": backend, "POOL_CONSOLE_ORIGIN": origin}
-            continue
-        service.update(image=images[name], read_only=True, cap_drop=["ALL"],
-                       security_opt=["no-new-privileges:true"])
-        if name not in ("proxy", "gateway"):
-            service["user"] = "10001:10001"
+    with checking("origin_invalid"):
+        url = urlsplit(origin)
+        require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
+        port = "" if url.port in (None, 443) else f":{url.port}"
+        require(origin == f"{url.scheme}://{url.hostname}{port}" and url.port != 0)
+    with checking("limits_invalid"):
+        require(set(limits) == set(SERVICES))
+        services = {}
+        for name in SERVICES:
+            size = limits[name]
+            require(set(size) == {"cpus", "memoryMiB"}
+                    and type(size["cpus"]) in (int, float) and 0.01 <= size["cpus"] <= 1024
+                    and type(size["memoryMiB"]) is int and size["memoryMiB"] > 0)
+            service = {"init": True, "cpus": size["cpus"], "mem_limit": str(size["memoryMiB"]) + "m",
+                       "logging": {"driver": "none"}}
+            services[name] = service
+            if name == "pools":
+                # compose.yaml supplies the digest, identity and capabilities.
+                service["environment"] = {"POOL_SECRETS_BACKEND": backend, "POOL_CONSOLE_ORIGIN": origin}
+                continue
+            service.update(image=images[name], read_only=True, cap_drop=["ALL"],
+                           security_opt=["no-new-privileges:true"])
+            if name not in ("proxy", "gateway"):
+                service["user"] = "10001:10001"
     services["engine"].update(
         volumes=engine_mounts(root, backend),
         # Compose locks its cache and materializes the pinned executables in the project.
@@ -145,9 +160,10 @@ def main():
     destination.add_argument("--check", action="store_true", help="check the snapshot without writing a file")
     destination.add_argument("--output", type=Path)
     args = parser.parse_args()
-    manifest = read_json(HERE.parent / "release.json")
-    images = manifest["images"]
-    require(set(images) == set(SERVICES) and all(re.fullmatch(PIN, pin) for pin in images.values()))
+    with checking("release_invalid"):
+        manifest = read_json(HERE.parent / "release.json")
+        images = manifest["images"]
+        require(set(images) == set(SERVICES) and all(re.fullmatch(PIN, pin) for pin in images.values()))
     if args.action == "draft-inventory":
         try:
             return draft_inventory(args, images["pools"])
@@ -157,8 +173,18 @@ def main():
         for name in SERVICES:
             subprocess.run(["docker", "pull", "--platform", "linux/arm64", images[name]], check=True)
         return 0
-    require(subprocess.check_output(["node", "--version"]).strip() == b"v26.15.0")
-    plan = base(images, manifest["backend"], args.engine, args.origin, read_json(args.limits))
+    with checking("runtime_invalid"):
+        require(subprocess.check_output(["node", "--version"]).strip() == b"v26.15.0")
+    with checking("limits_invalid"):
+        limits = read_json(args.limits)
+    with checking("release_invalid"):
+        backend = manifest["backend"]
+    try:
+        plan = base(images, backend, args.engine, args.origin, limits)
+    except InvalidStart:
+        raise
+    except (OSError, ValueError):
+        raise InvalidStart("engine_layout_invalid") from None
     os.environ["POOLS_IMAGE"] = images["pools"]
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "base.json"
@@ -173,5 +199,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         sys.exit(main())
+    except InvalidStart as error:
+        sys.exit(f"Managed preflight refused: {error}")
     except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
         sys.exit("Check the release, local runtime, engine file owners and modes, origin and service limits.")

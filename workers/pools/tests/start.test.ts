@@ -91,6 +91,7 @@ test("missing peer support stops startup before the worker is built", () => {
   const host = linuxPeer(10_002, 10_004);
   let built = 0;
   let verified = 0;
+  const refusals: number[] = [];
   const peer = {
     require: () => {
       throw new Error("unsupported");
@@ -110,12 +111,16 @@ test("missing peer support stops startup before the worker is built", () => {
           built += 1;
           return Layer.empty;
         },
-        host
+        host,
+        (code) => {
+          refusals.push(code);
+        }
       ),
     /unsupported/u
   );
   assert.equal(built, 0);
   assert.equal(verified, 0);
+  assert.deepEqual(refusals, [72]);
 });
 
 test("each connection is checked against the options read at startup", async () => {
