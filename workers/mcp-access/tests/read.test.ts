@@ -14,7 +14,8 @@ const tool = "dns_records";
 const input = { server, tool, arguments: { zone: "private-zone" } };
 const original = "0123456789abcdef0123456789abcdef";
 const renewal = "fedcba9876543210fedcba9876543210";
-const binding = { fingerprint: "fp", generation: original, identity: null };
+const fingerprint = "a".repeat(64);
+const binding = { fingerprint, generation: original, identity: null };
 const grant = {
   server,
   service: "cloudflare",
@@ -177,17 +178,25 @@ test(
 );
 for (const agents of [[], ["agent"], ["*", "agent"], ["*", "*"]]) {
   test(
-    `refuses agents ${JSON.stringify(agents)}`,
-    refuse({ grants: [{ ...grant, agents }] }, "NoGrant", throughGrant)
+    `a grant for agents ${JSON.stringify(agents)} is not Connect's answer`,
+    refuse({ grants: [{ ...grant, agents }] }, "Unavailable", throughGrant)
   );
 }
+test(
+  "grant with a malformed fingerprint",
+  refuse(
+    { grants: [{ ...grant, binding: { ...binding, fingerprint: "fp" } }] },
+    "Unavailable",
+    throughGrant
+  )
+);
 
 for (const [why, current] of Object.entries({
   "signed out": { ...live, signed_in: false },
   "null generation": { ...live, generation: null },
   "omitted generation": {
     server,
-    fingerprint: "fp",
+    fingerprint,
     signed_in: true,
     identity: null,
   },

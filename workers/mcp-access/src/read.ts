@@ -1,7 +1,7 @@
+import { mcpGrantsList } from "connect/contracts";
 import { Effect } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 
-import { listGrants } from "./connect-grants.ts";
 import {
   AccountChanged,
   InvalidEntry,
@@ -31,11 +31,13 @@ const refusals = {
 
 const authorize = (server: string, tool: string) =>
   Effect.gen(function* authorizeRead() {
-    const { grants } = yield* call(listGrants, {}).pipe(
+    const { grants } = yield* call(mcpGrantsList, {}).pipe(
       Effect.mapError(unavailable)
     );
     const grant = grants.find((entry) => entry.server === server);
-    if (!grant || grant.agents.length !== 1 || grant.agents[0] !== "*") {
+    // Connect's schema already holds this; checked again so a grant for anything less never reads.
+    const agents: readonly string[] = grant?.agents ?? [];
+    if (!grant || agents.length !== 1 || agents[0] !== "*") {
       return yield* new NoGrant();
     }
 
