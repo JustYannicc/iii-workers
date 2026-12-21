@@ -46,6 +46,9 @@ const ProviderView = Schema.Struct({
   exactAt: Schema.Null,
   exhaustionAt: Schema.Null,
   unit: Schema.Null,
+  // An administrator took one or more of its accounts out on purpose. No
+  // account and no count: only that it happened, at provider granularity.
+  adminDisconnected: Schema.optionalKey(Schema.Literal(true)),
 });
 
 /**

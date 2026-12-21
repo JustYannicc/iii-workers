@@ -174,6 +174,9 @@ const evaluateMinute = (
       (s) => s.kind !== "readings" || !unconfirmed.has(s.provider)
     );
     const connected = new Set<string>();
+    // Disconnected by an administrator on purpose: one audit record, then
+    // quiet. No disconnect alarm, and an earlier one closes without a notice.
+    const withdrawn = new Set<string>();
     for (const group of Map.groupBy(routes, (r) =>
       JSON.stringify([r.provider, r.account])
     ).values()) {
@@ -191,7 +194,9 @@ const evaluateMinute = (
       }
       const key = names.incident(first.provider, first.account);
       if (first.hold) {
-        if (
+        if (first.hold.kind === "admin_disconnected") {
+          withdrawn.add(key);
+        } else if (
           first.hold.kind === "needs_reconciliation" &&
           first.hold.occurrence !== undefined
         ) {
@@ -267,6 +272,7 @@ const evaluateMinute = (
         );
         return yield* evaluate({
           connected,
+          withdrawn,
           at,
           signals: signals.filter(
             (signal) =>

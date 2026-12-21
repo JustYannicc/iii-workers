@@ -33,11 +33,23 @@ export const levelOf = (level: ProviderView["level"]) => LEVELS[level];
 /** What the panel may read of a provider: no exact capacity figure is among it. */
 export type ShownProvider = Pick<
   ProviderView,
-  "healthy" | "level" | "nextResetAt" | "paid" | "provider"
+  | "adminDisconnected"
+  | "healthy"
+  | "level"
+  | "nextResetAt"
+  | "paid"
+  | "provider"
 >;
 
-export const accountsText = ({ healthy, paid }: ShownProvider) =>
-  `${healthy} healthy · ${paid} paid`;
+// A deliberate removal is said once per provider, never which account or how many.
+export const accountsText = ({
+  adminDisconnected,
+  healthy,
+  paid,
+}: ShownProvider) =>
+  adminDisconnected === true
+    ? `${healthy} healthy · ${paid} paid · Disconnected by an administrator`
+    : `${healthy} healthy · ${paid} paid`;
 
 export interface ProviderLines {
   readonly name: string;
