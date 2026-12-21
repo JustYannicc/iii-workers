@@ -190,6 +190,8 @@ The writer uses the same SQL client for route hooks, recovery, usage delivery, q
 
 Startup fails closed. The writer process exits 1 on a database error preparing the lease. Its standard error names `WriterLeaseUnavailable`, the failed step (`create_lease_table` or `acquire`) and the reason (`timeout`, `connection`, `denied` or `other`). Packaged services discard that output. Check database availability, login rights and lease ownership before restarting. An unanswered acquisition may still have taken effect. Never clear the lease by hand.
 
+The operator command `node commands/sampling-status.mjs "$TASK"` allows 3 s to connect, 3 s per statement on the server and 3.25 s per statement on the client. A timeout exits 1 and names the connection, generation check, Watch history read or generation recheck on standard error. Treat the sampling state as unverified.
+
 The 15 s unresolved-write watchdog starts with the admission, retry or settlement phase, before PostgreSQL times an individual statement. A frozen server may never run its timer. A phase still unresolved at its deadline stops the writer. Do not replay a write after losing its COMMIT reply. For an uncertain model policy change, run `pools admin models --url <same-origin>` and check the private audit log before deciding whether to submit another change.
 
 ## Check with synthetic data
