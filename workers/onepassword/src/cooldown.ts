@@ -24,7 +24,6 @@ interface Limit {
   readonly at: number;
   readonly until: number;
   readonly backoff: number;
-  probing: boolean;
 }
 
 export const cooldowns = (now: () => number) => {
@@ -34,7 +33,7 @@ export const cooldowns = (now: () => number) => {
     write: undefined,
   };
   const blocked = (limit: Limit | undefined) =>
-    limit !== undefined && (limit.probing || now() < limit.until);
+    limit !== undefined && now() < limit.until;
 
   const status = (operation: Operation) => {
     const limit = blocked(limits.all)
@@ -47,15 +46,23 @@ export const cooldowns = (now: () => number) => {
     if (status(operation)?.blocked === true) {
       return;
     }
-    // Only the first caller after expiry may try. Older requests still in flight cannot
-    // clear a newer refusal, or multiply the backoff for a single burst.
+    // Give a recovery request one minute of exclusive access. A stuck SDK
+    // promise still holds its concurrency permit, but another free slot can probe.
+    const keys = ["all", operation] as const;
     const previous = { ...limits };
-    for (const limit of [previous.all, previous[operation]]) {
+    const deadline = now() + MINUTE;
+    for (const key of keys) {
+      const limit = previous[key];
       if (limit) {
-        limit.probing = true;
+        limits[key] = { ...limit, until: deadline };
       }
     }
-    return (
+    const claimed = { ...limits };
+    const recovering = keys.some((key) => previous[key] !== undefined);
+    const current = () =>
+      (!recovering || now() < deadline) &&
+      keys.every((key) => limits[key] === claimed[key]);
+    const finish = (
       refusal?:
         | "inconclusive"
         | {
@@ -63,28 +70,20 @@ export const cooldowns = (now: () => number) => {
             readonly signingIn: boolean;
           }
     ) => {
-      // A timeout says nothing about the quota. Keep the elapsed limit and
-      // allow one new probe immediately, without starting a wait for a network error.
-      if (refusal === "inconclusive") {
-        for (const limit of [previous.all, previous[operation]]) {
-          if (limit) {
-            limit.probing = false;
-          }
-        }
-        return;
-      }
-      const scope =
-        refusal && (refusal.signingIn || DAILY.test(refusal.message))
-          ? "all"
-          : operation;
-      const prior = previous[scope];
-      const current = limits[scope];
-      for (const key of ["all", operation] as const) {
-        if (limits[key] === previous[key]) {
-          limits[key] = undefined;
+      // Only the owner can end a probe. An inconclusive reply restores the
+      // elapsed deadline so the next caller can try with the same backoff.
+      for (const key of keys) {
+        if (limits[key] === claimed[key]) {
+          const prior = previous[key];
+          limits[key] =
+            refusal === "inconclusive" && prior ? { ...prior } : undefined;
         }
       }
-      if (refusal) {
+      if (refusal !== undefined && refusal !== "inconclusive") {
+        const scope =
+          refusal.signingIn || DAILY.test(refusal.message) ? "all" : operation;
+        const prior = previous[scope];
+        const newer = limits[scope];
         const backoff = Math.min((prior?.backoff ?? MINUTE / 2) * 2, HOUR);
         const delay = Math.max(
           30 * SECOND,
@@ -92,12 +91,12 @@ export const cooldowns = (now: () => number) => {
         );
         limits[scope] = {
           at: Date.now(),
-          backoff: Math.max(current?.backoff ?? 0, backoff),
-          probing: false,
-          until: Math.max(current?.until ?? 0, now() + delay),
+          backoff: Math.max(newer?.backoff ?? 0, backoff),
+          until: Math.max(newer?.until ?? 0, now() + delay),
         };
       }
     };
+    return { current, deadline, finish, recovering };
   };
   return { begin, status };
 };
