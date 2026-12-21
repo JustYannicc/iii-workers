@@ -13,6 +13,7 @@ import type {
 import {
   consistentOwnership,
   consistentScopes,
+  DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -27,7 +28,6 @@ const MINUTE_MS = 60_000;
 const QUARTER_MS = 15 * MINUTE_MS;
 const WEEK_PERIOD_MIN = 6 * 24 * 60 * MINUTE_MS;
 const WEEK_PERIOD_MAX = 8 * 24 * 60 * MINUTE_MS;
-const DEFAULT_MAX_SAMPLE_GAP_MS = 2 * MINUTE_MS;
 const DEFAULT_PRICE_MAX_AGE_MS = 36 * 60 * MINUTE_MS;
 
 export interface EnrollmentInterval {

@@ -41,6 +41,9 @@ export interface Reading {
   readonly routes: readonly RouteReading[];
 }
 
+// At this age a sample is stale, even if the poll itself just finished.
+export const DEFAULT_MAX_SAMPLE_GAP_MS = 120_000;
+
 // A recent poll does not make an old balance fresh.
 export const observedInTime = (
   route: RouteReading,

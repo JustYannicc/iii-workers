@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import type { Route } from "pool-routing";
 import { test } from "vitest";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "watch/collector";
 
 import type { Capability } from "../src/proxy/client.ts";
 import {
@@ -159,4 +160,11 @@ test("capabilities read two minutes before the stored time are no longer current
   assert.ok(capabilitiesCurrent(readAt, readAt + capabilityAgeMs - 1));
   assert.ok(!capabilitiesCurrent(readAt, readAt + capabilityAgeMs));
   assert.ok(!capabilitiesCurrent(readAt, readAt - 1));
+});
+
+test("gateway capability evidence expires at Watch's sample gap", () => {
+  const readAt = 1_000_000;
+  const expiresAt = readAt + DEFAULT_MAX_SAMPLE_GAP_MS;
+  assert.ok(capabilitiesCurrent(readAt, expiresAt - 1));
+  assert.ok(!capabilitiesCurrent(readAt, expiresAt));
 });

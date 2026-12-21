@@ -1,5 +1,5 @@
 import { nextBoundary } from "./calendar.ts";
-import { consistentScopes } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, consistentScopes } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 export interface ReadingPair {
@@ -119,7 +119,7 @@ export const matchedMeters = (
     !previous ||
     !current ||
     previous.length !== current.length ||
-    after.at - before.at >= 120_000
+    after.at - before.at >= DEFAULT_MAX_SAMPLE_GAP_MS
   ) {
     return;
   }

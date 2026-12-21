@@ -1,18 +1,20 @@
 import { nextBoundary } from "./calendar.ts";
-import { consistentScopes, observedInTime } from "./readings.ts";
+import {
+  DEFAULT_MAX_SAMPLE_GAP_MS,
+  consistentScopes,
+  observedInTime,
+} from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import { routeKey } from "./replay.ts";
-
-const freshness = 120_000;
 
 // A reset at the opening belongs to the next week. Test the last
 // millisecond before it without extending the age limit by a millisecond.
 export const freshAtClose = (provider: string, end: Reading, cutoff: number) =>
-  cutoff - end.at < freshness &&
+  cutoff - end.at < DEFAULT_MAX_SAMPLE_GAP_MS &&
   end.routes.every(
     (route) =>
       route.provider !== provider ||
-      observedInTime(route, end.at, cutoff - 1, freshness - 1)
+      observedInTime(route, end.at, cutoff - 1, DEFAULT_MAX_SAMPLE_GAP_MS - 1)
   );
 
 // Account-local bucket names can differ on an equivalent subscription.
@@ -101,7 +103,7 @@ export const compatibleInventory = (
       return false;
     }
   }
-  if (!opening || opening.at - closing.at >= freshness) {
+  if (!opening || opening.at - closing.at >= DEFAULT_MAX_SAMPLE_GAP_MS) {
     return true;
   }
   const routes = opening.routes.filter((r) => r.provider === provider);
@@ -117,7 +119,7 @@ export const compatibleInventory = (
     if (
       !route.connected ||
       route.unavailable === true ||
-      !observedInTime(route, opening.at, opening.at, freshness)
+      !observedInTime(route, opening.at, opening.at, DEFAULT_MAX_SAMPLE_GAP_MS)
     ) {
       return false;
     }

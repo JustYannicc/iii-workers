@@ -1,4 +1,5 @@
 import { nextBoundary } from "./calendar.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 export const minute = 60_000;
@@ -49,7 +50,7 @@ const reset = (window: WindowReading, calendar: Calendar) => {
 
 // A change in cycle state must never change the age limit.
 const fresh = (observedAt: number, at: number, through: number) =>
-  observedAt <= at && through - observedAt < 2 * minute;
+  observedAt <= at && through - observedAt < DEFAULT_MAX_SAMPLE_GAP_MS;
 
 const connected = (route: RouteReading, at: number, through: number) =>
   route.connected &&

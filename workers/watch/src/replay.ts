@@ -17,7 +17,11 @@ import type {
   ProjectionReplayRequest,
 } from "./projection.ts";
 import { replayPosition } from "./reading-order.ts";
-import { consistentScopes, observedInTime } from "./readings.ts";
+import {
+  DEFAULT_MAX_SAMPLE_GAP_MS,
+  consistentScopes,
+  observedInTime,
+} from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import { fixedLimits } from "./window-capacity.ts";
 import type { FixedLimits } from "./window-capacity.ts";
@@ -194,7 +198,7 @@ const timeline = (
         minute.unavailable === true ||
         sample.unavailable === true ||
         !sample.connected ||
-        !observedInTime(sample, minute.at, minute.at, 120_000)
+        !observedInTime(sample, minute.at, minute.at, DEFAULT_MAX_SAMPLE_GAP_MS)
       ) {
         return;
       }
@@ -211,7 +215,10 @@ const timeline = (
     }
     const frame = { at: minute.at, enrolled, routes };
     if (previous) {
-      if (frame.at <= previous.at || frame.at - previous.at >= 120_000) {
+      if (
+        frame.at <= previous.at ||
+        frame.at - previous.at >= DEFAULT_MAX_SAMPLE_GAP_MS
+      ) {
         return;
       }
       const boundary = boundaries.get(frame.at);
@@ -386,7 +393,7 @@ const admits = (
         const selected = select({
           routes,
           estimate,
-          maxAgeMs: 120_000,
+          maxAgeMs: DEFAULT_MAX_SAMPLE_GAP_MS,
           now: step.at,
           snapshot: {
             charges,

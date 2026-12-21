@@ -6,6 +6,7 @@ import type { MeteredInventory } from "./metered-coverage.ts";
 import {
   consistentOwnership,
   consistentScopes,
+  DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -134,7 +135,7 @@ const sampleMeters = (
       (route) =>
         route.unavailable === true ||
         !route.connected ||
-        !observedInTime(route, row.at, row.at, 2 * minute)
+        !observedInTime(route, row.at, row.at, DEFAULT_MAX_SAMPLE_GAP_MS)
     )
   ) {
     return;
@@ -221,7 +222,7 @@ const measure = (
       prior &&
       (current.size !== prior.size ||
         at <= previousAt ||
-        at - previousAt >= 2 * minute)
+        at - previousAt >= DEFAULT_MAX_SAMPLE_GAP_MS)
     ) {
       return;
     }
@@ -316,7 +317,9 @@ export const estimateBurn = (
   const samples =
     !latest ||
     latest.routes.some(
-      (r) => r.provider === provider && !observedInTime(r, end, now, 2 * minute)
+      (r) =>
+        r.provider === provider &&
+        !observedInTime(r, end, now, DEFAULT_MAX_SAMPLE_GAP_MS)
     )
       ? undefined
       : measure(provider, ordered.slice(Math.max(0, start)), end);
@@ -499,7 +502,10 @@ const statusOf = (
   ) {
     return "learning";
   }
-  if (now - at >= 2 * minute || times.some((t) => now - t >= 2 * minute)) {
+  if (
+    now - at >= DEFAULT_MAX_SAMPLE_GAP_MS ||
+    times.some((t) => now - t >= DEFAULT_MAX_SAMPLE_GAP_MS)
+  ) {
     return "stale";
   }
   if (routes.every((r) => !r.connected)) {
@@ -508,7 +514,9 @@ const statusOf = (
   // A refill between polls is not a missed poll or evidence of exhaustion.
   if (
     !consistent ||
-    routes.some((route) => !observedInTime(route, at, now, 2 * minute))
+    routes.some(
+      (route) => !observedInTime(route, at, now, DEFAULT_MAX_SAMPLE_GAP_MS)
+    )
   ) {
     return "learning";
   }
@@ -533,7 +541,11 @@ export const sharedProjection = (
     return;
   }
   const routes = last.routes.filter((r) => r.provider === provider);
-  if (!routes.every((r) => observedInTime(r, last.at, now, 2 * minute))) {
+  if (
+    !routes.every((r) =>
+      observedInTime(r, last.at, now, DEFAULT_MAX_SAMPLE_GAP_MS)
+    )
+  ) {
     return;
   }
   const route =
@@ -609,7 +621,7 @@ export const forecast = (
       r.connected &&
       r.healthy &&
       r.windows.length > 0 &&
-      observedInTime(r, last.at, now, 2 * minute)
+      observedInTime(r, last.at, now, DEFAULT_MAX_SAMPLE_GAP_MS)
         ? [r.account]
         : []
     )

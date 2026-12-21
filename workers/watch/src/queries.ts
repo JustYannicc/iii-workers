@@ -15,6 +15,7 @@ import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { readPolicy } from "./policy.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
 import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { makeReplay } from "./replay.ts";
 import { ProjectInput } from "./report.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
@@ -34,7 +35,11 @@ const snapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
 export const latestForMonitor = (expected?: InventoryInput) =>
   Effect.gen(function* inspectCapacity() {
     const now = yield* Clock.currentTimeMillis;
-    const samples = yield* readings(now - 3_720_000, now);
+    // Keep a full hour of burn history even for the oldest fresh capture.
+    const samples = yield* readings(
+      now - 60 * minute - DEFAULT_MAX_SAMPLE_GAP_MS,
+      now
+    );
     const incidents = yield* openIncidents;
     const through =
       expected && "declarations" in expected
@@ -69,13 +74,13 @@ const statusSnapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
 export const readStatus = () =>
   statusSnapshot(latest.pipe(Effect.map(({ status }) => status)));
 
-// Read at most 48 hours of closing minutes and two minutes of live
+// Read at most 48 hours of closing minutes and the fresh live
 // inventory from one snapshot. The two ranges never overlap.
 export const readPageStatus = () =>
   statusSnapshot(
     Effect.gen(function* loadPage() {
       const now = yield* Clock.currentTimeMillis;
-      const recent = now - 2 * minute + 1;
+      const recent = now - DEFAULT_MAX_SAMPLE_GAP_MS + 1;
       const live = yield* scheduledHistory(recent, now);
       const latestSuccess = live.findLast((row) => row.unavailable !== true);
       if (!latestSuccess || latestSuccess.routes.length === 0) {
@@ -148,7 +153,7 @@ export const plan = (input: ProjectInput) =>
       );
       const start = prior && training.periods.at(-prior.periods.length)?.from;
       // Check the source timestamps as well as the poll. A window may
-      // reset exactly at the cutoff, but its age must stay below two minutes.
+      // reset exactly at the cutoff, but its observation must still be fresh.
       if (
         !inventoryNow ||
         !end ||
