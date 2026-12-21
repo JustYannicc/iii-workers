@@ -128,7 +128,7 @@ func TestSharedLostRefreshReply(t *testing.T) {
 		}
 		close(resume)
 		<-done
-		// The late zero is newer than both cached readings.
+		// Neither cached reading is newer than the late zero.
 		checkAdmission(t, a, false)
 		checkAdmission(t, b, false)
 		time.Sleep(45 * time.Second)
