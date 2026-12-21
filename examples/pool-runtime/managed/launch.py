@@ -210,6 +210,7 @@ def sampling_options(parser):
 def main(argv=None):
     import argparse
     import os
+    from managed import host_control
     from managed.docker_task import DockerTask
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -231,15 +232,29 @@ def main(argv=None):
     except (Failed, KeyError, ValueError, OSError):
         sys.exit("Check the base file, POOLS_IMAGE and drain budget.")
     driver.probe_stop = stopping
-    print("Managed task project", driver.project, flush=True)
     try:
-        result = supervise(driver, stopping, options.drain_ms)
-    finally:
-        try:
-            driver.cleanup()
-        except Exception:
-            sys.exit("Task cleanup failed. Check project containers and private volumes.")
-    return result
+        if not all(host_control.outside_control(path) for path in
+                   (HERE.parent, options.base, options.task, options.inputs)):
+            sys.exit("Keep the release, base, task and inputs separate from managed host control.")
+        with host_control.running(driver.project) as stopped:
+            print("Managed task project", driver.project, flush=True)
+            try:
+                result = supervise(driver, stopping, options.drain_ms)
+            finally:
+                try:
+                    driver.cleanup()
+                except Exception:
+                    sys.exit("Task cleanup failed. Check project containers and private volumes.")
+            if result == 0:
+                stopped()
+            else:
+                print("Managed host blocked. Verify shutdown and reconcile before starting again.",
+                      file=sys.stderr)
+            return result
+    except host_control.Refused as error:
+        sys.exit(str(error))
+    except (OSError, ValueError, RecursionError):
+        sys.exit("Cannot verify or persist managed host control state.")
 
 
 if __name__ == "__main__":

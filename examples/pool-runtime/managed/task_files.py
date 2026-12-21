@@ -9,6 +9,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from managed.check_layout import check_bind, validate
+from managed.host_control import outside_control
 from supervise import unique_fields, watch_zone
 
 WORKERS = ("pools", "access", "watch", "ledger")
@@ -232,6 +233,9 @@ def check_plan(plan, additions, task):
                         "POOL_PROXY_SNAPSHOT"):
             if setting in service.get("environment", {}):
                 require(setting in additions.get(role, {}).get("environment", {}))
+        for mount in service.get("volumes", []):
+            if mount.get("type") == "bind":
+                require(outside_control(Path(mount["source"])))
         if role == "gateway":
             continue
         expected = additions[role]
