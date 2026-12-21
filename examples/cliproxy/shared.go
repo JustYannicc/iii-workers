@@ -155,11 +155,25 @@ func (m *quotaMember) store(next contribution) {
 	m.group.view.Store(&updated)
 }
 
-func (m *quotaMember) snapshot() quotaView {
-	if m == nil {
-		return nil
+// The clock read is the admission point. A peer publishing across that
+// read could renew a zero just as the old one expires. Take a new sample
+// once on a change, then refuse rather than wait for a quiet group.
+func (a *slot) quotaAvailable() bool {
+	if a.quota == nil {
+		at := a.clock.time()
+		return a.admissionReading(at).usableAt(at.UnixMilli())
 	}
-	return *m.group.view.Load()
+	view := &a.quota.group.view
+	before := view.Load()
+	for range 2 {
+		now := a.clock.time().UnixMilli()
+		after := view.Load()
+		if before == after {
+			return a.reading.usableAt(now) && before.allows(a.reading, now)
+		}
+		before = after
+	}
+	return false
 }
 
 // The minimum is positive exactly when every fresh contributor agrees on
