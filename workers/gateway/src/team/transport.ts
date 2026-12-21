@@ -435,7 +435,10 @@ const upgrade = async (
 /** A separate listener so no team path can fall through to the personal relay. */
 export const teamDoor = (
   options: DoorOptions,
-  admit?: (request: IncomingMessage) => boolean
+  connection?: {
+    readonly admit: (request: IncomingMessage) => boolean;
+    readonly requireHostHeader: boolean;
+  }
 ) => {
   const upgrades = new WebSocketServer({
     noServer: true,
@@ -444,14 +447,21 @@ export const teamDoor = (
   });
   const server = createServer(
     {
+      requireHostHeader: connection?.requireHostHeader ?? true,
       headersTimeout: DOOR_LIMITS.headersMs,
       requestTimeout: DOOR_LIMITS.requestMs,
       connectionsCheckingInterval: DOOR_LIMITS.checkEveryMs,
     },
     (req, res) => {
-      if (admit && !admit(req)) {
-        req.socket.destroy();
-        return;
+      if (connection) {
+        if (!connection.admit(req)) {
+          req.socket.destroy();
+          return;
+        }
+        // Node's request limit only advertises close. End the socket even
+        // when the client keeps sending a body that we have refused.
+        res.shouldKeepAlive = false;
+        res.setHeader("connection", "close");
       }
       const upload = toolUpload(req, res);
       res.on("error", () => {
@@ -471,7 +481,7 @@ export const teamDoor = (
   // excessive headers are refused instead of hiding a duplicate credential.
   server.maxHeadersCount = 129;
   server.on("upgrade", (req, socket, head) => {
-    if (admit && !admit(req)) {
+    if (connection && !connection.admit(req)) {
       socket.destroy();
       return;
     }

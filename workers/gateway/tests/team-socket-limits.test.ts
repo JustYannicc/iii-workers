@@ -5,7 +5,7 @@ import { connect, Server } from "node:net";
 import pathsNode from "node:path";
 import { setImmediate } from "node:timers/promises";
 
-import { Exit, Option } from "effect";
+import { Effect, Exit, Option } from "effect";
 import { test, vi } from "vitest";
 
 import { DOOR_LIMITS } from "../src/model-routes.ts";
@@ -119,7 +119,7 @@ test("a first HTTP/1.0 request is refused", async () => {
   assert.equal(response, "");
 });
 
-test("HTTP/1.0 keep-alive cannot precede a health request", async () => {
+test("an HTTP/1.0 first request closes even with keep-alive", async () => {
   const { reached, response } = await exchange(
     `GET /pool/v1/unknown HTTP/1.0\r\nConnection: keep-alive\r\n\r\n${live}`
   );
@@ -137,11 +137,69 @@ test("only a first upgrade can reach authorization", async () => {
   assert.doesNotMatch(response, /101 Switching Protocols/u);
 });
 
-test("the first health response closes the connection", async () => {
-  const { reached, response } = await exchange(live);
-  assert.deepEqual(reached, ["/livez"]);
-  assert.match(response, /\r\nconnection: close\r\n/iu);
-});
+test.each([
+  ["unsupported expectation", "Host: fixture\r\nExpect: unsupported\r\n"],
+  ["missing Host", ""],
+])(
+  "a first request with %s leaves no room for an upgrade",
+  async (_, headers) => {
+    const { reached, response } = await exchange(
+      `GET /pool/v1/unknown HTTP/1.1\r\n${headers}\r\n${upgrade}`
+    );
+    assert.deepEqual(reached, []);
+    assert.doesNotMatch(response, /101 Switching Protocols/u);
+  }
+);
+
+test.each([
+  ["health", live, 200],
+  [
+    "oversize handover",
+    "POST /access/v1/device/start HTTP/1.1\r\nHost: fixture\r\nContent-Length: 65536\r\n\r\n",
+    413,
+  ],
+] as const)(
+  "the server closes the %s response while the client can still write",
+  async (_, message, status) => {
+    const path = pathsNode.join(directory(), "worker.sock");
+    const { options, reached } = recorder();
+    const { exit } = await open(path, accepting, options);
+    assert.ok(Exit.isSuccess(exit));
+    const socket = connect(path);
+    const chunks: Buffer[] = [];
+    socket.on("data", (part: Buffer) => {
+      chunks.push(part);
+      if (status === 413) {
+        socket.write(Buffer.alloc(1024));
+      }
+    });
+    // A refused upload can see the reset while the next chunk is in flight.
+    socket.on("error", (error: NodeJS.ErrnoException) => {
+      assert.ok(
+        status === 413 &&
+          (error.code === "EPIPE" || error.code === "ECONNRESET")
+      );
+    });
+    const closed = Promise.withResolvers<undefined>();
+    socket.once("close", () => {
+      closed.resolve(undefined);
+    });
+    try {
+      socket.write(message);
+      await Effect.runPromise(
+        Effect.promise(async () => {
+          await closed.promise;
+        }).pipe(Effect.timeout(2000))
+      );
+    } finally {
+      socket.destroy();
+    }
+    const response = Buffer.concat(chunks).toString();
+    assert.ok(response.startsWith(`HTTP/1.1 ${status} `));
+    assert.match(response, /\r\nconnection: close\r\n/iu);
+    assert.deepEqual(reached, status === 200 ? ["/livez"] : []);
+  }
+);
 
 test.each(["peer", "listener"])(
   "the front checks the %s again after admission",
@@ -171,6 +229,7 @@ test.each(["peer", "listener"])(
       const [result] = build.mock.results;
       assert.ok(result?.type === "return");
       const door = result.value;
+      assert.equal(door.server.maxRequestsPerSocket, 1);
       let attached = 0;
       door.server.on("connection", () => {
         attached += 1;
