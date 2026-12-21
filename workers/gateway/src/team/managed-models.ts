@@ -124,7 +124,7 @@ export const setEnabledStep = (
       Schema.decodeUnknownOption(ChangeInput)(value, strict)
     ),
   run: async (principal, session, change, signal, remainingMs) => {
-    let writing = false;
+    let pending = false;
     let committed: number | undefined;
     const success = (revision: number): StepResult => ({
       data: Buffer.from(JSON.stringify({ revision })),
@@ -133,7 +133,7 @@ export const setEnabledStep = (
     });
     const interrupted = () =>
       committed === undefined
-        ? refused(writing ? unknown : unavailable)
+        ? refused(pending ? unknown : unavailable)
         : success(committed);
     let exit: Exit.Exit<number, unknown>;
     try {
@@ -145,8 +145,9 @@ export const setEnabledStep = (
             {
               // Leave 2 s of the operation for the transaction or refusal and reply.
               remainingMs: () => Math.max(0, remainingMs() - 2000),
-              writing: () => {
-                writing = true;
+              pending: (revision) => {
+                pending =
+                  revision !== undefined && revision !== change.revision;
               },
               committed: (revision) => {
                 committed = revision;

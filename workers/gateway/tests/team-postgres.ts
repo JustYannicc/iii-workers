@@ -14,7 +14,7 @@ export const createRouteState = Effect.gen(function* routeTable() {
   yield* sql`CREATE TABLE gateway_route_state(pool text PRIMARY KEY, body text NOT NULL)`;
 });
 
-const stream = (db: PGlite) => {
+const stream = (db: PGlite, loseCommit?: () => boolean) => {
   let startup = true;
   const wire = new Duplex({
     read() {
@@ -34,28 +34,38 @@ const stream = (db: PGlite) => {
         done();
         return;
       }
-      wire.push(Buffer.from(db.execProtocolRawSync(chunk)));
+      const response = Buffer.from(db.execProtocolRawSync(chunk));
+      // PostgreSQL has executed COMMIT. Disconnect before PgClient sees
+      // CommandComplete. A new connection still observes the same database.
+      if (loseCommit && response.includes("COMMIT\0") && loseCommit()) {
+        wire.destroy(new Error("lost commit response"));
+      } else {
+        wire.push(response);
+      }
       done();
     },
   });
   return wire;
 };
 
-export const postgres = Layer.unwrap(
-  Effect.acquireRelease(
-    Effect.promise(async () => await PGlite.create()),
-    (db) =>
-      Effect.promise(async () => {
-        await db.close();
-      })
-  ).pipe(
-    Effect.map((db) =>
-      PgClient.layer({
-        stream: () => stream(db),
-        ssl: false,
-        minConnections: 1,
-        maxConnections: 1,
-      })
+export const postgresWithCommitLoss = (loseCommit?: () => boolean) =>
+  Layer.unwrap(
+    Effect.acquireRelease(
+      Effect.promise(async () => await PGlite.create()),
+      (db) =>
+        Effect.promise(async () => {
+          await db.close();
+        })
+    ).pipe(
+      Effect.map((db) =>
+        PgClient.layer({
+          stream: () => stream(db, loseCommit),
+          ssl: false,
+          minConnections: 1,
+          maxConnections: 1,
+        })
+      )
     )
-  )
-);
+  );
+
+export const postgres = postgresWithCommitLoss();

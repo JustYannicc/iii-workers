@@ -6,6 +6,7 @@ import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockCreation } from "iii-effect-adapters/generation";
 
+import type { CommitObserver } from "./transaction.ts";
 import { transaction as runTransaction } from "./transaction.ts";
 import { RoutingError, refusal } from "./types.ts";
 import type { RouterOptions } from "./types.ts";
@@ -104,8 +105,8 @@ export const makeStore = (options: RouterOptions) => {
   const keyId =
     grantExclusions === undefined ? original : `grants:v1:${original}`;
   const lock = Semaphore.makeUnsafe(1);
-  const transaction = <A>(work: Work<A>) =>
-    guarded(lock.withPermits(1)(runTransaction(options, work)));
+  const transaction = <A>(work: Work<A>, observer?: CommitObserver<A>) =>
+    guarded(lock.withPermits(1)(runTransaction(options, work, observer)));
 
   const read = (mode: "read" | "write" | "initialize") =>
     Effect.gen(function* load() {
@@ -205,7 +206,11 @@ export const makeStore = (options: RouterOptions) => {
 
   const initialize = createTables.pipe(Effect.andThen(initializeState));
 
-  const locked = <A>(work: (state: State) => Work<A>, recovering = false) =>
+  const locked = <A>(
+    work: (state: State) => Work<A>,
+    recovering = false,
+    observer?: CommitObserver<A>
+  ) =>
     transaction(
       Effect.gen(function* underLock() {
         const state = yield* read("write");
@@ -213,12 +218,14 @@ export const makeStore = (options: RouterOptions) => {
           return yield* refusal("unavailable");
         }
         return yield* work(state);
-      })
+      }),
+      observer
     );
   const inspect = <A>(work: (state: State) => Work<A>) => locked(work);
   const update = <A>(
     change: (state: State, now: number) => Work<readonly [State, A]>,
-    recovering = false
+    recovering = false,
+    observer?: CommitObserver<A>
   ) =>
     locked(
       (state) =>
@@ -235,10 +242,22 @@ export const makeStore = (options: RouterOptions) => {
             prune(state, now, options.maxAgeMs),
             now
           );
-          yield* sql`UPDATE gateway_route_state SET body = ${JSON.stringify(next)} WHERE pool = ${pool}`;
+          if (observer) {
+            const body = JSON.stringify(next);
+            const [saved] = yield* sql<{
+              body: string;
+            }>`UPDATE gateway_route_state SET body = ${body}
+              WHERE pool = ${pool} RETURNING body`;
+            if (saved?.body !== body) {
+              return yield* refusal("conflict");
+            }
+          } else {
+            yield* sql`UPDATE gateway_route_state SET body = ${JSON.stringify(next)} WHERE pool = ${pool}`;
+          }
           return result;
         }),
-      recovering
+      recovering,
+      observer
     );
   const readCurrent = Effect.gen(function* readUnderLease() {
     yield* check;

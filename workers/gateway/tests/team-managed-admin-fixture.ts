@@ -260,7 +260,7 @@ export const harness = async (
           verifyAdmin.pipe(
             Effect.mapError(() => refusal("forbidden")),
             Effect.map(() => {
-              control?.writing();
+              control?.pending(change.revision + 1);
               control?.committed(change.revision + 1);
               return change.revision + 1;
             })

@@ -17,9 +17,9 @@ import { makeRouter, shareInventory } from "../src/routing/router.ts";
 import { setEnabledStep } from "../src/team/managed-models.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { ADMIN, principal } from "./team-managed-admin-fixture.ts";
-import { postgres } from "./team-postgres.ts";
+import { postgres, postgresWithCommitLoss } from "./team-postgres.ts";
 
-test("row 11 reports only committed revisions across slow reads, rollback and lost runtime replies", async () => {
+test("row 11 reports only committed revisions across slow reads and lost runtime replies", async () => {
   await Effect.runPromise(
     Effect.gen(function* exercise() {
       const sql = yield* SqlClient.SqlClient;
@@ -111,11 +111,7 @@ test("row 11 reports only committed revisions across slow reads, rollback and lo
         data: Buffer.from('{"revision":1}'),
         journal: false,
       });
-      // The afterCommit callback has been registered when the state update fails.
-      yield* sql`ALTER TABLE gateway_route_state ADD CHECK ((body::jsonb->>'revision')::int < 2)`;
-      const rolledBack = yield* change(0, 1);
-      assert.ok("answer" in rolledBack && rolledBack.answer.status !== 200);
-      assert.equal(reads, 4);
+      assert.equal(reads, 3);
       assert.deepEqual(
         yield* sql`SELECT revision::int, enabled FROM gateway_policy_audit`,
         [{ revision: 1, enabled: false }]
@@ -129,5 +125,139 @@ test("row 11 reports only committed revisions across slow reads, rollback and lo
         [{ revision: 1 }]
       );
     }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test.each([
+  "policy insert",
+  "Events insert",
+  "update body",
+  "final lease check",
+  "serialization at commit",
+  "deferred trigger rejection",
+  "zero-row update",
+  "lost COMMIT reply",
+])("row 11 distinguishes rollback from uncertainty on %s", async (fault) => {
+  let drop = false;
+  let lost = 0;
+  const db = postgresWithCommitLoss(() => {
+    if (!drop) {
+      return false;
+    }
+    drop = false;
+    lost += 1;
+    return true;
+  });
+  await Effect.runPromise(
+    Effect.gen(function* prove() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* createLeaseTable;
+      const token = yield* acquire("example", randomUUID(), 60_000);
+      yield* initializeAdminAudit;
+      const who = principal("operator", true);
+      let checks = 0;
+      let initialized = false;
+      let reads = 0;
+      const router = makeRouter({
+        ...token,
+        check: Effect.suspend(() => {
+          checks += 1;
+          return initialized && fault === "final lease check" && checks === 2
+            ? check({ ...token, generation: token.generation + 1 })
+            : check(token);
+        }),
+        key: Redacted.make(randomUUID()),
+        inventory: Effect.sync(() => {
+          reads += 1;
+          return [{ ...route, observedAt: Date.now(), windows: [] }];
+        }),
+        maxAgeMs: 60_000,
+        maxWaitMs: 1000,
+        maxQueue: 2,
+        pinMs: 1000,
+      });
+      yield* router.initialize;
+      if (fault === "policy insert") {
+        yield* sql`ALTER TABLE gateway_policy_audit ADD CHECK (false)`;
+      }
+      if (fault === "Events insert") {
+        yield* sql`ALTER TABLE events_admin_outbox ADD CHECK (false)`;
+      }
+      if (fault === "update body") {
+        yield* sql`ALTER TABLE gateway_route_state ADD CHECK ((body::jsonb->>'revision')::int = 0)`;
+      }
+      if (fault === "zero-row update") {
+        yield* sql`CREATE FUNCTION suppress() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN RETURN NULL; END $$`;
+        yield* sql`CREATE TRIGGER suppress BEFORE UPDATE ON gateway_route_state
+          FOR EACH ROW EXECUTE FUNCTION suppress()`;
+      }
+      if (fault === "serialization at commit") {
+        yield* sql`CREATE FUNCTION collide() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN RAISE EXCEPTION 'retry' USING ERRCODE='40001'; END $$`;
+        yield* sql`CREATE CONSTRAINT TRIGGER collide AFTER INSERT ON gateway_policy_audit
+          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION collide()`;
+      }
+      if (fault === "deferred trigger rejection") {
+        yield* sql`CREATE FUNCTION reject_change() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN RAISE EXCEPTION 'refused'; END $$`;
+        yield* sql`CREATE CONSTRAINT TRIGGER reject_change AFTER INSERT ON gateway_policy_audit
+          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_change()`;
+      }
+      const run = Effect.runPromiseWith(
+        yield* Effect.context<SqlClient.SqlClient>()
+      );
+      const step = setEnabledStep({
+        router,
+        run: async (task, signal) => await run(task, { signal }),
+        access: { verifySession: async () => await Promise.resolve(who) },
+        now: Date.now,
+        maxReplyBytes: 16_384,
+      });
+      initialized = true;
+      checks = 0;
+      const ambiguous = fault === "lost COMMIT reply";
+      drop = ambiguous;
+      const result = yield* Effect.promise(
+        async (signal) =>
+          await step.run(
+            who,
+            ADMIN,
+            {
+              provider: route.provider,
+              model: route.model,
+              enabled: false,
+              revision: 0,
+            },
+            signal,
+            () => 15_000
+          )
+      );
+      const known =
+        fault === "zero-row update"
+          ? { status: 409, code: "conflict" }
+          : { status: 503, code: "managed_unavailable", retryAfter: 1 };
+      const expected = ambiguous
+        ? { status: 502, code: "outcome_unknown" }
+        : known;
+      assert.deepEqual(result, { answer: expected, journal: true });
+      assert.equal(reads, 1);
+      assert.equal(lost, Number(ambiguous));
+      if (fault === "serialization at commit") {
+        assert.equal(checks, 8);
+      }
+      assert.deepEqual(
+        yield* sql`SELECT revision::int FROM gateway_policy_audit`,
+        ambiguous ? [{ revision: 1 }] : []
+      );
+      assert.deepEqual(
+        yield* sql`SELECT operation FROM events_admin_outbox`,
+        ambiguous ? [{ operation: "model.disable" }] : []
+      );
+      assert.deepEqual(
+        yield* sql`SELECT (body::jsonb->>'revision')::int AS revision FROM gateway_route_state`,
+        [{ revision: Number(ambiguous) }]
+      );
+    }).pipe(Effect.provide(db))
   );
 });
