@@ -1,12 +1,11 @@
 // One `grantExclusions` feed made from several: the vault's journal, a grant
 // coordinator, anything else that must keep an account out for a while.
 import { Effect } from "effect";
-import type { SqlClient } from "effect/sql";
 
-import type { Slot } from "./types.ts";
+import type { RouterOptions, Slot } from "./types.ts";
 
 /** What `RouterOptions.grantExclusions` takes. */
-type Feed = Effect.Effect<readonly Slot[], unknown, SqlClient.SqlClient>;
+type Feed = NonNullable<RouterOptions["grantExclusions"]>;
 
 /**
  * Every exclusion any source reports, each exact entry once. It fails when

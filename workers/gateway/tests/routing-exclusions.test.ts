@@ -6,7 +6,7 @@ import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import type { Route } from "pool-routing";
-import { test } from "vitest";
+import { expectTypeOf, test } from "vitest";
 
 import { anyExclusion } from "../src/routing/exclusions.ts";
 import { routerWithStore } from "../src/routing/router.ts";
@@ -115,11 +115,6 @@ const run = async <A>(
   effect: Effect.Effect<A, unknown, Layer.Success<typeof environment>>
 ) => await Effect.runPromise(effect.pipe(Effect.provide(environment)));
 
-// A union of nothing would mark the pool one way and exclude nothing, so it
-// does not type-check. Never called: the guard is the compiler's.
-// @ts-expect-error anyExclusion needs at least one source
-const noSources = () => anyExclusion();
-
 const reason = <A, R>(effect: Effect.Effect<A, { reason: string }, R>) =>
   Effect.map(Effect.flip(effect), (failure) => failure.reason);
 
@@ -145,7 +140,7 @@ test("either source excluding the account refuses it as capacity", async () => {
       );
       yield* router.finish(ticket, unsent);
       assert.deepEqual((yield* router.snapshot).streams, []);
-    }).pipe(Effect.provide(environment))
+    })
   );
 });
 
@@ -219,7 +214,7 @@ test("one source failing closes admission and sends while a finish still settles
       yield* router.finish(later, unsent);
       journal.state.down = false;
       yield* router.admit(request, open);
-    }).pipe(Effect.provide(environment))
+    })
   );
 });
 
@@ -237,7 +232,7 @@ test("a source that fails after another answered still fails the union", async (
       assert.equal(grants.state.reads, 1);
       assert.equal(yield* reason(router.admit(request, open)), "unavailable");
       assert.ok(journal.state.reads > 1);
-    }).pipe(Effect.provide(environment))
+    })
   );
 });
 
@@ -258,7 +253,7 @@ test("lifting one source's exclusion keeps the other's", async () => {
       assert.equal(yield* reason(router.admit(request, open)), "capacity");
       journal.state.slots = [];
       yield* router.admit(request, open);
-    }).pipe(Effect.provide(environment))
+    })
   );
 });
 
@@ -276,7 +271,7 @@ test("an any-provider exclusion survives an exact slot of another provider on th
       Effect.gen(function* bothKept() {
         yield* TestClock.setTime(now);
         assert.equal(yield* reason(router.admit(request, open)), "capacity");
-      }).pipe(Effect.provide(environment))
+      })
     );
   });
   await Promise.all(orders);
@@ -296,7 +291,12 @@ test("the union keeps each distinct entry once", async () => {
 });
 
 test("the union needs a source and one source passes through", async () => {
-  assert.equal(noSources.length, 0);
+  // Checked by the type check, not at run time: a union of nothing would
+  // mark the pool one way and exclude nothing.
+  expectTypeOf(
+    // @ts-expect-error anyExclusion needs at least one source
+    () => anyExclusion()
+  ).toBeFunction();
   const only = [everywhere("one"), exact(second)];
   assert.deepEqual(await run(anyExclusion(Effect.succeed(only))), only);
   const empty = source();
