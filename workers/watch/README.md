@@ -139,12 +139,13 @@ The internal readiness helper groups the observations into the last 24 completed
 | --- | --- |
 | `watch::runway` | Provider health, paid and healthy counts, first unmet minute, next reset, deficit and unit |
 | `watch::status` | Provider availability and open incidents for the gateway's [team dashboard](#team-dashboard) |
+| `watch::forecast` | The planner's capacity forecast for the gateway's dashboard: per provider, the accounts current enrolment and each asked team size need ([capacity forecast](#capacity-forecast)) |
 
 The `watch::runway` simulation uses the higher observed consumption rate over 15 and 60 minutes and simulates the next 48 hours. Each window has its own limit, remaining balance, reserved units, refill period and reset time. A refill replenishes only its bucket. Report spend and rate windows separately for metered routes. A missing reading or ambiguous reset can leave the forecast unknown. Simulation results never trigger delivery or change a subscription.
 
 ## Permissions
 
-Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`.
+Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status` and `watch::forecast`.
 
 ## Team dashboard
 
@@ -217,9 +218,26 @@ For a quarter ending at `end`, use the last regular capture in `(end − 60,000 
 
 Average draw per millisecond is `(limit − remaining) / (end − last reset)`. Watch takes both figures from the close and assumes that limit applied at reset. The dashboard calculation is separate from the minute simulation used by the monitor.
 
+## Capacity forecast
+
+The internal, read-only `watch::forecast` answers the gateway only, the same way `watch::status` does, for the gateway's dashboard. Only administrators can reach iii. Team members reach only the model endpoint, which carries no iii function. Other callers get `ForecastRefused`, and agents are denied it.
+
+- **Input:** `{teamSizes}`, the team sizes to plan for beyond current enrolment. They must be ascending and distinct, at most eight, each from 1 to 1000. Any other input is refused before anything is read, and the refusal does not repeat the values.
+- **Answer:** the planner's projection from `readProject`. The first stage is current enrolment and each later stage adds the next size. Per provider it gives `paid`, `healthy`, `quality` (`learning`, `ready` or `review`), the planner's fixed `reason`, `required`, `additional` and `monthlyUsd`. Per stage it gives the headcount and costs.
+- **Held back:** the figures derived from measured usage (`baseline`, `demand`, `weeklyGap`, `peakGap`, `bindingAt`) are null. Next to the usage report's totals, an exact figure can let a reader work out what one or two people used. The one switch is `EXACT_FIGURES` in `src/capacity-forecast.ts`.
+- **Withheld evidence:** stale, incomplete or missing evidence reads as the planner's own `learning` state with its reason.
+- **Failures:** a failed read, an unexpected answer or a read past 20 seconds is `ForecastUnavailable` with fixed text. One read runs at a time: another request meanwhile gets `ForecastBusy`. Without `POOL_WATCH_CONFIG_FILE` every request is `ForecastUnavailable`.
+- **Wide event:** only `forecast`, set to `ok`, `refused`, `busy` or `unavailable`. Never the sizes asked, the answer or a failure's words.
+
+One read replays weeks of minute readings, so it runs in a thread of its own: Watch starts its own bundle again as a thread with only `POOL_NAME` and `POOL_WATCH_ALIAS_FILE` in its environment. The thread opens one read-only connection with the monitor's database URL and a 15-second statement timeout, answers once and ends; a read past its deadline ends the thread. Measured on 36 days of synthetic minute readings for nine accounts, one read took about 8.5 seconds. On the worker's own thread it held the event loop for up to 6.8 seconds; through its thread the event loop's longest delay was 21 ms.
+
+The monitor's role already reads everything the planner needs, because the monitor runs the planner every minute: SELECT on `watch_policy`, `watch_alias_scope`, `watch_readings`, `access_enrollment` and `ledger_intervals`. The forecast needs no other grant. Without any one of them it is unavailable.
+
 ## PostgreSQL check
 
 Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_TEST_PORT` and `WATCH_TEST_PASSWORD` and the private alias inputs above set for an empty disposable PostgreSQL instance on a random loopback port. The check uses the postgres database and role, creates test tables, exercises concurrent claims, lease loss, private reads and crash recovery, and leaves teardown to the test environment.
+
+`node workers/watch/tests/postgres-forecast.ts`, with the same variables and its own empty instance, checks `watch::forecast`. It seeds 36 days of synthetic minute readings for three providers and calls the function as the gateway would, through a role holding only the five grants above. It compares the answer with `readProject` for the same input, the learning state included, shows each grant is needed, and prints how long reads took and how long they held the event loop.
 
 ## Offline stream replay
 

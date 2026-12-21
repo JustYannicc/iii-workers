@@ -1,0 +1,151 @@
+// watch::forecast: the planner's projection for the gateway's dashboard.
+// Everyone who can reach iii is an administrator, so the projection itself
+// may be shown. What is held back is decided here, in one place.
+import { Effect } from "effect";
+import type { Duration } from "effect";
+import * as Schema from "effect/Schema";
+import {
+  forecast,
+  ForecastBusy,
+  ForecastRefused,
+  ForecastUnavailable,
+} from "health-contract/forecast";
+import { ForecastReason } from "health-contract/forecast-view";
+import type { Forecast } from "health-contract/forecast-view";
+import { callerIs, EvlogLogger, implement } from "iii-effect";
+
+import type { WatchUnavailable } from "./failure.ts";
+import type { Projection } from "./report.ts";
+
+/**
+ * Whether the figures derived from measured usage (baseline, demand, weekly
+ * and peak gaps, binding time) are published. Next to the usage report's
+ * totals an exact figure can let a reader work out what one or two people
+ * used, so they are null until that is decided otherwise.
+ */
+export const EXACT_FIGURES = false;
+
+// Deadline for one read, inside the page's 25 seconds.
+const DEADLINE: Duration.Input = "20 seconds";
+
+export type ReadForecast<R> = (input: {
+  readonly teamSizes: readonly number[];
+}) => Effect.Effect<Projection, WatchUnavailable, R>;
+
+const unavailable = () =>
+  new ForecastUnavailable({ message: "Capacity forecast unavailable" });
+
+const isReason = Schema.is(ForecastReason);
+
+class UnknownReason extends Schema.TaggedError<UnknownReason>()(
+  "UnknownReason",
+  {}
+) {}
+
+// Field by field, so nothing the planner adds later reaches the page.
+export const published = (projection: Projection) =>
+  Effect.gen(function* publish() {
+    const stages: Forecast["stages"][number][] = [];
+    for (const stage of projection.stages) {
+      const providers: Forecast["stages"][number]["providers"][number][] = [];
+      for (const plan of stage.providers) {
+        if (plan.reason !== null && !isReason(plan.reason)) {
+          return yield* new UnknownReason();
+        }
+        providers.push({
+          provider: plan.provider,
+          paid: plan.paid,
+          healthy: plan.healthy,
+          quality: plan.quality,
+          reason: plan.reason,
+          required: plan.required,
+          additional: plan.additional,
+          monthlyUsd: plan.monthlyUsd,
+          baseline: EXACT_FIGURES ? plan.baseline : null,
+          demand: EXACT_FIGURES ? plan.demand : null,
+          weeklyGap: EXACT_FIGURES ? plan.weeklyGap : null,
+          peakGap: EXACT_FIGURES ? plan.peakGap : null,
+          bindingAt: EXACT_FIGURES ? plan.bindingAt : null,
+        });
+      }
+      stages.push({
+        headcount: stage.headcount,
+        monthEndUsd: stage.monthEndUsd,
+        incrementalMonthlyUsd: stage.incrementalMonthlyUsd,
+        annualUsd: stage.annualUsd,
+        providers,
+      });
+    }
+    return {
+      asOf: projection.asOf,
+      enrolled: projection.enrolled,
+      stages,
+    } satisfies Forecast;
+  });
+
+const record = (outcome: "ok" | "refused" | "busy" | "unavailable") =>
+  Effect.gen(function* logOutcome() {
+    const log = yield* EvlogLogger;
+    log.set({ forecast: outcome });
+  });
+
+const outcomeOf = (failure: { readonly _tag: string }) => {
+  if (failure._tag === "ForecastRefused") {
+    return "refused";
+  }
+  return failure._tag === "ForecastBusy" ? "busy" : "unavailable";
+};
+
+// The wide event carries only the outcome: never the sizes asked, the
+// answer or a failure's words.
+export const forecastLive = <R = never>(
+  read: ReadForecast<R> | undefined,
+  deadline: Duration.Input = DEADLINE
+) => {
+  let reading = false;
+  const once = (teamSizes: readonly number[]) =>
+    Effect.gen(function* readOnce() {
+      if (reading) {
+        return yield* new ForecastBusy({
+          message: "A capacity forecast is already being read",
+        });
+      }
+      if (read === undefined) {
+        return yield* unavailable();
+      }
+      // Taken and released uninterruptibly, so an interrupted read frees it.
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => {
+          reading = true;
+        }),
+        () =>
+          read({ teamSizes }).pipe(
+            Effect.timeout(deadline),
+            Effect.flatMap(published),
+            Effect.mapError(unavailable)
+          ),
+        () =>
+          Effect.sync(() => {
+            reading = false;
+          })
+      );
+    });
+  return implement(forecast, ({ teamSizes }) =>
+    Effect.gen(function* readForPage() {
+      const allowed = yield* callerIs((worker) => worker === "gateway");
+      if (!allowed) {
+        return yield* new ForecastRefused({
+          message: "watch::forecast answers the gateway only",
+        });
+      }
+      return yield* once(teamSizes);
+    }).pipe(
+      // Translate before iii-effect records the failure in the wide event.
+      Effect.catchDefect(() => Effect.fail(unavailable())),
+      Effect.tap(() => record("ok")),
+      Effect.tapError((failure) => record(outcomeOf(failure)))
+    )
+  );
+};
+
+export const offlineForecast = forecastLive(undefined);

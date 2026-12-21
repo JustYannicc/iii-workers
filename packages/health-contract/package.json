@@ -6,7 +6,9 @@
   "type": "module",
   "exports": {
     "./status": "./src/status.ts",
-    "./view": "./src/view.ts"
+    "./view": "./src/view.ts",
+    "./forecast": "./src/forecast.ts",
+    "./forecast-view": "./src/forecast-view.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
