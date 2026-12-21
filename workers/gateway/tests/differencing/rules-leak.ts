@@ -13,7 +13,14 @@
 // single disagreeing close leaves, so it can only overstate what is learned.
 import { projection } from "../../../watch/src/page-quarters.ts";
 import { pageStatus } from "../../../watch/src/page-status.ts";
+import type { PageReading } from "../../../watch/src/page-status.ts";
 import type { Reading } from "../../../watch/src/readings.ts";
+
+/** How a level is published from what Watch reads: Watch's own view builder, unless a test plants a fault. */
+export type Publish = (reading: PageReading) => string;
+
+export const watchPublishes: Publish = (reading) =>
+  pageStatus(reading).providers[0]?.level ?? "unknown";
 
 const WINDOW_MINUTES = 300;
 const CLOSE_MINUTES = 15;
@@ -120,7 +127,7 @@ const consistent = (level: string, close: number, low: number) => {
   return { max, min };
 };
 
-const observe = (draw: readonly number[]) => {
+const observe = (draw: readonly number[], publish: Publish) => {
   const history: Reading[] = [];
   let before: string | undefined;
   let changes = 0;
@@ -133,9 +140,7 @@ const observe = (draw: readonly number[]) => {
   ) {
     history.push(captureAt(close, draw[close] ?? 0));
     const now = OPENS + close * MINUTE;
-    const level =
-      pageStatus({ history, incidents: [], now }).providers[0]?.level ??
-      "unknown";
+    const level = publish({ history, incidents: [], now });
     const changed =
       before !== undefined && before !== "unknown" && level !== before;
     if (changed) {
@@ -155,13 +160,13 @@ const observe = (draw: readonly number[]) => {
   return { changes, widths };
 };
 
-export const rulesLeak = (runs = 2000) => {
+export const rulesLeak = (runs = 2000, publish = watchPublishes) => {
   const random = generator(20_261_220);
   const widths: number[] = [];
   let total = 0;
   let maxChanges = 0;
   for (let run = 0; run < runs; run += 1) {
-    const seen = observe(drawOver(random));
+    const seen = observe(drawOver(random), publish);
     total += seen.changes;
     maxChanges = Math.max(maxChanges, seen.changes);
     widths.push(...seen.widths);

@@ -1,5 +1,11 @@
 // The drill's calls and how they are made: every watch::status call of the call list, in order,
 // through gateway::team::health as the page makes it, against a source at the call's clock.
+//
+// The neighbour check below holds each side's level to what the Watch worker's own view builder
+// gives for that side's history, so it is circular against the real handler: a fault inside
+// Watch's level rules moves the expected level with the answer and passes it. The level's privacy
+// rests instead on the rule tests (team-level-rules.test.ts) and on the pinned level measurement
+// (case 29 in team-differencing.test.ts), which catch planted faults of that kind.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -50,29 +56,45 @@ export const watchStatusSource =
   (clock) =>
     watchHandler(pool, clock);
 
-/** Every watch::status call of the list, through gateway::team::health, by clock. */
-export const answersFrom = async <I, O, E>(source: Source<I, O, E>) => {
+/** A clock to call at: its name and its instant. */
+export interface Clock {
+  readonly clock: string;
+  readonly now: number;
+}
+
+/** The clocks of every watch::status call of the list, in order. */
+const drillClocks: readonly Clock[] = health.map((call) => {
+  const now = CLOCKS.get(call.clock);
+  assert.ok(now !== undefined, `no time for clock ${call.clock}`);
+  return { clock: call.clock, now };
+});
+
+/** Every watch::status call of the list (or each of `clocks`), through gateway::team::health. */
+export const answersFrom = async <I, O, E>(
+  source: Source<I, O, E>,
+  clocks: readonly Clock[] = drillClocks
+) => {
   const clock = { now: 0 };
   const world = await worldOf(source(clock), configured);
   // One call after the other (Effect.all runs them in order): each sets the source's clock.
   return await Effect.runPromise(
     Effect.all(
-      health.map((call) =>
+      clocks.map(({ clock: name, now }) =>
         Effect.gen(function* answerAt() {
-          const now = CLOCKS.get(call.clock);
-          assert.ok(now !== undefined, `no time for clock ${call.clock}`);
           clock.now = now;
           const sent = JSON.stringify(yield* world.healthSent());
           const view: StatusView = yield* world.health();
-          return { clock: call.clock, now, sent, view };
+          return { clock: name, now, sent, view };
         })
       )
     )
   );
 };
 
-export const answers = async (pool: Pool) =>
-  await answersFrom(watchStatusSource(pool));
+export const answers = async (
+  pool: Pool,
+  clocks: readonly Clock[] = drillClocks
+) => await answersFrom(watchStatusSource(pool), clocks);
 
 export type Seen = Awaited<ReturnType<typeof answers>>;
 
