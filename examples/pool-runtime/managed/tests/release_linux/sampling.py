@@ -1,0 +1,125 @@
+"""Exercise the archive's sampling commands as the host administrator."""
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import time
+
+
+def private_file(path, owner):
+    info = path.lstat()
+    assert stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    assert info.st_uid == owner and stat.S_IMODE(info.st_mode) == 0o600
+
+
+def status(release, task):
+    reply = subprocess.run(["node", "commands/sampling-status.mjs", task], cwd=release,
+                           capture_output=True, check=True, timeout=15)
+    return reply.stdout.decode().strip()
+
+
+def observations(container, expected):
+    result = subprocess.run(
+        ["docker", "exec", "-i", container, "python3", "-IBS", "-", expected],
+        input=Path(__file__).with_name("snapshot.py").read_bytes(),
+        capture_output=True, check=True, timeout=105)
+    assert result.stdout.strip() == b"Snapshot verified"
+
+
+def review(path, start, end):
+    private_file(path, os.geteuid())
+    # The test plan is independent of both accounts.json and the proxy response.
+    expected = {
+        "schema": "pool-expected-inventory-v1",
+        "pool": "proof",
+        "validFrom": start,
+        "validUntil": end,
+        "accounts": [
+            {"account": slot, "provider": "codex", "service": False, "inactive": False,
+             "models": [{"model": "gpt-5", "restricted": False}],
+             "bucket": "proof-" + slot, "shared": False}
+            for slot in ("a1", "a2")
+        ],
+    }
+    # Exact JSON types matter here. In Python zero also compares equal to false.
+    actual = json.loads(path.read_bytes())
+    assert json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
+def bootstrap(host, release, project, task, container):
+    inputs = host / "inputs"
+    assert status(release, task) == "Sampling off: snapshot-only mode."
+    assert not (inputs / "sampler.dsn").exists() and not (inputs / "expected-inventory.json").exists()
+    print("Packaged status confirmed snapshot-only mode")
+    state = host / "engine/state"
+    # A transport failure can also yield unknown_quota. Require a completed
+    # partial response as well as the proxy's published observation.
+    deadline = time.monotonic() + 95
+    while not (state / "partial-sent").is_file():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("No partial usage response")
+        time.sleep(0.5)
+    observations(container, "partial")
+    start = time.time_ns() // 1_000_000
+    end = start + 7 * 86_400_000
+    draft = inputs / "draft.json"
+    command = [sys.executable, "-IBS", "managed/installed.py", "draft-inventory", "--project", project,
+               "--valid-from", str(start), "--valid-until", str(end), "--output", draft]
+    refused = subprocess.run(command, cwd=release, capture_output=True, timeout=60)
+    assert refused.returncode == 1 and not refused.stdout and not os.path.lexists(draft)
+    assert refused.stderr.startswith(b"Cannot draft inventory.")
+    print("Draft refused with a missing subscription window and left no file")
+
+    # Change only the synthetic response. Wait for the next passive publication.
+    (state / "publish-both").touch(exist_ok=False)
+    observations(container, "complete")
+    accepted = subprocess.run(command, cwd=release, capture_output=True, check=True, timeout=60)
+    assert accepted.stdout.startswith(b"Private draft written.") and not accepted.stderr
+    review(draft, start, end)
+    draft.rename(inputs / "expected-inventory.json")
+    (host / "provision/sampler.dsn").rename(inputs / "sampler.dsn")
+    private_file(inputs / "sampler.dsn", os.geteuid())
+    print("Both connected slots supplied their windows. Reviewed and installed the private draft")
+
+
+def capture(reply):
+    match = re.fullmatch(r"Sampling recorded: regular reading at ([0-9]+) \(([0-9]+) ms old\)\.", reply)
+    if not match:
+        return None
+    at, age = map(int, match.groups())
+    assert 0 <= age < 120_000
+    return at, age
+
+
+def verify_history(host, release, task, verify_routes):
+    for source, name in (("sampler.dsn", "sampler.dsn"), ("expected-inventory.json", "inventory/expected.json")):
+        private_file(task / name, 10002)
+        assert (task / name).read_bytes() == (host / "inputs" / source).read_bytes()
+    ready = (task / "ready").stat().st_mtime_ns // 1_000_000
+    previous = None
+    deadline = time.monotonic() + 175
+    while time.monotonic() < deadline:
+        reply = status(release, task)
+        row = capture(reply)
+        if row is None:
+            if reply.startswith("Sampling unavailable:"):
+                print("Packaged status reported an unavailable minute")
+                raise AssertionError
+            assert reply.startswith("Sampling absent:")
+        else:
+            at, age = row
+            assert at >= ready
+            if at != previous:
+                verify_routes(at)
+                print("Verified regular capture for both slots at", at, "age ms", age)
+                if previous is not None:
+                    assert at // 60_000 > previous // 60_000
+                    return at
+                previous = at
+        # Check soon after the next minute starts. Allow time for commit.
+        delay = max(1, 60 - (time.time() - 1) % 60) if row and age < 55_000 else 2
+        time.sleep(min(delay, max(0, deadline - time.monotonic())))
+    raise TimeoutError("Two advancing post-ready captures required")

@@ -20,6 +20,7 @@ import database
 import fixtures
 import observe
 import routes
+import sampling
 from build import run
 
 
@@ -73,11 +74,11 @@ def wait_ready(child, task, log):
 
 
 @contextmanager
-def supervise(host, release, task):
+def supervise(host, release, task, mode):
     log = host / (task.name + ".log")
     command = [sys.executable, "-IBSu", "managed/installed.py", "start", "--engine", host / "engine",
                "--limits", host / "limits.json", "--inputs", host / "inputs", "--task", task,
-               "--pool", "proof", "--origin", "https://console.example.org"]
+               "--pool", "proof", "--origin", "https://console.example.org", mode]
     with log.open("xb") as output:
         child = subprocess.Popen(command, cwd=release, stdout=output, stderr=subprocess.STDOUT,
                                  stdin=subprocess.DEVNULL)
@@ -95,16 +96,22 @@ def supervise(host, release, task):
                 if "Managed task failed during preflight:" in log.read_text():
                     # No service was started. Trace only the checks on a fresh task.
                     subprocess.run([sys.executable, "-IBSu", HERE / "preflight.py", host,
-                                    task.with_name("diagnostic")], cwd=release, check=False, timeout=60)
+                                    task.with_name("diagnostic"), mode], cwd=release, check=False, timeout=60)
             assert result == 0 and not (task / "ready").exists()
 
 
 def generation(host, release, images, task, revision, previous, check):
-    with supervise(host, release, task) as (child, log):
+    mode = "--snapshot-only" if previous == 0 else "--sampling-inputs"
+    with supervise(host, release, task, mode) as (child, log):
         project, token = wait_ready(child, task, log)
         assert token > previous
-        observe.verify(project, images, task, revision, host / "engine")
-        with observe.observe(project, task, images["watch"]):
+        container = observe.verify(project, images, task, revision, host / "engine", previous != 0)
+        if previous == 0:
+            sampling.bootstrap(host, release, project, task, container)
+            after = 0
+        else:
+            after = sampling.verify_history(host, release, task, lambda at: database.check_routes(host, task, at))
+        with observe.observe(project, task, images["watch"], after):
             check(project, images)
             print("Identity and administrator routes passed over the managed socket")
             database.compete(task)
@@ -144,7 +151,7 @@ def exercise(work, host, tasks):
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
     with database.provision(host, release, ca) as dsn, routes.issuer(host, ca, dsn) as check:
         print("Packaged database init passed with restricted PostgreSQL 18 logins")
-        fixtures.prepare(host)
+        fixtures.prepare(host, ca)
         inputs = host / "inputs"
         result = run("node", "commands/outbox.mjs", cwd=release, env={
             "PATH": os.environ["PATH"], "POOL_DATABASE_URL_FILE": str(inputs / "writer.dsn"),
