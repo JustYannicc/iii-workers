@@ -1,4 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
+import { connect } from "node:net";
 
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Redacted, Schedule } from "effect";
@@ -125,18 +126,42 @@ export const startupGeneration = (pool: string, owner: string) =>
     return yield* lookup(pool, owner);
   });
 
+// Delivery, health and page reads share a pool. Retire only the silent
+// transport. The driver still negotiates and verifies TLS on that socket.
+export const monitorDatabase = (url: Redacted.Redacted, silenceMs = 30_000) => {
+  const { hostname, port } = new URL(Redacted.value(url));
+  const host = hostname.startsWith("[")
+    ? hostname.slice(1, -1)
+    : decodeURIComponent(hostname);
+  return PgClient.layer({
+    url,
+    acquireTimeout: "5 seconds",
+    connectTimeout: "5 seconds",
+    idleTimeout: "20 seconds",
+    stream: () => {
+      const socket = connect({
+        host,
+        port: port === "" ? 5432 : Number(port),
+        noDelay: true,
+      });
+      socket.setTimeout(silenceMs, () => {
+        socket.destroy();
+      });
+      return socket;
+    },
+    startupParameters: {
+      statement_timeout: "15000",
+      idle_in_transaction_session_timeout: "20000",
+      transaction_timeout: "30000",
+    },
+  });
+};
+
 export const monitoring = (file: string, spawn: SpawnForecast) =>
   Layer.unwrap(
     Effect.gen(function* bindPrivateTask() {
       const config = yield* Effect.try(() => load(file));
-      const db = PgClient.layer({
-        url: config.database,
-        connectTimeout: "5 seconds",
-        startupParameters: {
-          statement_timeout: "15000",
-          idle_in_transaction_session_timeout: "20000",
-        },
-      });
+      const db = monitorDatabase(config.database);
       return Layer.unwrap(
         Effect.gen(function* registerMonitor() {
           const token = yield* startupGeneration(
