@@ -78,17 +78,20 @@ export const disconnectAccount = (
     ) {
       return yield* Effect.fail(denied());
     }
-    yield* confirm(source.peer.supportsDisconnect);
-    const current = Redacted.value(yield* readRecord(source, account));
-    const pending = yield* Effect.tryPromise({
-      try: async (signal) => await source.peer.signInPending(account, signal),
-      catch: denied,
+    const pending = Effect.gen(function* checkPending() {
+      yield* confirm(source.peer.supportsDisconnect);
+      const current = Redacted.value(yield* readRecord(source, account));
+      const signingIn = yield* Effect.tryPromise({
+        try: async (signal) => await source.peer.signInPending(account, signal),
+        catch: denied,
+      });
+      return signingIn || !emptyMarker(current);
     });
     return yield* source.disconnect({
       account,
       actor,
       record,
-      pending: pending || !emptyMarker(current),
+      pending,
       stopping: source.stopping,
       cut: () => {
         source.snapshot(account)();

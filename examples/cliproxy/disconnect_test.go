@@ -1,8 +1,12 @@
 package main
 
 import (
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestDisconnectedVersion(t *testing.T) {
@@ -65,5 +69,73 @@ func TestForgetWaitsForChange(t *testing.T) {
 	a.gate.leave()
 	if !<-done || a.pending.Load() != nil {
 		t.Fatal("pending login survived")
+	}
+}
+
+func TestForgetJoinsQuotaReads(t *testing.T) {
+	for _, scheduled := range []bool{false, true} {
+		t.Run(fmt.Sprint("scheduled=", scheduled), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var calls int
+				release := make(chan struct{})
+				cancelled := make(chan struct{})
+				f, a := quotaSlot(t, "codex", func(w http.ResponseWriter, req *http.Request) {
+					calls++
+					if calls == 2 {
+						<-req.Context().Done()
+						close(cancelled)
+						<-release
+					}
+					fmt.Fprint(w, quotaBody("codex", 20))
+				})
+				f.enableSnapshot("1")
+				first := a.probe(t.Context())
+				time.Sleep(time.Minute)
+				var view *rotation
+				if scheduled {
+					a.scheduleObservation(t.Context())
+				} else {
+					if !a.gate.enter(t.Context(), false) {
+						t.Fatal("cannot rotate")
+					}
+					raw, c, err := a.read(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					view = newRotation(raw, c, first)
+					a.gate.rotatingAs(view)
+					go a.whileRotating(t.Context(), view)
+					synctest.Wait()
+					a.answered(t.Context(), view, notRotated)
+					a.gate.leave()
+				}
+				synctest.Wait()
+				if calls != 2 {
+					t.Fatal("read did not start")
+				}
+				done := make(chan bool, 1)
+				go func() { done <- a.forget(t.Context()) }()
+				synctest.Wait()
+				select {
+				case <-cancelled:
+				default:
+					t.Fatal("read still running")
+				}
+				if len(done) != 0 {
+					t.Fatal("acknowledged before transport stopped")
+				}
+				close(release)
+				if !<-done {
+					t.Fatal("forget failed")
+				}
+				if view != nil {
+					time.Sleep(time.Minute)
+					a.whileRotating(t.Context(), view)
+				}
+				if calls != 2 {
+					t.Fatal("stale view started another read")
+				}
+			})
+		})
 	}
 }

@@ -17,7 +17,7 @@ const work = () => {
     account,
     actor,
     stopping: () => false,
-    pending: false,
+    pending: Effect.succeed(false),
     cut: () => {
       cuts.push(account);
     },

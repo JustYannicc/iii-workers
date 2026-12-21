@@ -20,41 +20,49 @@ interface Waiting {
 export const refreshContinuations = () => {
   const waiting = new Map<string, Waiting>();
 
-  const hold = <E, R>(
-    account: string,
-    claim: string,
-    response: ServerResponse,
-    commit: (replacement: Replacement) => Effect.Effect<string, E, R>
-  ) =>
-    Effect.acquireUseRelease(
-      Effect.sync(() => {
-        const entry: Waiting = {
-          claim,
-          next: Deferred.makeUnsafe(),
-          finished: Deferred.makeUnsafe(),
-        };
-        waiting.set(account, entry);
-        return entry;
-      }),
-      (entry) =>
-        Effect.gen(function* finishRefresh() {
-          response.end("swapped");
-          // Even a delayed claim reply must arrive inside the proxy's 150 s
-          // deadline. It then has 12 s for usage and 45 s to finish. The
-          // runtime's drain cut and lease loss interrupt this wait earlier.
-          const replacement = yield* Deferred.await(entry.next).pipe(
-            Effect.timeout(210_000)
-          );
-          return yield* commit(replacement);
-        }),
-      (entry, exit) =>
+  // Capture the slot's generation before attempting the claim. A clear
+  // can cancel it after the vault swap but before the waiter registers.
+  const generations = new Map<string, symbol>();
+  const prepare = (account: string) => {
+    const generation = generations.get(account);
+    return <E, R>(
+      claim: string,
+      response: ServerResponse,
+      commit: (replacement: Replacement) => Effect.Effect<string, E, R>
+    ) =>
+      Effect.acquireUseRelease(
         Effect.suspend(() => {
-          if (waiting.get(account) === entry) {
-            waiting.delete(account);
+          if (generations.get(account) !== generation) {
+            return Effect.fail(denied());
           }
-          return Deferred.succeed(entry.finished, Exit.isSuccess(exit));
-        })
-    );
+          const entry: Waiting = {
+            claim,
+            next: Deferred.makeUnsafe(),
+            finished: Deferred.makeUnsafe(),
+          };
+          waiting.set(account, entry);
+          return Effect.succeed(entry);
+        }),
+        (entry) =>
+          Effect.gen(function* finishRefresh() {
+            response.end("swapped");
+            // Even a delayed claim reply must arrive inside the proxy's 150 s
+            // deadline. It then has 12 s for usage and 45 s to finish. The
+            // runtime's drain cut and lease loss interrupt this wait earlier.
+            const replacement = yield* Deferred.await(entry.next).pipe(
+              Effect.timeout(210_000)
+            );
+            return yield* commit(replacement);
+          }),
+        (entry, exit) =>
+          Effect.suspend(() => {
+            if (waiting.get(account) === entry) {
+              waiting.delete(account);
+            }
+            return Deferred.succeed(entry.finished, Exit.isSuccess(exit));
+          })
+      );
+  };
 
   const submit = (
     account: string,
@@ -79,10 +87,11 @@ export const refreshContinuations = () => {
   // The durable disconnect hold rejects every subsequent commit. Release
   // the waiting runtime task even if the proxy never comes back.
   const cancel = (account: string) => {
+    generations.set(account, Symbol("disconnect"));
     const entry = waiting.get(account);
     if (entry) {
       Deferred.doneUnsafe(entry.next, Effect.interrupt);
     }
   };
-  return { hold, submit, cancel };
+  return { prepare, submit, cancel };
 };

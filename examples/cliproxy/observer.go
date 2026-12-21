@@ -203,7 +203,12 @@ func (a *slot) scheduleObservation(ctx context.Context) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	o.cancel = cancel
-	go a.observeOnce(ctx, version, o.started)
+	ctx, finish := g.trackRead(ctx)
+	started := o.started
+	go func() {
+		defer finish()
+		a.observeOnce(ctx, version, started)
+	}()
 }
 
 func (a *slot) observeOnce(ctx context.Context, version string, started uint64) {
