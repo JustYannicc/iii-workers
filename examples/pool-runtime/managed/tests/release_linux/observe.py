@@ -1,6 +1,7 @@
 """Inspect the live project independently, including both external health readers."""
 import json
 import subprocess
+import sys
 import time
 from contextlib import contextmanager
 
@@ -45,6 +46,8 @@ def verify(project, images, task, revision, engine, sampling):
         assert set(run(*execute, "id", "-G").split()) == {gid}
         mounts = {m["Destination"]: m for m in row["Mounts"]}
         env = dict(entry.split("=", 1) for entry in config["Env"])
+        mode = "expected" if sampling else "snapshot_only"
+        assert env.get("POOLS_SAMPLING_MODE") == (mode if role == "pools" else None)
         assert env.get("POOL_PROXY_SNAPSHOT") == ("1" if role == "proxy" else None)
         for setting, target, source, path in (
             ("POOLS_EXPECTED_INVENTORY_FILE", "/inventory", "inventory", "/inventory/expected.json"),
@@ -142,7 +145,8 @@ def observe(project, task, image, after):
                                         capture_output=True, timeout=10, check=False)
                 if result.returncode == 0:
                     value = json.loads(result.stdout)
-                    if name != "watch" or value["checkedAt"] >= after:
+                    if name != "watch" or (after and value["checkedAt"] >= after) or (
+                            not after and value.get("mode") == "snapshot_only"):
                         break
                 assert time.monotonic() < deadline
                 time.sleep(0.5)
@@ -156,13 +160,106 @@ def observe(project, task, image, after):
             assert type(value["healthy"]) is bool
             verdict = alarm(value, watch, now)
             print("External reader", leaf, verdict)
-            assert verdict == ("unhealthy" if watch and not after else "ok")
+            assert verdict == "ok"
+            if watch and not after:
+                assert value["sampling"] == "not_configured" and value["mode"] == "snapshot_only"
+                print("Fresh Watch heartbeat confirmed snapshot-only setup")
+            elif watch:
+                assert "sampling" not in value and "mode" not in value
             # Fault the reader input only. Do not modify files the service owns.
             assert alarm(None, watch, now) == "missing"
             assert alarm(value, watch, now + 121000) == "stale"
             if watch:
                 assert alarm({**value, "deliveryFailed": True}, True, now) == "delivery"
-        yield
+        yield dc
     finally:
         run(*dc, "down")
         assert not containers(project + "-observers")
+
+
+def writer_snapshot(task, release, token):
+    snapshot = json.loads(run(sys.executable, "-IBS", "managed/signals.py",
+                              "--writer-health", task / "pools-health", cwd=release, timeout=10))
+    assert snapshot["generation"] == token and snapshot["status"] == "fresh_snapshot"
+    assert snapshot["stopRequested"] is False
+    return snapshot
+
+
+def check_capture(snapshot, earliest, healthy):
+    current = {row["code"]: row["observedAt"] for row in snapshot["rows"] if row["current"]}
+    assert "sampling_expected" in current and "quota_policy_authorized" in current
+    assert "quota_policy_permission_denied" not in current
+    wanted, previous = ("recorded", "capture_unconfirmed") if healthy else ("capture_unconfirmed", "recorded")
+    assert previous not in current
+    assert current[wanted] >= earliest - (0 if healthy else 60_000)
+
+
+def verify_writer(dc, task, release, token, first, after):
+    # The host checks ownership and freshness. The reader verifies the mount
+    # independently, so atomic replacement between the reads is harmless.
+    raw = json.loads(run(*dc, "exec", "-T", "pools-observer", "cat", "/health/operator.json", timeout=10))
+    assert raw["source"] == "writer" and raw["version"] == 1 and raw["generation"] == token
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        latest = writer_snapshot(task, release, token)
+        if latest["checkedAt"] > first["checkedAt"] and latest["sequence"] > first["sequence"]:
+            if after:
+                check_capture(latest, after, True)
+            else:
+                current = {row["code"] for row in latest["rows"] if row["current"]}
+                assert "sampling_snapshot_only" in current
+                assert current.isdisjoint({"capture_unconfirmed", "recorded", "quota_policy_permission_denied"})
+            print("Writer heartbeat advanced and read-only operator mount verified for generation", token)
+            return
+        time.sleep(1)
+    raise TimeoutError("Writer heartbeat did not advance")
+
+
+def expected_capture(cluster, token):
+    assert type(token) is int and token > 0
+    result = cluster.admin(f"""
+        SELECT max(at_ms) FROM public.watch_readings
+        WHERE payload::jsonb->>'regular'='true'
+          AND EXISTS (SELECT FROM public.pool_sampling_mode
+            JOIN public.pool_leases USING (pool, owner, generation)
+            WHERE pool='proof' AND generation={token} AND mode='expected'
+              AND expires_at > clock_timestamp());
+    """, db="managed")
+    return int(result.strip())
+
+
+def wait_for_watch(dc, task, release, token, earliest, *, healthy):
+    deadline = time.monotonic() + 105
+    while time.monotonic() < deadline:
+        value = json.loads(run(*dc, "exec", "-T", "watch-observer", "cat", "/health/watch.json", timeout=10))
+        if value["checkedAt"] < earliest:
+            time.sleep(2)
+            continue
+        assert alarm(value, True, time.time_ns() // 1_000_000) == ("ok" if healthy else "unhealthy")
+        assert value["healthy"] is healthy and "sampling" not in value and "mode" not in value
+        check_capture(writer_snapshot(task, release, token), earliest, healthy)
+        return
+    raise TimeoutError("Watch heartbeat did not advance")
+
+
+def verify_gap(dc, task, release, token, cluster):
+    # Only the disposable database. Preserve the writer, history and
+    # policy grant. The later journal hold needs uninterrupted sampling.
+    try:
+        cluster.admin("REVOKE INSERT ON public.watch_readings FROM pool_sampler", db="managed")
+        last = expected_capture(cluster, token)
+        expired = last + 120_000
+        time.sleep(max(0, expired / 1000 - time.time()))
+        wait_for_watch(dc, task, release, token, expired, healthy=False)
+        assert expected_capture(cluster, token) == last
+        print("Same live writer, no new captures, Watch unhealthy and capture_unconfirmed")
+    finally:
+        cluster.admin("GRANT INSERT ON public.watch_readings TO pool_sampler", db="managed")
+    deadline = time.monotonic() + 95
+    while (restored := expected_capture(cluster, token)) == last:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("No new regular reading after restoring INSERT")
+        time.sleep(2)
+    assert restored > expired
+    wait_for_watch(dc, task, release, token, restored, healthy=True)
+    print("Verified a new capture, healthy Watch heartbeat and recorded after restoring INSERT")
