@@ -338,12 +338,16 @@ Administrators who know who was active can narrow what one person or a pair used
 
 ### Claude subscription counters
 
-Each synthetic Claude account below offered two models sharing six counters. Each Codex account offered one model with two counters. Both families spent quota together. Both forecasts and gauges read 36 days of history, replayed four closed weeks and gave the expected account counts and whole spare shares (24% and 74%). These single cold Node 26 runs include the worker thread and exclude PostgreSQL 18.
+With Claude planning enabled, the largest supported mixed pool used **888 MiB of worker heap** (about 69% of the 1,280 MiB old-generation limit). Its slowest page took **12.44 seconds** of the 20 available. At 68 counters those figures were 42% and under 6 seconds.
 
-| Claude + Codex accounts | Distinct counters | Captures read | Tick CPU seconds | Tick wall seconds | Tick peak RSS | Peak worker heap during tick | Forecast seconds | Gauge seconds |
+Each synthetic Claude account shared six counters across its models. Each Codex account offered one model with two counters. Both Claude families spent quota together. Watch read 36 days of history and replayed four closed weeks. All forecasts and gauges were ready with the expected account counts and whole spare shares (24% for Claude and 74% for Codex).
+
+| Claude + Codex accounts | Claude models per account | Distinct counters | Tick CPU seconds | Tick wall seconds | Tick peak RSS | Peak worker heap | Slowest forecast | Slowest gauge |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: |
-| 10 + 4 | 68 | 51,849 | 5.53 | 4.24 | 766 MiB | 496 MiB | 3.99 | 4.62 |
-| 18 + 6 | 120 | 51,850 | 8.23 | 6.78 | 1,126 MiB | 829 MiB | 6.89 | 7.64 |
+| 10 + 4 | 2 | 68 | 6.425 | 5.190 | 757 MiB | 539 MiB | 5.182 s | 5.665 s |
+| 16 + 6 | 8 | 108 | 10.850 | 8.399 | 1,162 MiB | 888 MiB | 9.898 s | 12.437 s |
+
+Each size used one cold monitor tick and three isolated reads of each page on Node 26 with PostgreSQL 18. Worker heap is the largest sampled V8 used heap across all seven runs, including young spaces. The old-generation limit is a reference for scale. Process RSS across those runs peaked at 791 MiB and 1,184 MiB respectively. CPU and RSS exclude PostgreSQL. Times vary with load.
 
 The managed proxy checks every reported counter before dispatch, including the Opus, Sonnet, OAuth apps and Cowork weeks. A model switch cannot bypass an empty counter in this pool. The account’s five-hour and all-model weekly counters are required. A plan without an optional counter has no such constraint. When two models share an account and only one route is healthy, Watch counts the account once and uses only the healthy route for replay.
 
