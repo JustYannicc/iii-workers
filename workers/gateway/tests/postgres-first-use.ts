@@ -23,7 +23,7 @@ import { reportTakeover } from "../src/team/usage-takeover.ts";
 import { InvalidAttempt } from "../src/team/usage-turn.ts";
 import { query, sqlRuntime, startCluster } from "./acceptance/managed/pg.ts";
 import type { Cluster } from "./acceptance/managed/pg.ts";
-import { provisionUsage } from "./postgres-provision.ts";
+import { checkNamespace, provisionUsage } from "./postgres-provision.ts";
 
 const rounds = Number(process.env.FIRST_USE_ROUNDS ?? 200);
 const actions = [
@@ -216,6 +216,7 @@ const prove = async (cluster: Cluster) => {
     await Effect.runPromise(
       Effect.promise(round).pipe(Effect.repeat({ times: rounds - 1 }))
     );
+    await checkNamespace(db);
     const log = cluster.log();
     const creates = log.match(
       /LOG: .*CREATE TABLE IF NOT EXISTS pool_admin_audit/gu

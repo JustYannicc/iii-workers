@@ -27,7 +27,8 @@ export const lockCreation = (first: string, ...rest: string[]) =>
     const names = [first, ...rest];
     yield* sql`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(${first}))
       WHERE (SELECT count(*) FROM pg_catalog.pg_class
-        WHERE relnamespace = pg_catalog.to_regnamespace(pg_catalog.current_schema())
+        JOIN pg_catalog.pg_namespace n ON n.oid = relnamespace
+        WHERE n.nspname = pg_catalog.current_schema()
           AND relname IN ${sql.in(names)}) < ${names.length}`;
   });
 
