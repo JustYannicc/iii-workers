@@ -1,9 +1,31 @@
+import assert from "node:assert/strict";
+
+import { layout } from "../src/restore/layout.ts";
+
 // Mutate the fenced source before signing. An identical restore must
 // never turn a later observation into trusted history.
 export const checkCutoffs = async (
   source: (statement: string) => Promise<readonly object[]>,
-  refuse: (reason: string) => void
+  refuse: (reason: string) => void,
+  fence: number
 ) => {
+  const availability = layout.get("pool_watch.watch_availability");
+  assert.ok(availability);
+  const minutes =
+    await source(`SELECT (${availability.observed}) > cutoff AS later
+    FROM (VALUES (60000,70000,false,90000),(60000,70000,true,119999),
+      (60000,70000,true,120000)) AS samples(at_ms,checked_at,closed,cutoff)
+    ORDER BY cutoff`);
+  assert.deepEqual(minutes, [
+    { later: false },
+    { later: true },
+    { later: false },
+  ]);
+  const minute = Math.floor(fence / 60_000) * 60_000;
+  await source(`INSERT INTO pool_watch.watch_availability VALUES
+    (${minute},false,${minute},true,2)`);
+  refuse("after_cutoff");
+  await source("UPDATE pool_watch.watch_availability SET closed=false");
   await source("UPDATE watch_grant_attempts SET updated_at=9000000000000");
   refuse("after_cutoff");
   await source("UPDATE watch_grant_attempts SET updated_at=1");
@@ -41,7 +63,8 @@ export const checkCutoffs = async (
     jsonb_build_object('version',2,'report',jsonb_build_object('week',week))::text FROM pool_tool_calendar`);
   refuse("after_cutoff");
   await source("DELETE FROM pool_tool_weeks");
-  await source(`INSERT INTO ledger_tool_weeks SELECT (week::date-21)::text,'{}',
+  await source(`INSERT INTO ledger_tool_weeks SELECT (week::date-21)::text,
+    jsonb_build_object('week',(week::date-21)::text)::text,
     extract(epoch FROM (week::date-13)::timestamp)*1000-1 FROM pool_tool_calendar`);
   refuse("incomplete_read");
   await source("DELETE FROM ledger_tool_weeks");

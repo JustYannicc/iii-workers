@@ -68,6 +68,8 @@ const rules = {
   refills: null,
   ms: (column: string) => column,
   instant: (column: string) => `extract(epoch FROM ${column})*1000`,
+  // Only an observation in a later minute can mark this minute closed.
+  minuteClosure: () => "CASE WHEN closed THEN at_ms::numeric + 60000 END",
   closedQuarter: (column: string) => `${column}::numeric + 900000`,
   week: () => releaseTime,
   receipt: () =>

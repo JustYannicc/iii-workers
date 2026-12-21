@@ -60,7 +60,8 @@ export const layout = new Map([
     "pool_watch.watch_availability",
     relation("pool_watch", {
       ms: "at_ms:int8 checked_at:int8",
-      data: "failed:bool closed:bool",
+      data: "failed:bool",
+      minuteClosure: "closed:bool",
       order: "generation:int8",
     }),
   ],
