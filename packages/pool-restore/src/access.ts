@@ -178,6 +178,13 @@ const validate = (snapshot: AccessSnapshot, cutoff: Cutoff) => {
       ) {
         return true;
       }
+      const maxLifetime =
+        key.kind === "session" || key.kind === "static"
+          ? 90 * 86_400_000
+          : 900_000;
+      if (key.expiresAt - key.issued > maxLifetime) {
+        return true;
+      }
       if (key.kind === "admin") {
         return key.parent !== null || key.expiresAt - key.issued !== 900_000;
       }
