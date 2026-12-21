@@ -31,6 +31,7 @@ test("the import form uses the default OAuth client when the list includes other
   const google = sample.clients.find((client) => client.suite === "google");
   assert.ok(google !== undefined);
   const rows = suitesOf(sample.services, sample.accounts, [
+    { ...google, client_id: "first-app", default: false },
     { ...google, default: true },
     { ...google, client_id: "another-app", default: false },
   ]);
