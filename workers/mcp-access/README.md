@@ -6,17 +6,19 @@ Lets agents read a managed MCP account when the person has granted access on the
 
 Reads need two other workers on the same engine, and fail closed with `Unavailable` without either:
 
-- a Connect that serves `connect::mcp-grants::list`, which the Connect in this repository does not serve;
+- this repository's Connect, which records the person's grants and serves `connect::mcp-grants::list` to this worker alone;
 - iii's mcp-client in a version that offers managed bindings and checks them when it runs a tool, started with `III_MCP_CLIENT_BINDING_READERS='["mcp-access"]'`.
 
-After `pnpm install` at the repository root, pack this worker and start it on the scratch engine beside them.
+After `pnpm install` at the repository root, pack Connect and this worker, then start both bundles on the scratch engine beside the managed mcp-client.
 
 ```sh
-bundle="$(pnpm pack-worker mcp-access)"
+connect_bundle="$(pnpm pack-worker connect)"
+access_bundle="$(pnpm pack-worker mcp-access)"
 dir="$(mktemp -d)"
-mkdir "$dir/mcp-access"
-tar -xzf "$bundle" -C "$dir/mcp-access"
-pnpm engine --with "$dir/mcp-access"
+mkdir "$dir/connect" "$dir/mcp-access"
+tar -xzf "$connect_bundle" -C "$dir/connect"
+tar -xzf "$access_bundle" -C "$dir/mcp-access"
+pnpm engine --with "$dir/connect" --with "$dir/mcp-access"
 ```
 
 ## Quickstart
