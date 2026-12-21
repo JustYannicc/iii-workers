@@ -12,6 +12,21 @@ runWriter((observeWriter) =>
       signals.record("scheduled_inventory_available");
       const action = process.argv.at(2);
       const lifetime = yield* WriterLifetime;
+      if (action === "force-stop" || action === "fault-then-force-stop") {
+        if (action === "fault-then-force-stop") {
+          signals.fault("admission_deadline");
+          lifetime?.fault();
+        }
+        // Send the second signal only once TERM has started the drain.
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* forceStop() {
+            process.kill(process.pid, "SIGINT");
+            return yield* Effect.never;
+          })
+        );
+        process.kill(process.pid, "SIGTERM");
+        return yield* Effect.never;
+      }
       if (action === "stop-then-fault" || action === "shutdown") {
         // Fail during the drain, after TERM has started closing the layer.
         yield* Effect.addFinalizer(() =>

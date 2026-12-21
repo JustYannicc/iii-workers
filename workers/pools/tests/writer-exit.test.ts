@@ -8,6 +8,7 @@ const cases = [
   ["lease", "WriterLeaseUnavailable: acquire timeout"],
   ["startup", "TeamUnavailable:"],
 ] as const;
+const forcedStops = ["force-stop", "fault-then-force-stop"] as const;
 const deadlines = [
   ["freshness", 82],
   ["shutdown", 83],
@@ -24,7 +25,7 @@ beforeAll(() => {
       )
     );
   }
-  for (const [action] of deadlines) {
+  for (const action of [...deadlines.map(([name]) => name), ...forcedStops]) {
     results.set(
       action,
       spawnSync(
@@ -35,6 +36,13 @@ beforeAll(() => {
     );
   }
 });
+
+test.each(forcedStops)(
+  "a second signal during %s cuts the drain short with exit 130",
+  (action) => {
+    assert.equal(results.get(action)?.status, 130);
+  }
+);
 
 test.each(deadlines)(
   "the earlier %s deadline keeps exit %i even with a latched fault",
