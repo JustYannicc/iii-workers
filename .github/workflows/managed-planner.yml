@@ -103,7 +103,14 @@ jobs:
           free -m
           lscpu | grep -E '^(CPU\(s\)|Model name|Architecture|Thread\(s\)|Core\(s\)|Socket\(s\)):'
           lscpu -e=CPU,CORE,SOCKET,ONLINE
-          cat /sys/fs/cgroup/{cpu,memory}.max
+          for resource in cpu memory; do
+            file="/sys/fs/cgroup/$resource.max"
+            if [[ -r "$file" ]]; then
+              echo "$resource.max: $(cat "$file")"
+            else
+              echo "$resource.max: not exposed at cgroup root"
+            fi
+          done
           cpus=$(python3 -IBS - "$CORES" <<'PY'
           import os,sys,pathlib
           available=sorted(os.sched_getaffinity(0))
@@ -116,6 +123,7 @@ jobs:
           PY
           )
           echo "Watch CPU affinity: $cpus; PostgreSQL unrestricted"
+          taskset -c "$cpus" grep '^Cpus_allowed_list:' /proc/self/status
           export WATCH_TEST_READER=$(openssl rand -hex 24)
           cd workers/watch
           cp -R src measured
