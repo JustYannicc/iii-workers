@@ -6,6 +6,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { onTestFinished, test } from "vitest";
 
 import { saveAccount, services, signInUrl, suiteOf } from "../src/accounts.ts";
+import { isServiceAccount } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { PAGE_ROUTES } from "../src/page-routes.ts";
@@ -226,6 +227,7 @@ test("services and accounts list only start links across all service kinds", asy
     );
   }
   for (const account of accounts) {
+    assert.ok(isServiceAccount(account));
     const url = new URL(account.sign_in_url);
     assert.equal(url.pathname, "/connect/start");
     assert.equal(url.hash, "");

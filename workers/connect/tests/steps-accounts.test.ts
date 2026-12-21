@@ -509,7 +509,10 @@ test("a member with two different labels across stores still needs a name", asyn
   );
   assert.equal(failure._tag, "AccountNotFound");
   assert.deepEqual(failure.available, ["main", "old"]);
-  assert.equal(failure.sign_in_url, `${PUBLIC_URL}/connect#${member.id}`);
+  assert.equal(
+    failure.sign_in_url,
+    `${PUBLIC_URL}/connect/start?service=${member.id}`
+  );
 });
 
 test("a saved default selects exactly one label across both stores for list and get", async () => {
