@@ -198,8 +198,8 @@ export const snapshot = consoleRuntime.atom((get) => {
   );
 });
 
-// The sign-in steps and installed apps share one observer. Keep account and
-// settings changes independent if the console refuses worker events.
+// Sign-in steps and installed apps share this observer and its focus fallback.
+// Keep account and settings changes independent if worker events are refused.
 export const workersChanged = consoleRuntime.atom(
   changes([stepsWorkersChanged])
 );
@@ -291,8 +291,40 @@ const mcpClientsChanged = consoleRuntime.atom(
   changes([mcpClientsCreate, mcpClientsRevoke])
 );
 
-// OAuth finishes in mcp-client's tab. Read its state again on return even when no Connect call ran.
-export const mcpAccountRows = query(mcpAccountsList, {}, [], READ);
+// A restart changes readiness in the open tab. Use events here because
+// workersChanged falls back to focus if observing is refused. The query
+// already listens for focus so it can pick up OAuth in mcp-client's tab.
+const mcpWorkerEvents = consoleRuntime.atom(events(stepsWorkersChanged));
+const mcpList = query(
+  mcpAccountsList,
+  (get) => {
+    get(mcpWorkerEvents);
+    return {};
+  },
+  [],
+  READ
+);
+
+// The engine can announce a connection before mcp-client finishes loading
+// configuration and registers its lists. Recheck an unavailable answer once.
+// A newer event interrupts the delay and a newer read supersedes the answer.
+const refreshMcpList = consoleRuntime.atom((get) => {
+  if (!AsyncResult.isSuccess(get(mcpWorkerEvents))) {
+    return Effect.void;
+  }
+  return Effect.gen(function* afterRegistration() {
+    yield* Effect.sleep("2 seconds");
+    const current = yield* get.resultOnce(mcpList, { suspendOnWaiting: true });
+    if (current.services.some((row) => row.mcp_client === "cant_check")) {
+      get.refresh(mcpList);
+    }
+  });
+});
+
+export const mcpAccountRows = Atom.transform(mcpList, (get, list) => {
+  get.mount(refreshMcpList);
+  return get(list);
+});
 
 /** The clients of iii's MCP door, read again whenever one is made or taken back. */
 export const mcpClients = consoleRuntime.atom((get) => {

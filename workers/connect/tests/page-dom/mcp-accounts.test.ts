@@ -15,7 +15,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
+import { mcpAccountsList, stepsWorkersChanged } from "../../src/contracts.ts";
 import type { McpAccountRefused } from "../../src/contracts.ts";
+import { sample } from "../../ui/fixtures/sample.ts";
 import { GENERIC } from "../../ui/src/failure-words.ts";
 import { McpAccountsCard } from "../../ui/src/mcp-accounts-view.tsx";
 import type { Confirm, OpenTab } from "../../ui/src/mcp-accounts-view.tsx";
@@ -115,7 +117,16 @@ const ListedServices = (props: { confirm: Confirm; openTab: OpenTab }) => {
     services: data.services,
     refused: [],
     onStart: constVoid,
-    render: () => null,
+    render: (suite) =>
+      createElement(
+        "p",
+        {
+          key: suite.id,
+          "data-suite": suite.id,
+          "data-client": suite.importHere?.clientId,
+        },
+        suite.accounts.map(({ account }) => account).join(", ")
+      ),
     renderStep: () => null,
     renderMcp: (entry, onStart) =>
       createElement(McpAccountsCard, {
@@ -137,11 +148,16 @@ const draw = (
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  onTestFinished(() => {
+  const unmount = () => {
     act(() => {
       root.unmount();
     });
     container.remove();
+  };
+  onTestFinished(() => {
+    if (container.isConnected) {
+      unmount();
+    }
   });
   const asked: string[] = [];
   let yes = false;
@@ -230,6 +246,7 @@ const draw = (
     asked,
     button,
     calls: client.calls,
+    client,
     container,
     press,
     register: async () => {
@@ -242,6 +259,7 @@ const draw = (
     submit,
     tab,
     typeLabel,
+    unmount,
   };
 };
 
@@ -667,6 +685,198 @@ test("Sign in again opens a tab for the selected account", async () => {
   ]);
 });
 
+const usePageClock = () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+};
+
+test("the visible list follows mcp-client restarts and still refreshes on OAuth return", async () => {
+  usePageClock();
+  const google = sample.clients.find(({ suite }) => suite === "google");
+  assert.ok(google);
+  const other = {
+    ...google,
+    accounts_bound: [],
+    client_id: "other-app",
+    client_ref: "other",
+    default: false,
+    name: "Other",
+  };
+  let row = ROW;
+  const page = draw("listed", (id) => {
+    switch (id) {
+      case mcpAccountsList.id: {
+        return { services: [row] };
+      }
+      case "connect::services::list": {
+        return {
+          services: [
+            ...sample.services,
+            service("cloudflare", "Cloudflare", "mcp_client"),
+          ],
+        };
+      }
+      case "connect::accounts::list": {
+        return { accounts: sample.accounts };
+      }
+      case "connect::clients::list": {
+        return { clients: [other, google] };
+      }
+      default: {
+        throw new Error(`Unexpected call to ${id}`);
+      }
+    }
+  });
+  const check = (disabled: boolean) => {
+    const ordinary = page.container.querySelector<HTMLElement>(
+      '[data-suite="google"]'
+    );
+    assert.ok(ordinary);
+    assert.equal(ordinary.textContent, "main, work");
+    assert.equal(ordinary.dataset.client, "google-app");
+    assert.equal(page.button("Add account").disabled, disabled);
+    assert.equal(page.button("Sign in again to work").disabled, disabled);
+    assert.equal(page.button("Sign out of work").disabled, disabled);
+    assert.equal(page.button("Remove work").disabled, disabled);
+  };
+  await settled(() => {
+    check(false);
+  });
+  assert.equal(document.hidden, false);
+  const changed = async (mcp_client: McpRow["mcp_client"]) => {
+    row = { ...ROW, mcp_client };
+    await act(async () => {
+      await page.client.fire(stepsWorkersChanged.id, {});
+    });
+  };
+  await changed("cant_check");
+  await settled(() => {
+    check(true);
+    assert.match(page.container.textContent, /mcp-client isn't answering/u);
+  });
+  await changed("ready");
+  await settled(() => {
+    check(false);
+  });
+  assert.doesNotMatch(
+    page.container.textContent,
+    /mcp-client isn't answering/u
+  );
+  assert.match(page.container.textContent, /workConnected/u);
+  row = {
+    ...ROW,
+    accounts: ROW.accounts.map((entry) =>
+      entry.by === "connect" ? { ...entry, state: "sign_in_again" } : entry
+    ),
+  };
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+  await settled(() => {
+    assert.match(page.container.textContent, /workSign in again/u);
+  });
+  check(false);
+  const reads = () =>
+    page.calls.filter(({ functionId }) => functionId === mcpAccountsList.id)
+      .length;
+  assert.equal(reads(), 4);
+  page.unmount();
+  await vi.waitFor(() => {
+    assert.equal(page.client.observers.length, 0);
+  });
+  // Move past the return window so a leaked focus listener would read again.
+  await vi.advanceTimersByTimeAsync(2000);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await page.client.fire(stepsWorkersChanged.id, {});
+  });
+  assert.equal(reads(), 4);
+});
+
+const advance = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+test.each([
+  "registered",
+  "still down",
+  "closed",
+  "slow reply",
+  "already ready",
+] as const)(
+  "worker announcements before the list is ready get one delayed check while mounted (%s)",
+  async (outcome) => {
+    usePageClock();
+    let ready = true;
+    let reads = 0;
+    const slow = Promise.withResolvers<{ services: McpRow[] }>();
+    const page = draw("listed", async (id) => {
+      if (id === mcpAccountsList.id) {
+        reads += 1;
+        if (outcome === "slow reply" && reads === 3) {
+          return await slow.promise;
+        }
+        return {
+          services: [ready ? ROW : { ...ROW, mcp_client: "cant_check" }],
+        };
+      }
+      if (id === "connect::services::list") {
+        return {
+          services: [service("cloudflare", "Cloudflare", "mcp_client")],
+        };
+      }
+      return id === "connect::clients::list"
+        ? { clients: [] }
+        : { accounts: [] };
+    });
+    await advance(0);
+    assert.equal(document.hidden, false);
+    assert.equal(page.button("Add account").disabled, false);
+    assert.equal(reads, 1);
+    const announce = async (count: number) => {
+      await act(async () => {
+        await page.client.fire(stepsWorkersChanged.id, {});
+      });
+      await advance(500);
+      assert.equal(reads, count);
+      assert.equal(page.button("Add account").disabled, !ready);
+    };
+    // The connection and metadata can both arrive before the list functions.
+    ready = false;
+    await announce(2);
+    ready = outcome === "already ready";
+    await announce(3);
+    if (outcome === "closed") {
+      page.unmount();
+    }
+    ready = outcome !== "still down";
+    if (outcome === "slow reply") {
+      await advance(3000);
+      assert.equal(reads, 3);
+      await act(async () => {
+        slow.resolve({ services: [{ ...ROW, mcp_client: "cant_check" }] });
+        await slow.promise;
+      });
+    }
+    await advance(1500);
+    if (outcome === "closed") {
+      assert.equal(page.client.observers.length, 0);
+      assert.equal(reads, 3);
+      return;
+    }
+    assert.equal(page.button("Add account").disabled, !ready);
+    assert.equal(reads, outcome === "already ready" ? 3 : 4);
+    await advance(60_000);
+    assert.equal(reads, outcome === "already ready" ? 3 : 4);
+  }
+);
+
 test("the row reads again after sign-out and when the person returns from OAuth", async () => {
   let connected = true;
   const client = fakeConsole((id) => {
@@ -714,6 +924,34 @@ test("the row reads again after sign-out and when the person returns from OAuth"
   await vi.waitFor(async () => {
     assert.equal(await read(), "connected");
   });
+});
+
+test("refusing worker events still reads the managed list once on return", async () => {
+  let row = ROW;
+  const client = fakeConsole(() => ({ services: [row] }));
+  client.refuseObserve();
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(mcpAccountRows);
+  const readiness = async () => {
+    const { services } = await Effect.runPromise(
+      AtomRegistry.getResult(registry, mcpAccountRows, {
+        suspendOnWaiting: true,
+      })
+    );
+    return services[0]?.mcp_client;
+  };
+  assert.equal(await readiness(), "ready");
+  row = { ...ROW, mcp_client: "cant_check" };
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(async () => {
+      assert.equal(await readiness(), "cant_check");
+    });
+  });
+  assert.equal(client.calls.length, 2);
 });
 
 const generation = "a".repeat(32);
