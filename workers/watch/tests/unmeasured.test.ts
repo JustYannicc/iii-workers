@@ -40,7 +40,12 @@ const checkGauges = Effect.gen(function* loadMixedPool() {
     ["claude", "codex", "meta"]
   );
   assert.equal(unpriced.providers[0]?.state, "learning");
-  assert.deepEqual(unpriced.providers[1], unavailable("codex"));
+  assert.deepEqual(unpriced.providers[1], {
+    provider: "codex",
+    state: "unavailable",
+    observedAt: from + 4,
+    accounts: { measured: 1, unknown: 1 },
+  });
   assert.deepEqual(unpriced.providers[2], unavailable("meta"));
   yield* savePolicy({
     ...training.policy,
