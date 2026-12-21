@@ -1,0 +1,195 @@
+"""End-to-end release exercise on an empty, disposable GitHub-hosted ARM64 VM."""
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from contextlib import contextmanager
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import build
+import database
+import fixtures
+import observe
+import routes
+from build import run
+
+
+def install(work, host, approval, revision, step):
+    print("Installing verified release", revision, "in fresh host directory", step)
+    archive = host / f"copy-{step}.tar.gz"
+    shutil.copyfile(work / f"release-{revision}.tar.gz", archive)
+    digest = run("sha256sum", archive).split()[0]
+    assert digest == approval["sha256"]
+    release = host / f"unpacked-{step}"
+    release.mkdir(mode=0o700)
+    run("tar", "-xzf", archive, "--no-same-owner", "-C", release)
+    assert run("node", "--version", cwd=release) == "v26.15.0"
+    manifest = json.loads((release / "release.json").read_bytes())
+    assert manifest["stage"] == approval["stage"] and manifest["runtime"] == approval["runtime"]
+    images = manifest["images"]
+    assert set(images) == {*observe.IDENTITIES, "gateway"}
+    for role, ref in images.items():
+        assert re.fullmatch(re.escape(build.PREFIX + "/" + role) + "@sha256:[0-9a-f]{64}", ref)
+    run(sys.executable, "-IBS", "managed/installed.py", "pull", cwd=release)
+    for name, ref in images.items():
+        row, = json.loads(run("docker", "image", "inspect", ref))
+        assert ref in row["RepoDigests"] and (row["Os"], row["Architecture"]) == ("linux", "arm64")
+        print("Pinned", name, ref.split("@")[1])
+    return release, images
+
+
+def wait_ready(child, task, log):
+    deadline = time.monotonic() + 400
+    seen = set()
+    project = None
+    while time.monotonic() < deadline:
+        lines = log.read_text().splitlines()
+        assert child.poll() is None
+        if lines and re.fullmatch(r"Managed task project managed-[0-9a-f]{24}", lines[0]):
+            project = lines[0].split()[-1]
+            for name, row in observe.processes(project).items():
+                status = row["State"]["Status"]
+                if name in observe.IDENTITIES and status in ("running", "exited") and (name, status) not in seen:
+                    print("Supervisor service", name, status, row["State"]["ExitCode"])
+                    seen.add((name, status))
+            ready = task / "ready"
+            if ready.is_file() and ready.stat().st_size:
+                token = int(ready.read_text())
+                if f"Managed pool ready at generation {token}. Gateway remains stopped." in lines:
+                    assert "Private inputs, socket declarations and audit table verified." in lines
+                    print("Supervisor ready at generation", token)
+                    return project, token
+        time.sleep(0.5)
+    raise TimeoutError
+
+
+@contextmanager
+def supervise(host, release, task):
+    log = host / (task.name + ".log")
+    command = [sys.executable, "-IBSu", "managed/installed.py", "start", "--engine", host / "engine",
+               "--limits", host / "limits.json", "--inputs", host / "inputs", "--task", task,
+               "--pool", "proof", "--origin", "https://console.example.org"]
+    with log.open("xb") as output:
+        child = subprocess.Popen(command, cwd=release, stdout=output, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL)
+        try:
+            yield child, log
+        finally:
+            if child.poll() is None:
+                child.terminate()
+            result = child.wait(timeout=270)
+            if result:
+                for line in log.read_text().splitlines():
+                    if line.startswith(("Managed task failed during ", "Managed task did not stop",
+                                        "Task cleanup failed.", "Check the release,")):
+                        print(line)
+            assert result == 0 and not (task / "ready").exists()
+
+
+def generation(host, release, images, task, revision, previous, check):
+    with supervise(host, release, task) as (child, log):
+        project, token = wait_ready(child, task, log)
+        assert token > previous
+        observe.verify(project, images, task, revision, host / "engine")
+        with observe.observe(project, task, images["watch"]):
+            check(project, images)
+            print("Identity and administrator routes passed over the managed socket")
+            database.compete(task)
+            assert child.poll() is None and int((task / "ready").read_text()) == token
+            print("Competing writer refused with the original generation still serving")
+            child.terminate()
+            assert child.wait(timeout=270) == 0
+            assert not (task / "ready").exists() and not observe.containers(project)
+            print("TERM removed readiness and drained all services")
+    for volume in ("managed-socket", "inbound", "outbound"):
+        assert project + "_" + volume not in run("docker", "volume", "ls", "-q").splitlines()
+    shutil.rmtree(task)
+    return token
+
+
+def node_trust(host, ca):
+    # Setup deliberately forwards only PATH. Keep TLS verification on for the
+    # synthetic database and issuer even in that minimal environment.
+    binary = host / "bin"
+    binary.mkdir()
+    shutil.copyfile("node_modules/.bin/node", binary / "node-real")
+    node = binary / "node"
+    node.write_text(f'#!/bin/sh\nexport NODE_EXTRA_CA_CERTS={ca}/ca.crt\nexec {binary}/node-real "$@"\n')
+    node.chmod(0o500)
+    os.environ["NODE_EXTRA_CA_CERTS"] = str(ca / "ca.crt")
+    os.environ["PATH"] = str(binary) + os.pathsep + os.environ["PATH"]
+
+
+def exercise(work, host, tasks):
+    ca = work / "ca"
+    node_trust(host, ca)
+    approved = json.loads((work / "approved.json").read_bytes())
+    release, first = install(work, host, approved[0], 1, 1)
+    (host / "limits.json").write_text(json.dumps(
+        {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
+    with database.provision(host, release, ca) as dsn, routes.issuer(host, ca, dsn) as check:
+        print("Packaged database init passed with restricted PostgreSQL 18 logins")
+        fixtures.prepare(host)
+        inputs = host / "inputs"
+        result = run("node", "commands/outbox.mjs", cwd=release, env={
+            "PATH": os.environ["PATH"], "POOL_DATABASE_URL_FILE": str(inputs / "writer.dsn"),
+            "ACCESS_CONFIG_FILE": str(inputs / "access.json")})
+        assert "Both logins reach public.events_admin_outbox." in result
+        print("Packaged two-login outbox check passed")
+        token = generation(host, release, first, tasks / "initial", 1, 0, check)
+        replacement, second = install(work, host, approved[1], 2, 2)
+        assert all(second[role] != ref for role, ref in first.items())
+        token = generation(host, replacement, second, tasks / "replacement", 2, token, check)
+        rollback, previous = install(work, host, approved[0], 1, 3)
+        assert previous == first
+        generation(host, rollback, previous, tasks / "rollback", 1, token, check)
+
+
+def main():
+    if not (__debug__ and sys.platform == "linux" and platform.machine() == "aarch64"
+            and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"):
+        sys.exit("Requires a disposable GitHub-hosted Linux ARM64 runner")
+    os.umask(0o077)
+    if sys.argv[1:] == ["--build"] and os.geteuid() != 0:
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder).resolve()
+            ca = work / "ca"
+            ca.mkdir()
+            run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1",
+                "-subj", "/CN=DisposableCA", "-keyout", ca / "ca.key", "-out", ca / "ca.crt")
+            print("Native Linux ARM64", run("docker", "compose", "version", "--short"))
+            with build.local_images(work):
+                subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",
+                                sys.executable, "-IBSu", HERE / "check.py", "--host", work], check=True)
+            assert not run("docker", "ps", "-aq")
+            print("No remaining containers. All image exports stayed on loopback.")
+    elif len(sys.argv) == 3 and sys.argv[1] == "--host" and os.geteuid() == 0:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
+            assert run("stat", "-f", "-c", "%T", tmp) == "tmpfs"
+            exercise(Path(sys.argv[2]), Path(root), Path(tmp))
+    else:
+        sys.exit("Run as the unprivileged builder with --build")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        # Exception text, commands, raw logs and service output are private.
+        while error is not None:
+            print(type(error).__name__)
+            for frame, number in traceback.walk_tb(error.__traceback__):
+                path = Path(frame.f_code.co_filename)
+                if path.parent == HERE:
+                    print("Failed at", path.name, frame.f_code.co_name, number)
+            error = error.__cause__ or error.__context__
+        sys.exit(1)
