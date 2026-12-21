@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Clock, Effect, Layer, Schema } from "effect";
@@ -16,7 +16,11 @@ import {
 } from "iii-effect-adapters/generation";
 
 import { capture, initialize } from "../src/collector.ts";
-import { deliveryFailed, dispatchOne } from "../src/dispatch.ts";
+import {
+  deliveryFailed,
+  deliveryService,
+  dispatchOne,
+} from "../src/dispatch.ts";
 import { checkMinute, setup } from "../src/monitor.ts";
 import type { Target } from "../src/notice.ts";
 import { enqueueDigest } from "../src/outbox.ts";
@@ -282,6 +286,31 @@ export const notificationDrill = (directory: string) =>
         JSON.stringify(events) + readFileSync(healthFile, "utf-8"),
         /slot-a|private-marker/u
       );
+      // Hold the first receiver call open while the initial health file lands.
+      yield* tick(71);
+      const startup = path.join(directory, "startup");
+      const sender = deliveryService(token, target, startup);
+      sender.observe({ checkedAt: start + 71 * minute, healthy: false });
+      let receiving = false;
+      const receiver = testLayer({
+        name: "watch",
+        intercept: () => {
+          receiving = true;
+          return Effect.never;
+        },
+      });
+      yield* Layer.build(sender.layer).pipe(
+        Effect.andThen(
+          Effect.yieldNow.pipe(
+            Effect.repeat({ until: () => receiving && existsSync(startup) })
+          )
+        ),
+        Effect.provide(receiver),
+        Effect.scoped,
+        timed,
+        Effect.timeout("5 seconds")
+      );
+      assert.match(readFileSync(startup, "utf-8"), /"deliveryFailed":false/u);
       yield* release(token);
     })
   );

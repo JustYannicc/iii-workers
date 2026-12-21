@@ -146,14 +146,13 @@ export const deliveryService = (
   target: Target,
   file: string
 ) => {
-  let polled = Number.NEGATIVE_INFINITY;
+  let polled: number;
+  const markProgress = Effect.sync(() => {
+    polled = performance.now();
+  });
   let sample: { checkedAt: number; healthy: boolean } | undefined;
   const send = dispatchOne(token, target).pipe(
-    Effect.tap(() =>
-      Effect.sync(() => {
-        polled = performance.now();
-      })
-    ),
+    Effect.tap(markProgress),
     Effect.ignoreCause,
     Effect.andThen(Effect.sleep(1000)),
     Effect.forever,
@@ -181,7 +180,9 @@ export const deliveryService = (
     Effect.forkScoped
   );
   return {
-    layer: Layer.effectDiscard(Effect.all([send, publish])),
+    layer: Layer.effectDiscard(
+      markProgress.pipe(Effect.andThen(Effect.all([send, publish])))
+    ),
     observe: (reading: { checkedAt: number; healthy: boolean }) => {
       sample = reading;
     },
