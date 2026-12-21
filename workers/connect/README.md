@@ -610,6 +610,21 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 | `suites.google({ id, name, base_url, scopes })` | A Google service's description, with Google's sign-in filled in |
 | `given(fields)`, `queryOf(query)` | Drop fields that were not given; query values as strings |
 
+For a raw upload, declare the protocol header names in the service's `api.send_headers`. For example, a service that uses Google's raw upload protocol declares `send_headers: ["x-goog-upload-content-type", "x-goog-upload-protocol"]`. The worker sets the protocol and supplies the file's media type on each upload. Keep the HTTP body type in `bytes.content_type`. Connect refuses undeclared header names, and the worker chooses the values for the names it declares.
+
+```ts
+const upload = service.send({
+  account,
+  method: "POST",
+  path: "/v1/uploads",
+  bytes: { base64, content_type: "application/octet-stream" },
+  headers: {
+    "X-Goog-Upload-Content-Type": mediaType,
+    "X-Goog-Upload-Protocol": "raw",
+  },
+});
+```
+
 The description:
 
 ```ts
