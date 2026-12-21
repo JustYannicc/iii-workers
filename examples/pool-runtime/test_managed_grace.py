@@ -1,0 +1,166 @@
+"""Exercise serving retries with the real marker and a monotonic test clock."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from managed import docker_task, launch
+from test_managed_launch import Driver
+
+
+class ServingDriver(Driver):
+    """Only startup and the external probes are synthetic."""
+
+    def __init__(self, task, results):
+        super().__init__()
+        self.task = task
+        self.created = True
+        self.writer_evidence = None
+        self.snapshot_only = False
+        self.pause_enabled = True
+        self.probe_stop = self.stopping
+        self.probe_deadline = None
+        self.serving_failure = None
+        self.now = 0
+        self.results = iter(results)
+        self.current = {}
+        self.markers = []
+        self.bounds = []
+
+    bounded = docker_task.DockerTask.bounded
+    generation = docker_task.DockerTask.generation
+    suspend_admission = docker_task.DockerTask.suspend_admission
+    close_admission = docker_task.DockerTask.close_admission
+
+    def admission(self, generation):
+        docker_task.DockerTask.admission(self, generation)
+        self.admitted = True
+        self.trace.append("ready")
+        if self.trace.count("ready") > 1:
+            self.stopping.begin()
+
+    def live(self):
+        if self.admitted:
+            self.markers.append((self.task / "ready").exists())
+            self.current = next(self.results)
+        return self.current.get("live", True)
+
+    def serving_registered(self):
+        return self.current.get("registered", True)
+
+    def status(self, name):
+        if not self.admitted:
+            return super().status(name)
+        defaults = {"access": {"ready": True}, "pools": {"protocol": 1, "ready": True},
+                    "ledger": {"state": "ready"}}
+        return self.current.get(name, defaults[name])
+
+    def setup(self, script, timeout):
+        if not self.admitted:
+            return b"7"
+        self.bounds.append(self.bounded(timeout))
+        self.now += self.current.get("elapsed", 0)
+        result = self.current.get("generation", b"7")
+        if result == "timeout":
+            raise subprocess.TimeoutExpired(script, timeout)
+        if type(result) is int:
+            raise subprocess.CalledProcessError(result, script)
+        return result
+
+    def wait(self, seconds):
+        if self.current.get("stop"):
+            if self.probe_stop is not self.stopping or (self.task / "ready").exists():
+                raise AssertionError("suspension dropped the stop signal or left readiness open")
+            self.stopping.begin()
+        self.now += seconds
+
+
+class ServingGrace(unittest.TestCase):
+    def exercise(self, observations, expected, strict=False):
+        with tempfile.TemporaryDirectory() as folder:
+            driver = ServingDriver(Path(folder), observations)
+            driver.pause_enabled = not strict
+            errors = StringIO()
+            with patch.object(driver.stopping, "wait", driver.wait), \
+                    patch("time.monotonic", lambda: driver.now), \
+                    redirect_stdout(StringIO()), redirect_stderr(errors):
+                result = launch.supervise(driver, driver.stopping)
+            self.assertEqual(result, expected, errors.getvalue())
+            self.assertFalse((driver.task / "ready").exists())
+            self.assertEqual(driver.budgets["watch"][0], 10)
+            self.assertEqual(driver.budgets["pools"][0], 96)
+            self.assertIsNone(driver.probe_deadline)
+            self.assertIsNone(driver.probe_stop)
+            return driver, errors.getvalue()
+
+    def test_full_recovery_only_after_every_check_and_same_generation(self):
+        driver, errors = self.exercise([
+            {"generation": 75, "elapsed": 3},
+            {"generation": "timeout"},
+            {"generation": 74},
+            {"ledger": {"state": "unavailable"}},
+            {"access": {"ready": False}},
+            {"pools": {"protocol": 1, "ready": False, "reason": "starting"}},
+            {},
+        ], 0)
+        self.assertEqual(errors, "")
+        self.assertEqual(driver.markers, [True] + [False] * 6)
+        self.assertEqual(driver.trace.count("ready"), 2)
+        self.assertIsNone(driver.serving_failure)
+
+    def test_only_final_database_failure_identifies_grace_expiry(self):
+        for reply, cause in [
+            ({"generation": 75}, "database_grace_expired"),
+            ({"generation": "timeout"}, None),
+            ({"generation": 74}, None),
+            ({"access": {"ready": False}}, None),
+            ({"ledger": {"state": "unavailable"}}, None),
+            ({"pools": {"protocol": 1, "ready": False, "reason": "ledger_unavailable"}}, None),
+        ]:
+            with self.subTest(reply=reply):
+                driver, errors = self.exercise([{"generation": 75, "elapsed": 3}] + [reply] * 16, 1)
+                self.assertEqual(driver.serving_failure, cause)
+                self.assertIn(cause or "readiness grace expired", errors)
+                self.assertEqual(driver.now, 22)  # 2 s initial poll + 20 s including the first probe
+                self.assertEqual(driver.bounds[-1], 1)
+                self.assertEqual(driver.trace.count("ready"), 1)
+
+    def test_late_positive_generation_does_not_restore_marker(self):
+        driver, errors = self.exercise([{"generation": 75}] * 19 + [{"elapsed": 1}], 1)
+        self.assertIn("readiness grace expired", errors)
+        self.assertEqual(driver.trace.count("ready"), 1)
+        self.assertIsNone(driver.serving_failure)
+
+    def test_permanent_loss_and_malformed_answers_end_the_grace_at_once(self):
+        for change in [
+            {"live": False}, {"registered": False}, {"generation": 3}, {"generation": 1},
+            {"generation": b"8"}, {"generation": b"+7"}, {"generation": b"07"},
+            {"generation": b"7 private"}, {"generation": b"9007199254740992"},
+            {"pools": {"protocol": 1, "ready": False, "reason": "stopped"}},
+            {"pools": {"protocol": 1, "ready": False, "reason": "draining"}},
+            {"pools": {"protocol": True, "ready": True}},
+            {"pools": {"protocol": 1, "ready": 1}}, {"pools": {}},
+            {"ledger": {"state": "disabled"}}, {"access": {"ready": "true"}},
+        ]:
+            with self.subTest(change=change):
+                driver, errors = self.exercise([{"generation": 75}, change], 1)
+                self.assertEqual(driver.markers, [True, False])
+                self.assertEqual(driver.now, 3)
+                self.assertNotIn("private", errors)
+                self.assertIsNone(driver.serving_failure)
+
+    def test_zero_grace_preserves_first_failure_shutdown(self):
+        for change in [{"generation": 75}, {"access": {"ready": False}}]:
+            driver, _ = self.exercise([change], 1, strict=True)
+            self.assertEqual(driver.markers, [True])
+            self.assertEqual(driver.now, 2)
+            self.assertIsNone(driver.serving_failure)
+
+    def test_term_during_suspension_keeps_normal_drain(self):
+        driver, errors = self.exercise([{"generation": 75, "stop": True}], 0)
+        self.assertEqual(errors, "")
+        self.assertEqual(driver.trace.count("ready"), 1)
+        self.assertIsNone(driver.serving_failure)

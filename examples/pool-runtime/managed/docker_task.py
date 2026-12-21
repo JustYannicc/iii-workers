@@ -12,7 +12,7 @@ import time
 from managed.check_layout import BindLayoutError
 from managed import supervision
 from managed.task_files import MANAGER, WORKERS, TaskPathError, VaultKeyError, check_plan, prepare
-from supervise import validate_report_zone
+from supervise import unique_fields, validate_report_zone
 
 HERE = Path(__file__).resolve().parent
 COMMANDS = HERE.parent / "commands"
@@ -24,6 +24,16 @@ WRITER_EXITS = {
 }
 SOCKET = ["python3", "-IBS", "/opt/pool/socket_access.py"]
 ROLES = {"grant-enrollment": "access", "link-enrollment": "watch", "grant-sampling": "writer"}
+
+
+class GenerationLost(Exception):
+    pass
+
+
+class GenerationUnavailable(Exception):
+    def __init__(self, database_unavailable):
+        super().__init__()
+        self.database_unavailable = database_unavailable
 
 
 def command(*args, env=None, timeout=5, stopping=None):
@@ -64,6 +74,9 @@ class DockerTask:
         self.writer_evidence: supervision.WriterEvidence | None = None
         self.writer_terminal: supervision.Terminal | None = None
         self.probe_stop = None
+        self.probe_deadline = None
+        self.pause_enabled = False
+        self.serving_failure = None
         self.backend = None
         self.project = "managed-" + secrets.token_hex(12)
         self.compose = ["docker", "compose", "--env-file", os.devnull, "-p", self.project,
@@ -75,15 +88,20 @@ class DockerTask:
     def dc(self, *args, timeout=5):
         return command(*self.compose, *args, timeout=timeout, env=self.host, stopping=self.probe_stop)
 
+    def bounded(self, seconds):
+        if self.probe_deadline is None:
+            return seconds
+        return min(seconds, self.probe_deadline - time.monotonic())
+
     def docker(self, *args, timeout=5):
-        return command("docker", *args, timeout=timeout, env=self.host, stopping=self.probe_stop)
+        return command("docker", *args, timeout=self.bounded(timeout), env=self.host, stopping=self.probe_stop)
 
     def setup(self, script, *args, role="writer", timeout=10):
         if (HERE.parent / "release.json").is_file():
             entry = COMMANDS / Path(script).with_suffix(".mjs")
         else:
             entry = HERE.parents[2] / "workers/pools/src/setup" / script
-        return command("node", entry, *args, timeout=timeout, stopping=self.probe_stop, env={
+        return command("node", entry, *args, timeout=self.bounded(timeout), stopping=self.probe_stop, env={
             "PATH": self.host["PATH"], "POOL_NAME": self.pool,
             "POOL_OWNER_FILE": str(self.task / "owner"),
             "POOL_DATABASE_URL_FILE": str(self.task / (role + ".dsn")),
@@ -102,6 +120,8 @@ class DockerTask:
             plan = json.loads(self.dc("config", "--format", "json", timeout=15))
             step = "service identities, mounts and socket layout"
             self.backend = check_plan(plan, additions, self.task)
+            env = plan["services"]["pools"]["environment"]
+            self.pause_enabled = env.get("POOL_DB_PAUSE_MS") != "0"
             step = "empty Compose project"
             if self.dc("ps", "-aq") or plan["name"] != self.project:
                 raise ValueError
@@ -164,7 +184,11 @@ class DockerTask:
         try:
             raw = self.docker("exec", self.started["engine"], "iii", "--no-update-check",
                               "call", function, *args, "--engine", MANAGER, "--no-follow")
-            return json.loads(raw)
+            return json.loads(raw, object_pairs_hook=unique_fields)
+        except subprocess.TimeoutExpired:
+            if self.probe_deadline is not None:
+                raise
+            return {}
         except (ValueError, subprocess.SubprocessError):
             return {}
 
@@ -184,17 +208,23 @@ class DockerTask:
             raise ValueError
         return self.expected() <= names
 
-    def registered(self):
+    def connected(self):
         names = self.workers()
-        if not self.expected().union(WORKERS) <= names or "gateway" in names:
-            return False
-        # SDK connection precedes lease lookup. Watch serves its status
-        # only after monitor setup. Only Gateway may invoke it.
-        if self.status("ledger").get("state") != "ready":
-            return False
+        return self.expected().union(WORKERS) <= names and "gateway" not in names
+
+    def watch_registered(self):
+        # Watch serves its status only after monitor setup. Only Gateway may invoke it.
         listing = self.call("engine::functions::list", "include_internal=true", "prefix=watch::")
         return any(row.get("function_id") == "watch::status" and row.get("worker_name") == "watch"
                    for row in listing.get("functions", []))
+
+    def registered(self):
+        return (self.connected() and self.status("ledger").get("state") == "ready"
+                and self.watch_registered())
+
+    def serving_registered(self):
+        # A failed Ledger maintenance pass is different from a missing worker.
+        return self.connected() and self.watch_registered()
 
     def proxy_ready(self):
         try:
@@ -210,7 +240,17 @@ class DockerTask:
         return True
 
     def generation(self):
-        return int(self.setup("generation.ts", timeout=7))
+        try:
+            raw = self.setup("generation.ts", timeout=7)
+        except subprocess.CalledProcessError as error:
+            if error.returncode == 3:
+                raise GenerationLost from None
+            if error.returncode in (74, 75):
+                raise GenerationUnavailable(error.returncode == 75) from None
+            raise
+        if not re.fullmatch(rb"[1-9][0-9]{0,15}", raw) or int(raw) > 2**53 - 1:
+            raise ValueError
+        return int(raw)
 
     def grant(self, action):
         self.setup("database.ts", action, role=ROLES[action], timeout=15)
@@ -224,10 +264,14 @@ class DockerTask:
             print("Sampling off: snapshot-only mode. Draft and review inventory before replacement.", flush=True)
         print(f"Managed pool ready at generation {generation}. Gateway remains stopped.", flush=True)
 
-    def close_admission(self):
-        self.probe_stop = None
+    def suspend_admission(self):
         if self.created:
             (self.task / "ready").unlink(missing_ok=True)
+
+    def close_admission(self):
+        self.probe_stop = None
+        self.probe_deadline = None
+        self.suspend_admission()
 
     def report_writer_exit(self, result, ident):
         self.writer_terminal = None
