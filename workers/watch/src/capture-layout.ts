@@ -1,0 +1,227 @@
+import { Schema, Struct } from "effect";
+
+import { invalidHistory } from "./aliases.ts";
+import {
+  ClaudeWindow,
+  RecordedMinute,
+  recordedRoute,
+  recordedWindow,
+} from "./contracts.ts";
+
+type Minute = typeof RecordedMinute.Type;
+type Route = Minute["routes"][number];
+type Window = Route["windows"][number];
+
+export const captureBytes = 128 * 1024;
+const maxModels = 8;
+const maxModelBytes = 128;
+const isClaudeWindow = Schema.is(ClaudeWindow);
+
+export const counterName = (provider: string, bucket: string) => {
+  const separator = bucket.lastIndexOf("-");
+  const name = bucket.slice(separator + 1);
+  return provider === "claude" && separator > 0 && isClaudeWindow(name)
+    ? { claudeWindow: name }
+    : {};
+};
+
+export const modelLimit = (
+  routes: readonly Pick<Route, "account" | "provider" | "model">[]
+) => {
+  const counts = new Map<string, number>();
+  for (const route of routes) {
+    if (Buffer.byteLength(route.model) > maxModelBytes) {
+      return "model_label_bytes";
+    }
+    const id = JSON.stringify([route.provider, route.account]);
+    const count = (counts.get(id) ?? 0) + 1;
+    if (count > maxModels) {
+      return "models_per_account";
+    }
+    counts.set(id, count);
+  }
+  return null;
+};
+
+// Every capture is self-contained. Repeated layout text can be decoded
+// once per read, even when every timestamp and balance changes.
+const index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const terms = Schema.Struct({
+  ...Struct.omit(recordedWindow.fields, [
+    "observedAt",
+    "remaining",
+    "reserved",
+    "resetAt",
+  ]),
+});
+const slot = Schema.Struct({
+  ...Struct.omit(recordedRoute.fields, [
+    "model",
+    "windows",
+    "streams",
+    "observedAt",
+  ]),
+  windows: Schema.Array(terms),
+});
+const layout = Schema.Struct({
+  slots: Schema.Array(slot),
+  routes: Schema.Array(
+    Schema.Struct({
+      slot: index,
+      model: recordedRoute.fields.model,
+      windows: Schema.Array(index).check(Schema.isMaxLength(12)),
+    })
+  ),
+});
+type Layout = typeof layout.Type;
+
+const envelope = Schema.Struct({
+  ...Struct.omit(RecordedMinute.fields, ["routes"]),
+  v: Schema.Literal(2),
+  layout: Schema.String,
+  values: Schema.Array(Schema.Finite),
+});
+const decodeLayout = Schema.decodeUnknownSync(Schema.fromJsonString(layout));
+export const decodeCapture = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Union([envelope, RecordedMinute]))
+);
+export type Envelope = typeof envelope.Type;
+
+export const encodeCapture = ({ routes, ...minute }: Minute) => {
+  const slots: {
+    row: Omit<Route, "model" | "windows">;
+    windows: Window[];
+    ids: Map<string, number>;
+  }[] = [];
+  const bySlot = new Map<string, number>();
+  const links = routes.map(({ model, windows, ...row }) => {
+    const key = JSON.stringify(row);
+    const at = bySlot.get(key) ?? slots.length;
+    if (at === slots.length) {
+      slots.push({ row, windows: [], ids: new Map() });
+      bySlot.set(key, at);
+    }
+    const entry = slots[at];
+    if (!entry) {
+      throw invalidHistory();
+    }
+    return {
+      slot: at,
+      model,
+      windows: windows.map((w) => {
+        const identity = JSON.stringify(w);
+        const prior = entry.ids.get(identity);
+        if (prior !== undefined) {
+          return prior;
+        }
+        const id = entry.windows.push(w) - 1;
+        entry.ids.set(identity, id);
+        return id;
+      }),
+    };
+  });
+  const values: number[] = [];
+  const definitions = slots.map(({ row, windows }) => {
+    const { observedAt, streams, ...rest } = row;
+    values.push(observedAt, streams);
+    return {
+      ...rest,
+      windows: windows.map(
+        ({ observedAt: time, remaining, reserved, resetAt, ...definition }) => {
+          values.push(time, remaining, reserved, resetAt ?? -1);
+          return definition;
+        }
+      ),
+    };
+  });
+  return JSON.stringify({
+    ...minute,
+    v: 2,
+    layout: JSON.stringify({
+      slots: definitions,
+      routes: links,
+    } satisfies Layout),
+    values,
+  });
+};
+
+export const compile = (text: string) => {
+  const { slots, routes } = decodeLayout(text, { onExcessProperty: "error" });
+  const accounts = new Set<string>();
+  const providers = new Set<string>();
+  let length = 0;
+  let windows = 0;
+  const entries = slots.map((s) => {
+    const offset = length;
+    length += 2 + s.windows.length * 4;
+    windows += s.windows.length;
+    accounts.add(JSON.stringify([s.provider, s.account]));
+    providers.add(s.provider);
+    return { s, offset, models: s.windows.map(() => new Set<string>()) };
+  });
+  const links = routes.map(({ model, slot: at, windows: ids }) => {
+    const entry = entries[at];
+    if (!entry || ids.some((i) => i >= entry.s.windows.length)) {
+      throw invalidHistory();
+    }
+    for (const i of ids) {
+      entry.models[i]?.add(model);
+    }
+    return {
+      provider: entry.s.provider,
+      account: entry.s.account,
+      model,
+      at,
+      ids,
+    };
+  });
+  if (modelLimit(links)) {
+    throw invalidHistory();
+  }
+  const counters = entries.flatMap(({ s, offset, models }) =>
+    s.windows.map((w, i) => {
+      const scope = models[i];
+      if (!scope || scope.size === 0) {
+        throw invalidHistory();
+      }
+      return {
+        ...w,
+        provider: s.provider,
+        account: s.account,
+        models: [...scope].toSorted(),
+        offset: offset + 2 + i * 4,
+        key: [
+          s.provider,
+          w.shared ? "shared" : s.account,
+          w.bucket,
+          w.unit,
+          w.kind,
+        ].join("\u0000"),
+      };
+    })
+  );
+  // Only private, unambiguous counters can be folded directly. Leave
+  // disconnected slots, conflicting samples and shared meters to the
+  // normal scope and ownership checks on the expanded inventory.
+  const simple =
+    links.every((l) => l.ids.length > 0) &&
+    entries.every(
+      ({ s }) => s.billing === "quota" && s.connected && !s.unavailable
+    ) &&
+    counters.every(
+      (w) => !w.shared && w.bucket.trim() !== "" && w.unit.trim() !== ""
+    ) &&
+    new Set(counters.map((w) => w.bucket)).size === counters.length;
+  return {
+    entries: entries.map(({ s, offset }) => ({ s, offset })),
+    links,
+    providers,
+    accounts: accounts.size,
+    windows,
+    length,
+    privateCounters: simple
+      ? Map.groupBy(counters, (c) => c.provider)
+      : undefined,
+  };
+};
+export type LayoutCache = Map<string, ReturnType<typeof compile>>;

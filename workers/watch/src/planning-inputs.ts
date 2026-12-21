@@ -3,6 +3,7 @@ import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { operations } from "ledger/queries";
 
+import { providersOf } from "./capture-format.ts";
 import { quarter } from "./page-quarters.ts";
 import { readPolicy } from "./policy.ts";
 import { planningReadings, PlanTooLarge } from "./stored-reading.ts";
@@ -70,8 +71,8 @@ export const planningEvidence = (cutoff?: number) =>
     }
     const history = yield* planningReadings(from, now);
     for (const reading of history) {
-      for (const route of reading.routes) {
-        providers.add(route.provider);
+      for (const id of providersOf(reading)) {
+        providers.add(id);
         if (providers.size > 128) {
           return yield* new PlanTooLarge();
         }

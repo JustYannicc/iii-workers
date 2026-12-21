@@ -1,0 +1,172 @@
+import { invalidHistory } from "./aliases.ts";
+import { compile } from "./capture-layout.ts";
+import type { Envelope, LayoutCache } from "./capture-layout.ts";
+import type { RecordedMinute } from "./contracts.ts";
+import { withPosition } from "./reading-order.ts";
+import type { Reading } from "./readings.ts";
+
+type Minute = typeof RecordedMinute.Type;
+const numberAt = (values: readonly number[], i: number) => {
+  const value = values[i];
+  if (value === undefined) {
+    throw invalidHistory();
+  }
+  return value;
+};
+
+const expand = (
+  pattern: ReturnType<typeof compile>,
+  values: readonly number[],
+  order: readonly number[]
+) => {
+  const rows = pattern.entries.map(({ s, offset }) => ({
+    ...s,
+    observedAt: numberAt(values, offset),
+    streams: numberAt(values, offset + 1),
+    windows: s.windows.map((term, j) => {
+      const k = offset + 2 + j * 4;
+      const reset = numberAt(values, k + 3);
+      return {
+        ...term,
+        observedAt: numberAt(values, k),
+        remaining: numberAt(values, k + 1),
+        reserved: numberAt(values, k + 2),
+        resetAt: reset === -1 ? null : reset,
+      };
+    }),
+  }));
+  return pattern.links.map(({ at, ids, model }, i) => {
+    const row = rows[at];
+    if (!row) {
+      throw invalidHistory();
+    }
+    return withPosition(
+      {
+        ...row,
+        model,
+        windows: ids.map((id) => {
+          const w = row.windows[id];
+          if (!w) {
+            throw invalidHistory();
+          }
+          return w;
+        }),
+      },
+      numberAt(order, i)
+    );
+  });
+};
+
+const patterns = new WeakMap<
+  Reading,
+  {
+    readonly pattern: ReturnType<typeof compile>;
+    readonly values: readonly number[];
+    readonly order: readonly number[];
+  }
+>();
+// Only verified v2 captures have this view. Each link addresses one slot
+// and its window indexes. order[i] belongs to links[i] even for ties.
+export const compactCapture = (row: Reading) => patterns.get(row);
+export const patternOf = (row: Reading) => patterns.get(row)?.pattern;
+export const providersOf = (row: Reading) =>
+  patternOf(row)?.providers ?? row.routes.map((r) => r.provider);
+export const includesProvider = (row: Reading, provider: string) =>
+  patternOf(row)?.providers.has(provider) ??
+  row.routes.some((r) => r.provider === provider);
+
+export const compactWindows = (row: Reading, provider: string) => {
+  const source = patterns.get(row);
+  const counters = source?.pattern.privateCounters?.get(provider);
+  if (!source || !counters) {
+    return;
+  }
+  const { values } = source;
+  return counters.map((w) => {
+    const reset = numberAt(values, w.offset + 3);
+    return {
+      key: w.key,
+      claudeWindow: w.claudeWindow,
+      provider,
+      account: w.account,
+      bucket: w.bucket,
+      unit: w.unit,
+      kind: w.kind,
+      shared: w.shared,
+      remaining: numberAt(values, w.offset + 1),
+      limit: w.limit,
+      periodMs: w.periodMs,
+      resetAt: reset === -1 ? null : reset,
+      observedAt: numberAt(values, w.offset),
+      cadence: w.cadence,
+      timeZone: w.timeZone,
+      models: w.models,
+    };
+  });
+};
+
+export const compactFresh = (
+  row: Reading,
+  provider: string,
+  through: number,
+  gap: number
+) => {
+  const source = patterns.get(row);
+  const counters = source?.pattern.privateCounters?.get(provider);
+  if (!source || !counters) {
+    return;
+  }
+  const { values } = source;
+  const current = (n: number) => n <= row.at && through - n < gap;
+  return (
+    row.unavailable !== true &&
+    source.pattern.entries.every(
+      ({ s, offset }) =>
+        s.provider !== provider || current(numberAt(values, offset))
+    ) &&
+    counters.every((w) => {
+      const reset = numberAt(values, w.offset + 3);
+      return (
+        current(numberAt(values, w.offset)) && (reset === -1 || reset > through)
+      );
+    })
+  );
+};
+
+export const openCapture = (
+  raw: Envelope,
+  order: readonly number[],
+  cache?: LayoutCache
+): Minute => {
+  const { v, layout: text, values, ...meta } = raw;
+  const pattern = cache?.get(text) ?? compile(text);
+  if (cache && cache.size < 64) {
+    cache.set(text, pattern);
+  }
+  if (
+    pattern.links.length !== order.length ||
+    order.some((i) => i >= order.length) ||
+    values.length !== pattern.length
+  ) {
+    throw invalidHistory();
+  }
+  for (const { offset, s } of pattern.entries) {
+    for (let i = 0; i < 2 + 4 * s.windows.length; i += 1) {
+      const n = numberAt(values, offset + i);
+      if (
+        !Number.isSafeInteger(n) ||
+        (n < 0 && !(n === -1 && i % 4 === 1 && i > 1))
+      ) {
+        throw invalidHistory();
+      }
+    }
+  }
+  const sample = {
+    ...meta,
+    get routes() {
+      return expand(pattern, values, order);
+    },
+  };
+  patterns.set(sample, { pattern, values, order });
+  return sample;
+};

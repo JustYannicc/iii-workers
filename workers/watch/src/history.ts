@@ -3,6 +3,12 @@ import { DateTime, Option } from "effect";
 import { boundaryUsage } from "./boundary-usage.ts";
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import { cycleStart, dateStart } from "./calendar.ts";
+import {
+  compactFresh,
+  compactWindows,
+  providersOf,
+  includesProvider,
+} from "./capture-format.ts";
 import { recordPeak, withWeeklyRate, weightedTotal } from "./projection.ts";
 import type {
   WeightedTotal,
@@ -539,6 +545,13 @@ const validWindow = (window: WindowReading): boolean =>
 
 const windowsInReading = (reading: Reading, provider: string) => {
   const windows = new Map<string, WindowSample>();
+  const compact = compactWindows(reading, provider);
+  if (compact) {
+    for (const w of compact) {
+      windows.set(w.key, w);
+    }
+    return { windows, ambiguous: false };
+  }
   let ambiguous = false;
   for (const route of reading.routes) {
     if (route.provider !== provider) {
@@ -572,7 +585,7 @@ const windowsInReading = (reading: Reading, provider: string) => {
         windows.set(key, sample);
         continue;
       }
-      const models = [...new Set([...prior.models, route.model])];
+      const models = [...new Set([...prior.models, route.model])].toSorted();
       if (
         prior.remaining !== sample.remaining ||
         prior.limit !== sample.limit ||
@@ -686,7 +699,7 @@ const transitionUsage = (
   return {
     ambiguous,
     delta: {
-      modelScope: current.models.toSorted(),
+      modelScope: current.models,
       fixed: current.cadence === "fixed",
       provider,
       key,
@@ -1314,6 +1327,10 @@ const sampleFresh = (
   if (reading.at > referenceAt || referenceAt - reading.at >= maxSampleGapMs) {
     return false;
   }
+  const fresh = compactFresh(reading, provider, referenceAt, maxSampleGapMs);
+  if (fresh !== undefined) {
+    return fresh;
+  }
   const routes = reading.routes.filter((route) => route.provider === provider);
   if (routes.length === 0 || !consistentScopes(routes)) {
     return false;
@@ -1793,8 +1810,8 @@ export const aggregateHistory = (
   const readings = input.readings.toSorted((left, right) => left.at - right.at);
   const names = new Set(input.providers.map((provider) => provider.provider));
   for (const reading of readings) {
-    for (const route of reading.routes) {
-      names.add(route.provider);
+    for (const id of providersOf(reading)) {
+      names.add(id);
     }
   }
   const providers = [...names].toSorted();
@@ -1858,7 +1875,7 @@ export const aggregateHistory = (
         (reading) =>
           reading.at >= range.from &&
           reading.at < range.to &&
-          reading.routes.some((route) => route.provider === provider)
+          includesProvider(reading, provider)
       );
       const covered = routeCoverage(
         readings,
@@ -1982,7 +1999,7 @@ export const aggregateHistory = (
           ? terms.fixedMonthlyUsd
           : null;
       const firstProviderSample = readings.find((reading) =>
-        reading.routes.some((route) => route.provider === provider)
+        includesProvider(reading, provider)
       )?.at;
       const eligiblePeriods = periodRows.filter(
         (period) =>
