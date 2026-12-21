@@ -155,7 +155,10 @@ const missingPrivilege = Effect.logWarning(
 export const sampleCheckedQuota = (
   generation: Generation,
   source: Source,
-  cadence: "regular" | "extra"
+  cadence: "regular" | "extra",
+  onPolicySignal?: (
+    state: "quota_policy_permission_denied" | "quota_policy_authorized"
+  ) => void
 ) =>
   Effect.gen(function* checkedTick() {
     const token = { ...generation };
@@ -179,6 +182,7 @@ export const sampleCheckedQuota = (
       return tick?.expected;
     }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     let denied = false;
+    let authorized = false;
     const checked: CheckedSource["checked"] = (routes, rows) =>
       guarded(
         Effect.gen(function* readView() {
@@ -186,6 +190,11 @@ export const sampleCheckedQuota = (
           // its route update. Requests never write this table. Take SHARE
           // before reading state so even a disable + enable cannot slip by.
           yield* sql`LOCK TABLE gateway_policy_audit IN SHARE MODE`.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                authorized = true;
+              })
+            ),
             Effect.tapError((error) =>
               Effect.sync(() => {
                 denied = error.reason._tag === "AuthorizationError";
@@ -248,7 +257,22 @@ export const sampleCheckedQuota = (
       cadence
     ).pipe(
       Effect.ensuring(
-        Effect.suspend(() => (denied ? missingPrivilege : Effect.void))
+        Effect.suspend(() => {
+          if (!denied && !authorized) {
+            return Effect.void;
+          }
+          return Effect.sync(() => {
+            try {
+              onPolicySignal?.(
+                denied
+                  ? "quota_policy_permission_denied"
+                  : "quota_policy_authorized"
+              );
+            } catch {
+              // Status publication cannot change the sampling result.
+            }
+          }).pipe(Effect.andThen(denied ? missingPrivilege : Effect.void));
+        })
       )
     );
   });

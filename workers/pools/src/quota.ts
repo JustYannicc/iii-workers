@@ -1,68 +1,19 @@
 import { Worker } from "node:worker_threads";
 
-import { Deferred, Effect, Logger, Queue, References, Schema } from "effect";
-import { quotaInput } from "gateway/managed";
+import { Deferred, Effect, Queue, Schema } from "effect";
+import { quotaInput, quotaSignals, WriterSignals } from "gateway/managed";
 import type {
   ManagedService,
   PoolService,
   QuotaInput,
   QuotaSignal,
+  WriterCondition,
 } from "gateway/managed";
 
 import { isChallenge, seesSampler } from "./quota-database.ts";
 import type { Challenge } from "./quota-database.ts";
 import { serveRenewals } from "./quota-renewals.ts";
-
-const messages = {
-  current: "",
-  waiting: "",
-  sampling: "",
-  snapshot_not_ready: "Quota snapshot is not ready yet.",
-  snapshot_disabled_or_unavailable:
-    "Check POOL_PROXY_SNAPSHOT=1, completion of the first round and the 8 MiB snapshot limit.",
-  lease_short: "Quota sampling needs at least five seconds left on the lease.",
-  recorded: "",
-  expires_soon:
-    "Expected inventory expires soon. Review and replace the declaration.",
-  expired: "Expected inventory expired. Review and replace the declaration.",
-  not_yet_valid: "Expected inventory is not yet valid. Check its start time.",
-  invalid: "Check the expected inventory file, format and permissions.",
-  inventory_unavailable:
-    "Quota unavailable. Check the declaration, policy and proxy inventory.",
-  schema_invalid:
-    "Quota sampling requires the pool tables in the public schema alone.",
-  history_unavailable:
-    "Check Watch history, its alias file and grants before restarting.",
-  capture_unconfirmed:
-    "Quota capture unconfirmed. Check the database and lease. Do not retry.",
-  database_unavailable:
-    "Check POOLS_SAMPLER_DATABASE_URL_FILE and the pool_sampler login.",
-  database_mismatch:
-    "Cannot verify that pool_sampler and pool_writer reach the same database.",
-  renewal_too_short: "Quota sampling requires POOL_RENEW_MS of at least 5000.",
-  thread_stopped: "Quota sampler stopped. Restarting after a delay.",
-} satisfies Record<
-  QuotaSignal | "thread_stopped" | "renewal_too_short",
-  string
->;
-
-const warn = (state: keyof typeof messages) => {
-  if (!Object.hasOwn(messages, state) || !messages[state]) {
-    return;
-  }
-  Effect.runSync(
-    Effect.logWarning(messages[state]).pipe(
-      Effect.provideService(References.CurrentLogAnnotations, {
-        quotaSampling: state,
-      }),
-      Effect.provideService(References.CurrentLogSpans, []),
-      Effect.provideService(
-        References.CurrentLoggers,
-        new Set([Logger.defaultLogger])
-      )
-    )
-  );
-};
+import { warn } from "./quota-warnings.ts";
 
 export const spawnQuota = (entry: URL, input: QuotaInput, alias: string) =>
   new Worker(entry, {
@@ -109,98 +60,160 @@ export const isQuotaInput = Schema.is(
 );
 
 type Progress = "waiting" | "sampling" | "exited";
+type QuotaTimeout =
+  | "sampler_startup_timeout"
+  | "sampler_tick_timeout"
+  | "sampler_capture_timeout";
+
+const timeouts = {
+  startup: "sampler_startup_timeout",
+  waiting: "sampler_tick_timeout",
+  sampling: "sampler_capture_timeout",
+} as const;
+const isQuotaSignal = Schema.is(Schema.Literals(quotaSignals));
 
 // PostgreSQL cannot time out a reply lost on the wire. Keep the deadline
 // outside the sampler, including while it opens or closes its connection.
 export const awaitQuotaExit = (progress: Queue.Dequeue<Progress>) =>
   Effect.gen(function* monitorQuota() {
     let deadline = 30_000;
-    let started = false;
+    let phase: "startup" | "waiting" | "sampling" = "startup";
     while (true) {
-      const failure: "database_unavailable" | "capture_unconfirmed" = started
-        ? "capture_unconfirmed"
-        : "database_unavailable";
-      const phase = yield* Queue.take(progress).pipe(
+      const timeout: QuotaTimeout = timeouts[phase];
+      const next: Progress = yield* Queue.take(progress).pipe(
         Effect.timeout(deadline),
-        Effect.mapError(() => failure)
+        Effect.mapError((): QuotaTimeout => timeout)
       );
-      if (phase === "exited") {
+      if (next === "exited") {
         return;
       }
-      started = true;
-      deadline = phase === "waiting" ? 90_000 : 30_000;
+      phase = next;
+      deadline = next === "waiting" ? 90_000 : 30_000;
+      // waiting proves startup has completed. sampling distinguishes an
+      // in-flight capture from the ordinary wait for the next minute.
     }
   });
 
 // Cleanup belongs to this observation alone. No request, seal or release
 // waits for the thread to unwind a blocked proxy read.
-const supervise = (
+interface SuperviseDependencies<R> {
+  readonly confirm: (challenge: Challenge) => Effect.Effect<boolean, never, R>;
+  readonly renewals: (thread: Worker) => Effect.Effect<void, unknown, R>;
+}
+
+export const superviseQuota = <R>(
   spawn: () => Worker,
-  input: QuotaInput,
-  fresh: () => boolean
+  firstChild: boolean,
+  record: (code: WriterCondition) => void,
+  dependencies: SuperviseDependencies<R>
 ) =>
-  Effect.scoped(
-    Effect.gen(function* superviseThread() {
-      const challenge = yield* Deferred.make<Challenge>();
-      const progress = yield* Queue.unbounded<Progress>();
-      const thread = yield* Effect.acquireRelease(Effect.try(spawn), (worker) =>
-        Effect.promise(async () => {
-          await worker.terminate();
+  Effect.gen(function* supervise() {
+    let verifiedWaiting = false;
+    let targetVerified = false;
+    let retired = false;
+    const result = yield* Effect.result(
+      Effect.scoped(
+        Effect.gen(function* superviseThread() {
+          const challenge = yield* Deferred.make<Challenge>();
+          const progress = yield* Queue.unbounded<Progress>();
+          const thread = yield* Effect.acquireRelease(
+            Effect.try({
+              try: spawn,
+              catch: () => "sampler_spawn_failed" as const,
+            }).pipe(
+              Effect.tapError((failure) =>
+                Effect.sync(() => {
+                  record(failure);
+                  warn(failure);
+                })
+              )
+            ),
+            (worker) =>
+              Effect.promise(async () => {
+                retired = true;
+                await worker.terminate();
+              })
+          );
+          thread.on("message", (message: QuotaSignal | Challenge) => {
+            if (retired) {
+              return;
+            }
+            if (message === "waiting" || message === "sampling") {
+              if (!targetVerified) {
+                return;
+              }
+              Queue.offerUnsafe(progress, message);
+              if (message === "waiting") {
+                if (!verifiedWaiting) {
+                  verifiedWaiting = true;
+                  record(firstChild ? "sampler_started" : "sampler_restarted");
+                }
+                record("sampler_waiting");
+              } else {
+                record("sampler_sampling");
+              }
+            } else if (isChallenge(message)) {
+              Deferred.doneUnsafe(challenge, Effect.succeed(message));
+            } else if (isQuotaSignal(message)) {
+              record(message);
+              warn(message);
+            }
+          });
+          thread.once("error", () => {
+            thread.unref();
+          });
+          thread.once("exit", () => {
+            if (!retired) {
+              Queue.offerUnsafe(progress, "exited");
+            }
+          });
+          yield* Effect.forkChild(
+            Effect.gen(function* confirmDatabase() {
+              const request = yield* Deferred.await(challenge);
+              const shared = yield* dependencies.confirm(request);
+              targetVerified = shared;
+              thread.postMessage(shared, []);
+              if (shared) {
+                return yield* dependencies.renewals(thread);
+              }
+            })
+          );
+          return yield* awaitQuotaExit(progress).pipe(
+            Effect.tapError((failure) =>
+              Effect.sync(() => {
+                record(failure);
+                warn(failure);
+              })
+            )
+          );
         })
-      );
-      thread.on("message", (message: QuotaSignal | Challenge) => {
-        if (message === "waiting" || message === "sampling") {
-          Queue.offerUnsafe(progress, message);
-        } else if (isChallenge(message)) {
-          Deferred.doneUnsafe(challenge, Effect.succeed(message));
-        } else if (
-          Schema.is(Schema.String)(message) &&
-          Object.hasOwn(messages, message)
-        ) {
-          warn(message);
-        }
-      });
-      thread.once("error", () => {
-        thread.unref();
-      });
-      thread.once("exit", () => {
-        Queue.offerUnsafe(progress, "exited");
-      });
-      yield* Effect.forkChild(
-        Effect.gen(function* confirmDatabase() {
-          const request = yield* Deferred.await(challenge);
-          const shared = yield* seesSampler(request);
-          thread.postMessage(shared, []);
-          if (shared) {
-            return yield* serveRenewals(thread, input, fresh);
-          }
-        })
-      );
-      yield* awaitQuotaExit(progress).pipe(
-        Effect.tapError((state) =>
-          Effect.sync(() => {
-            warn(state);
-          })
-        )
-      );
-    })
-  ).pipe(Effect.ignore);
+      )
+    );
+    if (result._tag === "Failure") {
+      return result.failure;
+    }
+    return "exited";
+  });
 
 export const withQuota =
   (service: ManagedService, entry: URL): PoolService =>
   (owner, config) =>
     Effect.gen(function* observe() {
+      const signals = yield* WriterSignals;
+      const record = (code: WriterCondition) => signals?.record(code);
       if (config.expectedInventoryFile === undefined) {
         return yield* service(owner, config);
       }
       // A capture can hold a shared lease lock for up to three seconds.
       // Leave room for the heartbeat, whose deadline is one renewal.
       if (config.renewMs < 5000) {
+        record("renewal_too_short");
         warn("renewal_too_short");
         return yield* service(owner, config);
       }
       const alias = config.watchAliasFile;
       if (alias === undefined || alias === "") {
+        record("history_unavailable");
         warn("history_unavailable");
         return yield* service(owner, config);
       }
@@ -208,19 +221,28 @@ export const withQuota =
         config.samplerDatabaseFile === undefined ||
         config.samplerDatabaseFile === ""
       ) {
+        record("database_unavailable");
         warn("database_unavailable");
         return yield* service(owner, config);
       }
       const data = quotaInput(config, owner.token, owner.confirmation);
       yield* Effect.forkChild(service(owner, config));
+      let spawned = false;
+      const spawn = () => {
+        const worker = spawnQuota(entry, data, alias);
+        spawned = true;
+        return worker;
+      };
       while (!owner.isStopped()) {
         if (owner.fresh()) {
-          yield* supervise(
-            () => spawnQuota(entry, data, alias),
-            data,
-            owner.fresh
-          );
-          if (!owner.isStopped()) {
+          record("sampler_starting");
+          const firstChild = !spawned;
+          const result = yield* superviseQuota(spawn, firstChild, record, {
+            confirm: seesSampler,
+            renewals: (thread) => serveRenewals(thread, data, owner.fresh),
+          });
+          if (result === "exited" && !owner.isStopped() && owner.fresh()) {
+            record("sampler_thread_stopped");
             warn("thread_stopped");
           }
         }

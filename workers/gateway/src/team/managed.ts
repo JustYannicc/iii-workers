@@ -22,7 +22,7 @@ export {
 } from "./draft-inventory.ts";
 export { readRenewalHolds, renewalHolds } from "./renewal-holds.ts";
 export type { RenewalHolds } from "./renewal-holds.ts";
-export { quotaInput, scheduledQuota } from "./scheduled-quota.ts";
+export { quotaInput, quotaSignals, scheduledQuota } from "./scheduled-quota.ts";
 export type { QuotaInput, QuotaSignal } from "./scheduled-quota.ts";
 export type { PoolService } from "./managed-service.ts";
 export { hasManagedSettings } from "./config.ts";

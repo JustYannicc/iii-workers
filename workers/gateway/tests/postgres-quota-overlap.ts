@@ -53,7 +53,11 @@ export const proveOverlap = (token: Generation, options: RouterOptions) =>
         })),
       },
     ];
-    const sample = (offset: number, afterRead = Effect.void) =>
+    const sample = (
+      offset: number,
+      afterRead = Effect.void,
+      onPolicy?: Parameters<typeof sampleCheckedQuota>[3]
+    ) =>
       Effect.gen(function* observe() {
         const now = at + offset;
         yield* clock.setTime(now);
@@ -86,7 +90,8 @@ export const proveOverlap = (token: Generation, options: RouterOptions) =>
               { ...slot, method: "loopback", status: "connected" },
             ]),
           },
-          "regular"
+          "regular",
+          onPolicy
         ).pipe(Effect.provideService(Clock.Clock, clock));
         const rows = yield* readings(now, now);
         assert.equal(rows.length, 1);
@@ -133,4 +138,19 @@ export const proveOverlap = (token: Generation, options: RouterOptions) =>
     assert.equal(failure.reason._tag, "LockTimeoutError");
     yield* Deferred.succeed(resume, undefined);
     yield* Fiber.join(reader);
+
+    // Repeat the same fixture with an observer that throws after the
+    // policy lock. Neither the committed payload nor the return can change.
+    const bytes = sql`SELECT payload FROM watch_readings WHERE at_ms=${at + 2}`;
+    yield* sample(2);
+    const original = yield* bytes;
+    assert.equal(original.length, 1);
+    yield* sql`DELETE FROM watch_readings WHERE at_ms=${at + 2}`;
+    const notices: string[] = [];
+    yield* sample(2, Effect.void, (code) => {
+      notices.push(code);
+      throw new Error("observer failed");
+    });
+    assert.deepEqual(notices, ["quota_policy_authorized"]);
+    assert.deepEqual(yield* bytes, original);
   }).pipe(Effect.timeout("10 seconds"));
