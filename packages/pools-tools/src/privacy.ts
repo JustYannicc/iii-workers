@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 
 import type { Counter } from "./catalog.ts";
+import { compareActions } from "./report.ts";
 import type { ToolWeek } from "./report.ts";
 
 // Occupancy is a lower bound on distinct callers. Each caller sets exactly one
@@ -115,11 +116,7 @@ export const aggregate = (week: string) => {
           count: row.count,
           failures: row.outcomesSafe ? row.failures : null,
         }))
-        .toSorted(
-          (a, b) =>
-            a.connector.localeCompare(b.connector) ||
-            a.action.localeCompare(b.action)
-        );
+        .toSorted(compareActions);
       return {
         week,
         count: totals.count,

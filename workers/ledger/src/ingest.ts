@@ -1,3 +1,4 @@
+import { graceMs, releasedWeek, weekMs } from "@iii-workers/pools-tools/report";
 import { Clock, Data, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
@@ -13,6 +14,7 @@ import type { Cost } from "./prices.ts";
 export type { Cell } from "./cells.ts";
 
 export const day = 86_400_000;
+export const toolLifetime = weekMs + 181 * day;
 
 // A bad calendar must not interfere with recording or sealing quarters.
 export const usageDay = (bucket: number) => {
@@ -51,6 +53,7 @@ export const tables = Effect.gen(function* inspectTables() {
     to_regclass('ledger_rates') IS NOT NULL AND
     to_regclass('ledger_attempts') IS NOT NULL AND
     to_regclass('ledger_attempt_bucket') IS NOT NULL AND
+    to_regclass('ledger_tool_weeks') IS NOT NULL AND
     to_regclass('ledger_intervals') IS NOT NULL AS ready`;
   return schema;
 });
@@ -69,6 +72,8 @@ export const initialize = Effect.gen(function* initializeLedger() {
   yield* sql`CREATE INDEX IF NOT EXISTS ledger_attempt_bucket ON ledger_attempts(bucket)`;
   yield* sql`CREATE TABLE IF NOT EXISTS ledger_intervals (
     bucket bigint PRIMARY KEY, certificate jsonb NOT NULL, cells jsonb NOT NULL)`;
+  yield* sql`CREATE TABLE IF NOT EXISTS ledger_tool_weeks (
+    week text PRIMARY KEY, payload text NOT NULL, recorded_at bigint NOT NULL)`;
 }).pipe(restricted);
 
 const invalid = () => new LedgerError({ reason: "invalid" });
@@ -243,3 +248,52 @@ export const ingestion = (observe?: Observe) => ({
 });
 
 export const { record, seal } = ingestion();
+
+// The week is the receipt in this pool's database. Compare the winner's
+// exact bytes in a fresh statement after a concurrent insert commits.
+export const recordToolWeek = (input: {
+  readonly week: string;
+  readonly payload: string;
+}) =>
+  SqlClient.SqlClient.use((sql) =>
+    sql.withTransaction(
+      Effect.gen(function* storeWeek() {
+        const { week, payload } = input;
+        if (!releasedWeek(week, payload)) {
+          return yield* invalid();
+        }
+        yield* sql`SELECT pg_advisory_xact_lock_shared(173045, -1)`;
+        const now = yield* retentionTime;
+        const start = Date.parse(`${week}T00:00:00Z`);
+        if (now < start + weekMs + graceMs) {
+          return yield* invalid();
+        }
+        if (now > start + toolLifetime) {
+          return yield* new LedgerError({ reason: "expired" });
+        }
+        const inserted =
+          yield* sql`INSERT INTO ledger_tool_weeks(week,payload,recorded_at)
+          VALUES (${week},${payload},${now}) ON CONFLICT (week) DO NOTHING RETURNING 1`;
+        if (inserted.length === 1) {
+          return { duplicate: false };
+        }
+        const [prior] = yield* sql<{
+          payload: string;
+        }>`SELECT payload FROM ledger_tool_weeks WHERE week=${week}`;
+        if (!prior) {
+          return yield* new LedgerError({ reason: "incomplete" });
+        }
+        if (prior.payload !== payload) {
+          return yield* new LedgerError({ reason: "conflict" });
+        }
+        return { duplicate: true };
+      })
+    )
+  ).pipe(
+    restricted,
+    Effect.tapError(({ reason }) =>
+      reason === "conflict"
+        ? Effect.logWarning("Ledger refused a conflicting tool week")
+        : Effect.void
+    )
+  );

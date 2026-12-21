@@ -1,5 +1,10 @@
+import { ToolReport } from "@iii-workers/pools-tools/report";
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
+
+import { ToolsUnavailable } from "./tools-error.ts";
+
+export { ToolsUnavailable } from "./tools-error.ts";
 
 export const quarter = 900_000;
 export const bucketTime = (ms: number) => Math.floor(ms / quarter) * quarter;
@@ -95,6 +100,17 @@ export const status = defineFunction({
   output: Schema.Struct({
     state: Schema.Literals(["disabled", "waiting", "ready", "unavailable"]),
   }),
+  readOnly: true,
+});
+
+export const toolsReport = defineFunction({
+  id: "ledger::tools::report",
+  description:
+    "Read four closed UTC weeks of released pool tool counts for the gateway.",
+  input: Schema.Struct({}),
+  output: ToolReport,
+  error: ToolsUnavailable,
+  internal: true,
   readOnly: true,
 });
 

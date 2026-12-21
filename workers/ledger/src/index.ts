@@ -20,6 +20,7 @@ import {
   startupGeneration,
   sweep,
 } from "./maintenance.ts";
+import { toolsReportLive } from "./tool-report.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -43,9 +44,8 @@ const statusLive = implement(status, () =>
 
 // The database this pool's processes share, from private files the operator
 // mounts. Throws, with fixed text, when it is missing or not private.
-const transport = () => {
+const transport = (database: string | undefined) => {
   const pool = process.env.POOL_NAME;
-  const database = process.env.POOL_DATABASE_URL_FILE;
   if (
     pool === undefined ||
     database === undefined ||
@@ -71,7 +71,7 @@ const transport = () => {
 
 const configuration = () => {
   const owner = process.env.POOL_OWNER_FILE;
-  const { pool, url } = transport();
+  const { pool, url } = transport(process.env.POOL_DATABASE_URL_FILE);
   if (owner === undefined) {
     throw new Error("Private database configuration required");
   }
@@ -88,12 +88,16 @@ const configuration = () => {
   };
 };
 
-const databaseLayer = (url: Redacted.Redacted) =>
+const databaseLayer = (
+  url: Redacted.Redacted,
+  parameters: Record<string, string> = {}
+) =>
   PgClient.layer({
     url,
     maxConnections: 1,
     connectTimeout: "5 seconds",
     startupParameters: {
+      ...parameters,
       statement_timeout: "15000",
       idle_in_transaction_session_timeout: "20000",
     },
@@ -104,7 +108,7 @@ const databaseLayer = (url: Redacted.Redacted) =>
 // all of them every call is refused as unavailable.
 const intakeConfiguration = (): Intake | null => {
   try {
-    const { pool, url } = transport();
+    const { pool, url } = transport(process.env.POOL_DATABASE_URL_FILE);
     const trust = trustFromEnvironment(pool, process.env);
     return trust ? { trust, database: databaseLayer(url) } : null;
   } catch {
@@ -156,7 +160,21 @@ const scheduled = Layer.unwrap(
   )
 );
 
-const functions = serve(statusLive, evidencePutLive(intake));
+// Never fall back to the maintenance role for report calls.
+const toolReader = () => {
+  try {
+    const { url } = transport(process.env.LEDGER_TOOLS_DATABASE_URL_FILE);
+    return databaseLayer(url, { default_transaction_read_only: "on" });
+  } catch {
+    return null;
+  }
+};
+
+const functions = serve(
+  statusLive,
+  evidencePutLive(intake),
+  toolsReportLive(toolReader())
+);
 runMain(
   (enabled ? Layer.merge(functions, scheduled) : functions).pipe(
     Layer.provide(worker)
