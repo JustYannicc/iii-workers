@@ -10,7 +10,7 @@ import { mint, scan } from "./canary.ts";
 import { ACCOUNTS } from "./pools.ts";
 import { drills, verdict } from "./run.ts";
 import { inspect } from "./survivors.ts";
-import { EXPIRED_WRITER_EXIT, matchesExit } from "./writer-exit.ts";
+import { matchesExit } from "./writer-exit.ts";
 
 test("the local drills and their process entry points ship together", () => {
   assert.deepEqual(Object.keys(drills).toSorted(), [
@@ -119,17 +119,22 @@ test("a clean exit needs stop intent and no recorded writer fault", () => {
   const lost = { ...snapshot, firstFault: { code: "lease_lost" } };
   assert.ok(!matchesExit("stop", clean, lost));
   const fault = { ...lost, stopRequested: false };
-  const exit = { ...clean, code: EXPIRED_WRITER_EXIT, requested: false };
+  const exit = { ...clean, code: 81, requested: false };
   assert.ok(matchesExit("expired", exit, fault));
-  assert.ok(!matchesExit("expired", { ...exit, code: 0 }, fault));
+  for (const code of [0, 1, 82, 83, 130]) {
+    assert.ok(!matchesExit("expired", { ...exit, code }, fault));
+  }
   assert.ok(
     !matchesExit("expired", exit, {
       ...fault,
       firstFault: { code: "writer_defect" },
     })
   );
-  assert.ok(!matchesExit("conflict", exit, fault));
-  assert.ok(!matchesExit("conflict", exit, { ...fault, generation: null }));
+  const refused = { ...exit, code: 1 };
+  assert.ok(matchesExit("conflict", refused, undefined));
+  assert.ok(!matchesExit("conflict", exit, undefined));
+  assert.ok(!matchesExit("conflict", refused, fault));
+  assert.ok(!matchesExit("conflict", refused, { ...fault, generation: null }));
   const live = { ...snapshot, stopRequested: false };
   const kill = { ...exit, code: null, signal: "SIGKILL" as const };
   assert.ok(matchesExit("kill", kill, live));

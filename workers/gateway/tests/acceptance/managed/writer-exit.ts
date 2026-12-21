@@ -6,8 +6,8 @@ import { Schema } from "effect";
 
 import type { Owned } from "./processes.ts";
 
-// A recorded lease loss exits 81 once #1038 lands.
-export const EXPIRED_WRITER_EXIT = 1;
+// A recorded writer fault survives normal teardown and the fault watchdog.
+const EXPIRED_WRITER_EXIT = 81;
 
 const reader = path.resolve(
   import.meta.dirname,
