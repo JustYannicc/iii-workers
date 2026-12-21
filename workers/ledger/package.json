@@ -20,6 +20,7 @@
   "dependencies": {
     "@effect/sql-pg": "4.2.1",
     "@iii-workers/pools-tools": "workspace:*",
+    "access": "workspace:*",
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",

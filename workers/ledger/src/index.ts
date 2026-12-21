@@ -1,8 +1,9 @@
 import "iii-effect/private";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
+import type { Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { EvlogLogger, implement, layer, runMain, serve } from "iii-effect";
 import { fenced } from "iii-effect-adapters/generation";
@@ -10,6 +11,7 @@ import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
+import { databaseUrl } from "./database.ts";
 import { evidencePutLive } from "./evidence-intake.ts";
 import type { Intake } from "./evidence-intake.ts";
 import { trustFromEnvironment } from "./evidence-trust.ts";
@@ -21,6 +23,7 @@ import {
   sweep,
 } from "./maintenance.ts";
 import { toolsReportLive } from "./tool-report.ts";
+import { usageReportLive } from "./usage.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -42,36 +45,17 @@ const statusLive = implement(status, () =>
   })
 );
 
-// The database this pool's processes share, from private files the operator
-// mounts. Throws, with fixed text, when it is missing or not private.
-const transport = (database: string | undefined) => {
+const poolTransport = (database: string | undefined) => {
   const pool = process.env.POOL_NAME;
-  if (
-    pool === undefined ||
-    database === undefined ||
-    !pool.trim() ||
-    statSync(database).mode % 64 !== 0
-  ) {
+  if (pool === undefined || !pool.trim()) {
     throw new Error("Private database configuration required");
   }
-  const address = readFileSync(database, "utf-8").trim();
-  const url = new URL(address);
-  if (
-    !["postgresql:", "postgres:"].includes(url.protocol) ||
-    !url.hostname ||
-    [...url.searchParams.keys()].some((key) => key !== "sslmode") ||
-    url.searchParams.getAll("sslmode").length > 1 ||
-    (url.hostname !== "127.0.0.1" &&
-      url.searchParams.get("sslmode") !== "verify-full")
-  ) {
-    throw new Error("Invalid ledger transport");
-  }
-  return { pool, url: Redacted.make(address) };
+  return { pool, url: databaseUrl(database) };
 };
 
 const configuration = () => {
   const owner = process.env.POOL_OWNER_FILE;
-  const { pool, url } = transport(process.env.POOL_DATABASE_URL_FILE);
+  const { pool, url } = poolTransport(process.env.POOL_DATABASE_URL_FILE);
   if (owner === undefined) {
     throw new Error("Private database configuration required");
   }
@@ -108,7 +92,7 @@ const databaseLayer = (
 // all of them every call is refused as unavailable.
 const intakeConfiguration = (): Intake | null => {
   try {
-    const { pool, url } = transport(process.env.POOL_DATABASE_URL_FILE);
+    const { pool, url } = poolTransport(process.env.POOL_DATABASE_URL_FILE);
     const trust = trustFromEnvironment(pool, process.env);
     return trust ? { trust, database: databaseLayer(url) } : null;
   } catch {
@@ -163,7 +147,7 @@ const scheduled = Layer.unwrap(
 // Never fall back to the maintenance role for report calls.
 const toolReader = () => {
   try {
-    const { url } = transport(process.env.LEDGER_TOOLS_DATABASE_URL_FILE);
+    const { url } = poolTransport(process.env.LEDGER_TOOLS_DATABASE_URL_FILE);
     return databaseLayer(url, { default_transaction_read_only: "on" });
   } catch {
     return null;
@@ -173,7 +157,8 @@ const toolReader = () => {
 const functions = serve(
   statusLive,
   evidencePutLive(intake),
-  toolsReportLive(toolReader())
+  toolsReportLive(toolReader()),
+  usageReportLive
 );
 runMain(
   (enabled ? Layer.merge(functions, scheduled) : functions).pipe(

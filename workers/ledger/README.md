@@ -1,6 +1,6 @@
 # ledger
 
-Measure pooled model usage without collecting conversation content or caller identifiers. The trusted gateway records attempts and closes complete intervals in PostgreSQL. The worker removes expired data and refreshes a public price catalog. The internal weekly tool report contains only figures approved for the whole pool.
+Measure pooled model usage without collecting conversation content or caller identifiers. The trusted gateway records attempts and closes complete intervals in PostgreSQL. The worker removes expired data and refreshes a public price catalog. The internal weekly tool report contains only figures approved for the whole pool. The gateway can read a limited usage comparison. Detailed reports stay inside the authorized service.
 
 ## Install
 
@@ -36,7 +36,7 @@ No settings in the console. The operator supplies startup policy and private fil
 | `LEDGER_ISSUER_KEY_FILE` | Worker | Owner-only file holding the capture issuer's Ed25519 public key as hex DER (SPKI). A file with any group or other permission is refused, as the database URL file is. With the three below and the database variables, it enables `ledger::evidence::put`. |
 | `LEDGER_COVERAGE_FIRST_BUCKET` | Worker | The first UTC quarter (Unix milliseconds, digits only) a capture must say it covers, the same value the hourly read is given. |
 | `LEDGER_EVIDENCE_MAX_AGE_MS` | Worker | How old a capture's fence may be when it arrives, 1 ms to 7 days in digits only, the same maximum age the hourly read is given. Also the intake's retention. |
-| `LEDGER_BREAKDOWN` | Report service | Only `enabled` permits independently certified team and model groups. Default pooled only. |
+| `LEDGER_BREAKDOWN` | Report service | Only `enabled` permits a team breakdown in the dashboard report. Default pooled only. |
 
 Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused. Recording and closing a quarter share a transaction lock against cleanup and check expiry against PostgreSQL’s clock after waiting, as cleanup does. Keep the database clock accurate.
 
@@ -48,6 +48,32 @@ A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exc
 - `ledger::tools::report` reads the last four closed UTC weeks for the gateway. See [Weekly tool counts](#weekly-tool-counts).
 - `ledger::evidence::put` stores one signed hourly capture of the pool, internal, for the pools worker's issuer. See [Signed captures](#signed-captures).
 - `ledger::maintain` runs only on the scheduled tick when enabled. A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
+- `ledger::usage::report` is an internal read for the gateway. It compares the last 1, 7, 30 or 90 complete local days with the preceding period of the same length.
+
+## Dashboard usage
+
+Set one fixed `LEDGER_ZONE` for the dataset, shared by sealing and reading. Each comparison ends at local midnight. A clock change can give the periods different elapsed lengths (`unequalExposure`). Only `days` is a request parameter.
+
+The report uses `POOL_DATABASE_URL_FILE` even with maintenance off. A reporting role needs only SELECT on `ledger_intervals`. Each call opens a read-only session. The gateway name check is routing hygiene. Worker names do not authenticate callers. Ledger applies all withholding before returning a result.
+
+The pool and each released team show only logical `requests` and total `tokens`. Input already includes cache reads and writes, so tokens are input plus output. The pool alone includes `tokensPerPersonPerDay`, the released token total divided by enrolled person-days. A zero denominator gives null.
+
+**The day total covers certified quarters only.** It undercounts by what one or two people used alone. In a small pool many days can be unavailable because at least three people must share a quarter-hour. The day certificate changes no published number in this mode. The internal `all` mode can use that certificate on the final seal to sum the whole day. No published function or setting selects it.
+
+Only a seal with `witnessVersion: 1` certifies usage. Its witnesses must have completed a request with positive token usage. Older seals count admissions and cannot establish this. A sealed idle day shows zero. Missing seals, incomplete token measurements in a selected quarter and activity without an eligible quarter all give `missing` with no figures. Longer windows add only available days. A window with no eligible activity shows zero only if every day was observed idle.
+
+When breakdowns are enabled, a team contributes only in quarters certified for that team. Ledger always holds back one certified team per day, chosen by name, even if every team qualified. Subtracting the visible teams from the pool therefore leaves at least one certified group. A team held back on any day stays hidden for the window.
+
+Ledger sends the same full local days to `access::enrollment::daily`, at most 180 in one call. The pool's denominator sums the closing enrollment for every day in the period. No team headcount is available. A missing or mismatched history, database failure or refused caller gives `UsageUnavailable` with a fixed message.
+
+| Withheld | Reason |
+| --- | --- |
+| Failures, blocked requests and throttles | One person can account for every event in a category. |
+| Attempts and retries | Subtracting logical requests from attempts gives retries. |
+| Input, output and cache splits | A sparse category can be read directly or recovered by subtraction. |
+| Estimated and actual charges, cache costs and savings | Public rates and token totals can isolate one model's usage. |
+| Peaks, percentiles and speed | A single request can determine the result. |
+| Provider and model breakdowns | These remain a known gap. Crossed with teams or pool totals, a small group can be isolated. |
 
 ## Weekly tool counts
 
@@ -96,7 +122,7 @@ Each new sealed cell stores `measuredTokens`, the sum of input and output for at
 
 Upgrade strict readers before the writer. Older cells lack this field and remain valid. Sealing never rewrites them, so their existing row digests stay valid. New digests cover the field along with the rest of the stored row.
 
-## Reading usage
+## Reading detailed usage inside a trusted service
 
 **Upgrading an existing deployment.** When the clock skips midnight, earlier versions could apply that day's later start to earlier dates. Ledger now resolves each day separately, which can change the quarters in rolling periods and fixed weeks. Before upgrading, withhold affected reports. Independently verify the original evidence for every corrected quarter, including idle quarters, and check overlapping prior releases for what subtraction could reveal. If either check is inconclusive, keep those reports off until an independent review establishes a safe boundary for the dataset. Ledger does not reconcile past releases automatically or authorize disclosure.
 
@@ -128,4 +154,4 @@ Both rolling periods must be complete with equal exposure. The fixed weeks need 
 
 ## Permissions
 
-Agents may read maintenance state only. Deny `ledger::tools::report` and `ledger::evidence::put` to agents. Turn intake, interval closure and operational counters have no engine call surface. Function payload tracing is disabled.
+Agents may read maintenance state only. Deny `ledger::tools::report`, `ledger::usage::report` and `ledger::evidence::put` to agents. The gateway reads the two internal reports. Turn intake, interval closure, operational counters and detailed usage reports have no engine call surface. Function payload tracing is disabled.
