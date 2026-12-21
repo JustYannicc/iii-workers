@@ -9,6 +9,8 @@ import {
   providersOf,
   includesProvider,
 } from "./capture-format.ts";
+import { deltaHistory } from "./delta-history.ts";
+import type { WindowDelta } from "./delta-history.ts";
 import { recordPeak, withWeeklyRate, weightedTotal } from "./projection.ts";
 import type {
   WeightedTotal,
@@ -155,25 +157,6 @@ interface WindowSample {
   readonly cadence: WindowReading["cadence"];
   readonly timeZone: string | undefined;
   readonly models: readonly string[];
-}
-
-interface WindowDelta {
-  readonly undated?: boolean;
-  readonly pooled?: boolean;
-  readonly fixed: boolean;
-  readonly modelScope: readonly string[];
-  readonly provider: string;
-  readonly key: string;
-  readonly bucket: string;
-  readonly unit: string;
-  readonly account: string;
-  readonly shared: boolean;
-  readonly from: number;
-  readonly to: number;
-  readonly cycleEnd: number | null;
-  readonly periodMs: number | null;
-  readonly used: number;
-  readonly limit: number | null;
 }
 
 interface ProviderWindowFacts {
@@ -943,11 +926,12 @@ const collectDeltas = (
   const cutoff = weeks.at(-1)?.to ?? 0;
   const crossings = crossingIndices(weeks, readings);
   const samples: Samples = new Map();
-  const deltasByProvider = new Map<string, WindowDelta[]>();
+  const deltasByProvider = new Map<string, ReturnType<typeof deltaHistory>>();
   const ambiguousAt = new Map<string, Set<number>>();
   for (const provider of providers) {
     const data = windowFacts();
     samples.set(provider, data);
+    const history = deltaHistory();
     const deltas: WindowDelta[] = [];
     const splits: BoundaryUsage[] = [];
     boundaries.set(provider, splits);
@@ -994,7 +978,8 @@ const collectDeltas = (
       ) {
         ambiguous.add(after.at);
       }
-      const first = deltas.length;
+      history.append(deltas);
+      deltas.length = 0;
       recordChanges(
         provider,
         previous,
@@ -1004,7 +989,7 @@ const collectDeltas = (
         deltas,
         ambiguous
       );
-      if (first === deltas.length || after.at >= cutoff) {
+      if (!deltas.length || after.at >= cutoff) {
         continue;
       }
       const cut = refillAt(current, previous, crossings.get(atIndex));
@@ -1025,13 +1010,14 @@ const collectDeltas = (
       ) {
         ambiguous.add(after.at);
       }
-      splitDebits(deltas, first, previous, split, crossings.has(atIndex));
+      splitDebits(deltas, 0, previous, split, crossings.has(atIndex));
       splits.push(split);
     }
+    history.append(deltas);
     if (sinceLastGap) {
-      addOpeningDebits(deltas, weeks, readings, provider, ambiguous);
+      addOpeningDebits(history.openings, weeks, readings, provider, ambiguous);
     }
-    deltasByProvider.set(provider, deltas);
+    deltasByProvider.set(provider, history);
     ambiguousAt.set(provider, ambiguous);
   }
   return { deltasByProvider, ambiguousAt, samples, boundaries };
@@ -1514,7 +1500,7 @@ const cycleKey = (
 
 const collectCycleUsage = (
   range: EpochRange,
-  deltas: readonly WindowDelta[],
+  deltas: Iterable<WindowDelta>,
   unit: string | null,
   limits: FixedLimits
 ): ReadonlyMap<string, CycleUsage> => {
@@ -1698,7 +1684,7 @@ const weeklyMetrics = (
   provider: string,
   range: EpochRange,
   readings: readonly Reading[],
-  deltas: readonly WindowDelta[],
+  deltas: Iterable<WindowDelta>,
   facts: ProviderWindowFacts,
   burn: WeightedTotal,
   enrollment: EnrollmentTimeline,
@@ -1827,16 +1813,6 @@ export const aggregateHistory = (
     input.sinceLastGap === true
   );
   const providerSamples = deltas.samples;
-  // A sample at the forecast origin may change the current inventory.
-  // Its balance change is outside the offline replay's training interval.
-  if (input.coincident === true) {
-    for (const [id, rows] of deltas.deltasByProvider) {
-      deltas.deltasByProvider.set(
-        id,
-        rows.filter((row) => row.to < ranges.current.from)
-      );
-    }
-  }
   const { starts, factsByProvider } = planningFacts(
     input,
     readings,
@@ -1849,6 +1825,8 @@ export const aggregateHistory = (
     ProviderPeriod,
     { days: WeightedTotal; burn: WeightedTotal }
   >();
+  const debitCutoff =
+    input.coincident === true ? ranges.current.from : Infinity;
   const periodRows: HistoricalPeriod[] = ranges.completed.map((range) => {
     const days = weightedTotal();
     const enrollment = enrollmentExposure(
@@ -1905,7 +1883,7 @@ export const aggregateHistory = (
         provider,
         range,
         readings,
-        deltas.deltasByProvider.get(provider) ?? [],
+        deltas.deltasByProvider.get(provider)?.within(range, debitCutoff) ?? [],
         facts,
         burn,
         input.enrollment,

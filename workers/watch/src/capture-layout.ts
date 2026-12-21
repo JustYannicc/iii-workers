@@ -159,13 +159,21 @@ export const compile = (text: string) => {
     providers.add(s.provider);
     return { s, offset, models: s.windows.map(() => new Set<string>()) };
   });
+  const positions = new Map<Set<string>, number>();
   const links = routes.map(({ model, slot: at, windows: ids }) => {
     const entry = entries[at];
     if (!entry || ids.some((i) => i >= entry.s.windows.length)) {
       throw invalidHistory();
     }
     for (const i of ids) {
-      entry.models[i]?.add(model);
+      const scope = entry.models[i];
+      if (!scope) {
+        throw invalidHistory();
+      }
+      scope.add(model);
+      if (!positions.has(scope)) {
+        positions.set(scope, positions.size);
+      }
     }
     return {
       provider: entry.s.provider,
@@ -188,6 +196,7 @@ export const compile = (text: string) => {
         ...w,
         provider: s.provider,
         account: s.account,
+        position: positions.get(scope) ?? 0,
         models: [...scope].toSorted(),
         offset: offset + 2 + i * 4,
         key: [
@@ -200,6 +209,9 @@ export const compile = (text: string) => {
       };
     })
   );
+  // Models can be interleaved across accounts. Retain first encounter
+  // order even when a later model introduces an additional counter.
+  const ordered = counters.toSorted((a, b) => a.position - b.position);
   // Only private, unambiguous counters can be folded directly. Leave
   // disconnected slots, conflicting samples and shared meters to the
   // normal scope and ownership checks on the expanded inventory.
@@ -220,7 +232,7 @@ export const compile = (text: string) => {
     windows,
     length,
     privateCounters: simple
-      ? Map.groupBy(counters, (c) => c.provider)
+      ? Map.groupBy(ordered, (c) => c.provider)
       : undefined,
   };
 };

@@ -33,7 +33,7 @@ const checkSizes = (from: number, to: number, now: number) =>
         AND NOT EXISTS (SELECT 1 FROM watch_policy WHERE id=1 AND octet_length(policy) > ${mib})
         AS fits`;
     if (sizes?.fits !== true) {
-      return yield* new PlanTooLarge();
+      return yield* new PlanTooLarge({ limit: "inputs" });
     }
   });
 
@@ -67,14 +67,14 @@ export const planningEvidence = (cutoff?: number) =>
     // returning to the main thread even with a rotating provider list.
     const providers = new Set(policy.prices.map((row) => row.provider));
     if (providers.size > 128) {
-      return yield* new PlanTooLarge();
+      return yield* new PlanTooLarge({ limit: "providers" });
     }
     const history = yield* planningReadings(from, now);
     for (const reading of history) {
       for (const id of providersOf(reading)) {
         providers.add(id);
         if (providers.size > 128) {
-          return yield* new PlanTooLarge();
+          return yield* new PlanTooLarge({ limit: "providers" });
         }
       }
     }

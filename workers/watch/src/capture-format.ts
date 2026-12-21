@@ -140,9 +140,9 @@ export const openCapture = (
 ): Minute => {
   const { v, layout: text, values, ...meta } = raw;
   const pattern = cache?.get(text) ?? compile(text);
-  if (cache && cache.size < 64) {
-    cache.set(text, pattern);
-  }
+  // Every minute already retains its layout. Keep the index for this
+  // snapshot so a recurring layout never allocates a second copy.
+  cache?.set(text, pattern);
   if (
     pattern.links.length !== order.length ||
     order.some((i) => i >= order.length) ||

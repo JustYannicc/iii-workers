@@ -18,11 +18,8 @@ export const sampleCapacity = (config: Monitor, now: number) =>
     const expected = scopeOf(input);
     // Readiness and inventory may have waited past the next minute.
     const through = now;
-    const { status, routes, current } = yield* latestForMonitor(
-      input,
-      "scheduled",
-      through
-    );
+    const { status, routes, current, planningWarning } =
+      yield* latestForMonitor(input, "scheduled", through);
     const cutoff = { through, capture: status.asOf };
     const missing =
       status.providers.length === 0 ||
@@ -44,6 +41,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
           .size === 0);
     return {
       status,
+      planningWarning,
       routes,
       current,
       input,

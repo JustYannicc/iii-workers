@@ -8,6 +8,7 @@ import type {
   MonitorInventory,
   InventoryInput,
 } from "./scheduled-inventory.ts";
+import { planningWarning } from "./stored-reading.ts";
 
 // Keys declare which providers require independent evidence. A missing
 // declaration for a required provider is represented by a null value.
@@ -115,7 +116,9 @@ export const monitorReadings = (
   // Missing evidence confirms neither a disconnect nor a recovery.
   const routes =
     history.at(-1)?.routes.filter((route) => route.unavailable !== true) ?? [];
+  const warning = planningWarning(history.at(-1));
   return {
+    planningWarning: warning,
     status: state,
     routes,
     ...recoveryEvidence(scheduled.at(-1), expected),

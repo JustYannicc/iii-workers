@@ -71,7 +71,10 @@ if (isMainThread) {
     const { maxOldGenerationSizeMb: old, maxYoungGenerationSizeMb: young } =
       planLimits;
     if (getHeapStatistics().heap_size_limit > (old + 3 * young) * 1024 * 1024) {
-      parentPort.postMessage({ ok: false, reason: "size_limit" }, []);
+      parentPort.postMessage(
+        { ok: false, reason: "size_limit", limit: "heap_flags" },
+        []
+      );
     } else {
       runForecastThread(data, parentPort);
     }
