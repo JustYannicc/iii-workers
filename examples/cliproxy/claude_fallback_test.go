@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestClaudeFamilyTable(t *testing.T) {
+	for model, mask := range map[string]string{
+		"claude-opus-4-20250514":     "111011",
+		"claude-opus-4-1-20250805":   "111011",
+		"claude-opus-4-5-20251101":   "111011",
+		"claude-opus-4-6":            "111011",
+		"claude-opus-4-7":            "111011",
+		"claude-opus-4-8":            "111011",
+		"claude-opus-5":              "111011",
+		"claude-opus-5-5":            "111011",
+		"claude-3-7-sonnet-20250219": "110111",
+		"claude-sonnet-4-20250514":   "110111",
+		"claude-sonnet-4-5-20250929": "110111",
+		"claude-sonnet-4-6":          "110111",
+		"claude-sonnet-5":            "110111",
+		"claude-sonnet-5-5":          "110111",
+		"claude-3-5-haiku-20241022":  "110011",
+		"claude-haiku-4-5-20251001":  "110011",
+		"claude-haiku-5-5":           "110011",
+		"claude-fable-5":             "110011",
+		"claude-fable-5-1":           "110011",
+		"claude-fable-5-2":           "110011",
+		"opus":                       "111111",
+		"sonnet":                     "111111",
+		"claude-sonnet-4-5":          "111111",
+		"CLAUDE-OPUS-5-5":            "111111",
+		"claude-opus-5-5-high":       "111111",
+		"claude-sonnet-5.5":          "111111",
+		"claude-fable-5-3":           "111111",
+		"claude-haiku-5-5-20261201":  "111111",
+		"claude-sonnet-5-opus":       "111111",
+		"placeholder":                "111111",
+	} {
+		for i, name := range []string{"five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork"} {
+			if claudeBinds(model, name) != (mask[i] == '1') {
+				t.Errorf("%s %s", model, name)
+			}
+		}
+	}
+}
+
+func TestClaudeFallbackWire(t *testing.T) {
+	const at int64 = 1800000000000
+	const model = "claude-sonnet-4-6"
+	a := &slot{account: account{Provider: "claude", Account: "a", Bucket: "a"}}
+	reset := time.UnixMilli(at + 3600000).UTC().Format(time.RFC3339)
+	body := fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%[1]q},"seven_day":{"utilization":10,"resets_at":%[1]q},"seven_day_opus":{"utilization":100,"resets_at":%[1]q}}`, reset)
+	r := reading{Healthy: true, Connected: true, ObservedAt: at, Windows: a.windows([]byte(body), at)}
+	const proof = "b2d052bd44b7440cf204341dc90234d224cf818f43b0673354f894248e6b08c2"
+	if !a.fallbackMatches(r, at, model, proof) {
+		t.Fatal("matching preflight refused")
+	}
+	for _, value := range []string{"", proof[1:], proof + "a", strings.Repeat(proof, 128)} {
+		if a.fallbackMatches(r, at, model, value) {
+			t.Fatal("invalid preflight accepted")
+		}
+	}
+	if a.fallbackMatches(r, at+60001, model, proof) || a.fallbackMatches(r, at, "claude-opus-4-6", proof) {
+		t.Fatal("stale or wrong model")
+	}
+	a.Shared = true
+	if a.fallbackMatches(r, at, model, proof) {
+		t.Fatal("shared slot accepted")
+	}
+	a.Shared = false
+	for _, name := range []string{"seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork", "unknown"} {
+		extra := r.Windows[1]
+		extra.Bucket = "a-" + name
+		extra.Remaining = 0
+		changed := r
+		changed.Windows = append(changed.Windows, extra)
+		if a.fallbackMatches(changed, at, model, a.claudeFingerprint(changed, model)) {
+			t.Fatal("matching fingerprint cannot excuse a second binding zero", name)
+		}
+	}
+	r.Windows[0].Remaining = 1
+	if a.fallbackMatches(r, at, model, proof) {
+		t.Fatal("smaller positive balance")
+	}
+	r.Windows[0].Remaining = 9000
+	extra := r.Windows[1]
+	extra.Bucket = "a-seven_day_cowork"
+	r.Windows = append(r.Windows, extra)
+	if a.fallbackMatches(r, at, model, proof) {
+		t.Fatal("unreserved product window")
+	}
+	withProduct := a.claudeFingerprint(r, model)
+	r.Windows[3].Bucket = "a-seven_day_oauth_apps"
+	if a.fallbackMatches(r, at, model, withProduct) {
+		t.Fatal("substituted product window")
+	}
+	r.Windows = r.Windows[:3]
+	if a.fallbackMatches(r, at, model, withProduct) {
+		t.Fatal("missing product window")
+	}
+}
+
+func TestClaudeFallbackDispatch(t *testing.T) {
+	var sent int
+	f, a := quotaSlot(t, "claude", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Pool-Claude-Fallback") != "" {
+			t.Error("private header left the sidecar")
+		}
+		if r.Method == "GET" {
+			reset := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+			fmt.Fprintf(w, `{"five_hour":{"utilization":10,"resets_at":%[1]q},"seven_day":{"utilization":10,"resets_at":%[1]q},"seven_day_opus":{"utilization":100,"resets_at":%[1]q}}`, reset)
+			return
+		}
+		sent++
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"msg","type":"message","role":"assistant","content":[{"type":"text","text":"hello"}]}`)
+	})
+	const name = "claude-sonnet-4-6"
+	a.Models = []model{{Model: name, Aliases: []string{}}}
+	a.watchTimes = defaultWatch
+	r := a.probe(context.Background())
+	if len(r.Windows) != 3 {
+		t.Fatal("missing source observations")
+	}
+	proof := a.claudeFingerprint(r, name)
+	send := func(headers ...string) int {
+		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"claude-sonnet-4-6","messages":[{"role":"user","content":"hello"}],"max_tokens":16}`))
+		req.Header.Set("Authorization", "Bearer "+f.key)
+		req.Header.Set("X-Pool-Model", name)
+		req.Header.Set("X-Pool-Provider", "claude")
+		req.Header.Set("X-Pool-Account", a.Account)
+		for _, h := range headers {
+			req.Header.Add("X-Pool-Claude-Fallback", h)
+		}
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, req)
+		if strings.Contains(w.Body.String(), proof) {
+			t.Fatal("echoed private header")
+		}
+		return w.Code
+	}
+	if send() == 200 || send(proof, proof) == 200 || send("bad") == 200 || sent != 0 {
+		t.Fatal("unverified dispatch")
+	}
+	if send(proof) != 200 || sent != 1 {
+		t.Fatal("expected one approved dispatch")
+	}
+	a.reading.Windows[1].Remaining = 0
+	if send(proof) == 200 || sent != 1 {
+		t.Fatal("dispatched against exhausted week")
+	}
+}
