@@ -18,8 +18,10 @@ export const Review = Schema.Struct({
   account_id: Schema.String,
   identity: Schema.String,
   template: Schema.String,
+  /** A copy without this fingerprint needs the person’s Allow again. */
+  scopes: Schema.optionalKey(Schema.String),
 });
-export type Reviewed = typeof Review.Type;
+export type Reviewed = typeof Review.Type & { readonly scopes: string };
 
 /** A copy connect wrote: where, for whom, and a fingerprint of what it wrote. */
 export const CopySchema = Schema.Struct({

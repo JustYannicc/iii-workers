@@ -1,6 +1,4 @@
 // The Allow page shows what the token permits. Only the private grant holds extra scopes.
-import { createHash } from "node:crypto";
-
 import { Effect, Option } from "effect";
 
 import { suiteOf } from "./accounts.ts";
@@ -24,21 +22,11 @@ export const reviewExtras = Effect.fnUntraced(function* reviewExtras(
     : {};
 });
 
-/** Bind the one-time question without keeping service-supplied text in state. */
-export const scopeStamp = (scopes: readonly string[]) =>
-  createHash("sha256").update(JSON.stringify(scopes.toSorted())).digest("hex");
-
 export const scopesForReview = Effect.fnUntraced(function* scopesForReview(
   service: Service,
   record: AccountRecord
 ) {
   return service.auth.type === "oauth2"
-    ? yield* (yield* Credentials)
-        .reviewScopes(record)
-        .pipe(
-          Effect.catchTag("ServiceUnavailable", () =>
-            Effect.succeed(Option.none<readonly string[]>())
-          )
-        )
+    ? yield* (yield* Credentials).reviewScopes(record)
     : Option.some(record.scopes);
 });

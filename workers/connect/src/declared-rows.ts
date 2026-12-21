@@ -12,11 +12,11 @@ import {
   givenAt,
   keptAccess,
   keptElsewhere,
-  mayCopy,
 } from "./declared-copies.ts";
 import { nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
+import { permissionFor } from "./declared-permission.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { allowPlace } from "./place.ts";
 import { RUNNING } from "./service-owners.ts";
@@ -196,7 +196,10 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
     for (const record of yield* accountsFor(service, handover)) {
       const key = deliveryKey(service.id, record.account, perAccount);
       const name = nameFor(handover, record.account);
-      if (yield* mayCopy(service, handover, record)) {
+      const permission = yield* permissionFor(service, handover, record).pipe(
+        Effect.catchTag("ServiceUnavailable", () => Effect.succeed(undefined))
+      );
+      if (permission !== undefined) {
         if (perAccount ? yield* held(key, name) : blocked) {
           waiting.push(record.account);
         }

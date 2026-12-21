@@ -1,8 +1,16 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // A sign-in as it is stored: what a token response amounts to, and its one JSON form.
+import { createHash } from "node:crypto";
+
 import { Option, Redacted, Schema } from "effect";
 
 import type { Tokens } from "./oauth.ts";
+
+/** Bind a Review to a set without putting the service's scope strings in copy or offer records. */
+export const scopeStamp = (scopes: readonly string[]) =>
+  createHash("sha256")
+    .update(JSON.stringify([...new Set(scopes)].toSorted()))
+    .digest("hex");
 
 /** What is stored per account, as one JSON value. */
 export const Grant = Schema.Struct({
@@ -69,10 +77,13 @@ export type GrantExtras = Pick<
 >;
 
 /** A grant's extras, to keep them through a renewal. */
-export const extrasOf = (grant: Grant): GrantExtras => {
+export const extrasOf = (
+  grant: Grant,
+  reviewScopes = grant.review_scopes
+): GrantExtras => {
   const extras: { -readonly [K in keyof GrantExtras]: GrantExtras[K] } = {};
-  if (grant.review_scopes !== undefined) {
-    extras.review_scopes = grant.review_scopes;
+  if (reviewScopes !== undefined) {
+    extras.review_scopes = reviewScopes;
   }
   if (grant.client_secret !== undefined) {
     extras.client_secret = grant.client_secret;

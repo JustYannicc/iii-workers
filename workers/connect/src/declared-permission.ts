@@ -1,0 +1,62 @@
+// The authority for a declared copy. Only a person's Review can authorize deliver_on_allow.
+import { Effect, Option } from "effect";
+
+import type { AccountRecord } from "./accounts.ts";
+import type { Service } from "./contracts.ts";
+import {
+  allowCovers,
+  copies,
+  nameFor,
+  sameReaders,
+} from "./declared-copy-records.ts";
+import type { Reviewed } from "./declared-copy-records.ts";
+import { perAccountCopy } from "./declared-entries.ts";
+import type { Handover } from "./declared-entries.ts";
+import { deliveryKey } from "./delivery-rules.ts";
+import { scopeStamp } from "./grant.ts";
+import { scopesForReview } from "./review-scopes.ts";
+
+export type Permission = "declared" | Reviewed;
+
+export const matchesScopes = Effect.fnUntraced(function* matchesScopes(
+  service: Service,
+  record: AccountRecord,
+  stamp: string
+) {
+  const scopes = yield* scopesForReview(service, record);
+  return Option.isSome(scopes) && scopeStamp(scopes.value) === stamp;
+});
+
+/** Carry the original decision to the write, even when getting a token renews it. */
+export const permissionFor = Effect.fnUntraced(function* permissionFor(
+  service: Service,
+  handover: Handover,
+  record: AccountRecord
+) {
+  if (record.begun_on_page === true && !handover.onAllow) {
+    return "declared" as const;
+  }
+  const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
+  const copy = Option.getOrUndefined(yield* copies.get(key));
+  const name = nameFor(handover, record.account);
+  if (!handover.onAllow) {
+    return allowCovers(copy?.allowed, record, name, handover.readers)
+      ? ("declared" as const)
+      : undefined;
+  }
+  const review = copy?.reviewed;
+  if (
+    record.begun_on_page !== true ||
+    review?.scopes === undefined ||
+    review.account_id !== record.account_id ||
+    review.identity !== record.identity.id ||
+    review.template !== handover.secret ||
+    copy?.account !== record.account ||
+    copy.secret !== name ||
+    !sameReaders(copy.readers, handover.readers) ||
+    !(yield* matchesScopes(service, record, review.scopes))
+  ) {
+    return;
+  }
+  return { ...review, scopes: review.scopes };
+});

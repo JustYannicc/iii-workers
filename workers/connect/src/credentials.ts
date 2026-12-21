@@ -67,6 +67,7 @@ import {
   expiry,
   extrasOf,
   grantOf,
+  scopeStamp,
 } from "./grant.ts";
 import type { Grant, GrantExtras, Written } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
@@ -266,9 +267,11 @@ const ownGrant = (grant: Grant, record: AccountRecord) =>
 
 /** Only the secret grant of a sign-in needing Review keeps the full scope answer. */
 const renewedReview = (grant: Grant, tokens: Tokens) =>
-  grant.review_scopes === undefined || Option.isNone(tokens.scopes)
-    ? {}
-    : { review_scopes: tokens.scopes.value };
+  grant.review_scopes === undefined ||
+  Option.isNone(tokens.scopes) ||
+  scopeStamp(grant.review_scopes) === scopeStamp(tokens.scopes.value)
+    ? undefined
+    : tokens.scopes.value;
 
 /** Earlier grants lack the full scope list. The account keeps only requested scopes. */
 const scopesToShow = (grant: Grant, record: AccountRecord) => {
@@ -883,8 +886,8 @@ const credentialsOnly: Layer.Layer<
           return yield* fail(say("credentials.invalid-id-token"));
         }
         const renewedAt = yield* Clock.currentTimeMillis;
-        // A renewal keeps only scopes some sign-in of the suite asks for, as a sign-in does: a
-        // refresh answer that says more was granted is not kept, nor persisted when it rotates.
+        // The account only lists requested scopes. Review needs the entire grant, even after restart.
+        const changedScopes = renewedReview(grant.value, tokens);
         const asked = (yield* membersOf(suiteOf(service))).flatMap(askedBy);
         const renewed = {
           ...grantOf(tokens, clientId, renewedAt, asked, {
@@ -892,14 +895,11 @@ const credentialsOnly: Layer.Layer<
             rotates: rotates(service),
             scopes: grant.value.scopes,
           }),
-          ...extrasOf(grant.value),
-          ...renewedReview(grant.value, tokens),
+          ...extrasOf(grant.value, changedScopes),
         };
-        // The store holds what gets a sign-in going again: the refresh token. When that did
-        // not change, the new access token lives in memory only and the store is left alone, so
-        // a service that keeps its refresh token costs the store no writes after sign-in.
+        // Save a changed grant even if the same refresh token can still renew it.
         const replaced = renewed.refresh_token !== refreshToken;
-        if (replaced) {
+        if (replaced || changedScopes !== undefined) {
           yield* persist(name, renewed);
         }
         cooling.delete(name);

@@ -1,31 +1,24 @@
 // A declared copy kept only on the person's allow (deliver_on_allow): the judge takes the entry
 // or says why not by its code, the status says `deliver: "on_allow"`, nothing is copied before the
 // person allows it on the Allow page for exactly that account and reader, the copy is taken back
-// when any of that changes, a sign-in again as the same person keeps it, the page is reached on
+// when any of that changes, a sign-in again with the same identity and scopes keeps it, the page is reached on
 // connect's tailnet address, and the service's accounts are used through no other door.
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Option, Schema, Struct } from "effect";
-import { CurrentInvocation, implement, serve } from "iii-effect";
+import { CurrentInvocation } from "iii-effect";
 import type { Invocation } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { PublicUrl, signsInAt } from "../src/accounts.ts";
+import { PublicUrl } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
-import {
-  configurationGet,
-  configurationList,
-  workersList,
-} from "../src/callees.ts";
 import { DeclaredEntry } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
 import { copies } from "../src/declared-copy-records.ts";
-import { Declared, judge } from "../src/declared-entries.ts";
+import { judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
-import { BegunOnPage } from "../src/declared-gate.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
-import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
 import { confirmDelivery } from "../src/deliver.ts";
 import { checkBasics } from "../src/delivery-rules.ts";
 import {
@@ -36,10 +29,7 @@ import {
   setDefaultAccountLive,
 } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
-import { operatorClients } from "../src/oauth.ts";
 import { listServicesLive } from "../src/services.ts";
-import { SignIns } from "../src/sign-in.ts";
-import { tokenName } from "../src/token-store.ts";
 import {
   declaredAccountLine,
   declaredAccountLook,
@@ -47,132 +37,27 @@ import {
 import { reconnectPlace } from "../ui/src/look.ts";
 import { rowOffers } from "../ui/src/next-step.ts";
 import { suitesOf } from "../ui/src/suites.ts";
-import { makeWorld, open } from "./harness.ts";
-import type { WorldOptions } from "./harness.ts";
+import {
+  accessOf,
+  allow,
+  answer,
+  ask,
+  FIXED,
+  PER_ACCOUNT,
+  reviewFixture,
+  readOf,
+  reviewFor,
+  rowOf,
+  tailnetAddress,
+  under,
+  world,
+} from "./declared-review-world.ts";
+import type { makeWorld } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
-
-const slack: OAuthService = {
-  ...provider.service,
-  auth: { ...provider.service.auth, client: { type: "operator" } },
-  id: "slack",
-  name: "Slack",
-};
-
-const PER_ACCOUNT = "SLACK_{ACCOUNT}_USER_TOKEN";
-const FIXED = "SLACK_TEAM_COPY";
-
-const onAllow = (secret: string, reader = "slack", owner = reader) => ({
-  deliver_on_allow: { reader, secret },
-  description: slack,
-  owner,
-});
-
-const readOf = (...entries: readonly unknown[]): Declarations => ({
-  entries: judge(entries, true),
-  file: "read",
-  loopback: true,
-  outcomes: new Map(),
-  suiteRefused: new Map(),
-  workerRefused: new Set(),
-});
-
-const running = serve(
-  implement(workersList, () =>
-    Effect.succeed({
-      workers: ["slack", "slack-bot"].map((name) => ({
-        name,
-        status: "connected",
-      })),
-    })
-  ),
-  implement(configurationList, () => Effect.succeed({ configurations: [] })),
-  implement(configurationGet, ({ id }) => Effect.succeed({ id, value: null }))
-);
-
-const under =
-  (declarations: Declarations) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
-      Effect.provideService(Declared, declarations),
-      Effect.provide(running)
-    );
-
-const tailnetAddress = (host: string, network: string) =>
-  `https://${host}.${network}.ts.net`;
-const ADDRESS = tailnetAddress("connect", "example");
-const reviewFor = (account: string) => ({
-  account,
-  url: `${ADDRESS}/connect/deliver?service=slack&account=${account}`,
-});
-const OPERATOR = { "tailscale-user-login": "op@example.com" };
-
-const world = (options: WorldOptions = {}) => {
-  const made = makeWorld({
-    public_address: ADDRESS,
-    allow_logins: ["op@example.com"],
-    deliver_to: { slack: ["slack"] },
-    ...options,
-  });
-  const opened = open(made);
-  onTestFinished(opened.close);
-  return { made, run: opened.run };
-};
-
-const operatorApp = operatorClients.set("slack", {
-  client_id: "slack-app",
-  signs_in_at: signsInAt(slack.auth),
-});
-
-/** A sign-in begun on connect's page, as an attempt's link and sign-in-here begin one. */
-const signInOnPage = (account: string, service = slack) =>
-  Effect.gen(function* onPage() {
-    const signIns = yield* SignIns;
-    const started = yield* signIns
-      .start(service, account, [], undefined, true)
-      .pipe(Effect.provideService(BegunOnPage, true));
-    return yield* signIns.finish(provider.consent(started.url));
-  });
-
-const accessOf = (made: ReturnType<typeof makeWorld>, account: string) =>
-  /"access_token":"(?<token>[^"]+)"/u.exec(
-    made.secrets.get(tokenName("slack", account)) ?? ""
-  )?.groups?.token;
-
-/** The page's question for one account: its status, body and the one-time token of its form. */
-const ask = (account: string, headers: Record<string, string> = OPERATOR) =>
-  deliverPageLive
-    .handler({ headers, query_params: { account, service: "slack" } })
-    .pipe(
-      Effect.map((page) => ({
-        ...page,
-        offer:
-          /offer=(?<token>[A-Za-z0-9_-]{32})/u.exec(page.body)?.groups?.token ??
-          "",
-      }))
-    );
-
-/** The person's answer: the form's POST, from `origin`, with the operator's login unless said. */
-const answer = (
-  offer: string,
-  origin: string = ADDRESS,
-  login: Record<string, string> = OPERATOR
-) =>
-  deliverAllowPageLive.handler({
-    headers: { origin, "sec-fetch-site": "same-origin", ...login },
-    query_params: { offer },
-  });
-
-/** Ask and answer, as a person on the page does. */
-const allow = (account: string) =>
-  Effect.flatMap(ask(account), (page) => answer(page.offer));
-
-/** The declared row of slack, as connect::services::list answers it. */
-const rowOf = Effect.gen(function* row() {
-  const listed = yield* listServicesLive.handler({});
-  return listed.services.find(({ id }) => id === "slack")?.declared;
-});
+const { allowedWorld, onAllow, operatorApp, signInOnPage, slack } =
+  reviewFixture(provider);
 
 const reasonOf = (...entries: readonly unknown[]) =>
   judge(entries, true).map(({ reason }) => reason);
@@ -388,24 +273,6 @@ test("an Allow for another account, another reader, or the same account signed i
   assert.match(someoneElse.body, /signed in again as someone else/u);
   assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
 });
-
-/** A world where work is signed in on the page as `person` and allowed, its copy written. */
-const allowedWorld = async (secret: string, id: string) => {
-  provider.person = { email: `${id}@example.com`, id };
-  const opened = world();
-  const exit = await opened.run(
-    Effect.gen(function* allowedFirst() {
-      yield* operatorApp;
-      yield* registerDeclared;
-      yield* signInOnPage("work");
-      const done = yield* allow("work");
-      assert.equal(done.status_code, 200, done.body);
-    }).pipe(under(readOf(onAllow(secret))))
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.ok(opened.made.secrets.has(secret.replace("{ACCOUNT}", "WORK")));
-  return opened;
-};
 
 /** What is left of the allow and the copy, and the row's reviews, after `then`. */
 const afterwards = async (

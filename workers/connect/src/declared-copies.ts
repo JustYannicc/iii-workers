@@ -16,7 +16,6 @@ import { accountFor, accountsOf, now, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import {
-  allowCovers,
   copies,
   grantOf,
   leftOf,
@@ -35,10 +34,11 @@ import {
 } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { keep, letGo } from "./declared-leftovers.ts";
+import { matchesScopes, permissionFor } from "./declared-permission.ts";
+import type { Permission } from "./declared-permission.ts";
 import { freshToken } from "./deliver.ts";
 import { deliveryKey, nameTaken } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
-import { scopeStamp, scopesForReview } from "./review-scopes.ts";
 import { accountOf, secretRef, TokenStore } from "./token-store.ts";
 
 /** Delete the copy connect wrote, if it still holds what connect wrote, and forget it. */
@@ -75,7 +75,8 @@ const sameReview = (copy: Copy, account: string, review?: Reviewed) =>
   (review === undefined || copy.account === account) &&
   copy.reviewed?.account_id === review?.account_id &&
   copy.reviewed?.identity === review?.identity &&
-  copy.reviewed?.template === review?.template;
+  copy.reviewed?.template === review?.template &&
+  copy.reviewed?.scopes === review?.scopes;
 
 const unchanged = (
   copy: Copy,
@@ -180,42 +181,6 @@ export const accountsFor = Effect.fn("connect.declared.accountsFor")(
   }
 );
 
-/**
- * Whether an account's credential may become this declared copy: one whose sign-in or key began on
- * connect's page in the console (`begun_on_page`), or, for this one copy alone, one a person
- * allowed on the Allow page as it is now (allowCovers). No start from anywhere else ever ends in a
- * copy, whatever let it begin. An account from before the mark needs one sign-in on the page.
- */
-export const mayCopy = Effect.fn("connect.declared.mayCopy")(function* mayCopy(
-  service: Service,
-  handover: Handover,
-  record: AccountRecord
-) {
-  if (record.begun_on_page === true && !handover.onAllow) {
-    return true;
-  }
-  const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
-  const copy = Option.getOrUndefined(yield* copies.get(key));
-  if (handover.onAllow) {
-    return (
-      record.begun_on_page === true &&
-      copy?.reviewed !== undefined &&
-      copy.reviewed.account_id === record.account_id &&
-      copy.reviewed.identity === record.identity.id &&
-      copy.reviewed.template === handover.secret &&
-      copy.account === record.account &&
-      copy.secret === nameFor(handover, record.account) &&
-      sameReaders(copy.readers, handover.readers)
-    );
-  }
-  return allowCovers(
-    copy?.allowed,
-    record,
-    nameFor(handover, record.account),
-    handover.readers
-  );
-});
-
 /** No review covers this account now. A previous delivery cannot stand in for a review. */
 const dropUnallowed = Effect.fn("connect.declared.dropUnallowed")(
   function* dropUnallowed(
@@ -245,8 +210,7 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
     service: Service,
     handover: Handover,
     record: AccountRecord,
-    review: Reviewed,
-    shownScopes?: string
+    review: Reviewed
   ) {
     const token = yield* freshToken(service, record);
     const current = (yield* accountsFor(service, handover)).find(
@@ -262,11 +226,20 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
       return "changed";
     }
     // Fetching the token can renew it. The answer must still cover the permissions now granted.
-    if (shownScopes !== undefined) {
-      const scopes = yield* scopesForReview(service, current);
-      if (Option.isNone(scopes) || scopeStamp(scopes.value) !== shownScopes) {
-        return "changed";
+    if (!(yield* matchesScopes(service, current, review.scopes))) {
+      const key = deliveryKey(
+        service.id,
+        record.account,
+        perAccountCopy(handover)
+      );
+      const copy = yield* copies.get(key);
+      if (
+        Option.isSome(copy) &&
+        sameReview(copy.value, record.account, review)
+      ) {
+        yield* takeBack(copy.value);
       }
+      return "changed";
     }
     return yield* put(service, handover, record.account, token, false, review);
   }
@@ -278,14 +251,11 @@ const updateCopy = Effect.fn("connect.declared.updateCopy")(
     service: Service,
     handover: Handover,
     record: AccountRecord,
-    replace: boolean
+    replace: boolean,
+    permission: Permission
   ) {
-    if (handover.onAllow && record.account_id !== undefined) {
-      return yield* writeReviewed(service, handover, record, {
-        account_id: record.account_id,
-        identity: record.identity.id,
-        template: handover.secret,
-      });
+    if (permission !== "declared") {
+      return yield* writeReviewed(service, handover, record, permission);
     }
     const token = yield* freshToken(service, record);
     return yield* put(service, handover, record.account, token, replace);
@@ -359,7 +329,8 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
     handover: Handover,
     record: AccountRecord
   ) {
-    if (!(yield* mayCopy(service, handover, record))) {
+    const permission = yield* permissionFor(service, handover, record);
+    if (permission === undefined) {
       if (handover.onAllow === true) {
         yield* dropUnallowed(service, handover, record);
         return;
@@ -374,7 +345,7 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
       yield* takeBackMisplaced(service, handover, record);
       return;
     }
-    yield* updateCopy(service, handover, record, false);
+    yield* updateCopy(service, handover, record, false, permission);
   }
 );
 
@@ -562,16 +533,16 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
     if (current === undefined) {
       return "same";
     }
-    if (handover.onAllow !== true) {
-      return (yield* mayCopy(service, handover, record))
-        ? yield* updateCopy(service, handover, record, replace)
-        : "not_begun_on_page";
+    const account = handover.onAllow ? current : record;
+    const permission = yield* permissionFor(service, handover, account);
+    if (permission !== undefined) {
+      return yield* updateCopy(service, handover, account, replace, permission);
     }
-    if (!(yield* mayCopy(service, handover, current))) {
-      yield* dropUnallowed(service, handover, current);
-      return "awaits_allow";
+    if (!handover.onAllow) {
+      return "not_begun_on_page";
     }
-    return yield* updateCopy(service, handover, current, false);
+    yield* dropUnallowed(service, handover, current);
+    return "awaits_allow";
   }
 );
 
