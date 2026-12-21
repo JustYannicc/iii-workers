@@ -1,0 +1,168 @@
+import { Clock, Effect } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { aliases } from "./aliases.ts";
+import { readings } from "./collector.ts";
+import { closedWeek } from "./digest.ts";
+import type { Target } from "./notice.ts";
+import { readPolicy } from "./policy.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import type { RouteReading } from "./readings.ts";
+
+interface Renewal {
+  readonly provider: string;
+  readonly signal_key: string;
+  readonly opened_at: number;
+  readonly dedupe_key: string;
+}
+
+const confirmedRenewals = (now: number) =>
+  Effect.gen(function* confirmed() {
+    const sql = yield* SqlClient.SqlClient;
+    const cutoff = now - 6 * 60 * 60 * 1000;
+    return yield* sql<Renewal>`SELECT incident.provider, incident.signal_key,
+      incident.opened_at, latest.dedupe_key
+    FROM watch_incidents incident
+    JOIN (
+      SELECT DISTINCT ON (incident_id) incident_id, dedupe_key, status, created_at, sent_at
+      FROM watch_outbox
+      WHERE dedupe_key LIKE 'notice:renewal:%' OR dedupe_key LIKE 'renewal:%'
+      ORDER BY incident_id, created_at DESC, delivery_id DESC
+    ) latest ON latest.incident_id = incident.incident_id
+    WHERE incident.state = 'open' AND incident.kind = 'disconnected'
+      AND latest.status = 'sent' AND latest.dedupe_key LIKE 'notice:renewal:%'
+      AND latest.created_at <= ${cutoff} AND latest.sent_at <= ${cutoff}
+    ORDER BY incident.opened_at, incident.provider, incident.signal_key`;
+  });
+
+interface Action {
+  readonly provider: string;
+  readonly slot: string | undefined;
+  readonly opened: number;
+  readonly expires: number;
+  readonly reconcile: boolean;
+}
+
+export interface WeeklyActions {
+  readonly zone: string;
+  readonly actions: readonly Action[];
+}
+
+const expiresAt = (
+  routes: readonly RouteReading[],
+  capture: number,
+  renewalKey: string | undefined
+) => {
+  let oldest = capture;
+  for (const route of routes) {
+    const matches =
+      renewalKey === undefined
+        ? route.hold === undefined
+        : route.hold?.kind === "needs_reconciliation" &&
+          route.hold.occurrence !== undefined &&
+          renewalKey === `notice:renewal:${route.hold.occurrence}`;
+    if (
+      !matches ||
+      route.connected ||
+      route.unavailable === true ||
+      route.observedAt > capture
+    ) {
+      return;
+    }
+    oldest = Math.min(oldest, route.observedAt);
+  }
+  return oldest + DEFAULT_MAX_SAMPLE_GAP_MS;
+};
+
+export const weeklyActions = (config: Target, roster: readonly string[]) =>
+  Effect.gen(function* currentActions() {
+    const now = yield* Clock.currentTimeMillis;
+    const incidents = yield* confirmedRenewals(now);
+    if (!incidents.length) {
+      return;
+    }
+    const { zone } = yield* readPolicy;
+    const names = yield* aliases;
+    const recent = yield* readings(now - DEFAULT_MAX_SAMPLE_GAP_MS, now);
+    const sample = recent.findLast((row) => row.regular === true);
+    if (!sample || sample.unavailable) {
+      return;
+    }
+    const groups = Map.groupBy(sample.routes, (route) =>
+      names.incident(route.provider, route.account)
+    );
+    const actions: Action[] = [];
+    const labels = new Map<string, string>();
+    const providers = new Set<string>();
+    for (const incident of incidents) {
+      const { provider, signal_key: key, opened_at: opened } = incident;
+      const routes = groups.get(key);
+      const first = routes?.[0];
+      if (
+        !first ||
+        !config.providers.includes(provider) ||
+        !Number.isSafeInteger(opened) ||
+        opened < 0 ||
+        opened > sample.at
+      ) {
+        continue;
+      }
+      const reconcile = first.hold !== undefined;
+      const expires = expiresAt(
+        routes,
+        sample.at,
+        reconcile ? incident.dedupe_key : undefined
+      );
+      if (expires === undefined) {
+        continue;
+      }
+      if (!providers.has(provider)) {
+        providers.add(provider);
+        for (const label of roster) {
+          labels.set(names.account(provider, label), label);
+        }
+      }
+      const slot = labels.get(first.account);
+      actions.push({ provider, slot, opened, expires, reconcile });
+    }
+    return { zone, actions };
+  });
+
+const limit = 8;
+const age = (duration: number) => {
+  const days = Math.floor(duration / 86_400_000);
+  if (days === 0) {
+    return "less than a day";
+  }
+  return days === 1 ? "1 day" : `${days} days`;
+};
+
+export const actionLines = (
+  current: WeeklyActions | undefined,
+  week: string,
+  now: number,
+  config: Target
+) => {
+  if (!current || closedWeek(now, current.zone)?.week !== week) {
+    return [];
+  }
+  const rows = current.actions.filter((action) => action.expires > now);
+  if (rows.length === 0) {
+    return [];
+  }
+  const lines = ["Still needs action:"];
+  for (const row of rows.slice(0, limit)) {
+    const who = row.slot === undefined ? "Slot" : `Slot ${row.slot}`;
+    const guidance = row.reconcile
+      ? "Credential renewal was interrupted. Reconcile the account first, then sign in again."
+      : "Sign in again.";
+    lines.push(
+      `${row.provider} · ${who} disconnected · open ${age(now - row.opened)}. ${guidance}`
+    );
+  }
+  if (rows.length > limit) {
+    lines.push(`and ${rows.length - limit} more, see administrator status`);
+  }
+  lines.push(`Sign in: ${config.signInUrl}`);
+  return lines;
+};

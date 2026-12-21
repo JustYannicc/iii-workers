@@ -10,7 +10,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { heartbeat } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { lockDestination } from "./delivery-gate.ts";
-import { deliver, slotFor } from "./delivery.ts";
+import { deliver, digestActions, slotFor } from "./delivery.ts";
 import type { Target } from "./notice.ts";
 import { acknowledge, claim } from "./outbox.ts";
 import type { Delivery, DeliveryResult } from "./outbox.ts";
@@ -124,8 +124,16 @@ export const dispatchOne = (token: Generation, target: Target) =>
       return;
     }
     const slot = yield* slotFor(item);
+    const current =
+      item.kind === "digest"
+        ? yield* Effect.option(digestActions(target))
+        : Option.some(undefined);
+    if (Option.isNone(current)) {
+      yield* settle(token, item, { kind: "failed", failure: "transient" });
+      return;
+    }
     yield* authorized(token, item);
-    const result = yield* deliver(item, target, slot);
+    const result = yield* deliver(item, target, slot, current.value);
     yield* settle(token, item, result);
   }).pipe(privateSql);
 
