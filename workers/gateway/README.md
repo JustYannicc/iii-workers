@@ -371,7 +371,7 @@ Writes: `PATCH /auth-files/status` (`set-enabled`), `DELETE /auth-files?name=<on
 
 ## Permissions
 
-The default policy in `agent-guard` allows reads and the pure `gateway::balance::shares` rule. The account list, usage drilldown and balancing explanation show account labels to agents and other workers. The Models page offers account changes and sign-in. The worker's internal functions are also denied to agents.
+The default policy in `agent-guard` allows reads and the pure `gateway::balance::shares` rule. The account list, usage drilldown and balancing explanation show account labels to agents and other workers. The Models page offers account changes and sign-in. The gateway's own policy denies agents access to internal functions, including `gateway::pool::mode` and `gateway::team::health`.
 
 ## Observability
 
