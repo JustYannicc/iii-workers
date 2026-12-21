@@ -112,7 +112,7 @@ def sampling_inputs(inputs, task, writer, uid, env, volumes):
     volumes.extend([bind(task / "sampler.dsn", "/identity/sampler.dsn"), bind(directory, "/inventory")])
 
 
-def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None):
+def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None, run_files=None):
     require(not (sampling and snapshot_only))
     require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool))
     canonical(task.parent, "task parent")
@@ -124,6 +124,8 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
         canonical(inputs / "expected-inventory.json", "expected inventory")
         canonical(inputs / "sampler.dsn", "sampler login")
     task.mkdir(mode=0o700)
+    if run_files:
+        run_files.created(task)
     require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)))
     values = {name: private(inputs / name)
               for name in {"writer.dsn", *(n for files in INPUTS.values() for n in files.values())}}
@@ -191,9 +193,10 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
         if role == "watch":
             env["POOL_WATCH_HEALTH"] = STATE + "/watch.json"
         if role in ("pools", "watch"):
-            directory = task / (role + "-health")
-            directory.mkdir(mode=0o700)
-            os.chown(directory, uid, -1)
+            directory = (run_files.root if run_files else task) / (role + "-health")
+            if directory.parent == task:
+                directory.mkdir(mode=0o700)
+                os.chown(directory, uid, -1)
             volumes.append(bind(directory, STATE, False))
             # Each independent reader sees a directory, so atomic replacement
             # of the file remains visible without remounting it.

@@ -8,6 +8,8 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from managed import host_control
+from managed.restart_stop import ShutdownProof
 from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS, Shutdown
 
 WATCH_SECONDS = 10
@@ -44,9 +46,13 @@ class Task:
         self.stopping = stopping
         self.started = set()
         self.token = None
+        self.proof = None
+        self.health = getattr(driver, "health", None)
         self.stage = "preflight"
 
     def check(self):
+        if self.health and self.driver.startup_deadline is not None:
+            require(time.monotonic() < self.driver.startup_deadline, "startup timeout")
         if self.stopping.is_set():
             raise Stopping
         require(self.driver.live(), "a managed service exited")
@@ -84,6 +90,8 @@ class Task:
             return False
         token = self.driver.generation()
         require(type(token) is int and token > 0, "cannot confirm writer generation")
+        if self.health and self.driver.recovery:
+            require(token == self.driver.supervision.previous_generation + 1, "unexpected replacement generation")
         self.token = token
         return True
 
@@ -92,6 +100,8 @@ class Task:
                 and self.driver.status("pools") == {"protocol": 1, "ready": True})
 
     def run(self):
+        if self.stopping.is_set():
+            raise Stopping
         self.driver.preflight()
         self.start("engine")
         self.wait_for("engine dependencies", self.driver.dependencies)
@@ -112,6 +122,12 @@ class Task:
         require(self.ready(), "lost readiness")
         self.check()
         self.driver.admission(self.token)
+        if self.health:
+            if self.driver.recovery:
+                self.driver.recovery.ready(self.token)
+                self.driver.startup_deadline = None
+            self.driver.run_files.serving(self.driver.task, self.driver.observer)
+            self.health.verified()
         self.stage = "serving"
         while not self.stopping.is_set():
             self.stopping.wait(2)
@@ -121,6 +137,8 @@ class Task:
             healthy = self.driver.registered() and self.ready()
             if not self.stopping.is_set():
                 require(healthy, "lost readiness")
+                if self.health:
+                    self.health.verified()
 
     def shutdown(self, writer):
         deadline = self.stopping.begin()
@@ -129,6 +147,8 @@ class Task:
             self.driver.close_admission()
         except Exception:
             clean = False
+        if self.proof and clean:
+            self.proof.before_drain(deadline)
         # Watch may already have sent a notification. Give its in-flight
         # receiver calls time to finish before asking Pools to release.
         if "watch" in self.started:
@@ -153,10 +173,20 @@ class Task:
             ("engine", COMPOSE_SECONDS, 0),
         ):
             if name in self.started:
+                if name == "pools" and self.proof and clean:
+                    # Never signal an already dead writer. Waiting for its
+                    # own fault exit spends part of the same writer budget.
+                    end = min(deadline - reserve, time.monotonic() + seconds)
+                    self.proof.observe(end, seconds)
+                    if self.proof.confirmed_at is not None:
+                        continue
+                    seconds = max(0, end - time.monotonic())
                 try:
                     stopped = self.driver.stop(name, seconds, deadline - reserve)
                 except Exception:
                     stopped = False
+                if name == "pools" and self.proof:
+                    self.proof.stopped_by_host(stopped)
                 if not stopped:
                     clean = False
                     if name == "pools":
@@ -193,7 +223,11 @@ def supervise(driver, stopping, drain_ms=90_000):
             reason = str(error) if isinstance(error, Failed) else "check failed"
             print(f"Managed task failed during {task.stage}: {reason}", file=sys.stderr)
     finally:
+        if task.health and not success and task.stage == "serving" and not stopping.requested:
+            task.proof = ShutdownProof(driver, stopping, task.token)
         clean = task.shutdown(writer)
+        if task.proof:
+            driver.death = task.proof.finish(clean)
         if not clean:
             print("Managed task did not stop cleanly. Verify every service is down.", file=sys.stderr)
     return 0 if success and clean else 1
@@ -210,7 +244,6 @@ def sampling_options(parser):
 def main(argv=None):
     import argparse
     import os
-    from managed import host_control
     from managed.docker_task import DockerTask
 
     parser = argparse.ArgumentParser(description=__doc__)
