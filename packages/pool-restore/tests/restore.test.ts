@@ -1,4 +1,5 @@
 import {
+  createHash,
   generateKeyPairSync,
   randomBytes,
   randomUUID,
@@ -310,4 +311,32 @@ it("refuses to seal another pool or a partial extract under the intended cutoff"
       reason: "invalid_snapshot",
     });
   }
+});
+
+const observed = (enrolled: number): AccessSnapshot => {
+  const enrollmentDigest = createHash("sha256")
+    .update(`${Buffer.from("example").toString("hex")}:500:${enrolled}`)
+    .digest("hex");
+  return {
+    ...state,
+    directory: {
+      ...state.directory,
+      document: JSON.stringify({ ...document, enrollmentDigest }),
+    },
+    enrollment: [{ ...state.enrollment[0], enrolled }],
+  };
+};
+it("checks enrollment against the directory and rejects a coherent older copy", () => {
+  const latest = observed(3);
+  const proof = signed(accessMessage(cutoff, latest));
+  expect(verifyAccess(trust, proof, latest, 1100).status).toBe(
+    "evidence_matches"
+  );
+  expect(verifyAccess(trust, proof, observed(2), 1100)).toEqual({
+    status: "hold",
+    reason: "state_mismatch",
+  });
+  expect(() =>
+    accessMessage(cutoff, { ...latest, enrollment: state.enrollment })
+  ).toThrow("Invalid Access snapshot");
 });

@@ -121,7 +121,9 @@ A pending loss at release keeps that day missing until the writer finishes recon
 
 When breakdowns are enabled, a team contributes only in quarters certified for that team. Ledger always holds back one certified team per day, chosen by name, even if every team qualified. Subtracting the visible teams from the pool therefore leaves at least one certified group. A team held back on any day stays hidden for the window.
 
-Ledger sends the same full local days to `access::enrollment::daily`, at most 180 in one call. The pool's denominator sums the closing enrollment for every day in the period. No team headcount is available. A missing or mismatched history, database failure or refused caller gives `UsageUnavailable` with a fixed message.
+Ledger sends the same full local days to `access::enrollment::daily`, at most 180 in one call. The pool's denominator sums the closing enrollment for every day in the period. No team headcount is available. An unverifiable history, database failure or refused caller gives `UsageUnavailable` with a fixed message.
+
+A new pool can open any range immediately. Days that closed before the first verified enrollment observation have no data. Each period keeps its full dates and adds `enrollment: "unobserved"` when all closes predate tracking or `enrollment: "partial"` when only the first closes do. In either case the average is null. A wholly unobserved period is missing. A partial period follows the usual missing-day rule and can still show certified totals for observed days. The previous period follows the same rule independently. A fully observed period omits the field. No comparison treats an unobserved period as zero.
 
 | Withheld | Reason |
 | --- | --- |

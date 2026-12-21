@@ -11,7 +11,9 @@ import {
   createLeaseTable,
   release,
 } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
 
+import { readDaily } from "../../access/src/daily.ts";
 import { store } from "../../access/src/store.ts";
 import { accountAudit } from "../../gateway/src/proxy/account-audit.ts";
 import { makeStore } from "../../gateway/src/routing/store.ts";
@@ -55,6 +57,22 @@ const writer = Effect.gen(function* startWriter() {
   return token;
 });
 
+const policy = {
+  issuer: "https://example.com",
+  clientId: "example",
+  deviceEndpoint: "device",
+  tokenEndpoint: "token",
+  jwksUri: "keys",
+  verificationOrigin: "https://example.com",
+  acr: "test",
+  teams: [{ group: "fixture", team: "fixture" }],
+  admins: [],
+  toolsOnly: [],
+  entitlements: [],
+  maxConcurrent: 1,
+  staticPerMinute: 1,
+};
+
 export const startSource = async (
   dir: string,
   { query, run }: Awaited<ReturnType<typeof prepare>>
@@ -84,27 +102,7 @@ export const startSource = async (
   const original = await run("pool_writer", writer);
   await run("pool_writer", release(original));
   const token = await run("pool_writer", writer);
-  await run(
-    "pool_access",
-    store(
-      {
-        issuer: "https://example.com",
-        clientId: "example",
-        deviceEndpoint: "device",
-        tokenEndpoint: "token",
-        jwksUri: "keys",
-        verificationOrigin: "https://example.com",
-        acr: "test",
-        teams: [],
-        admins: [],
-        toolsOnly: [],
-        entitlements: [],
-        maxConcurrent: 1,
-        staticPerMinute: 1,
-      },
-      check(token)
-    ).initialize
-  );
+  await run("pool_access", store(policy, check(token)).initialize);
 
   command("pool_access", "grant-enrollment");
   command("pool_watch", "link-enrollment");
@@ -126,14 +124,57 @@ export const startSource = async (
   );
 
   await query(
-    "pool_access",
-    "INSERT INTO access_enrollment VALUES ('fixture',1,0) ON CONFLICT DO NOTHING"
-  );
-  await query(
     "pool_owner",
     `INSERT INTO watch_grant_attempts
     (attempt_id,pool,generation,account_id,grant_id,provider,state,created_at,updated_at,before_state,expected_state)
     VALUES ('hold','example',1,'test','test','test','prepared',1,1,'{}','{}')`
   );
   return token;
+};
+
+// Exercise the old document through actual initialization on both sides of
+// a signed restore. An unverified history can still protect revocations.
+export const legacyEnrollment = async (
+  db: Awaited<ReturnType<typeof prepare>>,
+  database: "managed" | "restored",
+  active?: Generation
+) => {
+  if (database === "managed") {
+    await db.query(
+      "pool_access",
+      "UPDATE access_directory SET document=(document::jsonb-'enrollmentDigest')::text"
+    );
+  }
+  const token =
+    active ??
+    (await db.run(
+      "pool_writer",
+      acquire(pool, randomUUID(), 60_000),
+      database
+    ));
+  try {
+    await db.run(
+      "pool_access",
+      store(policy, check(token)).initialize,
+      database
+    );
+    assert.deepEqual(
+      await db.query(
+        "pool_access",
+        "SELECT document::jsonb->>'enrollmentDigest' AS marker FROM access_directory",
+        database
+      ),
+      [{ marker: "unverified" }]
+    );
+    const error = await db.run(
+      "pool_access",
+      Effect.flip(readDaily({ windows: [{ from: 0, to: 86_400_000 }] }, token)),
+      database
+    );
+    assert.equal(error.reason, "incomplete_history");
+  } finally {
+    if (!active) {
+      await db.run("pool_writer", release(token), database);
+    }
+  }
 };

@@ -12,6 +12,7 @@ import {
 } from "../../../scripts/scratch-engine.ts";
 import { dailyEnrollment, DailyEnrollmentError } from "../src/contracts.ts";
 import { readDaily } from "../src/daily.ts";
+import { enrollmentDigest } from "../src/enrollment.ts";
 import { counts, issue, login } from "../src/keys.ts";
 import type { Transaction } from "../src/keys.ts";
 import type { Policy } from "../src/trust.ts";
@@ -27,6 +28,7 @@ const small = span(removal.to, midnight(6));
 const empty = span(small.to, midnight(7));
 const range = { windows: [first, short, long, removal, small, empty] };
 const expected = {
+  verified: true,
   days: [
     { ...first, total: 7 },
     { ...short, total: 7 },
@@ -41,6 +43,9 @@ const expected = {
 export const dailyProof = (policy: Policy, token: Generation) =>
   Effect.gen(function* verifyDaily() {
     const sql = yield* SqlClient.SqlClient;
+    // Only this fixture backdates rows outside the directory transaction.
+    const pinFixture = sql`UPDATE access_directory
+      SET document=jsonb_set(document::jsonb,'{enrollmentDigest}',to_jsonb(${enrollmentDigest(sql)}))::text`;
     const staff = ["a", "b", "c", "d"];
     const support = ["e", "f", "g"];
     const users = [...staff, ...support].map((id) => ({
@@ -103,14 +108,17 @@ export const dailyProof = (policy: Policy, token: Generation) =>
     yield* record(Date.UTC(2024, 3, 5, 12));
     tx.state.users = [];
     yield* record(Date.UTC(2024, 3, 6, 12));
+    yield* pinFixture;
     assert.deepEqual(yield* readDaily(range, token), expected);
     assert.deepEqual(yield* readDaily({ windows: [small] }, token), {
+      verified: true,
       days: [{ ...small, total: 5 }],
     });
     const full = Array.from({ length: 192 }, (_, i) =>
       span(midnight(i + 7), midnight(i + 8))
     );
     assert.deepEqual(yield* readDaily({ windows: full }, token), {
+      verified: true,
       days: full.map(({ from, to }) => ({ from, to, total: 0 })),
     });
     const future = yield* Effect.flip(
@@ -120,18 +128,24 @@ export const dailyProof = (policy: Policy, token: Generation) =>
       )
     );
     assert.equal(future.reason, "incomplete_history");
-    const missing = yield* Effect.flip(
-      readDaily({ windows: [span(midnight(0), midnight(1)), first] }, token)
-    );
-    assert.equal(missing.reason, "incomplete_history");
+    const prior = span(midnight(0), midnight(1));
+    assert.deepEqual(yield* readDaily({ windows: [prior, first] }, token), {
+      verified: true,
+      days: [
+        { ...prior, total: null },
+        { ...first, total: 7 },
+      ],
+    });
     const stale = yield* Effect.flip(
       readDaily(range, { ...token, generation: token.generation + 1 })
     );
     assert.equal(stale.reason, "unavailable");
     yield* sql`INSERT INTO access_enrollment (team,at_ms,enrolled)
       SELECT 'extra-' || n, ${empty.to}::bigint, 1 FROM generate_series(1,129) n`;
+    yield* pinFixture;
     const expanded = span(empty.to, midnight(8));
     assert.deepEqual(yield* readDaily({ windows: [first, expanded] }, token), {
+      verified: true,
       days: [
         { ...first, total: 7 },
         { ...expanded, total: 129 },

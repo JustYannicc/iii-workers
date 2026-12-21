@@ -16,6 +16,7 @@ const period = Schema.Struct({
   from: Schema.Int,
   to: Schema.Int,
   state: Schema.Literals(["complete", "missing"]),
+  enrollment: Schema.optionalKey(Schema.Literals(["unobserved", "partial"])),
   pool: Schema.NullOr(totals),
   tokensPerPersonPerDay: Schema.NullOr(Schema.Finite),
   teams: Schema.Array(

@@ -132,3 +132,27 @@ test("a report stays labeled with its own full local day across a clock change",
   assert.match(invalid, /Usage unavailable.*Try again/u);
   assert.doesNotMatch(invalid, /pool-kpi-amount|By team/u);
 });
+
+test("a young pool explains the missing days without implying zero usage", () => {
+  const young = render(
+    "early",
+    shown({
+      ...period,
+      enrollment: "unobserved",
+      state: "missing",
+      pool: null,
+      teams: [],
+      tokensPerPersonPerDay: null,
+    })
+  );
+  assert.match(young, /No enrollment data for this period yet/u);
+  assert.doesNotMatch(young, /Try again|By team|pool-kpi-amount/u);
+  const partial = render(
+    "partial",
+    shown({ ...period, enrollment: "partial", tokensPerPersonPerDay: null })
+  );
+  assert.match(
+    partial,
+    /No data for days before enrollment tracking began.*3,456 counted.*Unavailable/u
+  );
+});

@@ -40,11 +40,14 @@ export const dailyEnrollment = defineFunction({
   readOnly: true,
   input: Schema.Struct({ windows: Schema.Array(Window) }),
   output: Schema.Struct({
+    verified: Schema.Literal(true),
     days: Schema.Array(
       Schema.Struct({
         from: Schema.Int,
         to: Schema.Int,
-        total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+        total: Schema.NullOr(
+          Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+        ),
       })
     ).check(Schema.isMaxLength(maxDays)),
   }),

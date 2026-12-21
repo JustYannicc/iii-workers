@@ -21,6 +21,9 @@ const credential = Schema.Struct({
   expiresAt: positive,
 });
 const directory = Schema.Struct({
+  enrollmentDigest: Schema.optionalKey(
+    Schema.Union([hex, Schema.Literal("unverified")])
+  ),
   users: Schema.Array(
     Schema.Struct({
       id,
@@ -150,6 +153,20 @@ const history = (
   return previous <= data.lastSequence ? issued : undefined;
 };
 
+// The Access projection orders by team in C collation, then at_ms.
+// Hex keeps delimiters unambiguous even for an unexpected team name.
+const enrollmentDigest = (rows: AccessSnapshot["enrollment"]) =>
+  createHash("sha256")
+    .update(
+      rows
+        .map(
+          ({ team, atMs, enrolled }) =>
+            `${Buffer.from(team).toString("hex")}:${atMs}:${enrolled}`
+        )
+        .join(",")
+    )
+    .digest("hex");
+
 const validate = (snapshot: AccessSnapshot, cutoff: Cutoff) => {
   const data = decodeState(snapshot, strict);
   if (!complete(data, cutoff)) {
@@ -163,6 +180,9 @@ const validate = (snapshot: AccessSnapshot, cutoff: Cutoff) => {
   const keys = new Map(doc.credentials.map((key) => [key.id, key]));
   const issued = history(data, cutoff, keys);
   if (
+    (doc.enrollmentDigest !== undefined &&
+      doc.enrollmentDigest !== "unverified" &&
+      doc.enrollmentDigest !== enrollmentDigest(data.enrollment)) ||
     JSON.stringify(raw) !== data.directory.document ||
     data.audit[0].action !== "policy" ||
     !issued ||
