@@ -11,17 +11,31 @@ import { requestRenewals } from "./quota-renewals.ts";
 import { isQuotaInput } from "./quota.ts";
 import { address } from "./setup/address.ts";
 import { startPools } from "./start.ts";
+import { installStartupExit } from "./startup-refusal.ts";
 import { writerWatchdog } from "./watchdog.ts";
 import { poolsWorker, worker } from "./worker.ts";
 
 if (isMainThread) {
-  const services = startPools(
-    process.env,
-    process.geteuid?.(),
-    undefined,
-    (door) => poolsWorker(door, new URL(import.meta.url))
-  ).pipe(Layer.provide(worker));
-  if (hasManagedSettings(process.env)) {
+  const managed = hasManagedSettings(process.env);
+  const refusal = managed ? installStartupExit() : undefined;
+  let services: Layer.Layer<never, unknown>;
+  try {
+    services = startPools(
+      process.env,
+      process.geteuid?.(),
+      undefined,
+      (door) => poolsWorker(door, new URL(import.meta.url)),
+      undefined,
+      refusal?.report
+    ).pipe(Layer.provide(worker));
+  } catch (error) {
+    const code = refusal?.exitCode();
+    if (code !== undefined) {
+      process.exit(code);
+    }
+    throw error;
+  }
+  if (managed) {
     const guard = writerWatchdog(
       Number(process.env.POOL_DRAIN_MS ?? 90_000),
       (code) => process.exit(code)

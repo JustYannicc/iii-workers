@@ -100,6 +100,10 @@ class Release(unittest.TestCase):
                                 str(directory / "missing-health")], cwd=directory, capture_output=True)
         self.assertEqual((check.returncode, check.stderr), (1, b""))
         self.assertEqual(json.loads(check.stdout)["reason"], "missing_snapshot")
+        host = subprocess.run([sys.executable, "-IBS", "managed/signals.py", "--operator-state",
+                               str(directory / "alternate")], cwd=directory, capture_output=True)
+        self.assertEqual((host.returncode, host.stderr), (1, b""))
+        self.assertEqual(json.loads(host.stdout), {"status": "alarm", "reason": "invalid_directory"})
         supervisor = (directory / "managed/supervisor.md").read_text()
         for name in ("access", "pools", "proxy", "watch"):
             self.assertIn(f"../guides/{name}.md", supervisor)

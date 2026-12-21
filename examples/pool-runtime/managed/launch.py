@@ -8,7 +8,8 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS, Shutdown
+from managed.host_task import Progress, SupervisorShutdown, run_locked
+from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS
 
 WATCH_SECONDS = 10
 WRITER_MARGIN = 6
@@ -21,7 +22,9 @@ class Stopping(Exception):
 
 
 class Failed(Exception):
-    pass
+    def __init__(self, reason, code=None):
+        super().__init__(reason)
+        self.observer_cause = code
 
 
 def writer_seconds(drain_ms):
@@ -33,9 +36,9 @@ def writer_seconds(drain_ms):
     return seconds
 
 
-def require(ok, reason):
+def require(ok, reason, code=None):
     if not ok:
-        raise Failed(reason)
+        raise Failed(reason, code)
 
 
 class Task:
@@ -45,46 +48,53 @@ class Task:
         self.started = set()
         self.token = None
         self.stage = "preflight"
+        self.progress = Progress(driver)
 
     def check(self):
         if self.stopping.is_set():
             raise Stopping
-        require(self.driver.live(), "a managed service exited")
+        require(self.driver.live(), "a managed service exited", "service_state_unverified")
         if self.token is not None:
-            require(self.driver.generation() == self.token, "lost the task generation")
+            require(self.driver.generation() == self.token, "lost the task generation", "generation_changed")
         if self.stopping.is_set():
             raise Stopping
 
     def start(self, name):
         self.stage = "starting " + name
+        self.progress.enter(name, "starting", name)
         self.check()
         # Even a timed-out start can have created a running child.
         self.started.add(name)
         self.driver.start(name)
 
-    def wait_for(self, stage, probe, seconds=180):
+    def wait_for(self, stage, probe, seconds=180, *, step="readiness", pending="readiness_lost"):
         self.stage = stage
+        self.progress.enter(step)
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
+            self.progress.reset()
             self.check()
             if probe():
-                require(time.monotonic() < deadline, "startup timeout")
+                self.progress.pending = None
+                require(time.monotonic() < deadline, "startup timeout", "startup_timeout")
                 self.check()
                 return
+            self.progress.pending = self.progress.failed_probe(pending)
             self.stopping.wait(0.5)
-        raise Failed("startup timeout")
+        raise Failed("startup timeout", "startup_timeout")
 
     def recovered(self):
         status = self.driver.status("pools")
         if status.get("ready") is True:
-            raise Failed("unexpected Access before this task started it")
+            raise Failed("unexpected Access before this task started it", "unexpected_access")
         if status != {"protocol": 1, "ready": False, "reason": "access_unavailable"}:
             return False
         if not self.driver.sockets_ready():
             return False
         token = self.driver.generation()
-        require(type(token) is int and token > 0, "cannot confirm writer generation")
+        require(type(token) is int and token > 0, "cannot confirm writer generation", "generation_unverified")
         self.token = token
+        self.progress.record("stage", "checking", "pools", generation=token)
         return True
 
     def ready(self):
@@ -94,25 +104,28 @@ class Task:
     def run(self):
         self.driver.preflight()
         self.start("engine")
-        self.wait_for("engine dependencies", self.driver.dependencies)
+        self.wait_for("engine dependencies", self.driver.dependencies, step="engine", pending="dependency_missing")
         self.start("proxy")
-        self.wait_for("proxy socket and liveness", self.driver.proxy_ready)
+        self.wait_for("proxy socket and liveness", self.driver.proxy_ready, step="proxy", pending="proxy_liveness_failed")
         self.start("pools")
-        self.wait_for("Pools recovery and socket checks", self.recovered)
+        self.wait_for("Pools recovery and socket checks", self.recovered, step="pools", pending="readiness_failed")
         self.start("access")
         self.wait_for("Access and Pools readiness", self.ready)
         for action in ("grant-enrollment", "link-enrollment", "grant-sampling"):
             self.stage = action
+            self.progress.enter("grants")
             self.check()
             self.driver.grant(action)
         self.start("ledger")
         self.start("watch")
-        self.wait_for("managed worker registration", self.driver.registered)
+        self.wait_for("managed worker registration", self.driver.registered, pending="registration_missing")
         self.stage = "final readiness"
-        require(self.ready(), "lost readiness")
+        self.progress.enter("readiness")
+        require(self.ready(), "lost readiness", "readiness_lost")
         self.check()
         self.driver.admission(self.token)
         self.stage = "serving"
+        self.progress.enter("serving", "task_ready", generation=self.token)
         while not self.stopping.is_set():
             self.stopping.wait(2)
             if self.stopping.is_set():
@@ -120,7 +133,7 @@ class Task:
             self.check()
             healthy = self.driver.registered() and self.ready()
             if not self.stopping.is_set():
-                require(healthy, "lost readiness")
+                require(healthy, "lost readiness", "readiness_lost")
 
     def shutdown(self, writer):
         deadline = self.stopping.begin()
@@ -186,15 +199,26 @@ def supervise(driver, stopping, drain_ms=90_000):
         success = True
     except Stopping:
         success = task.stage == "serving"
+        if not success:
+            task.progress.record("failure", "startup_interrupted")
     except Exception as error:
         if task.stage == "serving" and stopping.is_set() and isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
             success = True
         else:
+            task.progress.failure(error)
             reason = str(error) if isinstance(error, Failed) else "check failed"
             print(f"Managed task failed during {task.stage}: {reason}", file=sys.stderr)
     finally:
+        task.progress.enter("drain", "draining")
+        writer_started = "pools" in task.started
         clean = task.shutdown(writer)
+        writer_exit = getattr(driver, "writer_exit", None)
+        if writer_started and task.progress.observer:
+            task.progress.observer.writer_exit(writer_exit, getattr(driver, "writer_terminal", None))
         if not clean:
+            # A verified nonzero writer exit already has its own row.
+            if getattr(driver, "failure_cause", None) or not writer_started or writer_exit == (0, False):
+                task.progress.record("failure", *task.progress.failed_probe("stop_unverified"))
             print("Managed task did not stop cleanly. Verify every service is down.", file=sys.stderr)
     return 0 if success and clean else 1
 
@@ -221,16 +245,18 @@ def main(argv=None):
     parser.add_argument("--drain-ms", type=int, default=90_000)
     sampling_options(parser)
     options = parser.parse_args(argv)
-    stopping = Shutdown()
-    signal.signal(signal.SIGINT, stopping.begin)
-    signal.signal(signal.SIGTERM, stopping.begin)
+    stopping = SupervisorShutdown()
+    signal.signal(signal.SIGINT, stopping.request)
+    signal.signal(signal.SIGTERM, stopping.request)
     os.umask(0o077)
     try:
         writer_seconds(options.drain_ms)
         driver = DockerTask(options.base.resolve(strict=True), options.inputs, options.task,
                             options.pool, options.drain_ms, options.sampling_inputs, options.snapshot_only)
-    except (Failed, KeyError, ValueError, OSError):
-        sys.exit("Check the base file, POOLS_IMAGE and drain budget.")
+    except Failed:
+        sys.exit("Managed preflight refused: drain_budget_invalid")
+    except (KeyError, ValueError, OSError):
+        sys.exit("Check the base file and POOLS_IMAGE.")
     driver.probe_stop = stopping
     try:
         if not all(host_control.outside_control(path) for path in
@@ -239,19 +265,7 @@ def main(argv=None):
         with host_control.running(driver.project) as run:
             driver.supervision = run.attempt
             print("Managed task project", driver.project, flush=True)
-            try:
-                result = supervise(driver, stopping, options.drain_ms)
-            finally:
-                try:
-                    driver.cleanup()
-                except Exception:
-                    sys.exit("Task cleanup failed. Check project containers and private volumes.")
-            if result == 0:
-                run.stopped()
-            else:
-                print("Managed host blocked. Verify shutdown and reconcile before starting again.",
-                      file=sys.stderr)
-            return result
+            return run_locked(run, driver, stopping, options.drain_ms, supervise)
     except host_control.Refused as error:
         sys.exit(str(error))
     except (OSError, ValueError, RecursionError):

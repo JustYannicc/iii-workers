@@ -20,7 +20,8 @@ from managed.installed import PIN, REPOSITORY, SERVICES, read_json
 from managed.pack_commands import stage_commands
 from managed.task_files import WORKERS
 
-HOST_FILES = ("supervision.py", "host_control.py", "launch.py", "installed.py", "docker_task.py", "task_files.py",
+HOST_FILES = ("supervision.py", "host_control.py", "host_schema.py", "host_store.py", "host_signals.py", "host_task.py",
+              "launch.py", "installed.py", "docker_task.py", "task_files.py",
               "check_layout.py", "compose.yaml", "release.md", "README.md",
               "run_socket.py", "socket_access.py", "signals.py", "managed-engine.yaml")
 

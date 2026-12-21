@@ -6,6 +6,7 @@ import pathsNode from "node:path";
 import { Deferred, Effect } from "effect";
 
 import { DOOR_LIMITS } from "../model-routes.ts";
+import type { ManagedStartupReporter } from "./config-error.ts";
 import { managedConfig } from "./config.ts";
 import { TeamUnavailable } from "./runtime.ts";
 import type { Opener } from "./runtime.ts";
@@ -44,16 +45,24 @@ export const validSocketPath = (path: string) =>
 // Closing the listener removes the path it bound; the directory must be one
 // only this worker can write, so nothing else can have replaced it.
 const listen =
-  (path: string, accept: AcceptPeer): Opener =>
+  (
+    path: string,
+    accept: AcceptPeer,
+    reportRefusal?: ManagedStartupReporter
+  ): Opener =>
   (options) =>
     Effect.gen(function* openSocket() {
       const free = yield* Effect.try({
         try: () =>
           validSocketPath(path) &&
           lstatSync(path, { throwIfNoEntry: false }) === undefined,
-        catch: () => new TeamUnavailable(),
+        catch: () => {
+          reportRefusal?.(77);
+          return new TeamUnavailable();
+        },
       });
       if (!free) {
+        reportRefusal?.(77);
         return yield* Effect.fail(new TeamUnavailable());
       }
       const connections = new Set<Socket>();
@@ -72,6 +81,7 @@ const listen =
           return true;
         },
       });
+      let listening = false;
       // Unsupported expectations also bypass the request handler.
       door.server.on("checkExpectation", (req) => {
         req.socket.destroy();
@@ -114,6 +124,9 @@ const listen =
       const broken = yield* Deferred.make<never, TeamUnavailable>();
       yield* Effect.callback<undefined, TeamUnavailable>((resume) => {
         front.on("error", () => {
+          if (!listening) {
+            reportRefusal?.(77);
+          }
           Deferred.doneUnsafe(broken, Effect.fail(new TeamUnavailable()));
           resume(Effect.fail(new TeamUnavailable()));
         });
@@ -121,9 +134,17 @@ const listen =
         // thread-pool mkdir or open in that window could lose owner execute.
         const previous = process.umask(0o117);
         try {
-          front.listen({ path, exclusive: true }, () => {
-            resume(Effect.undefined);
-          });
+          try {
+            front.listen({ path, exclusive: true }, () => {
+              listening = true;
+              resume(Effect.undefined);
+            });
+          } catch {
+            if (!listening) {
+              reportRefusal?.(77);
+            }
+            resume(Effect.fail(new TeamUnavailable()));
+          }
         } finally {
           process.umask(previous);
         }
@@ -132,8 +153,13 @@ const listen =
     });
 
 // Keep the socket reserved by configuration identical to the one we bind.
-export const socketDoor = (path: string, accept: AcceptPeer) => ({
+export const socketDoor = (
+  path: string,
+  accept: AcceptPeer,
+  reportRefusal?: ManagedStartupReporter
+) => ({
   read: (env: NodeJS.ProcessEnv) =>
-    managedConfig({ ...env, POOLS_SOCKET: path }),
-  open: listen(path, accept),
+    managedConfig({ ...env, POOLS_SOCKET: path }, reportRefusal),
+  open: listen(path, accept, reportRefusal),
+  ...(reportRefusal !== undefined && { reportRefusal }),
 });
