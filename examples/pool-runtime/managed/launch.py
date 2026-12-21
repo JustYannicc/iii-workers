@@ -210,7 +210,7 @@ def sampling_options(parser):
 def main(argv=None):
     import argparse
     import os
-    from managed import host_control, supervision
+    from managed import host_control
     from managed.docker_task import DockerTask
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -237,7 +237,7 @@ def main(argv=None):
                    (HERE.parent, options.base, options.task, options.inputs)):
             sys.exit("Keep the release, base, task and inputs separate from managed host control.")
         with host_control.running(driver.project) as run:
-            driver.supervision = supervision.Attempt(run.run_sequence, run.launch_ordinal)
+            driver.supervision = run.attempt
             print("Managed task project", driver.project, flush=True)
             try:
                 result = supervise(driver, stopping, options.drain_ms)

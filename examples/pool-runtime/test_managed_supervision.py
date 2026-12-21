@@ -1,5 +1,5 @@
 """Verify launch attribution against real private writer snapshots and synthetic Docker replies."""
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
@@ -9,13 +9,39 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from managed import docker_task, release, signals, supervision, task_files
+from managed import docker_task, host_control, launch, release, signals, supervision, task_files
 import test_managed_task
 
 CONTAINER = "1" * 64
 
 
 class SupervisionInput(unittest.TestCase):
+    def test_launcher_passes_the_locked_attempt_through_preflight(self):
+        fixture = test_managed_task.TaskFiles()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        fixture.base.touch()
+        self.addCleanup(os.umask, os.umask(0o077))
+        owner = str(uuid.uuid4())
+        for ordinal in (0, 1):
+            task = fixture.root / f"launch-{ordinal}"
+            record = dict(runSequence=9, launchOrdinal=ordinal, recovered=0)
+            previous = dict(previous_owner=owner, previous_generation=7) if ordinal else {}
+            run = host_control.Run(record, **previous)
+            # Stop at the first Compose call, after the real preflight writes its inputs.
+            with patch.object(host_control, "running", return_value=nullcontext(run)), \
+                    patch.object(launch.signal, "signal"), patch("os.fchown"), patch("os.chown"), \
+                    patch.object(docker_task, "validate_report_zone"), \
+                    patch.object(docker_task.DockerTask, "dc", side_effect=ValueError) as compose, \
+                    redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                self.assertEqual(launch.main(["--base", str(fixture.base), "--inputs", str(fixture.inputs),
+                                              "--pool", "example", "--task", str(task)]), 1)
+            compose.assert_called_once_with("config", "--format", "json", timeout=15)
+            self.assertEqual(json.loads((task / "supervision.json").read_bytes()), {
+                "version": 1, "runSequence": 9, "launchOrdinal": ordinal,
+                "previous": {"owner": owner, "generation": 7} if ordinal else None,
+            })
+
     def test_only_pools_gets_the_generated_private_file(self):
         self.assertIn("supervision.py", release.HOST_FILES)
         fixture = test_managed_task.TaskFiles()

@@ -60,9 +60,9 @@ class DockerTask:
         self.created = False
         self.release_blocked = False
         self.watchdog_reported = False
-        self.supervision = None
-        self.writer_evidence = None
-        self.writer_terminal = None
+        self.supervision: supervision.Attempt | None = None
+        self.writer_evidence: supervision.WriterEvidence | None = None
+        self.writer_terminal: supervision.Terminal | None = None
         self.probe_stop = None
         self.backend = None
         self.project = "managed-" + secrets.token_hex(12)
