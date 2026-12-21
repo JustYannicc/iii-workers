@@ -280,7 +280,7 @@ def exercise(managed, digest):
 def main():
     if not __debug__:
         raise SystemExit("run with assertions enabled")
-    for name in ("test_managed_launch.py", "test_managed_entry.py", "test_managed_task.py",
+    for name in ("test_managed_supervision.py", "test_managed_launch.py", "test_managed_entry.py", "test_managed_task.py",
                  "test_managed_apps.py", "test_managed_engine.py", "test_managed_commands.py",
                  "test_managed_release.py", "test_managed_host_control.py", "test_managed_signals.py"):
         run(sys.executable, "-IBS", "-m", "unittest", "discover", "-s", HERE.parents[1], "-p", name)
