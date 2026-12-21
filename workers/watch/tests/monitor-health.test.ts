@@ -19,6 +19,7 @@ import {
   monitor as scheduledMonitor,
   setup,
 } from "../src/monitor.ts";
+import type { Monitor } from "../src/monitor.ts";
 import type { Target } from "../src/notice.ts";
 import { PlanTimeout } from "../src/planning-inputs.ts";
 import { readSlot } from "../src/read-slot.ts";
@@ -57,7 +58,11 @@ const ready = Effect.succeed({
   overBudget: false,
 });
 
-const fixture = async (delivery: Target | null, readPlan: MonitorRead) => {
+const fixture = async (
+  delivery: Target | null,
+  readPlan: MonitorRead,
+  inventory?: Monitor["inventory"]
+) => {
   const db = await template.clone();
   onTestFinished(async () => {
     await db.close();
@@ -73,7 +78,7 @@ const fixture = async (delivery: Target | null, readPlan: MonitorRead) => {
       const token = yield* acquire(pool, randomUUID(), 120_000);
       const monitor = {
         ...task(token),
-        inventory: undefined,
+        inventory,
         delivery,
         readPlan,
         observe: (reading: { healthy: boolean; checkedAt: number }) => {
@@ -228,6 +233,77 @@ for (const delivery of [target, null]) {
           assert.deepEqual(captures, [at(0), at(3)]);
         }).pipe(Effect.provide(scheduled))
       )
+    );
+  });
+}
+
+test("a check held before sampling cannot evaluate the overlapping minute", async () => {
+  const started = Deferred.makeUnsafe<undefined>();
+  const release = Deferred.makeUnsafe<undefined>();
+  let first = true;
+  const inventory = Effect.gen(function* delay() {
+    if (first) {
+      first = false;
+      yield* Deferred.succeed(started, undefined);
+      yield* Deferred.await(release);
+    }
+    return new Map();
+  });
+  const captures: (number | null)[] = [];
+  const { run, check, assertSample } = await fixture(
+    target,
+    (_, cutoff) => {
+      captures.push(cutoff.capture);
+      return ready;
+    },
+    inventory
+  );
+  await run(
+    Effect.gen(function* contend() {
+      const held = yield* Effect.forkChild(check(0));
+      yield* Deferred.await(started);
+      yield* check(1);
+      assertSample(1, true);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(held);
+      assertSample(1, true);
+      assert.deepEqual(captures, [at(0)]);
+      const sql = yield* SqlClient.SqlClient;
+      const rows =
+        yield* sql`SELECT at_ms::float8 AS at FROM watch_evaluation_clock WHERE provider='/capture'`;
+      assert.deepEqual(rows, [{ at: at(0) }]);
+    })
+  );
+});
+
+for (const delivery of [target, null]) {
+  test(`a failed second overlap corrects the last heartbeat ${delivery ? "with delivery" : "without delivery"}`, async () => {
+    const started = Deferred.makeUnsafe<undefined>();
+    const release = Deferred.makeUnsafe<undefined>();
+    const { run, check, assertSample } = await fixture(delivery, () =>
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.andThen(ready)
+      )
+    );
+    await run(
+      Effect.gen(function* contend() {
+        const held = yield* Effect.forkChild(check(0));
+        yield* Deferred.await(started);
+        yield* check(1);
+        assertSample(1, true);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE backup AS SELECT at_ms,proof FROM watch_readings`;
+        yield* sql`UPDATE watch_readings SET proof='bad' WHERE at_ms=${at(1)}`;
+        yield* Effect.flip(check(2));
+        assertSample(1, false);
+        yield* sql`UPDATE watch_readings SET proof=backup.proof FROM backup WHERE watch_readings.at_ms=backup.at_ms`;
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(held);
+        assertSample(1, false);
+        yield* check(3);
+        assertSample(3, true);
+      })
     );
   });
 }

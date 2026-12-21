@@ -16,7 +16,8 @@ export const sampleCapacity = (config: Monitor, now: number) =>
       ? yield* authorizedInventory(yield* config.inventory)
       : undefined;
     const expected = scopeOf(input);
-    const through = yield* Clock.currentTimeMillis;
+    // Readiness and inventory may have waited past the next minute.
+    const through = now;
     const { status, routes, current } = yield* latestForMonitor(
       input,
       "scheduled",

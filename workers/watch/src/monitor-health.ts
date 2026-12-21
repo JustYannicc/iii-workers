@@ -39,6 +39,16 @@ export const monitorHealth = (config: Monitor) => {
   let skipped = false;
   let failures = 0;
   let latest: Sample | undefined;
+  let publishedHealthy: boolean | undefined;
+  const send = (sample: Sample, healthy: boolean) =>
+    publish(config, { ...sample, healthy }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          latest = sample;
+          publishedHealthy = healthy;
+        })
+      )
+    );
   const begin = () => {
     if (active) {
       skipped = true;
@@ -55,38 +65,33 @@ export const monitorHealth = (config: Monitor) => {
         if (latest && latest.checkedAt > sample.checkedAt) {
           return Effect.void;
         }
-        latest = sample;
-        return publish(config, {
-          ...sample,
-          healthy: sample.healthy && failures < 2,
-        });
+        return send(sample, sample.healthy && failures < 2);
       })
     );
-  const finish = (overlap: boolean, exit: Exit.Exit<boolean, unknown>) => {
-    if (overlap) {
-      return Effect.void;
-    }
-    return writes.withPermit(
+  const finish = (overlap: boolean, exit: Exit.Exit<boolean, unknown>) =>
+    writes.withPermit(
       Effect.gen(function* finishCheck() {
-        const held = failures >= 2;
-        if (!Exit.isSuccess(exit) || !exit.value) {
-          failures = Math.min(2, failures + 1);
-        } else if (!skipped) {
-          failures = 0;
+        if (!overlap) {
+          if (!Exit.isSuccess(exit) || !exit.value) {
+            failures = Math.min(2, failures + 1);
+          } else if (!skipped) {
+            failures = 0;
+          }
+          active = false;
         }
-        active = false;
+        // A skipped evaluation counts even if that minute's read failed.
+        // Correct the last published sample without advancing its clock.
         if (!latest) {
           return;
         }
-        const unhealthy = failures >= 2;
-        if (held !== unhealthy || (config.delivery && !config.observe)) {
-          yield* publish(config, {
-            ...latest,
-            healthy: latest.healthy && !unhealthy,
-          });
+        const healthy = latest.healthy && failures < 2;
+        if (
+          publishedHealthy !== healthy ||
+          (config.delivery && !config.observe)
+        ) {
+          yield* send(latest, healthy);
         }
       })
     );
-  };
   return { begin, report, finish };
 };
