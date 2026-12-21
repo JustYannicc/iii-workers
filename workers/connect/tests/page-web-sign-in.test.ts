@@ -526,6 +526,7 @@ test("AWS returns a link and waits while ASVZ reports a failed start on its own 
       "connect::accounts::sign-in": () => ({
         service: "aws",
         account: "main",
+        attempt: "aws-attempt",
         url: `${BASE}/connect/start?service=aws&account=main&site=example.awsapps.com&region=us-east-1`,
       }),
       "connect::accounts::web-sign-in": () => {
