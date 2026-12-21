@@ -7,7 +7,7 @@ import { onTestFinished, test } from "vitest";
 
 import { saveAccount, services, signInUrl, suiteOf } from "../src/accounts.ts";
 import { isServiceAccount } from "../src/contracts.ts";
-import type { Service } from "../src/contracts.ts";
+import type { OAuthService, Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { PAGE_ROUTES } from "../src/page-routes.ts";
 import { startPageLive } from "../src/routes.ts";
@@ -69,7 +69,7 @@ test("only the sign-in, delivery, pick and marker routes remain", () => {
   ]);
 });
 
-const tasks: Service = {
+const tasks: OAuthService = {
   api: { base_url: "https://tasks.example.com" },
   auth: {
     client: { type: "dynamic" },
@@ -128,6 +128,48 @@ test("a link without a name asks before signing in under a free one and directs 
     assert.equal(page.headers.location, undefined);
   }
 });
+
+const desk: OAuthService = {
+  api: { base_url: "https://{site}.desk.example.com" },
+  auth: { ...tasks.auth, issuer: "https://{site}.login.example.com" },
+  id: "desk",
+  name: "Desk",
+  site: { example: "demo", kind: "label", name: "Workspace" },
+};
+
+test.each([
+  { service: tasks, site: undefined, issuer: "https://tasks.example.com" },
+  { service: desk, site: "team", issuer: "https://team.login.example.com" },
+])(
+  "a named $service.name link asks before going to $issuer",
+  async ({ service, site, issuer }) => {
+    const { close, run } = open(makeWorld());
+    onTestFinished(close);
+    const link = new URL(signInUrl(PUBLIC_URL, service.id, "work", site));
+    const exit = await run(
+      Effect.gen(function* followLink() {
+        yield* services.set(service.id, service);
+        return yield* startPageLive.handler({
+          headers: { "sec-fetch-site": "cross-site" },
+          query_params: Object.fromEntries(link.searchParams),
+        });
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const { body, headers, status_code } = exit.value;
+    assert.equal(status_code, 200);
+    assert.equal(headers.location, undefined);
+    assert.ok(body.includes(`Continue to ${issuer}`));
+    assert.ok(
+      body.includes(`<form method="post" action="${PUBLIC_URL}/connect/start"`)
+    );
+    assert.ok(body.includes(`name="service" value="${service.id}"`));
+    assert.match(body, /name="account" value="work"/u);
+    if (site !== undefined) {
+      assert.match(body, /name="site" value="team"/u);
+    }
+  }
+);
 
 const web: Service = {
   api: { base_url: "https://shop.example.com" },
