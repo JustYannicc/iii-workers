@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
@@ -266,4 +266,50 @@ test("a failed status read drops the code, and dismissing leaves no code of it",
   registry.set(dismissSignIn, undefined);
   assert.ok(AsyncResult.isInitial(registry.get(connectAws)));
   assert.equal(registry.get(challenge), undefined);
+});
+
+test("a reset or a new submit drops the shown code before the next start answers", async ({
+  onTestFinished,
+}) => {
+  const polled = [0, 1, 2].map(() => Promise.withResolvers<boolean>());
+  const third = Promise.withResolvers<boolean>();
+  // Status reads stay unanswered, so each attempt keeps showing its code.
+  const pending = Promise.withResolvers<never>();
+  let starts = 0;
+  let polls = 0;
+  const named = ["main", "main", "work"];
+  const console = fakeConsole(async (id) => {
+    if (id === "aws::sign-in::start") {
+      starts += 1;
+      if (starts === 3) {
+        await third.promise;
+      }
+      return { ...code, account: named[starts - 1] };
+    }
+    if (id === "aws::sign-in::state") {
+      polled[polls]?.resolve(true);
+      polls += 1;
+      return await pending.promise;
+    }
+    throw missing(id);
+  });
+  const registry = console.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(connectAws);
+  registry.mount(challenge);
+  registry.set(connectAws, input);
+  await polled[0]?.promise;
+  assert.equal(registry.get(challenge)?.account, "main");
+  registry.set(connectAws, Atom.Reset);
+  assert.equal(registry.get(challenge), undefined);
+  registry.set(connectAws, input);
+  await polled[1]?.promise;
+  assert.equal(registry.get(challenge)?.account, "main");
+  registry.set(connectAws, { ...input, account: "work" });
+  assert.equal(registry.get(challenge), undefined);
+  third.resolve(true);
+  await polled[2]?.promise;
+  assert.equal(registry.get(challenge)?.account, "work");
 });
