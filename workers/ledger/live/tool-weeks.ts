@@ -52,8 +52,8 @@ const body = (count: number) => ({
   week,
   count,
   failures: null,
-  recognized: null,
-  actions: [],
+  recognized: count,
+  actions: [{ connector: "jira", action: "get_issue", count, failures: null }],
 });
 const release = (count: number) => ({
   week,

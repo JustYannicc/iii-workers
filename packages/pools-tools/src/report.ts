@@ -65,40 +65,37 @@ export const compareActions = (a: Label, b: Label) => {
   return left < right ? -1 : 1;
 };
 
-const validPartition = (
-  { recognized, failures, actions }: ToolWeek,
-  count: number
-) => {
-  if (recognized === null) {
-    return actions.length === 0 && failures === null;
-  }
-  let named = 0;
-  let errors = 0;
+// Derive every figure from visible rows, so subtraction cannot reveal an
+// omitted action. Unknown is an ordinary row but never a recognized call.
+export const summarizeWeek = (
+  week: string,
+  actions: ToolWeek["actions"]
+): ToolWeek | undefined => {
+  let count = 0;
+  let recognized = 0;
+  let failures = 0;
   let previous: Label | undefined;
   for (const row of actions) {
     if (
-      row.connector === "unknown" ||
       !lookup(row.connector, row.action) ||
       (previous !== undefined && compareActions(previous, row) >= 0) ||
-      row.count <= 0 ||
-      (row.failures !== null && row.failures > row.count) ||
-      (failures !== null && row.failures === null)
+      row.count < 3 ||
+      (row.failures !== null &&
+        (row.failures < 3 || row.count - row.failures < 3))
     ) {
-      return false;
+      return;
     }
     previous = row;
-    named += row.count;
-    errors += row.failures ?? 0;
+    count += row.count;
+    if (row.connector !== "unknown") {
+      recognized += row.count;
+    }
+    failures += row.failures ?? 0;
   }
-  if (
-    named !== recognized ||
-    named > count ||
-    (failures !== null &&
-      (errors > failures || failures - errors > count - named))
-  ) {
-    return false;
+  if (count === 0 || !Number.isSafeInteger(count)) {
+    return;
   }
-  return true;
+  return { week, count, failures: failures || null, recognized, actions };
 };
 
 // The collector alone decides what qualifies. Accept only its compact wire
@@ -119,16 +116,6 @@ export const releasedWeek = (
   if (parsed._tag === "None") {
     return;
   }
-  const report = parsed.value;
-  const { count, failures } = report;
-  if (
-    report.week !== week ||
-    count === null ||
-    count <= 0 ||
-    JSON.stringify(report) !== payload ||
-    (failures !== null && failures > count)
-  ) {
-    return;
-  }
-  return validPartition(report, count) ? report : undefined;
+  const report = summarizeWeek(week, parsed.value.actions);
+  return report && JSON.stringify(report) === payload ? report : undefined;
 };

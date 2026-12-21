@@ -26,6 +26,15 @@ const jira = {
   failures: 1,
 };
 const unknown = { week, connector: "unknown", action: "unknown", count: 1 };
+const qualified = (count = 6) => ({
+  week,
+  count,
+  recognized: count,
+  failures: count / 2,
+  actions: [
+    { connector: "jira", action: "get_issue", count, failures: count / 2 },
+  ],
+});
 const proof = [8_123_921, "c".repeat(64)] as const;
 const people = ["subject-canary-a", "subject-canary-b", "subject-canary-c"];
 
@@ -140,6 +149,7 @@ test("closed weeks are withheld after replacement, expire, and never expose the 
         recognized: 6,
         actions: [
           { connector: "jira", action: "get_issue", count: 6, failures: 3 },
+          { connector: "unknown", action: "unknown", count: 3, failures: null },
         ],
       });
       yield* TestClock.setTime(sealed + weekMs);
@@ -178,7 +188,7 @@ test("two callers cannot qualify by repeating uploads or submitting high counts"
   );
 });
 
-test("one rare action or unnamed complement suppresses all slices and coverage", async () => {
+test("a rare action or unnamed group contributes nothing and cannot hide another row", async () => {
   await Promise.all(
     [unknown, { ...jira, action: "search_issues", count: 5000 }].map(
       async (rare) => {
@@ -194,13 +204,7 @@ test("one rare action or unnamed complement suppresses all slices and coverage",
             }
             yield* usage.accept("solo", [rare], ...proof);
             yield* TestClock.setTime(sealed);
-            assert.deepEqual((yield* usage.report()).weeks.at(-1), {
-              week,
-              count: 6 + rare.count,
-              failures: null,
-              recognized: null,
-              actions: [],
-            });
+            assert.deepEqual((yield* usage.report()).weeks.at(-1), qualified());
           })
         );
       }
@@ -208,7 +212,7 @@ test("one rare action or unnamed complement suppresses all slices and coverage",
   );
 });
 
-test("a rare unnamed outcome hides weekly failures but keeps a qualified action visible", async () => {
+test("a rare unnamed outcome leaves the weekly sum of shown failures unchanged", async () => {
   await Promise.all(
     [0, 1].map(async (failures) => {
       await run(
@@ -235,13 +239,14 @@ test("a rare unnamed outcome hides weekly failures but keeps a qualified action 
             week,
             count: 10,
             recognized: 6,
-            failures: null,
+            failures: 3,
             actions: [
+              ...qualified().actions,
               {
-                connector: "jira",
-                action: "get_issue",
-                count: 6,
-                failures: 3,
+                connector: "unknown",
+                action: "unknown",
+                count: 4,
+                failures: null,
               },
             ],
           });
@@ -290,25 +295,23 @@ test.each([
             connector: "jira",
             action: "get_issue",
             count: 6,
-            failures: 3 * measured,
+            failures: measured === 1 ? 3 : null,
           };
           const named = other.connector === "jira";
           assert.deepEqual((yield* usage.report()).weeks.at(-1), {
             week,
             count: 9,
-            failures: null,
+            failures: action.failures,
             recognized: named ? 9 : 6,
-            actions: named
-              ? [
-                  action,
-                  {
-                    connector: "jira",
-                    action: "search_issues",
-                    count: 3,
-                    failures: null,
-                  },
-                ]
-              : [action],
+            actions: [
+              action,
+              {
+                connector: other.connector,
+                action: other.action,
+                count: 3,
+                failures: null,
+              },
+            ],
           });
         })
       );
@@ -373,22 +376,25 @@ test("service contributes the resolved action, lost ownership refuses intake and
       yield* TestClock.setTime(sealed);
       assert.equal(yield* Effect.flip(usage.report()), "lost");
       active = true;
-      assert.deepEqual((yield* usage.report()).weeks.at(-1), withheld);
+      assert.deepEqual(
+        (yield* usage.report()).weeks.at(-1),
+        (yield* healthy.report()).weeks.at(-1)
+      );
       const released = (yield* healthy.report()).weeks.at(-1);
-      assert.equal(released?.failures, 0);
+      assert.equal(released?.failures, null);
       assert.deepEqual(released?.actions, [
         {
           connector: "gitlab",
           action: "search_merge_requests",
           count: 3,
-          failures: 0,
+          failures: null,
         },
       ]);
     })
   );
 });
 
-test("success-only observations never make partial failure counts look complete", async () => {
+test("a missing signal cannot hide three explicitly reported failures and successes", async () => {
   await run(
     Effect.gen(function* mixed() {
       yield* TestClock.setTime(start);
@@ -407,8 +413,8 @@ test("success-only observations never make partial failure counts look complete"
       yield* TestClock.setTime(sealed);
       const report = (yield* usage.report()).weeks.at(-1);
       assert.equal(report?.count, 8);
-      assert.equal(report?.failures, null);
-      assert.equal(report?.actions[0]?.failures, null);
+      assert.equal(report?.failures, 3);
+      assert.equal(report?.actions[0]?.failures, 3);
     })
   );
 });
@@ -439,7 +445,7 @@ const invalidEvidence: readonly (readonly [
   [proof[0] + 1, proof[1]],
 ];
 
-test("a missing or changed witness withholds every slice before or after the threshold", async () => {
+test("a missing or changed witness cannot erase qualified calls before or after the threshold", async () => {
   await run(
     Effect.gen(function* unstable() {
       for (const [index, invalid] of invalidEvidence.entries()) {
@@ -457,16 +463,19 @@ test("a missing or changed witness withholds every slice before or after the thr
             yield* usage.accept(person, [jira], ...proof);
           }
           yield* TestClock.setTime(sealed);
-          assert.deepEqual((yield* usage.report()).weeks.at(-1), withheld);
+          assert.deepEqual((yield* usage.report()).weeks.at(-1), qualified(12));
         }
       }
       const sql = yield* SqlClient.SqlClient;
-      assert.deepEqual(yield* sql`SELECT * FROM pool_tool_weeks`, []);
+      assert.equal(
+        (yield* sql`SELECT * FROM pool_tool_weeks`).length,
+        invalidEvidence.length * 2
+      );
     })
   );
 });
 
-test("service and uploaded observations require the same evidence, reset only in a new week", async () => {
+test("service observations in another directory qualify separately in each week", async () => {
   await run(
     Effect.gen(function* service() {
       yield* TestClock.setTime(start - 1);
@@ -496,9 +505,9 @@ test("service and uploaded observations require the same evidence, reset only in
       }
       yield* TestClock.setTime(sealed + weekMs);
       const reports = (yield* usage.report()).weeks;
-      assert.deepEqual(reports.at(-2), withheld);
+      assert.deepEqual(reports.at(-2), qualified());
       assert.equal(reports.at(-1)?.count, 3);
-      assert.equal(reports.at(-1)?.failures, 0);
+      assert.equal(reports.at(-1)?.failures, null);
     })
   );
 });
@@ -538,7 +547,7 @@ test("a replacement cannot certify its startup week or the preceding grace week"
   );
 });
 
-test("a late mixed upload withholds only the affected week and does not leak fields", async () => {
+test("a late mixed upload sums qualified snapshots and keeps weeks separate", async () => {
   await run(
     Effect.gen(function* grace() {
       yield* TestClock.setTime(start - 1);
@@ -553,7 +562,7 @@ test("a late mixed upload withholds only the affected week and does not leak fie
         yield* usage.accept(caller, [jira, next], 0, another);
       }
       yield* TestClock.setTime(sealed);
-      assert.deepEqual((yield* usage.report()).weeks.at(-1), withheld);
+      assert.deepEqual((yield* usage.report()).weeks.at(-1), qualified(12));
       yield* TestClock.setTime(sealed + weekMs);
       const report = yield* usage.report();
       assert.equal(report.weeks.at(-1)?.count, 6);
@@ -665,7 +674,7 @@ test("the database week governs startup, grace, service callbacks and closure de
       );
       millis = sealed;
       assert.equal(yield* control.accept("late", [jira], 0, another), false);
-      assert.deepEqual((yield* original.report()).weeks.at(-1), withheld);
+      assert.deepEqual((yield* original.report()).weeks.at(-1), qualified());
       assert.deepEqual((yield* replacement.report()).weeks.at(-1), withheld);
       assert.equal((yield* control.report()).weeks.at(-1)?.count, 3);
     })
@@ -692,7 +701,7 @@ test("replacement before Monday cannot reclaim a week even if the first writer m
         const replacement = yield* createToolUsage(Effect.void, pool);
         assert.deepEqual(
           yield* sql`SELECT * FROM pool_tool_calendar WHERE pool=${pool}`,
-          [{ pool, week }]
+          [{ pool, week: "2025-01-06" }]
         );
         yield* TestClock.setTime(start);
         for (const person of people) {
@@ -705,7 +714,7 @@ test("replacement before Monday cannot reclaim a week even if the first writer m
           yield* replacement.accept(person, [next], 0, another);
         }
         yield* TestClock.setTime(sealed + weekMs);
-        assert.equal((yield* replacement.report()).weeks.at(-1)?.count, 6);
+        assert.equal((yield* replacement.report()).weeks.at(-1)?.count, null);
       }
     })
   );
@@ -729,22 +738,22 @@ test("calendar advance and ownership must commit before accepting observations",
       failAt = checks + 2;
       assert.equal(yield* Effect.flip(submit), "lost");
       assert.deepEqual(yield* sql`SELECT * FROM pool_tool_calendar`, [
-        { pool: "pool", week: "2024-12-23" },
+        { pool: "pool", week },
       ]);
       assert.equal(yield* submit, true);
       assert.deepEqual(yield* sql`SELECT * FROM pool_tool_calendar`, [
-        { pool: "pool", week },
+        { pool: "pool", week: "2025-01-06" },
       ]);
       yield* TestClock.setTime(sealed);
       yield* usage.flush();
       assert.deepEqual(yield* sql`SELECT * FROM pool_tool_calendar`, [
-        { pool: "pool", week: "2025-01-06" },
+        { pool: "pool", week: "2025-01-13" },
       ]);
     })
   );
 });
 
-test("a failed final check cannot hide a mixed upload or erase an observed close", async () => {
+test("failed uploads leave prior counters intact while an observed clock rewind still withholds", async () => {
   await run(
     Effect.gen(function* failure() {
       for (const action of ["upload", "flush", "service"]) {
@@ -782,18 +791,22 @@ test("a failed final check cannot hide a mixed upload or erase an observed close
           );
         }
         yield* TestClock.setTime(sealed);
-        assert.deepEqual((yield* usage.report()).weeks.at(-1), withheld);
-        const sql = yield* SqlClient.SqlClient;
         assert.deepEqual(
-          yield* sql`SELECT * FROM pool_tool_weeks WHERE pool=${action}`,
-          []
+          (yield* usage.report()).weeks.at(-1),
+          action === "flush" ? withheld : qualified()
+        );
+        const sql = yield* SqlClient.SqlClient;
+        assert.equal(
+          (yield* sql`SELECT * FROM pool_tool_weeks WHERE pool=${action}`)
+            .length,
+          action === "flush" ? 0 : 1
         );
       }
     })
   );
 });
 
-test("an older Sunday clock reply cannot clear a Monday timeout waiting for the lock", async () => {
+test("a callback timing out behind a Sunday clock read adds no Monday counters", async () => {
   await run(
     Effect.gen(function* delayedRead() {
       for (const alreadyUncertain of [false, true]) {
@@ -846,13 +859,13 @@ test("an older Sunday clock reply cannot clear a Monday timeout waiting for the 
           yield* usage.accept(caller, [jira], ...proof);
         }
         yield* TestClock.setTime(sealed);
-        assert.deepEqual((yield* usage.report()).weeks.at(-1), withheld);
+        assert.deepEqual((yield* usage.report()).weeks.at(-1), qualified());
       }
     })
   );
 });
 
-test("a verified claim lost before intake withholds through the adjoining week", async () => {
+test("a claim lost before intake cannot erase either adjoining week", async () => {
   await run(
     Effect.gen(function* lostClaim() {
       yield* TestClock.setTime(start - 1);
@@ -870,14 +883,14 @@ test("a verified claim lost before intake withholds through the adjoining week",
         yield* usage.accept(caller, [jira], 0, another);
       }
       yield* TestClock.setTime(sealed);
-      assert.deepEqual((yield* usage.report()).weeks.at(-1), withheld);
+      assert.deepEqual((yield* usage.report()).weeks.at(-1), qualified(12));
       const next = { ...jira, week: "2025-01-06" };
       for (const caller of people) {
         yield* usage.accept(caller, [next], 0, another);
       }
       yield* TestClock.setTime(sealed + weekMs);
       assert.deepEqual((yield* usage.report()).weeks.at(-1), {
-        ...withheld,
+        ...qualified(),
         week: next.week,
       });
       for (const caller of people) {
@@ -915,7 +928,7 @@ test("replacement cannot requalify a failed first Monday intake after a Sunday r
       );
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(yield* sql`SELECT * FROM pool_tool_calendar`, [
-        { pool: "pool", week: "2024-12-23" },
+        { pool: "pool", week },
       ]);
       yield* TestClock.setTime(start - 1);
       const replacement = yield* createToolUsage(Effect.void, "pool");
@@ -939,7 +952,7 @@ test("replacement cannot requalify a failed first Monday intake after a Sunday r
   );
 });
 
-test("a missed Monday observation cannot be cleared by a Sunday reading on the same writer", async () => {
+test("a failed guard before any clock observation cannot cancel later valid observations", async () => {
   await run(
     Effect.gen(function* unsampled() {
       yield* TestClock.setTime(start - 1);
@@ -962,7 +975,7 @@ test("a missed Monday observation cannot be cleared by a Sunday reading on the s
         yield* usage.accept(person, [jira], ...proof);
       }
       yield* TestClock.setTime(sealed);
-      assert.deepEqual((yield* usage.report()).weeks.at(-1), withheld);
+      assert.deepEqual((yield* usage.report()).weeks.at(-1), qualified());
       for (const person of people) {
         yield* usage.accept(
           person,
@@ -1004,15 +1017,11 @@ test("pending claims across Tuesday defer both SQL publication and report visibi
         }
         second.release();
         const row = (yield* usage.report()).weeks.at(-1);
-        if (canceled) {
-          assert.deepEqual(row, withheld);
-          assert.deepEqual(
-            yield* sql`SELECT * FROM pool_tool_weeks WHERE pool=${pool}`,
-            []
-          );
-        } else {
-          assert.equal(row?.count, 6);
-        }
+        assert.deepEqual(row, qualified());
+        assert.equal(
+          (yield* sql`SELECT * FROM pool_tool_weeks WHERE pool=${pool}`).length,
+          1
+        );
       }
     })
   );
@@ -1177,13 +1186,13 @@ test("post-grace intake never defers or erases an earlier week before the first 
         yield* TestClock.setTime(sealed + weekMs);
         const report = yield* usage.report();
         assert.equal(report.weeks.at(-2)?.count, 6);
-        assert.equal(report.weeks.at(-1)?.count, null);
+        assert.equal(report.weeks.at(-1)?.count, 6);
       }
     })
   );
 });
 
-test("only a loss on the earlier side of the grace boundary can erase that week", async () => {
+test("a lost claim on either side of grace cannot erase a qualified week", async () => {
   await run(
     Effect.gen(function* mixedClaims() {
       for (const lost of ["earlier", "later", "neither"]) {
@@ -1207,10 +1216,7 @@ test("only a loss on the earlier side of the grace boundary can erase that week"
         }
         earlier.release();
         earlier.invalidate();
-        assert.equal(
-          (yield* usage.report()).weeks.at(-1)?.count,
-          lost === "earlier" ? null : 6
-        );
+        assert.equal((yield* usage.report()).weeks.at(-1)?.count, 6);
         later.release();
       }
     })
@@ -1285,31 +1291,20 @@ test.each([
               }
               yield* TestClock.setTime(sealed);
               const result = (yield* usage.report()).weeks.at(-1);
-              const actions = [
-                {
-                  connector: "jira",
-                  action: "get_issue",
-                  count: 6,
-                  failures: 3,
-                },
-              ];
-              const named = other.connector === "jira";
               assert.deepEqual(result, {
                 week,
                 count: 9,
-                failures: null,
-                recognized: named ? 9 : 6,
-                actions: named
-                  ? [
-                      ...actions,
-                      {
-                        connector: "jira",
-                        action: "search_issues",
-                        count: 3,
-                        failures: null,
-                      },
-                    ]
-                  : actions,
+                failures: 3,
+                recognized: other.connector === "jira" ? 9 : 6,
+                actions: [
+                  ...qualified().actions,
+                  {
+                    connector: other.connector,
+                    action: other.action,
+                    count: 3,
+                    failures: null,
+                  },
+                ],
               });
             })
           );

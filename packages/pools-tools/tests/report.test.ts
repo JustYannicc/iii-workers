@@ -30,11 +30,12 @@ test("every form of collector release survives the exact byte check", () => {
           caller,
           failures === undefined
             ? { week, connector: row.connector, action: row.action, count: 8 }
-            : { ...row, failures }
+            : { ...row, failures },
+          "stable"
         );
       }
       for (const caller of ["a", "b", "c"].slice(0, extra)) {
-        sample.add(caller, unknown);
+        sample.add(caller, unknown, "stable");
       }
       const release = sample.release();
       assert.ok(release);
@@ -48,12 +49,12 @@ test("reject unrecognized names, impossible totals, duplicate keys and private f
     connector: row.connector,
     action: row.action,
     count: 8,
-    failures: 2,
+    failures: 3,
   };
   const release = {
     week,
     count: 8,
-    failures: 2,
+    failures: 3,
     recognized: 8,
     actions: [action],
   };
@@ -68,11 +69,27 @@ test("reject unrecognized names, impossible totals, duplicate keys and private f
       actions: [action, action],
       count: 16,
       recognized: 16,
-      failures: 4,
+      failures: 6,
     },
     { ...release, salt: "private" },
     { ...release, count: null },
-    { ...release, failures: 3 },
+    { ...release, count: 10 },
+    { ...release, failures: 0, actions: [{ ...action, failures: 0 }] },
+    { ...release, failures: 8, actions: [{ ...action, failures: 8 }] },
+    {
+      ...release,
+      actions: [{ ...action, connector: "unknown", action: "unknown" }],
+    },
+    { ...release, failures: 2, actions: [{ ...action, failures: 2 }] },
+    { ...release, failures: 6, actions: [{ ...action, failures: 6 }] },
+    {
+      ...release,
+      count: 2,
+      recognized: 2,
+      failures: null,
+      actions: [{ ...action, count: 2, failures: null }],
+    },
+    { ...release, failures: 4 },
     { ...release, recognized: 7 },
     { ...release, recognized: null },
   ]) {
@@ -95,7 +112,7 @@ test("wire order is independent of the collector's locale and arrival order", ()
   const sample = aggregate(week);
   for (const caller of ["a", "b", "c"]) {
     for (const connector of ["gitlab", "github"]) {
-      sample.add(caller, { ...row, connector });
+      sample.add(caller, { ...row, connector }, "stable");
     }
   }
   const report = sample.release();

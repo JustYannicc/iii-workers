@@ -42,7 +42,7 @@ const loss = (invalidate: () => void, log: string[] = []) => ({
 });
 
 // Once Access has consumed a claim, the collector must hear that it was lost
-// whenever it cannot count it, so a week that missed it is withheld.
+// whenever it cannot count it, so that only its own batch is discarded.
 const claimed = (onClaim = () => {}) => ({
   consumeTools: async (): Promise<Principal> => {
     await Promise.resolve();
@@ -123,7 +123,7 @@ test("a denied claim or a counted batch reports no loss, a refused batch does", 
     )("k", [], new AbortController().signal);
   assert.equal(await counted(true), true);
   assert.equal(invalidated, 0);
-  // Verified, then refused by the collector: the week must not publish without it.
+  // A rejected batch must be discarded before releasing its reservation.
   assert.equal(await counted(false), false);
   assert.equal(invalidated, 1);
 });
@@ -217,8 +217,7 @@ test("a confirmed claim holds the week until it is counted, and reports a loss b
   assert.deepEqual(log, ["hold", "release"]);
 });
 
-// The week is reserved before Access is asked, so a claim Access commits just
-// before the cutoff cannot miss its week however late the reply arrives.
+// The claim holds the affected week until it settles or expires.
 test("a claim reserves its week before Access answers, and only a definitive refusal frees it without loss", async () => {
   const log: string[] = [];
   const refusal = async (answer: Error) => {

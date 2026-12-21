@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import type { decodeBatch } from "./catalog.ts";
+import type { Reservation } from "./claims.ts";
 import { createCollector } from "./collector.ts";
 import type { Usage as Collector } from "./collector.ts";
 import type { ToolReportData } from "./report.ts";
@@ -23,11 +24,7 @@ export interface Usage {
   readonly report: () => Operation<ToolReportData>;
 }
 
-export interface ToolReservation {
-  readonly accept: Collector["accept"];
-  readonly invalidate: () => void;
-  readonly release: () => void;
-}
+export type ToolReservation = Reservation;
 
 export interface PreparedUsage extends Usage {
   readonly prepare: () => Effect.Effect<() => ToolReservation, unknown>;
@@ -50,26 +47,7 @@ const forProducer = (collector: Collector): PreparedUsage => ({
             throw new Error("Upload already reserved");
           }
           held = true;
-          const reservation = collector.hold();
-          let open = true;
-          return {
-            accept: (caller, body, revision, history) =>
-              Effect.suspend(() => {
-                if (!open) {
-                  return Effect.fail("Upload reservation closed");
-                }
-                open = false;
-                return collector.accept(caller, body, revision, history);
-              }),
-            release() {
-              open = false;
-              reservation.release();
-            },
-            invalidate() {
-              open = false;
-              reservation.invalidate();
-            },
-          };
+          return collector.hold();
         };
       })
     ),

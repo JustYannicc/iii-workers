@@ -7,13 +7,13 @@ import {
   dispatchers,
   graceMs,
   lookup,
-  decodeBatch,
-  valid,
   unnamed,
   weekMs,
   weekOf,
 } from "./catalog.ts";
-import type { Counter } from "./catalog.ts";
+import type { Counter, decodeBatch } from "./catalog.ts";
+import { claims, stageCounters } from "./claims.ts";
+import type { Accept, Reservation } from "./claims.ts";
 import { aggregate } from "./privacy.ts";
 import {
   closedWeeks,
@@ -29,16 +29,8 @@ export interface Usage {
   /** Commit calendar coverage before any grant or service admission. */
   readonly prepare: () => Effect.Effect<void, unknown>;
   /** Reserve before calling Access, including while its reply is in flight. */
-  readonly hold: () => {
-    readonly invalidate: () => void;
-    readonly release: () => void;
-  };
-  readonly accept: (
-    caller: string,
-    body: Parameters<typeof decodeBatch>[0],
-    directoryRevision?: number,
-    directoryHistory?: string
-  ) => Operation<boolean>;
+  readonly hold: () => Reservation;
+  readonly accept: Accept;
   readonly completed: (
     caller: string,
     wrapper: string,
@@ -50,27 +42,6 @@ export interface Usage {
   readonly flush: () => Operation<void>;
   readonly report: () => Operation<ToolReportData>;
 }
-
-const batch = (body: Parameters<typeof decodeBatch>[0], now: number) => {
-  const decoded = decodeBatch(body);
-  if (decoded._tag === "None" || decoded.value.length === 0) {
-    return;
-  }
-  const rows: Counter[] = [];
-  const seen = new Set<string>();
-  for (const row of decoded.value) {
-    if (!valid(row, now)) {
-      return;
-    }
-    const key = `${row.week}/${row.connector}/${row.action}`;
-    if (seen.has(key)) {
-      return;
-    }
-    seen.add(key);
-    rows.push(row);
-  }
-  return rows;
-};
 
 const decode = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -108,15 +79,7 @@ export const createCollector = (
     }
     const sql = yield* SqlClient.SqlClient;
     const lock = yield* Semaphore.make(1);
-    // Null permanently withholds this week, even after an earlier threshold.
-    const open = new Map<
-      string,
-      {
-        revision: number;
-        history: string;
-        counts: ReturnType<typeof aggregate>;
-      } | null
-    >();
+    const open = new Map<string, ReturnType<typeof aggregate>>();
     const fenced = <A>(work: Operation<A>) =>
       Effect.gen(function* ownTransaction() {
         // A savepoint can succeed and then lose the calendar on outer rollback.
@@ -172,7 +135,7 @@ export const createCollector = (
           yield* sql`SELECT 1 FROM pool_tool_calendar WHERE pool=${pool}`;
         return {
           now,
-          week: yield* remember(weekOf(now)),
+          week: yield* remember(weekOf(now + weekMs)),
           replacement: existing.length > 0,
         };
       })
@@ -185,39 +148,19 @@ export const createCollector = (
     // no way to distinguish this from an ordinary restart. Skip the adjoining
     // week too. A later marker still takes precedence.
     const boundary = weekOf(startup.now + (startup.replacement ? weekMs : 0));
-    let skipThrough = recorded > boundary ? recorded : boundary;
-    // A verified observation can be interrupted before we even know its week,
-    // including while waiting for the semaphore. Do not retry or hold on to
-    // caller evidence. Cover the same adjacent-week risk as a replacement.
-    let loss: { readonly from: string } | undefined;
-    const discardFrom = (from: string) => {
-      for (const week of open.keys()) {
-        if (week >= from) {
-          open.delete(week);
-        }
-      }
-    };
-    const invalidate = (from: string) => {
-      // Always replace the token, even if an older loss covers this one.
-      // A read already in flight cannot clear a newer loss.
-      loss = { from: loss && loss.from < from ? loss.from : from };
-      discardFrom(from);
-      if (recorded > skipThrough) {
-        skipThrough = recorded;
-      }
-    };
-    const timed = <A>(work: (now: number) => Operation<A>, preparing = false) =>
+    let skipThrough =
+      startup.replacement && recorded > boundary ? recorded : boundary;
+    const timed = <A>(work: (now: number) => Operation<A>) =>
       Effect.gen(function* withCalendar() {
         const result = yield* fenced(
           Effect.gen(function* observe() {
-            // A delayed clock reply can predate a queued failure, even by a
-            // week boundary. Only consume losses known before this read began.
-            const beforeRead = loss;
             const now = yield* databaseTime;
             if (now < latest) {
+              outstanding.clear();
               open.clear();
               committed.clear();
-              const lastWeek = weekOf(latest);
+              const lastWeek =
+                weekOf(latest) > recorded ? weekOf(latest) : recorded;
               if (lastWeek > skipThrough) {
                 skipThrough = lastWeek;
               }
@@ -226,16 +169,13 @@ export const createCollector = (
             // Observing time is irreversible, even if the final ownership
             // check or COMMIT fails. Only the durable marker waits for COMMIT.
             latest = now;
-            const week = weekOf(preparing ? now + weekMs : now);
-            if (beforeRead !== undefined && loss === beforeRead) {
-              discardFrom(beforeRead.from);
-              // The missed observation itself may have fallen just after
-              // Monday while this next reading is back on Sunday.
-              const through = weekOf(now + weekMs);
-              if (through > skipThrough) {
-                skipThrough = through;
+            // Cover the adjoining week on every observation, including idle flushes.
+            const week = weekOf(now + weekMs);
+            const oldest = weekOf(now - graceMs - 4 * weekMs);
+            for (const key of open.keys()) {
+              if (key < oldest) {
+                open.delete(key);
               }
-              loss = undefined;
             }
             if (week > recorded && (yield* remember(week)) !== week) {
               return yield* Effect.fail("Calendar changed");
@@ -254,81 +194,46 @@ export const createCollector = (
     // cover the next Monday too: settlement can straddle the boundary.
     // The stored week is a replacement safety limit, never the clock used
     // to validate a batch or decide when to publish.
-    const prepare = () => lock.withPermits(1)(timed(() => Effect.void, true));
+    const prepare = () => lock.withPermits(1)(timed(() => Effect.void));
 
-    // The admission clock, not the timing of a later flush, determines
-    // which weeks a claim could affect. During Monday's grace period this
-    // includes the prior week. No timestamp comes from the upload.
-    const pending = new Map<symbol, string>();
-    const hold = () => {
-      const from = weekOf(latest - graceMs);
-      const ticket = Symbol("pending intake");
-      pending.set(ticket, from);
-      return {
-        invalidate: () => {
-          if (pending.delete(ticket)) {
-            invalidate(from);
-          }
-        },
-        release: () => {
-          pending.delete(ticket);
-        },
-      };
+    const add = (
+      caller: string,
+      rows: readonly Counter[],
+      directory: string
+    ) => {
+      const oldest = weekOf(latest - graceMs - 4 * weekMs);
+      for (const row of rows) {
+        if (row.week > skipThrough && row.week >= oldest) {
+          const entry = open.get(row.week) ?? aggregate(row.week);
+          entry.add(caller, row, directory);
+          open.set(row.week, entry);
+        }
+      }
     };
-    const duringIntake = (work: Operation<boolean>) =>
-      Effect.acquireUseRelease(
-        Effect.sync(hold),
-        (reservation) =>
-          work.pipe(Effect.onError(() => Effect.sync(reservation.invalidate))),
-        (reservation) => Effect.sync(reservation.release)
-      );
 
-    const collect = (
+    const stage = (
       caller: string,
       body: (now: number) => Parameters<typeof decodeBatch>[0],
       revision?: number,
       history?: string
     ) =>
-      duringIntake(
-        lock.withPermits(1)(
-          Effect.gen(function* accept() {
-            const now = yield* timed((time) => Effect.succeed(time));
-            const rows = batch(body(now), now);
-            if (!caller.trim() || !rows) {
-              return false;
-            }
-            for (const row of rows) {
-              if (row.week <= skipThrough) {
-                continue;
-              }
-              const current = open.get(row.week);
-              if (current === null) {
-                continue;
-              }
-              if (
-                revision === undefined ||
-                !Number.isSafeInteger(revision) ||
-                revision < 0 ||
-                !isString(history) ||
-                !/^[a-f0-9]{64}$/u.test(history) ||
-                (current !== undefined &&
-                  (current.revision !== revision ||
-                    current.history !== history))
-              ) {
-                open.set(row.week, null);
-                continue;
-              }
-              const entry = current ?? {
-                revision,
-                history,
-                counts: aggregate(row.week),
-              };
-              entry.counts.add(caller, row);
-              open.set(row.week, entry);
-            }
-            return true;
-          })
-        )
+      Effect.gen(function* validateClaim() {
+        const now = yield* timed((time) => Effect.succeed(time));
+        return stageCounters(add, now, caller, body(now), revision, history);
+      });
+
+    const outstanding = claims(
+      () => latest,
+      (caller, body, revision, history) =>
+        lock.withPermits(1)(stage(caller, () => body, revision, history))
+    );
+    const collect = (...args: Parameters<typeof stage>) =>
+      stage(...args).pipe(
+        Effect.map((commit) => {
+          commit?.();
+          return commit !== undefined;
+        }),
+        lock.withPermits(1)
       );
 
     const close = Effect.gen(function* closeWeeks() {
@@ -339,7 +244,7 @@ export const createCollector = (
           // The observed clock never decreases. Insertion order puts the
           // earliest still-pending claim first, even after out-of-order
           // releases. Always retire weeks past the retention window.
-          const first = pending.values().next().value;
+          const first = outstanding.first();
           const closed = [...open.keys()].filter(
             (week) =>
               week < firstOpen &&
@@ -347,7 +252,7 @@ export const createCollector = (
           );
           const saved = new Map<string, string>();
           for (const week of closed) {
-            const release = open.get(week)?.counts.release();
+            const release = open.get(week)?.release();
             if (release && week >= oldest) {
               const payload = JSON.stringify({
                 version: 2,
@@ -371,12 +276,8 @@ export const createCollector = (
           };
         })
       );
-      // A loss during COMMIT can only invalidate its own admission
-      // window. Previously eligible weeks retain their release proofs.
       for (const [week, payload] of result.inserted) {
-        if (loss === undefined || week < loss.from) {
-          committed.set(week, payload);
-        }
+        committed.set(week, payload);
       }
       for (const week of committed.keys()) {
         if (week < result.oldest) {
@@ -415,7 +316,7 @@ export const createCollector = (
 
     return {
       prepare,
-      hold,
+      hold: outstanding.hold,
       accept: (caller, body, revision, history) =>
         collect(caller, () => body, revision, history),
       flush,
