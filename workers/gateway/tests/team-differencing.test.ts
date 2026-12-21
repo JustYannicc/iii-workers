@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 
 import { test } from "vitest";
 
+import { projection } from "../../watch/src/page-quarters.ts";
 import { audit } from "./differencing/audit.ts";
 import type { Figure } from "./differencing/audit.ts";
 import { answers, calls, callsFile } from "./differencing/drill.ts";
@@ -31,7 +32,8 @@ import {
   readingFigure,
 } from "./differencing/readings.ts";
 import type { Gate } from "./differencing/readings.ts";
-import { rulesLeak } from "./differencing/rules-leak.ts";
+import { rulesLeak, watchPublishes } from "./differencing/rules-leak.ts";
+import type { Publish } from "./differencing/rules-leak.ts";
 
 const here = (file: string) => new URL(file, import.meta.url);
 const sha256 = (bytes: Buffer | string) =>
@@ -181,6 +183,19 @@ test("case 29: what the availability level alone tells about one active member, 
   assert.equal(measured.bitsPerWindow.toFixed(1), "24.7");
 });
 
+/** The measurement's figures as pinned: changes, bracket and timing. */
+const pinned = (measured: ReturnType<typeof rulesLeak>) =>
+  [
+    measured.meanChanges.toFixed(2),
+    measured.maxChanges,
+    measured.bracket.median.toFixed(2),
+    measured.bracket.p10.toFixed(2),
+    measured.bracket.p90.toFixed(2),
+    measured.bitsPerWindow.toFixed(1),
+  ].join(" ");
+
+const PINNED_UNDER_RULES = "0.32 4 0.55 0.17 0.95 17.0";
+
 test("case 29 again, under the Watch worker's own level rules: rate against reset, hysteresis, two agreeing closes", () => {
   const before = levelsLeak();
   const now = rulesLeak();
@@ -193,16 +208,44 @@ test("case 29 again, under the Watch worker's own level rules: rate against rese
       "",
     ].join("\n")
   );
-  assert.equal(now.meanChanges.toFixed(2), "0.32");
-  assert.equal(now.maxChanges, 4);
-  assert.deepEqual(
-    [now.bracket.median, now.bracket.p10, now.bracket.p90].map((share) =>
-      share.toFixed(2)
-    ),
-    ["0.55", "0.17", "0.95"]
+  // A tripwire, not a number to keep current: re-pinning after a change to Watch's level rules is
+  // a privacy change and needs review, since these measure what the level tells about one person.
+  assert.equal(
+    pinned(now),
+    PINNED_UNDER_RULES,
+    "the level now tells a different amount about one active member: re-pinning this is a privacy change to review"
   );
-  assert.equal(now.bitsPerWindow.toFixed(1), "17.0");
 });
+
+// What the measurement catches that the neighbour checks cannot (they read the level from the same
+// rules): faults planted in the level, around Watch's view builder rather than in its code.
+const noConfirmation: Publish = (reading) => {
+  const latest = reading.history.at(-1);
+  return (
+    projection(
+      "p",
+      latest,
+      reading.now,
+      false,
+      new Map<string, number | null>()
+    ) ?? "unknown"
+  );
+};
+const residue: Publish = (reading) => {
+  const remaining = reading.history.at(-1)?.routes[0]?.windows[0]?.remaining;
+  return remaining !== undefined && remaining % 7 === 3
+    ? "tight"
+    : watchPublishes(reading);
+};
+
+for (const [name, fault] of [
+  ["a level published without two agreeing closes", noConfirmation],
+  ["a level that turns tight on a residue of what is left", residue],
+] as const) {
+  test(`caught by the level measurement, not the neighbour checks: ${name}`, () => {
+    assert.notEqual(pinned(rulesLeak(2000, fault)), PINNED_UNDER_RULES);
+  });
+}
 
 // The replay cutoff, the second residual accepted under v1: each read replays at most the latest
 // 192 quarter closes (48 hours) and starts at unknown. If a provider's candidate alternates for

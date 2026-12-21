@@ -10,6 +10,7 @@ import { test } from "vitest";
 
 import { projection } from "../../watch/src/page-quarters.ts";
 import { pageStatus } from "../../watch/src/page-status.ts";
+import type { PageReading } from "../../watch/src/page-status.ts";
 import type {
   Reading,
   RouteReading,
@@ -109,8 +110,17 @@ test("an account is its worst window, a provider its best account, and an accoun
   assert.equal(candidate([route("a", [window(OK)], END, false)]), undefined);
 });
 
+/** How a level is published from what Watch reads: its own view builder, unless a test plants a fault. */
+type Publish = (reading: PageReading) => string | undefined;
+
+const watchLevel: Publish = (reading) =>
+  pageStatus(reading).providers[0]?.level;
+
 /** The level published after a run of closes, each with one account's balance, or lost (null). */
-const after = (balances: readonly (number | null)[]) => {
+const after = (
+  balances: readonly (number | null)[],
+  publish: Publish = watchLevel
+) => {
   const opened = END - 6 * HOUR;
   const history: Reading[] = balances.map((remaining, index) => {
     const at = END - (balances.length - 1 - index) * QUARTER;
@@ -127,21 +137,82 @@ const after = (balances: readonly (number | null)[]) => {
       routes: [route("a", windows, at, remaining !== null)],
     };
   });
-  return pageStatus({ history, incidents: [], now: END }).providers[0]?.level;
+  return publish({ history, incidents: [], now: END });
 };
 
 // Over this window, 999 left is ok and 100 left is tight at every close used here.
 const FULL = 999;
 const SHORT = 100;
 
+/** Where `publish` breaks the two-close rule: each case it gets wrong. */
+const twoCloseBreaks = (publish: Publish) =>
+  (
+    [
+      [[FULL, FULL, SHORT, FULL, FULL], "ok"],
+      [[FULL, FULL, SHORT, SHORT], "tight"],
+      [[FULL, FULL, SHORT], "ok"],
+      // Each replay starts at unknown: one close confirms nothing.
+      [[FULL], "unknown"],
+    ] as const
+  ).flatMap(([balances, expected]) => {
+    const got = after(balances, publish);
+    return got === expected
+      ? []
+      : [`${balances.join(",")}: ${got} not ${expected}`];
+  });
+
 test("a change needs two consecutive closes that agree: a single quarter that would change the level changes nothing", () => {
-  assert.equal(after([FULL, FULL, SHORT, FULL, FULL]), "ok");
-  assert.equal(after([FULL, FULL, SHORT, SHORT]), "tight");
-  assert.equal(after([FULL, FULL, SHORT]), "ok");
-  // Each replay starts at unknown: one close confirms nothing.
-  assert.equal(after([FULL]), "unknown");
+  assert.deepEqual(twoCloseBreaks(watchLevel), []);
+});
+
+// A planted fault: the candidate at the latest close, published without confirmation.
+const latestAlone: Publish = (reading) =>
+  projection(
+    "p",
+    reading.history.at(-1),
+    reading.now,
+    false,
+    new Map<string, number | null>()
+  ) ?? "unknown";
+
+test("caught by these rules: a level published from the latest close alone, without two agreeing closes", () => {
+  assert.notDeepEqual(twoCloseBreaks(latestAlone), []);
 });
 
 test("losing all usable evidence publishes unknown at once", () => {
   assert.equal(after([FULL, FULL, FULL, null]), "unknown");
+});
+
+// The replay cutoff, the second accepted residual of v1, measured as a tripwire: a level confirmed
+// ok, then a candidate alternating tight and ok at every close. Each read replays only the latest
+// 192 closes and starts at unknown, so once the last agreeing pair leaves the replay the level
+// turns unknown at once, at one close, without two closes agreeing on anything. Re-pinning this
+// after a change to Watch's rules is a privacy change to review.
+test("the replay cutoff, measured: an alternating candidate turns a confirmed level unknown at its 191st close", () => {
+  const first = END - 60 * HOUR;
+  const opened = first - 24 * HOUR;
+  const steady = 8;
+  const history: Reading[] = [];
+  const levels: (string | undefined)[] = [];
+  for (let close = 0; close < steady + 200; close += 1) {
+    const at = first + close * QUARTER;
+    const alternating = close >= steady && (close - steady) % 2 === 0;
+    const windows = [
+      {
+        ...window(alternating ? SHORT : FULL, at),
+        periodMs: 240 * HOUR,
+        resetAt: opened + 240 * HOUR,
+      },
+    ];
+    history.push({ at, regular: true, routes: [route("a", windows, at)] });
+    levels.push(watchLevel({ history, incidents: [], now: at }));
+  }
+  const turned = levels.findIndex(
+    (level, close) => close >= steady && level !== "ok"
+  );
+  assert.deepEqual(
+    [turned - steady, levels[turned], levels.at(-1)],
+    [190, "unknown", "unknown"],
+    "the replay cutoff now shows differently: re-pinning this is a privacy change to review"
+  );
 });
