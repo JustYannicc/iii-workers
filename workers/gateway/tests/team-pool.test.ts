@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { call, CallFailed, serve, testLayer } from "iii-effect";
 import { Reason, status } from "managed-contract/status";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { statusLive } from "../../pools/src/status.ts";
 import { teamPoolLive } from "../src/team/panel-pool.ts";
@@ -14,6 +14,7 @@ import {
 } from "../src/team/panels-contract.ts";
 import { notConfigured, TeamPool } from "../src/team/pending-sources.ts";
 import { calls } from "./differencing/drill.ts";
+import { CLOCKS, DAY, T, TEAMS } from "./differencing/pool.ts";
 import { configured, undecoded } from "./team-world.ts";
 
 type Answer = Effect.Effect<unknown, CallFailed>;
@@ -26,12 +27,13 @@ const worker = (
   override?: Answer
 ) => {
   const asked: string[] = [];
-  const source = statusLive({
-    status: {
-      draining: false,
-      probe: async () => await Promise.resolve(reason),
-    },
-  });
+  const holder = {
+    draining: false,
+    probe: async () => await Promise.resolve(reason),
+    members: TEAMS.t3,
+    activeRequests: 0,
+  };
+  const source = statusLive({ status: holder });
   const layer = serve(teamPoolLive, source).pipe(
     Layer.provide(pool),
     Layer.provideMerge(
@@ -48,7 +50,7 @@ const worker = (
       })
     )
   );
-  return { asked, layer };
+  return { asked, layer, holder };
 };
 
 const notReady = Layer.succeed(TeamPool, {
@@ -61,6 +63,14 @@ test("only the gateway page reads pool readiness", () => {
   assert.equal(internal, true);
   assert.equal(teamPool.readOnly, true);
   assert.equal(teamPool.callers, "app");
+});
+
+test("the wire input accepts only an empty object", () => {
+  const decode = Schema.decodeUnknownOption(teamPool.json.input);
+  assert.equal(decode({})._tag, "Some");
+  for (const invalid of [{ extra: 1 }, [], 1, null, ""]) {
+    assert.equal(decode(invalid)._tag, "None");
+  }
 });
 
 for (const reason of [undefined, ...Reason.literals]) {
@@ -81,26 +91,44 @@ for (const reason of [undefined, ...Reason.literals]) {
   });
 }
 
-test("case 27: no live counts or times at any clock, including membership changes", async () => {
+// The source only needs a probe and a drain flag. Give its holder extra
+// live state so accidentally returning it would expose counts or membership.
+test("case 27: no live counts or times reach the page as membership changes", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const reads = calls.filter(({ fn }) => fn === status.id);
   assert.equal(reads.length, 10);
-  const { layer, asked } = worker(undefined, configured);
-  const sent = await Effect.runPromise(
-    Effect.all(reads.map(({ input }) => call(undecoded(teamPool), input))).pipe(
-      Effect.provide(layer)
-    )
+  const clocks = new Map(CLOCKS);
+  clocks.set("membership-change-before", T - 3 * DAY - 1);
+  clocks.set("membership-change-after", T - 3 * DAY);
+  const { layer, asked, holder } = worker(undefined, configured);
+  await Effect.runPromise(
+    Effect.gen(function* readAtEachClock() {
+      for (const [index, { clock, input }] of reads.entries()) {
+        const at = clocks.get(clock);
+        assert.ok(at !== undefined, clock);
+        vi.setSystemTime(at);
+        holder.members =
+          clock === "membership-change-after" ? TEAMS.t3.slice(0, 2) : TEAMS.t3;
+        holder.activeRequests = index % 3;
+        const answer = yield* call(
+          undecoded(teamPool),
+          Schema.decodeUnknownSync(teamPool.json.input)(input)
+        );
+        assert.equal(
+          JSON.stringify(answer),
+          '{"protocol":1,"ready":true}',
+          clock
+        );
+      }
+    }).pipe(Effect.provide(layer))
   );
   assert.deepEqual(
     asked,
     reads.map(() => "{}")
   );
-  for (const [i, answer] of sent.entries()) {
-    assert.equal(
-      JSON.stringify(answer),
-      '{"protocol":1,"ready":true}',
-      reads[i]?.clock
-    );
-  }
 });
 
 test("no team settings means no source call", async () => {
