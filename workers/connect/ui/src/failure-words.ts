@@ -18,6 +18,10 @@ import type {
   WebNotReady,
   WebRouteState,
 } from "../../src/contracts.ts";
+import { amazonSignInPhrases } from "../../src/phrases/amazon-sign-in.ts";
+import { deviceSignInPhrases } from "../../src/phrases/device-sign-in.ts";
+import { pinSignInPhrases } from "../../src/phrases/pin-sign-in.ts";
+import { webAccountsPhrases } from "../../src/phrases/web-accounts.ts";
 import { SaidSpec } from "../../src/said-spec.ts";
 import type { Saying } from "../../src/said-spec.ts";
 
@@ -698,3 +702,81 @@ export const inWords = <A, E extends Failure, R>(
     ),
     Effect.catchDefect(() => Effect.fail(new SaidHere({ message: GENERIC })))
   );
+
+// The tab can fail without an account event. Only use local sentences and the name on
+// the row. The rendered reason from the attempt never reaches the page.
+const ATTEMPT = new Map<string, string>([
+  ...Object.entries(amazonSignInPhrases),
+  ...Object.entries(deviceSignInPhrases),
+  ...Object.entries(pinSignInPhrases),
+  ...Object.entries(webAccountsPhrases).filter(([key]) =>
+    key.startsWith("web-accounts.reason.")
+  ),
+  [
+    "sign-in.declined",
+    "Access to {{suite}} was declined. Try again to allow access.",
+  ],
+  [
+    "sign-in.redirect-mismatch",
+    "{{suite}} refused the callback address. Check the app's allowed redirect addresses.",
+  ],
+  [
+    "sign-in.no-identity",
+    "{{suite}} could not confirm which account signed in. Nothing was saved.",
+  ],
+  [
+    "sign-in.not-completed",
+    "{{suite}} did not complete the sign-in. Try again.",
+  ],
+  [
+    "sign-in.withheld",
+    "{{suite}} did not grant the access needed. Try again and allow access.",
+  ],
+  [
+    "sign-in.other-site",
+    "This account is already connected at another address.",
+  ],
+  [
+    "sign-in.wrong-person",
+    "Another {{suite}} account signed in. Sign out and try again.",
+  ],
+  [
+    "sign-in.already-connected",
+    "This {{suite}} account is already connected under another name.",
+  ],
+  [
+    "sign-in.renewal-lost",
+    "This account changed while you were signing in. Start again.",
+  ],
+  [
+    "sign-in.renew-no-store",
+    "This account no longer has a supported marketplace. Connect it again.",
+  ],
+  ["steps.ended", "This sign-in has ended. Start again."],
+  [
+    "steps.ended-elsewhere",
+    "This sign-in continued or stopped on another page. Start again here.",
+  ],
+  [
+    "steps.tab-gone",
+    "The sign-in page did not open in the Browser. Start again.",
+  ],
+  ["steps.qr-too-large", "The QR code was too large to display. Try again."],
+  ["steps.removed", "The {{suite}} account was removed."],
+  ["steps.refused", "{{suite}} did not finish the sign-in. Start again."],
+]);
+
+export const attemptWords = (key: string, name: string) => {
+  if (key === "sign-in.expired") {
+    return signInExpired(name);
+  }
+  const text = ATTEMPT.get(key);
+  if (text !== undefined) {
+    return text
+      .replaceAll("{{suite}}", () => name)
+      .replaceAll("{{service}}", () => name);
+  }
+  return (
+    PLAIN.get(key) ?? NAMED.get(key)?.(name, { args: {}, id: key }) ?? GENERIC
+  );
+};

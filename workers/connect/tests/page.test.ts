@@ -264,6 +264,7 @@ test("a sign-in asks connect for its link and opens it in a tab of its own, wait
   assert.deepEqual(registry.get(waitState).waiting, [
     {
       account: "main",
+      attempt: "example-attempt",
       name: "Todoist",
       suite: "todoist",
       retry: { kind: "sign-in", input: { service: "todoist" } },

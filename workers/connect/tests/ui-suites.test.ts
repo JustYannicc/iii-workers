@@ -422,8 +422,13 @@ test("a wait for an account not named yet ends with one connecting, not a check 
     waiting: [],
   });
   // Once connect has made the link, the wait is for that account.
-  assert.deepEqual(nameWaiting(waiting, "notes", "main"), [
-    { account: "main", name: "Notes", suite: "notes" },
+  assert.deepEqual(nameWaiting(waiting, "notes", "main", "example-attempt"), [
+    {
+      attempt: "example-attempt",
+      account: "main",
+      name: "Notes",
+      suite: "notes",
+    },
   ]);
 });
 
