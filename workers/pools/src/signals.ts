@@ -32,28 +32,42 @@ interface Snapshot {
   readonly rows: readonly Row[];
 }
 
-const inventoryStates = [
-  "scheduled_inventory_available",
-  "scheduled_inventory_unavailable",
-  "scheduled_inventory_skipped",
-] as const satisfies readonly WriterCondition[];
-const samplingStates = [
-  "sampling_off",
-  "sampling_snapshot_only",
-  "sampling_expected",
-] as const satisfies readonly WriterCondition[];
-const reconciliationStates = [
-  "reconciliation_required_codex",
-  "reconciliation_required_claude",
-  "reconciliation_required_gemini_api",
-] as const satisfies readonly WriterCondition[];
-// A member of a group replaces the previous state of that group.
-// Reconciliation is independent for each provider. Other codes are events.
-const groups: readonly (readonly WriterCondition[])[] = [
-  inventoryStates,
-  samplingStates,
-  ...reconciliationStates.map((code) => [code]),
-];
+// State groups are mirrored in the Python reader's closed validator.
+const stateGroups = [
+  [
+    "scheduled_inventory_available",
+    "scheduled_inventory_unavailable",
+    "scheduled_inventory_skipped",
+  ],
+  [
+    "sampling_off",
+    "sampling_snapshot_only",
+    "sampling_expected",
+    "sampling_mode_unconfirmed",
+  ],
+  ["reconciliation_required_codex"],
+  ["reconciliation_required_claude"],
+  ["reconciliation_required_gemini_api"],
+  [
+    "sampler_starting",
+    "sampler_started",
+    "sampler_restarted",
+    "sampler_waiting",
+    "sampler_sampling",
+    "sampler_spawn_failed",
+    "sampler_thread_stopped",
+  ],
+  [
+    "snapshot_not_ready",
+    "snapshot_disabled_or_unavailable",
+    "inventory_unavailable",
+    "capture_unconfirmed",
+    "recorded",
+  ],
+  ["quota_policy_permission_denied", "quota_policy_authorized"],
+  ["current", "expires_soon", "expired", "not_yet_valid", "invalid"],
+] as const satisfies readonly (readonly WriterCondition[])[];
+const groups: readonly (readonly WriterCondition[])[] = stateGroups;
 const groupFor = new Map<WriterCondition, readonly WriterCondition[]>();
 for (const group of groups) {
   for (const code of group) {
