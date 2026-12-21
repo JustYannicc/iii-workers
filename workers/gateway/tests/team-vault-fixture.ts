@@ -115,6 +115,7 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   let current = envelope();
   let swaps = 0;
   let pause = false;
+  let metadataUntilPause = 0;
   const calls: string[] = [];
   const events: unknown[] = [];
   const backend = testLayer({
@@ -156,13 +157,21 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
           )(payload)
             ? "pool.two"
             : name;
-          return Effect.succeed({
+          const result = Effect.succeed({
             name: record,
             ref: `secret://${record}`,
             store: "vault",
             backend: "fixture",
             consumers: ["pools"],
           });
+          metadataUntilPause -= 1;
+          if (metadataUntilPause === 0) {
+            return Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.andThen(result)
+            );
+          }
+          return result;
         }
         case "secrets::resolve": {
           if (stall) {
@@ -209,6 +218,10 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
     },
     entered,
     resume,
+    pauseBeforeSwap: () => {
+      // The first metadata check precedes reservation. The second follows it.
+      metadataUntilPause = 2;
+    },
     pause: () => {
       pause = true;
     },

@@ -16,6 +16,7 @@ import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import type { AccountAudit, VaultOperation } from "./account-audit.ts";
 import { DrainTimeout, RefreshDrain } from "./account-drain.ts";
+import { refreshContinuations } from "./refresh-continuation.ts";
 import { probeReads } from "./vault-probes.ts";
 import {
   denied,
@@ -75,7 +76,11 @@ interface VaultOptions extends VaultPolicy {
 
 type Options = VaultOptions &
   (
-    | { readonly consumer: "pools"; readonly run: PoolRuntime["run"] }
+    | {
+        readonly consumer: "pools";
+        readonly run: PoolRuntime["run"];
+        readonly stopping: () => boolean;
+      }
     | { readonly consumer?: "gateway" }
   );
 
@@ -159,6 +164,15 @@ const auditedSwap = (
         !payloadsOffTraces()
       ) {
         return "denied" as const;
+      }
+      // A reservation can outlive the request that started it or spend the
+      // entire drain waiting on a slot. This is the last check before CAS.
+      if (
+        step === "claim" &&
+        options.consumer === "pools" &&
+        (options.stopping() || disconnected?.aborted === true)
+      ) {
+        return "abandoned" as const;
       }
       const result = yield* call(
         replace,
@@ -330,12 +344,38 @@ const operationOf = (request: IncomingMessage, expected: string) => {
   return Effect.succeed({ operation, step, retry } as const);
 };
 
+// Parse and authenticate the second message without reopening admission.
+// Only a live, matching claim can consume it. No other request can run here.
+const submitCommit = (
+  request: IncomingMessage,
+  token: Buffer,
+  rotations: ReturnType<typeof refreshContinuations>,
+  disconnected: AbortSignal
+) =>
+  Effect.gen(function* receiveCommit() {
+    const { account, expected, value } = yield* Effect.tryPromise({
+      try: async () => await parse(request, token),
+      catch: denied,
+    }).pipe(Effect.timeout(15_000));
+    const { step } = yield* operationOf(request, expected);
+    if (
+      step !== "commit" ||
+      request.headers["x-pool-probe"] !== undefined ||
+      !isEnvelope(value) ||
+      disconnected.aborted
+    ) {
+      return yield* Effect.fail(denied());
+    }
+    return yield* rotations.submit(account, expected, { value, disconnected });
+  });
+
 const respond = (
   options: Options,
   token: Buffer,
   request: IncomingMessage,
   probes: ReturnType<typeof probeReads>,
   claims: ReturnType<typeof refreshClaims>,
+  rotations: ReturnType<typeof refreshContinuations>,
   response: ServerResponse,
   disconnected: AbortSignal
 ) =>
@@ -388,13 +428,33 @@ const respond = (
       claims.forget(account);
       return yield* change;
     }
-    if (options.consumer !== "pools" || !options.snapshot) {
+    if (options.consumer !== "pools") {
       return retry === undefined
         ? yield* change
         : yield* Effect.fail(new DrainTimeout());
     }
+    if (options.stopping()) {
+      return yield* Effect.fail(denied());
+    }
     const claim = yield* claims.prepare(account, expected, retry, response);
-    return yield* change.pipe(Effect.provideService(RefreshDrain, claim));
+    yield* change.pipe(
+      Effect.provideService(RefreshDrain, {
+        ...claim,
+        stopping: options.stopping,
+      })
+    );
+    claims.forget(account);
+    return yield* rotations.hold(account, value, response, (replacement) =>
+      options.check.pipe(
+        Effect.andThen(
+          changeRecord(options, "refresh", "commit", replacement.disconnected, {
+            account,
+            expected: value,
+            value: replacement.value,
+          })
+        )
+      )
+    );
   }).pipe(options.consumer === "pools" ? options.run : identity);
 
 // Retiring a service slot invalidates only its encrypted activation, never
@@ -462,6 +522,7 @@ export const serveVault = (options: Options) =>
     const context = yield* Effect.context<IIIWorker>();
     const probes = probeReads(options);
     const claims = refreshClaims(options);
+    const rotations = refreshContinuations();
     const policy = Effect.gen(function* verifyRecords() {
       yield* options.check;
       yield* Effect.forEach(
@@ -493,15 +554,20 @@ export const serveVault = (options: Options) =>
             });
             // Bound the entire plain read, including admission and all record
             // checks. Probe tickets and journalled writes have their own bounds.
-            const response = respond(
-              options,
-              token,
-              req,
-              probes,
-              claims,
-              res,
-              peer.signal
-            );
+            const response =
+              options.consumer === "pools" &&
+              req.headers["x-pool-step"] === "commit"
+                ? submitCommit(req, token, rotations, peer.signal)
+                : respond(
+                    options,
+                    token,
+                    req,
+                    probes,
+                    claims,
+                    rotations,
+                    res,
+                    peer.signal
+                  );
             const plain =
               req.headers["x-pool-operation"] === undefined &&
               req.headers["x-pool-probe"] === undefined;
@@ -513,11 +579,18 @@ export const serveVault = (options: Options) =>
                 ),
                 Effect.matchCause({
                   onFailure: () => {
+                    if (res.writableEnded || res.destroyed) {
+                      return;
+                    }
                     res.writeHead(403);
                     res.end();
                   },
                   onSuccess: (answer) => {
-                    if (signal?.aborted !== true && !res.destroyed) {
+                    if (
+                      signal?.aborted !== true &&
+                      !res.destroyed &&
+                      !res.writableEnded
+                    ) {
                       if (answer === notRotated) {
                         res.writeHead(409, {
                           "content-type": "application/json",
