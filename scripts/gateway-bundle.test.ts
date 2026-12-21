@@ -68,6 +68,9 @@ test("type imports, dependency names and unrelated packages stay allowed", async
 for (const file of [
   "node_modules/@iii-workers/pools-tools/index.js",
   "packages/managed-contract/src/index.ts",
+  "packages/health-contract/src/runtime.ts",
+  "node_modules/managed-contract/src/extra.ts",
+  "node_modules/health-contract/src/extra.ts",
   "workers/pools/src/index.ts",
   "workers/gateway/src/team/managed-recovery.ts",
   "workers/gateway/src/team/runtime.ts",
@@ -87,3 +90,44 @@ for (const file of [
     );
   });
 }
+
+const contractInput = async (sourcefile: string, contents: string) =>
+  await build({
+    bundle: true,
+    format: "esm",
+    logLevel: "silent",
+    plugins: [gatewayBundle],
+    stdin: {
+      contents,
+      sourcefile,
+      resolveDir: path.dirname(path.resolve(sourcefile)),
+    },
+    write: false,
+  });
+
+for (const file of [
+  "packages/managed-contract/src/routes.ts",
+  "packages/managed-contract/src/status.ts",
+  "packages/health-contract/src/view.ts",
+  "packages/health-contract/src/status.ts",
+  "packages/health-contract/src/status-unavailable.ts",
+]) {
+  test(`${file} is allowed but cannot bring Watch along`, async () => {
+    const clean = await contractInput(file, "export const value = 1");
+    assert.equal(clean.errors.length, 0);
+    await assert.rejects(
+      contractInput(
+        file,
+        'export { StatusView } from "../../../workers/watch/src/report.ts"'
+      ),
+      /workers\/watch\/src\/report\.ts/u
+    );
+  });
+}
+
+test("a contract left external would hide its dependencies", async () => {
+  await assert.rejects(
+    bundle('import("health-contract/view")', ["health-contract"]),
+    /health-contract\/view/u
+  );
+});
