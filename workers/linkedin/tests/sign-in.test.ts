@@ -6,7 +6,7 @@
 // run the same way, each on a session of its own.
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 import {
   call,
   CurrentInvocation,
@@ -15,12 +15,13 @@ import {
   testLayer,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { afterAll, test } from "vitest";
-import { listAccounts, register, signIn } from "web-sessions/contracts";
+import { afterAll, onTestFinished as afterThisTest, test } from "vitest";
+import { check, listAccounts, register, signIn } from "web-sessions/contracts";
 import { signInResultsLayer } from "web-sessions/testing";
 
 // oxlint-disable-next-line import/no-relative-packages -- the kit's own functions, run here as on an engine
 import {
+  checkLive,
   listAccountsLive,
   signInLive,
 } from "../../web-sessions/src/account-functions.ts";
@@ -107,10 +108,18 @@ interface SignInAs {
   readonly again?: true;
 }
 
+type Listed = (typeof listAccounts.output.Type)["accounts"][number];
+
+/** Whether the sign-in `id` has ended: web-sessions lists its outcome on the account. */
+const doneIn = (accounts: readonly Listed[], id: string) =>
+  accounts.some((a) => a.sign_ins?.some((s) => s.id === id) === true);
+
 /**
- * LinkedIn registered by its worker on one engine's state, seen by each worker in turn: `signIn`
- * signs an account in as connect starts it (Connect, then Add another LinkedIn account, each with
- * the name the person typed) and answers the account once that sign-in, by its id, has ended.
+ * LinkedIn registered by its worker on one engine: one state, one session store, one browser and
+ * one record of sign-in outcomes, built once and seen by each worker in turn. `signIn` signs an
+ * account in as connect starts it (Connect, then Add another LinkedIn account, each with the name
+ * the person typed) and answers the account once that sign-in, by its id, has ended; `signInAll`
+ * starts several side by side and waits for them together.
  */
 const linkedInOn = async (
   origin = site.origin,
@@ -134,28 +143,33 @@ const linkedInOn = async (
   const state = memoryState();
   const sessions = memorySessions();
   const secrets = fakeSecrets(new Map());
+  // web-sessions' own services, built once, as one worker process holds them on an engine: its
+  // record of sign-in outcomes among them, which every sign-in of the test reads.
+  const kit = ManagedRuntime.make(
+    Layer.mergeAll(
+      browser.layer,
+      sessions,
+      signInResultsLayer,
+      kitSettings.of(kitDefaults),
+      // As shipped: Connect manages accounts.
+      Layer.succeed(Operator)({
+        handOver: {},
+        managers: ["connect"],
+        owners: {},
+      })
+    )
+  );
+  afterThisTest(kit.dispose);
+  const services = Layer.succeedContext(await kit.context());
   const as =
     (name: string) =>
     async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
       await Effect.runPromise(
         asWorker(effect, name).pipe(
           Effect.provide(
-            serve(registerLive, signInLive, listAccountsLive).pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  browser.layer,
-                  sessions,
-                  paceWith(0),
-                  signInResultsLayer,
-                  kitSettings.of(kitDefaults),
-                  // As shipped: Connect manages accounts.
-                  Layer.succeed(Operator)({
-                    handOver: {},
-                    managers: ["connect"],
-                    owners: {},
-                  })
-                )
-              ),
+            serve(registerLive, signInLive, listAccountsLive, checkLive).pipe(
+              // Pacing is kept in the engine's state, which every run shares already.
+              Layer.provide(Layer.merge(services, paceWith(0))),
               Layer.provideMerge(testLayer({ intercept: secrets, name, state }))
             )
           )
@@ -166,46 +180,83 @@ const linkedInOn = async (
   );
   const list = async () =>
     await as("connect")(call(listAccounts, { site: "linkedin" }));
+  const checkOf = async (account: string) =>
+    await as("connect")(call(check, { account, site: "linkedin" }));
+
+  /** Starts one sign-in, answering its id and the session the account had before it. */
+  const start = (account: string, again: true | undefined) =>
+    Effect.gen(function* starts() {
+      const had = structuredClone(sessions.kept.get(`linkedin/${account}`));
+      const input: typeof signIn.input.Type = { account, site: "linkedin" };
+      const started = yield* call(
+        signIn,
+        again === true ? { ...input, again } : input
+      );
+      assert.equal(started.state, "signing_in");
+      assert.ok(started.sign_in_id !== undefined);
+      return { account, had, id: started.sign_in_id };
+    });
+
+  /** The account once its sign-in ended, checked against that sign-in's own outcome and store. */
+  const ended = (
+    accounts: readonly Listed[],
+    { account, had, id }: Effect.Success<ReturnType<typeof start>>
+  ) => {
+    const found = accounts.find((a) => a.account === account);
+    assert.ok(found !== undefined);
+    const outcome = found.sign_ins?.find((s) => s.id === id);
+    assert.deepEqual(
+      { state: outcome?.state, why: outcome?.why },
+      { state: found.state, why: found.why }
+    );
+    const kept = sessions.kept.get(`linkedin/${account}`);
+    if (found.state === "connected") {
+      assert.ok(kept !== undefined);
+    } else {
+      // A sign-in that does not connect saves nothing: what was stored before stays as it was.
+      assert.deepEqual(kept, had);
+    }
+    return found;
+  };
+
   const signInAs = async (
     account: string,
     { submits = true, confirmed = true, again }: SignInAs = {}
   ) => {
+    // What every tab's person does: the tests that sign in side by side all have them sign in.
     browser.person = person(submits, confirmed);
-    const had = sessionOf(sessions, account);
     return await as("connect")(
       Effect.gen(function* signsIn() {
-        const input: typeof signIn.input.Type = { account, site: "linkedin" };
-        const started = yield* call(
-          signIn,
-          again === true ? { ...input, again } : input
-        );
-        assert.equal(started.state, "signing_in");
-        assert.ok(started.sign_in_id !== undefined);
+        const begun = yield* start(account, again);
         const seen = yield* until(
           `${account}'s sign-in to end`,
           call(listAccounts, { site: "linkedin" }),
-          (found) =>
-            found.accounts.some(
-              (a) =>
-                a.account === account &&
-                a.sign_ins?.some((s) => s.id === started.sign_in_id) === true
-            )
+          (found) => doneIn(found.accounts, begun.id)
         );
-        const found = seen.accounts.find((a) => a.account === account);
-        // A session is kept once the person connected; one that does not connect saves none,
-        // so an account signed in before keeps the session it had.
-        assert.equal(
-          sessionOf(sessions, account) !== undefined,
-          found?.state === "connected" || had !== undefined
-        );
-        if (found?.state !== "connected") {
-          assert.equal(sessionOf(sessions, account), had);
-        }
-        return found;
+        return ended(seen.accounts, begun);
       })
     );
   };
-  return { list, sessions, signIn: signInAs };
+
+  const signInAll = async (accounts: readonly string[]) => {
+    browser.person = person(true, true);
+    return await as("connect")(
+      Effect.gen(function* signsInAll() {
+        const begun = yield* Effect.forEach(
+          accounts,
+          (account) => start(account, undefined),
+          { concurrency: "unbounded" }
+        );
+        const seen = yield* until(
+          "every sign-in to end",
+          call(listAccounts, { site: "linkedin" }),
+          (found) => begun.every((b) => doneIn(found.accounts, b.id))
+        );
+        return begun.map((b) => ended(seen.accounts, b));
+      })
+    );
+  };
+  return { check: checkOf, list, sessions, signIn: signInAs, signInAll };
 };
 
 /** The first account, signed in by the person as connect starts it, once its sign-in ended. */
@@ -320,13 +371,16 @@ test("a browser failure after submitting the form reports a server problem witho
 test("Reconnect replaces a connected account's session, and only when the person asks for it", async () => {
   const linkedIn = await linkedInOn();
   const signedIn = await linkedIn.signIn("main");
-  assert.equal(signedIn?.state, "connected");
+  assert.equal(signedIn.state, "connected");
   const first = sessionOf(linkedIn.sessions, "main");
   assert.ok(first !== undefined);
-  await assert.rejects(linkedIn.signIn("main"), { _tag: "NotAllowed" });
+  await assert.rejects(linkedIn.signIn("main"), {
+    _tag: "NotAllowed",
+    reason: /already connected/u,
+  });
   assert.equal(sessionOf(linkedIn.sessions, "main"), first);
   const again = await linkedIn.signIn("main", { again: true });
-  assert.equal(again?.state, "connected", again?.why);
+  assert.equal(again.state, "connected", again.why);
   const second = sessionOf(linkedIn.sessions, "main");
   assert.ok(second !== undefined);
   assert.notEqual(second, first);
@@ -342,23 +396,23 @@ test("each account added keeps its own session, and Reconnect of one leaves the 
     await linkedIn.signIn("recruiting"),
   ];
   assert.deepEqual(
-    added.map((a) => a?.state),
+    added.map((a) => a.state),
     ["connected", "connected", "connected"]
   );
   const before = names.map((name) => sessionOf(linkedIn.sessions, name));
   assert.equal(new Set(before).size, names.length);
 
   const work = await linkedIn.signIn("work", { again: true });
-  assert.equal(work?.state, "connected", work?.why);
+  assert.equal(work.state, "connected", work.why);
   const recruiting = await linkedIn.signIn("recruiting", {
     again: true,
     submits: false,
   });
-  assert.equal(recruiting?.why, "signed_out");
+  assert.equal(recruiting.why, "signed_out");
 
+  // main untouched; work on its new session; recruiting, whose Reconnect was not finished,
+  // still holding the session it had (the helper holds that it saved nothing).
   const after = names.map((name) => sessionOf(linkedIn.sessions, name));
-  // main untouched; work on its new session; recruiting, whose Reconnect was not finished, still
-  // holding the one it had, which web-sessions refuses to use until the person signs in again.
   assert.equal(after[0], before[0]);
   assert.notEqual(after[1], before[1]);
   assert.equal(after[2], before[2]);
@@ -367,6 +421,12 @@ test("each account added keeps its own session, and Reconnect of one leaves the 
     Object.fromEntries(listed.accounts.map((a) => [a.account, a.state])),
     { main: "connected", recruiting: "needs_person", work: "connected" }
   );
+  // The sessions left in place still work on LinkedIn after a sibling's Reconnect.
+  const checked = [await linkedIn.check("main"), await linkedIn.check("work")];
+  assert.deepEqual(
+    checked.map((a) => a.state),
+    ["connected", "connected"]
+  );
 });
 
 test("a hundred accounts signed in side by side each keep a session of their own", async () => {
@@ -374,10 +434,8 @@ test("a hundred accounts signed in side by side each keep a session of their own
   const names = Array.from({ length: 100 }, (_, i) =>
     i === 0 ? "main" : `account-${i + 1}`
   );
-  const signedIn = await Promise.all(
-    names.map(async (name) => await linkedIn.signIn(name))
-  );
-  assert.ok(signedIn.every((a) => a?.state === "connected"));
+  const signedIn = await linkedIn.signInAll(names);
+  assert.ok(signedIn.every((a) => a.state === "connected"));
   const kept = names.map((name) => sessionOf(linkedIn.sessions, name));
   assert.equal(new Set(kept).size, names.length);
   const listed = await linkedIn.list();
