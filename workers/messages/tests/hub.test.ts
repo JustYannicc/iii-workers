@@ -131,6 +131,22 @@ const FROM = `${ME} (alpha:acc)`;
 /** While `now`, the stand-in backends' accounts lists fail, as a backend that cannot say. */
 const accountsDown = { now: false };
 const contactId = "cccccccc-1111-4000-8000-333333333333";
+const unnamedPhone = "+15550123";
+const byPhone = { id: "phone-contact", name: contactId, phone: unnamedPhone };
+const byName = { id: "named-contact", name: "A Contact" };
+
+const directory = (query: string) => {
+  if (query === unnamedPhone) {
+    return [byPhone];
+  }
+  if (query === byName.name) {
+    return [byName];
+  }
+  return query === "@unlisted"
+    ? [{ id: contactId, name: contactId }]
+    : [{ id: "ada", name: "Ada" }];
+};
+
 const me = { id: "me", is_self: true, name: "Me" };
 const signalId = "aaaaaaaa-0000-4000-8000-111111111111";
 const signalUser = `@signal_${signalId}:example.org`;
@@ -299,10 +315,7 @@ const backend = (name: string, failing = false) => {
     implement(
       b.people,
       seen(b.people.id, (input: { query: string }) => ({
-        people:
-          input.query.toLowerCase() === contactId
-            ? [{ id: contactId, name: contactId }]
-            : [{ id: "ada", name: "Ada" }],
+        people: directory(input.query),
       }))
     ),
     implement(
@@ -1615,7 +1628,7 @@ test("UUID labels distinguish recipients on every network and leave quoted conte
   assert.ok(!signal.summary.includes(signalId), signal.summary);
   assert.equal(
     whatsapp.summary,
-    `Send "hello", in chat alpha:room (a WhatsApp contact, WhatsApp, from ${FROM}, seen by WhatsApp user #69b26a8a71ab on example.org)`
+    `Send "hello", in chat alpha:room (a WhatsApp contact, WhatsApp, from ${FROM}, seen by @signal_#69b26a8a71ab:example.org)`
   );
   assert.equal(x.summary, whatsapp.summary.replaceAll("WhatsApp", "X"));
   assert.ok(
@@ -1851,17 +1864,59 @@ const writeCase = <I>(
 const asAda = { account: "alpha:acc", from: FROM, network: "WhatsApp" };
 const adaNamed = { id: "ada", name: "Ada" };
 
+for (const [query, expected] of [
+  [unnamedPhone, byPhone],
+  [byName.name, byName],
+] as const) {
+  test(`starting a chat reuses the directory lookup for ${expected.id} without id search`, async () => {
+    gate.clear();
+    const { result } = await run(
+      call(contracts.peopleSearch, { account: asAda.account, query })
+    );
+    assert.ok(result._tag === "Success");
+    const [found] = result.success.people;
+    assert.equal(found?.id, expected.id);
+    assert.equal(
+      found.name_lookup,
+      expected === byPhone ? unnamedPhone : undefined
+    );
+    assert.ok(!found.name.includes(contactId));
+    const input = { ...asAda, person: found };
+    gate.allow(contracts.chatsStart, input, "s_1");
+    const started = await run(
+      call(contracts.chatsStart, input, fromSession),
+      asHarness
+    );
+    assert.equal(
+      started.result._tag,
+      "Success",
+      JSON.stringify(started.result)
+    );
+    const { name_lookup: _query, ...plain } = found;
+    assert.deepEqual(asked.find((each) => each.id.endsWith("::start"))?.input, {
+      account: "acc",
+      person: plain,
+    });
+    assert.ok(!eventText(started.events).includes(query));
+    assert.equal(reached("::start"), 1);
+    assert.deepEqual(
+      asked.find((each) => each.id.endsWith("::people::search"))?.input,
+      { account: "acc", query }
+    );
+  });
+}
+
 test("a search result with only a UUID supplies a usable name for starting a chat", async () => {
   gate.clear();
   const { result } = await run(
-    call(contracts.peopleSearch, { account: asAda.account, query: contactId })
+    call(contracts.peopleSearch, { account: asAda.account, query: "@unlisted" })
   );
   assert.ok(result._tag === "Success");
   const [person] = result.success.people;
   assert.equal(person?.id, contactId);
   const input = {
     ...asAda,
-    person: { id: person.id, name: person.name ?? "a contact" },
+    person,
   };
   gate.allow(contracts.chatsStart, input, "s_1");
   const started = await run(

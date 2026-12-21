@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { NamedContact } from "./contracts.ts";
 import type { Chat, Person } from "./model.ts";
 
 export const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu;
@@ -36,10 +37,16 @@ export const personLabel = (person: Person): Person => {
   return identity;
 };
 
-/** A search result must supply the name a write will check, even for an id-only contact. */
-export const UNNAMED = "a contact";
-export const directoryName = (person: Person, fallback = UNNAMED) =>
-  displayName(person.name, person.id) ?? fallback;
+/** Only a generated name needs the original directory query to find the person again. */
+export const directoryEntry = (
+  person: Person,
+  query: string
+): Person & NamedContact => {
+  const name = displayName(person.name, person.id);
+  return name === undefined
+    ? { ...person, name: "a contact", name_lookup: query }
+    : { ...person, name };
+};
 
 export const clipped = (words: string, most: number) => {
   // Code points, as approval-gate counts them.

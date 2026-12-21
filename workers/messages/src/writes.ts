@@ -47,11 +47,26 @@ import {
   withoutShown,
 } from "./write.ts";
 
-/** Everyone a write about a group's members names. */
-const everyoneNamed = (input: {
-  readonly add?: readonly { readonly id: string; readonly name: string }[];
-  readonly remove?: readonly { readonly id: string; readonly name: string }[];
-}) => [...(input.add ?? []), ...(input.remove ?? [])];
+const withoutLookup = <P extends { readonly name_lookup?: string }>({
+  name_lookup: _lookup,
+  ...person
+}: P) => person;
+
+type MemberChanges = typeof chatsMembers.input.Type;
+const everyoneNamed = (input: MemberChanges) => [
+  ...(input.add ?? []),
+  ...(input.remove ?? []),
+];
+const membersForBackend = (input: MemberChanges) => {
+  const members = { ...input };
+  if (input.add !== undefined) {
+    members.add = input.add.map(withoutLookup);
+  }
+  if (input.remove !== undefined) {
+    members.remove = input.remove.map(withoutLookup);
+  }
+  return members;
+};
 
 export const sendLive = implement(send, (input) =>
   Effect.gen(function* sending() {
@@ -106,7 +121,7 @@ export const membersLive = implement(chatsMembers, (input) =>
   Effect.gen(function* changingMembers() {
     yield* requirePersonApproval(chatsMembers);
     return yield* plainInChat(
-      input,
+      membersForBackend(input),
       (b) => b.members,
       "others",
       everyoneNamed(input)
@@ -117,7 +132,7 @@ export const adminsLive = implement(chatsAdmins, (input) =>
   Effect.gen(function* changingAdmins() {
     yield* requirePersonApproval(chatsAdmins);
     return yield* plainInChat(
-      input,
+      membersForBackend(input),
       (b) => b.admins,
       "others",
       everyoneNamed(input)
@@ -170,11 +185,13 @@ export const startLive = implement(chatsStart, (input) =>
     log.set({ messages: { first_message: input.text !== undefined } });
     yield* requirePersonApproval(chatsStart);
     const { person } = input;
-    const named =
-      person.id === undefined ? [] : [{ id: person.id, name: person.name }];
+    const named = person.id === undefined ? [] : [{ ...person, id: person.id }];
     const { answer, backend } = yield* asAccount(
       input,
-      Effect.succeed(withoutNetwork(input)),
+      Effect.succeed({
+        ...withoutNetwork(input),
+        person: withoutLookup(input.person),
+      }),
       (b) => b.start,
       named
     );
@@ -193,7 +210,10 @@ export const createLive = implement(chatsCreate, (input) =>
     yield* requirePersonApproval(chatsCreate);
     const { answer, backend } = yield* asAccount(
       input,
-      Effect.succeed(withoutNetwork(input)),
+      Effect.succeed({
+        ...withoutNetwork(input),
+        people: input.people.map(withoutLookup),
+      }),
       (b) => b.create,
       input.people
     );
@@ -234,7 +254,10 @@ export const blockLive = implement(peopleBlock, (input) =>
     yield* requirePersonApproval(peopleBlock);
     return yield* asAccount(
       input,
-      Effect.succeed(withoutNetwork(input)),
+      Effect.succeed({
+        ...withoutNetwork(input),
+        person: withoutLookup(input.person),
+      }),
       (b) => b.block,
       [input.person]
     ).pipe(Effect.map(answerOf));

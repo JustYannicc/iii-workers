@@ -28,7 +28,7 @@ import {
 import { BACKEND } from "./http.ts";
 import { bridgeOf, Machine } from "./machine.ts";
 import { download, event, messages, searchRooms } from "./matrix.ts";
-import { accountOf, chatOf, namesOf, networkName } from "./portals.ts";
+import { accountOf, chatOf, namesOf } from "./portals.ts";
 import { settings } from "./settings.ts";
 import {
   everyKeptLogin,
@@ -318,11 +318,9 @@ export const peopleLive = implement(people, (input) =>
         const phone = each.identifiers
           ?.find((one) => one.startsWith("tel:"))
           ?.slice("tel:".length);
-        if (each.name !== undefined) {
-          person.name =
-            displayName(each.name, person.id, each.id) ??
-            phone ??
-            `a ${networkName(parts.network)} contact`;
+        const name = displayName(each.name, person.id, each.id);
+        if (name !== undefined) {
+          person.name = name;
         }
         if (phone !== undefined) {
           person.phone = phone;
