@@ -2354,7 +2354,7 @@ export const KeeperReason = Schema.Literals([
 
 /**
  * `connect::keeper::status`: where iii's secrets worker keeps the values of new keys, and whether
- * that keeper works, for the Connections page's first row. It answers on any engine: the server's
+ * that keeper works, for the Connections page. It answers on any engine: the server's
  * own store, 1Password through the onepassword worker, or another worker. Counts only: never a
  * value, never a secret's name.
  */
@@ -2392,6 +2392,26 @@ export const keeperStatus = defineFunction({
       description:
         "Where the secrets worker keeps new values: server (its own store), onepassword, other (another worker), or unknown when its settings could not be read.",
     }),
+    kept_in_onepassword: Schema.optionalKey(
+      Schema.Int.annotate({
+        description:
+          "Existing keys held by 1Password when it is not the known destination for new keys.",
+      })
+    ),
+    vault: Schema.optionalKey(
+      Schema.Struct({
+        state: Schema.Literals(["working", "needs_attention", "cant_check"]),
+        reason: Schema.optionalKey(KeeperReason),
+      }).annotate({
+        description:
+          "Separate 1Password availability when the keeper is different or unknown.",
+      })
+    ),
+    vault_configuration_id: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description: "The unique 1Password settings form, when known.",
+      })
+    ),
     kept_on_server: Schema.optionalKey(
       Schema.Int.annotate({
         description:
@@ -2417,7 +2437,7 @@ export const keeperStatus = defineFunction({
       "cant_check",
     ]).annotate({
       description:
-        "working; not_in_use (the server keeps new keys while 1Password answers); needs_attention (1Password turned something down, with reason); cant_check (1Password not answering or rate-limited, another keeper, or settings unreadable).",
+        "working; not_in_use (legacy answer confirming 1Password access only); needs_attention (1Password turned something down, with reason); cant_check (1Password not answering or rate-limited, another keeper, or settings unreadable).",
     }),
   }),
   readOnly: true,

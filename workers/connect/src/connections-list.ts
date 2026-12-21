@@ -5,7 +5,7 @@ import { call, connectionsContract, EvlogLogger, implement } from "iii-effect";
 
 import { workersList } from "./callees.ts";
 import { listConnections } from "./contracts.ts";
-import { onePasswordAvailability } from "./keeper.ts";
+import { onePasswordAvailability, vaultSettings } from "./keeper.ts";
 import { say } from "./said.ts";
 import { RUNNING } from "./service-owners.ts";
 import { StockConnections } from "./stock-connections.ts";
@@ -33,9 +33,17 @@ const declaration = (worker: string) =>
       ...Struct.pick(declared, ["name", "needs", "settings"]),
       worker,
     };
-    return worker === "onepassword"
-      ? { ...row, status: yield* onePasswordStatus }
-      : row;
+    if (worker !== "onepassword") {
+      return row;
+    }
+    const [status, destination] = yield* Effect.all(
+      [
+        onePasswordStatus,
+        declared.settings === undefined ? vaultSettings : Effect.succeed({}),
+      ],
+      { concurrency: 2 }
+    );
+    return { ...row, ...destination, status };
   });
 
 export const listConnectionsLive = implement(listConnections, () =>

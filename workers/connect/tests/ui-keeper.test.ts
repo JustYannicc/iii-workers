@@ -1,7 +1,3 @@
-// The page's first row (ui/src/keeper.ts) over an in-memory console client: the page reads
-// connect::keeper::status with nothing asked, Check now asks it with fresh, and the row then shows
-// what the check answered. Every state's words are pinned here, and each passes the page's
-// sentence rule: no machinery, no worker, no secret's name.
 import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
@@ -12,31 +8,14 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
 import {
-  ACCESS_FROM,
-  CHECK_FAILED,
   CHECK_NOW,
   checkKeeper,
-  ELSEWHERE,
-  KEEPER_TITLE,
   keeperRead,
-  keeperRow,
   keeperShown,
-  NEEDS_ATTENTION_WORDS,
-  NOT_ANSWERING,
-  NOT_IN_USE,
-  NOT_KNOWN,
-  NOT_READ,
-  olderLine,
-  ON_SERVER,
-  ONEPASSWORD_TITLE,
-  RATE_LIMITED,
-  SERVICE_ACCOUNTS_URL,
-  UNREACHABLE,
-  UNTIL_FIXED,
-  WORKING,
+  vaultStatus,
+  withVault,
 } from "../ui/src/keeper.ts";
 import type { KeeperAnswer } from "../ui/src/keeper.ts";
-import { pageSourceTexts } from "./page-source-sentences.ts";
 import { brokenRule } from "./sentence-rule.ts";
 
 /** Waits until an atom's call has answered or failed. */
@@ -59,7 +38,7 @@ const ATTENTION_REASONS = [
   "vault_ambiguous",
   "vault_not_found",
   "vault_not_set",
-] as const satisfies readonly (keyof typeof NEEDS_ATTENTION_WORDS)[];
+] as const;
 
 const SERVER: KeeperAnswer = {
   keeper: "server",
@@ -101,8 +80,7 @@ test("the page reads where keys are kept asking nothing new, and Check now asks 
   await settled(registry, keeperRead);
   const current = registry.get(keeperShown);
   assert.deepEqual(current._tag === "Success" ? current.value : null, answer);
-  assert.equal(keeperRow(answer).tag.text, "Can't check");
-  assert.match(keeperRow(answer).line, /try again/iu);
+  assert.equal(vaultStatus(answer), undefined);
   answer = SERVER;
   await console.fire("connect::keeper::on-settings-changed", {});
   await settled(registry, keeperRead);
@@ -131,142 +109,42 @@ test("a Check now that fails clears an earlier Working answer", async () => {
   unmount();
 });
 
-test("1Password working only confirms vault access, even when the key count is missing", () => {
-  const row = keeperRow(ONEPASSWORD_WORKING);
-  assert.deepEqual(row, {
-    access: { href: SERVICE_ACCOUNTS_URL, text: ACCESS_FROM },
-    line: "Your 1Password vault is available.",
-    logo: "onepassword",
-    older:
-      "2 keys are still kept on this server itself. You can move them into 1Password from the server.",
-    tag: { text: "Working", tone: "good" },
-    title: ONEPASSWORD_TITLE,
-  });
-  assert.equal(row.line, WORKING);
-  const noneThere: KeeperAnswer = {
-    keeper: "onepassword",
-    kept_there: 0,
-    state: "working",
-  };
-  const notCounted: KeeperAnswer = { keeper: "onepassword", state: "working" };
-  for (const answer of [noneThere, notCounted]) {
-    const ready = keeperRow(answer);
-    assert.equal(ready.line, WORKING);
-    assert.doesNotMatch(ready.line, /kept in your 1Password vault/u);
-    assert.equal(ready.older, null, "no count, no line");
-  }
-});
-
-test("each reason 1Password needs attention for has one plain sentence, and says what that stops", () => {
+test("only a vault answer confirms access, even with saved records or a working server", () => {
+  assert.equal(vaultStatus(SERVER), undefined);
+  assert.equal(vaultStatus({ ...SERVER, kept_in_onepassword: 27 }), undefined);
   assert.equal(
-    keeperRow({
-      keeper: "onepassword",
-      reason: "auth_failed",
-      state: "needs_attention",
-    }).line,
-    "1Password turned down its access. Until then, keys can't be added or read there."
+    vaultStatus({ ...SERVER, state: "not_in_use" })?.state,
+    "working"
   );
+  assert.equal(vaultStatus(ONEPASSWORD_WORKING)?.state, "working");
   assert.equal(
-    keeperRow({
-      keeper: "onepassword",
-      reason: "token_missing",
-      state: "needs_attention",
-    }).line,
-    "Its access isn't set up yet. Until then, keys can't be added or read there."
+    vaultStatus({
+      ...SERVER,
+      vault: { state: "needs_attention", reason: "auth_failed" },
+    })?.state,
+    "needs_attention"
   );
-  for (const reason of ATTENTION_REASONS) {
-    const row = keeperRow({
-      keeper: "onepassword",
-      reason,
-      state: "needs_attention",
-    });
-    assert.equal(row.line, `${NEEDS_ATTENTION_WORDS[reason]} ${UNTIL_FIXED}`);
-    assert.deepEqual(row.tag, { text: "Needs attention", tone: "warning" });
-  }
-});
-
-/** 1Password named as the keeper and not to be checked now, for a reason or none. */
-const cantCheck = (reason?: "rate_limited" | "unreachable") =>
-  keeperRow(
-    reason === undefined
-      ? { keeper: "onepassword", state: "cant_check" }
-      : { keeper: "onepassword", reason, state: "cant_check" }
-  );
-
-test("1Password that can't be checked says why: rate-limited, unreachable or not answering", () => {
-  assert.equal(cantCheck("rate_limited").line, RATE_LIMITED);
-  assert.equal(cantCheck("unreachable").line, UNREACHABLE);
-  assert.equal(cantCheck().line, NOT_ANSWERING);
-  assert.deepEqual(cantCheck().tag, { text: "Can't check", tone: "neutral" });
-});
-
-test("keys kept on the server name where they are, and 1Password set up but unused says so", () => {
-  assert.deepEqual(keeperRow(SERVER), {
-    access: null,
-    line: ON_SERVER,
-    logo: null,
-    older: null,
-    tag: { text: "Working", tone: "good" },
-    title: KEEPER_TITLE,
-  });
-  const unused = keeperRow({ ...SERVER, state: "not_in_use" });
-  assert.equal(
-    unused.line,
-    "1Password answers, but new keys aren't kept there yet. Keeping them there is turned on from the server, not here."
-  );
-  assert.equal(unused.line, NOT_IN_USE);
-  assert.deepEqual(unused.tag, { text: "Not in use", tone: "neutral" });
-  assert.equal(
-    keeperRow({ keeper: "other", kept_there: 4, state: "cant_check" }).line,
-    ELSEWHERE
-  );
-  assert.equal(
-    keeperRow({ keeper: "unknown", state: "cant_check" }).line,
-    NOT_KNOWN
-  );
-});
-
-test("the count of older keys reads right for one and for many, and is left out for none", () => {
-  assert.equal(
-    olderLine(1),
-    "1 key is still kept on this server itself. You can move it into 1Password from the server."
-  );
-  assert.equal(olderLine(0), null);
-  assert.equal(olderLine(undefined), null);
-});
-
-test("every sentence the row can say keeps the page's sentence rule, and the page's source reading finds them", () => {
-  const answers: KeeperAnswer[] = [
-    SERVER,
-    { ...SERVER, state: "not_in_use" },
-    ONEPASSWORD_WORKING,
-    { keeper: "onepassword", state: "working" },
-    { keeper: "onepassword", state: "cant_check" },
-    { keeper: "onepassword", reason: "rate_limited", state: "cant_check" },
-    { keeper: "onepassword", reason: "unreachable", state: "cant_check" },
-    ...ATTENTION_REASONS.map((reason): KeeperAnswer => ({
-      keeper: "onepassword",
-      kept_on_server: 1,
-      reason,
-      state: "needs_attention",
-    })),
-    { keeper: "other", state: "cant_check" },
-    { keeper: "unknown", state: "cant_check" },
-  ];
-  const sentences = [
-    ...answers.flatMap((answer) => {
-      const row = keeperRow(answer);
-      return [row.title, row.tag.text, row.line, row.older, row.access?.text];
-    }),
-    NOT_READ,
-    CHECK_FAILED,
-  ].filter((text): text is string => text !== null && text !== undefined);
+  assert.deepEqual(withVault([], SERVER), []);
+  assert.deepEqual(withVault([], { keeper: "other", state: "cant_check" }), []);
   assert.deepEqual(
-    sentences.filter((text) => brokenRule(text) !== undefined),
+    withVault([], { keeper: "unknown", state: "cant_check" }),
     []
   );
-  const texts = new Set(pageSourceTexts().map(({ text }) => text));
-  for (const known of [WORKING, NOT_IN_USE, ACCESS_FROM, "Check now"]) {
-    assert.ok(texts.has(known), known);
+});
+
+test("the fallback explains every refusal in the same words as the installed app", () => {
+  for (const reason of [
+    ...ATTENTION_REASONS,
+    "unreachable",
+    "rate_limited",
+  ] as const) {
+    const state =
+      reason === "unreachable" || reason === "rate_limited"
+        ? "cant_check"
+        : "needs_attention";
+    const status = vaultStatus({ keeper: "onepassword", state, reason });
+    assert.equal(status?.state, state);
+    assert.ok(status.said !== undefined && status.said.length > 0);
+    assert.equal(brokenRule(status.said), undefined);
   }
 });

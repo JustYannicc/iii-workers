@@ -16,7 +16,7 @@ import {
 import { status } from "onepassword/contracts";
 import { test } from "vitest";
 
-import { workersList } from "../src/callees.ts";
+import { configurationList, workersList } from "../src/callees.ts";
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
@@ -83,7 +83,8 @@ const ready = {
 } as const;
 
 const listed = async (
-  answer: typeof status.output.Type | "refused" | "missing"
+  answer: typeof status.output.Type | "refused" | "missing",
+  older = false
 ) => {
   const asked: string[] = [];
   const inputs: unknown[] = [];
@@ -101,7 +102,21 @@ const listed = async (
     ),
     serve(
       implement(connectionsContract("onepassword"), () =>
-        Effect.succeed(declared)
+        Effect.succeed(
+          older ? { needs: declared.needs, name: declared.name } : declared
+        )
+      )
+    ),
+    serve(
+      implement(configurationList, () =>
+        Effect.succeed({
+          configurations: [
+            {
+              id: declared.settings.configuration_id,
+              metadata: { ui_form: "onepassword" },
+            },
+          ],
+        })
       )
     ),
     answer === "missing"
@@ -140,6 +155,7 @@ const listed = async (
     workersList.id,
     "onepassword::connections",
     status.id,
+    ...(older ? [configurationList.id] : []),
   ]);
   assert.deepEqual(
     inputs,
@@ -187,3 +203,10 @@ test.each([
     );
   }
 );
+
+test("an earlier declaration gets the unique 1Password form without reading a setting", async () => {
+  assert.deepEqual(
+    await listed(ready, true),
+    rowWith("working", "Your 1Password vault is available.")
+  );
+});

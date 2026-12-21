@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 
 import { constVoid } from "effect/Function";
 import { ConsolePage } from "iii-effect-ui/react";
@@ -43,7 +44,10 @@ const navigate = (from: string, to: string) => {
   );
 };
 
-const mount = async (client: ReturnType<typeof fakeConsole>) => {
+const mount = async (
+  client: ReturnType<typeof fakeConsole>,
+  name = "TypeSafe (Jev)"
+) => {
   const container = document.createElement("div");
   const root = createRoot(container);
   onTestFinished(() => {
@@ -62,7 +66,7 @@ const mount = async (client: ReturnType<typeof fakeConsole>) => {
   });
   const row = () =>
     [...container.querySelectorAll("li")].find(
-      (item) => item.querySelector("h3")?.textContent === "TypeSafe (Jev)"
+      (item) => item.querySelector("h3")?.textContent === name
     );
   return row;
 };
@@ -176,3 +180,86 @@ test("the mounted list drops a stopped provider and shows it again on restart", 
   });
   assert.match(row()?.textContent ?? "", /Connected/u);
 });
+
+test.each([true, false])(
+  "one 1Password row through setup, fresh check and refresh (declared status: %s)",
+  async (modern) => {
+    let ready = false;
+    const other = answers([]);
+    const client = fakeConsole((id, payload) => {
+      const state = ready ? "working" : "needs_attention";
+      if (id === "connect::connections::list") {
+        return {
+          workers: modern
+            ? [{ ...vault, status: { state } }]
+            : [{ worker: vault.worker, needs: vault.needs }],
+        };
+      }
+      if (id === "connect::keeper::status") {
+        return {
+          keeper: "server",
+          state: "working",
+          kept_in_onepassword: 27,
+          vault_configuration_id: "sample-backend",
+          vault: ready ? { state } : { state, reason: "auth_failed" },
+        };
+      }
+      return other(id, payload);
+    });
+    const row = await mount(client, "1Password");
+    const first = row();
+    assert.ok(first);
+    assert.equal(first.closest("ul")?.querySelectorAll("li").length, 1);
+    assert.equal(first.querySelectorAll("h3").length, 1);
+    assert.match(first.textContent, /Needs attention/u);
+    assert.match(first.textContent, /server owner/u);
+    assert.equal(first.querySelectorAll("input,textarea,form").length, 0);
+    const access = first.querySelector('a[target="_blank"]');
+    assert.equal(access?.textContent, "Sign in to 1Password");
+    assert.equal(
+      access?.getAttribute("href"),
+      "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/"
+    );
+    const settings = first
+      .querySelector('a[href^="#/configuration"]')
+      ?.getAttribute("href");
+    assert.equal(settings, "#/configuration/workers/sample-backend/vault");
+    await act(async () => {
+      navigate(settings, "#/");
+      await Promise.resolve();
+    });
+    assert.doesNotMatch(first.textContent, /Connected/u);
+    ready = true;
+    const button = first.querySelector("button");
+    assert.ok(button);
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+    assert.match(row()?.textContent ?? "", /Connected/u);
+    assert.match(row()?.textContent ?? "", /Manage access/u);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+    });
+    assert.match(row()?.textContent ?? "", /Connected/u);
+    assert.doesNotMatch(
+      row()?.textContent ?? "",
+      /Not in use|Where your keys are kept|ACCESS/u
+    );
+    assert.equal(
+      client.calls.filter(
+        ({ functionId, payload }) =>
+          functionId === "connect::keeper::status" &&
+          isDeepStrictEqual(payload, { fresh: true })
+      ).length,
+      1
+    );
+    ready = false;
+    await act(async () => {
+      await client.fire("connect::keeper::on-settings-changed", {});
+    });
+    assert.match(row()?.textContent ?? "", /Needs attention/u);
+    assert.doesNotMatch(row()?.textContent ?? "", /Connected/u);
+  }
+);

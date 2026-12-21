@@ -1,9 +1,5 @@
-// connect::keeper::status: where iii's secrets worker keeps new keys, for the first row of the
-// Connections page. Its settings entry (`secrets`, or `<namespace>-secrets` under a Compose
-// namespace) names the keeper in `backend`: absent or `provider: file` is its own store on the
-// server, `provider: worker` another worker, 1Password when that is onepassword. 1Password says
-// whether it works through onepassword::status, and secrets::list says, per record, which worker
-// keeps it (`backend`), which is only counted here: no secret's name and no value is answered.
+// The destination for new keys, existing record counts and vault access are independent.
+// A change of backend does not move any records.
 import { Config, Effect, Option, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { status as onePasswordStatus } from "onepassword/contracts";
@@ -16,9 +12,6 @@ type Answer = typeof keeperStatus.output.Type;
 
 /** The worker that keeps keys in 1Password. */
 const ONEPASSWORD = "onepassword";
-
-/** The engine's namespace for a worker that names none, whose secrets entry is plain `secrets`. */
-const DEFAULT_NAMESPACE = "default";
 
 /** How long a read of the engine's settings or the secrets list may take. */
 const READ_WITHIN = "10 seconds";
@@ -57,43 +50,77 @@ const SecretsSettings = Schema.Struct({
   ),
 });
 
-/** The secrets worker's settings entry in connect's namespace. */
-export const secretsEntry = Config.String("III_NAMESPACE").pipe(
+// Compose prefixes even its default namespace. Older installations can name the
+// entry explicitly. A standalone worker uses the bare name.
+export const secretsEntries = Config.String("III_NAMESPACE").pipe(
   Config.withDefault(""),
   Effect.map((named) => {
     const namespace = named.trim();
-    return namespace === "" || namespace === DEFAULT_NAMESPACE
-      ? "secrets"
-      : `${namespace}-secrets`;
+    if (namespace === "") {
+      return ["secrets"];
+    }
+    return namespace === "default"
+      ? ["default-secrets", "secrets"]
+      : [`${namespace}-secrets`];
   }),
-  Effect.orElseSucceed(() => "secrets")
+  Effect.orElseSucceed(() => ["secrets"])
 );
 
-/**
- * The worker the secrets worker hands new values to, or none when it keeps them itself: no entry
- * (its defaults), no `backend`, or `provider: file`. Fails when the settings cannot be read.
- */
-const keeperWorker = Effect.gen(function* backendWorker() {
-  const id = yield* secretsEntry;
-  const { configurations } = yield* call(
-    configurationList,
-    {},
-    { timeout: READ_WITHIN }
+const vaultForm = Schema.is(
+  Schema.Struct({ ui_form: Schema.Literal(ONEPASSWORD) })
+);
+
+const configurationsRead = call(
+  configurationList,
+  {},
+  { timeout: READ_WITHIN }
+);
+
+const vaultFormId = ({
+  configurations,
+}: typeof configurationList.output.Type) => {
+  const forms = configurations.filter((entry) => vaultForm(entry.metadata));
+  const form = forms.length === 1 ? forms[0]?.id : undefined;
+  return form === undefined || form.trim() === "" ? undefined : form;
+};
+
+// An older declaration may omit the Settings link.
+export const vaultSettings = configurationsRead.pipe(
+  Effect.map(vaultFormId),
+  Effect.map((id) =>
+    id === undefined
+      ? {}
+      : { settings: { configuration_id: id, field: "vault" } }
+  ),
+  Effect.orElseSucceed(() => ({}))
+);
+
+const entries = Effect.gen(function* findEntries() {
+  const ids = yield* secretsEntries;
+  const listed = yield* configurationsRead;
+  const id = ids.find((candidate) =>
+    listed.configurations.some((entry) => entry.id === candidate)
   );
-  if (!configurations.some((entry) => entry.id === id)) {
-    return Option.none<string>();
-  }
-  const { value } = yield* call(
-    configurationGet,
-    { id, raw: true },
-    { timeout: READ_WITHIN }
-  );
-  const { backend } = yield* Schema.decodeUnknownEffect(SecretsSettings)(value);
-  const worker = backend?.provider === "worker" ? backend.worker?.trim() : "";
-  return worker === undefined || worker === ""
-    ? Option.none<string>()
-    : Option.some(worker);
+  return { id, form: vaultFormId(listed) };
 });
+
+const keeperWorker = (id: string | undefined) =>
+  Effect.gen(function* backendWorker() {
+    if (id === undefined) {
+      return Option.none<string>();
+    }
+    const { value } = yield* call(
+      configurationGet,
+      { id, raw: true },
+      { timeout: READ_WITHIN }
+    );
+    const { backend } =
+      yield* Schema.decodeUnknownEffect(SecretsSettings)(value);
+    const worker = backend?.provider === "worker" ? backend.worker?.trim() : "";
+    return worker === undefined || worker === ""
+      ? Option.none<string>()
+      : Option.some(worker);
+  });
 
 /**
  * How many keys the server's own store keeps (vault records no worker holds; an `env` record is a
@@ -106,10 +133,17 @@ const counted = (worker: string | undefined) =>
       const onServer = secrets.filter(
         (secret) => secret.backend === undefined && secret.store !== "env"
       ).length;
+      const inVault = secrets.filter(
+        (secret) => secret.backend === ONEPASSWORD
+      ).length;
+      const local =
+        worker !== ONEPASSWORD && inVault > 0
+          ? { kept_on_server: onServer, kept_in_onepassword: inVault }
+          : { kept_on_server: onServer };
       return worker === undefined
-        ? { kept_on_server: onServer }
+        ? local
         : {
-            kept_on_server: onServer,
+            ...local,
             kept_there: secrets.filter((secret) => secret.backend === worker)
               .length,
           };
@@ -156,45 +190,51 @@ export const onePasswordAvailability = (fresh: boolean) =>
 /** Where new keys are kept and whether that works. */
 const keeperAnswer = (fresh: boolean) =>
   Effect.gen(function* whereKept() {
-    const read = yield* keeperWorker.pipe(
-      Effect.tapError(() =>
-        Effect.logWarning("the secrets settings were not read")
-      ),
-      Effect.option
-    );
+    const found = yield* entries.pipe(Effect.option);
+    const form = Option.getOrUndefined(found)?.form;
+    const destination =
+      form === undefined ? {} : { vault_configuration_id: form };
+    const read = yield* Option.match(found, {
+      onNone: () => Effect.succeed(Option.none<Option.Option<string>>()),
+      onSome: ({ id }) => keeperWorker(id).pipe(Effect.option),
+    });
     if (Option.isNone(read)) {
-      const counts = yield* counted(undefined);
-      return { ...counts, keeper: "unknown", state: "cant_check" } as const;
+      yield* Effect.logWarning("the secrets settings were not read");
     }
-    const worker = Option.getOrUndefined(read.value);
-    if (worker === undefined) {
-      // The server keeps new keys; 1Password answering means it is set up but not used.
-      const [counts, said] = yield* Effect.all(
-        [counted(undefined), onePasswordAvailability(fresh)],
-        { concurrency: 2 }
-      );
-      if (!("kept_on_server" in counts)) {
-        return { keeper: "server", state: "cant_check" } as const;
-      }
-      const answers = said.state === "working";
-      return {
-        ...counts,
-        keeper: "server",
-        state: answers ? "not_in_use" : "working",
-      } as const;
-    }
-    if (worker !== ONEPASSWORD) {
-      const counts = yield* counted(worker);
-      return { ...counts, keeper: "other", state: "cant_check" } as const;
-    }
+    const worker = Option.getOrUndefined(Option.flatten(read));
     const [counts, said] = yield* Effect.all(
       [counted(worker), onePasswordAvailability(fresh)],
       { concurrency: 2 }
     );
+    if (worker === ONEPASSWORD) {
+      return {
+        ...destination,
+        ...counts,
+        ...said,
+        keeper: "onepassword",
+      } as const;
+    }
+    // A service account can work even when another backend takes new keys.
+    // No answer alone is not evidence that 1Password is installed.
+    const vault =
+      said.state === "working" ||
+      said.reason !== undefined ||
+      "kept_in_onepassword" in counts ||
+      form !== undefined ||
+      fresh
+        ? { vault: said }
+        : {};
+    const configured = worker === undefined ? "server" : "other";
+    const keeper = Option.isNone(read) ? "unknown" : configured;
     return {
+      ...destination,
       ...counts,
-      ...said,
-      keeper: "onepassword",
+      ...vault,
+      keeper,
+      state:
+        keeper === "server" && "kept_on_server" in counts
+          ? "working"
+          : "cant_check",
     } as const;
   });
 

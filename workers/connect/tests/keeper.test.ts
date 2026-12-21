@@ -1,4 +1,4 @@
-// Where new keys are kept, as the Connections page's first row reads it (connect::keeper::status):
+// Where new keys are kept, as the Connections page reads it (connect::keeper::status):
 // the secrets worker's settings name the keeper, 1Password says whether it works, and the secrets
 // list is counted by who keeps each record. Every answer and wide event holds counts only.
 //
@@ -83,6 +83,7 @@ interface Engine {
   /** The settings entries by id, or a failure of configuration::list. */
   readonly entries?: Readonly<Record<string, Entry>> | "fails";
   /** What onepassword::status answers; not running when absent. */
+  readonly forms?: readonly string[];
   readonly onePassword?: Reason | "fails";
   readonly records?:
     | readonly (ReturnType<typeof record> & { readonly backend?: string })[]
@@ -125,7 +126,13 @@ const keeperOn = async (engine: Engine, input: { fresh?: boolean } = {}) => {
     serve(
       implement(configurationList, () =>
         Effect.succeed({
-          configurations: Object.keys(entries).map((id) => ({ id })),
+          configurations: [
+            ...Object.keys(entries).map((id) => ({ id })),
+            ...(engine.forms ?? []).map((id) => ({
+              id,
+              metadata: { ui_form: "onepassword" },
+            })),
+          ],
         })
       )
     ),
@@ -271,21 +278,32 @@ test("the server's own store keeps keys when the secrets worker has no entry, no
   for (const { answer } of runs) {
     assert.deepEqual(answer, {
       keeper: "server",
+      kept_in_onepassword: 1,
+      vault: { state: "cant_check" },
       kept_on_server: 2,
       state: "working",
     });
   }
 });
 
-test("1Password answering ok while the server keeps new keys is not in use; one that does not answer ok changes nothing", async () => {
+test("vault access and existing records are independent of where new keys go", async () => {
   const entries = { secrets: SETTINGS };
   const answering = await keeperOn({ entries, onePassword: "ok" });
   assert.equal(answering.answer.keeper, "server");
-  assert.equal(answering.answer.state, "not_in_use");
+  assert.equal(answering.answer.state, "working");
+  assert.equal(answering.answer.kept_in_onepassword, 1);
+  assert.deepEqual(answering.answer.vault, { state: "working" });
   const others = await Promise.all([
     keeperOn({ entries, onePassword: "auth_failed" }),
     keeperOn({ entries, onePassword: "fails" }),
   ]);
+  assert.deepEqual(
+    others.map(({ answer }) => answer.vault),
+    [
+      { state: "needs_attention", reason: "auth_failed" },
+      { state: "cant_check" },
+    ]
+  );
   for (const { answer } of others) {
     assert.equal(answer.state, "working");
     assert.equal(answer.reason, undefined);
@@ -329,17 +347,21 @@ test("another worker keeping keys can't be checked here, and its keys are counte
   });
   assert.deepEqual(answer, {
     keeper: "other",
+    kept_in_onepassword: 1,
+    vault: { state: "working" },
     kept_on_server: 2,
     kept_there: 1,
     state: "cant_check",
   });
-  assert.deepEqual(asked, [], "1Password is not asked about another keeper");
+  assert.deepEqual(asked, [{}]);
 });
 
 test("settings that cannot be read say the keeper is unknown; a list that cannot be read leaves the counts out", async () => {
   const unread = await keeperOn({ entries: "fails", onePassword: "ok" });
   assert.deepEqual(unread.answer, {
     keeper: "unknown",
+    kept_in_onepassword: 1,
+    vault: { state: "working" },
     kept_on_server: 2,
     state: "cant_check",
   });
@@ -381,6 +403,58 @@ test("the server's own store must answer before the page can say it works", asyn
     )
   );
   for (const { answer } of responses) {
-    assert.deepEqual(answer, { keeper: "server", state: "cant_check" });
+    assert.equal(answer.keeper, "server");
+    assert.equal(answer.state, "cant_check");
   }
+});
+
+test("Compose names its default entry default-secrets even beside a stale standalone entry", async () => {
+  const { answer, asked } = await keeperOn(
+    {
+      entries: {
+        secrets: SETTINGS,
+        "default-secrets": settingsWith(ONEPASSWORD_BACKEND),
+      },
+      env: { III_NAMESPACE: "default" },
+      onePassword: "ok",
+      records: Array.from({ length: 27 }, (_, i) =>
+        keptBy(`CANARY_${i}`, "onepassword")
+      ),
+    },
+    { fresh: true }
+  );
+  assert.deepEqual(answer, {
+    keeper: "onepassword",
+    kept_on_server: 0,
+    kept_there: 27,
+    state: "working",
+  });
+  assert.deepEqual(asked, [{ fresh: true }]);
+});
+
+test.each([
+  { forms: [] },
+  { forms: ["custom"] },
+  { forms: ["first", "second"] },
+])(
+  "a missing declaration can use a unique vault form, never a guess (%j)",
+  async ({ forms }) => {
+    const { answer } = await keeperOn({
+      forms,
+      onePassword: "token_missing",
+      records: [],
+    });
+    assert.equal(
+      answer.vault_configuration_id,
+      forms.length === 1 ? "custom" : undefined
+    );
+    assert.deepEqual(answer.vault, {
+      state: "needs_attention",
+      reason: "token_missing",
+    });
+  }
+);
+test("a local store alone is not a vault installation", async () => {
+  const absent = await keeperOn({ records: [] });
+  assert.equal(absent.answer.vault, undefined);
 });

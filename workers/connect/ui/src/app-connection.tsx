@@ -48,12 +48,33 @@ const appLook = ({ needs, status }: Installation): Look => {
   };
 };
 
-const CheckAvailability = () => {
+// 1Password authenticates the owner on its own site. The service account
+// belongs to the server. Opening the site never changes the row's status.
+const SERVICE_ACCOUNTS =
+  "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/";
+
+const CheckAvailability = ({ connected }: { connected: boolean }) => {
+  const label = connected ? "Manage access" : "Sign in to 1Password";
   const [check, request] = useAtom(checkInstalledVault);
   const listing = useAtomValue(installed);
   const checking = listing.waiting || check.waiting;
   return (
     <>
+      <Button
+        size="sm"
+        variant="outline"
+        nativeButton={false}
+        render={
+          <a
+            aria-label={label}
+            href={SERVICE_ACCOUNTS}
+            target="_blank"
+            rel="noopener noreferrer"
+          />
+        }
+      >
+        {label}
+      </Button>
       <Button
         size="sm"
         variant="outline"
@@ -87,7 +108,7 @@ export const AppConnection = ({ app }: { app: Installation }) => {
       actions={
         <>
           {app.worker === "onepassword" && app.status !== undefined && (
-            <CheckAvailability />
+            <CheckAvailability connected={look.status === "connected"} />
           )}
           {settings !== undefined && (
             <Button
@@ -121,6 +142,12 @@ export const AppConnection = ({ app }: { app: Installation }) => {
         : app.status.said !== undefined && (
             <p className={QUIET}>{app.status.said}</p>
           )}
+      {app.worker === "onepassword" && look.status === "error" && (
+        <p className={QUIET}>
+          Access requires a service account set up by the server owner. After
+          setup or renewal, choose Check now.
+        </p>
+      )}
     </ConnectionRow>
   );
 };
