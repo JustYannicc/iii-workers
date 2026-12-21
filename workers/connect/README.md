@@ -185,9 +185,9 @@ Every refusal of a request goes through one decision. A service with an identity
 
 ## Stock connections
 
-Connect has a small built-in table in `src/stock-connections.ts` for stock workers that serve no `<worker>::connections`. Only a running worker named in the table gets a built-in row. The sole entry is **TypeSafe (Jev)** (`judge-typesafe`).
+Connect has a small built-in table in `src/stock-connections.ts` for stock workers that serve no `<worker>::connections`. Only a running worker named in the table gets a built-in row. The list refreshes when a worker connects or disconnects. The sole entry is **TypeSafe (Jev)** (`judge-typesafe`).
 
-The row checks `judge-typesafe::models::list` with a 2.5-second timeout inside Connect's three-second call limit. The Default model selector uses the same function. It can make a `GET /v1/models` request to TypeSafe and runs no inference. A nonempty catalog means `working`. A missing key or HTTP 401 or 403 means `needs_attention`. An empty list, a timeout or any other failure means `cant_check`. Connect keeps the state for 30 seconds. Closing Settings refreshes the list immediately. After a visit to the linked TypeSafe form the page also checks again about 33 seconds later. This gives the provider time to reload and lets a check from another tab finish and expire.
+The row checks `judge-typesafe::models::list` with a 2.5-second timeout inside Connect's three-second call limit. The Default model selector uses the same function. It can make a `GET /v1/models` request to TypeSafe and runs no inference. A nonempty catalog means `working`. A missing key or HTTP 401 or 403 means `needs_attention`. An empty list, a timeout or any other failure means `cant_check`. Connect keeps the state for 30 seconds. Closing Settings refreshes the list immediately. After a visit to the TypeSafe form from the sidebar or a direct link the page also checks again about 33 seconds later. This gives the provider time to reload and lets a check from another tab finish and expire.
 
 **Open settings** goes to `api_key` in the provider's own form. Connect uses the id from `configuration::list` when exactly one entry registers `metadata.ui_form` as `judge-typesafe`, including under Compose. Otherwise it leaves the link out. Set the key there, preferably as `secret://NAME`. Connect never asks for it or keeps a copy.
 

@@ -10,6 +10,13 @@ import { checkInstalledVault, installations, installed } from "./state.ts";
 
 const TYPE_SAFE = "judge-typesafe";
 
+const configurationPath = (id: string) =>
+  ["#/configuration/workers", encodeURIComponent(id)].join("/");
+
+// The sidebar opens the form itself. Search and direct links can also name a field.
+const visits = (hash: string, form: string | undefined) =>
+  form !== undefined && (hash === form || hash.startsWith(`${form}/`));
+
 export const settingsOf = ({ needs, settings, worker }: Installation) => {
   if (
     settings === undefined &&
@@ -24,8 +31,7 @@ export const settingsOf = ({ needs, settings, worker }: Installation) => {
     return;
   }
   const field = settings?.field;
-  const path = encodeURIComponent(settings?.configuration_id ?? worker);
-  const destination = ["#/configuration/workers", path];
+  const destination = [configurationPath(settings?.configuration_id ?? worker)];
   if (field !== undefined) {
     destination.push(encodeURIComponent(field));
   }
@@ -45,7 +51,8 @@ export const useInstallations = () => {
   const target = useRef<string | undefined>(undefined);
   useEffect(() => {
     const provider = listing.apps.find((app) => app.worker === TYPE_SAFE);
-    target.current = provider && settingsOf(provider);
+    const id = provider?.settings?.configuration_id;
+    target.current = id === undefined ? undefined : configurationPath(id);
   }, [listing.apps]);
 
   useEffect(() => {
@@ -54,7 +61,7 @@ export const useInstallations = () => {
     const navigate = (event: HashChangeEvent) => {
       const from = new URL(event.oldURL).hash;
       const to = new URL(event.newURL).hash;
-      if (to === target.current) {
+      if (visits(to, target.current)) {
         clearTimeout(timer);
         visited = true;
       }
@@ -64,7 +71,7 @@ export const useInstallations = () => {
       ) {
         // Refresh the listing immediately. Only Check now requests a fresh vault check.
         checkVault("settings");
-        if (visited || from === target.current) {
+        if (visited || visits(from, target.current)) {
           clearTimeout(timer);
           visited = false;
           timer = setTimeout(refresh, RECHECK_AFTER_RETURN_MS);

@@ -27,12 +27,11 @@ import {
   stepsForget,
   stepsRename,
   stepsStep,
-  stepsWorkersChanged,
 } from "../../src/contracts.ts";
 import { untilEnded } from "./attempt-state.ts";
 import { attemptWords, inWords, NOT_CONNECTED } from "./failure-words.ts";
 import { stepsForPage, withStepNames } from "./page-lists.ts";
-import { announcement } from "./state.ts";
+import { announcement, workersChanged } from "./state.ts";
 import { IDLE, keepsAsking, phaseOf, signInOf } from "./steps.ts";
 import type { Phase, StepRow } from "./steps.ts";
 
@@ -48,13 +47,6 @@ const LEAST_GAP_MS = 2000;
 const listChanged = consoleRuntime.atom(
   changes([accountChanged, registerService, removeService, stepsRename])
 );
-
-/**
- * Connect says a worker connected or went (its observer of the engine's worker changes): a row
- * whose worker went stops offering a sign-in at once. Observed on its own, so a console that
- * refuses it still observes the account events.
- */
-const workersChanged = consoleRuntime.atom(changes([stepsWorkersChanged]));
 
 /** Each row's sign-in, by service: only this page's. */
 export const phases = Atom.make<Readonly<Record<string, Phase>>>({}).pipe(
