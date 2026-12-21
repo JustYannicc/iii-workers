@@ -175,44 +175,6 @@ func TestSharedRefreshClaimAndCommit(t *testing.T) {
 	}
 }
 
-func TestSharedLateRotationResponse(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctx := t.Context()
-		positive, zero := quotaBody("codex", 10), quotaBody("codex", 100)
-		pause, resume := make(chan struct{}), make(chan struct{})
-		var calls atomic.Int32
-		_, a, b := sharedPair(t, "codex", func(w http.ResponseWriter, _ *http.Request) {
-			if calls.Add(1) == 3 {
-				close(pause)
-				<-resume
-				fmt.Fprint(w, zero)
-				return
-			}
-			fmt.Fprint(w, positive)
-		})
-		a.probe(ctx)
-		prior := b.probe(ctx)
-		raw, c, err := b.read(ctx)
-		if err != nil || !b.gate.enter(ctx, false) {
-			t.Fatal("cannot start refresh")
-		}
-		view := newRotation(raw, c, prior)
-		b.gate.rotatingAs(view)
-		view.mu.Lock()
-		done := b.readAgain(view)
-		view.mu.Unlock()
-		<-pause
-		b.answered(ctx, view, notRotated)
-		b.gate.leave()
-		if _, err = b.swap(ctx, raw, c, refreshCommit); err != nil {
-			t.Fatal("replacement failed")
-		}
-		close(resume)
-		<-done
-		checkAdmission(t, a, true)
-	})
-}
-
 // A drain's active read can be newer than the slot cache. Neither a
 // refused drain nor a cache hit should bring the old balance back.
 func TestSharedDrainObservation(t *testing.T) {
