@@ -14,11 +14,9 @@ import { BegunOnPage } from "../src/declared-gate.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
 import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
 import { listAccountsLive } from "../src/functions.ts";
-import {
-  listClientsLive,
-  listServicesLive,
-  setClientLive,
-} from "../src/services.ts";
+import { setClientLive } from "../src/oauth-client-functions.ts";
+import { listClientsLive } from "../src/oauth-client-list.ts";
+import { listServicesLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { suiteLook } from "../ui/src/look.ts";
 import { rowOffers } from "../ui/src/next-step.ts";

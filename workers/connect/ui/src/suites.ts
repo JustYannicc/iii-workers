@@ -445,10 +445,13 @@ const appRedirects = (
 
 /** Setup is offered only for a missing app. An existing one can still need a new callback. */
 const appOf = (
-  client: ClientEntry | undefined,
+  clients: readonly ClientEntry[] | undefined,
   first: ServiceEntry,
   own: readonly ServiceEntry[]
 ): Pick<SuiteRow, "needsApp" | "givenApp" | "importHere"> => {
+  const client =
+    clients?.find((entry) => entry.state === "set" && entry.default) ??
+    clients?.[0];
   if (
     client === undefined ||
     client.state === "registers_itself" ||
@@ -601,14 +604,7 @@ export const signInsOf = (
               a.account.localeCompare(b.account)
           )
           .map((account) => accountRow(account, sorted, peers)),
-        ...appOf(
-          apps
-            .get(id)
-            ?.find((client) => client.state === "set" && client.default) ??
-            apps.get(id)?.[0],
-          first,
-          own
-        ),
+        ...appOf(apps.get(id), first, own),
         canName: first.takes !== "key",
         connect: actionFor(first),
         id,

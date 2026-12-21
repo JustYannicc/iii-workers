@@ -16,7 +16,7 @@ import type { Declarations } from "../src/declared-entries.ts";
 import { BegunOnPage } from "../src/declared-gate.ts";
 import { registerDeclared } from "../src/declared.ts";
 import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
-import { operatorClients } from "../src/oauth.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { listServicesLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";

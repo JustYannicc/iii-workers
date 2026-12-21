@@ -101,6 +101,9 @@ const github = (base: string, step: "setup" | "review" | "allowed") => {
   };
   const [suite] = suitesOf([service], connected ? [account] : [], [
     {
+      accounts_bound: connected ? [account.account] : [],
+      default: connected,
+      secret_set: connected,
       name: service.name,
       redirect_uri: `${base}/connect/callback`,
       services: [service.id],

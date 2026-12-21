@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import { Effect, Exit, Option, Struct } from "effect";
 import { onTestFinished, test } from "vitest";
 
+import { findAccount } from "../src/accounts.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
 import { copies } from "../src/declared-copy-records.ts";
 import { checkAccountLive } from "../src/functions.ts";
 import { decodeGrant } from "../src/grant.ts";
 import { importLive } from "../src/importer.ts";
+import { addClientLive } from "../src/oauth-client-functions.ts";
+import { LEGACY_REF } from "../src/oauth-clients.ts";
 import { tokenName } from "../src/token-store.ts";
 import {
   allow,
@@ -184,13 +187,33 @@ test.each(["omitted", "broader", "unchanged"])(
     const result = await run(
       Effect.gen(function* imported() {
         const pending = yield* ask("work");
+        const otherClient = yield* addClientLive.handler({
+          client_id: "other-app",
+          make_default: true,
+          name: "Other",
+          suite: "slack",
+        });
+        assert.equal(otherClient.default, true);
         yield* importLive.handler({
           account: "work",
           client_id: "slack-app",
           refresh_token: "secret://IMPORT_SLACK_WORK",
           service: "slack",
         });
+        const record = yield* findAccount("slack", "work");
+        assert.equal(record.client_ref, LEGACY_REF);
+        assert.equal(provider.clientIds.at(-1), "slack-app");
         if (change === "unchanged") {
+          assert.equal(made.secrets.get(COPY), provider.accessToken);
+          provider.expireAccessToken();
+          const before = provider.refreshes;
+          yield* checkAccountLive.handler({
+            account: "work",
+            service: "slack",
+          });
+          yield* syncDeclared();
+          assert.equal(provider.refreshes, before + 1);
+          assert.equal(provider.clientIds.at(-1), "slack-app");
           assert.equal(made.secrets.get(COPY), provider.accessToken);
           assert.equal((yield* rowOf)?.review_accounts, undefined);
           return;
