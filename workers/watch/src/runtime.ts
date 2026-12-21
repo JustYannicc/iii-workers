@@ -3,6 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Redacted, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
+import { serve } from "iii-effect";
 import { LeaseLost, lookup } from "iii-effect-adapters/generation";
 // Monitoring is opt-in. No engine argument can choose a database, an
 // operator destination, a generation owner, or the file read by the alarm.
@@ -12,8 +13,10 @@ import { WatchUnavailable } from "./failure.ts";
 import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
 import { parseWatchConfig } from "./policy-config.ts";
+import { readPageStatus } from "./queries.ts";
 import { inventorySource } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
+import { statusLive } from "./status.ts";
 import { availabilityPath } from "./supervisor.ts";
 
 const privateText = (file: string | undefined) => {
@@ -143,7 +146,10 @@ export const monitoring = (file: string) =>
             ...config.options,
           };
           yield* setup(task);
-          return monitor(task);
+          return Layer.merge(
+            monitor(task),
+            serve(statusLive(readPageStatus()))
+          );
         }).pipe(privateSql)
       ).pipe(
         Layer.provide(settings.layer),

@@ -65,6 +65,38 @@ export const Status = Schema.Struct({
 });
 export type Status = typeof Status.Type;
 
+const IncidentView = Schema.Struct({
+  kind: Schema.Literals(["readings", "disconnected", "heartbeat"]),
+  openedAt: Schema.Null,
+  provider: Schema.String,
+  severity: Incident.fields.severity,
+  updatedAt: Schema.Null,
+});
+
+const ProviderView = Schema.Struct({
+  ...inventory,
+  level: Schema.Literals(["ok", "tight", "exhausted", "unknown"]),
+  nextResetAt: time,
+  deficit: Schema.Null,
+  exactAt: Schema.Null,
+  exhaustionAt: Schema.Null,
+  unit: Schema.Null,
+});
+
+/**
+ * Publish the capture quarter, provider, connected and paid account
+ * counts, coarse level, calendar reset quarter and independent health
+ * incidents with null times. The forecast fields deficit, exactAt,
+ * exhaustionAt and unit are always null. A frozen reading combined
+ * with a day total can reveal one person’s draw.
+ */
+export const StatusView = Schema.Struct({
+  asOf: time,
+  incidents: Schema.Array(IncidentView),
+  providers: Schema.Array(ProviderView),
+});
+export type StatusView = typeof StatusView.Type;
+
 export const ProjectInput = Schema.Struct({
   teamSizes: Schema.Array(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))

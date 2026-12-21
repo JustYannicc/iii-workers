@@ -1,4 +1,6 @@
 version: 1
 rules:
   - "!watch::on-config-change"
+  # Only the gateway reads shared status. Agents use the simulation.
+  - "!watch::status"
   - watch::runway
