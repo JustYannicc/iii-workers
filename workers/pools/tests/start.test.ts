@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { Socket } from "node:net";
 
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import * as managed from "gateway/managed";
+import { call, testLayer } from "iii-effect";
 import { test, vi } from "vitest";
 
+import { status } from "../src/contracts.ts";
 import { bindPeer, startPools } from "../src/start.ts";
 import { linuxPeer } from "./linux-peer.ts";
 
@@ -13,6 +15,52 @@ const env = {
   POOLS_PEER_UID: "10003",
   POOLS_PEER_GID: "10004",
 };
+
+const unusedPeer = {
+  require: () => assert.fail("checked peer support"),
+  verify: async () => await Promise.resolve(false),
+};
+
+test("an unconfigured worker serves stopped without a socket or team runtime", async () => {
+  const door = vi.spyOn(managed, "socketDoor");
+  const runtime = vi.spyOn(managed, "managedTeam");
+  try {
+    const services = startPools(
+      { III_WORKER_NAME: "pools", POOL_SIZE: "4" },
+      undefined,
+      unusedPeer
+    );
+    const worker = services.pipe(
+      Layer.provideMerge(testLayer({ name: "pools" }))
+    );
+    const result = await Effect.runPromise(
+      call(status, {}).pipe(Effect.provide(worker))
+    );
+    assert.deepEqual(result, { protocol: 1, ready: false, reason: "stopped" });
+    assert.equal(door.mock.calls.length, 0);
+    assert.equal(runtime.mock.calls.length, 0);
+  } finally {
+    door.mockRestore();
+    runtime.mockRestore();
+  }
+});
+
+test.each([
+  ...Object.entries(env),
+  ["POOLS_SOCKET", ""],
+  ["POOLS_PEER_GID", ""],
+  ["POOLS_PEER_UID", ""],
+  ["POOLS_DEV_UNVERIFIED_PEER", "1"],
+  ["POOL_NAME", "example"],
+  ["POOL_LEASE_MS", ""],
+  ["ACCESS_PORT", "39871"],
+  ["GATEWAY_MODE", "team"],
+  ["EVENTS_ADMIN_KEY_FILE", "/run/admin"],
+])("a lone %s refuses startup before the peer check", (name, value) => {
+  assert.throws(() => startPools({ [name]: value }, 10_002, unusedPeer), {
+    message: "Invalid pools peer configuration",
+  });
+});
 
 test("invalid configuration refuses before peer support is checked", () => {
   const host = linuxPeer(10_002, 10_004);
@@ -121,10 +169,10 @@ test("startup binds the verified peer and path to the selected door", async () =
       },
       host
     );
-    const [call] = create.mock.calls;
-    assert.ok(call);
-    assert.equal(call[0], env.POOLS_SOCKET);
-    assert.equal(await call[1](socket), false);
+    const [selection] = create.mock.calls;
+    assert.ok(selection);
+    assert.equal(selection[0], env.POOLS_SOCKET);
+    assert.equal(await selection[1](socket), false);
     assert.deepEqual(verified, [
       {
         path: env.POOLS_SOCKET,
