@@ -1,0 +1,275 @@
+name: Managed acceptance
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the worker revision
+        run: |
+          set -eu
+          git rev-parse HEAD HEAD^
+          test "$(git rev-parse HEAD^)" = f2e698b2f03f67e1df079dacc9574a6c3c6ce53d
+          git diff --exit-code HEAD^ HEAD -- packages workers ':!workers/gateway/tests/acceptance/managed/pause.ts' ':!workers/gateway/tests/acceptance/managed/pause-cluster.py'
+          if [ -f workers/gateway/tests/acceptance/managed/fixture-host.ts ]; then
+            echo "STOCK=true" >> "$GITHUB_ENV"
+          fi
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Install PostgreSQL 18
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common lsof
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18
+      - uses: actions/checkout@v5
+        if: env.STOCK != 'true'
+        with:
+          ref: 09668a19b6acc8202f3722fa84f39f0193cfb34d
+          path: test-source
+          sparse-checkout: workers/gateway/tests/acceptance/managed
+          persist-credentials: false
+
+      - name: Use the public real-entry harness until included in the worker revision
+        if: env.STOCK != 'true'
+        run: |
+          set -eu
+          dir=workers/gateway/tests/acceptance/managed
+          cp -R "test-source/$dir/." "$dir/"
+      - uses: actions/setup-go@v6
+        continue-on-error: true
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Prepare the personal drill
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/router-for-me/CLIProxyAPI/v8/cmd/server@v8.1.29
+      - name: Run each drill in a disposable scratch engine
+        id: drills
+        continue-on-error: true
+        shell: bash
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+        run: |
+          set -eu
+          umask 077
+          export PROOF_EVIDENCE="$RUNNER_TEMP/proofs"
+          export CLI_PROXY_BIN="$RUNNER_TEMP/bin/server"
+          mkdir -p "$PROOF_EVIDENCE"
+          failed=0
+          dir=workers/gateway/tests/acceptance/managed
+          names=$(node --input-type=module -e "import {drills} from './$dir/run.ts'; process.stdout.write(Object.keys(drills).join(' '))")
+          for required in renewal up d1 admin d3 d4 grant d5 d5b drain; do
+            [[ " $names " == *" $required "* ]] || exit 1
+          done
+          trap 'rm -rf -- "$PROOF_EVIDENCE"' EXIT
+          for drill in $names; do
+            if [[ "$drill" = d3 && ! -x "$CLI_PROXY_BIN" ]]; then
+              echo '::warning::d3 unavailable because the public proxy build failed'
+              failed=1
+              continue
+            fi
+            status=0
+            pnpm exec node workers/gateway/tests/acceptance/managed/run.ts "$drill" > "$PROOF_EVIDENCE/$drill.log" 2>&1 || status=$?
+            echo "$drill runner exit $status"
+            if [[ "$status" != 0 && ! ( "$status" = 3 && "$drill" = d5b ) ]]; then failed=1; fi
+            python3 -IBS - "$PROOF_EVIDENCE" "$drill" <<'PYTHON' || failed=1
+          import hashlib, json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          receipt, = (root/'runs').glob(sys.argv[2]+'-*/receipt.json')
+          assert hashlib.sha256(receipt.read_bytes()).hexdigest() == (receipt.parent/'SHA256SUMS').read_text().split()[0]
+          data = json.loads(receipt.read_text())
+          print(data['head'], data['drill'], data['result'], data['inspection'])
+          print('receipt sha256', hashlib.sha256(receipt.read_bytes()).hexdigest())
+          for error in data['errors']:
+              print('Error phase', error.split(':', 1)[0])
+          for row in data['assertions'] or []:
+              if not row['pass'] or 'exit and operator snapshot' in row['name'] or data['drill'] == 'renewal':
+                  print(row['name'], row['pass'])
+              if row.get('knownLimit') == 'frozen-owner':
+                  print('registration conflicts', int(row['detail']['conflicts']), 'blocked ms', int(row['detail']['blockedMs']))
+          assert data['writer'] == 'workers/pools/src/index.ts'
+          assert data['inspection'] == dict(complete=True, running=0, stopped=0)
+          assert data['drill'] == sys.argv[2] and not data['errors']
+          if data['result'] == 'expected_failure':
+              assert data['drill'] == 'd5b'
+              assert [a['name'] for a in data['assertions'] if not a['pass']] == ['replacement registers on its first attempt after lease expiry']
+          else:
+              assert data['result'] == 'pass'
+          PYTHON
+          done
+          exit "$failed"
+      - name: Check callers and writer continuity during database pauses
+        id: pause
+        continue-on-error: true
+        shell: bash
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+        run: |
+          set -eu
+          umask 077
+          scratch=$(mktemp -d "$RUNNER_TEMP/pause.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          status=0
+          node workers/gateway/tests/acceptance/managed/pause.ts 3>"$scratch/result" >"$scratch/worker.log" 2>&1 || status=$?
+          cat "$scratch/result"
+          exit "$status"
+
+      - name: Run the full 36-day forecast and gauges
+        id: planner
+        timeout-minutes: 35
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root=$(mktemp -d "$RUNNER_TEMP/planner.XXXXXXXX")
+          data="$root/pg"
+          cleanup() {
+            if [[ -f "$data/postmaster.pid" ]]; then
+              "$PG_BIN/pg_ctl" -D "$data" -w -m fast stop >/dev/null
+            fi
+            rm -rf -- "$root"
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT TERM
+          export POOL_NAME=forecast-test
+          export POOL_WATCH_ALIAS_FILE="$root/alias"
+          openssl rand 32 > "$POOL_WATCH_ALIAS_FILE"
+          openssl rand -hex 32 > "$root/password"
+          WATCH_TEST_PASSWORD=$(cat "$root/password")
+          export WATCH_TEST_PASSWORD
+          WATCH_TEST_PORT=$(python3 -IBS -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+          export WATCH_TEST_PORT
+          "$PG_BIN/initdb" -D "$data" -U postgres --locale=C --encoding=UTF8 --auth=scram-sha-256 --pwfile="$root/password" > /dev/null
+          cat >> "$data/postgresql.auto.conf" <<EOF
+          port = $WATCH_TEST_PORT
+          listen_addresses = '127.0.0.1'
+          unix_socket_directories = ''
+          log_statement = 'none'
+          log_min_error_statement = 'panic'
+          log_parameter_max_length = 0
+          log_parameter_max_length_on_error = 0
+          EOF
+          "$PG_BIN/pg_ctl" -D "$data" -l "$root/database.log" -w start >/dev/null
+          echo "Planner started at $SECONDS seconds"
+          df -h "$root"
+          free -m
+          cat > "$root/heap.mjs" <<'JS'
+          // Account for the planner isolates separately from the main heap.
+          // Polling gives a lower bound on peaks. RSS covers the whole process.
+          import { writeSync } from "node:fs";
+          import { getHeapStatistics } from "node:v8";
+
+          const start = performance.now();
+          const emit = (values) => {
+            writeSync(
+              3,
+              `${JSON.stringify({ ms: Math.round(performance.now() - start), ...values })}\n`
+            );
+          };
+          let mainPeak = 0;
+          let workers = 0;
+          let samples = 0;
+          let pending = 0;
+          const main = setInterval(() => {
+            mainPeak = Math.max(mainPeak, getHeapStatistics().used_heap_size);
+          }, 100).unref();
+          const progress = setInterval(() => {
+            emit({ mainPeak, workers, samples, rss: process.memoryUsage.rss() });
+          }, 15_000).unref();
+          process.on("worker", (worker) => {
+            const index = ++workers;
+            let peak = 0;
+            let count = 0;
+            let limit = 0;
+            let busy = false;
+            const timer = setInterval(() => {
+              if (busy) {
+                return;
+              }
+              busy = true;
+              pending += 1;
+              worker
+                .getHeapStatistics()
+                .then(
+                  (heap) => {
+                    peak = Math.max(peak, heap.used_heap_size);
+                    limit = heap.heap_size_limit;
+                    count += 1;
+                    samples += 1;
+                  },
+                  () => {
+                    clearInterval(timer);
+                  }
+                )
+                .finally(() => {
+                  busy = false;
+                  pending -= 1;
+                });
+            }, 100).unref();
+            worker.once("exit", (code) => {
+              clearInterval(timer);
+              emit({ index, code, count, peak, limit });
+            });
+          });
+          process.on("exit", () => {
+            clearInterval(main);
+            clearInterval(progress);
+            emit({ mainPeak, workers, samples, pending });
+            if (samples === 0) {
+              process.exitCode = 1;
+            }
+          });
+          JS
+          status=0
+          /usr/bin/time -f 'wallSeconds=%e peakProcessKiB=%M' -o "$root/time" \
+            node --import "$root/heap.mjs" workers/watch/tests/postgres-forecast.ts \
+              3>&1 >"$root/result" 2>"$root/diagnostics" || status=$?
+          cat "$root/time"
+          grep -E '^(Gauge checks passed|Forecast via (thread|loop)) in [0-9]+ ms$' "$root/diagnostics" || true
+          du -sh "$data"
+          echo "Planner status $status"
+          if [[ "$status" != 0 ]]; then
+            grep -Eo '(ForecastUnavailable|GaugeFailure|AssertionError|ERR_WORKER_OUT_OF_MEMORY|heap out of memory|postgres-forecast.ts:[0-9]+)' "$root/diagnostics" | sort -u || true
+            exit "$status"
+          fi
+          python3 -IBS - "$root/result" <<'PY'
+          import json,sys
+          with open(sys.argv[1]) as f:
+              data=json.loads(f.readlines()[-1])
+          for key in ("readings","routesPerReading","seedMs","gaugeMs","gaugeDelayMs"):
+              assert isinstance(data[key],(int,float))
+              print(key,data[key])
+          for key in ("thread","loop"):
+              reads=data[key]["readMs"]
+              assert len(reads)==5 and all(isinstance(x,int) for x in reads)
+              print(key,reads)
+              for metric in ("max","p99","p50"):
+                  delay=data[key]["loopDelayMs"][metric]
+                  assert isinstance(delay,(int,float))
+                  print(key,metric,delay)
+          PY
+      - name: Require all three results
+        if: always()
+        env:
+          DRILLS: ${{ steps.drills.outcome }}
+          PAUSE: ${{ steps.pause.outcome }}
+          PLANNER: ${{ steps.planner.outcome }}
+        run: |
+          echo "Drills $DRILLS, pause $PAUSE, planner $PLANNER"
+          test "$DRILLS/$PAUSE/$PLANNER" = success/success/success
