@@ -1,6 +1,7 @@
+import * as Schema from "effect/Schema";
+import { GaugeReason } from "health-contract/gauges";
 import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 
-import type { teamGauges } from "../../../src/team/panels-contract.ts";
 import { bringIntoView } from "../focus.ts";
 import { providerName } from "../format.ts";
 import { GaugeCard } from "../pool/gauge.tsx";
@@ -8,12 +9,11 @@ import { formatMoment } from "../pool/moments.ts";
 import { plural } from "../pool/summary-format.ts";
 import { gaugeSnapshot, expires } from "./gauge-state.ts";
 import { gauges, gaugeRetryText } from "./panels-state.ts";
+import type { PageGauge as Row } from "./panels-state.ts";
 
-type Row = (typeof teamGauges.output.Type)["providers"][number];
+const knownReason = Schema.is(GaugeReason);
 type Estimate = Extract<Row, { sparePercent: number }>;
-const missing = (
-  row: Exclude<Row, Estimate> & { readonly reason?: string }
-) => {
+const missing = (row: Exclude<Row, Estimate>) => {
   switch (row.state) {
     case "waiting": {
       return "Waiting for a reading";
@@ -25,8 +25,9 @@ const missing = (
       return "Reading expired";
     }
     case "unavailable": {
+      const reason = knownReason(row.reason) ? row.reason : undefined;
       if (!row.accounts || row.observedAt === null) {
-        return row.reason ?? "Projection unavailable";
+        return reason ?? "Projection unavailable";
       }
       const { measured, unknown, unsupported = 0 } = row.accounts;
       const absent = unknown + unsupported;
@@ -34,9 +35,7 @@ const missing = (
         !measured && unsupported && !unknown
           ? "Not measured"
           : `Gauge withheld · ${absent} of ${plural(measured + absent, "account", "accounts")} not measured`;
-      return row.reason === undefined
-        ? withheld
-        : `${withheld} · ${row.reason}`;
+      return reason === undefined ? withheld : `${withheld} · ${reason}`;
     }
     default: {
       return "Reading unavailable";
