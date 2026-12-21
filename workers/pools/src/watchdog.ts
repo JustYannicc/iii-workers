@@ -1,5 +1,5 @@
 // run_socket.py preserves these exit codes for the host supervisor.
-const ownershipLost = 81;
+export const writerFaultExit = 81;
 const freshnessExpired = 82;
 const shutdownTimedOut = 83;
 
@@ -37,7 +37,7 @@ export const writerWatchdog = (
       stop(drainMs + 4000, shutdownTimedOut);
     },
     fault: () => {
-      stop(5000, ownershipLost);
+      stop(5000, writerFaultExit);
     },
     confirmed: (remainingMs: number) => {
       const now = performance.now();

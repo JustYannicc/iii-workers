@@ -20,7 +20,7 @@ import { readSupervision } from "../src/observe-writer.ts";
 const runSequence = 12;
 const launchOrdinal = 4;
 
-const actions = ["fault", "SIGTERM", "SIGINT"];
+const actions = ["fault", "watchdog", "SIGTERM", "SIGINT"];
 const results = new Map<
   string,
   { raw: string; status: number | null; owner: string; dir: string }
@@ -79,7 +79,8 @@ test.each(actions)(
     const result = results.get(action);
     assert.ok(result);
     const { raw, owner, dir } = result;
-    assert.equal(result.status, action === "fault" ? 1 : 0);
+    const fault = action === "fault" || action === "watchdog";
+    assert.equal(result.status, fault ? 81 : 0);
     assert.ok(!raw.includes(owner));
     assert.ok(!raw.includes(dir));
     assert.ok(!raw.includes("previous"));
@@ -87,9 +88,9 @@ test.each(actions)(
     assert.equal(snapshot.runSequence, runSequence);
     assert.equal(snapshot.launchOrdinal, launchOrdinal);
     assert.equal(snapshot.generation, 7);
-    assert.equal(snapshot.stopRequested, action !== "fault");
-    if (action === "fault") {
-      assert.equal(snapshot.firstFault?.code, "settlement_failed");
+    assert.equal(snapshot.stopRequested, !fault);
+    if (fault) {
+      assert.equal(snapshot.firstFault?.code, "admission_deadline");
     } else {
       assert.equal(snapshot.firstFault, null);
     }
