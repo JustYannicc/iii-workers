@@ -31,7 +31,11 @@ export const GaugeRow = Schema.Union([
     state: Schema.Literal("unavailable"),
     observedAt: Schema.NullOr(count),
     accounts: Schema.optionalKey(
-      Schema.Struct({ measured: count, unknown: count })
+      Schema.Struct({
+        measured: count,
+        unsupported: Schema.optionalKey(count),
+        unknown: count,
+      })
     ),
   }),
   Schema.Struct({

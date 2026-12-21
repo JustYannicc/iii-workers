@@ -243,6 +243,7 @@ test("a withheld gauge counts distinct accounts without identifying a slot or te
       inventoryNow: {
         ...input.inventoryNow,
         routes,
+        unmeasured: [{ provider: "meta", slots: 5 }],
       },
     });
   };
@@ -278,4 +279,64 @@ test("a withheld gauge counts distinct accounts without identifying a slot or te
   assert.ok(
     !("accounts" in (read(marker, input.now + 120_000).providers[0] ?? {}))
   );
+});
+
+test("unsupported slots explain an existing withheld row only for the same capture", () => {
+  const input = snapshot(30);
+  const request = {
+    ...input.request,
+    providers: input.request.providers.map((p) => ({ ...p, provider: "meta" })),
+  };
+  const inventoryNow: Reading = {
+    at: input.now,
+    regular: true,
+    routes: [],
+    unmeasured: [
+      { provider: "meta", slots: 2 },
+      { provider: "xai", slots: 3 },
+    ],
+  };
+  const expected = {
+    provider: "meta",
+    state: "unavailable",
+    observedAt: input.now,
+    accounts: { measured: 0, unknown: 0, unsupported: 2 },
+  };
+  assert.deepEqual(gaugeView({ ...input, request, inventoryNow }).providers, [
+    expected,
+  ]);
+  // With measured routes too, dropping the unsupported slot would
+  // otherwise allow a seemingly complete projection.
+  const mixed = {
+    ...inventoryNow,
+    routes: input.inventoryNow.routes.map((route) => ({
+      ...route,
+      provider: "meta",
+    })),
+  };
+  assert.deepEqual(
+    gaugeView({ ...input, request, inventoryNow: mixed }).providers,
+    [{ ...expected, accounts: { measured: 1, unknown: 0, unsupported: 2 } }]
+  );
+  assert.ok(
+    !(
+      "accounts" in
+      (gaugeView({
+        ...input,
+        request,
+        inventoryNow: mixed,
+        now: input.now + 120_000,
+      }).providers[0] ?? {})
+    )
+  );
+  for (const capture of [
+    { ...inventoryNow, unavailable: true as const },
+    { ...inventoryNow, regular: false },
+    { ...inventoryNow, at: input.now + 1 },
+  ]) {
+    assert.deepEqual(
+      gaugeView({ ...input, request, inventoryNow: capture }).providers,
+      [{ provider: "meta", state: "unavailable", observedAt: null }]
+    );
+  }
 });

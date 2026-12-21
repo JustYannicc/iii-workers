@@ -21,10 +21,11 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS } from "../src/readings.ts";
 import { from, training } from "./planning-data.ts";
 import { pgliteClient, startPostgres } from "./support/pglite.ts";
 
-const unavailable = (provider: string) => ({
+const unsupported = (provider: string) => ({
   provider,
   state: "unavailable",
-  observedAt: null,
+  observedAt: from + 4,
+  accounts: { measured: 0, unknown: 0, unsupported: 1 },
 });
 
 const checkGauges = Effect.gen(function* loadMixedPool() {
@@ -46,7 +47,7 @@ const checkGauges = Effect.gen(function* loadMixedPool() {
     observedAt: from + 4,
     accounts: { measured: 1, unknown: 1 },
   });
-  assert.deepEqual(unpriced.providers[2], unavailable("meta"));
+  assert.deepEqual(unpriced.providers[2], unsupported("meta"));
   yield* savePolicy({
     ...training.policy,
     prices: [
@@ -61,7 +62,7 @@ const checkGauges = Effect.gen(function* loadMixedPool() {
   const priced = yield* readGauges;
   assert.deepEqual(
     priced.providers.find((row) => row.provider === "google-ultra"),
-    unavailable("google-ultra")
+    unsupported("google-ultra")
   );
 });
 
