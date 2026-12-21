@@ -244,7 +244,19 @@ export const storeOver = (
         operation === "read" ? call : write(1)
       );
       if (!limit) {
-        return permits.withPermit(request);
+        if (operation === "write") {
+          return writes.withPermit(request);
+        }
+        // Bound only the queue wait. An SDK request already in flight owns
+        // its slot until settlement, even if its caller gives up.
+        return reads.takeScoped(1).pipe(
+          Effect.timeoutOrElse({
+            duration: "2 seconds",
+            orElse: () => Effect.fail(new StoreFailed({ kind: "other" })),
+          }),
+          Effect.andThen(request),
+          Effect.scoped
+        );
       }
       // A probe must not queue behind a stalled SDK call and run after its caller gave up.
       return request.pipe(
