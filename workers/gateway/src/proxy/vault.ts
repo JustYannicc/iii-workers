@@ -20,6 +20,7 @@ import { refreshContinuations } from "./refresh-continuation.ts";
 import { probeReads } from "./vault-probes.ts";
 import {
   denied,
+  isEnvelope,
   readRecord,
   verifySlot,
   validPolicy,
@@ -80,6 +81,10 @@ type Options = VaultOptions &
         readonly consumer: "pools";
         readonly run: PoolRuntime["run"];
         readonly stopping: () => boolean;
+        readonly commitProof?: (
+          account: string,
+          value: string
+        ) => ((id: string) => string) | undefined;
       }
     | { readonly consumer?: "gateway" }
   );
@@ -91,8 +96,6 @@ export const claimDigestKey = (key: string) =>
     .update("pool-claim-digest")
     .digest();
 
-const isEnvelope = (text: string) =>
-  text.length >= 40 && text.length <= 65_536 && /^[A-Za-z0-9_-]+$/u.test(text);
 const input = Schema.Struct({
   account: Schema.String,
   expected: Schema.String,
@@ -200,6 +203,10 @@ const auditedSwap = (
     });
     const refresh = step && {
       step,
+      fingerprint:
+        step === "commit" && options.consumer === "pools"
+          ? options.commitProof?.(account, value)
+          : undefined,
       digest: createHmac("sha256", claimDigestKey(options.key))
         .update(step === "claim" ? value : expected)
         .digest("hex"),
@@ -362,6 +369,7 @@ const submitCommit = (
       step !== "commit" ||
       request.headers["x-pool-probe"] !== undefined ||
       !isEnvelope(value) ||
+      value === expected ||
       disconnected.aborted
     ) {
       return yield* Effect.fail(denied());

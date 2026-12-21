@@ -63,8 +63,8 @@ The managed worker journals every account change before sending it to the vault.
 | `draining`, no outcome | The writer is waiting for the last hold. No swap has been sent. | On timeout the writer restores any prior claim, otherwise it abandons the change. A replacement treats a prior claim as uncertain. |
 | `abandoned`, `abandoned` | The credential is unchanged. The slot is eligible for selection again. | Check the credential's expiry before retrying. |
 | `pending`, no outcome | The slot was idle. The swap may already have reached the vault. | Wait for the writer. A replacement marks the result uncertain. |
-| `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. A restart marks the claim uncertain and keeps the slot excluded. |
-| `pending`, `uncertain` | The writer could not confirm the result. | Reconcile the slot before using it again. |
+| `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. A restart keeps the slot excluded unless it can confirm a later commit. |
+| `pending`, `uncertain` | The writer could not confirm the result. | A replacement can confirm a tagged refresh commit. Otherwise reconcile the slot before using it again. |
 
 The first grant or credential change to reserve a slot holds it across all providers. A vault operation, including either step of a refresh, returns `GrantBlocked` with reason `grant_open` while a grant is active. Check the [grant phases](#grants) before retrying. An `uncertain` or `quarantined` grant blocks swaps indefinitely, even after restart, until an operator reconciles it. If the writer cannot read a configured grant store, or a store appears under a writer started without one, the reason is `store_unavailable`. Check the schema and permissions, then restart with the correct store. A writer started without grants checks only for the presence of a store. These reasons are internal to the operator path. The vault socket still returns an empty HTTP 403.
 
@@ -88,7 +88,11 @@ A refresh sends `X-Pool-Operation: refresh` and `X-Pool-Step: claim`, then `X-Po
 
 The proxy budgets up to 12 seconds for the last usage read after acknowledgment and 45 seconds for exchange and commit together. That gives up to 57 seconds of exposure per renewal, plus any time the claim itself is in flight. A one-hour credential renewed halfway through its lifetime means about 48 renewals a day per account. These are scheduling estimates and client deadlines. The actual provider response time varies.
 
-A killed writer or proxy, a takeover from a frozen writer or a lost reply can leave a claim without a confirmed replacement. The provider may have invalidated the previous grant before its answer arrived. After an unclean stop, check each account's sign-in status. An unresolved renewal is pending until the next writer marks it uncertain. The slot stays out of routing and the proxy reports it as unavailable. Stop the old writers, reconcile the record as described below and sign in again for a lost grant. Never restore an old grant or repeat the exchange.
+Before a managed refresh commit reaches the vault, Pools replaces the claim digest in the same journal row with a versioned, keyed fingerprint of the intended sealed replacement. The fingerprint binds the pool, provider, slot, operation ID and original generation. Keep the routing key stable across replacements. The journal holds no copy of the credential. The vault still compares the full claimed record.
+
+If the vault stored the replacement but the writer lost the reply or stopped before recording success, the next writer checks the vault during startup. It checks the proxy's slot declarations, the storage backend and exclusive access, and verifies the exact fingerprint. Under its lease and the route lock it rechecks the journal and grant holds before recording the original operation as applied and clearing the fingerprint. Recovery never sends another exchange or vault write. The readback pass has five seconds in total. A missing or older untagged digest, changed record, unresolved grant or failed check leaves the slot withheld.
+
+A killed writer or proxy, a takeover from a frozen writer or a lost reply can leave a claim without a confirmed replacement. The provider may have invalidated the previous grant before its answer arrived. After an unclean stop, check each account's sign-in status. An unresolved renewal is pending until the next writer checks it. If it still shows uncertain after startup, the writer could not prove the commit. The slot stays out of routing and the proxy reports it as unavailable. Stop the old writers, reconcile the record as described below and sign in again for a lost grant. Never restore an old grant or repeat the exchange.
 
 To inspect held slots as an operator, read only the slot and phase.
 
@@ -101,7 +105,7 @@ WHERE pool = '<pool>' AND reconciled_at IS NULL
 ### Reconciling a held slot
 
 1. Stop every writer for the pool and confirm all have stopped. A live writer may still complete a pending change.
-2. For `claimed`, revoke the credential, reset the record to `empty` and arrange a fresh sign-in. Never replay the refresh. For other phases, inspect the slot's vault record (`pool.<slot>`) with the secrets backend's tools.
+2. For a `claimed` renewal still held after recovery, revoke the credential, reset the record to `empty` and arrange a fresh sign-in. Never replay the refresh. For other phases, inspect the slot's vault record (`pool.<slot>`) with the secrets backend's tools.
    - For retirement, `empty` confirms the change. If an encrypted value remains, the next start can retire it again.
    - For sign-in, refresh or enrolment, revoke the credential with the provider and reset the record to `empty` if its validity is uncertain. Never restore an old credential.
 3. Only an operator should release the hold, with all writers stopped. The [managed database setup](../../examples/pool-runtime/managed/database.md) gives the writer ownership of `pool_account_audit`, so it cannot enforce a separate permission for `reconciled_at`. Where a separate owner provisions the table, reserve that column for the reconciliation role.

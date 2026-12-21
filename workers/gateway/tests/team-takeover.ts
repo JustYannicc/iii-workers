@@ -33,8 +33,13 @@ export const proxySocket = (config: TeamConfig) =>
     const attempts: unknown[] = [];
     let resume: (() => void) | undefined;
     let available = true;
+    let declared = true;
     const server = createServer((req, res) => {
       req.resume();
+      if (req.url === "/slots") {
+        res.end(JSON.stringify(declared ? config.slots : []));
+        return;
+      }
       if (req.url === "/vault-ready") {
         res.end(JSON.stringify(available ? config.slots : []));
         return;
@@ -86,6 +91,9 @@ export const proxySocket = (config: TeamConfig) =>
     });
     return {
       attempts,
+      mismatch: () => {
+        declared = false;
+      },
       unavailable: () => {
         available = false;
       },
