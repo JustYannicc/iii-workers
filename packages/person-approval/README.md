@@ -164,7 +164,7 @@ Some sends, spends and physical acts reach a service through a hub: the hub func
 - its worker's `iii-permissions.yaml` does not offer it to agents: a `!<id>` deny, or no rule that allows it;
 - the hub function is defined in this repository, carries the same mark, has no `approvedBy` of its own and passes this check itself.
 
-It needs no `NeedsPersonApproval` failure or describe line of its own: the person reads the hub's. The caller is the engine's name for the calling worker, compared exactly: workers on the engine are trusted to be who they say. iii-effect's `callerIs` answers whether a caller is allowed without refusing, so `yield* callerIs(…)` alone does not count. A contract a layer's factory builds and the backend re-exports (`export const { send, edit } = backendContracts("beeper")`) is read like any other, and so is a handler of it served as `implement(contracts.send, …)`.
+It needs no `NeedsPersonApproval` failure or describe line of its own: the person reads the hub's. The caller is the engine's name for the calling worker, compared exactly: workers on the engine are trusted to be who they say. iii-effect's `callerIs` answers whether a caller is allowed without refusing, so `yield* callerIs(…)` alone does not count. A contract a layer's factory builds and the backend re-exports (`export const { send, edit } = backendContracts("bridges")`) is read like any other, and so is a handler of it served as `implement(contracts.send, …)`.
 
 ## Signed receipts
 

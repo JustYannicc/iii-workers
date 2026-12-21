@@ -286,7 +286,7 @@
                 "backend": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9-]{0,30}$",
-                  "description": "A backend, such as beeper."
+                  "description": "A backend, such as bridges."
                 },
                 "id": {
                   "type": "string",

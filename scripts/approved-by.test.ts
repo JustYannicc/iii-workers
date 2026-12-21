@@ -18,7 +18,7 @@ const backend = (fields: Partial<ActsFor> = {}): ActsFor => ({
   describes: false,
   errors: "{}",
   event: false,
-  id: "messages-beeper::send",
+  id: "messages-bridges::send",
   name: "send",
   onBehalf: "sends",
   readOnly: false,
@@ -52,7 +52,7 @@ const served = (body: string) =>
   `import * as c from "./contracts.ts";\nexport const sendLive = implement(c.send, (input) =>\n  Effect.gen(function* () {\n${body}\n  })\n);`;
 
 const FROM_HUB = served(
-  '    yield* fromHub("beeper");\n    return yield* client.send(input);'
+  '    yield* fromHub("bridges");\n    return yield* client.send(input);'
 );
 
 const context = (fields: Partial<Context> = {}): Context => ({
@@ -79,7 +79,7 @@ test("a backend write that refuses every caller but its hub first, behind a hub 
     onBehalfProblems(
       [backend()],
       served(
-        '    const log = yield* EvlogLogger;\n    log.set({ chat: input.chat });\n    yield* fromHub("beeper");\n    return yield* client.send(input);'
+        '    const log = yield* EvlogLogger;\n    log.set({ chat: input.chat });\n    yield* fromHub("bridges");\n    return yield* client.send(input);'
       ),
       context()
     ),
@@ -114,11 +114,11 @@ test("a backend handler that does not refuse other callers first is named", () =
       /it does `return yield\* client\.send/u,
     ],
     [
-      '    const sent = yield* client.send(input);\n    yield* fromHub("beeper");',
+      '    const sent = yield* client.send(input);\n    yield* fromHub("bridges");',
       /it does `const sent = yield\* client\.send/u,
     ],
     [
-      '    yield* fromHub("beeper").pipe(Effect.ignore);',
+      '    yield* fromHub("bridges").pipe(Effect.ignore);',
       /it follows the check with `\.pipe\(Effect\.ignore\)`/u,
     ],
     // iii-effect's callerIs only answers a boolean, so alone it refuses nothing.
@@ -187,23 +187,23 @@ test("a backend write agents are offered is named; a deny or no allow keeps it f
   // Without what check-worker.ts knows, every function counts as offered and no hub is found.
   assert.equal(onBehalfProblems([backend()], FROM_HUB).length, 2);
   const offered = offeredToAgents(
-    'version: 1\nrules:\n  - "!messages-beeper::send"\n  - function: "messages-beeper::chats::*"\n    action: deny\n  - "messages-beeper::*"\n'
+    'version: 1\nrules:\n  - "!messages-bridges::send"\n  - function: "messages-bridges::chats::*"\n    action: deny\n  - "messages-bridges::*"\n'
   );
-  assert.equal(offered("messages-beeper::send"), false);
-  assert.equal(offered("messages-beeper::edit"), true);
-  assert.equal(offered("messages-beeper::chats::leave"), false);
+  assert.equal(offered("messages-bridges::send"), false);
+  assert.equal(offered("messages-bridges::edit"), true);
+  assert.equal(offered("messages-bridges::chats::leave"), false);
   assert.equal(
-    offeredToAgents("version: 1\nrules: []\n")("messages-beeper::send"),
+    offeredToAgents("version: 1\nrules: []\n")("messages-bridges::send"),
     false
   );
 });
 
 test("unsupported structured rules do not count as agent allows", () => {
   const offered = offeredToAgents(
-    "version: 1\nrules:\n  - function: messages-beeper::send\n    action: allow\n    modes: [full]\n  - function: messages-beeper::edit\n    action: permit\n"
+    "version: 1\nrules:\n  - function: messages-bridges::send\n    action: allow\n    modes: [full]\n  - function: messages-bridges::edit\n    action: permit\n"
   );
-  assert.equal(offered("messages-beeper::send"), false);
-  assert.equal(offered("messages-beeper::edit"), false);
+  assert.equal(offered("messages-bridges::send"), false);
+  assert.equal(offered("messages-bridges::edit"), false);
 });
 
 test("approvedBy beside the person's approval, or on any mark but a send, spend or act, is named", () => {
@@ -211,7 +211,7 @@ test("approvedBy beside the person's approval, or on any mark but a send, spend 
     onBehalfProblems(
       [backend()],
       served(
-        '    yield* fromHub("beeper");\n    yield* requirePersonApproval(c.send);\n    return yield* client.send(input);'
+        '    yield* fromHub("bridges");\n    yield* requirePersonApproval(c.send);\n    return yield* client.send(input);'
       ),
       context()
     )[0] ?? "",
@@ -221,7 +221,7 @@ test("approvedBy beside the person's approval, or on any mark but a send, spend 
     assert.deepEqual(
       onBehalfProblems([backend({ onBehalf })], FROM_HUB, context()),
       [
-        `messages-beeper::send is approvedBy messages::send, but is marked "${onBehalf}"; only a send, spend or physical act is approved at a hub. Fix: drop approvedBy`,
+        `messages-bridges::send is approvedBy messages::send, but is marked "${onBehalf}"; only a send, spend or physical act is approved at a hub. Fix: drop approvedBy`,
       ]
     );
   }
@@ -230,7 +230,7 @@ test("approvedBy beside the person's approval, or on any mark but a send, spend 
 test("a backend write is marked: it is no unmarked write, and leaves the baseline by saying it sends", () => {
   assert.deepEqual(unmarkedWrites([backend()]), []);
   const base = {
-    backlog: { "messages-beeper": ["messages-beeper::send"] },
+    backlog: { "messages-bridges": ["messages-bridges::send"] },
     sendsOrSpends: {},
   };
   const { problems } = exitsSince(
@@ -238,7 +238,7 @@ test("a backend write is marked: it is no unmarked write, and leaves the baselin
     { backlog: {}, sendsOrSpends: {} },
     new Map([
       [
-        "messages-beeper::send",
+        "messages-bridges::send",
         { event: false, onBehalf: "sends", readOnly: false, refuses: false },
       ],
     ]),
@@ -282,7 +282,7 @@ export const backendContracts = (backend: string) => ({
   mkdirSync(path.join(fixture, "src"));
   writeFileSync(
     path.join(fixture, "src/contracts.ts"),
-    'import { backendContracts } from "../backend.ts";\nexport const { send, markRead, markUnread } = backendContracts("beeper");\n'
+    'import { backendContracts } from "../backend.ts";\nexport const { send, markRead, markUnread } = backendContracts("bridges");\n'
   );
   const named = await namedContracts(fixture);
   const read = named.map(actsFor);
@@ -296,19 +296,19 @@ export const backendContracts = (backend: string) => ({
     [
       {
         approvedBy: "messages::chats::mark-read",
-        id: "messages-beeper::chats::mark-read",
+        id: "messages-bridges::chats::mark-read",
         name: "markRead",
         onBehalf: "sends",
       },
       {
         approvedBy: undefined,
-        id: "messages-beeper::chats::mark-unread",
+        id: "messages-bridges::chats::mark-unread",
         name: "markUnread",
         onBehalf: "nobody_else",
       },
       {
         approvedBy: "messages::send",
-        id: "messages-beeper::send",
+        id: "messages-bridges::send",
         name: "send",
         onBehalf: "sends",
       },

@@ -21,7 +21,6 @@ export const SERVICES = {
   atlassian: { icon: "atlassian", title: "Atlassian" },
   audible: { icon: "audible", title: "Audible" },
   aws: { letters: "AWS", title: "AWS" },
-  beeper: { title: "Beeper" },
   chatgpt: { title: "ChatGPT" },
   cloudflare: { icon: "cloudflare", title: "Cloudflare" },
   confluence: { icon: "confluence", title: "Confluence" },

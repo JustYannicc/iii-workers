@@ -586,7 +586,7 @@ const run = async <A, E>(
         OwnChats,
         options.ownChats ?? [
           "alpha:self",
-          "beta:!self:beeper.com",
+          "beta:!self:example.org",
           "alpha:self-grown",
           "alpha:self-gone",
         ]
@@ -702,7 +702,7 @@ test("a backend that did not answer is named with the cursor that asks it again;
 test("sends through the chat's backend with the network's id, and keeps the text off the wide event", async () => {
   gate.clear();
   const input = {
-    chat: "beta:!self:beeper.com",
+    chat: "beta:!self:example.org",
     from: `${ME} (beta:acc)`,
     network: "whatsapp",
     recipients: ALONE,
@@ -716,17 +716,17 @@ test("sends through the chat's backend with the network's id, and keeps the text
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
-    chat: "beta:!self:beeper.com",
+    chat: "beta:!self:example.org",
     message: "pending-1",
   });
   // The chat is looked up first to check what the call shows; what was only shown is not sent.
   assert.deepEqual(asked, [
-    { id: "messages-beta::chats::get", input: { chat: "!self:beeper.com" } },
+    { id: "messages-beta::chats::get", input: { chat: "!self:example.org" } },
     {
       id: "messages-beta::send",
       input: {
         account: "acc",
-        chat: "!self:beeper.com",
+        chat: "!self:example.org",
         text: "a private message",
       },
     },
@@ -752,7 +752,7 @@ test("a backend's NotSupported reaches the caller typed", async () => {
 });
 
 test("an id without its backend is BadId; a backend that is not running is NoSuchBackend naming those that are", async () => {
-  const bad = await run(call(list, { chat: "!room:beeper.com" }));
+  const bad = await run(call(list, { chat: "!room:example.org" }));
   assert.ok(
     bad.result._tag === "Failure" && bad.result.failure instanceof BadId
   );
@@ -1242,7 +1242,7 @@ test("the chats the person named are what messages::chats::own lists", async () 
       .map((each) => [each.chat, each.alone]),
     [
       ["alpha:self", true],
-      ["beta:!self:beeper.com", true],
+      ["beta:!self:example.org", true],
     ]
   );
 });
@@ -1422,10 +1422,10 @@ test("messages::notes::send skips a named chat that is not the person's alone, a
   gate.clear();
   const { result } = await run(tellThePerson({ text: "x" }), {
     ...fromNotify,
-    ownChats: ["alpha:self-grown", "alpha:self-gone", "beta:!self:beeper.com"],
+    ownChats: ["alpha:self-grown", "alpha:self-gone", "beta:!self:example.org"],
   });
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(result.success.chat, "beta:!self:beeper.com");
+  assert.equal(result.success.chat, "beta:!self:example.org");
   assert.deepEqual(
     sends().map((each) => each.id),
     ["messages-beta::send"]

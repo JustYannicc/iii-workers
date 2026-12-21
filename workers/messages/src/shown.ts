@@ -22,7 +22,7 @@ const nameOf = (account: Account | undefined) =>
 
 /**
  * Which of the person's accounts it is, as the approval names it: its own number, handle or name
- * with the hub's id for it beside it (`+15550199 (beeper:acc)`), so two accounts of one name are
+ * with the hub's id for it beside it (`+15550199 (bridges:acc)`), so two accounts of one name are
  * told apart; the hub's id alone when the backend names it no way, or could not say.
  */
 export const fromOf = (account: Account | undefined, id: string) => {

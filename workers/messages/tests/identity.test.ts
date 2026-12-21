@@ -28,9 +28,9 @@ test("a forward distinguishes both chats without printing either UUID", async ()
   const { summary } = await Effect.runPromise(
     call(describeForward, {
       arguments: {
-        chat: `beeper:${second}`,
-        from_chat: `beeper:${first}`,
-        from: "beeper:acc",
+        chat: `bridges:${second}`,
+        from_chat: `bridges:${first}`,
+        from: "bridges:acc",
         network: "Signal",
         to: "Club",
         message: "m1",
@@ -39,7 +39,7 @@ test("a forward distinguishes both chats without printing either UUID", async ()
   );
   assert.equal(
     summary,
-    "Forward message m1 of chat beeper:#69b26a8a71ab to chat beeper:#f8a61aad9b0f (Club, Signal, from beeper:acc)"
+    "Forward message m1 of chat bridges:#69b26a8a71ab to chat bridges:#f8a61aad9b0f (Club, Signal, from bridges:acc)"
   );
 });
 
@@ -79,8 +79,8 @@ test("Signal account approvals keep the same reference instead of the login UUID
   }
 });
 
-test("the hub removes UUID names from Beeper participants and the last sender, preserving ids", async () => {
-  const backend = backendContracts("beeper");
+test("the hub removes UUID names from chat participants and the last sender, preserving ids", async () => {
+  const backend = backendContracts("bridges");
   const sender = { id: `@signal_${first}:example.org`, name: first };
   const ada = { id: "ada", name: "Ada" };
   const room: Chat = {
@@ -107,9 +107,9 @@ test("the hub removes UUID names from Beeper participants and the last sender, p
   const layer = serve(
     implement(backend.accounts, () => Effect.succeed({ accounts: [] })),
     implement(backend.chat, () => Effect.succeed({ chat: room }))
-  ).pipe(Layer.provideMerge(hubWith(memoryState(), "beeper").layer));
+  ).pipe(Layer.provideMerge(hubWith(memoryState(), "bridges").layer));
   const { chat } = await Effect.runPromise(
-    call(chatsGet, { chat: "beeper:room" }).pipe(Effect.provide(layer))
+    call(chatsGet, { chat: "bridges:room" }).pipe(Effect.provide(layer))
   );
   assert.deepEqual(chat.participants, [{ id: sender.id }, ada]);
   assert.deepEqual(chat.last_message?.sender, { id: sender.id });

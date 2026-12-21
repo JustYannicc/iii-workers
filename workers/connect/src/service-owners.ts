@@ -347,14 +347,15 @@ export const claim = Effect.fn("connect.claim")(function* claim(
  * The services to offer a person: one somebody owns while its owner runs; one nobody owns yet
  * while a worker named for it runs (namedFor: a service worker is named for its service, so one
  * registered before owners were kept shows while its worker runs) or while it has accounts. When
- * the engine cannot say which workers run, assume they all do. A retired id needs an actual
- * owner, declaration or account either way: a matching name alone says nothing about it.
+ * the engine cannot say which workers run, assume they all do. A retired id stays hidden
+ * unless declared, pinned, owned by a running worker or used by an account.
  */
 export const listedServices = Effect.fn("connect.listedServices")(
   function* listedServices(known: readonly Service[]) {
     const running = Option.getOrUndefined(yield* runningNow);
     const declarations = yield* Declared;
-    if (running === undefined && (declarations.retired?.length ?? 0) === 0) {
+    const retired = new Set(declarations.retired);
+    if (running === undefined && retired.size === 0) {
       return { offered: known, unserved: [] };
     }
     const [records, owned, pinned] = yield* Effect.all(
@@ -376,20 +377,34 @@ export const listedServices = Effect.fn("connect.listedServices")(
     const offered: Service[] = [];
     const unserved: Service[] = [];
     for (const service of known) {
-      const owner = pinned[service.id] ?? stored.get(service.id);
-      if (declared.has(service.id)) {
+      const pin = pinned[service.id];
+      const owner = pin ?? stored.get(service.id);
+      const active =
+        owner !== undefined && (running === undefined || running.has(owner));
+      if (declared.has(service.id) || active) {
         offered.push(service);
-      } else if (owner !== undefined) {
-        (running === undefined || running.has(owner) ? offered : unserved).push(
-          service
-        );
+        continue;
+      }
+      // A worker registration leaves a permanent owner. Retirement changes only
+      // visibility, never who may reclaim the id when that worker returns.
+      if (
+        retired.has(service.id) &&
+        pin === undefined &&
+        !records.some(
+          (record) =>
+            record.service === suiteOf(service) ||
+            Object.hasOwn(onOf(record), service.id)
+        )
+      ) {
+        continue;
+      }
+      if (owner !== undefined) {
+        unserved.push(service);
       } else if (
         records.some((record) => record.service === suiteOf(service))
       ) {
         offered.push(service);
-      } else if (declarations.retired?.includes(service.id) !== true) {
-        // A release leaves neither owner record, just like a service registered before
-        // Connect kept owners. Only the operator can tell those descriptions apart.
+      } else {
         const named =
           running === undefined ||
           [...running].some((worker) => namedFor(worker, service.id));

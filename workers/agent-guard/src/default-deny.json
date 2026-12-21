@@ -357,87 +357,87 @@
   },
   {
     "glob": "messages-*::accounts::list",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::attachments::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::calls::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::chats::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::delete",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::edit",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::events::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::forward",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::get",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::list",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::locations::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::people::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::pin",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::polls::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::profile::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::react",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::report",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::search",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::send",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::stories::*",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::typing",
-    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind stay open to approval."
   },
   {
     "glob": "messages-*::sign-in::*",

@@ -64,7 +64,7 @@ test("only a manifest tagged layer is a layer", () => {
 
 test("a layer exports its backend contracts to a file and has a backend behind it", () => {
   const messages = {
-    backends: ["messages-beeper"],
+    backends: ["messages-bridges"],
     contracts: { ids: ["messages-example::send"], kind: "ids" },
     exported: {
       exists: true,
@@ -162,23 +162,23 @@ test("the repository's list names only layers with nothing behind them", () => {
 
 test("a backend serves every id its layer calls on it", () => {
   const contracts = {
-    ids: ["messages-beeper::send", "messages-beeper::list"],
+    ids: ["messages-bridges::send", "messages-bridges::list"],
     kind: "ids",
   } as const;
   assert.deepEqual(
-    backendProblems("messages-beeper", "messages", contracts, [
-      "messages-beeper::send",
-      "messages-beeper::list",
-      "messages-beeper::reminders::set",
+    backendProblems("messages-bridges", "messages", contracts, [
+      "messages-bridges::send",
+      "messages-bridges::list",
+      "messages-bridges::account::check",
     ]),
     []
   );
   assert.deepEqual(
-    backendProblems("messages-beeper", "messages", contracts, [
-      "messages-beeper::send",
+    backendProblems("messages-bridges", "messages", contracts, [
+      "messages-bridges::send",
     ]),
     [
-      "messages-beeper does not serve messages-beeper::list, which the layer messages calls on every backend",
+      "messages-bridges does not serve messages-bridges::list, which the layer messages calls on every backend",
     ]
   );
 });
@@ -191,7 +191,7 @@ test("a layer that names nothing for its backend fails the backend, saying why",
     "no-contracts",
   ] as const) {
     assert.equal(
-      backendProblems("messages-beeper", "messages", { kind }, []).length,
+      backendProblems("messages-bridges", "messages", { kind }, []).length,
       1,
       kind
     );
@@ -331,18 +331,18 @@ test("a layer's backendContracts names the ids, or the backend fails", async () 
   );
 });
 
-test("the messages layer names what messages-beeper serves, and beeper imports it", async () => {
+test("the messages layer names what messages-bridges serves, and bridges imports it", async () => {
   const named = await backendContractsOf(
     path.join(root, "workers/messages"),
-    "beeper"
+    "bridges"
   );
   assert.ok(named.kind === "ids", named.kind);
   const { ids } = named;
-  assert.ok(ids.includes("messages-beeper::accounts::list"), ids.join(", "));
-  assert.ok(ids.every((id) => id.startsWith("messages-beeper::")));
+  assert.ok(ids.includes("messages-bridges::accounts::list"), ids.join(", "));
+  assert.ok(ids.every((id) => id.startsWith("messages-bridges::")));
   assert.equal(
     servesLayer(
-      await runtimeImports(path.join(root, "workers/messages-beeper/src")),
+      await runtimeImports(path.join(root, "workers/messages-bridges/src")),
       "messages"
     ),
     true

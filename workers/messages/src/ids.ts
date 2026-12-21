@@ -30,7 +30,7 @@ export const split = (
     ? Effect.fail(
         new BadId({
           id,
-          reason: "it should start with its backend, as in beeper:…",
+          reason: "it should start with its backend, as in bridges:…",
         })
       )
     : Effect.succeed({ backend: found.backend, native: found.native });

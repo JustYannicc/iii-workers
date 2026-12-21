@@ -39,7 +39,10 @@ const run = async <A, E>(
         );
       }
       sent.push(text);
-      return Effect.succeed({ chat: "beeper:!self:beeper.com", message: "m1" });
+      return Effect.succeed({
+        chat: "bridges:!self:example.org",
+        message: "m1",
+      });
     })
   ).pipe(
     Layer.provideMerge(
@@ -66,7 +69,7 @@ test("unattended, it tells the person in their own chat without asking anyone: t
   const result = await run(call(notify, urgent));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
-    chat: "beeper:!self:beeper.com",
+    chat: "bridges:!self:example.org",
     message: "m1",
   });
   assert.deepEqual(sent, [
