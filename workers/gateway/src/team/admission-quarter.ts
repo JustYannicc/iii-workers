@@ -6,7 +6,7 @@ import { InvalidAttempt } from "./usage-turn.ts";
 // Compare the locked PostgreSQL sample with the immediately following
 // Gateway reading. One second leaves room for clock sync error and a slow
 // round trip beyond 100 ms, but won't hide multi-second drift at midnight.
-const boundarySkewMs = 1000;
+export const boundarySkewMs = 1000;
 
 // Only PostgreSQL can move the reservation to the next quarter. If it
 // crosses while we wait for the lock, take the next lock and check once.

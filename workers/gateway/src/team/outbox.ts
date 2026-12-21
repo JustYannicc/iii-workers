@@ -9,7 +9,7 @@ import type { Turn } from "ledger/contracts";
 import { day, ingestion, initialize, retentionTime } from "ledger/ingest";
 
 import { onRouteRetry } from "../routing/transaction.ts";
-import { admissionQuarter } from "./admission-quarter.ts";
+import { admissionQuarter, boundarySkewMs } from "./admission-quarter.ts";
 import type { AnswerUsage } from "./answer.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
 import { coverage } from "./usage-coverage.ts";
@@ -193,6 +193,16 @@ export const openOutbox = (generation: Generation) =>
       })
     );
 
+    // Waiting for one tracked call must not make the quarter open at
+    // shutdown eligible. The regular tick and final pass share this cap.
+    let drainQuarter: number | undefined;
+    const beginDrain = Effect.gen(function* capCertification() {
+      // PostgreSQL may still be in the previous quarter for the entire
+      // allowed clock offset. Exclude that quarter too when in doubt.
+      drainQuarter ??= bucketTime(
+        (yield* Clock.currentTimeMillis) - boundarySkewMs
+      );
+    });
     const certify = run(
       false,
       Effect.gen(function* closeUsage() {
@@ -206,6 +216,7 @@ export const openOutbox = (generation: Generation) =>
           yield* sql`SELECT 1 FROM gateway_outbox WHERE bucket=${bucket} LIMIT 1`;
         const now = yield* history.time;
         if (
+          (drainQuarter !== undefined && bucket >= drainQuarter) ||
           pending.length ||
           bucket >= bucketTime(now) ||
           history.confirming(now)
@@ -248,5 +259,5 @@ export const openOutbox = (generation: Generation) =>
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.catch(() => Effect.succeed(undefined))
     );
-    return { begin, finish, flush, certify, expiredPending };
+    return { begin, finish, flush, certify, expiredPending, beginDrain };
   }).pipe(privateSql);

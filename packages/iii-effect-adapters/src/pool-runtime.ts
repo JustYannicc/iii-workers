@@ -1,4 +1,4 @@
-import { Clock, Deferred, Effect } from "effect";
+import { Clock, Deferred, Effect, Fiber } from "effect";
 import type { SqlClient } from "effect/sql";
 
 import {
@@ -17,6 +17,8 @@ export interface RuntimeOptions<E, R> {
   readonly ttlMs: number;
   readonly renewMs: number;
   readonly drainMs: number;
+  /** Best-effort fenced maintenance after tracked calls finish, within drainMs. */
+  readonly beforeRelease?: Effect.Effect<void, unknown>;
   /** Restore durable state and reconcile interrupted work. Never replay a send. */
   readonly recover: (token: Generation) => Effect.Effect<void, E, R>;
   /** Check dependencies, including the verified route, on every admission. */
@@ -43,6 +45,15 @@ export interface StartedPoolRuntime extends PoolRuntime {
 }
 
 const reject = Effect.fail(new LeaseLost());
+
+// Wait for completion, never for a stalled hook's cancellation cleanup.
+// The hook must fence its writes even if interrupted during a commit.
+const runMaintenance = (work: Effect.Effect<void, unknown>) =>
+  Effect.acquireUseRelease(Effect.forkDetach(work), Fiber.await, (fiber) =>
+    Effect.sync(() => {
+      fiber.interruptUnsafe();
+    })
+  );
 
 const admission = Effect.gen(function* admission() {
   const exhausted = yield* Deferred.make<undefined>();
@@ -130,15 +141,31 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
     yield* Effect.forkScoped(Effect.raceFirst(beat, gate.end));
     // The heartbeat remains live through a planned drain. A lost lease or
     // deadline interrupts tracked operations. Let uncertain leases expire.
+    let recovered = false;
     const drain = yield* Effect.cached(
       Effect.gen(function* drainCalls() {
         yield* gate.close;
+        const { beforeRelease } = options;
+        let drained = false;
+        const empty =
+          beforeRelease && recovered
+            ? gate.empty.pipe(
+                Effect.andThen(() => {
+                  if (gate.isStopped()) {
+                    return Effect.succeed(false);
+                  }
+                  drained = true;
+                  return Effect.as(runMaintenance(beforeRelease), true);
+                })
+              )
+            : Effect.as(gate.empty, true);
         const graceful = yield* Effect.raceFirst(
-          Effect.as(gate.empty, true),
+          empty,
           Effect.as(gate.end, false)
         ).pipe(
           Effect.timeout(drainMs),
-          Effect.orElseSucceed(() => false)
+          // Only a timeout after the last tracked call permits release.
+          Effect.orElseSucceed(() => drained)
         );
         if (graceful && !gate.isStopped()) {
           yield* release(token).pipe(Effect.timeout(renewMs), Effect.ignore);
@@ -154,6 +181,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       ),
       Effect.andThen(gate.end, reject)
     ).pipe(Effect.onError(() => drain));
+    recovered = true;
     const ready = Effect.gen(function* isReady() {
       if (gate.isClosed()) {
         return false;

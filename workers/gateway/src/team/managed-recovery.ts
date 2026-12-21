@@ -1,5 +1,5 @@
 import { boundAccessClient } from "access/client";
-import { Data, Effect, Redacted } from "effect";
+import { Data, Effect, Redacted, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { check, heldFor } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
@@ -47,6 +47,38 @@ export const managedExclusions = (
         )
       )
     : Effect.fail(unavailable());
+
+export const usageMaintenance = (
+  outbox: Effect.Success<ReturnType<typeof openOutbox>>,
+  file?: string
+) => {
+  const ledger = { healthy: false };
+  const report = usageReporter(outbox.expiredPending, file);
+  // A tick can still be running when the gate empties. Serialize the
+  // entire pass, including publication of the expiry reading.
+  const serial = Semaphore.makeUnsafe(1);
+  const pass = Effect.gen(function* maintainUsage() {
+    const delivered = yield* outbox.flush;
+    yield* report;
+    const advanced = yield* outbox.certify;
+    return advanced || delivered > 0;
+  }).pipe(serial.withPermits(1), privateSql);
+  // During drain, stop at the first pass without progress. Never wait
+  // for the open quarter to close or bypass the ordinary seal checks.
+  const drain = pass.pipe(
+    Effect.repeat({ while: (progress) => progress }),
+    Effect.asVoid
+  );
+  const tick = pass.pipe(
+    Effect.matchCause({ onSuccess: () => true, onFailure: () => false }),
+    Effect.flatMap((ok) => {
+      ledger.healthy = ok;
+      return Effect.sleep(ok ? 1000 : 5000);
+    }),
+    Effect.forever
+  );
+  return { drain, ledger, tick };
+};
 
 export const recover = (config: TeamConfig, token: Generation) =>
   Effect.gen(function* restoreState() {
@@ -111,18 +143,9 @@ export const recover = (config: TeamConfig, token: Generation) =>
     // Opening and maintenance own their commits. Only begin and finish
     // participate in the router's transactions.
     const outbox = yield* openOutbox(token);
-    const ledger = { healthy: false };
-    const report = usageReporter(outbox.expiredPending, config.usageHealth);
-    const tick = outbox.flush.pipe(
-      Effect.andThen(report),
-      Effect.andThen(outbox.certify),
-      privateSql,
-      Effect.matchCause({ onSuccess: () => true, onFailure: () => false }),
-      Effect.flatMap((ok) => {
-        ledger.healthy = ok;
-        return Effect.sleep(ok ? 1000 : 5000);
-      }),
-      Effect.forever
+    const { ledger, tick, drain } = usageMaintenance(
+      outbox,
+      config.usageHealth
     );
     const probe = Effect.suspend(() =>
       ledger.healthy ? egress.ready : Effect.succeed(false)
@@ -173,6 +196,7 @@ export const recover = (config: TeamConfig, token: Generation) =>
       access,
       probe,
       tick,
+      drain: drain.pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       ledger,
     };
   });
