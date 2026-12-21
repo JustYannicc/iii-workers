@@ -3,14 +3,13 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 import { check } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
-import { DrainTimeout, RefreshDrain } from "../src/proxy/account-drain.ts";
-import { arrange, run } from "./proxy-drain-fixture.ts";
+import { parseInference } from "../src/team/request.ts";
+import { claim as requestClaim } from "./final-drain-fixture.ts";
 import { accessKey, owner } from "./team-managed-owner.ts";
 import { postgres } from "./team-postgres.ts";
 import { proxySocket } from "./team-takeover.ts";
@@ -25,7 +24,7 @@ import {
 const setup = Effect.gen(function* setup() {
   const config = configFor(yield* directory);
   const vault = yield* vaultFixture;
-  yield* proxySocket(config);
+  const proxy = yield* proxySocket(config);
   const first = yield* owner(config, vault, 1);
   const claim = { expected: vault.current(), value: envelope() };
   const commit = { expected: claim.value, value: envelope() };
@@ -37,7 +36,7 @@ const setup = Effect.gen(function* setup() {
   });
   const sql = yield* SqlClient.SqlClient;
   const journal = sql`SELECT phase,outcome FROM pool_account_audit WHERE operation='refresh'`;
-  return { config, vault, first, claim, commit, stop, journal };
+  return { config, vault, first, claim, commit, stop, journal, proxy };
 });
 
 test.each(["claim", "exchange", "commit"])(
@@ -242,35 +241,53 @@ test("a matching continuation cannot commit after another writer takes over", as
   );
 });
 
-test("a claim already waiting on a busy slot is abandoned on stop without a retry offer", async () => {
-  await run(
+test("a stop abandons a waiting claim without telling the proxy to interrupt the live stream", async () => {
+  await Effect.runPromise(
     Effect.gen(function* waiting() {
-      const { admit, router, audit, rows, poll } = yield* arrange(false);
-      const live = yield* admit;
-      let closing = false;
-      const waitingClaim = yield* Effect.forkChild(
-        audit
-          .perform("one", "refresh", Effect.die("unexpected swap"), {
-            step: "claim",
-            digest: randomUUID(),
-          })
-          .pipe(
-            Effect.provideService(RefreshDrain, {
-              stopping: () => closing,
-              reserved: Effect.void,
-              timedOut: () => assert.fail("unexpected retry offer"),
-            }),
-            Effect.flip
-          )
+      const { config, vault, first, stop, journal, proxy } = yield* setup;
+      const { signal } = new AbortController();
+      const session = yield* Effect.promise(
+        async () => await first.door.authorize(accessKey(), signal)
       );
-      yield* Deferred.await(poll);
-      closing = true;
-      yield* TestClock.adjust(50);
-      assert.ok((yield* Fiber.join(waitingClaim)) instanceof DrainTimeout);
-      assert.deepEqual(yield* rows, [
+      const input = parseInference(
+        "/v1/responses",
+        Buffer.from(JSON.stringify({ model: "version", stream: true })),
+        false
+      );
+      assert.ok(input);
+      const sent = Promise.withResolvers<undefined>();
+      const stream = session.dispatch(input, {
+        signal,
+        write: async () => {
+          sent.resolve(undefined);
+          await Promise.resolve();
+        },
+      });
+      yield* Effect.promise(async () => {
+        await sent.promise;
+      });
+      const claiming = yield* Effect.forkChild(
+        requestClaim(config, vault.current())
+      );
+      yield* journal.pipe(
+        Effect.repeat({
+          while: (rows) => rows.length === 0,
+          schedule: Schedule.spaced(10),
+        })
+      );
+      yield* stop;
+      yield* first.scheduler.adjust(50);
+      const reply = yield* Fiber.join(claiming);
+      proxy.resume();
+      yield* Effect.promise(async () => await stream);
+      yield* first.stopped;
+      assert.equal(reply.status, 403);
+      assert.equal(reply.id, undefined);
+      assert.equal(reply.body, "");
+      assert.equal(vault.swaps(), 0);
+      assert.deepEqual(yield* journal, [
         { phase: "abandoned", outcome: "abandoned" },
       ]);
-      yield* router.finish(live, { kind: "never_dispatched" });
-    })
+    }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(10_000))
   );
 });
