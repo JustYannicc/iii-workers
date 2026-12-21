@@ -77,12 +77,17 @@ const parts = async (
 };
 
 /** A file's whole bytes at a revision, in parts, by the vault's own spelling of its path. */
+/** The bytes of `path` at `revision`, read part by part; undefined when larger than `limit`. */
 export const download = async (
   remote: Remote,
   path: string,
-  revision: string
+  revision: string,
+  limit: number
 ) => {
   const first = await remote.read({ length: PART, path, revision });
+  if (first.size > limit) {
+    return;
+  }
   if (first.encoding === "utf-8") {
     return utf8(first.data);
   }

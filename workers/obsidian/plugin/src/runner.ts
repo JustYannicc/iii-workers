@@ -29,10 +29,14 @@ export const createRunner = <C extends Connection>(
   let again = false;
   let moving = 0;
   let moves: Promise<null> = Promise.resolve(null);
+  let stopped = false;
 
   /** Syncs now, or after the running sync and any move asked for. */
   const syncNow = () => {
     const through = connection;
+    if (stopped) {
+      return;
+    }
     if (running !== undefined || moving > 0) {
       again = true;
       return;
@@ -66,7 +70,8 @@ export const createRunner = <C extends Connection>(
         const old = connection;
         connection = undefined;
         await old?.close();
-        connection = options.connect(identity);
+        // A stop while this move waited ends it: nothing opens after the plugin stops.
+        connection = stopped ? undefined : options.connect(identity);
       }
     } finally {
       moving -= 1;
@@ -96,8 +101,9 @@ export const createRunner = <C extends Connection>(
     }
   };
 
-  /** Closes the connection for good: no sync starts after. */
+  /** Closes the connection for good: no sync starts and no connection opens after. */
   const stop = async () => {
+    stopped = true;
     moving += 1;
     const old = connection;
     connection = undefined;

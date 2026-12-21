@@ -121,3 +121,16 @@ test("syncs asked for while one runs come after it, as one", async () => {
   await started(2);
   assert.equal(syncs.length, 2);
 });
+
+test("a stop while a move waits for the running sync opens nothing after it", async () => {
+  const { opened, runner, started, syncs } = setUp();
+  await runner.moveTo(at("a"));
+  runner.syncNow();
+  await started(1);
+  const move = runner.moveTo(at("b"));
+  const stop = runner.stop();
+  syncs[0]?.finish();
+  await Promise.all([move, stop]);
+  assert.deepEqual(opened, ["a"]);
+  assert.equal(runner.connection(), undefined);
+});

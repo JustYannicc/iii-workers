@@ -21,6 +21,12 @@ export interface SyncReport {
    * the vault (until they change).
    */
   readonly skipped: readonly string[];
+  /**
+   * Files of the vault the device could not take: the vault would not hand them over, they are
+   * larger than the device holds, or Obsidian failed to write them. Tried again when they change
+   * (a failed write, on every sync).
+   */
+  readonly notTaken: readonly string[];
 }
 
 export const createSync = (options: SyncOptions) => {
@@ -48,14 +54,15 @@ export const createSync = (options: SyncOptions) => {
     const here = () => localIndex(options.vault.list());
     await pull.settleApplying(here());
     await push.recover(here());
-    await pull.thaw(here());
+    const thawing = await pull.thaw(here());
     const first = await pull.pullAll();
     const { conflicts, pushed, skipped } = await push.pushAll(here());
-    const second = pushed > 0 ? await pull.pullAll() : 0;
+    const second = pushed > 0 ? await pull.pullAll() : { named: [], pulled: 0 };
     return {
       conflicts,
       head: state.head,
-      pulled: first + second,
+      notTaken: [...new Set([...thawing, ...first.named, ...second.named])],
+      pulled: first.pulled + second.pulled,
       pushed,
       skipped,
     };

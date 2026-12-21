@@ -18,8 +18,13 @@ import type { SyncState } from "./types.ts";
 import { obsidianVault } from "./vault.ts";
 
 const AFTER_TYPING_MS = 5000;
+/** A settings change waits this long for the next keystroke before the plugin moves to it. */
+const SETTLED_MS = 1500;
+const TRAILING_SLASHES = /\/+$/u;
 const NOTICE_MS = 15_000;
 const NAMED = 3;
+/** data.json is there but could not be parsed. */
+const unreadable = Symbol("unreadable");
 
 /** A few paths by name, and how many more. */
 const named = (paths: readonly string[]) =>
@@ -44,6 +49,7 @@ export default class VaultSync extends Plugin {
   private writing: Promise<SavedData> = Promise.resolve(this.saved);
   private status: HTMLElement | undefined;
   private timer: number | undefined;
+  private settling: number | undefined;
   private readonly runner = createRunner<Engine>({
     connect: (identity) => this.connect(identity),
     sync: async (engine) => {
@@ -53,9 +59,8 @@ export default class VaultSync extends Plugin {
 
   override async onload() {
     this.status = this.addStatusBarItem();
-    const found: unknown = await this.loadData();
-    const decoded = decodeSaved(found);
-    if (found !== null && decoded._tag === "None") {
+    const saved = await this.readSaved();
+    if (saved === unreadable) {
       // Never written over: it holds what this device agreed with the vault on.
       this.show("its saved data could not be read, so it does not sync");
       tell(
@@ -64,7 +69,7 @@ export default class VaultSync extends Plugin {
       );
       return;
     }
-    this.saved = savedOrFresh(decoded);
+    this.saved = saved;
     this.settings = { ...this.settings, ...this.saved.settings };
     await this.persist({ settings: this.settings });
     this.addSettingTab(
@@ -106,17 +111,48 @@ export default class VaultSync extends Plugin {
 
   override onunload() {
     window.clearTimeout(this.timer);
+    window.clearTimeout(this.settling);
     void this.runner.stop();
   }
 
-  private identity(): Identity {
-    return { device: this.settings.device, url: this.settings.url };
+  /**
+   * What data.json holds, fresh when there is none, or `unreadable` when it is there but could not
+   * be parsed or read, which is never taken for none.
+   */
+  private async readSaved(): Promise<SavedData | typeof unreadable> {
+    try {
+      const found: unknown = await this.loadData();
+      const file = `${this.manifest.dir ?? ""}/data.json`;
+      if (found === null && (await this.app.vault.adapter.exists(file))) {
+        return unreadable;
+      }
+      const decoded = decodeSaved(found);
+      return found !== null && decoded._tag === "None"
+        ? unreadable
+        : savedOrFresh(decoded);
+    } catch {
+      return unreadable;
+    }
   }
 
-  /** Takes a settings change at once, moves to the engine it names, then saves it. */
+  /** The engine's address and the device id, as one state is kept under them. */
+  private identity(): Identity {
+    return {
+      device: this.settings.device.trim(),
+      url: this.settings.url.trim().replace(TRAILING_SLASHES, ""),
+    };
+  }
+
+  /**
+   * Takes a settings change and saves it at once, and moves to the engine it names once the person
+   * stops typing: a half-typed address or device id is never connected to or synced as.
+   */
   private async update(change: Partial<Settings>) {
     this.settings = { ...this.settings, ...change };
-    await this.runner.moveTo(this.identity());
+    window.clearTimeout(this.settling);
+    this.settling = window.setTimeout(() => {
+      void this.runner.moveTo(this.identity());
+    }, SETTLED_MS);
     try {
       await this.persist({ settings: this.settings });
     } catch {
@@ -200,6 +236,12 @@ export default class VaultSync extends Plugin {
       if (report.skipped.length > 0) {
         tell(
           `these stay on this device: ${named(report.skipped)}. Each is too large, named like another file but for case, or refused by the vault until it changes.`,
+          NOTICE_MS
+        );
+      }
+      if (report.notTaken.length > 0) {
+        tell(
+          `these stay in the vault, not on this device: ${named(report.notTaken)}. Each is larger than this device takes, named in a way the vault or this device refuses, or could not be written here.`,
           NOTICE_MS
         );
       }

@@ -17,7 +17,12 @@ import { byIdentity } from "../plugin/src/spelling.ts";
 import { createSync } from "../plugin/src/sync.ts";
 import { MAX_PUSH_FILE, PUSH_WIRE_BYTES } from "../plugin/src/transfer.ts";
 import { emptyState } from "../plugin/src/types.ts";
-import type { LocalVault, Remote, SyncState } from "../plugin/src/types.ts";
+import type {
+  LocalVault,
+  Remote,
+  StateStore,
+  SyncState,
+} from "../plugin/src/types.ts";
 import {
   conflicts,
   fetch,
@@ -156,6 +161,36 @@ const memoryStore = () => {
       await Promise.resolve();
     },
   };
+};
+
+/**
+ * A device that closes right after its next write or trash: the act is made on its files, and the
+ * next save of its state fails, as when Obsidian quits in between.
+ */
+const closesAfterAct = (vault: LocalVault, store: StateStore) => {
+  let acted = false;
+  const act = async (making: Promise<boolean>) => {
+    const result = await making;
+    acted = true;
+    return result;
+  };
+  const closing: LocalVault = {
+    ...vault,
+    trash: async (path, expected) => await act(vault.trash(path, expected)),
+    write: async (path, bytes, expected) =>
+      await act(vault.write(path, bytes, expected)),
+  };
+  const saving: StateStore = {
+    load: store.load,
+    save: async (state) => {
+      if (acted) {
+        acted = false;
+        throw new Error("Obsidian closed");
+      }
+      await store.save(state);
+    },
+  };
+  return { store: saving, vault: closing };
 };
 
 const device = (
@@ -830,15 +865,9 @@ test("a run cut short right after a note went to the trash never pushes that as 
   await laptopSync.run();
   const store = memoryStore();
   await store.save(phoneSync.state());
-  const cutShort: LocalVault = {
-    ...phone.vault,
-    trash: async (path, expected) => {
-      await phone.vault.trash(path, expected);
-      throw new Error("Obsidian closed");
-    },
-  };
+  const closing = closesAfterAct(phone.vault, store);
   await assert.rejects(
-    device(root, "phone", cutShort, remoteOf(root), store).run()
+    device(root, "phone", closing.vault, remoteOf(root), closing.store).run()
   );
   laptop.disk.set("A.md", utf8("a\n"));
   await laptopSync.run();
@@ -1098,15 +1127,9 @@ test("a resolution taken just before a run was cut short counts as taken: later 
       conflict: clash.conflicts[0] ?? "",
     })
   );
-  const cutShort: LocalVault = {
-    ...phone.vault,
-    write: async (path, bytes, expected) => {
-      await phone.vault.write(path, bytes, expected);
-      throw new Error("Obsidian closed");
-    },
-  };
+  const closing = closesAfterAct(phone.vault, store);
   await assert.rejects(
-    device(root, "phone", cutShort, remoteOf(root), store).run()
+    device(root, "phone", closing.vault, remoteOf(root), closing.store).run()
   );
   assert.equal(phone.text("note.md"), "the vault's\n");
   await laptopSync.run();
@@ -1201,15 +1224,9 @@ test("a resolution's trash cut short before it was saved, then the note restored
   );
   const store = memoryStore();
   await store.save(phoneSync.state());
-  const cutShort: LocalVault = {
-    ...phone.vault,
-    trash: async (path, expected) => {
-      await phone.vault.trash(path, expected);
-      throw new Error("Obsidian closed");
-    },
-  };
+  const closing = closesAfterAct(phone.vault, store);
   await assert.rejects(
-    device(root, "phone", cutShort, remoteOf(root), store).run()
+    device(root, "phone", closing.vault, remoteOf(root), closing.store).run()
   );
   laptop.disk.set("Note.md", utf8("new\n"));
   await laptopSync.run();
@@ -1228,4 +1245,179 @@ test("a name whose lowercase composes differently (J̌ to ǰ) syncs once and the
     [phoneAgain.pushed, laptopAgain.pushed, phoneAgain.pulled],
     [0, 0, 0]
   );
+});
+
+test("a vault file this device cannot fetch is named and passed over, and edits here still go up", async () => {
+  const { laptop, laptopSync, root } = await twoSynced({ "Note.md": "one\n" });
+  // Made by hand in the vault's folder, under a name the vault will not hand to a device.
+  await writeFile(nodePath.join(root, "odd\\name.md"), "odd\n");
+  laptop.disk.set("Note.md", utf8("two\n"));
+  const first = await laptopSync.run();
+  assert.deepEqual(first.notTaken, ["odd\\name.md"]);
+  assert.equal(await onDisk(root, "Note.md"), "two\n");
+  laptop.disk.set("Note.md", utf8("three\n"));
+  const second = await laptopSync.run();
+  assert.deepEqual(second.notTaken, []);
+  assert.equal(await onDisk(root, "Note.md"), "three\n");
+});
+
+test("a vault file larger than this device takes is never downloaded, named once, and passed by after", async () => {
+  const { root } = await twoSynced({
+    "Big.md": "x".repeat(500),
+    "Small.md": "small\n",
+  });
+  const phone = memoryVault();
+  const small = createSync({
+    device: { id: "watch", name: "watch" },
+    maxFileBytes: 100,
+    operation: () => `watch-${randomUUID()}`,
+    remote: remoteOf(root),
+    store: memoryStore(),
+    vault: phone.vault,
+  });
+  const first = await small.run();
+  assert.deepEqual(first.notTaken, ["Big.md"]);
+  assert.deepEqual([...phone.disk.keys()], ["Small.md"]);
+  const second = await small.run();
+  assert.deepEqual([second.notTaken, second.pulled, second.pushed], [[], 0, 0]);
+});
+
+test("a file Obsidian fails to write is named, the others arrive, and it arrives once writing works", async () => {
+  const { root } = await twoSynced({ "A.md": "a\n", "B.md": "b\n" });
+  const phone = memoryVault();
+  const store = memoryStore();
+  const refusing: LocalVault = {
+    ...phone.vault,
+    write: async (path, bytes, expected) => {
+      if (path === "A.md") {
+        await Promise.resolve();
+        throw new Error("Obsidian could not write the file");
+      }
+      return await phone.vault.write(path, bytes, expected);
+    },
+  };
+  const first = await device(
+    root,
+    "phone",
+    refusing,
+    remoteOf(root),
+    store
+  ).run();
+  assert.deepEqual(first.notTaken, ["A.md"]);
+  assert.deepEqual([...phone.disk.keys()], ["B.md"]);
+  const second = await device(
+    root,
+    "phone",
+    phone.vault,
+    remoteOf(root),
+    store
+  ).run();
+  assert.deepEqual(second.notTaken, []);
+  assert.equal(phone.text("A.md"), "a\n");
+  const kept = await store.load();
+  assert.deepEqual(kept.applying, {});
+});
+
+test("a file the vault refused stops being named once the vault holds the same", async () => {
+  const root = await serverVault();
+  const big = "x".repeat(1_500_000);
+  const laptop = memoryVault({ "Big.md": big });
+  const laptopSync = bigDevice(root, laptop.vault, remoteOf(root));
+  const first = await laptopSync.run();
+  assert.deepEqual(first.skipped, ["Big.md"]);
+  // The same bytes reach the vault another way: by hand in its folder.
+  await writeFile(nodePath.join(root, "Big.md"), big);
+  await onEngine(root, call(hello, { device: "checker", name: "checker" }));
+  laptop.disk.set("Small.md", utf8("small\n"));
+  await laptopSync.run();
+  const third = await laptopSync.run();
+  assert.deepEqual(third.skipped, []);
+  assert.deepEqual(laptopSync.state().refused, {});
+});
+
+test("a file made again between the scan and the push is never sent as a delete", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "one\n",
+    "Other.md": "other\n",
+  });
+  const store = memoryStore();
+  await store.save(laptopSync.state());
+  laptop.disk.delete("Note.md");
+  let remade = false;
+  const remaking: LocalVault = {
+    ...laptop.vault,
+    read: async (path) => {
+      // The scan has found the note gone; the person brings it back before the push.
+      if (path === "Other.md" && !remade) {
+        remade = true;
+        laptop.disk.set("Note.md", utf8("back\n"));
+      }
+      return await laptop.vault.read(path);
+    },
+  };
+  await device(root, "laptop", remaking, remoteOf(root), store).run();
+  await phoneSync.run();
+  assert.equal(phone.trash.size, 0);
+  assert.equal(await onDisk(root, "Note.md"), "one\n");
+  await device(root, "laptop", laptop.vault, remoteOf(root), store).run();
+  await phoneSync.run();
+  assert.equal(phone.trash.size, 0);
+  assert.equal(phone.text("Note.md"), "back\n");
+});
+
+test("a lost answer to a push that conflicted is settled as that conflict", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "one\ntwo\n",
+  });
+  laptop.disk.set("Note.md", utf8("one from the laptop\ntwo\n"));
+  await laptopSync.run();
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  phone.disk.set("Note.md", utf8("one from the phone\ntwo\n"));
+  const real = remoteOf(root);
+  const lost: Remote = {
+    ...real,
+    push: async (input) => {
+      await real.push(input);
+      throw new Error("the answer never arrived");
+    },
+  };
+  await assert.rejects(device(root, "phone", phone.vault, lost, store).run());
+  const recovering = device(root, "phone", phone.vault, real, store);
+  await recovering.run();
+  assert.deepEqual(Object.keys(recovering.state().frozen), ["note.md"]);
+  assert.equal(phone.text("Note.md"), "one from the phone\ntwo\n");
+  assert.equal(await onDisk(root, "Note.md"), "one from the laptop\ntwo\n");
+  const waiting = await onEngine(root, call(conflicts, {}));
+  assert.equal(waiting.conflicts.length, 1);
+});
+
+test("a first sync of many notes saves its state a batch at a time, not twice a note", async () => {
+  // More than one batch of writes, already in the vault's folder.
+  const root = await serverVault();
+  await Promise.all(
+    Array.from({ length: 70 }, async (_, at) => {
+      await writeFile(nodePath.join(root, `n${at}.md`), `${at}\n`);
+    })
+  );
+  const phone = memoryVault();
+  const store = memoryStore();
+  let saves = 0;
+  const counting: StateStore = {
+    load: store.load,
+    save: async (state) => {
+      saves += 1;
+      await store.save(state);
+    },
+  };
+  const report = await device(
+    root,
+    "watch",
+    phone.vault,
+    remoteOf(root),
+    counting
+  ).run();
+  assert.equal(report.pulled, 70);
+  assert.equal(phone.disk.size, 70);
+  assert.ok(saves <= 10, `${saves} saves`);
 });
