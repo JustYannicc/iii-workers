@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { CallFailed, testLayer } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 import { test } from "vitest";
 
 import { deliver } from "../src/delivery.ts";
-import { closedWeek, serviceWeek } from "../src/digest.ts";
+import { guidanceExpiry } from "../src/notice.ts";
 import type { Target } from "../src/notice.ts";
 import type { Delivery } from "../src/outbox.ts";
 import { parseWatchConfig } from "../src/policy-config.ts";
@@ -235,47 +236,76 @@ test("requires the stock function, a channel id and static links", () => {
   }
 });
 
-test("the local Monday schedule crosses both clock changes", () => {
-  const zone = "Europe/Paris";
-  for (const [date, hours] of [
-    ["2026-03-30T07:00Z", 167],
-    ["2026-10-26T08:00Z", 169],
-  ] as const) {
-    const now = Date.parse(date);
-    assert.equal(closedWeek(now - 1, zone), undefined);
-    const range = closedWeek(now, zone);
-    assert.ok(range);
-    assert.equal(range.to - range.from, hours * 3_600_000);
-    assert.deepEqual(closedWeek(now + 86_400_000, zone), range);
-  }
-});
-
-const compare = (busy: boolean) => {
-  const summary = serviceWeek(["example", "missing"]);
+test("capacity advice expires with the oldest reading or an earlier reset", async () => {
+  const at = 1_800_000_000_000;
   const route = {
     provider: "example",
-    model: "private-marker",
-    account: "slot-a",
-    observedAt: 0,
+    model: "test",
+    account: "slot",
+    observedAt: at - 60_000,
     connected: true,
-    healthy: !busy,
-    streams: Number(busy),
+    healthy: true,
+    streams: 0,
     maxStreams: 1,
     billing: "quota" as const,
     windows: [],
   };
-  summary.observe({ at: 0, regular: true, routes: [route] });
-  summary.observe({
-    at: 1,
-    regular: false,
-    routes: [{ ...route, connected: false }],
+  const window = {
+    bucket: "week",
+    unit: "tokens",
+    remaining: 100,
+    limit: 100,
+    periodMs: null,
+    observedAt: at - 90_000,
+    resetAt: null,
+    reserved: 0,
+    shared: false,
+  };
+  assert.equal(guidanceExpiry(at, [route]), at + 60_000);
+  assert.equal(
+    guidanceExpiry(at, [{ ...route, windows: [window] }]),
+    at + 30_000
+  );
+  assert.equal(
+    guidanceExpiry(at, [
+      { ...route, windows: [{ ...window, resetAt: at + 20_000 }] },
+    ]),
+    at + 20_000
+  );
+
+  const calls: unknown[] = [];
+  const message = item({
+    ...notice,
+    kind: "capacity",
+    additional: 2,
+    guidanceUntil: guidanceExpiry(at, [{ ...route, windows: [window] }]),
   });
-  return summary.report(1);
-};
-test("only regular connection evidence contributes to weekly verdicts", () => {
-  assert.deepEqual(compare(true), compare(false));
-  assert.deepEqual(compare(true), [
-    { provider: "example", coverage: "complete", disconnected: false },
-    { provider: "missing", coverage: "unknown", disconnected: false },
-  ]);
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* retry() {
+        const clock = yield* TestClock.make();
+        const send = deliver(message, config).pipe(
+          Effect.provideService(Clock.Clock, clock),
+          Effect.provide(
+            testLayer({
+              name: "watch",
+              intercept: ({ payload }) => {
+                calls.push(payload);
+                return Effect.succeed(
+                  calls.length === 1 ? { ok: false } : response
+                );
+              },
+            })
+          )
+        );
+        yield* clock.setTime(at + 15_000);
+        assert.equal((yield* send).kind, "failed");
+        yield* clock.setTime(at + 45_000);
+        assert.equal((yield* send).kind, "sent");
+      })
+    )
+  );
+  assert.match(sent(calls[0]).text, /additional accounts: 2/u);
+  assert.doesNotMatch(sent(calls[1]).text, /additional accounts/u);
+  assert.ok(sent(calls[1]).text.includes(message.eventId));
 });
