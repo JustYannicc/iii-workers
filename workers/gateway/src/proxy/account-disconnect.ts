@@ -179,10 +179,11 @@ export const disconnectJournal = (
         yield* work.clear;
       });
       // Once the hold is written, the waits before the clear stop at the
-      // caller's deadline and answer disconnecting. The resolving transaction
-      // is never cut short by that deadline, so disconnecting never hides a
-      // commit. Only the route's own limit or a runtime drain can still cut
-      // the whole call, which the caller then reads as unknown.
+      // caller's deadline and answer disconnecting. That deadline never cuts
+      // the confirming transaction short. A failure of the transaction itself,
+      // a lost commit acknowledgement included, also reads disconnecting, and
+      // a repeat confirms it. Only the route's own limit or a runtime drain
+      // can still cut the whole call, which the caller then reads as unknown.
       const left =
         work.deadline === undefined
           ? undefined

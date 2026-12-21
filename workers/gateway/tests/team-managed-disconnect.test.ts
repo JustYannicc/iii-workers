@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
 import { test } from "vitest";
 
 import { AccountBlocked } from "../src/proxy/account-blocked.ts";
@@ -19,6 +19,8 @@ import {
 
 const body = JSON.stringify({ account: "slot-a" });
 const action = "accounts.disconnect";
+// The reserving transaction committed but its answer never arrived.
+class CommitReplyLost extends Data.TaggedError("CommitReplyLost") {}
 // A team member's model key: Access verifies it, but never as an administrator.
 const MEMBER_KEY = "K".repeat(43);
 
@@ -108,7 +110,7 @@ test("an unknown disconnect is safe to repeat and the audit shows both attempts"
         Effect.suspend(() => {
           calls.push([account, actor]);
           return calls.length === 1
-            ? Effect.fail(new Error("commit reply lost"))
+            ? Effect.fail(new CommitReplyLost())
             : Effect.succeed("disconnected" as const);
         }),
     },
