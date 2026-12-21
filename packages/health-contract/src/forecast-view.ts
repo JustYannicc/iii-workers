@@ -25,17 +25,28 @@ export const ForecastInput = Schema.Struct({
   ),
 });
 
+export const quotaReasons = {
+  duplicate: "A Claude quota counter is repeated or has conflicting owners",
+  unknown: "A Claude quota counter is missing or unknown",
+  model: "Claude usage cannot be assigned to one set of eligible routes",
+  terms: "Claude limits or eligible routes changed during replay",
+  plans: "Competing Claude accounts have different quota counters",
+  reset: "Claude quota reset timing or exposure is uncertain",
+  stale: "Quota readings are stale",
+  enrollment: "Enrollment is unknown during Claude replay",
+} as const;
+
 /** The planner's own reasons, word for word: fixed text that carries no figure. */
 export const ForecastReason = Schema.Literals([
   "A required peak-window limit is unknown",
   "A required quota limit is unknown",
+  ...Object.values(quotaReasons),
   "Blocked work is not quantified",
   "Current enrollment is unavailable",
   "Fewer than two complete comparable periods are available",
   "Monthly provider costs are incomplete",
   "No feasible account count was verified within the replay bound",
   "Project spend cannot be priced by key count",
-  "Quota readings are stale",
   "Quota reset boundaries are ambiguous",
   "Quota windows for the same model cannot be compared",
   "Restore disconnected accounts before sizing more capacity",

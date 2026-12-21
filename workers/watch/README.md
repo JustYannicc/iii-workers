@@ -336,6 +336,27 @@ When a scheduled capture is incomplete, an `unavailable` row can include `accoun
 
 Administrators who know who was active can narrow what one person or a pair used from changes in the projection and the usage report. Matching exact totals could reveal their usage by subtraction. The gauge publishes no underlying totals, user or account identifiers, caller fingerprints, request records or content. It neither changes which quarters qualify for usage reporting nor controls when that report appears.
 
+### Claude subscription counters
+
+Each synthetic Claude account below offered two models sharing six counters. Each Codex account offered one model with two counters. Both families spent quota together. Both forecasts and gauges read 36 days of history, replayed four closed weeks and gave the expected account counts and whole spare shares (24% and 74%). These single cold Node 26 runs include the worker thread and exclude PostgreSQL 18.
+
+| Claude + Codex accounts | Distinct counters | Captures read | Tick CPU seconds | Tick wall seconds | Tick peak RSS | Peak worker heap during tick | Forecast seconds | Gauge seconds |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: |
+| 10 + 4 | 68 | 51,849 | 5.53 | 4.24 | 766 MiB | 496 MiB | 3.99 | 4.62 |
+| 18 + 6 | 120 | 51,850 | 8.23 | 6.78 | 1,126 MiB | 829 MiB | 6.89 | 7.64 |
+
+The managed proxy checks every reported counter before dispatch, including the Opus, Sonnet, OAuth apps and Cowork weeks. A model switch cannot bypass an empty counter in this pool. The account’s five-hour and all-model weekly counters are required. A plan without an optional counter has no such constraint.
+
+Watch counts the all-model weekly debit and allowance once per account. It compares each counter’s own peak with its allowance and holds the reserve separately in every counter. One account-minute supplies one replay load, with the measured change in each balance. For example, a 2-point weekly change and a 10-point session change cost 2 and 10 in their respective counters. They measure fractions of different ceilings.
+
+Models can share that load when their eligible accounts, counters and selection order match. Both family counters can move in the same minute. Watch withholds an estimate if routing depends on which model spent the quota or transferring work would require a conversion between different plans. It also withholds on unknown limits, conflicting identities, a changed inventory or an uncertain reset. Only verified captures with named counters support this calculation.
+
+At a known reset Watch estimates up to one missing minute (65 seconds including jitter) from the old counter’s observed average rate, rounded up to a whole basis point and capped by its remaining balance. It keeps the new cycle’s observed opening debit. A longer interval or missing exposure prevents sizing. **The estimate assumes the unobserved minute at a reset looked like the observed ones and cannot see a burst that happened only there.**
+
+In one synthetic week the all-model allowance used 6,040 basis points, including a burst just before its reset. Watch estimated 5,040. The continuing session counter recorded its entire 320-point increase. Its own later reset put the estimated session total two points above the true 2,720. In the reverse case Watch estimated 2,400 of 3,400 session points while recording all 270 weekly points. Watch applies no burst threshold across counters because there is no validated cutoff for distinguishing a burst from normal variation.
+
+An unavailable gauge can carry an optional fixed `reason`. The forecast reports the same explanation for a withheld plan. Upgrade Watch and Gateway together. An older Gateway can reject the entire gauge or forecast reply when a newer Watch supplies an unfamiliar reason or field.
+
 ## PostgreSQL check
 
 Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_TEST_PORT` and `WATCH_TEST_PASSWORD` and the private alias inputs above set for an empty disposable PostgreSQL instance on a random loopback port. The check uses the postgres database and role, creates test tables, exercises concurrent claims, lease loss, private reads and crash recovery, and leaves teardown to the test environment.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { forecast } from "health-contract/forecast";
+import { quotaReasons } from "health-contract/forecast-view";
 import { call, CallFailed, eventText, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
@@ -151,6 +152,27 @@ for (const teamSizes of [[], [8], [8, 12]]) {
     assert.doesNotMatch(JSON.stringify(through), /1234|987|1797000060000/u);
   });
 }
+
+test("the forecast forwards only fixed quota explanations", async () => {
+  const input = projection([]);
+  const providers = Object.values(quotaReasons).map((reason) => ({
+    ...plan("claude", null),
+    reason,
+  }));
+  const { layer } = world(configured, () =>
+    Effect.succeed({
+      ...input,
+      stages: input.stages.map((stage) => ({ ...stage, providers })),
+    })
+  );
+  const answer = await Effect.runPromise(
+    call(teamForecast, { teamSizes: [] }).pipe(Effect.provide(layer))
+  );
+  assert.deepEqual(
+    answer.stages[0]?.providers.map((row) => row.reason),
+    Object.values(quotaReasons)
+  );
+});
 
 test("no team settings means no source call", async () => {
   const { layer, asked } = world(notConfigured);

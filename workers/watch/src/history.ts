@@ -74,6 +74,8 @@ export interface ProviderTerms {
 }
 
 export interface AggregateHistoryOptions {
+  /** Leave Claude demand unknown until the verified counter replay runs. */
+  readonly deferredProvider?: "claude" | undefined;
   readonly now: number;
   readonly readings: readonly Reading[];
   readonly enrollment: EnrollmentTimeline;
@@ -921,7 +923,8 @@ const collectDeltas = (
   providers: readonly string[],
   maxSampleGapMs: number,
   sinceLastGap: boolean,
-  demand: boolean
+  demand: boolean,
+  deferredProvider: string | undefined
 ) => {
   const boundaries = new Map<string, BoundaryUsage[]>();
   const cutoff = weeks.at(-1)?.to ?? 0;
@@ -932,6 +935,9 @@ const collectDeltas = (
   for (const provider of providers) {
     const data = windowFacts();
     samples.set(provider, data);
+    if (provider === deferredProvider) {
+      continue;
+    }
     const history = deltaHistory(demand);
     const deltas: WindowDelta[] = [];
     const splits: BoundaryUsage[] = [];
@@ -1419,7 +1425,10 @@ const planningFacts = (
     const retained =
       from === undefined ? readings : readings.filter((r) => r.at >= from);
     let samples = all;
-    if (retained.length !== readings.length) {
+    if (
+      retained.length !== readings.length &&
+      provider !== input.deferredProvider
+    ) {
       samples = windowFacts();
       for (const [index, reading] of retained.entries()) {
         collectWindows(
@@ -1813,7 +1822,8 @@ const aggregate = (
     providers,
     maxSampleGapMs,
     input.sinceLastGap === true,
-    demand
+    demand,
+    input.deferredProvider
   );
   const providerSamples = deltas.samples;
   const { starts, factsByProvider } = planningFacts(

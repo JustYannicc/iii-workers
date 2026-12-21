@@ -1,0 +1,251 @@
+import { quotaReasons } from "health-contract/forecast-view";
+
+import { compactCapture } from "./capture-format.ts";
+import type { ClaudeWindow } from "./contracts.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import type { Reading } from "./readings.ts";
+
+export const session = 18_000_000;
+export const week = 604_800_000;
+export const limit = 10_000;
+export const refusal = {
+  duplicate: { reason: quotaReasons.duplicate },
+  unknown: { reason: quotaReasons.unknown },
+  model: { reason: quotaReasons.model },
+  terms: { reason: quotaReasons.terms },
+  plans: { reason: quotaReasons.plans },
+  reset: { reason: quotaReasons.reset },
+  stale: { reason: quotaReasons.stale },
+  enrollment: { reason: quotaReasons.enrollment },
+} as const;
+export type Refusal = (typeof refusal)[keyof typeof refusal];
+
+type Capture = NonNullable<ReturnType<typeof compactCapture>>;
+type Pattern = Capture["pattern"];
+export interface Counter {
+  readonly name: typeof ClaudeWindow.Type;
+  readonly bucket: string;
+  readonly period: number;
+  readonly offset: number;
+}
+
+export interface Slot {
+  readonly start: number;
+  readonly account: string;
+  readonly models: readonly string[];
+  readonly links: readonly number[];
+  readonly counters: readonly Counter[];
+  readonly offset: number;
+  readonly maxStreams: number;
+}
+
+const countersFor = (
+  { s, offset }: Pattern["entries"][number],
+  aliases: Set<string>
+) => {
+  const counters: Counter[] = [];
+  const names = new Set<string>();
+  for (const [i, w] of s.windows.entries()) {
+    const name = w.claudeWindow;
+    const period = name === "five_hour" ? session : week;
+    if (
+      !name ||
+      w.unit !== "basis_points" ||
+      w.kind !== "quota" ||
+      w.limit !== limit ||
+      w.shared ||
+      w.cadence !== "fixed" ||
+      w.timeZone !== undefined ||
+      w.periodMs !== period
+    ) {
+      return refusal.unknown;
+    }
+    if (names.has(name) || aliases.has(w.bucket)) {
+      return refusal.duplicate;
+    }
+    names.add(name);
+    aliases.add(w.bucket);
+    counters.push({
+      name,
+      bucket: w.bucket,
+      period,
+      offset: offset + 2 + 4 * i,
+    });
+  }
+  if (!names.has("five_hour") || !names.has("seven_day")) {
+    return refusal.unknown;
+  }
+  return counters;
+};
+
+const modelsFor = (pattern: Pattern, at: number, count: number) => {
+  const models = new Map<string, number>();
+  for (const [i, link] of pattern.links.entries()) {
+    if (link.at !== at) {
+      continue;
+    }
+    if (models.has(link.model) || new Set(link.ids).size !== link.ids.length) {
+      return refusal.duplicate;
+    }
+    // The managed proxy tests the entire slot at final admission. If it ever
+    // reports subsets, a shared drop no longer proves equivalent routing.
+    if (link.ids.length !== count) {
+      return refusal.model;
+    }
+    models.set(link.model, i);
+  }
+  if (!models.size) {
+    return refusal.model;
+  }
+  return models;
+};
+
+const layout = (pattern: Pattern) => {
+  const slots: Slot[] = [];
+  const aliases = new Set<string>();
+  const accounts = new Set<string>();
+  for (const [at, { s, offset }] of pattern.entries.entries()) {
+    if (s.provider !== "claude") {
+      continue;
+    }
+    if (accounts.has(s.account)) {
+      return refusal.duplicate;
+    }
+    accounts.add(s.account);
+    if (
+      !s.connected ||
+      !s.healthy ||
+      s.unavailable === true ||
+      s.billing !== "quota"
+    ) {
+      return refusal.unknown;
+    }
+    const counters = countersFor({ s, offset }, aliases);
+    if ("reason" in counters) {
+      return counters;
+    }
+    const models = modelsFor(pattern, at, counters.length);
+    if ("reason" in models) {
+      return models;
+    }
+    slots.push({
+      start: aliases.size - counters.length,
+      account: s.account,
+      models: [...models.keys()].toSorted(),
+      links: [...models.values()],
+      counters: counters.toSorted((a, b) => a.name.localeCompare(b.name)),
+      offset,
+      maxStreams: s.maxStreams,
+    });
+  }
+  if (!slots.length) {
+    return refusal.unknown;
+  }
+  for (const slot of slots) {
+    for (const peer of slots) {
+      if (peer === slot || !slot.models.some((m) => peer.models.includes(m))) {
+        continue;
+      }
+      if (
+        slot.models.length !== peer.models.length ||
+        !slot.models.every((m, i) => m === peer.models[i])
+      ) {
+        return refusal.model;
+      }
+      // An absent ceiling cannot supply a conversion for routing a debit
+      // to a different plan that enforces it.
+      if (
+        slot.counters.length !== peer.counters.length ||
+        !slot.counters.every((w, i) => w.name === peer.counters[i]?.name)
+      ) {
+        return refusal.plans;
+      }
+    }
+  }
+  const signature = JSON.stringify(
+    slots.map((s) => [
+      s.account,
+      s.models,
+      s.maxStreams,
+      s.counters.map((w) => [w.name, w.bucket]),
+    ])
+  );
+  return { slots, signature };
+};
+
+export interface Frame {
+  readonly at: number;
+  readonly slots: readonly Slot[];
+  readonly values: readonly number[];
+  readonly order: readonly number[];
+  readonly enrolled: number;
+}
+
+export const valueAt = (values: ArrayLike<number>, index: number) => {
+  const value = values[index];
+  if (value === undefined) {
+    throw new RangeError("Missing quota observation");
+  }
+  return value;
+};
+
+// Verify the layout once per distinct capture pattern. A new layout for a
+// different provider may move the columns without changing these accounts.
+export const inventory = (latest: Reading) => {
+  const current = compactCapture(latest);
+  if (!current) {
+    return refusal.unknown;
+  }
+  const expected = layout(current.pattern);
+  if ("reason" in expected) {
+    return expected;
+  }
+  const cache = new WeakMap([[current.pattern, expected]]);
+  return (row: Reading, enrolled: number): Frame | Refusal => {
+    const capture = compactCapture(row);
+    if (!capture || row.unavailable === true) {
+      return refusal.unknown;
+    }
+    const { pattern, values, order } = capture;
+    let plan = cache.get(pattern);
+    if (!plan) {
+      const candidate = layout(pattern);
+      if ("reason" in candidate) {
+        return candidate;
+      }
+      if (candidate.signature !== expected.signature) {
+        return refusal.terms;
+      }
+      plan = candidate;
+      cache.set(pattern, plan);
+    }
+    for (const s of plan.slots) {
+      const [first] = s.links;
+      if (
+        first === undefined ||
+        s.links.some((i) => order[i] !== order[first])
+      ) {
+        return refusal.model;
+      }
+      const observed = valueAt(values, s.offset);
+      if (observed > row.at || row.at - observed >= DEFAULT_MAX_SAMPLE_GAP_MS) {
+        return refusal.stale;
+      }
+      for (const w of s.counters) {
+        const time = valueAt(values, w.offset);
+        const reset = valueAt(values, w.offset + 3);
+        const remaining = valueAt(values, w.offset + 1);
+        if (time > row.at || row.at - time >= DEFAULT_MAX_SAMPLE_GAP_MS) {
+          return refusal.stale;
+        }
+        if (reset <= row.at || reset - time > w.period) {
+          return refusal.reset;
+        }
+        if (remaining > limit || valueAt(values, w.offset + 2) > remaining) {
+          return refusal.unknown;
+        }
+      }
+    }
+    return { at: row.at, slots: plan.slots, values, order, enrolled };
+  };
+};

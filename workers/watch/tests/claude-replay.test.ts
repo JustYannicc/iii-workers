@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import { inventory, refusal } from "../src/claude-inventory.ts";
+import { replayClaude } from "../src/claude-replay.ts";
+import { closingDebit } from "../src/claude-usage.ts";
+import { minute, minutes, route, sample, start } from "./claude-data.ts";
+import type { Route } from "./claude-data.ts";
+
+const trial = (accountCount: number, reserve: number) => ({
+  accountCount,
+  headcount: 1,
+  provider: "claude",
+  sharedCapacity: false,
+  weeklyDemand: 0,
+  peaks: [],
+  reserve,
+});
+test.each([
+  [45, 9, 10],
+  [45, 10, 5],
+  [70, 9, 10],
+  [70, 10, undefined],
+] as const)(
+  "a %i point middle burst with %i accounts keeps selector order",
+  (middle, n, expected) => {
+    const accounts = ["a", "c", "d", "e", "f", "g", "h", "i", "j", "b"].slice(
+      0,
+      n
+    );
+    const result = minutes(4, (at, i) =>
+      accounts.map((account) => {
+        const change =
+          { a: [10, 50, 50, 90], c: [20, 20, 20 + middle, 20 + middle] }[
+            account
+          ]?.[i] ?? 0;
+        return {
+          ...route(
+            at,
+            [0, change * 100, 0, 0, 0, 0],
+            account,
+            "opus",
+            start - minute
+          ),
+          streams:
+            account === "a" || (i < 3 && ["b", "c"].includes(account)) ? 0 : 1,
+        };
+      })
+    );
+    assert.ok(!("reason" in result));
+    const best = Array.from({ length: 101 }, (_, i) => 100 - i).find(
+      (p) => !replayClaude(result.steps, trial(n, p / 100), 0)
+    );
+    assert.equal(best, expected);
+  }
+);
+
+test.each([
+  [2000, 7800, 100, 100, 22],
+  [8200, 100, 500, 0, 18],
+  [100, 100, 8700, 0, 13],
+  [500, 0, 100, 9200, 8],
+] as const)(
+  "the tightest of week %i, family %i, app %i and product %i sets reserve",
+  (all, family, oauth, cowork, spare) => {
+    const result = minutes(3, (at, i) =>
+      ["opus", "sonnet"].map((m) =>
+        route(
+          at,
+          i ? [200, all, family, 50, oauth, cowork] : [0, 0, 0, 0, 0, 0],
+          "a",
+          m
+        )
+      )
+    );
+    assert.ok(!("reason" in result));
+    assert.equal(result.weeks[0]?.burn, all);
+    assert.equal(result.weeks[0]?.peaks.length, 6);
+    assert.equal(replayClaude(result.steps, trial(1, spare / 100), 0), null);
+    assert.ok(replayClaude(result.steps, trial(1, (spare + 1) / 100), 0));
+  }
+);
+
+test("a plan with no family counter only enforces its own measured limits", () => {
+  const result = minutes(2, (at, i) => [route(at, [100 * i, 2000 * i])]);
+  assert.ok(!("reason" in result));
+  assert.equal(result.weeks[0]?.peaks.length, 2);
+  assert.equal(replayClaude(result.steps, trial(1, 0.8), 0), null);
+  assert.ok(replayClaude(result.steps, trial(1, 0.81), 0));
+});
+
+const check = (...routes: Route[]) => inventory(sample(start, routes));
+
+test("duplicate counters, missing terms and non-equivalent models stay unknown", () => {
+  const full = route(start, [0, 0, 0, 0, 0, 0]);
+  const other = route(start, [0, 0, 0, 0, 0, 0], "a", "sonnet");
+  const [first] = full.windows;
+  assert.ok(first);
+
+  assert.equal(
+    check({ ...full, windows: [...full.windows, first] }),
+    refusal.duplicate
+  );
+  assert.equal(
+    check({
+      ...full,
+      windows: [...full.windows, { ...first, bucket: "other" }],
+    }),
+    refusal.duplicate
+  );
+  assert.equal(
+    check({
+      ...full,
+      windows: full.windows.map((w) => ({ ...w, limit: null })),
+    }),
+    refusal.unknown
+  );
+  assert.equal(check(route(start, [0])), refusal.unknown);
+  assert.equal(
+    check(full, { ...other, windows: other.windows.slice(0, 2) }),
+    refusal.model
+  );
+  assert.equal(
+    check(full, other, route(start, [0, 0, 0, 0, 0, 0], "b")),
+    refusal.model
+  );
+  assert.equal(check(full, { ...full, account: "b" }), refusal.duplicate);
+});
+
+test("only a short uncovered interval at a verified reset can be estimated", () => {
+  assert.equal(closingDebit(299, 300 * minute, minute), 1);
+  assert.equal(closingDebit(299, 300 * minute, 66_000), undefined);
+  assert.equal(closingDebit(299, minute, minute), undefined);
+  const result = minutes(2, (at, i) => {
+    const r = route(at, [0, 0]);
+    return [
+      {
+        ...r,
+        windows: r.windows.map((w) => ({
+          ...w,
+          resetAt: (w.resetAt ?? 0) - i,
+        })),
+      },
+    ];
+  });
+  assert.equal(result, refusal.reset);
+});
