@@ -89,6 +89,7 @@ func TestSnapshotIsPassive(t *testing.T) {
 		time.Sleep(46 * time.Second)
 		now := time.Now()
 		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 		a.scheduleObservation(ctx)
 		synctest.Wait()
 		if calls.Load() != 2 {
