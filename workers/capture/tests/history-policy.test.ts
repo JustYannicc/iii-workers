@@ -21,8 +21,16 @@ const note: Item = {
   source: "mac",
 };
 const olderId = "f39440d4-146c-42dc-bc2d-86fe069f5573";
-const configured = settings.of({ titleModel: "test", titleOlderNotes: false });
-const withOlder = settings.of({ titleModel: "test", titleOlderNotes: true });
+const configured = settings.of({
+  maxStoredMib: 65_536,
+  titleModel: "test",
+  titleOlderNotes: false,
+});
+const withOlder = settings.of({
+  maxStoredMib: 65_536,
+  titleModel: "test",
+  titleOlderNotes: true,
+});
 const submit = (item: Item) =>
   save(item, undefined).pipe(
     Effect.provide(admission.pipe(Layer.provide(configured)))
@@ -182,7 +190,11 @@ test("only a new transcript resets an exhausted title budget", async () => {
 
 test("enabling a model admits only new notes, even after retries and late transcripts", async () => {
   const { run, storage, sent, turns, records } = await setup("Winter drive");
-  const disabled = settings.of({ titleModel: "", titleOlderNotes: false });
+  const disabled = settings.of({
+    maxStoredMib: 65_536,
+    titleModel: "",
+    titleOlderNotes: false,
+  });
   const off = admission.pipe(Layer.provide(disabled));
   const bytes = Buffer.from("Private legacy text");
   const text = refOf(olderId, "text", bytes);
@@ -220,7 +232,11 @@ test("enabling a model admits only new notes, even after retries and late transc
   await run(
     fillTitles.pipe(
       Effect.provide(
-        settings.of({ titleModel: "other", titleOlderNotes: false })
+        settings.of({
+          maxStoredMib: 65_536,
+          titleModel: "other",
+          titleOlderNotes: false,
+        })
       )
     )
   );

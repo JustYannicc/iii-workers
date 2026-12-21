@@ -19,7 +19,7 @@ import { beforeAll, onTestFinished, test } from "vitest";
 
 import {
   checkResponseStore,
-  openResponseFile,
+  openPrivateFile,
   responseDirectory,
   responseStore,
 } from "../src/response-store.ts";
@@ -38,7 +38,7 @@ test("startup creates the private directory and leaves no response files behind"
   const info = await lstat(directory);
   assert.equal(info.mode % 4096, 0o700);
   assert.equal(info.uid, process.geteuid?.());
-  const file = await openResponseFile(directory);
+  const file = await openPrivateFile(directory);
   try {
     const stat = await file.stat();
     assert.equal(stat.mode % 4096, 0o600);

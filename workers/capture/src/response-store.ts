@@ -20,7 +20,7 @@ class CaptureDirectoryError extends Data.TaggedError("CaptureDirectoryError") {
 
 // Use the same private, unlinked file at startup and for each response. Never
 // change an existing folder's permissions or fall back to another filesystem.
-export const openResponseFile = async (directory: string) => {
+export const openPrivateFile = async (directory: string) => {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const info = await lstat(directory);
   if (
@@ -45,7 +45,7 @@ export const openResponseFile = async (directory: string) => {
 export const checkResponseStore = (directory: string) =>
   Effect.tryPromise({
     try: async () => {
-      const file = await openResponseFile(directory);
+      const file = await openPrivateFile(directory);
       try {
         await file.writeFile("ok");
       } finally {

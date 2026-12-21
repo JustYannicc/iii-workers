@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit, Schema, Semaphore } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import type { Item } from "../src/contracts.ts";
@@ -17,6 +17,7 @@ import {
   read,
   recent,
   save,
+  SaveWriter,
   StoreError,
 } from "../src/store.ts";
 import { fillTitles } from "../src/title-worker.ts";
@@ -217,7 +218,13 @@ test("recent answers the 100 newest, newest first", async () => {
 });
 
 const enabled = fillTitles.pipe(
-  Effect.provide(settings.of({ titleModel: "test", titleOlderNotes: true }))
+  Effect.provide(
+    settings.of({
+      maxStoredMib: 65_536,
+      titleModel: "test",
+      titleOlderNotes: true,
+    })
+  )
 );
 test("one bounded model request titles a note without changing the original", async () => {
   const title = "Motorcycle trip packing list";
@@ -229,7 +236,13 @@ test("one bounded model request titles a note without changing the original", as
   valueOf(
     await run(
       fillTitles.pipe(
-        Effect.provide(settings.of({ titleModel: "", titleOlderNotes: true }))
+        Effect.provide(
+          settings.of({
+            maxStoredMib: 65_536,
+            titleModel: "",
+            titleOlderNotes: true,
+          })
+        )
       )
     )
   );
@@ -303,7 +316,12 @@ test("a racing writer never deletes the text and sample shared with the winner",
   const second = { ...first, createdAt: 9 };
   const [a, b] = await Promise.all([
     run(save(first, wav(1))),
-    run(save(second, wav(2))),
+    // A second worker has its own writer. Force both to reach the durable compare-and-set.
+    run(
+      save(second, wav(2)).pipe(
+        Effect.provideService(SaveWriter, Semaphore.makeUnsafe(1))
+      )
+    ),
   ]);
   assert.equal([a, b].filter(Exit.isSuccess).length, 1);
   assert.equal(

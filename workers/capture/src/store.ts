@@ -4,7 +4,7 @@
 // addresses. Contents go to storage first and the record last, so a record always points at
 // contents that are there; the record's compare-and-set decides which writer of an id wins, and
 // nothing ever replaces it.
-import { Context, Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema, Semaphore } from "effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
 import type { Detail, Item, Preview } from "./contracts.ts";
@@ -16,7 +16,8 @@ import {
   readTitle,
 } from "./history.ts";
 import { sampleText, SAMPLE_LIMIT } from "./sample.ts";
-import { titleNewNotes } from "./settings.ts";
+import { savePolicy } from "./settings.ts";
+import type { Recording } from "./spool.ts";
 import { getObject, putObject, refOf, removeObject } from "./store-objects.ts";
 import type { TransferFailed } from "./store-objects.ts";
 import { keysOf, sameRecord } from "./store-record.ts";
@@ -52,7 +53,10 @@ const fromCall = (failed: CallFailed | TransferFailed) =>
     Effect.andThen(Effect.fail(unavailable))
   );
 
-const recordOf = (item: Item, audio: Uint8Array | undefined): CaptureRecord => {
+const recordOf = (
+  item: Item,
+  audio: Uint8Array | Recording | undefined
+): CaptureRecord => {
   const text = new TextEncoder().encode(item.text);
   return {
     audio: item.audio,
@@ -74,13 +78,52 @@ const recordAt = (id: string) =>
     )
   );
 
+const sizeOf = (record: CaptureRecord) =>
+  (record.text?.bytes ?? 0) + (record.wav?.bytes ?? 0);
+
+const checkCapacity = (bytes: number) =>
+  Effect.gen(function* checkStoredTotal() {
+    const policy = yield* yield* savePolicy;
+    if (!policy || bytes > policy.maxBytes) {
+      return yield* unavailable;
+    }
+    const stored = yield* listRefs;
+    const total = stored.reduce((sum, record) => sum + sizeOf(record), 0);
+    if (total + bytes > policy.maxBytes) {
+      return yield* unavailable;
+    }
+    return policy;
+  });
+
+// A retry still needs its body checked against the original, even at capacity.
+export const checkRecordingRoom = (id: string, bytes: number) =>
+  Effect.gen(function* beforeRecording() {
+    if (Option.isNone(yield* recordAt(id))) {
+      yield* checkCapacity(bytes);
+    }
+  }).pipe(Effect.catchTag("CallFailed", fromCall));
+
+// Device and console saves share one writer. Never hold it while receiving a body.
+export const SaveWriter = Context.Reference<Semaphore.Semaphore>(
+  "capture/SaveWriter",
+  {
+    defaultValue: () => Semaphore.makeUnsafe(1),
+  }
+);
+
+const withWriter = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* serialize() {
+    const writer = yield* SaveWriter;
+    return yield* writer.withPermit(work);
+  });
+
 /**
  * Keep `item` and its WAV. The same id with the same metadata and bytes is a retry and answers
  * `created: false`; anything else under a kept id fails with `conflict` and changes nothing.
  */
 export const save = (
   item: Item,
-  audio: Uint8Array | undefined
+  audio: Uint8Array | Recording | undefined
 ): Effect.Effect<
   { readonly id: string; readonly created: boolean },
   StoreError,
@@ -94,18 +137,16 @@ export const save = (
     if (audio !== undefined && audio.byteLength > MAX_WAV_BYTES) {
       return yield* conflict;
     }
-    const enabled = yield* titleNewNotes;
-    const mine = {
-      ...recordOf(item, audio),
-      titleEnabledAtSave: yield* enabled,
-    };
+    const original = recordOf(item, audio);
     const kept = yield* recordAt(item.id);
     if (Option.isSome(kept)) {
-      if (sameRecord(kept.value, mine)) {
+      if (sameRecord(kept.value, original)) {
         return { created: false, id: item.id };
       }
       return yield* conflict;
     }
+    const { titleEnabledAtSave } = yield* checkCapacity(sizeOf(original));
+    const mine = { ...original, titleEnabledAtSave };
     const bucket = yield* StoreBucket;
     if (mine.text !== null) {
       const text = new TextEncoder().encode(item.text);
@@ -148,7 +189,10 @@ export const save = (
       { discard: true }
     );
     return yield* conflict;
-  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
+  }).pipe(
+    withWriter,
+    Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall })
+  );
 
 const itemOf = (bucket: string, found: CaptureRecord) =>
   Effect.gen(function* readItem() {

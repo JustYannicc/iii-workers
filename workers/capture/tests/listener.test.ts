@@ -142,13 +142,13 @@ test("only the configured account can save an original, retry it and read histor
   }
 });
 
-test("accept complete PCM frames only", () => {
+test("accept complete PCM frames only", async () => {
   const wav = Buffer.from(
     "524946462800000057415645666d74201000000001000100803e0000007d000002001000646174610400000001000200",
     "hex"
   );
-  assert.ok(validAudio(wav));
-  assert.ok(!validAudio(wav.subarray(0, 47)));
+  assert.ok(await validAudio(wav));
+  assert.ok(!(await validAudio(wav.subarray(0, 47))));
   wav.writeUInt32LE(3, 40);
-  assert.ok(!validAudio(wav));
+  assert.ok(!(await validAudio(wav)));
 });
