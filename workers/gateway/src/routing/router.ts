@@ -641,17 +641,36 @@ export const routerWithStore = (
       Effect.asVoid(verifiedState(routes)),
     // One row version supplies every decision, even at READ COMMITTED.
     quotaView: (routes: readonly Route[]) =>
-      Effect.map(verifiedState(routes), ({ state, now }) => ({
-        pool: options.pool,
-        maxAgeMs: options.maxAgeMs,
-        policy: {
-          generation: state.generation,
-          revision: state.revision,
-          exclusions: state.exclusions,
-        },
-        enabled: enabledIn(routes, state, now),
-        snapshot: snapshot(state),
-      })),
+      Effect.map(verifiedState(routes), ({ state, now }) => {
+        // A provider's checks scan its entire inventory. Reuse the result
+        // only within this row version, clock reading and set of routes.
+        const providers = new Map<string, boolean>();
+        const enabled = routes.filter((route) => {
+          if (route.inactive === true || route.restriction !== null) {
+            return false;
+          }
+          const { provider } = route;
+          let valid = providers.get(provider);
+          if (valid === undefined) {
+            valid =
+              validProvider(routes, provider, now) &&
+              compatibleBudget(state, routes, provider, now);
+            providers.set(provider, valid);
+          }
+          return valid && !state.exclusions.some((m) => sameModel(m, route));
+        });
+        return {
+          pool: options.pool,
+          maxAgeMs: options.maxAgeMs,
+          policy: {
+            generation: state.generation,
+            revision: state.revision,
+            exclusions: state.exclusions,
+          },
+          enabled,
+          snapshot: snapshot(state),
+        };
+      }),
     recover: db.update<undefined>(
       (state, now) =>
         Effect.succeed([

@@ -1,0 +1,152 @@
+import { Worker } from "node:worker_threads";
+
+import { Effect, Logger, References, Schema } from "effect";
+import { quotaInput } from "gateway/managed";
+import type {
+  ManagedService,
+  PoolService,
+  QuotaInput,
+  QuotaSignal,
+} from "gateway/managed";
+
+const messages = {
+  current: "",
+  snapshot_not_ready: "Quota snapshot is not ready yet.",
+  snapshot_disabled_or_unavailable:
+    "Check POOL_PROXY_SNAPSHOT=1, completion of the first round and the 8 MiB snapshot limit.",
+  lease_short: "Quota sampling needs at least five seconds left on the lease.",
+  recorded: "",
+  expires_soon:
+    "Expected inventory expires soon. Review and replace the declaration.",
+  expired: "Expected inventory expired. Review and replace the declaration.",
+  not_yet_valid: "Expected inventory is not yet valid. Check its start time.",
+  invalid: "Check the expected inventory file, format and permissions.",
+  inventory_unavailable:
+    "Quota unavailable. Check the declaration, policy and proxy inventory.",
+  schema_invalid:
+    "Quota sampling requires the pool tables in the public schema alone.",
+  history_unavailable:
+    "Check Watch history, its alias file and grants before restarting.",
+  capture_unconfirmed:
+    "Quota capture unconfirmed. Check the database and lease. Do not retry.",
+  database_unavailable: "Cannot open the private quota database connection.",
+  renewal_too_short: "Quota sampling requires POOL_RENEW_MS of at least 5000.",
+  thread_stopped: "Quota sampler stopped. Restarting after a delay.",
+} satisfies Record<
+  QuotaSignal | "thread_stopped" | "renewal_too_short",
+  string
+>;
+
+const warn = (state: keyof typeof messages) => {
+  if (!Object.hasOwn(messages, state) || !messages[state]) {
+    return;
+  }
+  Effect.runSync(
+    Effect.logWarning(messages[state]).pipe(
+      Effect.provideService(References.CurrentLogAnnotations, {
+        quotaSampling: state,
+      }),
+      Effect.provideService(References.CurrentLogSpans, []),
+      Effect.provideService(
+        References.CurrentLoggers,
+        new Set([Logger.defaultLogger])
+      )
+    )
+  );
+};
+
+export const spawnQuota = (entry: URL, input: QuotaInput, alias: string) =>
+  new Worker(entry, {
+    execArgv: [],
+    env: { POOL_NAME: input.pool, POOL_WATCH_ALIAS_FILE: alias },
+    workerData: input,
+    resourceLimits: { maxOldGenerationSizeMb: 256 },
+  });
+
+export const isQuotaInput = Schema.is(
+  Schema.Struct({
+    token: Schema.Struct({
+      pool: Schema.String,
+      owner: Schema.String,
+      generation: Schema.Int,
+    }),
+    pool: Schema.String,
+    slots: Schema.Array(
+      Schema.Struct({
+        account: Schema.String,
+        provider: Schema.String,
+        service: Schema.Boolean,
+        inactive: Schema.Boolean,
+      })
+    ).pipe(Schema.mutable),
+    maxAgeMs: Schema.Int,
+    maxWaitMs: Schema.Int,
+    maxQueue: Schema.Int,
+    pinMs: Schema.Int,
+    file: Schema.String,
+    database: Schema.String,
+    key: Schema.String,
+    credentials: Schema.String,
+    proxySocket: Schema.String,
+  })
+);
+
+// Cleanup belongs to this observation alone. No request, seal or release
+// waits for the thread to unwind a blocked proxy read.
+const supervise = (spawn: () => Worker) =>
+  Effect.callback<undefined>((resume) => {
+    let thread: Worker;
+    try {
+      thread = spawn();
+    } catch {
+      resume(Effect.succeed(undefined));
+      return;
+    }
+    thread.on("message", (message: QuotaSignal) => {
+      if (Schema.is(Schema.String)(message)) {
+        warn(message);
+      }
+    });
+    // Never forward an exception. Node always follows an error with exit.
+    thread.once("error", () => {
+      thread.unref();
+    });
+    thread.once("exit", () => {
+      resume(Effect.succeed(undefined));
+    });
+    return Effect.promise(async () => {
+      await thread.terminate();
+    });
+  });
+
+export const withQuota =
+  (service: ManagedService, entry: URL): PoolService =>
+  (owner, config) =>
+    Effect.gen(function* observe() {
+      if (config.expectedInventoryFile === undefined) {
+        return yield* service(owner, config);
+      }
+      // A capture can hold a shared lease lock for up to three seconds.
+      // Leave room for the heartbeat, whose deadline is one renewal.
+      if (config.renewMs < 5000) {
+        warn("renewal_too_short");
+        return yield* service(owner, config);
+      }
+      const alias = config.watchAliasFile;
+      if (alias === undefined || alias === "") {
+        warn("history_unavailable");
+        return yield* service(owner, config);
+      }
+      const data = quotaInput(config, owner.token);
+      yield* Effect.forkChild(service(owner, config));
+      while (!owner.isStopped()) {
+        if (owner.fresh()) {
+          yield* supervise(() => spawnQuota(entry, data, alias));
+          if (!owner.isStopped()) {
+            warn("thread_stopped");
+          }
+        }
+        // A replacement computes its first future slot afresh.
+        yield* Effect.sleep(15_000);
+      }
+    });

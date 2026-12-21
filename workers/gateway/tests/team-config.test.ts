@@ -195,6 +195,21 @@ test("only explicit service slots can use paid capacity, with separate secrets a
     const signing = put(randomUUID());
     const secondName = path.join(dir, "same-key");
     linkSync(signing, secondName);
+    const expected = { ...managed, POOLS_EXPECTED_INVENTORY_FILE: signing };
+    assert.equal(managedConfig(expected).expectedInventoryFile, signing);
+    for (const output of [
+      { POOL_USAGE_HEALTH: secondName },
+      { POOL_AUDIT_HEALTH: signing },
+      { POOL_PROXY_SOCKET: signing },
+      { POOLS_EXPECTED_INVENTORY_FILE: managedSocket },
+      { POOLS_EXPECTED_INVENTORY_FILE: "relative" },
+      { POOL_WATCH_ALIAS_FILE: secondName },
+    ]) {
+      assert.throws(
+        () => managedConfig({ ...expected, ...output }),
+        TeamConfigInvalidError
+      );
+    }
     const capture = {
       ...managed,
       POOLS_CAPTURE_DIR: captureDir,
@@ -208,6 +223,7 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       { POOLS_CAPTURE_DIR: `${captureAlias}/..` },
       { POOLS_CAPTURE_KEY_FILE: path.relative(process.cwd(), signing) },
       { POOLS_CAPTURE_KEY_FILE: undefined },
+      { POOLS_EXPECTED_INVENTORY_FILE: path.join(nested, "draft") },
       { POOL_USAGE_HEALTH: signing },
       { POOL_USAGE_HEALTH: secondName },
       {

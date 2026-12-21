@@ -14,6 +14,7 @@ import { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { minute, quarter } from "./page-quarters.ts";
 import { ranks } from "./reading-order.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { verifyReading } from "./stored-reading.ts";
 
 export { initializeHistory as initialize } from "./aliases.ts";
@@ -26,6 +27,7 @@ interface Capability {
   readonly account: string;
   readonly status: string;
   readonly method?: string;
+  readonly observedAt?: number;
 }
 
 class TimestampConflict extends Schema.TaggedError<TimestampConflict>()(
@@ -126,8 +128,8 @@ const observation = (route: Route, capabilities: readonly Capability[]) => {
   return "unavailable";
 };
 
-/** `capabilitiesAt` is when the caller read `capabilities`. A disconnected or
- * unreadable slot is dated then, not when a delayed write reaches the table.
+/** A disconnected or unreadable slot keeps its capability observation time.
+ * Live callers without individual timestamps supply `capabilitiesAt`.
  * The caller bounds how old it may be, through `validAt`. */
 export const capture = (
   routes: readonly Route[],
@@ -144,6 +146,14 @@ export const capture = (
     // being stored, before either kind of reading reaches the database.
     if (
       (validAt !== undefined && !validAt(at)) ||
+      capabilities.some(
+        ({ observedAt }) =>
+          observedAt !== undefined &&
+          (!Number.isSafeInteger(observedAt) ||
+            observedAt <= 0 ||
+            observedAt > at ||
+            at - observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS)
+      ) ||
       (capabilitiesAt !== undefined &&
         !(
           Number.isSafeInteger(capabilitiesAt) &&
@@ -179,7 +189,11 @@ export const capture = (
           ...route,
           connected: false,
           healthy: false,
-          observedAt: stateAt,
+          observedAt:
+            capabilities.find(
+              (row) =>
+                row.account === route.account && row.provider === route.provider
+            )?.observedAt ?? stateAt,
           windows: [],
           unavailable: state === "unavailable",
         },

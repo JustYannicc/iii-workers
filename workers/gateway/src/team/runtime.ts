@@ -143,7 +143,7 @@ export const runTeam = (
   open: Opener,
   status: StatusHolder,
   loggers: Loggers,
-  service?: ManagedService
+  service?: ManagedService<TeamConfig>
 ) =>
   Effect.gen(function* manageTeam() {
     const ready = yield* Deferred.make<Recovered>();
@@ -285,7 +285,7 @@ export const managedLayer = <C extends TeamConfig>(
   read: (env: NodeJS.ProcessEnv) => C,
   opener: (config: C) => Opener,
   status: StatusHolder,
-  service?: ManagedService
+  service?: ManagedService<TeamConfig>
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* managed() {

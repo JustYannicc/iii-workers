@@ -1,10 +1,29 @@
 import "iii-effect/private";
-import { Layer } from "effect";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
+
+import { Effect, Layer } from "effect";
+import { scheduledQuota } from "gateway/managed";
 import { runMain } from "iii-effect";
 
+import { isQuotaInput } from "./quota.ts";
 import { startPools } from "./start.ts";
-import { worker } from "./worker.ts";
+import { poolsWorker, worker } from "./worker.ts";
 
-runMain(
-  startPools(process.env, process.geteuid?.()).pipe(Layer.provide(worker))
-);
+if (isMainThread) {
+  runMain(
+    startPools(process.env, process.geteuid?.(), undefined, (door) =>
+      poolsWorker(door, new URL(import.meta.url))
+    ).pipe(Layer.provide(worker))
+  );
+} else if (parentPort) {
+  const port = parentPort;
+  const input: unknown = workerData;
+  if (!isQuotaInput(input)) {
+    throw new Error("Invalid quota sampler input");
+  }
+  Effect.runFork(
+    scheduledQuota(input, (state) => {
+      port.postMessage(state);
+    })
+  );
+}

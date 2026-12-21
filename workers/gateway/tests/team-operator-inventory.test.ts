@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  linkSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { Clock, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { test } from "vitest";
+
+import { quotaCheck } from "../src/team/checked-quota-sampling.ts";
+import {
+  agrees,
+  decodeInventory,
+  inventoryBytes,
+  inventoryState,
+  readInventory,
+} from "../src/team/operator-inventory.ts";
+import { inventoryLifetime } from "../src/team/quota-expectations.ts";
+import { everyMinute, nextCapture } from "../src/team/scheduled-quota.ts";
+import { route } from "./team-dispatch-fixture.ts";
+
+const slot = {
+  account: "one",
+  provider: "codex",
+  service: false,
+  inactive: false,
+};
+const account = {
+  ...slot,
+  models: [{ model: route.model, restricted: false }],
+  shared: false,
+  bucket: "quota",
+};
+const value = {
+  schema: "pool-expected-inventory-v1",
+  pool: "example",
+  validFrom: 1000,
+  validUntil: 11_000,
+  accounts: [account],
+};
+const token = { pool: value.pool, generation: 2, owner: "owner" };
+const config = { pool: value.pool, slots: [slot], maxAgeMs: 50 };
+const policy = { generation: 2, revision: 0, exclusions: [] };
+
+test("an operator declares topology independently of observation age and policy", () => {
+  const parsed = decodeInventory(value);
+  assert.equal(inventoryState(parsed, 999), "not_yet_valid");
+  const long = { ...parsed, validUntil: 1_001_000 };
+  assert.equal(inventoryState(long, 800_999), "current");
+  assert.equal(inventoryState(long, 801_000), "expires_soon");
+  assert.equal(
+    inventoryState({ ...parsed, validUntil: 120_000 }, 61_000),
+    "expires_soon"
+  );
+  assert.equal(inventoryState(parsed, 11_000), "expired");
+  assert.throws(() =>
+    decodeInventory({ ...value, validUntil: 1001 + inventoryLifetime })
+  );
+  assert.throws(() => decodeInventory({ ...value, observedAt: 1000 }));
+  assert.equal(quotaCheck(token, config, value)(policy, 5000), undefined);
+  const start = quotaCheck(token, config, value, true);
+  assert.equal(start(policy, 999), undefined);
+  assert.equal(start({ ...policy, generation: 1 }, 5000), undefined);
+  const tick = start(policy, 5000);
+  assert.ok(tick);
+  assert.ok(tick.valid(policy, 10_999));
+  assert.ok(!tick.valid(policy, 11_000));
+  assert.ok(!tick.valid({ ...policy, revision: 2 }, 6000));
+  assert.equal(
+    quotaCheck(
+      token,
+      config,
+      { ...value, pool: "elsewhere" },
+      true
+    )(policy, 5000),
+    undefined
+  );
+});
+
+test("a changed restriction, account or window withholds the inventory", () => {
+  const parsed = decodeInventory(value);
+  const [first] = route.windows;
+  assert.ok(first);
+  const match = {
+    ...route,
+    ...slot,
+    windows: ["quota-primary", "quota-secondary"].map((bucket) => ({
+      ...first,
+      bucket,
+    })),
+  };
+  assert.ok(agrees(parsed, [match]));
+  const withheld = { ...match, healthy: false, windows: [] };
+  assert.ok(!agrees(parsed, [withheld]));
+  assert.ok(
+    agrees(
+      parsed,
+      [withheld],
+      [{ ...slot, status: "unknown_quota", method: "loopback" }]
+    )
+  );
+  assert.ok(
+    !agrees(
+      parsed,
+      [withheld],
+      [{ ...slot, status: "connected", method: "loopback" }]
+    )
+  );
+  const unknown = {
+    ...slot,
+    status: "unknown_quota" as const,
+    method: "loopback" as const,
+  };
+  assert.ok(
+    !agrees(
+      parsed,
+      [{ ...withheld, windows: match.windows.slice(0, 1) }],
+      [unknown]
+    )
+  );
+  assert.ok(!agrees(parsed, [withheld], [{ ...unknown, account: "other" }]));
+  assert.ok(!agrees(parsed, [{ ...withheld, healthy: true }], [unknown]));
+  assert.ok(!agrees(parsed, [match, match]));
+  assert.ok(!agrees(parsed, [{ ...match, account: "two" }]));
+  assert.ok(!agrees(parsed, [{ ...match, windows: route.windows }]));
+  assert.ok(
+    !agrees(parsed, [
+      {
+        ...match,
+        restriction: {
+          organization: "org",
+          workspace: "",
+          project: "",
+          product: "",
+          group: "",
+          expiresAt: 2000,
+        },
+      },
+    ])
+  );
+  assert.ok(agrees(parsed, [match]));
+});
+
+test("each tick opens only a bounded, private, unlinked declaration and never reuses an old one", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "inventory-"));
+  const file = path.join(dir, "expected");
+  const next = path.join(dir, "next");
+  const read = async () => await Effect.runPromise(readInventory(file));
+  const text = JSON.stringify(value);
+  try {
+    assert.equal(await read(), undefined);
+    writeFileSync(file, text, { mode: 0o600 });
+    assert.deepEqual(await read(), value);
+    chmodSync(file, 0o644);
+    assert.equal(await read(), undefined);
+    chmodSync(file, 0o600);
+    linkSync(file, next);
+    assert.equal(await read(), undefined);
+    unlinkSync(next);
+    renameSync(file, next);
+    symlinkSync(next, file);
+    assert.equal(await read(), undefined);
+    unlinkSync(file);
+    renameSync(next, file);
+    const replace = async (invalid: string) => {
+      writeFileSync(next, invalid, { mode: 0o600 });
+      renameSync(next, file);
+      assert.equal(await read(), undefined);
+    };
+    await replace(text.replace("{", '{"pool":"other",'));
+    await replace(" ".repeat(inventoryBytes + 1));
+    await replace("{");
+    await replace(JSON.stringify({ ...value, extra: 1 }));
+    writeFileSync(next, text, { mode: 0o600 });
+    renameSync(next, file);
+    assert.deepEqual(await read(), value);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("regular ticks start early in every wall minute and never drift with the work", async () => {
+  const times: number[] = [];
+  const quarter = 900_000;
+  assert.equal(nextCapture(quarter - 60_000), quarter - 59_000);
+  assert.equal(nextCapture(quarter - 59_000), quarter + 1000);
+  await Effect.runPromise(
+    Effect.gen(function* verifyCadence() {
+      yield* TestClock.setTime(quarter - 120_000);
+      const run = yield* Effect.forkChild(
+        everyMinute(
+          Effect.gen(function* record() {
+            times.push(yield* Clock.currentTimeMillis);
+            yield* Effect.sleep(7000);
+          })
+        )
+      );
+      yield* TestClock.adjust(125_000);
+      yield* Fiber.interrupt(run);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.deepEqual(times, [
+    quarter - 119_000,
+    quarter - 59_000,
+    quarter + 1000,
+  ]);
+});

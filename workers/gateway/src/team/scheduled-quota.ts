@@ -1,0 +1,259 @@
+import { PgClient } from "@effect/sql-pg";
+import { Clock, Effect, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
+import { check, fenced, heldFor } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
+import { privateSql } from "iii-effect-adapters/private-sql";
+import { initialize } from "watch/collector";
+
+import { journalExclusions } from "../proxy/account-audit.ts";
+import { proxyClient, SnapshotUnavailableError } from "../proxy/client.ts";
+import { routerWithStore } from "../routing/router.ts";
+import { makeStore } from "../routing/store.ts";
+import { sampleCheckedQuota } from "./checked-quota-sampling.ts";
+import type { TeamConfig } from "./config.ts";
+import {
+  agrees,
+  inventoryState,
+  proxyInventoryBytes,
+  readInventory,
+} from "./operator-inventory.ts";
+import { matchesInventory } from "./readiness.ts";
+
+export const quotaInput = (config: TeamConfig, token: Generation) => ({
+  token,
+  pool: config.pool,
+  slots: config.slots,
+  proxySocket: config.proxySocket,
+  maxAgeMs: config.maxAgeMs,
+  maxQueue: config.maxQueue,
+  maxWaitMs: config.maxWaitMs,
+  pinMs: config.pinMs,
+  database: Redacted.value(config.database),
+  key: Redacted.value(config.routing),
+  credentials: Redacted.value(config.credentials),
+  file: config.expectedInventoryFile,
+});
+
+export type QuotaInput = ReturnType<typeof quotaInput>;
+export type QuotaSignal =
+  | ReturnType<typeof inventoryState>
+  | "snapshot_not_ready"
+  | "snapshot_disabled_or_unavailable"
+  | "lease_short"
+  | "schema_invalid"
+  | "history_unavailable"
+  | "capture_unconfirmed"
+  | "inventory_unavailable"
+  | "database_unavailable"
+  | "recorded";
+
+export const quotaSession = (database: string) =>
+  PgClient.layer({
+    url: Redacted.make(database),
+    applicationName: "pools-quota",
+    minConnections: 1,
+    maxConnections: 1,
+    connectTimeout: 1000,
+    startupParameters: {
+      statement_timeout: "750",
+      default_transaction_isolation: "read committed",
+      transaction_timeout: "3000",
+      idle_in_transaction_session_timeout: "1000",
+      row_security: "off",
+    },
+  });
+
+// Use the writer's own search path. Never create a second history beside
+// a shadow route, lease or alias table.
+const schemaReady = Effect.gen(function* checkSchema() {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ ok: boolean }>`SELECT
+    current_schema() = 'public'
+    AND current_schemas(false) = ARRAY['public']::name[]
+    AND current_setting('transaction_isolation') = 'read committed'
+    AND current_setting('statement_timeout') = '750ms'
+    AND current_setting('row_security') = 'off'
+    AND (SELECT count(*) = 3 FROM pg_catalog.pg_class
+      WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+      AND relname IN ('pool_leases','gateway_policy_audit','gateway_route_state'))
+    AND NOT EXISTS (SELECT FROM pg_catalog.pg_class
+      WHERE relname IN ('pool_leases','gateway_policy_audit','gateway_route_state',
+        'watch_alias_scope','watch_readings')
+      AND (relnamespace <> 'public'::regnamespace OR relkind <> 'r')
+      AND NOT pg_catalog.pg_is_other_temp_schema(relnamespace)) AS ok`;
+  return row?.ok === true;
+});
+
+export const initializeQuota = (token: Generation) =>
+  fenced(token, initialize).pipe(privateSql);
+
+export const snapshotState = (failures: number) =>
+  failures >= 3 ? "snapshot_disabled_or_unavailable" : "snapshot_not_ready";
+
+export const quotaTick = (
+  input: QuotaInput,
+  signal: (state: QuotaSignal) => void
+) => {
+  const { token, slots, pool, maxAgeMs, maxQueue, maxWaitMs, pinMs } = input;
+  const proxy = proxyClient(input.proxySocket, input.credentials, slots);
+  let failures = 0;
+  const readSnapshot = Effect.tryPromise({
+    try: async (abort) => await proxy.snapshot(abort, proxyInventoryBytes),
+    catch: (error) =>
+      error instanceof SnapshotUnavailableError
+        ? ("not_ready" as const)
+        : ("unavailable" as const),
+  }).pipe(Effect.timeout(21_000));
+  // All managed routers carry the journal verifier, including those
+  // without a grant store. quotaView never consults admission feeds.
+  const options = {
+    pool,
+    generation: token.generation,
+    check: check(token),
+    grantExclusions: journalExclusions(token),
+    inactiveAccounts: slots.filter((s) => s.inactive).map((s) => s.account),
+    key: Redacted.make(input.key),
+    inventory: Effect.fail("sampling only" as const),
+    maxQueue,
+    maxWaitMs,
+    pinMs,
+    maxAgeMs,
+  };
+  const store = makeStore(options);
+  const router = routerWithStore(options, store);
+  return Effect.gen(function* sampleMinute() {
+    const previous = failures;
+    failures = 0;
+    const declaration = yield* readInventory(input.file ?? "");
+    const state = inventoryState(declaration, yield* Clock.currentTimeMillis);
+    if (state !== "current") {
+      signal(state);
+    }
+    if (!(yield* schemaReady)) {
+      signal("schema_invalid");
+      return;
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const history =
+      yield* sql`SELECT proof FROM watch_readings WHERE false`.pipe(
+        Effect.andThen(sql`SELECT pin FROM watch_alias_scope WHERE id=1`),
+        Effect.map((rows) => rows.length === 1),
+        Effect.orElseSucceed(() => false)
+      );
+    if (!history) {
+      signal("history_unavailable");
+      return;
+    }
+    if (yield* Effect.isFailure(heldFor(token, 5000))) {
+      signal("lease_short");
+      return;
+    }
+    const started = yield* Clock.currentTimeMillis;
+    // The checked sampler reads after pinning policy. Share exactly this
+    // round within the tick, never between minutes or with admissions.
+    const round = yield* Effect.cached(
+      readSnapshot.pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (error === "not_ready") {
+              failures = Math.min(3, previous + 1);
+              signal(snapshotState(failures));
+            }
+          })
+        )
+      )
+    );
+
+    yield* sampleCheckedQuota(
+      token,
+      {
+        config: { pool, slots, maxAgeMs },
+        router,
+        current: store.current,
+        operatorInventory: true,
+        declaration: Effect.succeed(declaration),
+        inventory: round.pipe(
+          Effect.filterOrFail(
+            ({ inventory, capabilities }) =>
+              declaration !== undefined &&
+              matchesInventory(slots, inventory, false) &&
+              agrees(declaration, inventory, capabilities),
+            () => "mismatch" as const
+          ),
+          Effect.map((reply) => reply.inventory)
+        ),
+        capabilities: round.pipe(Effect.map((reply) => reply.capabilities)),
+      },
+      "regular"
+    );
+    const [last] = yield* sql<{ failed: boolean }>`SELECT
+      (payload::jsonb->>'unavailable') IS NOT DISTINCT FROM 'true' AS failed
+      FROM watch_readings WHERE at_ms >= ${started}::bigint
+      AND (payload::jsonb->>'regular') = 'true' ORDER BY at_ms ASC LIMIT 1`;
+    if (!last) {
+      signal("capture_unconfirmed");
+      return;
+    }
+    if (failures > 0) {
+      return;
+    }
+    signal(last.failed ? "inventory_unavailable" : "recorded");
+  }).pipe(
+    privateSql,
+    Effect.catch(() =>
+      Effect.sync(() => {
+        signal("capture_unconfirmed");
+      })
+    )
+  );
+};
+
+const minute = 60_000;
+export const nextCapture = (now: number) =>
+  Math.floor((now - 1000) / minute) * minute + minute + 1000;
+
+// Start at second one, including in the last minute of each quarter.
+// Skip elapsed slots, even after an uncertain write or a clock correction.
+export const everyMinute = <R>(tick: Effect.Effect<void, never, R>) =>
+  Effect.gen(function* schedule() {
+    let last = 0;
+    while (true) {
+      const now = yield* Clock.currentTimeMillis;
+      const due = nextCapture(Math.max(now, last));
+      yield* Effect.sleep(due - now);
+      const at = yield* Clock.currentTimeMillis;
+      if (at >= due && at < due + 5000) {
+        last = due;
+        yield* tick;
+      }
+    }
+  });
+
+export const scheduledQuota = (
+  input: QuotaInput,
+  signal: (state: QuotaSignal) => void
+) =>
+  Effect.gen(function* startQuota() {
+    if (
+      input.pool !== input.token.pool ||
+      process.env.POOL_NAME !== input.pool ||
+      !(yield* schemaReady)
+    ) {
+      signal("schema_invalid");
+      return;
+    }
+    if (yield* Effect.isFailure(initializeQuota(input.token))) {
+      signal("history_unavailable");
+      return;
+    }
+    return yield* everyMinute(quotaTick(input, signal));
+  }).pipe(
+    Effect.provide(quotaSession(input.database), { local: true }),
+    privateSql,
+    Effect.catch(() =>
+      Effect.sync(() => {
+        signal("database_unavailable");
+      })
+    )
+  );

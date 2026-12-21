@@ -11,7 +11,7 @@ import type { Router } from "../routing/router.ts";
 import { guarded } from "../routing/store.ts";
 import type { makeStore, State } from "../routing/store.ts";
 import type { TeamConfig } from "./config.ts";
-import { expectedQuota } from "./quota-expectations.ts";
+import { expectedOperatorQuota, expectedQuota } from "./quota-expectations.ts";
 import { sampleQuota } from "./quota-sampling.ts";
 import type { CheckedSource } from "./quota-sampling.ts";
 
@@ -21,6 +21,7 @@ type Source = Pick<CheckedSource, "inventory" | "capabilities"> & {
   readonly config: Config;
   readonly router: Pick<Router, "quotaView">;
   readonly current: ReturnType<typeof makeStore>["current"];
+  readonly operatorInventory?: true;
   readonly declaration: Effect.Effect<Schema.Json | undefined, unknown>;
 };
 
@@ -40,8 +41,10 @@ const policy = ({ generation, revision, exclusions }: Policy) => ({
 export const quotaCheck = (
   token: Generation,
   config: Config,
-  declaration: Schema.Json | undefined
+  declaration: Schema.Json | undefined,
+  operatorInventory = false
 ) => {
+  const project = operatorInventory ? expectedOperatorQuota : expectedQuota;
   const pinned = structuredClone(settings(config));
   const evidence = structuredClone(declaration);
   return (initial: Policy, started: number) => {
@@ -49,7 +52,7 @@ export const quotaCheck = (
       return;
     }
     const original = structuredClone(policy(initial));
-    const expected = expectedQuota(
+    const expected = project(
       { ...pinned, ...original, now: started },
       evidence
     );
@@ -62,7 +65,7 @@ export const quotaCheck = (
         now >= started &&
         isDeepStrictEqual(pinned, settings(config)) &&
         isDeepStrictEqual(original, policy(latest)) &&
-        expectedQuota({ ...pinned, ...original, now }, evidence) !== undefined,
+        project({ ...pinned, ...original, now }, evidence) !== undefined,
     };
   };
 };
@@ -79,7 +82,7 @@ export const balancesCurrent = (
 ) => {
   const through = Math.max(at, databaseTime);
   const fresh = (observed: number) =>
-    observed <= at && through - observed <= maxAgeMs;
+    observed > 0 && observed <= at && through - observed <= maxAgeMs;
   return routes.every((route) => {
     const slot = capabilities.find(
       (row) => row.provider === route.provider && row.account === route.account
@@ -143,7 +146,12 @@ export const sampleCheckedQuota = (
     let validAt: ((at: number) => boolean) | undefined;
     let tick: ReturnType<ReturnType<typeof quotaCheck>>;
     const expected = Effect.gen(function* prepare() {
-      const start = quotaCheck(token, config, yield* declaration);
+      const start = quotaCheck(
+        token,
+        config,
+        yield* declaration,
+        source.operatorInventory
+      );
       const state = yield* sql.withTransaction(
         Effect.andThen(bounded, current)
       );
@@ -203,6 +211,7 @@ export const sampleCheckedQuota = (
       token,
       {
         expected,
+        requireCapabilityTimes: source.operatorInventory === true,
         validAt: (at) => validAt?.(at) === true,
         inventory,
         capabilities,
