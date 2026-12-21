@@ -2,7 +2,7 @@
 
 A person's Google Photos as functions on the engine: they pick photos and videos in Google's own page and the worker reads what they picked, and the worker keeps albums of its own in their library, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-Photos is two services of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Photos is two services of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. Connect holds the OAuth credentials.
 
 **Why picking.** Since 31 March 2025 Google's Photos Library API reaches only what an app made itself; the scopes that read a person's whole library are gone ([Google's notice](https://developers.google.com/photos/support/updates)). A person's own photos are reached through the [Picker API](https://developers.google.com/photos/picker/guides/get-started-picker): the app starts a session, the person opens its link and picks, and the app reads what was picked until the session ends.
 
@@ -16,7 +16,7 @@ Photos is two services of the Google suite. One Google sign-in serves [Gmail](ht
 iii call compose::add worker=google-photos worker=connect worker=google-drive
 ```
 
-`google-drive` is needed only by `google-photos::exports::list` and `::exports::read`, and iii's `storage` worker by `::exports::read` and `::media::download` to keep a file. Configure a bucket that supports signed PUT uploads.
+`google-drive` is needed only by `google-photos::exports::list` and `::exports::read`, and iii's `storage` worker by `::exports::read` and `::media::download` to keep a file. Configure a bucket that supports signed PUT uploads. Adding a stored file through `photos::add` needs `storage::getObject` on its bucket. Inline adds work without storage.
 
 ## Quickstart
 
@@ -66,7 +66,7 @@ Besides Google's own scopes for who signed in:
 | Service | Scope | For |
 | --- | --- | --- |
 | `google-photos` | `https://www.googleapis.com/auth/photospicker.mediaitems.readonly` | Start, read and end picking sessions, and read what was picked |
-| `google-photos-library` | `https://www.googleapis.com/auth/photoslibrary.appendonly` | Make albums, add items and enrichments to them |
+| `google-photos-library` | `https://www.googleapis.com/auth/photoslibrary.appendonly` | Upload media, make albums and add items and enrichments to them |
 | `google-photos-library` | `https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata` | Read the albums and items this app made |
 | `google-photos-library` | `https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata` | Rename albums, set covers, take items out, describe items this app made |
 
@@ -74,7 +74,7 @@ Besides Google's own scopes for who signed in:
 
 Every function but `google-photos::photos::version` takes `account`, the name of a connected Google account, and uses the default account without it.
 
-| Through the API (27) | Through another route (15) | Not possible (2) |
+| Through the API (28) | Through another route (14) | Not possible (2) |
 | --- | --- | --- |
 | `google-photos::sessions::create`: starts picking: the link the person opens, and how often to ask whether they are done |  |  |
 | `google-photos::sessions::get`: whether the person has picked yet |  |  |
@@ -103,7 +103,7 @@ Every function but `google-photos::photos::version` takes `account`, the name of
 | `google-photos::photos::albums::create`: makes an album (for the layer) |  |  |
 | `google-photos::photos::albums::add`: puts photos into an album (for the layer) |  |  |
 | `google-photos::photos::albums::remove`: takes photos out of an album (for the layer) |  |  |
-|  | `google-photos::photos::add`: add a photo or video (for the layer); waits on connect sending Google's upload headers |  |
+| `google-photos::photos::add` adds a photo or video for the layer, optionally to an app-created album |  |  |
 |  | `google-photos::library::trash`: move photos to the trash, or restore them; web-sessions |  |
 |  | `google-photos::library::update`: favourite, archive, change date, time or location; web-sessions |  |
 |  | `google-photos::library::edit`: rotate, crop, apply a filter; web-sessions |  |
@@ -144,13 +144,13 @@ Connect fetches the [media bytes](https://developers.google.com/photos/overview/
 
 A successful copy returns `bucket`, `key`, `bytes` and `content_type`. Each call creates a new object under `media/` with a random key. The copy remains accessible to readers of the bucket after the session ends. Deleting the session does not delete the copy.
 
-Picked items cannot go into the worker's albums: Google lets an app add only items it uploaded itself, and uploading needs bytes (see [Not here](#not-here)).
+A Picker id cannot go into an album. Google accepts only Library items this app uploaded.
 
 ## Not built yet
 
 What a person can do in Google Photos that Google's API does not offer, or that connect cannot carry yet, each has its function already, with the input and output it will keep. It fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent and a caller's code does not change the day the route is built. They are the middle column above.
 
-The web-sessions route is Google Photos' own pages at photos.google.com, signed in as the person, through the shared web-sessions route that connect holds the sign-in for; nothing here signs in. Browsing and searching the person's whole library, and adding to it, go through `photos::list`, `photos::search` and `photos::add`, which today reach only what this app added, or refuse with the route (see [Behind the photos layer](#behind-the-photos-layer) and [The whole library](#the-whole-library)).
+The web-sessions route is Google Photos' own pages at photos.google.com, signed in as the person, through the shared web-sessions route that connect holds the sign-in for; nothing here signs in. The layer’s `photos::list` and `photos::search` reach only what this app added or refuse with the route (see [Behind the photos layer](#behind-the-photos-layer) and [The whole library](#the-whole-library)).
 
 ## Failures
 
@@ -174,12 +174,18 @@ The web-sessions route is Google Photos' own pages at photos.google.com, signed 
 | `google-photos::photos::list` | Photos, or an album's; `partial` says only this app's are seen | `mediaItems.list`, or `mediaItems:search` by album |
 | `google-photos::photos::search` | By kind and days taken; by words it fails with `NotOffered` (not in the API; route: web-sessions) | `mediaItems:search` with filters |
 | `google-photos::photos::get` | One photo | `mediaItems.get` |
-| `google-photos::photos::add` | Fails with `NotOffered`, `why: needs_connect`: Google's upload wants the headers `X-Goog-Upload-Content-Type` and `X-Goog-Upload-Protocol: raw` on the upload request, which connect does not send; connect does carry the bytes | `/v1/uploads`, then `mediaItems.batchCreate` |
+| `google-photos::photos::add` | One photo or video, optionally in an album made by this app | [Raw upload](https://developers.google.com/photos/library/guides/upload-media), then [`mediaItems.batchCreate`](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/batchCreate) |
 | `google-photos::photos::albums::list`, `::create`, `::add`, `::remove` | Albums this app made; `partial` on the list | `albums.*` |
+
+Use `photos::add` with a filename of up to 255 characters and either canonical base64 with an image or video content type, or a bucket and key whose object has that type. Both paths take one complete file up to 10 MiB. An optional description must be written by the person and shorter than 1,000 characters. Google takes capture metadata from the file. Explicit `taken_at` or `location` overrides return `NotOffered` before upload.
+
+The worker selects one Library account for both calls. It sends the bytes as `application/octet-stream` with the media type in `X-Goog-Upload-Content-Type` and `X-Goog-Upload-Protocol` set to `raw`. Both calls use Connect’s owner-only `request-secret` because both replies carry the upload token. Keep these two protected paths in the service description when rolling back. Connect refuses to remove that protection while the suite has accounts.
+
+Only the second call changes the library. A failed upload stops there. A successful HTTP response to the second call can still contain an item error. The worker checks the result against the upload token. If creation is uncertain, including a lost reply or contradictory results, it returns `OutcomeUnknown`. Check the library before trying again.
 
 Connect's failures become the contract's: a missing or signed-out account is `NeedsPerson` with its sign-in link; a 404 or 400 on one photo `NotFound` (on an album's list with a page token, only a 404, as a 400 can be the token); a rate limit (429) `LibraryUnavailable`, as Google did nothing; on a read, connect away or Google failing (5xx) `LibraryUnavailable`; on a change, those and an answer that could not be read `OutcomeUnknown`, since Google may have made it; on a read, an answer that could not be read, or one too large, `BackendFailed` (`unexpected_answer`, `answer_too_large`); anything else Google refuses, a 403 included (it can mean the account must grant a scope again), `LibraryRefused`; a failure connect may add later, on a read `BackendFailed` with its name as the code and on a change `OutcomeUnknown`. An `account` that is not a name connect allows (lowercase letters, digits and `-`, up to 32) is refused as input by the contract, before anything is sent.
 
-The contract asks for lists with the most recently added first, which the layer's watcher relies on to find new photos. What Google says of it: its [guide to listing](https://developers.google.com/photos/library/guides/list) says `mediaItems.list` answers "ordered from most to least recent", without saying recent by which time (taken or added), and that an album's items come "by their order in the album", which the person can change; the [method's reference](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/list) states no order, and says a page may hold fewer items than asked. `google-photos::photos::list` passes Google's order on as it comes. If it is by time taken rather than added, the watcher still finds a photo taken after the newest of its last look; one added with an older date taken sorts among older photos: a look still raises it when it lands within the pages it reads (at least the newest 100) above the oldest photo it knew there, and takes it as seen, without an event, when it sorts below them. Nothing is added through this worker while adding waits on connect, so today the list holds only what this app added some other way.
+The contract asks for lists with the most recently added first, which the layer's watcher relies on to find new photos. What Google says of it: its [guide to listing](https://developers.google.com/photos/library/guides/list) says `mediaItems.list` answers "ordered from most to least recent", without saying recent by which time (taken or added), and that an album's items come "by their order in the album", which the person can change; the [method's reference](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/list) states no order, and says a page may hold fewer items than asked. `google-photos::photos::list` passes Google's order on as it comes. If it is by time taken rather than added, the watcher still finds a photo taken after the newest of its last look; one added with an older date taken sorts among older photos: a look still raises it when it lands within the pages it reads (at least the newest 100) above the oldest photo it knew there, and takes it as seen, without an event, when it sorts below them. The layer announces a successful `photos::add` directly.
 
 ## The whole library
 
@@ -199,12 +205,11 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 
 ## Not here
 
-- **Uploading** (`mediaItems.batchCreate`) needs an upload of the file's bytes first (a raw-bytes POST to `/v1/uploads` with the headers `X-Goog-Upload-Protocol` and `X-Goog-Upload-Content-Type`: connect carries the bytes and a per-call `accept`, but no other per-request headers). Without it, the Library holds only what this app uploaded some other way, and `google-photos::albums::add-items` has nothing of the person's to add.
 - **Shared albums** (`albums.share`, `sharedAlbums.*`) need the `photoslibrary.sharing` scope, which Google removed on 31 March 2025.
 
 ## Proving it without a Google account
 
-`pnpm --filter google-photos test` exercises downloads with synthetic Picker and Library answers through `connect/testing` and a local stand-in for signed storage uploads.
+`pnpm --filter google-photos test tests/library-add.test.ts` exercises uploads with in-memory storage and Connect. `pnpm --filter google-photos test` also exercises downloads with synthetic Picker and Library answers through `connect/testing` and a local stand-in for signed storage uploads.
 
 `live/fake.ts` is an in-memory Picker and `live/library-fake.ts` an in-memory Library for the stand-in in [`google-suite`](https://github.com/JustYannicc/iii-workers/tree/main/packages/google-suite#proving-a-google-worker-without-a-google-account). A new session waits for the person, and the second time it is read the person has picked one photo and one video. Each account's Library starts with one photo and one video this app uploaded, and no albums.
 
@@ -216,7 +221,7 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 | `src/contracts.ts` | Every contract: the Picker's, the Library's (`src/album-contracts.ts`, `src/item-contracts.ts`), the layer's backend (`src/library-contracts.ts`), the exports (`src/export-contracts.ts`) and what is not built yet (`src/planned-contracts.ts`) |
 | `src/media-contract.ts`, `src/media-download.ts`, `src/storage.ts` | Selecting one item, downloading its bytes and uploading to storage. Takeout uses the same signed upload. |
 | `src/picker.ts`, `src/albums.ts`, `src/library-items.ts` | The handlers |
-| `src/library-backend.ts`, `src/library-failures.ts` | google-photos behind the `photos` layer: the backend contract over the Library API, and connect's failures as the contract's |
+| `src/library-backend.ts`, `src/library-add.ts`, `src/library-failures.ts` | google-photos behind the `photos` layer: the backend contract over the Library API, and connect's failures as the contract's |
 | `src/exports.ts`, `src/export-read.ts` | Takeout archives in the person's Drive; reading inside one |
 | `src/takeout-zip.ts`, `src/takeout-entries.ts`, `src/takeout-store.ts` | A zip archive read in byte ranges (zip64 included); what a file in a Takeout archive is; one file copied into storage through a signed upload, checked against the archive's size and CRC-32 |
 | `src/planned-contracts.ts`, `src/planned.ts` | What is not built yet: contracts with their final input and output, and handlers that refuse with the route |

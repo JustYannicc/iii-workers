@@ -4,13 +4,13 @@
 //
 // What Google allows decides what each answers. Since 31 March 2025 the Library API sees only
 // what this app added (https://developers.google.com/photos/support/updates), so a list says so in
-// `partial`; searching by words is not in the API; adding a photo needs an upload connect cannot
-// make yet. Each of those answers NotOffered with its route, never an empty answer.
+// `partial`; searching by words is not in the API and answers NotOffered with its route.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { CONTRACT } from "photos/backend";
 import { BackendFailed, NotOffered } from "photos/shapes";
 
+import { addItem } from "./library-add.ts";
 import { contracts } from "./library-contracts.ts";
 import { asLibrary } from "./library-failures.ts";
 import { filtersOf } from "./library-items.ts";
@@ -105,18 +105,10 @@ const note = (fields: Readonly<Record<string, string | number>>) =>
     log.set({ "google-photos": { library: fields } });
   });
 
-export const addLive = implement(contracts.add, () =>
-  note({ add: "refused" }).pipe(
-    Effect.andThen(
-      Effect.fail(
-        new NotOffered({
-          capability: "adding a photo or video to Google Photos",
-          route:
-            "an upload of the bytes to /v1/uploads with the headers X-Goog-Upload-Content-Type and X-Goog-Upload-Protocol: raw, then mediaItems.batchCreate; connect sends bytes but no per-request headers",
-          why: "needs_connect",
-        })
-      )
-    )
+export const addLive = implement(contracts.add, (input) =>
+  note({ add: "photo" }).pipe(
+    Effect.andThen(addItem(input)),
+    Effect.map(photoOf)
   )
 );
 

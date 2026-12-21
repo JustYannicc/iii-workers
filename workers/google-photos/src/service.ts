@@ -32,20 +32,28 @@ export const service = defineService(
   })
 );
 
-export const library = defineService(
-  photosDescription({
-    base_url: "https://photoslibrary.googleapis.com",
-    id: "google-photos-library",
-    name: "Google Photos Library",
-    // What Google still allows since 31 March 2025, all limited to what this app made:
-    // https://developers.google.com/photos/overview/authorization
-    scopes: [
-      // Make albums, add to them, add enrichments.
-      "https://www.googleapis.com/auth/photoslibrary.appendonly",
-      // Read albums and media items this app made.
-      "https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata",
-      // Rename albums, set covers, remove items, describe items this app made.
-      "https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata",
-    ],
-  })
-);
+const libraryDescription = photosDescription({
+  base_url: "https://photoslibrary.googleapis.com",
+  id: "google-photos-library",
+  name: "Google Photos Library",
+  // What Google still allows since 31 March 2025, all limited to what this app made:
+  // https://developers.google.com/photos/overview/authorization
+  scopes: [
+    // Make albums, add to them, add enrichments.
+    "https://www.googleapis.com/auth/photoslibrary.appendonly",
+    // Read albums and media items this app made.
+    "https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata",
+    // Rename albums, set covers, remove items, describe items this app made.
+    "https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata",
+  ],
+});
+
+export const library = defineService({
+  ...libraryDescription,
+  api: {
+    ...libraryDescription.api,
+    // Both replies contain the upload token. Keep them between Connect and this worker.
+    secret_answers: ["/v1/uploads", "/v1/mediaItems:batchCreate"],
+    send_headers: ["x-goog-upload-content-type", "x-goog-upload-protocol"],
+  },
+});

@@ -12,7 +12,6 @@ import { call, CallFailed, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  libraryAdd,
   libraryVersion,
   libraryAddToAlbum,
   libraryCreateAlbum,
@@ -187,20 +186,6 @@ test("an unknown photo is NotFound; Google failing a read is LibraryUnavailable"
   assert.ok(
     broken._tag === "Failure" && broken.failure._tag === "LibraryUnavailable"
   );
-});
-
-test("adding waits on connect's per-request headers, says so, and sends nothing", async () => {
-  const { run, sent } = withConnect(functions, ok({}));
-  const result = await run(
-    call(libraryAdd, {
-      file: { base64: "AAAA", content_type: "image/jpeg" },
-      filename: "IMG_0002.jpg",
-    })
-  );
-  assert.ok(result._tag === "Failure" && result.failure._tag === "NotOffered");
-  assert.equal(result.failure.why, "needs_connect");
-  assert.match(result.failure.route, /X-Goog-Upload-Protocol/u);
-  assert.deepEqual(sent, []);
 });
 
 test("albums are this app's, said in partial, and members go to the batch methods", async () => {
