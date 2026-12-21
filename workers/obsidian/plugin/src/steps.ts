@@ -30,3 +30,15 @@ export const withKey = <V>(
         Object.entries(record).filter(([name]) => name !== key)
       )
     : { ...record, [key]: value };
+
+/** `record` with every key of `changes` set to its value, or left out where that is undefined. */
+export const withKeys = <V>(
+  record: Readonly<Record<string, V>>,
+  changes: ReadonlyMap<string, V | undefined>
+) => {
+  const kept = Object.entries(record).filter(([name]) => !changes.has(name));
+  const set = [...changes].filter(
+    (entry): entry is [string, V] => entry[1] !== undefined
+  );
+  return Object.fromEntries([...kept, ...set]);
+};

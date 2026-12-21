@@ -4,17 +4,17 @@
 // refuses for good is tried again file by file; a file refused alone waits here, named in the
 // report, until it changes, and the rest keep syncing.
 import { blobId } from "./bytes.ts";
-import { clashes, same, spelledHere } from "./spelling.ts";
+import { clashes, localIndex, same, spelledHere } from "./spelling.ts";
 import type { LocalIndex } from "./spelling.ts";
 import { inOrder, withKey } from "./steps.ts";
 import {
+  allPages,
   PUSH_FILES,
   PUSH_WIRE_BYTES,
   decodeRefusal,
   refusalTag,
   settle,
   toWire,
-  treeAt,
 } from "./transfer.ts";
 import type { WireEdit } from "./transfer.ts";
 import type { Core, Landing, Pending } from "./types.ts";
@@ -115,6 +115,14 @@ export const createPush = (core: Core) => {
    * soon as the next file would not fit, so what is sent and recorded is what is on disk and a
    * device holds one push at a time. A file grown past the limit since the scan stays here, named.
    */
+  /** Null (a delete) while no file here has the identity, undefined once one does. */
+  const stillGone = (identity: string) => {
+    const index = localIndex(vault.list());
+    return index.here.has(identity) || clashes(index, identity)
+      ? undefined
+      : null;
+  };
+
   const pushGroup = async (base: string | null, items: readonly Changed[]) => {
     const grown: string[] = [];
     const outcomes: Outcome[] = [];
@@ -129,9 +137,10 @@ export const createPush = (core: Core) => {
       }
     };
     await inOrder(items, async ({ here, identity, path }) => {
-      const bytes = here === undefined ? null : await vault.read(here);
+      const bytes =
+        here === undefined ? stillGone(identity) : await vault.read(here);
       if (bytes === undefined) {
-        // Renamed or gone since the scan: never sent as a delete, it is looked at again next run.
+        // Renamed, gone or made since the scan: sent as nothing, it is looked at again next run.
         return;
       }
       if (bytes !== null && bytes.length > core.maxFileBytes) {
@@ -182,15 +191,17 @@ export const createPush = (core: Core) => {
       }
       const blob = bytes === undefined ? null : await blobId(bytes);
       const refusedBlob = refused[identity];
+      const baseline = files[identity];
+      const agreed = (blob ?? undefined) === baseline?.blob;
       if (refusedBlob !== undefined) {
-        if (refusedBlob === blob) {
+        // Kept while it is what the vault refused; cleared once it changed or the vault agrees.
+        if (refusedBlob === blob && !agreed) {
           skipped.push(here ?? identity);
           return;
         }
         cleared.push(identity);
       }
-      const baseline = files[identity];
-      if ((blob ?? undefined) === baseline?.blob) {
+      if (agreed) {
         return;
       }
       // A file new here is a change to an empty start (null), so a note the vault also has meets
@@ -261,9 +272,22 @@ export const createPush = (core: Core) => {
     if (landing !== null) {
       // The record is taken only when its commit holds what was sent: an id the vault knows with
       // other edits would otherwise make an edit never sent look agreed, and a pull replace it.
-      const tree = await treeAt(remote, device.id, landing.commit);
+      const { changes } = await allPages(
+        remote,
+        device.id,
+        pending.base,
+        0,
+        landing.commit
+      );
+      const made = new Map<string, string | null>();
+      for (const { blob, path } of changes) {
+        // Spelled twice (deleted under one spelling, made under another): the file there wins.
+        if ((made.get(same(path)) ?? null) === null) {
+          made.set(same(path), blob);
+        }
+      }
       const ours = Object.entries(pending.sent).every(
-        ([path, blob]) => (tree.get(same(path))?.blob ?? null) === blob
+        ([path, blob]) => made.has(same(path)) && made.get(same(path)) === blob
       );
       await (ours
         ? core.save(settle(core.state(), pending, landing))
