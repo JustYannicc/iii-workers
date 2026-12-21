@@ -14,6 +14,7 @@ interface Candidate {
   clone: boolean;
   rank: number;
   streams: number;
+  rate: number;
   credits: Credit[];
 }
 
@@ -35,6 +36,7 @@ const candidates = (frame: Frame, count: number, template: number) => {
       clone,
       rank: clone ? i - count : 0,
       streams: 0,
+      rate: 0,
       credits: slot.counters.map(() => ({
         resetAt: 0,
         remaining: 0,
@@ -70,6 +72,7 @@ const refresh = (step: Step, accounts: Candidate[], reserve: number) => {
       account.rank = valueAt(frame.order, link);
     }
     account.streams = account.clone ? 0 : valueAt(values, slot.offset + 1);
+    account.rate = Number.POSITIVE_INFINITY;
     for (let i = 0; i < slot.counters.length; i += 1) {
       const w = slot.counters[i];
       const credit = account.credits[i];
@@ -94,10 +97,17 @@ const refresh = (step: Step, accounts: Candidate[], reserve: number) => {
       const held = account.clone ? 0 : valueAt(values, w.offset + 2);
       credit.available = scaledBalance(credit, enrolled) - held * enrolled;
       credit.minutes = Math.max(1, (reset - at) / 60_000);
+      account.rate = Math.min(account.rate, credit.available / credit.minutes);
     }
   }
   return true;
 };
+
+const outranks = (row: Candidate, best: Candidate) =>
+  row.rate > best.rate ||
+  (row.rate === best.rate &&
+    (row.streams < best.streams ||
+      (row.streams === best.streams && row.rank < best.rank)));
 
 // Mirror the quota selector on verified private counters. The common
 // per-request estimate cancels in the ranking. Eligibility and debits
@@ -109,32 +119,20 @@ const choose = (
   share: number
 ) => {
   let best: Candidate | undefined;
-  let high = 0;
   for (const row of options) {
-    if (row.streams >= (step.frame.slots[row.source]?.maxStreams ?? 0)) {
+    if (
+      !(row.rate > 0) ||
+      (best && !outranks(row, best)) ||
+      row.streams >= (step.frame.slots[row.source]?.maxStreams ?? 0)
+    ) {
       continue;
     }
-    let rate = Number.POSITIVE_INFINITY;
-    for (let j = 0; j < row.credits.length; j += 1) {
-      const c = row.credits[j];
-      if (
-        !c ||
-        c.available <= 0 ||
-        c.available < valueAt(step.debit, start + j) * share
-      ) {
-        rate = 0;
-        break;
-      }
-      rate = Math.min(rate, c.available / c.minutes);
-    }
     if (
-      rate > high ||
-      (rate === high &&
-        best &&
-        (row.streams < best.streams ||
-          (row.streams === best.streams && row.rank < best.rank)))
+      row.credits.every(
+        (credit, index) =>
+          credit.available >= valueAt(step.debit, start + index) * share
+      )
     ) {
-      high = rate;
       best = row;
     }
   }
@@ -191,10 +189,15 @@ export const replayClaude = (
               : ("template" as const),
           };
         }
-        for (const [j, c] of selected.credits.entries()) {
-          const units = valueAt(debit, s.start + j) * share;
-          c.remaining -= units;
-          c.available -= units;
+        selected.rate = Number.POSITIVE_INFINITY;
+        for (const [index, credit] of selected.credits.entries()) {
+          const units = valueAt(debit, s.start + index) * share;
+          credit.remaining -= units;
+          credit.available -= units;
+          selected.rate = Math.min(
+            selected.rate,
+            credit.available / credit.minutes
+          );
         }
       }
     }
