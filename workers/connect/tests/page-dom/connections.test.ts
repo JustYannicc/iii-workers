@@ -52,6 +52,12 @@ const mount = async (registered = false) => {
           unserved: [
             ...(listed.unserved ?? []),
             {
+              id: "old-chat",
+              name: "WhatsApp",
+              suite: "old-chat",
+              suite_name: "WhatsApp",
+            },
+            {
               id: "cloudflare-dns",
               name: "Cloudflare DNS",
               suite: "cloudflare-dns",
@@ -78,6 +84,7 @@ const mount = async (registered = false) => {
       }
     }
   });
+  const prompts: string[] = [];
   const pages = new Map<string, PageRegistration>();
   registerPages(
     {
@@ -101,7 +108,10 @@ const mount = async (registered = false) => {
           {
             value: {
               ConfirmDialog: () => null,
-              confirm: async () => await Promise.resolve(false),
+              confirm: async ({ title }) => {
+                prompts.push(title);
+                return await Promise.resolve(false);
+              },
             },
           },
           children
@@ -131,7 +141,7 @@ const mount = async (registered = false) => {
     assert.equal(container.querySelector("h1")?.textContent, page.title);
   };
   await open("connect-accounts");
-  return { container, open, calls: client.calls };
+  return { container, open, calls: client.calls, prompts };
 };
 
 test("Connections lists Gateway once and leaves key creation to Coding agents", async () => {
@@ -193,8 +203,13 @@ test("one searchable list includes installed apps, sign-ins and stored descripti
     /Needs an account|no sign-in for it|Old calendar|Gateway/u
   );
   assert.equal(list()?.querySelector("button, a, input"), null);
+  assert.match(container.textContent, /Matching services/u);
   find("old cal");
-  assert.ok(list()?.querySelector('[aria-label="Remove Old calendar"]'));
+  assert.ok(
+    list()?.querySelector(
+      '[aria-label="Remove stored description for Old calendar (old)"]'
+    )
+  );
   find("personal");
   assert.match(list()?.textContent ?? "", /WhatsApp/u);
   find("exa-2");
@@ -225,4 +240,36 @@ test("a registered Withings sign-in replaces the unavailable installation", asyn
       (button) => button.textContent === "Connect Withings" && !button.disabled
     )
   );
+});
+
+test("a stale description with a live service’s name stays out of Connected", async () => {
+  const { container, calls, prompts } = await mount();
+  const remove = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Remove stored description for WhatsApp (old-chat)"]'
+  );
+  assert.ok(remove);
+  await act(async () => {
+    remove.click();
+    await Promise.resolve();
+  });
+  assert.deepEqual(prompts, [
+    "Remove the stored description for WhatsApp (old-chat)?",
+  ]);
+  assert.equal(
+    calls.some(({ functionId }) => functionId === "connect::services::remove"),
+    false
+  );
+  const tab = [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (item) => item.textContent.startsWith("Connected")
+  );
+  assert.ok(tab);
+  act(() => {
+    tab.click();
+  });
+  const panel = container.querySelector(
+    `[id="${tab.getAttribute("aria-controls")}"]`
+  );
+  assert.ok(panel);
+  assert.match(panel.textContent, /WhatsApp/u);
+  assert.doesNotMatch(panel.textContent, /old-chat|Stored description/u);
 });
