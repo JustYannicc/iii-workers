@@ -8,8 +8,13 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { acquire, release } from "iii-effect-adapters/generation";
 import { test } from "vitest";
-import { abandonGrantAttempt, drainGrantAttempt } from "watch/grants";
+import {
+  abandonGrantAttempt,
+  drainGrantAttempt,
+  migrateGrantStore,
+} from "watch/grants";
 
+import { accountAudit } from "../src/proxy/account-audit.ts";
 import { DrainTimeout } from "../src/proxy/account-drain.ts";
 import { GrantBlocked } from "../src/proxy/grant-check.ts";
 import { SWEEP_MS, wireGrants } from "../src/team/grant-wiring.ts";
@@ -264,6 +269,37 @@ test.each(["attempts", "journal"] as const)(
         const [row] = yield* sql<{
           gone: boolean;
         }>`SELECT pg_catalog.to_regclass(${table}) IS NULL AS gone`;
+        assert.equal(row?.gone, true);
+      })
+    );
+  }
+);
+
+test.each([false, true])(
+  "a writer without grants cannot lose a claim at journal bootstrap (install grants on restart: %s)",
+  async (install) => {
+    await run(
+      Effect.gen(function* bootstrap() {
+        const { pool, token, audit, sql, vaultDrain } = yield* arrange(false);
+        yield* audit.perform(account, "refresh", Effect.succeed("applied"), {
+          step: "claim",
+          digest: "a".repeat(64),
+        });
+        yield* release(token);
+        yield* sql`DROP TABLE pool_account_audit`;
+        if (install) {
+          yield* migrateGrantStore;
+        }
+        const next = yield* acquire(pool, "replacement", 60_000);
+        const grants = yield* wireGrants(next, vaultDrain);
+        const restored = accountAudit(next, {
+          ...vaultDrain,
+          grantPhases: grants.phases,
+        });
+        assert.equal(yield* Effect.isFailure(restored), true);
+        const [row] = yield* sql<{
+          gone: boolean;
+        }>`SELECT pg_catalog.to_regclass('pool_account_audit') IS NULL AS gone`;
         assert.equal(row?.gone, true);
       })
     );

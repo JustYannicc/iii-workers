@@ -90,7 +90,7 @@ WHERE c.relname IN ('gateway_route_state', 'watch_grant_attempts', 'watch_grant_
 
 A grant drain returns `GrantUnavailable` with reason `swap_open` while the vault journal has a `draining`, `pending` or `claimed` change without an outcome, or an unreconciled `uncertain` outcome, including one from an older writer. Wait for the change to finish or [reconcile the held slot](#reconciling-a-held-slot), then retry. If an older writer left both holds, recovery processes each independently. Stop all writers and follow both reconciliation procedures for any remaining holds before restarting. Resolving one does not release the other.
 
-Startup refuses a partial grant store missing its attempts table. If a router has already marked the grant feed, startup also refuses a missing journal. Restore the original tables in the route state's schema before restarting. Never create empty replacements for missing history.
+Startup refuses a partial grant store missing its attempts table. If any pool in the schema has used managed routing or marked the grant feed, startup also refuses a missing journal, even when grants are first enabled at restart. Restore the original tables in the route state's schema before restarting. Never create empty replacements for missing history.
 
 The managed writer already needs SELECT on `watch_grant_attempts` for routing. Its vault reservations use the same permission. The role running a Watch grant drain also needs SELECT on `pool_account_audit` in the route state's schema, including when that role is separate from the router. The journal is mandatory. A missing or misplaced journal fails the routing check (`routing`), and a refused journal read returns `journal_unavailable`. Neither allows an attempt to open.
 
@@ -109,7 +109,7 @@ An uncertain or quarantined attempt keeps its account out of selection on every 
 
 ```sql
 SELECT DISTINCT account_id AS slot, state AS phase FROM watch_grant_attempts
-WHERE pool = '<pool>'
+WHERE (pool = '<pool>' OR pool IS NULL)
   AND state IN ('draining', 'prepared', 'started', 'pending_reconciliation', 'uncertain', 'quarantined');
 ```
 

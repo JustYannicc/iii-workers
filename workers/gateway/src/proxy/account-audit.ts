@@ -53,8 +53,9 @@ const prepareJournal = ({ table, regclass }: Journal) =>
     const sql = yield* SqlClient.SqlClient;
     // Events holds its bootstrap lock until commit. An existing journal
     // needs no schema creation or index ownership by the producer.
-    const [journal] = yield* sql<{ ready: boolean }>`SELECT
-      ${regclass} IS NOT NULL AS ready`;
+    const [journal] = yield* sql<{ ready: boolean; routes: boolean }>`SELECT
+      ${regclass} IS NOT NULL AS ready,
+      pg_catalog.to_regclass('gateway_route_state') IS NOT NULL AS routes`;
     if (journal?.ready === true) {
       // A legacy unresolved write may already have reached the vault.
       const [column] = yield* sql<{ present: boolean }>`SELECT EXISTS(
@@ -68,6 +69,18 @@ const prepareJournal = ({ table, regclass }: Journal) =>
         ADD CONSTRAINT pool_account_audit_outcome_check CHECK(outcome IN ('applied','failed','uncertain','denied','abandoned'))`;
       }
       return;
+    }
+    // Even without a Watch store, every managed router reads the journal
+    // and marks its route state. A new pool shares the same journal, so
+    // check every pool before creating it. Older unmarked routers can upgrade.
+    if (journal?.routes !== false) {
+      const [prior] = yield* sql<{ fresh: boolean }>`SELECT
+        NOT pg_catalog.row_security_active('gateway_route_state')
+        AND NOT EXISTS (SELECT 1 FROM gateway_route_state
+          WHERE body::jsonb->>'keyId' LIKE 'grants:v1:%') AS fresh`;
+      if (prior?.fresh !== true) {
+        return yield* blocked;
+      }
     }
     yield* sql`CREATE TABLE ${table} (
       id uuid PRIMARY KEY,
