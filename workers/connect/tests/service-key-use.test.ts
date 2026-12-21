@@ -21,6 +21,7 @@ import {
   weather,
 } from "../../google-maps/src/service.ts";
 import { settings as mapsSettings } from "../../google-maps/src/settings.ts";
+import { isServiceAccount } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   listAccountsLive,
@@ -175,6 +176,7 @@ const check = async (
         (row) => row.account === first.account
       );
       assert.equal(refused?.status, "needs_sign_in");
+      assert.ok(isServiceAccount(refused));
       assert.match(refused.reason ?? "", /refused the key/u);
       assert.equal(
         refused.reason?.includes("401"),

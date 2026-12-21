@@ -4,10 +4,8 @@ import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 
 import {
-  Account,
   KeptMcpClient,
   mcpClientsShown,
-  listAccounts,
   listConnections,
   listServices,
   stepsList,
@@ -58,20 +56,6 @@ export const withStepNames = ({ listed, names }: typeof stepAnswers.Type) => ({
     })),
   })),
 });
-
-const accounts = Schema.Struct({
-  accounts: Schema.Array(
-    Schema.Struct({
-      ...Account.fields,
-      display_name: Schema.optionalKey(Schema.String),
-    })
-  ),
-});
-export const accountsForPage = {
-  ...listAccounts,
-  output: accounts,
-  json: { ...listAccounts.json, output: Schema.toCodecJson(accounts) },
-};
 
 // A newer sign-in kind must not invalidate every other service or start the wrong flow.
 // Keep the suite's name, with no action, until the page knows how to start it.
