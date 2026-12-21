@@ -33,6 +33,10 @@ export const AgentAccess = ({
     return null;
   }
   const { generation, revision, state } = access;
+  const status =
+    state === "unknown" && row.state === "sign_in_again"
+      ? "A grant is saved. Sign in again to check agent access."
+      : STATUS[state];
   const allow = async () => {
     if (
       generation === undefined ||
@@ -58,7 +62,7 @@ export const AgentAccess = ({
   };
   return (
     <div className="flex w-full flex-wrap items-center gap-2">
-      <span className={QUIET}>{STATUS[state]}</span>
+      <span className={QUIET}>{status}</span>
       {canGrant &&
         generation !== undefined &&
         (state === "off" || state === "previous") && (
