@@ -6,6 +6,14 @@ import { quarter, Seal, Turn } from "./contracts.ts";
 import type { UsagePeriod, UsageReport } from "./contracts.ts";
 import type { Cell } from "./ingest.ts";
 import type { Interval } from "./intervals.ts";
+import {
+  flushAndSealBudgetMs,
+  maxTeamRequestMs,
+  settlementBudgetMs,
+} from "./request-lifetime.ts";
+
+const releaseDelayMs =
+  maxTeamRequestMs + settlementBudgetMs + flushAndSealBudgetMs;
 
 export type Days = 1 | 7 | 30 | 90;
 
@@ -123,7 +131,8 @@ const period = (
   days: readonly Range[],
   rows: ReadonlyMap<number, Interval>,
   personDays: number,
-  breakdown: boolean
+  breakdown: boolean,
+  releasedTo: number
 ): UsagePeriod => {
   const from = days[0]?.from ?? 0;
   const to = days.at(-1)?.to ?? 0;
@@ -141,6 +150,10 @@ const period = (
   let certified = false;
   let unavailable = false;
   for (const range of days) {
+    if (range.to > releasedTo) {
+      unavailable = true;
+      continue;
+    }
     const daily = dayOf(range, rows);
     if (daily.kind !== "certified") {
       unavailable ||= daily.kind === "unavailable";
@@ -182,9 +195,15 @@ const period = (
 
 export const usageWindow = (now: number, days: Days, zone: string) => {
   const ranges = calendars(now, days, zone);
+  // Use the same clock reading for both periods. Keep enrollment windows
+  // intact even when the newest day is too early to read.
+  const from = ranges[0]?.from ?? 0;
+  const releasedTo =
+    ranges.findLast((range) => range.to + releaseDelayMs <= now)?.to ?? from;
   return {
     ranges,
-    from: ranges[0]?.from ?? 0,
+    from,
+    releasedTo,
     to: ranges.at(-1)?.to ?? 0,
   };
 };
@@ -222,7 +241,7 @@ export const usageAnswer = (options: {
     if (!Number.isSafeInteger(personDays)) {
       throw new TypeError("Invalid enrollment");
     }
-    return period(ranges, rows, personDays, breakdown);
+    return period(ranges, rows, personDays, breakdown, window.releasedTo);
   };
   const previous = readPeriod(0);
   const current = readPeriod(days);

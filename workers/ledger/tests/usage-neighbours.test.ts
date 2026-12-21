@@ -60,8 +60,8 @@ const certified = (bucket: number) => ({
   cells: [cell("blue", 6), cell("green", 4)],
 });
 
-const history = (length: Days) => {
-  const window = usageWindow(now, length, zone);
+const history = (length: Days, at = now + fullDay / 2) => {
+  const window = usageWindow(at, length, zone);
   const rows = new Map<number, Interval>();
   for (let bucket = window.from; bucket < window.to; bucket += quarter) {
     rows.set(bucket, {
@@ -80,6 +80,16 @@ const history = (length: Days) => {
     });
   return { rows, answer };
 };
+
+test("even a supplied certified row stays hidden before the day is released", () => {
+  const { rows, answer } = history(1, now);
+  const bucket = now - quarter;
+  rows.delete(bucket);
+  const absent = answer();
+  assert.equal(absent.current.state, "missing");
+  rows.set(bucket, certified(bucket));
+  assert.deepEqual(answer(), absent);
+});
 
 test("identical usage needs a pool certificate and separate team evidence", () => {
   const { rows, answer } = history(1);

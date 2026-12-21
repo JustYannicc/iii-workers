@@ -16,7 +16,7 @@ const decodeSeal = Schema.decodeUnknownSync(Seal, {
 const directory = { directoryRevision: 1, directoryHistory: "a".repeat(64) };
 const encode = Schema.encodeSync(usageReport.json.output);
 const zone = "UTC";
-const window = usageWindow(Date.UTC(2026, 0, 20), 1, zone);
+const window = usageWindow(Date.UTC(2026, 0, 20, 12), 1, zone);
 const bucket = window.to - quarter;
 
 const group = (
@@ -73,7 +73,7 @@ const read = (
   breakdown: boolean,
   days: 1 | 7 | 30 | 90
 ) => {
-  const range = usageWindow(Date.UTC(2026, 0, 20), days, zone);
+  const range = usageWindow(Date.UTC(2026, 0, 20, 12), days, zone);
   const rows = new Map<number, Interval>();
   for (let start = range.from; start < range.to; start += quarter) {
     rows.set(start, {
