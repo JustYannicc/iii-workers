@@ -1,8 +1,6 @@
 import { enrollment } from "access/queries";
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-// Private database reads. The calling service verifies the administrator
-// before invoking these functions. None is registered on the worker port.
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { operations } from "ledger/queries";
 
@@ -12,6 +10,7 @@ import { aggregateHistory } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { openIncidents } from "./incidents.ts";
 import { monitorReadings } from "./monitor-readings.ts";
+import { boundary, firstClose, minute, quarter } from "./page-quarters.ts";
 import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { readPolicy } from "./policy.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
@@ -20,7 +19,6 @@ import { makeReplay } from "./replay.ts";
 import { ProjectInput } from "./report.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 
-const quarter = 900_000;
 const day = 86_400_000;
 
 const snapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
@@ -47,14 +45,53 @@ export const latestForMonitor = (expected?: InventoryInput) =>
 
 export const latest = latestForMonitor();
 
+const scheduledHistory = (from: number, now: number) =>
+  Effect.gen(function* loadHistory() {
+    // Extra quota samples can inform replay but cannot advance the monitor.
+    const samples = yield* readings(from, now);
+    const scheduled = samples.filter((sample) => sample.regular === true);
+    return scheduled.length > 0
+      ? scheduled
+      : samples.filter((sample) => sample.regular === undefined);
+  });
+
 // Admission probes can depend on restricted balances and task replacement.
 // Reading the operational history is not part of a status request.
-export const readStatus = () =>
-  snapshot(latest.pipe(Effect.map(({ status }) => status))).pipe(
+const statusSnapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+  snapshot(read).pipe(
     privateSql,
     Effect.mapError(
       () => new WatchUnavailable({ message: "Provider status unavailable" })
     )
+  );
+
+// The admin read keeps the full forecast and incident timestamps.
+export const readStatus = () =>
+  statusSnapshot(latest.pipe(Effect.map(({ status }) => status)));
+
+// Read at most 48 hours of closing minutes and two minutes of live
+// inventory from one snapshot. The two ranges never overlap.
+export const readPageStatus = () =>
+  statusSnapshot(
+    Effect.gen(function* loadPage() {
+      const now = yield* Clock.currentTimeMillis;
+      const recent = now - 2 * minute + 1;
+      const live = yield* scheduledHistory(recent, now);
+      const latestSuccess = live.findLast((row) => row.unavailable !== true);
+      if (!latestSuccess || latestSuccess.routes.length === 0) {
+        return { history: live, now, incidents: yield* openIncidents };
+      }
+      const earlier = yield* readings(
+        firstClose(now) - minute + 1,
+        Math.min(recent - 1, boundary(now)),
+        "closes"
+      );
+      const history = [
+        ...earlier.filter((row) => row.regular === true),
+        ...live,
+      ];
+      return { history, now, incidents: yield* openIncidents };
+    })
   );
 
 const evidence = snapshot(

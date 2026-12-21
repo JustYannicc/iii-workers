@@ -12,6 +12,7 @@ import { aliases, invalidHistory } from "./aliases.ts";
 import type { Aliases } from "./aliases.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
+import { minute, quarter } from "./page-quarters.ts";
 import { ranks, withPosition } from "./reading-order.ts";
 
 export { initializeHistory as initialize } from "./aliases.ts";
@@ -248,7 +249,11 @@ export const capture = (
   );
 
 /** A reset can fall between two regular samples. Preserve both sides of it. */
-export const readings = (from: number, through: number) =>
+export const readings = (
+  from: number,
+  through: number,
+  scope: "all" | "closes" = "all"
+) =>
   Effect.gen(function* readRange() {
     const sql = yield* SqlClient.SqlClient;
     const names = yield* aliases;
@@ -258,7 +263,9 @@ export const readings = (from: number, through: number) =>
       readonly payload: string;
     }>`
       SELECT at_ms, proof, payload FROM watch_readings
-      WHERE at_ms >= ${from} AND at_ms <= ${through} ORDER BY at_ms`;
+      WHERE at_ms >= ${from} AND at_ms <= ${through}
+      ${scope === "closes" ? sql`AND (at_ms + ${minute - 1}) % ${quarter} < ${minute}` : sql``}
+      ORDER BY at_ms`;
     return yield* Effect.all(
       rows.map((row) =>
         Effect.gen(function* verifyMinute() {

@@ -8,6 +8,8 @@ Estimate when a model provider will run short. Replay anonymous minute readings 
 iii call compose::add worker=watch
 ```
 
+Run Watch with `III_EFFECT_FAILURE_WIRE_MODE=redacted` in its environment. The SDK can record a thrown error on an execution span even with payload tracing off, and the redacted failure format keeps free text off those spans. iii-effect reads the variable once, when serving starts, so an operator rolls back by setting `legacy` and restarting Watch. The dashboard doesn't depend on it: it turns every unexpected error into `WatchUnavailable` with fixed text before the wide event or the span records it, in either mode.
+
 ## Quickstart
 
 ```sh
@@ -99,7 +101,7 @@ Exit 0 prints only relative times and counts. Exit 1 withholds the entire estima
 
 ## Private monitoring
 
-A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities, "regular")` inside the gateway’s generation-checked transaction on a fixed one-minute schedule. Include outstanding reservations and settled project debits. Omit disabled or restricted models and inactive slots from the available inventory. Mark additional observations at resets with `"extra"`. They remain available to quota replay but cannot advance the monitor. The original three-argument call still works for untagged histories.
+A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities, "regular", validAt, capabilitiesAt)` inside the gateway’s generation-checked transaction on a fixed one-minute schedule. Take `capabilitiesAt` before the inventory and capability reads. The gateway’s `validAt` rejects evidence two minutes old or older at capture time. Disconnected and unreadable slots retain `capabilitiesAt`. Connected routes retain their own observation times. Include outstanding reservations and settled project debits. Omit disabled or restricted models and inactive slots from the available inventory. Mark additional observations at resets with `"extra"`. They remain available to quota replay but cannot advance the monitor. The original three-argument call still works for untagged histories.
 
 Stop writers before upgrading or restoring. Keep delivery disabled. Each pool schema tracks one destination. Restore `watch_outbox`, `watch_migrations` and `watch_delivery_gate` with history, alias scope, incidents, signal state and `watch_inventory_publication` from one snapshot. After a restore the head names an older publication, so providers hold until the producer publishes past it. Never restore the head alone, reset its revision or restore the snapshot file with it: an older head together with its own file counts again until the next publication. Preserve the migration marker and `blocked_until` even when the queue is empty. Never reset a missing deadline to zero. Losing both gate tables looks like a first upgrade. Verify the snapshot and any outstanding delay independently because item retries cannot establish a shared deadline. Lock waits consume the caller’s lease time. A sender must recheck authority and remaining time before acting. Lost acknowledgments can cause repeats.
 
@@ -107,7 +109,7 @@ If the route or capability read fails or the caller knows the inventory is incom
 
 For an eligible route, a missing, duplicate or unreadable capability leaves the quota unavailable. Only an explicit disconnect confirms a disconnected slot. Neither case carries forward an old balance. Missing evidence interrupts the burn estimate and can withhold capacity projections. An unavailable quota reading tells you nothing about service readiness.
 
-Only an authenticated administrator service should use `readStatus()` and `readProject({ teamSizes })` from `watch/queries`. Those reads use a private database connection and are unavailable over iii.
+Keep the full `readStatus()` and `readProject({ teamSizes })` reads from `watch/queries` behind administrator authentication. They use a private database connection. The gateway can request a separate [team dashboard view](#team-dashboard) over iii.
 
 The monitor writes only `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. An independent reader must alarm on failed delivery, an unhealthy reading, or a missing or stale file.
 
@@ -125,19 +127,89 @@ Watch checks the owner and writer lease, then uses PostgreSQL time for sample ag
 
 The internal readiness helper groups the observations into the last 24 completed UTC hours, oldest first. Each hour includes `from` and excludes `to`. Counts distinguish observed, closed and failed minutes. Fewer than 60 distinct closed minutes leaves the hour `unknown`, with observed failures still counted. Complete hours are `ready`, `mixed` or `not_ready` for zero, some or 60 failed minutes. Late failures can change a completed hour. A stalled feed loses freshness independently of historical coverage.
 
-`readStatus()` omits the optional `readiness` field even if its database role can read `watch_availability`. Treat an absent field as unknown. Admission can depend on restricted balances. Counts and freshness can reveal changes to those balances or a task replacement even when a view hides the generation. Keep this history with operations. The status reader needs no access to the table or a view of it.
+`readStatus()` and `watch::status` omit the optional `readiness` field even if their database role can read `watch_availability`. Treat an absent field as unknown. Admission can depend on restricted balances. Counts and freshness can reveal changes to those balances or a task replacement even when a view hides the generation. Keep this history with operations. The status reader needs no access to the table or a view of it.
 
 ## Functions
 
 | Function | Result |
 | --- | --- |
 | `watch::runway` | Provider health, paid and healthy counts, first unmet minute, next reset, deficit and unit |
+| `watch::status` | Provider availability and open incidents for the gateway's [team dashboard](#team-dashboard) |
 
-The forecast uses the higher observed consumption rate over 15 and 60 minutes and simulates the next 48 hours. Each window has its own limit, remaining balance, reserved units, refill period and reset time. A refill replenishes only its bucket. Report spend and rate windows separately for metered routes. A missing reading or ambiguous reset can leave the forecast unknown. Simulation results never trigger delivery or change a subscription.
+The `watch::runway` simulation uses the higher observed consumption rate over 15 and 60 minutes and simulates the next 48 hours. Each window has its own limit, remaining balance, reserved units, refill period and reset time. A refill replenishes only its bucket. Report spend and rate windows separately for metered routes. A missing reading or ambiguous reset can leave the forecast unknown. Simulation results never trigger delivery or change a subscription.
 
 ## Permissions
 
-Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor.
+Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`.
+
+## Team dashboard
+
+The internal, read-only `watch::status` accepts `{}` only from the `gateway` worker. The Gateway pass-through is a separate change. Watch registers it alongside the monitor after private database setup. Without `POOL_WATCH_CONFIG_FILE` the function is absent because a simulation-only worker has no database. Failed reads and unexpected errors return `WatchUnavailable` with the fixed message `Provider status unavailable`. Both that failure and the caller refusal retain their type under redaction even when the gateway cannot fetch failure details.
+
+The only dashboard field Watch adds to the wide event is `page`, with the value `ok`, `refused` or `unavailable`.
+
+The monitor uses scheduled metered inventory declarations. The dashboard computes counts, levels and calendar resets from stored readings alone. It reads open incidents separately and never opens the declaration file.
+
+The privacy boundary is the pure view builder. It applies the same rules regardless of caller. The handler first checks for the worker name `gateway` and returns `StatusRefused` otherwise. This and the agent deny are extra layers. The engine cannot vouch for the identity behind a worker name.
+
+| Output | Publication | Inputs and rule |
+| --- | --- | --- |
+| Top-level `asOf` | Always | Latest successful scheduled capture less than two minutes old, rounded down to a multiple of 900,000 UTC milliseconds. Null with an empty provider list if none is fresh. |
+| `providers[].provider`, `paid`, `healthy` | Always | Provider name and distinct account counts from the same successful capture as `asOf`. A failed capture leaves that inventory visible only while it is fresh. `paid` counts all accounts present. `healthy` counts an account once if at least one route is connected and neither the capture nor the route is marked unavailable by the capability checks. Quota exhaustion, router health, 429 retry holds and stream saturation do not affect this count. |
+| `level` | Always | Confirmed availability from recent forecasts, using the thresholds below |
+| `nextResetAt` | Always | Earliest future `calendar_day` or `calendar_month` reset across fresh windows on connected accounts, rounded down to a UTC quarter hour. Null when none qualifies. |
+| Incident `provider`, `kind`, `severity` | Always for independent checks only | `readings` for stale readings, `disconnected` for a fresh group of routes with no connection, `heartbeat` for missing or empty inventory or a capture at least two minutes old |
+| Incident `openedAt` and `updatedAt` | Always null | Sort by provider, kind and severity to discard opening order. |
+| `deficit`, `exhaustionAt`, `unit`, `exactAt` | Always null | Reserved fields. Version 1 publishes no exact usage figures. |
+
+A reset tied to first use can reveal when someone made a request, even after rounding. Watch checks that the declared day or month starts at a calendar boundary in its time zone and that the following boundary equals the reported reset. A missing time zone or a mismatched boundary disqualifies the reset. All `fixed` windows, including Claude’s five-hour and weekly windows and Codex’s primary and secondary windows, contribute no reset time. Unknown cadences give the same result. These limits can still affect the level when the schedule is known. When a five-hour account is exhausted, the panel cannot tell the operator when it will come back. The level returning to `ok` is the only recovery signal.
+
+Ledger’s true day total minus a frozen reading can reveal one person’s use. Version 1 never reads Ledger for this view. Any future publication of exact figures would have to wait until after the day closed and the entire day was certified. That capability is absent.
+
+Watch omits the original forecast state, remaining balances, readiness, account and bucket labels, stream counts, holds and active request counts. Providers are sorted by name. Keep provider names free of private identifiers. Watch also omits all other incidents. In particular, forecasts can open `capacity` at either severity, member requests can open `failures`, and spend or demand can open `budget` and `reserve`. No independent check establishes `quota`. Watch's own monitor and alerts detect telemetry gaps. This answer cannot establish coverage.
+
+### Availability level
+
+The level is the one exception to auditing inputs for publication. It can reveal threshold crossings in a draw-rate projection. The page shows no distance to a threshold. Rate-window balances enter the projection alongside quota and spend balances. Router health, 429 retry holds, reservations, busy streams and stream limits never enter the level.
+
+Watch projects each account’s windows separately at completed UTC quarter ends. Only the regular capture for that close determines which accounts and windows are present, connected and fresh, and whether their limits have reset. A later minute cannot change a past projection. Let `R` be the time from a close to that window’s next reset. Let `T` be remaining capacity divided by average draw per millisecond since that window’s last reset. Zero draw gives infinite `T`. A fresh, connected account’s recorded `fixed` window with no reset yet or a reset at or before the close counts as full capacity (`T` infinite, `ok`). A verified daily or monthly reset between the observation and the close, including the close itself, also restores full capacity. The previous balance can be empty. A reset that predates the observation or fails calendar validation leaves the calendar window `unknown`.
+
+The same freshness rule applies to every route and window, idle or active. Each observation must be less than two minutes old at the close. When a cycle starts exactly at the close, no time has elapsed to estimate a draw rate or project a shortfall. Any positive balance gives `ok`, even if the first request has already used part of the allowance. Zero remaining gives `exhausted`. A fresh fixed window with a full allowance stays `ok` at first use and expiry. Watch checks each route’s own timestamp independently. A connected flag alone cannot turn stale or missing evidence into capacity. Compare without rounding. A shortfall means `T < R`.
+
+| Window candidate | Rule in priority order |
+| --- | --- |
+| `exhausted` | Zero remaining at the close, or a shortfall with `T` at most 60,000 ms |
+| `tight` | A shortfall with `T` at most 48 hours. While the provider’s confirmed level is `tight` or `exhausted`, also keep this candidate until `T > 1.25 × R` or `T > 60 hours`. |
+| `ok` | Any other valid projection |
+
+Each account takes its worst window, in order from `exhausted` to `tight`, `unknown` and `ok`. A stale or invalid window, a missing window set or a disconnected route contributes `unknown`. A `tight` or `exhausted` sibling wins over that uncertainty. A shared limit constrains every account it covers.
+
+Every account participates in the provider ranking. The provider prefers `ok`, then `tight`, then `unknown`, then `exhausted`. For example, spending the last request on one account while another is disconnected gives an `unknown` candidate.
+
+The level changes only at a completed quarter. Each replay starts at `unknown`.
+
+- Two consecutive quarter closes with the same provider candidate confirm a level, including `unknown`. One different candidate leaves the confirmed level unchanged. If expiry restores a depleted allowance, recovery still needs two agreeing closes.
+- A missing close or loss of all usable evidence immediately sets the level to `unknown` and breaks the streak. This happens when every account is disconnected, unavailable or lacks a fresh, valid window. A partial balance at zero elapsed time still counts as fresh evidence.
+
+Separately, a failed minute capture can cause the provider list to disappear if the last successful inventory reaches two minutes of age.
+
+### What this leaks
+
+A change between known levels can reflect a change in which accounts are available even if draw stays constant. Recovery from `tight` or `exhausted` to `ok` after expiry can reveal when a window began to the quarter hour if the reader knows which window constrained the provider, its duration and the confirmation delay. Provider aggregation can hide that recovery. This disclosure falls under the level exception and still needs the owner’s confirmation.
+
+Version 1 accepts a separate limit of the 192-close replay. If the provider’s candidate alternates for more than 46 hours without two consecutive closes agreeing, the last confirming pair can eventually fall outside the replay. When it does, the newest close may decide the result on its own. Agreement with the preceding close can preserve the previous level. Disagreement can leave no confirming pair and publish `unknown`, even if every candidate was known. This can reveal a single threshold crossing at one close without the usual two-close confirmation.
+
+Returning `unknown` whenever the replay contains no agreeing pair already produces this result. The newest close itself can decide whether a pair exists. Preventing this disclosure would require carrying the confirmed level across reads.
+
+### Inputs to the level
+
+Each read replays at most the latest 192 completed quarter ends (48 hours), starting without a confirmed level. Earlier confirmations have no effect. If the projection stays in the recovery band for the whole replay, an older `tight` can therefore clear even without crossing the recovery threshold. No previous answer is stored.
+
+The last reset is the next reset minus the window period. Watch checks calendar boundaries in the declared time zone. Unknown schedules and active cycles older than 36 days give `unknown`. The 48-hour cap limits the observations read, while each draw rate still uses elapsed time since that window’s reset.
+
+For a quarter ending at `end`, use the last regular capture in `(end − 60,000 ms, end]`. A capture at 14:59:15 represents the close at 15:00:00. An extra capture cannot replace a missing regular reading. All observations must be at or before the capture. Every route and window must have been observed in `(end − 120,000 ms, end]`, including active balances. The live inventory supplies account counts and calendar resets separately.
+
+Average draw per millisecond is `(limit − remaining) / (end − last reset)`. Watch takes both figures from the close and assumes that limit applied at reset. The dashboard calculation is separate from the minute simulation used by the monitor.
 
 ## PostgreSQL check
 
