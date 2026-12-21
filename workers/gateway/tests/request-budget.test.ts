@@ -214,12 +214,12 @@ test("unsupported paths, frames, overrides and mismatched models never reach dis
 test("dispatch uses the checked tool definition even with a repeated nested field", async () => {
   const f = fixture(JSON.stringify(budget(1)));
   const body = Buffer.from(
-    '{"type":"response.create","model":"a","tools":[{"type":"web_search","type":"function","name":"lookup"}]}'
+    '{"type":"response.create","model":"a","tools":[{"type":"web_search","type":"function","name":"lookup","description":"","parameters":{},"strict":false}]}'
   );
   assert.equal(await f.kind({ ...create(), body }), "forwarded");
   assert.equal(
     f.sent[0]?.body,
-    '{"type":"response.create","model":"a","tools":[{"type":"function","name":"lookup"}]}'
+    '{"type":"response.create","model":"a","tools":[{"type":"function","name":"lookup","description":"","parameters":{},"strict":false}]}'
   );
 });
 

@@ -2,12 +2,15 @@
 // dispatch consumes a slot permanently, even if no usage ever arrives.
 import { Effect, Option, Schema } from "effect";
 
-import { requestFields } from "./cap-json.ts";
-import type { RequestFields } from "./cap-json.ts";
-import { bodyLimit } from "./request-body.ts";
+import { classify, messages, responses } from "./request-budget-input.ts";
+import type {
+  BudgetRequest,
+  QuotaRequest,
+  Request,
+} from "./request-budget-input.ts";
 
-const responses = "/v1/responses";
-const messages = "/v1/messages";
+export type { BudgetRequest, QuotaRequest } from "./request-budget-input.ts";
+
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const id = Schema.String.check(Schema.isUUID(4), Schema.isLowercased());
 const validId = Schema.is(id);
@@ -38,6 +41,7 @@ const readBudget = Schema.decodeUnknownOption(
 );
 
 /** Bound by the gateway to one durable row for the entire allowance.
+ * Reads and swaps must be interruptible for the admission timeout.
  * Compare the exact read value. Only a confirmed commit returns true.
  * False means contention, a lost acknowledgement must fail the effect. */
 export interface BudgetStore {
@@ -55,134 +59,7 @@ export interface Attempt {
   readonly signal: AbortSignal;
 }
 
-export interface BudgetRequest {
-  readonly method: string;
-  readonly target: string;
-  /** One complete text message after reassembly, or one HTTP body. */
-  readonly transport: "text" | "binary" | "http";
-  readonly body: Buffer;
-}
-
-export interface QuotaRequest {
-  readonly kind: "prepare" | "generate" | "messages";
-  readonly model: string;
-  readonly target: string;
-  readonly billing: "quota";
-  readonly body: string;
-}
-
-type Request = QuotaRequest | { readonly kind: "discover" };
-
-const common = new Set([
-  "model",
-  "stream",
-  "temperature",
-  "top_p",
-  "tools",
-  "tool_choice",
-]);
-const responseFields = new Set([
-  ...common,
-  "type",
-  "generate",
-  "input",
-  "previous_response_id",
-  "event_id",
-  "instructions",
-  "reasoning",
-  "text",
-  "include",
-  "parallel_tool_calls",
-  "max_output_tokens",
-  "prompt_cache_key",
-  "store",
-  "truncation",
-]);
-const messageFields = new Set([
-  ...common,
-  "messages",
-  "max_tokens",
-  "system",
-  "thinking",
-  "output_config",
-  "top_k",
-  "stop_sequences",
-  "metadata",
-  "cache_control",
-]);
-const tools = Schema.optionalKey(
-  Schema.Array(
-    Schema.Struct({
-      type: Schema.optionalKey(Schema.Literals(["function", "custom"])),
-      name: Schema.NonEmptyString,
-    })
-  )
-);
-const validCreate = Schema.is(
-  Schema.Struct({
-    type: Schema.Literal("response.create"),
-    generate: Schema.optionalKey(Schema.Boolean),
-    store: Schema.optionalKey(Schema.Literal(false)),
-    tools,
-  })
-);
-const validMessage = Schema.is(Schema.Struct({ tools }));
 const validRetry = Schema.is(Schema.Boolean);
-const classifyBody = (fields: RequestFields, create: boolean) => {
-  const allowed = create ? responseFields : messageFields;
-  if (Object.keys(fields).some((key) => !allowed.has(key))) {
-    return;
-  }
-  if (!create) {
-    return validMessage(fields) ? "messages" : undefined;
-  }
-  if (!validCreate(fields)) {
-    return;
-  }
-  return fields.generate === false ? "prepare" : "generate";
-};
-
-const classify = Option.liftThrowable(
-  ({ method, target, transport, body }: BudgetRequest): Request | undefined => {
-    if (
-      transport === "http" &&
-      method === "GET" &&
-      target === "/v1/models" &&
-      body.length === 0
-    ) {
-      return { kind: "discover" };
-    }
-    const create =
-      transport === "text" && method === "GET" && target === responses;
-    const message =
-      transport === "http" &&
-      method === "POST" &&
-      (target === messages || target === "/v1/messages?beta=true");
-    if (!(create || message) || body.length > bodyLimit) {
-      return;
-    }
-    const fields = requestFields(body);
-    if (
-      fields === undefined ||
-      fields === "duplicate" ||
-      !Schema.is(Schema.NonEmptyString)(fields.model)
-    ) {
-      return;
-    }
-    const kind = classifyBody(fields, create);
-    if (kind === undefined) {
-      return;
-    }
-    return {
-      kind,
-      model: fields.model,
-      target,
-      billing: "quota",
-      // Send the same tool definitions we checked, even with nested duplicate keys.
-      body: JSON.stringify(fields),
-    };
-  }
-);
 
 const unavailable = { kind: "unavailable" } as const;
 const denied = { kind: "denied" } as const;
