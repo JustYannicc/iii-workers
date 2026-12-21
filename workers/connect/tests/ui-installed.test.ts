@@ -26,7 +26,22 @@ import {
 test("the three list reads agree on one row per sign-in, including every installed app", async ({
   onTestFinished,
 }) => {
-  const client = fakeConsole(answers(apps));
+  const reply = answers(apps);
+  const client = fakeConsole((id, payload) => {
+    if (id === "connect::steps::list") {
+      return { services: [several] };
+    }
+    if (id === "connect::accounts::list") {
+      const shared = several.accounts.map(({ account, title, status }) => ({
+        account,
+        display_name: title ?? account,
+        service: several.id,
+        status,
+      }));
+      return { accounts: [...listed.accounts, ...shared] };
+    }
+    return reply(id, payload);
+  });
   const registry = client.registry();
   onTestFinished(() => {
     registry.dispose();
@@ -45,6 +60,10 @@ test("the three list reads agree on one row per sign-in, including every install
     !client.calls.some((call) => call.functionId === "connect::keeper::status")
   );
   const { rows } = catalogue(data, steps.services, read.apps, read.keeper);
+  assert.deepEqual(data.accounts, listed.accounts);
+  const whatsapp = rows.find((row) => row.name === several.name);
+  assert.deepEqual(whatsapp?.suites, []);
+  assert.deepEqual(whatsapp?.steps, [several]);
   assert.deepEqual(
     rows.map((row) => row.name),
     [

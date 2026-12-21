@@ -11,6 +11,7 @@ import { Effect, Exit, Schema } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
+import { isServiceAccount } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import {
   getAccountLive,
@@ -329,6 +330,7 @@ test("a hundred Google identities share one Google app, each its own account, an
       yield* readAs(12, "person-12", drive.id);
       const listed = yield* listAccountsLive.handler({ service: "google" });
       assert.equal(listed.accounts.length, expected.size);
+      assert.ok(listed.accounts.every(isServiceAccount));
       assert.equal(
         new Set(listed.accounts.map((entry) => entry.identity.id)).size,
         listed.accounts.length,

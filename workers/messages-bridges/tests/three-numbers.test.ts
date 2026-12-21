@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 
-import { listAccounts, stepsCancel, stepsRename } from "connect/contracts";
+import {
+  getAccount,
+  listAccounts,
+  stepsCancel,
+  stepsRename,
+} from "connect/contracts";
 import {
   accountLook,
   doThis,
@@ -41,14 +46,22 @@ test("three WhatsApp scans keep each page name with its own number and Messages 
   assert.deepEqual(await rows(), connected);
   // Worker-driven sign-ins are listed with the ordinary accounts, read from the steps store,
   // by their names alone: the general list carries no number.
+  const accounts = ["club", "personal", "work"].map((account) => ({
+    account,
+    display_name: account,
+    service,
+    status: "connected",
+  }));
   assert.deepEqual(await browser.runPromise(call(listAccounts, { service })), {
-    accounts: ["club", "personal", "work"].map((account) => ({
-      account,
-      display_name: account,
-      service,
-      status: "connected",
-    })),
+    accounts,
   });
+  const selected = await Promise.all(
+    accounts.map(
+      async ({ account }) =>
+        await browser.runPromise(call(getAccount, { account, service }))
+    )
+  );
+  assert.deepEqual(selected, accounts);
   const listed = await messages.runPromise(call(accountsList, {}));
   assert.deepEqual(listed.unanswered, []);
   assert.deepEqual(

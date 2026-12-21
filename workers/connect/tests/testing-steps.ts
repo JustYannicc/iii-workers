@@ -4,7 +4,7 @@ import { implement, serve } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 
 import { functionsList, workersList } from "../src/callees.ts";
-import { listAccountsLive } from "../src/functions.ts";
+import { getAccountLive, listAccountsLive } from "../src/functions.ts";
 import { reportAccountLive } from "../src/report.ts";
 import { registerServiceLive } from "../src/services.ts";
 import {
@@ -25,6 +25,7 @@ export const stepPage = (state: MemoryState, worker: string) =>
     stepsCancelLive,
     stepsListLive,
     stepsRenameLive,
+    getAccountLive,
     listAccountsLive,
     implement(functionsList, () =>
       Effect.succeed({
