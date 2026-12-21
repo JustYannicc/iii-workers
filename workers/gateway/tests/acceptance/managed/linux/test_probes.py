@@ -84,6 +84,13 @@ class RefusalTests(unittest.TestCase):
                     if payload:
                         self.assertTrue(client.recv(128).startswith(b"HTTP/1.1 200 "))
 
+    def test_fixture_diagnostics_never_echo_output(self):
+        label = runpy.run_path(str(HERE / "diagnostics.py"))["label"]
+        marker = b"private-marker"
+        self.assertEqual(label(marker), "fixture process")
+        self.assertEqual(label(b"Invalid scratch engine " + marker), "scratch engine ownership check")
+        self.assertEqual(label(b"initdb " + marker), "PostgreSQL initialization")
+
     def test_flag_required_even_in_ci(self):
         result = subprocess.run([sys.executable, "-IBS", HERE / "check.py"],
                                 capture_output=True, env={"CI": "true"}, timeout=5)

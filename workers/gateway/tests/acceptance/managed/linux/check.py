@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import pwd
 import resource
+import runpy
 import select
 import signal
 import subprocess
@@ -85,12 +86,16 @@ def start(identity, home, *args, readonly=False, output=subprocess.DEVNULL):
                             stdout=output, stderr=output)
 
 
+def fixture_failure():
+    sys.exit(runpy.run_path(str(TESTS / "diagnostics.py"))["failure"]())
+
+
 def wait(stage, seconds, *children):
     end = time.monotonic() + seconds
     while not (Path("/mnt/fixture") / stage).exists():
         if any(child.poll() is not None for child in children) or time.monotonic() >= end:
             if children[0].poll() is not None:
-                sys.exit("FAIL acceptance fixture exited")
+                fixture_failure()
             if len(children) > 1 and children[1].poll() is not None:
                 sys.exit("FAIL production Pools exited")
             if len(children) > 2 and children[2].poll() is not None:
@@ -160,7 +165,9 @@ def exercise():
     print("START verified client with raw listener")
     client_checks()
     print("START isolated engine, PostgreSQL 18 and synthetic fixtures")
-    fixture = start(FIXTURE, "/mnt/fixture", TESTS / "fixture.ts")
+    with open("/mnt/fixture.log", "xb") as log:
+        os.fchown(log.fileno(), *FIXTURE)
+        fixture = start(FIXTURE, "/mnt/fixture", TESTS / "fixture.ts", output=log)
     wait("prepared", 400, fixture)
     probe("owner", FIXTURE)
     probe("private", POOLS)
@@ -191,7 +198,7 @@ def exercise():
     print("START shutdown and evidence scan")
     Path("/mnt/stopped").touch()
     if fixture.wait(timeout=60) != 0 or not Path("/mnt/fixture/complete").exists():
-        raise RuntimeError("fixture cleanup failed")
+        fixture_failure()
     print("PASS planted marker detected and issued values absent from evidence")
 
 

@@ -112,6 +112,8 @@ const routes = async (run: Run) => {
 };
 
 const proof = async () => {
+  // The scratch guard reads the full engine config path from procps.
+  process.env.COLUMNS = "4096";
   const scope = new AsyncDisposableStack();
   mkdirSync(runDir, { mode: 0o700 });
   const run = await openRun(
@@ -141,6 +143,7 @@ const proof = async () => {
   assert.ok(Object.keys(run.issued).length > 5 && report.files > 0);
   assert.equal(report.leaks.length, 0);
   assert.equal(scan("/mnt/pools.log", run.issued).leaks.length, 0);
+  assert.equal(scan("/mnt/fixture.log", run.issued).leaks.length, 0);
   writeFileSync(`${home}/complete`, "");
 };
 
