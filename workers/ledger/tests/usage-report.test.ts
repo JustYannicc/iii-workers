@@ -105,8 +105,7 @@ const run = async (options: {
       TestClock.setTime(now).pipe(
         Effect.andThen(call(usageReport, { days: options.days })),
         Effect.result,
-        Effect.provide(worker),
-        Effect.provide(TestClock.layer()),
+        Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))),
         Effect.withTracer(tracer)
       )
     );
