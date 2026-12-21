@@ -6,7 +6,13 @@ import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { check, listAccounts, register, signIn } from "../src/contracts.ts";
+import {
+  check,
+  listAccounts,
+  register,
+  run,
+  signIn,
+} from "../src/contracts.ts";
 import { saveAccount } from "../src/records.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness } from "./harness.ts";
@@ -65,11 +71,22 @@ test("a check recovers a sign-in an earlier worker left without an attempt", asy
     Effect.gen(function* legacy() {
       yield* call(register, site);
       yield* saveAccount({ ...who, state: "signing_in" });
-      return yield* call(check, who);
+      const blocked = yield* Effect.result(
+        call(run, {
+          ...who,
+          intent: "read",
+          steps: [{ do: "go" as const, path: "/cart" }],
+        })
+      );
+      return { blocked, checked: yield* call(check, who) };
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(result.success.state, "needs_person");
-  assert.equal(result.success.why, "never_signed_in");
+  const { blocked, checked } = result.success;
+  assert.ok(blocked._tag === "Failure");
+  assert.ok(blocked.failure._tag === "SiteUnavailable");
+  assert.match(blocked.failure.reason, /Check the account/u);
+  assert.equal(checked.state, "needs_person");
+  assert.equal(checked.why, "never_signed_in");
   assert.equal(h.browser.opened.count, 0);
 });

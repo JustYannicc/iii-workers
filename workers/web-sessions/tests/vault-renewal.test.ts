@@ -100,6 +100,74 @@ test("a background vault renewal cannot replace a later sign-in", async () => {
   assert.deepEqual(result.success.after, result.success.before);
 });
 
+for (const anotherRenewal of [false, true]) {
+  const expected = anotherRenewal
+    ? "a check that signs in again supersedes a call's renewal"
+    : "a routine check during a call's renewal leaves it able to finish";
+  test(expected, async () => {
+    const renewing = Promise.withResolvers<true>();
+    const resume = Promise.withResolvers<true>();
+    let carts = 0;
+    let checks = 0;
+    const browser = fakeBrowser({
+      send: async (url) => {
+        if (url.pathname === "/login") {
+          return new Response(form);
+        }
+        if (url.pathname === "/cart") {
+          carts += 1;
+          return new Response(carts === 1 ? form : success);
+        }
+        if (url.pathname === "/account") {
+          checks += 1;
+          if (checks === 2) {
+            renewing.resolve(true);
+            await resume.promise;
+          } else if (checks === 3 && anotherRenewal) {
+            return new Response("Signed out");
+          }
+        }
+        return new Response(success);
+      },
+    });
+    const h = harness({ browser, vault });
+    const result = await h.run(
+      Effect.gen(function* overlap() {
+        yield* call(register, site);
+        yield* call(signIn, { ...who, login });
+        const before = yield* call(listAccounts, {});
+        const cart = yield* Effect.forkChild(
+          Effect.result(
+            call(run, {
+              ...who,
+              intent: "read",
+              steps: [{ do: "go" as const, path: "/cart" }],
+            })
+          )
+        );
+        yield* Effect.promise(async () => await renewing.promise);
+        const checked = yield* call(check, who);
+        const saved = h.kept.get("stand-in/personal");
+        resume.resolve(true);
+        return { before, checked, saved, cart: yield* Fiber.join(cart) };
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    const { before, checked, cart } = result.success;
+    assert.equal(checked.state, "connected");
+    assert.notEqual(checked.checked_at, before.accounts[0]?.checked_at);
+    if (anotherRenewal) {
+      assert.ok(cart._tag === "Failure");
+      assert.equal(cart.failure._tag, "SiteUnavailable");
+      assert.equal(carts, 1);
+      assert.deepEqual(h.kept.get("stand-in/personal"), result.success.saved);
+      return;
+    }
+    assert.ok(cart._tag === "Success", JSON.stringify(cart));
+    assert.equal(carts, 2);
+  });
+}
+
 test("a call signed out again after its own renewal leaves the account needing its person", async () => {
   let carts = 0;
   const browser = fakeBrowser({

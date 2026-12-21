@@ -196,7 +196,9 @@ const checkOne = (registered: Site, rec: Account) =>
           true
         );
     if (signedIn) {
-      yield* markConnected(rec);
+      yield* markConnected(rec, { check: true }).pipe(
+        withSessionLock(rec.site, rec.account)
+      );
       return "connected" as const;
     }
     if (rec.login !== undefined) {
