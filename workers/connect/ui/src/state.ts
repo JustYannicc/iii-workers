@@ -31,8 +31,6 @@ import {
   linkKey,
   linkNewKey,
   addClient,
-  isServiceAccount,
-  listAccounts,
   listClients,
   listConnections,
   keeperSettingsChanged,
@@ -88,7 +86,11 @@ import type { Failure } from "./failure-words.ts";
 import { CHECK_NOW, checkKeeper, keeperFresh, keeperShown } from "./keeper.ts";
 import { refusalWords } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
-import { agentsForPage, servicesForPage } from "./page-lists.ts";
+import {
+  accountsForPage,
+  agentsForPage,
+  servicesForPage,
+} from "./page-lists.ts";
 import { reportsVault } from "./service-list.ts";
 import {
   openSignIn,
@@ -175,7 +177,7 @@ export const snapshot = consoleRuntime.atom((get) => {
   return inWords(
     Effect.all(
       {
-        accounts: call(listAccounts, {}, READ),
+        accounts: call(accountsForPage, {}, READ),
         clients: call(listClients, {}, READ),
         services: call(servicesForPage, {}, READ),
       },
@@ -184,8 +186,7 @@ export const snapshot = consoleRuntime.atom((get) => {
   ).pipe(
     Effect.map(({ accounts, clients, services }): Snapshot => {
       const data: Mutable<Snapshot> = {
-        // The page manages worker sign-ins through steps::list.
-        accounts: accounts.accounts.filter(isServiceAccount),
+        accounts: accounts.accounts,
         clients: clients.clients,
         ...services.listed,
       };

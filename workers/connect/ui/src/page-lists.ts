@@ -5,6 +5,9 @@ import * as SchemaGetter from "effect/SchemaGetter";
 
 import {
   KeptMcpClient,
+  ListedAccount,
+  isServiceAccount,
+  listAccounts,
   mcpClientsShown,
   listConnections,
   listServices,
@@ -56,6 +59,27 @@ export const withStepNames = ({ listed, names }: typeof stepAnswers.Type) => ({
     })),
   })),
 });
+
+// Decode both kinds before selecting ordinary accounts. The steps list owns
+// worker-driven sign-ins and their actions.
+const [ordinary] = ListedAccount.members;
+const pageAccount = Schema.Struct({
+  ...ordinary.fields,
+  display_name: Schema.optionalKey(Schema.String),
+});
+const accounts = listAccounts.json.output.pipe(
+  Schema.decodeTo(Schema.Struct({ accounts: Schema.Array(pageAccount) }), {
+    decode: SchemaGetter.transform((listed) => ({
+      accounts: listed.accounts.filter(isServiceAccount),
+    })),
+    encode: SchemaGetter.passthroughSubtype(),
+  })
+);
+export const accountsForPage = {
+  ...listAccounts,
+  output: accounts,
+  json: { ...listAccounts.json, output: accounts },
+};
 
 // A newer sign-in kind must not invalidate every other service or start the wrong flow.
 // Keep the suite's name, with no action, until the page knows how to start it.
