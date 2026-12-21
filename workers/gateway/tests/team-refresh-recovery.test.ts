@@ -159,6 +159,7 @@ test("the journal binds the exact sealed replacement before the vault swap, incl
 
 test.each([
   "different record",
+  "empty marker",
   "claim only",
   "empty",
   "wrong operation",
@@ -173,6 +174,12 @@ test.each([
     Effect.gen(function* withheld() {
       const { next, vault, proxy, sql, claim } = yield* renewal;
       switch (fault) {
+        case "empty marker": {
+          vault.replaceRecord(
+            `pool-v1.empty.${randomBytes(32).toString("hex")}`
+          );
+          break;
+        }
         case "different record": {
           vault.replaceRecord(envelope());
           break;
@@ -266,6 +273,46 @@ test.each(["operator reconciliation", "new grant hold"])(
               outcome: "uncertain",
               reconciled: change === "operator reconciliation",
             },
+          ]
+        );
+        assert.equal(vault.swaps(), 2);
+        second.service.interruptUnsafe();
+        yield* second.stopped;
+      }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(10_000))
+    );
+  }
+);
+
+test.each(["before", "during"])(
+  "a disconnect %s commit readback keeps a lost renewal excluded",
+  async (when) => {
+    await Effect.runPromise(
+      Effect.gen(function* disconnect() {
+        const { next, vault, sql } = yield* renewal;
+        // Even if the database clock moved backwards, a deliberate hold wins
+        // over an exact match to the last sealed replacement.
+        const hold = sql`INSERT INTO pool_account_audit(id,pool,generation,account,operation,phase,started_at,disconnect_actor)
+    VALUES (${randomUUID()},${next.pool},1,'one','account.retire','disconnecting',clock_timestamp()-interval '1 day',${randomUUID()})`;
+        if (when === "before") {
+          yield* hold;
+        } else {
+          vault.pauseBeforeSwap();
+        }
+        if (when === "during") {
+          yield* Effect.forkChild(
+            Deferred.await(vault.entered).pipe(
+              Effect.andThen(hold),
+              Effect.andThen(Deferred.succeed(vault.resume, undefined))
+            )
+          );
+        }
+        const second = yield* owner(next, vault, 2);
+        assert.equal(yield* post(next), 403);
+        assert.deepEqual(
+          yield* sql`SELECT phase,outcome FROM pool_account_audit ORDER BY operation`,
+          [
+            { phase: "disconnecting", outcome: null },
+            { phase: "pending", outcome: "uncertain" },
           ]
         );
         assert.equal(vault.swaps(), 2);

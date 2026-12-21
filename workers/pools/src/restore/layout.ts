@@ -245,7 +245,7 @@ export const layout = new Map([
   [
     "public.pool_account_audit",
     relation("pool_writer", {
-      data: "id:uuid pool:text account:text operation:text claim_digest:text phase:text outcome:text",
+      data: "id:uuid pool:text account:text operation:text claim_digest:text disconnect_actor:text phase:text outcome:text",
       order: "generation:int8",
       instant:
         "started_at:timestamptz resolved_at:timestamptz reconciled_at:timestamptz",

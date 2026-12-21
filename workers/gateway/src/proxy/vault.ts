@@ -15,8 +15,11 @@ import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import type { AccountAudit, VaultOperation } from "./account-audit.ts";
+import type { DisconnectWork } from "./account-disconnect.ts";
 import { DrainTimeout, RefreshDrain } from "./account-drain.ts";
+import type { proxyClient } from "./client.ts";
 import { refreshContinuations } from "./refresh-continuation.ts";
+import { disconnectAccount, emptyMarker } from "./vault-disconnect.ts";
 import { probeReads } from "./vault-probes.ts";
 import {
   denied,
@@ -96,6 +99,11 @@ export const claimDigestKey = (key: string) =>
     .update("pool-claim-digest")
     .digest();
 
+const markerAllowed = (options: Options, account: string, raw: string) =>
+  options.consumer === "pools" &&
+  options.serviceAccounts?.includes(account) !== true &&
+  options.inactiveAccounts?.includes(account) !== true &&
+  emptyMarker(raw);
 const input = Schema.Struct({
   account: Schema.String,
   expected: Schema.String,
@@ -130,6 +138,73 @@ const parse = async (req: IncomingMessage, token: Buffer) => {
   }
   return body;
 };
+const checkedSwap = (
+  options: Options,
+  account: string,
+  expected: string,
+  value: string,
+  step?: "claim" | "commit" | "clear",
+  disconnected?: AbortSignal
+) =>
+  Effect.gen(function* sendSwap() {
+    const admitted = yield* Effect.isSuccess(verifySlot(options, account));
+    if (!admitted) {
+      return "denied" as const;
+    }
+    // The metadata reads above are asynchronous. A replacement may have
+    // taken the lease, or payloads may be traced, by the time they answer,
+    // so check both again right before the call, and require the lease to
+    // outlast the call's timeout. The SDK can hold the call through an
+    // engine outage; the timeout drops it from that queue. A frame already
+    // written to a stalled connection can still arrive later, which is
+    // why the outcome stays uncertain. A successor quarantines an
+    // unresolved intent, and a stale owner cannot resolve it.
+    const asked = yield* Clock.monotonicTimeNanos;
+    const owned = yield* Effect.isSuccess(
+      options.holds(swapLeaseMs(options.ttlMs))
+    );
+    const answered = yield* Clock.monotonicTimeNanos;
+    if (
+      !owned ||
+      answered - asked >= checkBudgetNanos(options.ttlMs) ||
+      !payloadsOffTraces()
+    ) {
+      return "denied" as const;
+    }
+    // A reservation can outlive the request that started it or spend the
+    // entire drain waiting on a slot. This is the last check before CAS.
+    if (
+      (step === "claim" || step === "clear") &&
+      options.consumer === "pools" &&
+      (options.stopping() || disconnected?.aborted === true)
+    ) {
+      return "abandoned" as const;
+    }
+    const result = yield* call(
+      replace,
+      { name: `pool.${account}`, expected, value },
+      { timeout: swapTimeout(options.ttlMs) }
+    ).pipe(
+      Effect.map(({ swapped }) =>
+        swapped ? ("applied" as const) : ("failed" as const)
+      ),
+      Effect.catch(({ code }) =>
+        code === "SECRET_FORBIDDEN" || code === "FORBIDDEN"
+          ? Effect.succeed("denied" as const)
+          : Effect.fail(denied())
+      )
+    );
+    // A lost post-write check is uncertain. Only the intent owner may
+    // resolve it, and no caller can repeat it while the slot is quarantined.
+    if (result === "applied") {
+      const committed = yield* readRecord(options, account);
+      if (Redacted.value(committed) !== value) {
+        return yield* Effect.fail(denied());
+      }
+    }
+    return result;
+  });
+
 const auditedSwap = (
   options: Options,
   account: string,
@@ -143,64 +218,14 @@ const auditedSwap = (
     yield* verifySlot(options, account);
     // Stock CAS checks the calling consumer, but cannot atomically require
     // the exact grant set or backend. Recheck inside the durable intent.
-    const attempt = Effect.gen(function* checkedSwap() {
-      const admitted = yield* Effect.isSuccess(verifySlot(options, account));
-      if (!admitted) {
-        return "denied" as const;
-      }
-      // The metadata reads above are asynchronous. A replacement may have
-      // taken the lease, or payloads may be traced, by the time they answer,
-      // so check both again right before the call, and require the lease to
-      // outlast the call's timeout. The SDK can hold the call through an
-      // engine outage; the timeout drops it from that queue. A frame already
-      // written to a stalled connection can still arrive later, which is
-      // why the outcome stays uncertain. A successor quarantines an
-      // unresolved intent, and a stale owner cannot resolve it.
-      const asked = yield* Clock.monotonicTimeNanos;
-      const owned = yield* Effect.isSuccess(
-        options.holds(swapLeaseMs(options.ttlMs))
-      );
-      const answered = yield* Clock.monotonicTimeNanos;
-      if (
-        !owned ||
-        answered - asked >= checkBudgetNanos(options.ttlMs) ||
-        !payloadsOffTraces()
-      ) {
-        return "denied" as const;
-      }
-      // A reservation can outlive the request that started it or spend the
-      // entire drain waiting on a slot. This is the last check before CAS.
-      if (
-        step === "claim" &&
-        options.consumer === "pools" &&
-        (options.stopping() || disconnected?.aborted === true)
-      ) {
-        return "abandoned" as const;
-      }
-      const result = yield* call(
-        replace,
-        { name: `pool.${account}`, expected, value },
-        { timeout: swapTimeout(options.ttlMs) }
-      ).pipe(
-        Effect.map(({ swapped }) =>
-          swapped ? ("applied" as const) : ("failed" as const)
-        ),
-        Effect.catch(({ code }) =>
-          code === "SECRET_FORBIDDEN" || code === "FORBIDDEN"
-            ? Effect.succeed("denied" as const)
-            : Effect.fail(denied())
-        )
-      );
-      // A lost post-write check is uncertain. Only the intent owner may
-      // resolve it, and no caller can repeat it while the slot is quarantined.
-      if (result === "applied") {
-        const committed = yield* readRecord(options, account);
-        if (Redacted.value(committed) !== value) {
-          return yield* Effect.fail(denied());
-        }
-      }
-      return result;
-    });
+    const attempt = checkedSwap(
+      options,
+      account,
+      expected,
+      value,
+      step,
+      disconnected
+    );
     const refresh = step && {
       step,
       fingerprint:
@@ -216,7 +241,8 @@ const auditedSwap = (
       operation,
       attempt,
       refresh,
-      disconnected
+      disconnected,
+      markerAllowed(options, account, expected)
     );
   });
 
@@ -228,7 +254,15 @@ const changeRecord = (
   { account, expected, value }: typeof input.Type
 ) =>
   Effect.gen(function* replaceEnvelope() {
-    if (!isEnvelope(value) || !(expected === "empty" || isEnvelope(expected))) {
+    if (
+      !isEnvelope(value) ||
+      !(
+        expected === "empty" ||
+        isEnvelope(expected) ||
+        (operation === "account.sign_in" &&
+          markerAllowed(options, account, expected))
+      )
+    ) {
       return yield* Effect.fail(denied());
     }
     const service = options.serviceAccounts?.includes(account) === true;
@@ -262,8 +296,7 @@ const authorizeRead = (
   Effect.gen(function* authorizeVaultRequest() {
     const ticket = request.headers["x-pool-probe"];
     if (ticket === undefined) {
-      yield* options.audit.available(account);
-      return;
+      return yield* options.audit.available(account);
     }
     if (
       !Schema.is(Schema.String)(ticket) ||
@@ -276,6 +309,7 @@ const authorizeRead = (
     // A failed audit query still closes readiness. A successful query
     // reporting a busy or quarantined slot only blocks normal operations.
     yield* options.audit.isAvailable(account);
+    return;
   });
 
 const retryHeader = "x-pool-final-retry";
@@ -399,12 +433,14 @@ const respond = (
     yield* options.check;
     // The journal checks the open claim under its generation fence.
     // No probe ticket can authorize a write.
+    let held = false;
     if (step !== "commit" || request.headers["x-pool-probe"] !== undefined) {
-      yield* authorizeRead(options, probes, request, {
-        account,
-        expected,
-        value,
-      });
+      held =
+        (yield* authorizeRead(options, probes, request, {
+          account,
+          expected,
+          value,
+        })) === "disconnected";
     }
     if (
       options.inactiveAccounts?.includes(account) === true &&
@@ -421,7 +457,8 @@ const respond = (
     }
     if (value === "" && expected === "") {
       const secret = Redacted.value(yield* readRecord(options, account));
-      if (secret !== "empty" && !isEnvelope(secret)) {
+      const marker = markerAllowed(options, account, secret);
+      if (!(marker || (!held && (secret === "empty" || isEnvelope(secret))))) {
         return yield* Effect.fail(denied());
       }
       yield* options.check;
@@ -652,7 +689,42 @@ export const serveVault = (options: Options) =>
           server.closeAllConnections();
         })
     );
+    const disconnect = (
+      account: string,
+      actor: string,
+      peer: Pick<
+        ReturnType<typeof proxyClient>,
+        "supportsDisconnect" | "forget" | "signInPending"
+      >,
+      record: DisconnectWork<never>["record"]
+    ) => {
+      if (
+        options.consumer !== "pools" ||
+        !options.snapshot ||
+        !options.audit.disconnect
+      ) {
+        return Effect.fail(denied());
+      }
+      return disconnectAccount(
+        {
+          ...options,
+          snapshot: options.snapshot,
+          peer,
+          disconnect: options.audit.disconnect,
+          cancel: () => {
+            claims.forget(account);
+            rotations.cancel(account);
+          },
+          replace: (slot, expected, value) =>
+            checkedSwap(options, slot, expected, value, "clear"),
+        },
+        account,
+        actor,
+        record
+      ).pipe(Effect.provide(context));
+    };
     return {
+      disconnect,
       verify: policy.pipe(
         Effect.andThen(probes.verify),
         Effect.andThen(options.check),

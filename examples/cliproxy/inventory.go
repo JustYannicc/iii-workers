@@ -79,6 +79,7 @@ type reading struct {
 	paused  bool
 	denied  bool
 	empty   bool
+	retired bool
 	// The credential serves, but its refresh claim was refused a drain.
 	notRotated bool
 	Connected  bool     `json:"connected"`
@@ -108,7 +109,7 @@ func (a *slot) probe(ctx context.Context) reading {
 	}
 	version, c, err := a.current(ctx, true)
 	if err != nil {
-		a.reading = reading{empty: version == "empty", Windows: []window{}}
+		a.reading = reading{empty: vacant(version), retired: retired(version), Windows: []window{}}
 		if ctx.Err() == nil || a.reading.empty {
 			a.remember(a.reading)
 		}
@@ -418,7 +419,7 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 		}
 		r.Windows = slices.Clone(r.Windows)
 		for _, other := range original {
-			if other.Provider != a.Provider || p.slots[other.Account].Bucket != a.Bucket {
+			if other.retired || other.Provider != a.Provider || p.slots[other.Account].Bucket != a.Bucket {
 				continue
 			}
 			if !other.Healthy || len(r.Windows) != len(other.Windows) {
@@ -484,6 +485,8 @@ func (p *pool) describe(rows []route, now int64) []capability {
 			c.Status = "unsupported"
 		case r.denied:
 			c.Status = "missing_permission"
+		case r.retired:
+			c.Status = "admin_disconnected"
 		case r.empty:
 			c.Status = "disconnected"
 		case !r.Connected:

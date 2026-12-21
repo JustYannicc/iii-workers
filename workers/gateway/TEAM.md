@@ -66,11 +66,15 @@ The managed worker journals every account change before sending it to the vault.
 
 | Journal state | Meaning | Recovery |
 | --- | --- | --- |
+| `disconnecting`, no outcome | The writer stopped new routing and is clearing the subscription. An earlier unresolved change can still be present. | Keep the hold through timeout and restart. Only a confirmed clear can release the earlier change. |
+| `disconnected`, `applied` | The writer verified a credential-free, versioned empty record. | A fresh sign-in must replace that exact record before routing resumes. The journal then marks the disconnect `superseded`. |
 | `draining`, no outcome | The writer is waiting for the last hold. No swap has been sent. | On timeout the writer restores any prior claim, otherwise it abandons the change. A replacement treats a prior claim as uncertain. |
 | `abandoned`, `abandoned` | The credential is unchanged. The slot is eligible for selection again. | Check the credential's expiry before retrying. |
 | `pending`, no outcome | The slot was idle. The swap may already have reached the vault. | Wait for the writer. A replacement marks the result uncertain. |
 | `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. A restart keeps the slot excluded unless it can confirm a later commit. |
 | `pending`, `uncertain` | The writer could not confirm the result. | A replacement can confirm a tagged refresh commit. Otherwise reconcile the slot before using it again. |
+
+The journal owner upgrades the phase constraint and the unique index for open changes together at startup. A separate unique index allows one disconnect hold alongside a previous unresolved change. The journal keeps the initiating Access caller in `disconnect_actor` so a retry can attribute the clear. Restrict read access to this table. Upgrade the writer and proxy together. Older writers cannot use the new reservation index and older proxies cannot read a versioned empty record.
 
 The first grant or credential change to reserve a slot holds it across all providers. A vault operation, including either step of a refresh, returns `GrantBlocked` with reason `grant_open` while a grant is active. Check the [grant phases](#grants) before retrying. An `uncertain` or `quarantined` grant blocks swaps indefinitely, even after restart, until an operator reconciles it. If the writer cannot read a configured grant store, or a store appears under a writer started without one, the reason is `store_unavailable`. Check the schema and permissions, then restart with the correct store. A writer started without grants checks only for the presence of a store. These reasons are internal to the operator path. The vault socket still returns an empty HTTP 403.
 

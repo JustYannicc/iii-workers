@@ -202,7 +202,7 @@ func (a *slot) watch() {
 				f.answered, f.current = now, now
 			}
 			f.mu.Unlock()
-			if l.err == nil && l.raw == "empty" {
+			if l.err == nil && vacant(l.raw) {
 				a.end("", "empty", l.started)
 			} else if l.err == nil {
 				a.end(l.raw, "changed", l.started)

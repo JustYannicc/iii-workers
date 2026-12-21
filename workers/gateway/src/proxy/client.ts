@@ -18,6 +18,7 @@ const capability = Schema.Struct({
     "inactive",
     "connected",
     "disconnected",
+    "admin_disconnected",
     "unknown_quota",
     "not_rotated",
     "unavailable",
@@ -261,7 +262,7 @@ export const proxyClient = (
       },
       (res) => {
         const responseHeaders = new Headers();
-        for (const name of ["content-type", "retry-after"]) {
+        for (const name of ["content-type", "retry-after", "x-pool-empty"]) {
           const value = res.headers[name];
           if (Schema.is(Schema.String)(value)) {
             responseHeaders.set(name, value);
@@ -270,7 +271,7 @@ export const proxyClient = (
         const status = res.statusCode ?? 502;
         if (status === 204) {
           res.resume();
-          resolve(new Response(null, { status }));
+          resolve(new Response(null, { status, headers: responseHeaders }));
           return;
         }
         if (status < 200 || status > 599 || status === 205 || status === 304) {
@@ -299,17 +300,20 @@ export const proxyClient = (
   const check = async (
     path: "/slots" | "/vault-ready",
     signal?: AbortSignal,
-    ticket?: string
+    ticket?: string,
+    requireMarker = false
   ) => {
     try {
       const headers: Record<string, string> = {};
       if (ticket !== undefined) {
         headers["x-pool-probe"] = ticket;
       }
-      const actual = await json(
-        await send(path, headers, "", signal),
-        descriptors
-      );
+      const response = await send(path, headers, "", signal);
+      if (requireMarker && response.headers.get("x-pool-empty") !== "pool-v1") {
+        await response.body?.cancel();
+        return false;
+      }
+      const actual = await json(response, descriptors);
       return sameSlots(
         expected ?? [],
         actual,
@@ -322,6 +326,21 @@ export const proxyClient = (
     }
   };
   return {
+    supportsDisconnect: async (signal: AbortSignal) =>
+      await check("/slots", signal, undefined, true),
+    async forget(account: string, signal: AbortSignal) {
+      const response = await send(
+        "/sign-in/forget",
+        { "x-pool-account": account },
+        "{}",
+        signal
+      );
+      await response.body?.cancel();
+      return (
+        response.status === 204 &&
+        response.headers.get("x-pool-empty") === "pool-v1"
+      );
+    },
     matchesSlots: async (signal?: AbortSignal) => await check("/slots", signal),
     vaultReady: async (signal?: AbortSignal, ticket?: string) =>
       await check("/vault-ready", signal, ticket),
