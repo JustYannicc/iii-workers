@@ -187,6 +187,41 @@ test("subsets, conflicts, shared quotas and stale observations agree with expand
   }
 });
 
+test("compact rows reject extra timestamp fields, invalid times and non-numeric balances", () => {
+  const raw = decodeCapture(encodeCapture(multi(1, 1)));
+  assert.ok("v" in raw);
+  const decode = (
+    changes: { routes: readonly unknown[] } | { values: unknown }
+  ) =>
+    decodeCapture(JSON.stringify({ ...raw, ...changes }), {
+      onExcessProperty: "error",
+    });
+  for (const stamp of [
+    null,
+    {},
+    [],
+    { observedAt: 1, extra: true },
+    { observedAt: "1" },
+    { observedAt: -1 },
+    { observedAt: 1.5 },
+    { observedAt: Number.MAX_SAFE_INTEGER + 1 },
+  ]) {
+    assert.throws(() => decode({ routes: [...raw.routes, stamp] }));
+  }
+  for (const values of [null, {}, [1, null], [1, "2"]]) {
+    assert.throws(() => decode({ values }));
+  }
+  assert.throws(() =>
+    decodeCapture(
+      JSON.stringify({ ...raw, values: ["overflow"] }).replace(
+        '"overflow"',
+        "1e400"
+      ),
+      { onExcessProperty: "error" }
+    )
+  );
+});
+
 test("the bounds reject extra models and bytes without truncation and the counter name is closed", () => {
   assert.equal(modelLimit(multi(1, 9).routes), "models_per_account");
   assert.equal(modelLimit([route("one", "é".repeat(64), minute)]), null);
