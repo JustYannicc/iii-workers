@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -97,6 +98,25 @@ def proxy(work):
     print("Built static proxy and restrict")
 
 
+def stop_registry(ident):
+    run("docker", "stop", ident)
+    # Docker can return from stop before --rm has finished. Only the
+    # stopped registry may still be present, never another container.
+    deadline = time.monotonic() + 10
+    reported = False
+    while rows := run("docker", "ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.State}}"):
+        if rows not in (ident + " exited", ident + " removing"):
+            print("Unexpected container or registry state after stop")
+            raise AssertionError
+        if not reported:
+            print("Stopped loopback registry still awaiting automatic removal")
+            reported = True
+        if time.monotonic() >= deadline:
+            print("Registry removal timed out")
+            raise TimeoutError
+        time.sleep(0.1)
+
+
 @contextmanager
 def local_images(work):
     assert not run("docker", "ps", "-aq"), "expected a fresh disposable daemon"
@@ -115,8 +135,12 @@ def local_images(work):
         finally:
             run("docker", "buildx", "rm", "proof")
         yield
+        if run("docker", "ps", "-aq", "--no-trunc") != ident:
+            print("Expected only the loopback registry after host shutdown")
+            raise AssertionError
+        print("Only the loopback registry remains after host shutdown")
     finally:
-        run("docker", "stop", ident)
+        stop_registry(ident)
 
 
 def runtime(work, number):
