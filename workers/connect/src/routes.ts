@@ -194,10 +194,24 @@ const beforeSignIn = Effect.fnUntraced(function* beforeSignIn(
       say("sign-in.renew-widens", { suite: suiteNameOf(service) }).text
     );
   }
-  const needsKey = takesOf(service) === "key";
-  if (!needsKey && (account !== undefined || service.site === undefined)) {
+  if (takesOf(service) === "key") {
+    return yield* keyPage(service, account, query);
+  }
+  if (account !== undefined || service.site === undefined) {
     return;
   }
+  return pages.donePage(
+    `Connect ${suiteName(service)} in iii's console`,
+    "Enter the site address on the Connections page in iii's console."
+  );
+});
+
+/** A key link ends here. Only the account row in Connections can replace a stored key. */
+const keyPage = Effect.fnUntraced(function* keyPage(
+  service: Service,
+  account: string | undefined,
+  query: Readonly<Record<string, string>>
+) {
   if (account !== undefined && query.track !== undefined) {
     const pending = yield* (yield* Attempts).claim(
       query.track,
@@ -211,11 +225,19 @@ const beforeSignIn = Effect.fnUntraced(function* beforeSignIn(
       );
     }
   }
+  if (account !== undefined && query.again === "1") {
+    const replace =
+      service.auth.type === "client_credentials"
+        ? "Replace secret"
+        : "Replace key";
+    return pages.donePage(
+      `Reconnect ${account} at ${suiteName(service)}`,
+      `Find this account on the Connections page. Use Reconnect or ${replace} if available. Otherwise, check the message beside the account.`
+    );
+  }
   return pages.donePage(
     `Connect ${suiteName(service)} in iii's console`,
-    needsKey
-      ? "Link the key on the Connections page in iii's console."
-      : "Enter the site address on the Connections page in iii's console."
+    "Link the key on the Connections page in iii's console."
   );
 });
 
@@ -666,6 +688,10 @@ export const startPageLive = implement(startPage, (request) =>
     if (moves.length > 0 && !(fromThisPage && query.confirm === confirmation)) {
       log.set({ connect: { moved: moves } });
       return pages.movedPage(base, moves, confirmation, query, turnOn);
+    }
+    // Only key renewals reach here, after the account and address checks.
+    if (takesOf(service) === "key") {
+      return yield* keyPage(service, account, query);
     }
     // A sign-in starts only from this page's own form: a link is shown where it would go first,
     // and the page's button posts it.
