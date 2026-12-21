@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -303,6 +304,13 @@ class Assembly(AssemblyFixture):
         for mode, url in (("personal", spec["engine"]["url"]), ("team", "ws://127.0.0.1:39868")):
             result = subprocess.run([launcher], env={"GATEWAY_MODE": mode, "III_URL": url}, check=False)
             self.assertEqual(result.returncode, 1)
+
+    def test_missing_pyyaml_is_reported_before_parsing_arguments(self):
+        result = subprocess.run([sys.executable, "-IBS", HERE / "check_parameters.py"],
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "Install PyYAML to check task parameters (tested with 6.0 and 6.0.3).\n")
 
     def test_console_host_must_round_trip_as_the_task_origin(self):
         for host in ("console", "example.org", "example.org.", "127.0.0.1",
