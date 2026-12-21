@@ -2,11 +2,7 @@ import { validPeerOptions } from "unix-peer";
 
 const invalid = () => new Error("Invalid pools peer configuration");
 const id = (value: string | undefined) => {
-  if (
-    value === undefined ||
-    !/^(?:0|[1-9][0-9]{0,9})$/u.test(value) ||
-    Number(value) >= 0xff_ff_ff_ff
-  ) {
+  if (value === undefined || !/^(?:0|[1-9][0-9]{0,9})$/u.test(value)) {
     throw invalid();
   }
   return Number(value);

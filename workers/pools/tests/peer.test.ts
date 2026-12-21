@@ -21,8 +21,8 @@ test("peer options require distinct local and remote users and valid numeric ids
     expectUid: 20,
     expectGid: 30,
   });
-  for (const local of [undefined, -1, 20, 1.5, 0xff_ff_ff_ff]) {
-    assert.throws(() => peerOptions(env, local, linuxPeer(local ?? 10, 30)));
+  for (const local of [-1, 20, 1.5, 0xff_ff_ff_ff]) {
+    assert.throws(() => peerOptions(env, local, linuxPeer(local, 30)));
   }
   for (const field of ["POOLS_PEER_UID", "POOLS_PEER_GID"]) {
     for (const value of [
@@ -39,14 +39,41 @@ test("peer options require distinct local and remote users and valid numeric ids
       assert.throws(() => peerOptions({ ...env, [field]: value }, 10, host));
     }
   }
-  for (const path of [undefined, "", "file", "/tmp/\0"]) {
+  for (const path of ["", "file", "/tmp/\0"]) {
     assert.throws(() => peerOptions({ ...env, POOLS_SOCKET: path }, 10, host));
   }
+});
+
+test("startup refuses a missing socket path", () => {
+  assert.throws(
+    () => peerOptions({ ...env, POOLS_SOCKET: undefined }, 10, host),
+    {
+      message: "Invalid pools peer configuration",
+    }
+  );
+});
+
+test("startup refuses a missing local uid", () => {
+  assert.throws(() => peerOptions(env, undefined, host), {
+    message: "Invalid pools peer configuration",
+  });
 });
 
 test("startup requires Linux and the process effective uid", () => {
   assert.throws(() => peerOptions(env, 10, { ...host, platform: "darwin" }));
   assert.throws(() => peerOptions(env, 10, linuxPeer(11, 30)));
+});
+
+test("startup refuses a supplementary group outside the peer group", () => {
+  assert.deepEqual(
+    peerOptions(env, 10, linuxPeer(10, 30, [30])),
+    peerOptions(env, 10, host)
+  );
+  assert.throws(() => peerOptions(env, 10, linuxPeer(10, 30, [30, 31])));
+});
+
+test("startup refuses an unavailable group list", () => {
+  assert.throws(() => peerOptions(env, 10, { ...host, groups: undefined }));
 });
 
 test.each([
