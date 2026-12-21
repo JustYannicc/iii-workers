@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -13,26 +14,38 @@ import (
 // changed. A late answer never raises what the group believes, but a late
 // zero bounds every reading older than it until that slot reads again.
 func TestSharedLateOldCredentialRead(t *testing.T) {
-	positive, zero := quotaBody("codex", 10), quotaBody("codex", 100)
 	for _, c := range []struct {
-		name, late, after string
-		operation         mutation
+		name                string
+		lateZero, afterZero bool
+		operation           mutation
 	}{
-		{"zero after refresh", zero, positive, refreshCommit},
-		{"positive after refresh", positive, zero, refreshCommit},
-		{"zero after another account signs in", zero, positive, signIn},
+		{"zero after refresh", true, false, refreshCommit},
+		{"positive after refresh", false, true, refreshCommit},
+		{"zero after another account signs in", true, false, signIn},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx := t.Context()
+				// Resets are dated inside the bubble's clock.
+				positive, zero := quotaBody("codex", 10), quotaBody("codex", 100)
+				pick := func(exhausted bool) string {
+					if exhausted {
+						return zero
+					}
+					return positive
+				}
 				body := positive
 				pause, resume := make(chan struct{}), make(chan struct{})
+				// A failed check must not leave the provider handler parked.
+				var once sync.Once
+				release := func() { once.Do(func() { close(resume) }) }
+				defer release()
 				var calls atomic.Int32
 				_, a, b := sharedPair(t, "codex", func(w http.ResponseWriter, _ *http.Request) {
 					if calls.Add(1) == 3 {
 						close(pause)
 						<-resume
-						fmt.Fprint(w, c.late)
+						fmt.Fprint(w, pick(c.lateZero))
 						return
 					}
 					fmt.Fprint(w, body)
@@ -59,13 +72,17 @@ func TestSharedLateOldCredentialRead(t *testing.T) {
 					t.Fatal("replacement failed")
 				}
 				time.Sleep(time.Millisecond)
-				body = c.after
-				if r := b.probe(ctx); !r.Healthy || r.usable() != (c.after == positive) {
+				body = pick(c.afterZero)
+				if r := b.probe(ctx); !r.Healthy || r.usable() == c.afterZero {
 					t.Fatal("replacement not read")
 				}
 				time.Sleep(time.Millisecond)
-				close(resume)
+				before := b.quota.group.view.Load()
+				release()
 				<-done
+				if unchanged := b.quota.group.view.Load() == before; unchanged == c.lateZero {
+					t.Fatal("a late positive must change nothing; a late zero must bound")
+				}
 				checkAdmission(t, a, false)
 				// The sidecar cannot tell another account from a refresh of the
 				// same one, so B's own older reading is bounded the same way.
