@@ -4,37 +4,12 @@ import type { Socket } from "node:net";
 import pathsNode from "node:path";
 
 import { Deferred, Effect } from "effect";
-import { handoverRoute } from "managed-contract/routes";
 
 import { DOOR_LIMITS } from "../model-routes.ts";
 import { managedConfig } from "./config.ts";
-import { TeamUnavailable, notFound } from "./runtime.ts";
+import { TeamUnavailable } from "./runtime.ts";
 import type { Opener } from "./runtime.ts";
 import { teamDoor } from "./transport.ts";
-import type { DoorOptions } from "./transport.ts";
-
-// A reserved path describes framing. It does not enable a control handler.
-const closedControl: DoorOptions["access"] = async (req, res) => {
-  const row = req.method === "POST" ? handoverRoute(req.url) : undefined;
-  if (row) {
-    const length = req.headers["content-length"];
-    if (
-      req.headers["sec-fetch-site"] !== undefined ||
-      length === undefined ||
-      req.headers["transfer-encoding"] !== undefined
-    ) {
-      res.writeHead(400);
-      res.end();
-      return;
-    }
-    if (Number(length) > row.maxBodyBytes) {
-      res.writeHead(413);
-      res.end();
-      return;
-    }
-  }
-  await notFound(req, res);
-};
 
 // Decides whether a connected peer may send anything. It runs on a paused
 // socket before any byte is read; false, an error or no answer closes it.
@@ -85,20 +60,13 @@ const listen =
       // Node's request count omits upgrades. Check the same socket in
       // both handlers before either can start work.
       const used = new WeakSet<Socket>();
-      const door = teamDoor(
-        {
-          ...options,
-          access: closedControl,
-          console: closedControl,
-        },
-        (req) => {
-          if (req.httpVersion !== "1.1" || used.has(req.socket)) {
-            return false;
-          }
-          used.add(req.socket);
-          return true;
+      const door = teamDoor(options, (req) => {
+        if (req.httpVersion !== "1.1" || used.has(req.socket)) {
+          return false;
         }
-      );
+        used.add(req.socket);
+        return true;
+      });
       door.server.maxRequestsPerSocket = 1;
       const front = createServer({ pauseOnConnect: true }, (socket) => {
         connections.add(socket);

@@ -185,3 +185,19 @@ test.each(["peer", "listener"])(
     }
   }
 );
+
+test("a handover POST without content length is refused", async () => {
+  const { response, reached } = await exchange(
+    "POST /access/v1/device/start HTTP/1.1\r\nHost: fixture\r\n\r\n"
+  );
+  assert.match(response, /^HTTP\/1\.1 400/u);
+  assert.deepEqual(reached, []);
+});
+
+test("a GET on a handover path stays closed without POST framing checks", async () => {
+  const { response, reached } = await exchange(
+    "GET /access/v1/device/start HTTP/1.1\r\nHost: fixture\r\n\r\n"
+  );
+  assert.match(response, /^HTTP\/1\.1 404/u);
+  assert.deepEqual(reached, []);
+});

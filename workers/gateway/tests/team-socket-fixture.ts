@@ -8,9 +8,11 @@ import { onTestFinished } from "vitest";
 
 import { socketDoor } from "../src/team/managed.ts";
 import type { AcceptPeer } from "../src/team/managed.ts";
+import { closedControl } from "../src/team/runtime.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
-// A door whose every dependency records that it was reached. No test here
-// gets as far as admission: the socket and its routes are the subject.
+
+// Use the managed runtime's control handlers. Record any request that
+// reaches model authorization or a health check.
 export const recorder = () => {
   const reached: string[] = [];
   const options: DoorOptions = {
@@ -18,14 +20,8 @@ export const recorder = () => {
       reached.push("authorize");
       return await Promise.reject(new Error("not in this test"));
     },
-    access: async () => {
-      reached.push("access");
-      await Promise.reject(new Error("unexpected access route"));
-    },
-    console: async () => {
-      reached.push("console");
-      await Promise.reject(new Error("unexpected console route"));
-    },
+    access: closedControl,
+    console: closedControl,
     health: async (probe) => {
       reached.push(probe);
       return await Promise.resolve(true);
