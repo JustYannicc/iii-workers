@@ -122,6 +122,7 @@ const evaluateMinute = (
     yield* fenced(token, savePolicy(policy));
     const {
       status,
+      planningWarning,
       routes,
       current,
       input,
@@ -131,6 +132,9 @@ const evaluateMinute = (
       healthy,
     } = yield* sampleCapacity(config, now);
     yield* report({ checkedAt: now, healthy });
+    if (planningWarning !== null) {
+      log.set({ planningWarning });
+    }
 
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
@@ -145,6 +149,9 @@ const evaluateMinute = (
       Effect.catch((error) => {
         if (error instanceof PlanTooLarge) {
           log.set({ planningFailure: "size_limit" });
+          if (error.limit) {
+            log.set({ planningLimit: error.limit });
+          }
         } else if (error instanceof PlanTimeout) {
           log.set({ planningFailure: "timeout" });
         }

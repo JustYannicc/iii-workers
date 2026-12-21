@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Effect, Logger, References, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { UnmeasuredProvider } from "health-contract/view";
 // Only the gateway writes these rows, in the transaction that checked its generation.
@@ -17,6 +17,7 @@ import {
   encodeCapture,
   modelLimit,
 } from "./capture-layout.ts";
+import type { LayoutCache } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { minute, quarter } from "./page-quarters.ts";
@@ -30,8 +31,20 @@ export { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 const validate = Schema.encodeEffect(RecordedMinute);
 const serialize = (sample: typeof RecordedMinute.Type) =>
   validate(sample).pipe(Effect.map(encodeCapture));
-const refuseCapture = (reason: string) =>
+// The sampler suppresses driver output and caller loggers. Only this
+// fixed diagnostic may escape. Clear inherited annotations and spans.
+const refuseCapture = (
+  reason: "models_per_account" | "model_label_bytes" | "capture_bytes"
+) =>
   Effect.logWarning(`watch_capture_refused: ${reason}`).pipe(
+    Effect.provideService(References.CurrentLogAnnotations, {
+      watchCapture: reason,
+    }),
+    Effect.provideService(References.CurrentLogSpans, []),
+    Effect.provideService(
+      References.CurrentLoggers,
+      new Set([Logger.defaultLogger])
+    ),
     Effect.andThen(Effect.fail(new WatchUnavailable({ message: reason })))
   );
 
@@ -375,8 +388,9 @@ export const readings = (
       WHERE at_ms >= ${from} AND at_ms <= ${through}
       ${scope === "closes" ? sql`AND (at_ms + ${minute - 1}) % ${quarter} < ${minute}` : sql``}
       ORDER BY at_ms`;
+    const layouts: LayoutCache = new Map();
     return yield* Effect.try({
-      try: () => rows.map((row) => verifyReading(names, row)),
+      try: () => rows.map((row) => verifyReading(names, row, layouts)),
       catch: invalidHistory,
     });
   });

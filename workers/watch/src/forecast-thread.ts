@@ -19,7 +19,7 @@ import type { MonitorRead } from "./monitor-plan.ts";
 import { PlanTimeout } from "./planning-inputs.ts";
 import { readGauges, readProject } from "./queries.ts";
 import type { readSlot } from "./read-slot.ts";
-import { PlanTooLarge } from "./stored-reading.ts";
+import { PlanTooLarge, PlanningLimit } from "./stored-reading.ts";
 
 export const planLimits = {
   maxOldGenerationSizeMb: 1280,
@@ -87,7 +87,7 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
             return { ok: false, reason: "timeout" };
           }
           return failure instanceof PlanTooLarge
-            ? { ok: false, reason: "size_limit" }
+            ? { ok: false, reason: "size_limit", limit: failure.limit }
             : { ok: false };
         },
         onSuccess: (value) => ({ ok: true, value }),
@@ -140,7 +140,9 @@ const readOnThread = <A>(
                 Effect.fail(
                   failure.reason === "timeout"
                     ? new PlanTimeout()
-                    : new PlanTooLarge()
+                    : new PlanTooLarge(
+                        failure.limit ? { limit: failure.limit } : {}
+                      )
                 )
               );
               return;
@@ -157,7 +159,7 @@ const readOnThread = <A>(
             "code" in error &&
             error.code === "ERR_WORKER_OUT_OF_MEMORY"
           ) {
-            resume(Effect.fail(new PlanTooLarge()));
+            resume(Effect.fail(new PlanTooLarge({ limit: "heap" })));
           } else {
             resume(Effect.fail(unavailable()));
           }
@@ -180,6 +182,7 @@ const decodeFailure = Schema.decodeUnknownOption(
   Schema.Struct({
     ok: Schema.Literal(false),
     reason: Schema.Literals(["size_limit", "timeout"]),
+    limit: Schema.optional(PlanningLimit),
   })
 );
 

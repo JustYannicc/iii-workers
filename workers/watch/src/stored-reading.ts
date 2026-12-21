@@ -48,9 +48,19 @@ export const verifyReading = (
   return sample;
 };
 
+export const PlanningLimit = Schema.Literals([
+  "capture_bytes",
+  "captures",
+  "accounts",
+  "windows",
+  "providers",
+  "inputs",
+  "heap",
+  "heap_flags",
+]);
 export class PlanTooLarge extends Schema.TaggedError<PlanTooLarge>()(
   "PlanTooLarge",
-  {}
+  { limit: Schema.optionalKey(PlanningLimit) }
 ) {}
 
 const pageSize = 128;
@@ -59,6 +69,38 @@ const captures = 45 * 1440;
 const minutes = 36 * 1440 + 15;
 const accountBudget = 40;
 const windowBudget = 80;
+
+const excess = (accounts: number, windows: number, count: number) => {
+  if (accounts > accountBudget * count) {
+    return "accounts";
+  }
+  if (windows > windowBudget * count) {
+    return "windows";
+  }
+  return null;
+};
+
+const observations = (sample: typeof RecordedMinute.Type) => {
+  const pattern = patternOf(sample);
+  return (
+    pattern ?? {
+      accounts: sample.routes.length,
+      windows: sample.routes.reduce((n, r) => n + r.windows.length, 0),
+    }
+  );
+};
+
+// Extrapolate the latest inventory at the regular cadence. The actual
+// reader still counts every extra capture and accepts what fits today.
+export const planningWarning = (
+  sample: typeof RecordedMinute.Type | undefined
+) => {
+  if (!sample) {
+    return null;
+  }
+  const { accounts, windows } = observations(sample);
+  return excess(accounts, windows, 1);
+};
 
 // Only inside the planner's repeatable-read snapshot. The primary key
 // orders extra observations as well as scheduled minutes. Reject an
@@ -69,7 +111,7 @@ export const planningReadings = (from: number, through: number) =>
     const names = yield* aliases;
     const layouts: LayoutCache = new Map();
     const history: (typeof RecordedMinute.Type)[] = [];
-    let routes = 0;
+    let accounts = 0;
     let windows = 0;
     let next = from;
     while (next <= through) {
@@ -84,26 +126,22 @@ export const planningReadings = (from: number, through: number) =>
         FROM watch_readings WHERE at_ms >= ${next} AND at_ms <= ${through}
         ORDER BY at_ms LIMIT ${pageSize}`;
       if (history.length + rows.length > captures) {
-        return yield* new PlanTooLarge();
+        return yield* new PlanTooLarge({ limit: "captures" });
       }
       for (const { at_ms, payload, proof } of rows) {
         if (payload === null || proof === null) {
-          return yield* new PlanTooLarge();
+          return yield* new PlanTooLarge({ limit: "capture_bytes" });
         }
         const sample = yield* Effect.try({
           try: () => verifyReading(names, { at_ms, payload, proof }, layouts),
           catch: invalidHistory,
         });
-        const pattern = patternOf(sample);
-        routes += pattern?.accounts ?? sample.routes.length;
-        windows +=
-          pattern?.windows ??
-          sample.routes.reduce((n, r) => n + r.windows.length, 0);
-        if (
-          routes > accountBudget * minutes ||
-          windows > windowBudget * minutes
-        ) {
-          return yield* new PlanTooLarge();
+        const current = observations(sample);
+        accounts += current.accounts;
+        windows += current.windows;
+        const limit = excess(accounts, windows, minutes);
+        if (limit) {
+          return yield* new PlanTooLarge({ limit });
         }
         history.push(sample);
         next = sample.at + 1;
