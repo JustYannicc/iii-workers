@@ -59,7 +59,17 @@ The machine supplies these values before the worker starts.
 - Set `POOLS_SOCKET` to an unused absolute path in a directory only the worker can write. The socket is created with mode 0660 and removed on shutdown.
 - Set `POOLS_PEER_UID` and `POOLS_PEER_GID` to the Gateway's decimal user and group ids. Use distinct dedicated non-root user ids and the same dedicated primary group with no other groups. See [unix-peer](https://github.com/JustYannicc/iii-workers/tree/main/packages/unix-peer) for socket directory permissions and mount requirements.
 - Supply the pool files, sockets, origin, backend and limits in [the team configuration](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/src/team/config.ts). Leave `POOL_LISTEN` and `GATEWAY_MODE` unset. `POOL_DRAIN_MS` defaults to 90000 and must be below 120000. See [vault recovery](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md) before replacing a writer.
-- Keep trace payloads disabled. The private listener returns HTTP 404 for Access and console requests.
+- Keep trace payloads disabled.
+
+## Identity routes
+
+The ordinary Gateway hands over the closed table of identity and administration routes in [managed-contract](https://github.com/JustYannicc/iii-workers/tree/main/packages/managed-contract/src/routes.ts) as it hands over model traffic. The worker checks each request again on its own: the exact request target, `POST`, one `Content-Type: application/json`, one `Content-Length` within the row's limit, no `Transfer-Encoding`, `Upgrade`, `Cookie`, `Origin`, `Sec-Fetch-Site` or `X-Api-Key`, and the row's bearer rule. It answers one request per connection and closes it.
+
+- Device sign-in (`/access/v1/device/start`, `/access/v1/device/poll`), keys (`/access/v1/keys/issue`, `/access/v1/keys/rotate`), `/access/v1/logout` and administrator sign-in (`/access/v1/admin/start`, `/access/v1/admin/complete`) go once through Access's owner-bound exchange. Access's answer passes on a 200; a refusal passes only as one of that row's fixed codes. Anything else answers `502 {"error":"outcome_unknown"}`, or `503 {"error":"managed_unavailable"}` when nothing reached Access.
+- `/access/v1/device/start` also has a worker-wide limit of 120 a minute, answering 429. Per-peer limits, connection caps and the failed-verification limit are the ordinary Gateway's.
+- `/access/v1/tools` and the administrator rows (`/access/v1/keys/list`, `/access/v1/keys/revoke`, everything under `/pool/v1/`) answer 404 until they are served.
+
+Each request writes one log line, `managed_access`, carrying the row number, status, duration and a fixed phase, and nothing of the request.
 
 ## Functions
 
