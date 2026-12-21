@@ -1,0 +1,36 @@
+name: Shared subscription admission
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  sidecar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/cliproxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Prepare dependencies
+        run: |
+          git rev-parse HEAD
+          go version
+          go mod download
+          go mod verify
+      - name: Vet sidecar
+        run: GOPROXY=off go vet ./...
+      - name: Run sidecar suite with race detection
+        run: GOPROXY=off go test -race -count=1 ./...
+      - name: Repeat concurrent admission and refresh tests
+        if: ${{ !cancelled() }}
+        run: GOPROXY=off go test -race -count=20 -run '^TestShared(ConcurrentAdmission|RefreshClaimAndCommit|OverlappingUsageReads)$' ./...
