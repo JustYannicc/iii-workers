@@ -14,6 +14,8 @@ import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
 import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
+import { startService } from "./managed-service.ts";
+import type { ManagedService } from "./managed-service.ts";
 import { serviceProbe } from "./readiness.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
@@ -133,11 +135,6 @@ export const admissionStatus = async (
   return stopped() ?? (available ? undefined : "access_unavailable");
 };
 
-export type ManagedService = (
-  runtime: StartedPoolRuntime,
-  config: Pick<TeamConfig, "database" | "renewMs">
-) => Effect.Effect<void>;
-
 export const runTeam = (
   config: TeamConfig,
   open: Opener,
@@ -169,9 +166,9 @@ export const runTeam = (
     const { router, proxy, outbox, token, access } = state;
     const { restored, available } = yield* state.activate(runtime);
     yield* Effect.forkScoped(state.tick);
-    if (service) {
-      yield* Effect.forkScoped(service(runtime, config));
-    }
+    const stopService = service
+      ? yield* startService(service, runtime, config)
+      : undefined;
     const context = yield* Effect.context<SqlClient.SqlClient>();
     const runPromise = Effect.runPromiseWith(context);
     const run = async <A, E>(
@@ -250,6 +247,7 @@ export const runTeam = (
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         status.draining = true;
+        stopService?.();
       }).pipe(Effect.andThen(outbox.beginDrain), Effect.andThen(runtime.drain))
     );
     return yield* Effect.raceFirst(

@@ -6,7 +6,6 @@ import { SqlClient } from "effect/sql";
 import type { ManagedService } from "gateway/managed";
 import { call } from "iii-effect";
 import { check, heldFor } from "iii-effect-adapters/generation";
-import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { evidenceBytes, evidencePut, EvidenceRefused } from "ledger/contracts";
 import {
@@ -115,7 +114,7 @@ export const issue = (
 
 type Config = Parameters<ManagedService>[1];
 interface Attempt {
-  readonly runtime: StartedPoolRuntime;
+  readonly runtime: Parameters<ManagedService>[0];
   readonly config: Config;
   readonly pending: Pending;
   readonly key: KeyObject;

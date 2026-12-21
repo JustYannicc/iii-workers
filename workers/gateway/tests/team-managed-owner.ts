@@ -10,6 +10,7 @@ import { TestClock } from "effect/testing";
 import { lookup } from "iii-effect-adapters/generation";
 
 import type { TeamConfig } from "../src/team/config.ts";
+import type { ManagedService } from "../src/team/managed-service.ts";
 import { runTeam, statusHolder } from "../src/team/runtime.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
 import { listen } from "./relay-fixtures.ts";
@@ -20,7 +21,8 @@ export const accessKey = () => randomBytes(32).toString("base64url");
 export const owner = (
   config: TeamConfig,
   vault: Effect.Success<typeof vaultFixture>,
-  generation: number
+  generation: number,
+  observation?: ManagedService
 ) =>
   Effect.gen(function* serveOwner() {
     const principal = {
@@ -76,7 +78,8 @@ export const owner = (
             Deferred.succeed(opened, door).pipe(Effect.andThen(Effect.never))
           ),
         status,
-        yield* References.CurrentLoggers
+        yield* References.CurrentLoggers,
+        observation
       ).pipe(
         Effect.scoped,
         Effect.provide(vault.backend),
