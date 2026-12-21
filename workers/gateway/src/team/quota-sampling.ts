@@ -10,6 +10,8 @@ import {
   captureUnavailable,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   keepsBalances,
+  coldCapability,
+  coldRoute,
 } from "watch/collector";
 
 import type { Capability } from "../proxy/client.ts";
@@ -37,6 +39,7 @@ export interface ExpectedQuotaSlot {
 type SampledCapability = Capability & { readonly observedAt?: number };
 interface Inputs {
   readonly requireCapabilityTimes?: boolean;
+  readonly balanceCurrent?: (route: Route, at: number) => boolean;
   readonly validAt?: (at: number) => boolean;
   readonly expected: Effect.Effect<
     readonly ExpectedQuotaSlot[] | undefined,
@@ -144,7 +147,7 @@ export const inertRoute = (route: Route) =>
 type Model = ExpectedQuotaSlot["models"][number];
 const modelMatches =
   (
-    row: Capability,
+    row: SampledCapability,
     enabled: ReadonlySet<Route>,
     binding: ExpectedQuotaSlot["binding"]
   ) =>
@@ -157,6 +160,9 @@ const modelMatches =
       enabled.has(route) !== want.eligible
     ) {
       return false;
+    }
+    if (coldCapability(row)) {
+      return coldRoute(route);
     }
     if (row.status === "unsupported") {
       return inertRoute(route);
@@ -184,7 +190,7 @@ const modelMatches =
 export const completeInventory = (
   expected: readonly ExpectedQuotaSlot[],
   routes: readonly Route[],
-  capabilities: readonly Capability[],
+  capabilities: readonly SampledCapability[],
   enabled: readonly Route[]
 ) => {
   const accounts = Map.groupBy(routes, (route) => route.account);
@@ -271,10 +277,11 @@ export const sampleQuota = (
       capabilitiesCurrent(readAt, at) &&
       (source.requireCapabilityTimes !== true ||
         capabilities.every(
-          ({ observedAt }) =>
-            observedAt !== undefined &&
-            observedAt > 0 &&
-            capabilitiesCurrent(observedAt, at)
+          (row) =>
+            coldCapability(row) ||
+            (row.observedAt !== undefined &&
+              row.observedAt > 0 &&
+              capabilitiesCurrent(row.observedAt, at))
         )) &&
       (validAt?.(at) ?? true);
     yield* sql.withTransaction(
@@ -310,7 +317,8 @@ export const sampleQuota = (
           capabilities,
           cadence,
           current,
-          readAt
+          readAt,
+          source.balanceCurrent
         );
         yield* check(token);
       })

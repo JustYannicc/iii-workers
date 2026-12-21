@@ -36,6 +36,7 @@ import {
   checkRestartGrants,
   checkWriterClaimWithoutCreate,
 } from "./setup-restart.ts";
+import { checkSampling } from "./setup-sampling.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "pool-db-"));
 const pool = "example";
@@ -259,6 +260,7 @@ const proof = async (port: number, username: string, password: string) => {
       }
     )
   );
+  await checkSampling(db, username, token, dir, key);
   await checkAuditGrants(db, token, dir);
   await query(
     "pool_watch",

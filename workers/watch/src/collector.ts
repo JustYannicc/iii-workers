@@ -104,6 +104,45 @@ export const captureUnavailable = (token: Generation, cadence?: Cadence) =>
 export const keepsBalances = (status: string) =>
   status === "connected" || status === "not_rotated";
 
+// Zero is the explicit absence of evidence before the first observation.
+// It can neither establish a disconnect nor confirm recovery.
+export const coldCapability = (row: Capability) =>
+  row.observedAt === 0 &&
+  row.method === "unavailable" &&
+  row.status === "unavailable";
+
+export const coldRoute = (route: Route) =>
+  !route.connected &&
+  !route.healthy &&
+  route.observedAt === 0 &&
+  (route.billing === "metered" ||
+    (route.windows.length === 0 && route.quotaScope === undefined));
+
+const validTime = (
+  row: Capability,
+  at: number,
+  routes: readonly Route[],
+  checked: boolean
+) => {
+  if (row.observedAt === undefined) {
+    return !checked;
+  }
+  if (checked && coldCapability(row)) {
+    return routes.every(
+      (route) =>
+        row.provider !== route.provider ||
+        row.account !== route.account ||
+        coldRoute(route)
+    );
+  }
+  return (
+    Number.isSafeInteger(row.observedAt) &&
+    row.observedAt > 0 &&
+    row.observedAt <= at &&
+    at - row.observedAt < DEFAULT_MAX_SAMPLE_GAP_MS
+  );
+};
+
 const isUnmeasured = Schema.is(UnmeasuredProvider);
 
 // Count each pinned slot once, even when all its models are restricted.
@@ -160,7 +199,8 @@ export const capture = (
   capabilities: readonly Capability[],
   cadence?: Cadence,
   validAt?: (at: number) => boolean,
-  capabilitiesAt?: number
+  capabilitiesAt?: number,
+  balanceCurrent?: (route: Route, at: number) => boolean
 ) =>
   Effect.gen(function* recordMinute() {
     const names = yield* aliases;
@@ -170,12 +210,7 @@ export const capture = (
     if (
       (validAt !== undefined && !validAt(at)) ||
       capabilities.some(
-        ({ observedAt }) =>
-          observedAt !== undefined &&
-          (!Number.isSafeInteger(observedAt) ||
-            observedAt <= 0 ||
-            observedAt > at ||
-            at - observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS)
+        (row) => !validTime(row, at, routes, balanceCurrent !== undefined)
       ) ||
       (capabilitiesAt !== undefined &&
         !(
@@ -196,6 +231,12 @@ export const capture = (
     ) {
       return yield* invalidHistory();
     }
+    // All models of a slot share its capability and quota evidence.
+    const stale = new Set(
+      routes.flatMap((route) =>
+        balanceCurrent?.(route, at) === false ? [route.account] : []
+      )
+    );
     const available = routes.flatMap((route) => {
       if (route.restriction !== null || route.inactive === true) {
         return [];
@@ -204,21 +245,25 @@ export const capture = (
       if (state === undefined) {
         return [];
       }
-      if (state === "connected") {
+      if (state === "connected" && !stale.has(route.account)) {
         return [{ ...route, unavailable: false }];
       }
+      const capability = capabilities.find(
+        (row) =>
+          row.account === route.account && row.provider === route.provider
+      );
       return [
         {
           ...route,
-          connected: false,
+          connected:
+            state === "connected" ||
+            (capability?.observedAt !== undefined &&
+              capability.status === "unknown_quota" &&
+              route.connected),
           healthy: false,
-          observedAt:
-            capabilities.find(
-              (row) =>
-                row.account === route.account && row.provider === route.provider
-            )?.observedAt ?? stateAt,
+          observedAt: capability?.observedAt ?? stateAt,
           windows: [],
-          unavailable: state === "unavailable",
+          unavailable: state !== "disconnected",
         },
       ];
     });

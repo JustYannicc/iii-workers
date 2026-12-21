@@ -16,7 +16,7 @@ import { idleProbe } from "./idle-probe.ts";
 import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { startService } from "./managed-service.ts";
-import type { ManagedService } from "./managed-service.ts";
+import type { PoolService } from "./managed-service.ts";
 import { serviceProbe } from "./readiness.ts";
 import { toolGate } from "./tool-gate.ts";
 import type { DoorOptions } from "./transport.ts";
@@ -143,7 +143,7 @@ export const runTeam = (
   open: Opener,
   status: StatusHolder,
   loggers: Loggers,
-  service?: ManagedService<TeamConfig>
+  service?: PoolService
 ) =>
   Effect.gen(function* manageTeam() {
     const ready = yield* Deferred.make<Recovered>();
@@ -285,7 +285,7 @@ export const managedLayer = <C extends TeamConfig>(
   read: (env: NodeJS.ProcessEnv) => C,
   opener: (config: C) => Opener,
   status: StatusHolder,
-  service?: ManagedService<TeamConfig>
+  service?: PoolService
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* managed() {

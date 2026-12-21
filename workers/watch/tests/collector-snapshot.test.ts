@@ -17,6 +17,7 @@ import {
   initialize,
   readings,
 } from "../src/collector.ts";
+import { monitorReadings } from "../src/monitor-readings.ts";
 import { pageStatus } from "../src/page-status.ts";
 
 test("a passive round keeps each slot's evidence time through the Health view", async ({
@@ -117,6 +118,98 @@ test("a passive round keeps each slot's evidence time through the Health view", 
           .providers,
         []
       );
+
+      // A cold slot and a fresh connection with stale balances both
+      // pause recovery. Neither can establish a disconnect.
+      const tick = (cold: boolean, staleBalance: boolean, timeout: boolean) => {
+        const second = timeout ? "unknown_quota" : "connected";
+        return capture(
+          routes.map((route, index) => ({
+            ...route,
+            ...(index === 0 &&
+              cold && { connected: false, healthy: false, observedAt: 0 }),
+            ...(index === 1 && timeout && { healthy: false }),
+          })),
+          { streams: [], charges: [] },
+          routes.map(({ provider, account }, index) => ({
+            provider,
+            account,
+            status:
+              [cold ? "unavailable" : "connected", second, "connected"][
+                index
+              ] ?? "connected",
+            method: index === 0 && cold ? "unavailable" : "loopback",
+            observedAt: index === 0 && cold ? 0 : at,
+          })),
+          "regular",
+          undefined,
+          at,
+          (route) => !staleBalance || route.account !== "two"
+        );
+      };
+      for (const [index, timeout] of [false, true].entries()) {
+        const now = at + 2 + index;
+        yield* TestClock.setTime(now);
+        yield* tick(true, !timeout, timeout);
+        const sample = yield* readings(now, now);
+        const rows = sample[0]?.routes;
+        assert.equal(rows?.length, 3);
+        assert.deepEqual(
+          rows?.map((r) => [
+            r.connected,
+            r.healthy,
+            r.unavailable === true,
+            r.observedAt,
+            r.windows.length,
+          ]),
+          [
+            [false, false, true, 0, 0],
+            [true, false, true, at, 0],
+            [true, true, false, at - 50, 0],
+          ]
+        );
+        const monitor = monitorReadings(sample, now);
+        assert.equal(monitor.routes.length, 1);
+        assert.equal(monitor.status.providers[0]?.state, "stale");
+        const [provider] = pageStatus({
+          history: sample,
+          now,
+          incidents: [],
+        }).providers;
+        assert.equal(provider?.paid, 3);
+        assert.equal(provider?.healthy, 1);
+      }
+      yield* TestClock.setTime(at + 4);
+      yield* tick(false, false, false);
+      const recovered = yield* readings(at + 4, at + 4);
+      assert.equal(
+        pageStatus({ history: recovered, now: at + 4, incidents: [] })
+          .providers[0]?.healthy,
+        3
+      );
+      const cold = [
+        {
+          provider: "alpha",
+          account: "one",
+          status: "unavailable",
+          method: "unavailable",
+          observedAt: 0,
+        },
+      ];
+      for (const [index, check] of [undefined, () => true].entries()) {
+        const now = at + 5 + index;
+        yield* TestClock.setTime(now);
+        yield* capture(
+          routes,
+          { streams: [], charges: [] },
+          cold,
+          "regular",
+          undefined,
+          at,
+          check
+        );
+        assert.equal((yield* readings(now, now))[0]?.unavailable, true);
+      }
     }).pipe(Effect.provide(Layer.merge(live, TestClock.layer())))
   );
 });

@@ -236,6 +236,7 @@ const healthReports = (
       for (const file of [
         env.POOLS_EXPECTED_INVENTORY_FILE,
         env.POOL_WATCH_ALIAS_FILE,
+        env.POOLS_SAMPLER_DATABASE_URL_FILE,
       ]) {
         if (file === undefined) {
           continue;
@@ -322,6 +323,7 @@ const healthReports = (
       env.POOLS_EXPECTED_INVENTORY_FILE !== undefined && {
         expectedInventoryFile: env.POOLS_EXPECTED_INVENTORY_FILE,
         watchAliasFile: env.POOL_WATCH_ALIAS_FILE,
+        samplerDatabaseFile: env.POOLS_SAMPLER_DATABASE_URL_FILE,
       }),
     auditHealth: report("POOL_AUDIT_HEALTH"),
     usageHealth: report("POOL_USAGE_HEALTH"),

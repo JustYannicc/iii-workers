@@ -168,3 +168,25 @@ test("gateway capability evidence expires at Watch's sample gap", () => {
   assert.ok(capabilitiesCurrent(readAt, expiresAt - 1));
   assert.ok(!capabilitiesCurrent(readAt, expiresAt));
 });
+
+test("only an empty, unconnected subscription can lack its first capability time", () => {
+  const cold = {
+    ...capability,
+    status: "unavailable",
+    method: "unavailable",
+    observedAt: 0,
+  } as const;
+  const empty = {
+    ...route,
+    observedAt: 0,
+    connected: false,
+    healthy: false,
+    windows: [],
+  };
+  const acceptsCold = (r: Route) => completeInventory([slot], [r], [cold], [r]);
+  assert.ok(acceptsCold(empty));
+  assert.ok(!acceptsCold({ ...empty, observedAt: 1 }));
+  assert.ok(!acceptsCold({ ...empty, connected: true }));
+  assert.ok(!acceptsCold({ ...empty, healthy: true }));
+  assert.ok(!acceptsCold({ ...empty, windows: route.windows }));
+});

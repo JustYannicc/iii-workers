@@ -85,7 +85,9 @@ export const draftInventory = async (
   );
   const now = Date.now();
   if (
-    !capabilities.every((row) => capabilitiesCurrent(row.observedAt, now)) ||
+    !capabilities.every(
+      (row) => row.observedAt > 0 && capabilitiesCurrent(row.observedAt, now)
+    ) ||
     !matchesInventory(slots, routes, false)
   ) {
     throw incomplete();
