@@ -5,7 +5,8 @@ import struct
 import tempfile
 import unittest
 
-from managed import app_release
+from managed import app_release, check_runtime
+from unittest.mock import patch
 
 
 class ManagedApplicationStaging(unittest.TestCase):
@@ -57,6 +58,24 @@ class ManagedApplicationStaging(unittest.TestCase):
         (inputs / "DEPENDENCY-NOTICES.txt").write_text("Synthetic notices\n")
         return inputs
 
+    def check_common_runtime(self, context, dockerfile):
+        self.assertEqual((context / "check_runtime.py").read_bytes(), Path(check_runtime.__file__).read_bytes())
+        self.assertIn("/usr/bin/python3 -IBS /check_runtime.py", dockerfile)
+
+    def test_missing_library_named_before_node_start(self):
+        for library in ("libatomic.so.1", "libstdc++.so.6", "libgcc_s.so.1"):
+            def load(name):
+                if name == library:
+                    raise OSError("private loader output")
+            with self.subTest(library=library), patch("platform.machine", return_value="aarch64"), \
+                    patch.object(check_runtime.sys, "version_info", (3, 12)), \
+                    patch("ctypes.CDLL", side_effect=load), patch("subprocess.check_output") as node:
+                with self.assertRaises(SystemExit) as error:
+                    check_runtime.check_runtime()
+                self.assertIn(library, str(error.exception))
+                self.assertNotIn("private", str(error.exception))
+                node.assert_not_called()
+
     def test_workers_stage_with_single_runtime_arg_and_gateway_ui(self):
         for name in sorted(app_release.WORKERS):
             with self.subTest(worker=name):
@@ -65,6 +84,7 @@ class ManagedApplicationStaging(unittest.TestCase):
                 app_release.stage_worker(context, self.workers, name)
                 dockerfile = (context / "Dockerfile").read_text()
                 self.assertIn("FROM ${RUNTIME}", dockerfile)
+                self.check_common_runtime(context, dockerfile)
                 self.assertNotIn("${{RUNTIME}}", dockerfile)
                 self.assertIn('chown root:root "$dir"; chmod 0755 "$dir"', dockerfile)
                 self.assertEqual((context / "dist/index.js").read_bytes(),
@@ -102,6 +122,7 @@ class ManagedApplicationStaging(unittest.TestCase):
         dockerfile = (context / "Dockerfile").read_text()
         self.assertIn("FROM ${RUNTIME}", dockerfile)
         self.assertNotIn("${{RUNTIME}}", dockerfile)
+        self.check_common_runtime(context, dockerfile)
         self.assertNotIn("start-proxy.sh", dockerfile)
         self.assertIn('ENTRYPOINT ["/usr/bin/python3", "-IBS", "/opt/pool/run_socket.py", "proxy"]', dockerfile)
         self.assertIn("POOL_PROXY_SNAPSHOT", (context / "pool-proxy").read_bytes().decode("latin-1"))

@@ -125,6 +125,9 @@ class ManagedEngine(unittest.TestCase):
         self.assertTrue((project / "workers/keeper/dist/index.js").is_file())
         self.assertTrue((self.context / "iii").stat().st_mode & 0o111)
         self.assertIn("ARG RUNTIME", (self.context / "Dockerfile").read_text())
+        self.assertEqual((self.context / "check_runtime.py").read_bytes(),
+                         (engine_release.HERE / "check_runtime.py").read_bytes())
+        self.assertIn("/usr/bin/python3 -IBS /check_runtime.py", (self.context / "Dockerfile").read_text())
         self.assertTrue((self.context / "engine_start.py").is_file())
         self.assertEqual({p.name.split("-", 1)[0] for p in self.image_packages.iterdir()},
                          {"cron", "secrets", "state"})

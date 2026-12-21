@@ -234,5 +234,6 @@ def stage_engine(
     _mkdir(image_home, 0o700)
     seed(image_home, project, (archives, receipts), "linux", "arm64")
     assemble.copy(iii, context / "iii", executable=True)
+    assemble.copy(HERE / "check_runtime.py", context / "check_runtime.py")
     assemble.copy(HERE / "Engine.Dockerfile", context / "Dockerfile")
     assemble.copy(HERE / "engine_start.py", context / "engine_start.py", executable=True)

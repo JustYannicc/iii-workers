@@ -1,15 +1,12 @@
 ARG RUNTIME
 FROM ${RUNTIME}
 USER root
+RUN --network=none --mount=type=bind,source=check_runtime.py,target=/check_runtime.py /usr/bin/python3 -IBS /check_runtime.py
 COPY --chmod=0555 iii /usr/local/bin/iii
 COPY --chmod=0555 engine_start.py /opt/pool/engine_start.py
 COPY --chown=10001:10001 project/ /opt/pool/project/
 COPY --chown=10001:10001 image-home/ /opt/pool/image-home/
 RUN set -eu; \
-    test "$(uname -m)" = aarch64; \
-    test "$(node --version)" = v26.15.0; \
-    /usr/bin/python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 10))'; \
-    test -s /etc/ssl/certs/ca-certificates.crt; \
     cli="$(tailscale version)"; daemon="$(tailscaled --version)"; \
     test -n "$cli" && test "${cli%%[[:space:]]*}" = "${daemon%%[[:space:]]*}" || exit 1; \
     chmod 0755 /opt /opt/pool; \
