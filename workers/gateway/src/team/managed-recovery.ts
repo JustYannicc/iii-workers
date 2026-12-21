@@ -23,6 +23,7 @@ import { activeDispatches, inventoryDeadlineMs } from "./dispatch-attempt.ts";
 import { wireGrants } from "./grant-wiring.ts";
 import type { GrantWiring } from "./grant-wiring.ts";
 import { usageReporter } from "./health-file.ts";
+import { ScheduledProbe } from "./idle-probe.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
 import { UsageStorageMismatch } from "./usage-storage.ts";
@@ -111,6 +112,36 @@ export const usageMaintenance = (
   return { drain, ledger, tick, weekTick };
 };
 
+// The last cancelled reader may still be cleaning up when the timer
+// joins. Recheck the lease in the new source after that wait, then check
+// the local fence synchronously with opening the socket.
+export const managedInventory = (
+  proxy: Pick<ReturnType<typeof proxyClient>, "inventory">,
+  slots: TeamConfig["slots"],
+  lease: Effect.Effect<void, unknown>
+) =>
+  shareInventory(
+    Effect.gen(function* readInventory() {
+      const current = yield* ScheduledProbe;
+      if (current) {
+        yield* lease;
+      }
+      return yield* Effect.tryPromise({
+        try: async (signal) => {
+          if (current && !current()) {
+            throw unavailable();
+          }
+          const routes = await proxy.inventory(signal);
+          if (!matchesInventory(slots, routes, false)) {
+            throw unavailable();
+          }
+          return routes;
+        },
+        catch: unavailable,
+      });
+    }).pipe(Effect.timeout(inventoryDeadlineMs))
+  );
+
 export const recover = (
   config: TeamConfig,
   token: Generation,
@@ -128,20 +159,7 @@ export const recover = (
       ...proxyClient(config.proxySocket, key, config.slots),
       active: activeDispatches(),
     };
-    // Only concurrent readers share a probe. Even the next dispatch check
-    // must ask the sidecar again, including after a failed or cancelled read.
-    const inventory = shareInventory(
-      Effect.tryPromise({
-        try: async (signal) => {
-          const routes = await proxy.inventory(signal);
-          if (!matchesInventory(config.slots, routes, false)) {
-            throw unavailable();
-          }
-          return routes;
-        },
-        catch: unavailable,
-      }).pipe(Effect.timeout(inventoryDeadlineMs))
-    );
+    const inventory = managedInventory(proxy, config.slots, local);
     const routerOptions = { pool: config.pool, generation: token.generation };
     // Before routing initializes: it reads the grant store's feed then.
     const grants = yield* wireGrants(token, {

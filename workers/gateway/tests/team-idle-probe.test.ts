@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { Clock, Deferred, Effect, Fiber } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
+import { testLayer } from "iii-effect";
+import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
 
-import { shareInventory } from "../src/routing/router.ts";
+import { routerWithStore, shareInventory } from "../src/routing/router.ts";
 import { idleProbe, nextProbe } from "../src/team/idle-probe.ts";
+import { managedInventory } from "../src/team/managed-recovery.ts";
+import { replayStore } from "./routing-shadow.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { owner } from "./team-managed-owner.ts";
 import { postgres } from "./team-postgres.ts";
@@ -19,14 +23,12 @@ const live = {
   run: <A, E, R>(body: Effect.Effect<A, E, R>) => body,
 };
 
-test("a lease starts cold, probes at :35 and skips missed minutes and recent reads", async () => {
+test("a lease starts cold, probes at :35 and skips only missed minutes", async () => {
   await Effect.runPromise(
     Effect.gen(function* exercise() {
       const observed: number[] = [];
-      let completed: number | undefined;
       const ledger = { healthy: false };
       const inventory = {
-        lastSuccessAt: () => completed,
         read: Effect.gen(function* read() {
           observed.push(yield* Clock.currentTimeMillis);
           if (observed.length === 1) {
@@ -48,12 +50,10 @@ test("a lease starts cold, probes at :35 and skips missed minutes and recent rea
       assert.deepEqual(observed, [100]);
       yield* TestClock.setTime(154_999);
       assert.deepEqual(observed, [100, 35_000]);
-      completed = 140_001;
       yield* TestClock.setTime(155_000);
-      assert.deepEqual(observed, [100, 35_000]);
-      completed = 200_000;
+      assert.deepEqual(observed, [100, 35_000, 155_000]);
       yield* TestClock.setTime(215_000);
-      assert.deepEqual(observed, [100, 35_000, 215_000]);
+      assert.deepEqual(observed, [100, 35_000, 155_000, 215_000]);
       yield* Fiber.interrupt(task);
       assert.equal(nextProbe(35_000), 95_000);
     }).pipe(Effect.provide(TestClock.layer()))
@@ -82,7 +82,6 @@ test.each(["expired", "draining", "lost"])(
           idleProbe(
             runtime,
             {
-              lastSuccessAt: () => 1,
               read: Effect.sync(() => {
                 calls += 1;
               }),
@@ -176,5 +175,167 @@ test("a newly activated managed writer reads inventory without a client request"
         await arrived.promise;
       });
     }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test.each(["draining", "expired", "takeover", "current"])(
+  "a scheduled replacement rechecks a %s writer after the cancelled read cleans up",
+  async (state) => {
+    await Effect.runPromise(
+      Effect.gen(function* exercise() {
+        let calls = 0;
+        let checks = 0;
+        let changed = false;
+        const cleaned = yield* Deferred.make<undefined>();
+        const cleaning = yield* Deferred.make<undefined>();
+        const finished = yield* Deferred.make<undefined>();
+        const lease = Effect.suspend(() => {
+          checks += 1;
+          return changed && state === "takeover"
+            ? Effect.fail("lost")
+            : Effect.void;
+        });
+        const transport = managedInventory(
+          {
+            inventory: async () => {
+              calls += 1;
+              return await Promise.resolve([route]);
+            },
+          },
+          [
+            {
+              account: route.account,
+              provider: route.provider,
+              service: false,
+              inactive: false,
+            },
+          ],
+          lease
+        );
+        let first = true;
+        // Hold the cancelled detached reader in its finalizer, so the
+        // scheduled reader must subscribe before it can start a new read.
+        const shared = shareInventory(
+          Effect.suspend(() => {
+            if (!first) {
+              return transport.read;
+            }
+            first = false;
+            return Effect.never.pipe(
+              Effect.ensuring(
+                Deferred.succeed(cleaning, undefined).pipe(
+                  Effect.andThen(Deferred.await(cleaned))
+                )
+              )
+            );
+          })
+        );
+        const old = yield* Effect.forkChild(shared.read, {
+          startImmediately: true,
+        });
+        old.interruptUnsafe();
+        yield* Deferred.await(cleaning);
+        const task = yield* Effect.forkChild(
+          idleProbe(
+            {
+              ...live,
+              fresh: () => !(changed && state === "expired"),
+              run: <A, E, R>(body: Effect.Effect<A, E, R>) =>
+                body.pipe(
+                  Effect.ensuring(Deferred.succeed(finished, undefined))
+                ),
+            },
+            shared,
+            () => changed && state === "draining",
+            { healthy: true },
+            new Set()
+          ),
+          { startImmediately: true }
+        );
+        assert.equal(checks, 0);
+        changed = true;
+        yield* Deferred.succeed(cleaned, undefined);
+        yield* Deferred.await(finished);
+        yield* Fiber.interrupt(task);
+        assert.equal(checks, 1);
+        const expected = state === "current" ? 1 : 0;
+        assert.equal(calls, expected);
+        // Ordinary reads and fair admission use the same source without
+        // the scheduler's extra lease check, even after a failed handoff.
+        yield* transport.read;
+        yield* transport.join((ready) => {
+          assert.equal(ready(), false);
+        });
+        assert.equal(checks, 1);
+        assert.equal(calls, expected + 2);
+      })
+    );
+  }
+);
+
+test("discovery, admission and dispatch have no scheduled start guard", async () => {
+  const user = {
+    caller: "caller",
+    credential: "credential",
+    team: "team",
+    admin: false,
+    entitlements: [],
+    expiresAt: route.observedAt + 3000,
+    maxConcurrent: 1,
+  };
+  let reads = 0;
+  const inventory = managedInventory(
+    {
+      inventory: async () => {
+        reads += 1;
+        return await Promise.resolve([route]);
+      },
+    },
+    [
+      {
+        account: route.account,
+        provider: route.provider,
+        inactive: false,
+        service: false,
+      },
+    ],
+    Effect.die("unexpected scheduled check")
+  );
+  const options = {
+    ...configFor("/unused"),
+    generation: 1,
+    key: Redacted.make("synthetic"),
+    check: Effect.void,
+    inventory: inventory.read,
+    joinInventory: inventory.join,
+  };
+  const router = routerWithStore(options, replayStore(options));
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      yield* TestClock.setTime(route.observedAt);
+      yield* router.discover(user);
+      assert.equal(reads, 1);
+      const ticket = yield* router.admit(
+        {
+          principal: user,
+          verify: Effect.succeed(user),
+          provider: route.provider,
+          model: route.model,
+          estimate: { requests: 1, tokens: 5, micros: 10 },
+        },
+        () => Effect.void
+      );
+      assert.equal(reads, 2);
+      yield* router.checkDispatch(ticket, user, route.model);
+      assert.equal(reads, 3);
+      yield* router.finish(ticket, { kind: "completed" });
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          TestClock.layer(),
+          sqlLayer().pipe(Layer.provide(testLayer()))
+        )
+      )
+    )
   );
 });
