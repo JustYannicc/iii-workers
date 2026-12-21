@@ -18,6 +18,7 @@ import type { Seal, Turn } from "ledger/contracts";
 import { day, record, retentionTime } from "ledger/ingest";
 
 import { openOutbox } from "../src/team/outbox.ts";
+import { proveTakeover } from "./live-takeover.ts";
 
 const port = Number(process.env.OUTBOX_TEST_PORT);
 const password = process.env.OUTBOX_TEST_PASSWORD;
@@ -164,6 +165,7 @@ const program = Effect.gen(function* proveUsage() {
   assert.equal(yield* recovered.flush, 0);
   assert.equal(yield* recovered.expiredPending, true);
   yield* release(replacement);
+  yield* proveTakeover;
 });
 await Effect.runPromise(program.pipe(Effect.provide(pg)));
 
