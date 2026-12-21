@@ -65,6 +65,23 @@ export const Publishing = Context.Reference<Evidence | null>(
   { defaultValue: () => null }
 );
 
+// A fresh capture can include older counters. Expire advice at the
+// earliest point that any supporting reading would stop being current.
+export const guidanceExpiry = (capture: number, routes: Reading["routes"]) => {
+  let until = capture + DEFAULT_MAX_SAMPLE_GAP_MS;
+  for (const route of routes) {
+    until = Math.min(until, route.observedAt + DEFAULT_MAX_SAMPLE_GAP_MS);
+    for (const window of route.windows) {
+      until = Math.min(
+        until,
+        window.observedAt + DEFAULT_MAX_SAMPLE_GAP_MS,
+        window.resetAt ?? until
+      );
+    }
+  }
+  return until;
+};
+
 // Only new monitor decisions can enter the delivery queue. Never interpret
 // free text, including older incident details, as a notification.
 export const projectNotice = (input: {
@@ -90,6 +107,7 @@ export const projectNotice = (input: {
     const { capture, now, projection, routes } = evidence;
     const capacity =
       kind === "capacity" && action !== "recovered" && capture !== null;
+    const evidenceRoutes = routes.filter((r) => r.provider === name);
     const plan = projection.stages[0]?.providers.find(
       (p) => p.provider === name
     );
@@ -108,14 +126,8 @@ export const projectNotice = (input: {
         additional > 0
           ? additional
           : null,
-      guidanceUntil: capacity ? capture + DEFAULT_MAX_SAMPLE_GAP_MS : null,
-      reset: capacity
-        ? calendarResetAt(
-            routes.filter((r) => r.provider === name),
-            capture,
-            now
-          )
-        : null,
+      guidanceUntil: capacity ? guidanceExpiry(capture, evidenceRoutes) : null,
+      reset: capacity ? calendarResetAt(evidenceRoutes, capture, now) : null,
     } satisfies typeof Notice.Type;
   });
 
