@@ -120,11 +120,19 @@ export const Services = ({
   refused: NonNullable<Snapshot["refused_registrations"]>;
   render: (suite: SuiteRow, start: Start, secondary: boolean) => ReactNode;
   onStart: Start;
-  renderMcp: (service: McpServiceShown, onStart: () => void) => ReactNode;
+  renderMcp: (service: McpServiceShown, onStart: () => () => void) => ReactNode;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
 }) => {
   const [tab, setTab] = useState<Tab>("all");
-  const [lastMcpStart, setLastMcpStart] = useState<string>();
+  const [lastMcpStart, setLastMcpStart] = useState<{ id: string }>();
+  const startMcp = (id: string) => {
+    // A late success belongs to that click, even if the same service was tried again.
+    const attempt = { id };
+    setLastMcpStart(attempt);
+    return () => {
+      setLastMcpStart((current) => (current === attempt ? undefined : current));
+    };
+  };
   // A new waiting account can change tabs. Keep Continue and Reopen where the person clicked.
   const [keep, setKeep] = useState<ReadonlyMap<string, string>>(new Map());
   const [selected, setSelected] = useState<number>();
@@ -182,10 +190,13 @@ export const Services = ({
   // without counting an unavailable service as available.
   const moved =
     lastMcpStart === undefined ||
-    under[tab].some((row) => row.mcp.some((entry) => entry.id === lastMcpStart))
+    under[tab].some((row) =>
+      row.mcp.some((entry) => entry.id === lastMcpStart.id)
+    )
       ? undefined
       : services?.find(
-          (entry) => entry.id === lastMcpStart && entry.takes === "mcp_client"
+          (entry) =>
+            entry.id === lastMcpStart.id && entry.takes === "mcp_client"
         );
   return (
     <Card>
@@ -263,9 +274,7 @@ export const Services = ({
                             renderStep(step, row.suites.length + index > 0)
                           )}
                           {row.mcp.map((entry): ReactNode =>
-                            renderMcp(entry, () => {
-                              setLastMcpStart(entry.id);
-                            })
+                            renderMcp(entry, () => startMcp(entry.id))
                           )}
                           {row.apps.map((app) => (
                             <AppConnection app={app} key={app.worker} />
