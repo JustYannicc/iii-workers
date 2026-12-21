@@ -15,10 +15,12 @@ import {
 import { proxyClient } from "../proxy/client.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { liveHolds } from "../routing/drain.ts";
+import { anyExclusion } from "../routing/exclusions.ts";
 import { makeRouter } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
 import type { TeamConfig } from "./config.ts";
-import { requireNoGrantStore } from "./grant-recovery.ts";
+import { wireGrants } from "./grant-wiring.ts";
+import type { GrantWiring } from "./grant-wiring.ts";
 import { usageReporter } from "./health-file.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
@@ -27,14 +29,22 @@ export class TeamUnavailable extends Data.TaggedError("TeamUnavailable") {}
 const unavailable = () => new TeamUnavailable();
 
 // The journal uses the lease pool. The router must read that same pool
-// and own the generation whose active turns the vault waits for.
+// and own the generation whose active turns the vault waits for. With a
+// grant store, Watch's feed joins it: either one failing refuses routing.
 export const managedExclusions = (
   token: Generation,
-  options: Pick<RouterOptions, "pool" | "generation">
+  options: Pick<RouterOptions, "pool" | "generation">,
+  grants?: GrantWiring["feed"]
 ) =>
   token.pool === options.pool && token.generation === options.generation
     ? Effect.succeed(
-        requireReadCommitted.pipe(Effect.andThen(journalExclusions(options)))
+        requireReadCommitted.pipe(
+          Effect.andThen(
+            grants === undefined
+              ? journalExclusions(options)
+              : anyExclusion(journalExclusions(options), grants)
+          )
+        )
       )
     : Effect.fail(unavailable());
 
@@ -59,8 +69,16 @@ export const recover = (config: TeamConfig, token: Generation) =>
       catch: unavailable,
     }).pipe(Effect.timeout(10_000));
     const routerOptions = { pool: config.pool, generation: token.generation };
-    const grantExclusions = yield* managedExclusions(token, routerOptions);
-    yield* requireNoGrantStore;
+    // Before routing initializes: it reads the grant store's feed then.
+    const grants = yield* wireGrants(token, {
+      accounts: config.accounts,
+      drainMs: config.drainMs,
+    });
+    const grantExclusions = yield* managedExclusions(
+      token,
+      routerOptions,
+      grants.feed
+    );
     // accountAudit runs initializeAdminAuditInTransaction under this lease
     // before either the router or the vault can record a change.
     const audit = yield* accountAudit(token, {
@@ -69,7 +87,7 @@ export const recover = (config: TeamConfig, token: Generation) =>
       drainMs: config.drainMs,
     });
     const router = makeRouter({
-      admissionCheck: requireNoGrantStore,
+      ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
       grantExclusions,
       inactiveAccounts: config.inactiveAccounts,
       ...routerOptions,
@@ -82,6 +100,7 @@ export const recover = (config: TeamConfig, token: Generation) =>
       pinMs: config.pinMs,
     });
     yield* router.initialize;
+    yield* grants.recover;
     yield* router.recover;
     const egress = yield* serveEgress({
       ...config.egress,
@@ -132,11 +151,14 @@ export const recover = (config: TeamConfig, token: Generation) =>
             ),
           run: runtime.run,
         });
-        const restored = requireNoGrantStore.pipe(
+        const restored = grants.restored.pipe(
           Effect.timeout(1000),
           Effect.andThen(vaultProbe(config.slots, proxy, router, verify)),
           Effect.orElseSucceed(() => false)
         );
+        // Forked before runTeam adds its drain finalizer, which therefore
+        // runs first: a planned drain waits for a sweep in progress.
+        yield* Effect.forkScoped(grants.sweep(runtime));
         return {
           restored,
           available: serviceProbe(restored, access, runtime.isStopped),

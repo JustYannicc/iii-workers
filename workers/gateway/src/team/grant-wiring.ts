@@ -1,0 +1,98 @@
+// The managed runtime's side of Watch's grant coordinator. Managed mode only:
+// the ordinary Gateway's entry (src/index.ts) must never reach this module,
+// since it brings Watch's grant code into the bundle.
+import { Clock, Effect } from "effect";
+import type { SqlClient } from "effect/sql";
+import { fenced } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
+import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
+import { privateSql } from "iii-effect-adapters/private-sql";
+import {
+  migrateGrantStore,
+  recoverGrantAttempts,
+  sweepGrantDrains,
+  watchExclusions,
+} from "watch/grants";
+import type { GrantDrain } from "watch/grants";
+
+import { liveHolds } from "../routing/drain.ts";
+import type { RouterOptions } from "../routing/types.ts";
+import { findGrantStore, requireNoGrantStore } from "./grant-recovery.ts";
+
+/** How often expired drains whose waiter stopped are abandoned. */
+export const SWEEP_MS = 5000;
+
+type Sql = SqlClient.SqlClient;
+
+export interface GrantWiring {
+  /** Watch's exclusion feed, joined with the journal's; absent without a store. */
+  readonly feed?: NonNullable<RouterOptions["grantExclusions"]>;
+  /** Without a store: refuse admission once one appears. */
+  readonly admissionCheck?: NonNullable<RouterOptions["admissionCheck"]>;
+  /** Run before the vault reports restored. */
+  readonly restored: Effect.Effect<void, unknown, Sql>;
+  /** Run after routing's initialize, with this generation's lease. */
+  readonly recover: Effect.Effect<void, unknown, Sql>;
+  /** Abandons expired drains now and then, each sweep inside the runtime's
+   * `run`, until the runtime stops. Logs nothing. */
+  readonly sweep: (
+    runtime: Pick<PoolRuntime, "run" | "stopped">
+  ) => Effect.Effect<void, never, Sql>;
+  /** What a redemption drains with; absent without a store. */
+  readonly drain?: GrantDrain;
+}
+
+const noStore: GrantWiring = {
+  admissionCheck: requireNoGrantStore,
+  restored: requireNoGrantStore,
+  recover: Effect.void,
+  sweep: () => Effect.void,
+};
+
+/**
+ * Before routing is created, under this generation's lease. A pool with no
+ * grant store runs as before, refusing admission if one appears. With one,
+ * the store is migrated now, its feed joins the journal's, attempts an older
+ * generation left are recovered after initialize, and expired drains are
+ * swept. The grant drain bound is the vault's, below two minutes.
+ */
+export const wireGrants = (
+  token: Generation,
+  options: { readonly accounts: readonly string[]; readonly drainMs: number }
+) =>
+  Effect.gen(function* openGrants() {
+    if (!(yield* findGrantStore)) {
+      return noStore;
+    }
+    yield* fenced(token, migrateGrantStore).pipe(privateSql);
+    const lease = { ...token };
+    const recover = Clock.currentTimeMillis.pipe(
+      Effect.flatMap((at) => recoverGrantAttempts(lease, at)),
+      Effect.asVoid
+    );
+    const sweep = (runtime: Pick<PoolRuntime, "run" | "stopped">) =>
+      Effect.raceFirst(
+        Effect.sleep(SWEEP_MS).pipe(
+          Effect.andThen(Clock.currentTimeMillis),
+          Effect.flatMap((at) => runtime.run(sweepGrantDrains(lease, at))),
+          privateSql,
+          // Swallowed on purpose: the next tick sweeps again, and a log line
+          // would say when a drain's bound passed.
+          Effect.ignore,
+          Effect.forever
+        ),
+        runtime.stopped
+      );
+    const wiring: GrantWiring = {
+      feed: watchExclusions({ pool: lease.pool, generation: lease.generation }),
+      restored: Effect.void,
+      recover,
+      sweep,
+      drain: {
+        accounts: options.accounts,
+        liveHolds,
+        drainMs: options.drainMs,
+      },
+    };
+    return wiring;
+  });
