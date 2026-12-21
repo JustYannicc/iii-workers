@@ -1,5 +1,5 @@
 import { enrollment } from "access/queries";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { operations } from "ledger/queries";
 
@@ -36,6 +36,18 @@ const checkSizes = (from: number, to: number, now: number) =>
     }
   });
 
+export class PlanTimeout extends Schema.TaggedError<PlanTimeout>()(
+  "PlanTimeout",
+  {}
+) {}
+
+// These readers intentionally erase SQL diagnostics. Give each a deadline
+// before PostgreSQL's 15-second statement limit, without exposing its error.
+const readerDeadline = Effect.timeoutOrElse({
+  duration: "14 seconds",
+  orElse: () => Effect.fail(new PlanTimeout()),
+});
+
 // Must run as one repeatable-read transaction. No pages or estimates
 // from a previous read survive an error or a change of generation.
 export const planningEvidence = (cutoff?: number) =>
@@ -45,8 +57,10 @@ export const planningEvidence = (cutoff?: number) =>
     const from = to - horizon;
     yield* checkSizes(from, to, now);
     const policy = yield* readPolicy;
-    const roster = yield* enrollment({ from, to: now + 1 });
-    const counters = yield* operations({ from, to });
+    const roster = yield* enrollment({ from, to: now + 1 }).pipe(
+      readerDeadline
+    );
+    const counters = yield* operations({ from, to }).pipe(readerDeadline);
 
     // A provider has one plan per stage. Bound the structured clone
     // returning to the main thread even with a rotating provider list.

@@ -25,18 +25,18 @@ import {
   initializeInventoryHead,
 } from "./inventory-head.ts";
 import { monitorHealth } from "./monitor-health.ts";
-import { PlanTimeout } from "./monitor-plan.ts";
 import type { MonitorRead } from "./monitor-plan.ts";
-import { inventoryKnown, unverifiedReadings } from "./monitor-readings.ts";
+import { unverifiedReadings } from "./monitor-readings.ts";
+import { sampleCapacity } from "./monitor-sample.ts";
 import { Publishing } from "./notice.ts";
 import type { Target } from "./notice.ts";
+import { PlanTimeout } from "./planning-inputs.ts";
 import { initializePolicy, savePolicy } from "./policy.ts";
 import type { PolicyValues } from "./policy.ts";
 import { exceedsFailureRate } from "./projection.ts";
-import { latestForMonitor, plan } from "./queries.ts";
+import { plan } from "./queries.ts";
 import { collectReadiness, initializeReadiness } from "./readiness.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
-import { scopeOf } from "./scheduled-inventory.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
 import { PlanTooLarge } from "./stored-reading.ts";
@@ -108,7 +108,7 @@ const emptyPlan = {
 
 const evaluateMinute = (
   config: Monitor,
-  report: ReturnType<ReturnType<typeof monitorHealth>>["start"]
+  report: ReturnType<typeof monitorHealth>["report"]
 ) =>
   Effect.gen(function* checkReadings() {
     const log = yield* EvlogLogger;
@@ -120,37 +120,16 @@ const evaluateMinute = (
     yield* collectReadiness(token, config.availabilityFile, retentionDays);
     const policy = { ...config.policy, reserve, failureRate };
     yield* fenced(token, savePolicy(policy));
-    // Only the file the inventory head names may count. A restored or
-    // superseded file holds its providers like a missing one.
-    const input = config.inventory
-      ? yield* authorizedInventory(yield* config.inventory)
-      : undefined;
-    const expected = scopeOf(input);
-    const through = yield* Clock.currentTimeMillis;
-    const { status, routes, current } = yield* latestForMonitor(
+    const {
+      status,
+      routes,
+      current,
       input,
-      "scheduled",
-      through
-    );
-    const cutoff = { through, capture: status.asOf };
-    const missing =
-      status.providers.length === 0 ||
-      status.asOf === null ||
-      now - status.asOf >= DEFAULT_MAX_SAMPLE_GAP_MS;
-
-    const healthy =
-      !missing &&
-      inventoryKnown(status, expected) &&
-      !status.providers.some(
-        (p) =>
-          p.state === "exhausted" ||
-          p.state === "disconnected" ||
-          p.state === "stale"
-      ) &&
-      (!expected ||
-        expected.size === 0 ||
-        unverifiedReadings(current, input, yield* Clock.currentTimeMillis)
-          .size === 0);
+      expected,
+      missing,
+      cutoff,
+      healthy,
+    } = yield* sampleCapacity(config, now);
     yield* report({ checkedAt: now, healthy });
 
     const failures = yield* failuresAt(now, failureRate).pipe(
@@ -305,14 +284,20 @@ const evaluateMinute = (
   });
 
 export const checkMinute = (config: Monitor) => {
-  const begin = monitorHealth(config);
-  return Effect.suspend(() => {
-    const { start, finish } = begin();
-    return evaluateMinute(config, start).pipe(
-      Effect.onExit(finish),
-      Effect.asVoid
-    );
+  const health = monitorHealth(config);
+  const sampleOnly = Effect.gen(function* overlappingMinute() {
+    const log = yield* EvlogLogger;
+    log.set({ watch: { skipped: "previous run still running" } });
+    const now = yield* Clock.currentTimeMillis;
+    const { healthy } = yield* sampleCapacity(config, now);
+    yield* health.report({ checkedAt: now, healthy });
+    return false;
   });
+  return Effect.acquireUseRelease(
+    Effect.sync(health.begin),
+    (overlap) => (overlap ? sampleOnly : evaluateMinute(config, health.report)),
+    health.finish
+  ).pipe(Effect.asVoid);
 };
 
 class CheckFailed extends Schema.TaggedError<CheckFailed>()(
@@ -328,7 +313,8 @@ export const monitor = (
       id: "watch::sample",
       cron: "15 * * * * *",
       manual: "refuse",
-      overlap: "skip",
+      // Watch skips the second evaluation but still owes a fresh heartbeat.
+      overlap: "allow",
       error: CheckFailed,
       description:
         "Evaluate private quota readings, publish health and record incidents.",

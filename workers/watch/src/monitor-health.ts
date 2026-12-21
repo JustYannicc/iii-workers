@@ -1,4 +1,4 @@
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { check } from "iii-effect-adapters/generation";
 
@@ -30,38 +30,63 @@ const publish = (config: Monitor, sample: Sample) =>
     yield* heartbeat(config.healthFile, { ...sample, deliveryFailed: failed });
   });
 
-// One non-overlapping schedule per generation. Send capacity immediately,
-// but never let a broken alarm evaluator keep a green heartbeat indefinitely.
-// Recovery requires a full tick and never advances the sample timestamp.
+// Only the alarm evaluator owns the long-running work. Every fire still
+// samples capacity. Serialize file writes and never let an old completion
+// restore health or replace a newer sample after a skipped evaluation.
 export const monitorHealth = (config: Monitor) => {
+  const writes = Semaphore.makeUnsafe(1);
+  let active = false;
+  let skipped = false;
   let failures = 0;
-  return () => {
-    let current: Sample | undefined;
-    const start = (sample: Sample) => {
-      current = sample;
-      return publish(
-        config,
-        failures >= 2 ? { ...sample, healthy: false } : sample
-      );
-    };
-    const finish = (exit: Exit.Exit<boolean, unknown>) =>
+  let latest: Sample | undefined;
+  const begin = () => {
+    if (active) {
+      skipped = true;
+      failures = Math.min(2, failures + 1);
+      return true;
+    }
+    active = true;
+    skipped = false;
+    return false;
+  };
+  const report = (sample: Sample) =>
+    writes.withPermit(
+      Effect.suspend(() => {
+        if (latest && latest.checkedAt > sample.checkedAt) {
+          return Effect.void;
+        }
+        latest = sample;
+        return publish(config, {
+          ...sample,
+          healthy: sample.healthy && failures < 2,
+        });
+      })
+    );
+  const finish = (overlap: boolean, exit: Exit.Exit<boolean, unknown>) => {
+    if (overlap) {
+      return Effect.void;
+    }
+    return writes.withPermit(
       Effect.gen(function* finishCheck() {
         const held = failures >= 2;
-        failures =
-          Exit.isSuccess(exit) && exit.value ? 0 : Math.min(2, failures + 1);
-        if (!current) {
+        if (!Exit.isSuccess(exit) || !exit.value) {
+          failures = Math.min(2, failures + 1);
+        } else if (!skipped) {
+          failures = 0;
+        }
+        active = false;
+        if (!latest) {
           return;
         }
-        // Direct delivery checks (without the background sender) also
-        // refresh the queue flag after any newly recorded incidents.
         const unhealthy = failures >= 2;
         if (held !== unhealthy || (config.delivery && !config.observe)) {
           yield* publish(config, {
-            ...current,
-            healthy: current.healthy && !unhealthy,
+            ...latest,
+            healthy: latest.healthy && !unhealthy,
           });
         }
-      });
-    return { start, finish };
+      })
+    );
   };
+  return { begin, report, finish };
 };

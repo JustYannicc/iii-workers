@@ -10,10 +10,11 @@ import { initialize as initializeLedger } from "ledger/ingest";
 import { afterAll, onTestFinished, test } from "vitest";
 
 import { aliases, initializeHistory } from "../src/aliases.ts";
-import { readings } from "../src/collector.ts";
-import { monitorPlan, PlanTimeout } from "../src/monitor-plan.ts";
+import { captureUnavailable, readings } from "../src/collector.ts";
+import { monitorPlan } from "../src/monitor-plan.ts";
 import type { MonitorRead } from "../src/monitor-plan.ts";
 import { setup } from "../src/monitor.ts";
+import { PlanTimeout } from "../src/planning-inputs.ts";
 import { plan } from "../src/queries.ts";
 import { replayPosition } from "../src/reading-order.ts";
 import { planningReadings, PlanTooLarge } from "../src/stored-reading.ts";
@@ -27,6 +28,7 @@ import {
   provider,
   task,
   tick,
+  timed,
 } from "./support/monitor-history.ts";
 import { pgliteClient, startPostgres } from "./support/pglite.ts";
 
@@ -221,6 +223,16 @@ test("a queued forecast cannot credit a newer regular capture to the previous ti
       yield* captureMinute(monitor.token, 0);
       yield* tick(monitor, fire(0));
       const first = { through: fire(0), capture: at(0) };
+      const before = yield* plan({ teamSizes: [] }, "scheduled", first);
+      yield* timed(at(0) + 10_000, captureUnavailable(monitor.token, "extra"));
+      assert.deepEqual(
+        yield* plan({ teamSizes: [] }, "scheduled", first),
+        before
+      );
+      assert.equal(
+        (yield* timed(fire(0), plan({ teamSizes: [] }))).projection.asOf,
+        at(0) + 10_000
+      );
       yield* captureMinute(monitor.token, 1);
       const read = (cutoff: typeof first) =>
         plan({ teamSizes: [] }, "scheduled", cutoff);

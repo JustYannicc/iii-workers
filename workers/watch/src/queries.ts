@@ -172,7 +172,7 @@ const prepare = (
     // A failed regular capture hides the gauge even when the monitor
     // can still use the preceding minute. Extra samples only aid replay.
     const gauge = view === "gauges";
-    const history = gauge
+    const selected = gauge
       ? recorded.slice(
           0,
           recorded.findLastIndex((row) => row.regular === true) + 1
@@ -182,14 +182,23 @@ const prepare = (
     // It cannot supply reserve or budget evidence for another capture.
     if (cutoffForTick && cutoffForTick.capture !== null) {
       const latestCapture =
-        history.findLast((row) => row.regular === true) ??
-        history.findLast((row) => row.regular === undefined);
+        selected.findLast((row) => row.regular === true) ??
+        selected.findLast((row) => row.regular === undefined);
       if (latestCapture?.at !== cutoffForTick.capture) {
         return yield* new WatchUnavailable({
           message: "Projection unavailable",
         });
       }
     }
+    // An extra sample after the tick's regular capture can aid a later
+    // replay. It cannot replace the inventory that earned this observation.
+    const capture = cutoffForTick?.capture;
+    const history =
+      capture === undefined ||
+      capture === null ||
+      selected.at(-1)?.at === capture
+        ? selected
+        : selected.filter((row) => row.at <= capture);
     const options = {
       now,
       periodCount: 4,

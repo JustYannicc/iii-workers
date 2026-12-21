@@ -2,19 +2,25 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { createLogger } from "evlog";
-import { EvlogLogger } from "iii-effect";
+import { defineFunction, EvlogLogger } from "iii-effect";
 import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
+import { RunInput, RunOutput } from "iii-effect-adapters/schedule";
+import { fire as deliver } from "iii-effect-adapters/testing/schedule";
 import { initialize as initializeLedger } from "ledger/ingest";
 import { afterAll, onTestFinished, test } from "vitest";
 
 import { initializeHistory } from "../src/aliases.ts";
-import { PlanTimeout } from "../src/monitor-plan.ts";
 import type { MonitorRead } from "../src/monitor-plan.ts";
-import { checkMinute, setup } from "../src/monitor.ts";
+import {
+  checkMinute,
+  monitor as scheduledMonitor,
+  setup,
+} from "../src/monitor.ts";
 import type { Target } from "../src/notice.ts";
+import { PlanTimeout } from "../src/planning-inputs.ts";
 import { readSlot } from "../src/read-slot.ts";
 import {
   at,
@@ -95,7 +101,7 @@ const fixture = async (delivery: Target | null, readPlan: MonitorRead) => {
       });
     }
   };
-  return { run, check, assertSample };
+  return { run, check, assertSample, config };
 };
 
 for (const delivery of [null, target]) {
@@ -170,3 +176,58 @@ test("a 20 second administrator read never delays the sender's capacity sample",
     })
   );
 });
+
+for (const delivery of [target, null]) {
+  test(`overlapping minutes refresh health but never replay plans ${delivery ? "with delivery" : "without delivery"}`, async () => {
+    const started = Deferred.makeUnsafe<undefined>();
+    const release = Deferred.makeUnsafe<undefined>();
+    const captures: (number | null)[] = [];
+    const { run, config, assertSample } = await fixture(delivery, (_, cutoff) =>
+      Effect.gen(function* holdPlan() {
+        captures.push(cutoff.capture);
+        yield* Deferred.succeed(started, undefined);
+        yield* Deferred.await(release);
+        return yield* ready;
+      })
+    );
+    const job = {
+      spec: defineFunction({
+        id: "watch::sample",
+        description: "Fire the monitor through its registered observer.",
+        input: RunInput,
+        output: RunOutput,
+      }),
+    };
+    const sample = (i: number) => deliver(job, new Date(fire(i)));
+    const scheduled = scheduledMonitor(config).pipe(
+      Layer.provideMerge(services)
+    );
+    await run(
+      timed(
+        fire(0),
+        Effect.gen(function* overrun() {
+          yield* captureMinute(config.token, 0);
+          yield* clock.setTime(fire(0));
+          const first = yield* Effect.forkChild(sample(0));
+          yield* Deferred.await(started);
+          yield* captureMinute(config.token, 1);
+          yield* clock.setTime(fire(1));
+          assert.ok((yield* sample(1)).ran);
+          assertSample(1, true);
+          yield* captureMinute(config.token, 2);
+          yield* clock.setTime(fire(2));
+          assert.ok((yield* sample(2)).ran);
+          assertSample(2, false);
+          yield* Deferred.succeed(release, undefined);
+          assert.ok((yield* Fiber.join(first)).ran);
+          assertSample(2, false);
+          yield* captureMinute(config.token, 3);
+          yield* clock.setTime(fire(3));
+          assert.ok((yield* sample(3)).ran);
+          assertSample(3, true);
+          assert.deepEqual(captures, [at(0), at(3)]);
+        }).pipe(Effect.provide(scheduled))
+      )
+    );
+  });
+}

@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { SqlError } from "effect/sql";
 
 import type { WatchUnavailable } from "./failure.ts";
+import { PlanTimeout } from "./planning-inputs.ts";
 import { exceedsBudget } from "./projection.ts";
 import type { PlanningCutoff } from "./queries.ts";
 import { plan } from "./queries.ts";
@@ -15,11 +16,6 @@ export const MonitorReply = Schema.Struct({
   breaches: Schema.Array(Schema.String),
   overBudget: Schema.Boolean,
 });
-
-export class PlanTimeout extends Schema.TaggedError<PlanTimeout>()(
-  "PlanTimeout",
-  {}
-) {}
 
 export type MonitorRead = (
   limit: number | null,
