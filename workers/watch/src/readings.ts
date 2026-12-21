@@ -1,3 +1,5 @@
+import type { Unmeasured } from "health-contract/view";
+
 /** A single quota or spend limit as observed by the proxy. Times are UTC epoch milliseconds. */
 export interface WindowReading {
   /** Stable provider-side quota group. Shared groups use the same bucket on every route. */
@@ -36,6 +38,7 @@ export interface RouteReading {
 /** A failed capture carries no routes. Legacy captures have no cadence tag. */
 export interface Reading {
   readonly regular?: boolean;
+  readonly unmeasured?: typeof Unmeasured.Type;
   readonly unavailable?: boolean;
   readonly at: number;
   readonly routes: readonly RouteReading[];

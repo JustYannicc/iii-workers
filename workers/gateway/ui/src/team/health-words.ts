@@ -8,7 +8,7 @@ import type {
   StatusView,
 } from "../../../src/team/panels-contract.ts";
 import type { Tone } from "../account-state.ts";
-import { providerName, whenText } from "../format.ts";
+import { plural, providerName, whenText } from "../format.ts";
 import { readerFormat } from "../pool/moments.ts";
 import type { DisplayFormat } from "../pool/moments.ts";
 
@@ -80,6 +80,7 @@ export const healthModel = (
   view: {
     readonly providers: readonly ShownProvider[];
     readonly incidents: StatusView["incidents"];
+    readonly unmeasured?: StatusView["unmeasured"];
   },
   display: DisplayFormat = readerFormat
 ): HealthModel => ({
@@ -91,8 +92,18 @@ export const healthModel = (
         : { label: "Warning", tone: "muted" },
     text: incidentText(incident),
   })),
-  providers: view.providers.map((provider) => ({
-    ...providerLines(provider, display),
-    key: provider.provider,
-  })),
+  providers: [
+    ...view.providers.map((provider) => ({
+      ...providerLines(provider, display),
+      key: provider.provider,
+    })),
+    ...(view.unmeasured ?? []).map(({ provider, slots }) => ({
+      key: provider,
+      name:
+        provider === "google-ultra" ? "Google Ultra" : providerName(provider),
+      accounts: plural(slots, "slot", "slots"),
+      level: { label: "Not measured", tone: "muted" as const },
+      nextReset: null,
+    })),
+  ],
 });

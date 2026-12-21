@@ -1,6 +1,20 @@
 // Safe to import into a page. These schemas carry no engine function identifiers.
 import * as Schema from "effect/Schema";
 
+// These slots have no quota source. Keep them separate from measured
+// providers so no caller needs to interpret zero as missing evidence.
+export const UnmeasuredProvider = Schema.Literals([
+  "google-ultra",
+  "meta",
+  "xai",
+]);
+export const Unmeasured = Schema.NonEmptyArray(
+  Schema.Struct({
+    provider: UnmeasuredProvider,
+    slots: Schema.Int.check(Schema.isGreaterThan(0)),
+  })
+).check(Schema.isMaxLength(3));
+
 const time = Schema.NullOr(Schema.Int);
 const inventory = {
   healthy: Schema.Int,
@@ -45,4 +59,5 @@ export const StatusView = Schema.Struct({
   asOf: time,
   incidents: Schema.Array(IncidentView),
   providers: Schema.Array(ProviderView),
+  unmeasured: Schema.optionalKey(Unmeasured),
 });

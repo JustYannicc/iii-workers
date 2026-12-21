@@ -20,8 +20,8 @@ import type { Router, RoutingError } from "../routing/router.ts";
 export interface ExpectedQuotaSlot {
   readonly provider: string;
   readonly account: string;
-  readonly method: "service" | "loopback" | "inactive";
-  // The checked host always supplies this. Bucket IDs alone cannot
+  readonly method: "service" | "loopback" | "inactive" | "unsupported";
+  // The checked host binds every measured slot. Bucket IDs alone cannot
   // identify the project or say whether a subscription balance is shared.
   readonly binding?:
     | { readonly billing: "metered"; readonly quotaScope: string }
@@ -94,7 +94,14 @@ const slotMatches = (slot: ExpectedQuotaSlot, row: Capability) => {
   if (slot.method === "inactive") {
     return row.status === "inactive" && row.method === "unavailable";
   }
-  if (row.status === "unavailable" || row.status === "unsupported") {
+  if (slot.method === "unsupported" || row.status === "unsupported") {
+    return (
+      slot.method === "unsupported" &&
+      row.status === "unsupported" &&
+      row.method === "unavailable"
+    );
+  }
+  if (row.status === "unavailable") {
     return row.method === "unavailable";
   }
   return row.status !== "inactive" && row.method === slot.method;
@@ -127,6 +134,13 @@ const matchesBinding = (
         (w.timeZone.length > 0 && w.timeZone.length <= 128))
   );
 
+export const inertRoute = (route: Route) =>
+  route.billing === "quota" &&
+  !route.connected &&
+  !route.healthy &&
+  route.windows.length === 0 &&
+  route.quotaScope === undefined;
+
 type Model = ExpectedQuotaSlot["models"][number];
 const modelMatches =
   (
@@ -144,11 +158,13 @@ const modelMatches =
     ) {
       return false;
     }
+    if (row.status === "unsupported") {
+      return inertRoute(route);
+    }
     if (!want.eligible) {
       return true;
     }
-    // Watch omits unsupported slots. An expected model must not vanish.
-    if (row.status === "unsupported" || row.status === "inactive") {
+    if (row.status === "inactive") {
       return false;
     }
     // Watch removes all balances from disconnected or unreadable slots.

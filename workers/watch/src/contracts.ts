@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { Unmeasured } from "health-contract/view";
 import { defineFunction } from "iii-effect/contract";
 
 import { ProviderStatus } from "./report.ts";
@@ -48,6 +49,7 @@ const route = Schema.Struct({
 export const RecordedMinute = Schema.Struct({
   at: count,
   regular: Schema.optionalKey(Schema.Boolean),
+  unmeasured: Schema.optionalKey(Unmeasured),
   unavailable: Schema.optionalKey(Schema.Literal(true)),
   routes: Schema.Array(
     Schema.Struct({
