@@ -223,7 +223,11 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	if err != nil || result != "swapped" {
 		return "", unconfirmed
 	}
-	a.quota.fence(operation == signIn)
+	// A claim has not replaced the provider credential yet. The rotation
+	// can still accept an outstanding usage read until its final read returns.
+	if operation != refreshClaim {
+		a.quota.fence(operation == signIn)
+	}
 	a.reading = reading{}
 	// A confirmed local replacement is the new reference for any polls
 	// still to come during this gate holder's work.
@@ -251,6 +255,8 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		a.stopObservationUnless("")
 	}
 	if err == nil && vacant(raw) {
+		// Both probes and admissions can be the first to confirm a clear.
+		a.quota.fence(true)
 		return raw, credential{}, unavailable
 	}
 	if err != nil || c.Access == "" || c.Refresh == "" {
