@@ -207,6 +207,7 @@ test("an idle check for any provider sees a hold on one, and a route named for t
       assert.equal(refused.reason, "unavailable");
       for (const read of [
         router.enabled(listed),
+        router.quotaView(listed),
         router.verifyInventory(listed),
       ]) {
         assert.equal((yield* Effect.flip(read)).reason, "unavailable");

@@ -1,23 +1,25 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Logger, References } from "effect";
 import type { Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Generation } from "iii-effect-adapters/generation";
+import { keepsBalances } from "watch/collector";
 
+import type { Capability, Route } from "../proxy/client.ts";
+import type { Router } from "../routing/router.ts";
 import { guarded } from "../routing/store.ts";
 import type { makeStore, State } from "../routing/store.ts";
 import type { TeamConfig } from "./config.ts";
 import { expectedQuota } from "./quota-expectations.ts";
 import { sampleQuota } from "./quota-sampling.ts";
+import type { CheckedSource } from "./quota-sampling.ts";
 
 type Config = Pick<TeamConfig, "pool" | "slots" | "maxAgeMs">;
 type Policy = Pick<State, "generation" | "revision" | "exclusions">;
-type Source = Omit<
-  Parameters<typeof sampleQuota>[1],
-  "expected" | "validAt"
-> & {
+type Source = Pick<CheckedSource, "inventory" | "capabilities"> & {
   readonly config: Config;
+  readonly router: Pick<Router, "quotaView">;
   readonly current: ReturnType<typeof makeStore>["current"];
   readonly declaration: Effect.Effect<Schema.Json | undefined, unknown>;
 };
@@ -65,11 +67,42 @@ export const quotaCheck = (
   };
 };
 
+// A write may have pruned debits older than the routing horizon. Never
+// accept a balance that could still need one, even if no write occurred.
+// Watch discards balances on disconnected and unreadable slots.
+export const balancesCurrent = (
+  routes: readonly Route[],
+  capabilities: readonly Capability[],
+  at: number,
+  databaseTime: number,
+  maxAgeMs: number
+) => {
+  const through = Math.max(at, databaseTime);
+  const fresh = (observed: number) =>
+    observed <= at && through - observed <= maxAgeMs;
+  return routes.every((route) => {
+    const slot = capabilities.find(
+      (row) => row.provider === route.provider && row.account === route.account
+    );
+    return (
+      !slot ||
+      !keepsBalances(slot.status) ||
+      (fresh(route.observedAt) &&
+        route.windows.every(
+          (window) =>
+            fresh(window.observedAt) &&
+            (route.billing !== "metered" || window.resetAt > through)
+        ))
+    );
+  });
+};
+
 const stale = Effect.fail("quota evidence unavailable" as const);
 // Cap each statement from this point through transaction end, including
 // capture and the last lease check. Never extend a shorter session limit.
 const bounded = Effect.gen(function* boundStatements() {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`;
   const [row] = yield* sql<{ millis: number }>`SELECT setting::integer AS millis
     FROM pg_catalog.pg_settings WHERE name='statement_timeout' AND unit='ms'`;
   if (!row || !Number.isSafeInteger(row.millis) || row.millis < 0) {
@@ -80,8 +113,23 @@ const bounded = Effect.gen(function* boundStatements() {
   }
 });
 
-// Supply the router and store.current for the same pool, lease and private
-// client. Only database reads belong in current and the router snapshot.
+// A fixed setup diagnostic. The surrounding private SQL boundary suppresses
+// driver errors, tracing and any logger supplied by the caller.
+const missingPrivilege = Effect.logWarning(
+  "Quota sampler cannot lock policy"
+).pipe(
+  Effect.provideService(References.CurrentLogAnnotations, {
+    quotaPolicy: "permission_denied",
+  }),
+  Effect.provideService(References.CurrentLogSpans, []),
+  Effect.provideService(
+    References.CurrentLoggers,
+    new Set([Logger.defaultLogger])
+  )
+);
+
+// Provide a dedicated private SqlClient for this effect. The router and
+// store.current must use that service and the same pool and generation.
 export const sampleCheckedQuota = (
   generation: Generation,
   source: Source,
@@ -102,22 +150,55 @@ export const sampleCheckedQuota = (
       tick = start(state, yield* Clock.currentTimeMillis);
       return tick?.expected;
     }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    const snapshot = Effect.gen(function* readSnapshot() {
-      const result = yield* router.snapshot;
-      const state = policy(yield* current);
-      // Repeatable read alone can still see the old revision. Locking a
-      // concurrently changed row fails instead, even after disable + enable.
-      // Do not wait behind an active writer or issue a second observation.
-      const held = yield* sql`SELECT 1 FROM gateway_route_state
-        WHERE pool=${token.pool} FOR SHARE NOWAIT`;
-      const checkedAt = yield* Clock.currentTimeMillis;
-      const check = tick;
-      if (held.length !== 1 || !check || !check.valid(state, checkedAt)) {
-        return yield* stale;
-      }
-      validAt = (at) => at >= checkedAt && check.valid(state, at);
-      return result;
-    });
+    let denied = false;
+    const checked: CheckedSource["checked"] = (routes, rows) =>
+      guarded(
+        Effect.gen(function* readView() {
+          // setEnabled inserts the new revision in the same transaction as
+          // its route update. Requests never write this table. Take SHARE
+          // before reading state so even a disable + enable cannot slip by.
+          yield* sql`LOCK TABLE gateway_policy_audit IN SHARE MODE`.pipe(
+            Effect.tapError((error) =>
+              Effect.sync(() => {
+                denied = error.reason._tag === "AuthorizationError";
+              })
+            )
+          );
+          const view = yield* router.quotaView(routes);
+          // Reject a shadow audit table. Sample the pruning clock after
+          // reading state, since the Gateway clock can be slightly behind.
+          const [tables] = yield* sql<{ ms: string }>`SELECT
+            floor(extract(epoch FROM clock_timestamp()) * 1000)::text AS ms
+            FROM pg_catalog.pg_class a
+            JOIN pg_catalog.pg_class r ON a.relnamespace = r.relnamespace
+            WHERE a.oid = pg_catalog.to_regclass('gateway_policy_audit')
+              AND r.oid = pg_catalog.to_regclass('gateway_route_state')
+              AND a.relkind = 'r' AND r.relkind = 'r'`;
+          const databaseTime = Number(tables?.ms);
+          const checkedAt = yield* Clock.currentTimeMillis;
+          const check = tick;
+          if (
+            !Number.isSafeInteger(databaseTime) ||
+            view.pool !== token.pool ||
+            view.maxAgeMs !== config.maxAgeMs ||
+            !check ||
+            !check.valid(view.policy, checkedAt)
+          ) {
+            return yield* stale;
+          }
+          validAt = (at) =>
+            at >= checkedAt &&
+            check.valid(view.policy, at) &&
+            balancesCurrent(
+              view.enabled,
+              rows,
+              at,
+              databaseTime,
+              view.maxAgeMs
+            );
+          return view;
+        })
+      );
     return yield* sampleQuota(
       token,
       {
@@ -125,13 +206,13 @@ export const sampleCheckedQuota = (
         validAt: (at) => validAt?.(at) === true,
         inventory,
         capabilities,
-        router: {
-          verifyInventory: (routes) =>
-            guarded(Effect.andThen(bounded, router.verifyInventory(routes))),
-          enabled: (routes) => router.enabled(routes),
-          snapshot: guarded(snapshot),
-        },
+        begin: guarded(bounded),
+        checked,
       },
       cadence
+    ).pipe(
+      Effect.ensuring(
+        Effect.suspend(() => (denied ? missingPrivilege : Effect.void))
+      )
     );
   });

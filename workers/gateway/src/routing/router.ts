@@ -158,7 +158,7 @@ export const routerWithStore = (
       provider
     );
 
-  const verifyInventory = (routes: readonly Route[]) =>
+  const verifiedState = (routes: readonly Route[]) =>
     Effect.gen(function* verifyLimits() {
       const state = yield* db.current;
       const now = yield* Clock.currentTimeMillis;
@@ -173,7 +173,18 @@ export const routerWithStore = (
           return yield* refusal("unavailable");
         }
       }
+      return { state, now };
     });
+
+  const enabledIn = (routes: readonly Route[], state: State, now: number) =>
+    routes.filter(
+      (route) =>
+        route.inactive !== true &&
+        route.restriction === null &&
+        validProvider(routes, route.provider, now) &&
+        compatibleBudget(state, routes, route.provider, now) &&
+        !state.exclusions.some((m) => sameModel(m, route))
+    );
 
   const readCatalog = (
     principal: Principal,
@@ -510,7 +521,21 @@ export const routerWithStore = (
           return [state, result] as const;
         })
       ),
-    verifyInventory,
+    verifyInventory: (routes: readonly Route[]) =>
+      Effect.asVoid(verifiedState(routes)),
+    // One row version supplies every decision, even at READ COMMITTED.
+    quotaView: (routes: readonly Route[]) =>
+      Effect.map(verifiedState(routes), ({ state, now }) => ({
+        pool: options.pool,
+        maxAgeMs: options.maxAgeMs,
+        policy: {
+          generation: state.generation,
+          revision: state.revision,
+          exclusions: state.exclusions,
+        },
+        enabled: enabledIn(routes, state, now),
+        snapshot: snapshot(state),
+      })),
     recover: db.update<undefined>(
       (state, now) =>
         Effect.succeed([
@@ -526,15 +551,7 @@ export const routerWithStore = (
           return yield* refusal("unavailable");
         }
         const state = yield* db.current;
-        const now = yield* Clock.currentTimeMillis;
-        return routes.filter(
-          (route) =>
-            route.inactive !== true &&
-            route.restriction === null &&
-            validProvider(routes, route.provider, now) &&
-            compatibleBudget(state, routes, route.provider, now) &&
-            !state.exclusions.some((m) => sameModel(m, route))
-        );
+        return enabledIn(routes, state, yield* Clock.currentTimeMillis);
       }),
     catalog: (principal: Principal) => readCatalog(principal, "policy"),
     resolveAuthorized,

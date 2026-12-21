@@ -13,7 +13,7 @@ import {
 } from "watch/collector";
 
 import type { Capability } from "../proxy/client.ts";
-import type { Router } from "../routing/router.ts";
+import type { Router, RoutingError } from "../routing/router.ts";
 
 // Independently established by the trusted host, before filtering. Neither
 // the proxy's slot list nor the router's omissions prove model coverage.
@@ -34,7 +34,7 @@ export interface ExpectedQuotaSlot {
   }[];
 }
 
-interface Source {
+interface Inputs {
   readonly validAt?: (at: number) => boolean;
   readonly expected: Effect.Effect<
     readonly ExpectedQuotaSlot[] | undefined,
@@ -42,7 +42,18 @@ interface Source {
   >;
   readonly inventory: Effect.Effect<readonly Route[], unknown>;
   readonly capabilities: Effect.Effect<readonly Capability[], unknown>;
+}
+
+interface Source extends Inputs {
   readonly router: Pick<Router, "verifyInventory" | "enabled" | "snapshot">;
+}
+
+export interface CheckedSource extends Inputs {
+  readonly begin: Effect.Effect<void, RoutingError, SqlClient.SqlClient>;
+  readonly checked: (
+    routes: readonly Route[],
+    capabilities: readonly Capability[]
+  ) => ReturnType<Router["quotaView"]>;
 }
 
 const exact = <A, B>(
@@ -211,7 +222,7 @@ class CaptureUnconfirmed extends Schema.TaggedError<CaptureUnconfirmed>()(
  * A recorded failure says nothing about service health. Never retry a write. */
 export const sampleQuota = (
   token: Generation,
-  source: Source,
+  source: Source | CheckedSource,
   cadence: "regular" | "extra"
 ) =>
   Effect.gen(function* sample() {
@@ -224,7 +235,10 @@ export const sampleQuota = (
     ) {
       return yield* new CaptureUnconfirmed();
     }
-    yield* check(token);
+    const checked = "checked" in source;
+    yield* checked
+      ? sql.withTransaction(Effect.andThen(source.begin, check(token)))
+      : check(token);
     // Never wait on the proxy with a generation lock held.
     const expected = yield* read(source.expected);
     if (expected === undefined || expected.length === 0) {
@@ -234,19 +248,31 @@ export const sampleQuota = (
     const readAt = yield* Clock.currentTimeMillis;
     const routes = yield* read(source.inventory);
     const capabilities = yield* read(source.capabilities);
-    const { router, validAt } = source;
+    const { validAt } = source;
     const current = (at: number) =>
       capabilitiesCurrent(readAt, at) && (validAt?.(at) ?? true);
     yield* sql.withTransaction(
       Effect.gen(function* record() {
-        // Router validation, exclusions and reservations read state separately.
-        yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
+        // Separate router reads need a stable snapshot. The checked view
+        // reads one row and can follow a concurrent lease renewal instead.
+        yield* checked
+          ? source.begin
+          : sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
         yield* check(token);
         const { enabled, snapshot } = yield* read(
           Effect.gen(function* inventory() {
+            const complete = (selected: readonly Route[]) =>
+              completeInventory(expected, routes, capabilities, selected);
+            if (checked) {
+              const view = yield* source.checked(routes, capabilities);
+              return complete(view.enabled)
+                ? view
+                : yield* Effect.fail(incomplete);
+            }
+            const { router } = source;
             yield* router.verifyInventory(routes);
             const selected = yield* router.enabled(routes);
-            if (!completeInventory(expected, routes, capabilities, selected)) {
+            if (!complete(selected)) {
               return yield* Effect.fail(incomplete);
             }
             return { enabled: selected, snapshot: yield* router.snapshot };

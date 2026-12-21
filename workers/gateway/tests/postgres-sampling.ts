@@ -22,6 +22,7 @@ import type { Capability } from "../src/proxy/client.ts";
 import { makeRouter } from "../src/routing/router.ts";
 import { sampleQuota } from "../src/team/quota-sampling.ts";
 import type { ExpectedQuotaSlot } from "../src/team/quota-sampling.ts";
+import { proveOverlap } from "./postgres-quota-overlap.ts";
 
 const port = Number(process.env.SAMPLING_TEST_PORT);
 const password = process.env.SAMPLING_TEST_PASSWORD;
@@ -116,7 +117,7 @@ const program = Effect.gen(function* proveSampling() {
   const token = yield* acquire("example", randomUUID(), 600_000);
   yield* initialize;
   const clock = yield* TestClock.make();
-  const router = makeRouter({
+  const options = {
     pool: token.pool,
     generation: token.generation,
     check: check(token),
@@ -127,7 +128,8 @@ const program = Effect.gen(function* proveSampling() {
     pinMs: 1000,
     maxAgeMs: 60_000,
     key: Redacted.make(randomUUID()),
-  });
+  };
+  const router = makeRouter(options);
   yield* router.initialize;
   yield* sql`CREATE SEQUENCE sampling_attempts`;
   yield* sql`CREATE FUNCTION sampling_count() RETURNS trigger LANGUAGE plpgsql
@@ -222,8 +224,40 @@ const program = Effect.gen(function* proveSampling() {
     yield* observe(t, [connected], [route(t)], 0, 130_000, () => true),
     t + 130_000
   );
+  // Even a malformed expectation that throws during validation is a read
+  // failure. Record one gap, without attempting the successful insert.
+  const gap: ExpectedQuotaSlot[] = [];
+  gap.length = 1;
+  const sparse = advance();
+  yield* clock.setTime(sparse);
+  const before = yield* attempts;
+  yield* sampleQuota(
+    token,
+    {
+      expected: Effect.succeed(gap),
+      inventory: Effect.succeed([route(sparse)]),
+      capabilities: Effect.succeed([connected]),
+      router,
+    },
+    "regular"
+  ).pipe(Effect.provideService(Clock.Clock, clock));
+  unavailable((yield* readings(sparse, sparse))[0], sparse);
+  assert.equal((yield* attempts) - before, 1);
   const stored = yield* sql`SELECT payload, proof FROM watch_readings`;
   assert.doesNotMatch(JSON.stringify(stored), /"one"|minute/u);
+  yield* proveOverlap(token, options);
+  // A rejected insert must not be retried as a gap. The sequence above
+  // keeps its increment even though PostgreSQL rolls the statement back.
+  yield* sql`CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'rejected'; END $$`;
+  yield* sql`CREATE TRIGGER write_failure AFTER INSERT ON watch_readings
+    FOR EACH ROW EXECUTE FUNCTION fail_write()`;
+  const attempted = yield* attempts;
+  const failed = yield* Effect.flip(
+    observe(advance(), [connected], [route(at)], 0, 0)
+  );
+  assert.equal(failed._tag, "CaptureUnconfirmed");
+  assert.equal((yield* attempts) - attempted, 1);
 });
 
 try {

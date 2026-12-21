@@ -147,7 +147,15 @@ test("a paid model is unavailable before caller capacity or an incompatible budg
       );
       yield* refused(request);
       yield* router.finish(ticket, { kind: "completed" });
-      inventory([meter(quota, "replacement", now)]);
+      const view = yield* router.quotaView([paid]);
+      assert.equal(view.enabled.length, 1);
+      assert.ok(view.snapshot.charges.length);
+      const replacement = meter(quota, "replacement", now);
+      assert.equal(
+        (yield* Effect.flip(router.quotaView([replacement]))).reason,
+        "unavailable"
+      );
+      inventory([replacement]);
       assert.equal(
         (yield* Effect.flip(router.admit(optIn, dispatch))).reason,
         "capacity"
