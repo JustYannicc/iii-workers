@@ -57,22 +57,15 @@ type AccessRead = Omit<AccessSnapshot, "lease" | "audit" | "enrollment"> & {
   enrollment: AccessSnapshot["enrollment"] | null;
 };
 
-const readAccess = (fence: number) =>
+const readAccess = () =>
   Effect.gen(function* inspectAccess() {
     const { snapshot: state } = yield* read<{ snapshot: AccessRead }>("access");
-    const { lease, audit, enrollment, outbox } = state;
-    if (!lease || lease.expiresAtUs / 1000 > fence) {
+    const { lease, audit, enrollment } = state;
+    if (!lease) {
       return yield* Effect.fail("missing_or_live_lease");
     }
     if (!audit || !enrollment) {
       return yield* Effect.fail("missing_access_history");
-    }
-    if (
-      audit.some((row) => row.atMs > fence) ||
-      enrollment.some((row) => row.atMs > fence) ||
-      outbox.some((row) => row.occurredAtUs / 1000 > fence)
-    ) {
-      return yield* Effect.fail("after_cutoff");
     }
     return { ...state, lease, audit, enrollment };
   });
@@ -114,7 +107,7 @@ const extract = (
       coverage.restartFrom === undefined
         ? base
         : { ...base, restart: yield* read<Restart>("restart") };
-    const access = full ? yield* readAccess(fence) : undefined;
+    const access = full ? yield* readAccess() : undefined;
     const end = yield* isolated;
     if (end < databaseTimeMs || end - fence > policy.maxAgeMs) {
       return yield* Effect.fail("database_clock");
@@ -131,6 +124,7 @@ const failures = Schema.is(
     "missing_or_live_lease",
     "missing_access_history",
     "after_cutoff",
+    "unclassified_schema",
     "unsafe_reader_or_database",
     "unexpected_table_or_permissions",
     "coverage_policy",
