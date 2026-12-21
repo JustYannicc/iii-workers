@@ -7,14 +7,14 @@ import { recipientsOf } from "../src/recipients.ts";
 
 const uuid = "aaaaaaaa-0000-4000-8000-111111111111";
 const ghost = `@signal_${uuid}:example.org`;
-const direct = (name: string, id = ghost, network = "Signal") =>
+const direct = (name: string, id = ghost, network = "Signal", phone?: string) =>
   recipientsOf({
     account: "acc",
     id: "room",
     kind: "direct",
     network,
     participant_count: 2,
-    participants: [{ id, name }],
+    participants: [phone === undefined ? { id, name } : { id, name, phone }],
     title: name,
     unread_count: 0,
   });
@@ -71,5 +71,23 @@ test("a pending Signal group with fitting labels keeps its original member list"
   assert.equal(
     shown,
     `a group of 2 besides the account: ${name} (${ghost}), and 1 more`
+  );
+});
+
+test("Signal keeps clipped phone digits and short usernames visible", () => {
+  const name = "A".repeat(92);
+  const first = direct(name, ghost, "Signal", "0791234567");
+  const second = direct(name, ghost, "Signal", "0797654321");
+  assert.equal(seenBy("Signal", first), `${name} (07912…`);
+  assert.equal(seenBy("Signal", second), `${name} (07976…`);
+  assert.equal(seenBy("Signal", direct(name, "abcdef")), `${name} (abcde…`);
+});
+
+test("pending Signal groups hide recognizable UUID fragments but keep phone digits", () => {
+  const group =
+    "a group of 3 besides the account: Ada (aaaaaaaa-0000-4…, Ada (@signal_a…, Ada (07912…";
+  assert.equal(
+    seenBy("Signal", group),
+    "a group of 3 besides the account: Ada (incomplete Signal id), Ada (incomplete Signal id), Ada (07912…"
   );
 });

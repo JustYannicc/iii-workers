@@ -34,9 +34,10 @@ export const recipientLabel = (network: string, value: string) => {
     });
 };
 
-// A pending call may still carry a handle clipped by an older hub. There is no
-// complete id to label. The read-back check will refuse the stale recipient.
-const CLIPPED_ID = / \((?:@signal_)?[0-9a-f-]{1,35}…(?=, |$)/giu;
+// Older calls can carry an incomplete UUID. Without the Matrix prefix or
+// the first UUID separator, the fragment could be a phone number or username.
+const CLIPPED_ID =
+  / \((?:@signal_[0-9a-f-]{1,35}|[0-9a-f]{8}-[0-9a-f-]{0,26})…(?=, |$)/giu;
 
 export const seenBy = (network: string, recipients: string) =>
   isSignal(network)
