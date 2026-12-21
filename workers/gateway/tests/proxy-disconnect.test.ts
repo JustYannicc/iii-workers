@@ -227,12 +227,12 @@ test("work after the hold that outlives the caller's deadline answers disconnect
           forget: Deferred.succeed(forgetting, undefined).pipe(
             Effect.andThen(Effect.never)
           ),
-          deadline: performance.now() + 1000,
+          deadline: performance.now() + 60_000,
         }) ?? Effect.die("no disconnect")
       );
       // The hold is written and the forget is stuck before time moves.
       yield* Deferred.await(forgetting);
-      yield* TestClock.adjust(2000);
+      yield* TestClock.adjust(120_000);
       assert.equal(yield* Fiber.join(clearing), "disconnecting");
       // Routing stays stopped, nothing was recorded as done, and the next
       // disconnect finishes it.
@@ -266,11 +266,11 @@ test("the confirming transaction finishes past the caller's deadline and is answ
                 })
               )
             ),
-          deadline: performance.now() + 1000,
+          deadline: performance.now() + 60_000,
         }) ?? Effect.die("no disconnect")
       );
       yield* Deferred.await(recording);
-      yield* TestClock.adjust(2000);
+      yield* TestClock.adjust(120_000);
       yield* Deferred.succeed(release, undefined);
       assert.equal(yield* Fiber.join(clearing), "disconnected");
       assert.deepEqual(recorded, [actor]);

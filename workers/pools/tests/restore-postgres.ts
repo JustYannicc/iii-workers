@@ -341,6 +341,9 @@ const drill = async (cluster: Cluster) => {
     "pool_writer",
     Effect.gen(function* restartJournal() {
       const owner = yield* acquire("example", randomUUID(), 60_000);
+      // A later generation than the seeded rows', so its startup
+      // quarantine does run over them.
+      assert.ok(owner.generation > 1);
       yield* accountAudit(owner);
       yield* release(owner);
     }),
@@ -451,6 +454,39 @@ const drill = async (cluster: Cluster) => {
   await clone();
   await target("DROP TABLE ledger_tool_weeks");
   run("check", "restored", "missing_table");
+  // The administrator audit present and holding a disconnect's rows: the
+  // caller's uncertain attempt, the journal's ok under who started it and
+  // the ok of an administrator who completed it. They restore exactly.
+  await source(`CREATE TABLE pool_admin_audit (
+    pool text NOT NULL,
+    actor text NOT NULL,
+    action text NOT NULL CHECK (action IN ('keys.list','keys.revoke',
+      'sign-in.start','sign-in.complete','sign-in.status','accounts.disconnect',
+      'models.read','models.set-enabled')),
+    account text,
+    outcome text NOT NULL CHECK (outcome IN ('ok','refused','blocked','uncertain')),
+    at timestamptz NOT NULL DEFAULT clock_timestamp()
+  )`);
+  await source("ALTER TABLE pool_admin_audit OWNER TO pool_writer");
+  await source("GRANT SELECT ON pool_admin_audit TO pool_restore");
+  await source(`INSERT INTO pool_admin_audit (pool,actor,action,account,outcome,at)
+    VALUES ('example','first-admin','accounts.disconnect','disconnected-slot','uncertain',now()-interval '3 seconds'),
+    ('example','first-admin','accounts.disconnect','disconnected-slot','ok',now()-interval '2 seconds'),
+    ('example','second-admin','accounts.disconnect','disconnected-slot','ok',now()-interval '1 second')`);
+  const trail = async (database: string) =>
+    await query(
+      database,
+      "SELECT actor,account,outcome,at FROM pool_admin_audit ORDER BY at"
+    );
+  const recorded = await trail("managed");
+  assert.equal(recorded.length, 3);
+  fencedAtMs = Date.now();
+  rmSync(file("EVIDENCE"));
+  run("capture", "managed");
+  await clone();
+  run("check", "restored");
+  assert.deepEqual(await trail("restored"), recorded);
+  console.log("Disconnect audit rows survive capture and restore");
   await admin("ALTER ROLE pool_restore NOLOGIN");
   await assert.rejects(query("managed", "SELECT 1", "pool_restore"));
   for (const pass of [readerPassword, ...passwords.values()]) {
