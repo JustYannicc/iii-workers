@@ -28,6 +28,7 @@ const notice = {
   severity: "critical",
   provider: "example",
   additional: null,
+  guidanceUntil: null,
   reset: null,
 };
 const item = (payload: Schema.JsonObject = notice): Delivery => ({
@@ -130,10 +131,22 @@ test("capacity has no invented calendar return or purchase suggestion", async ()
       kind: "capacity",
       severity: "warning",
       additional: 2,
-      reset: 1_800_000_000_000,
+      reset: Date.now() + 180_000,
+      guidanceUntil: Date.now() + 120_000,
     }),
     post
   );
+  await run(
+    item({
+      ...notice,
+      kind: "capacity",
+      additional: 2,
+      reset: 1,
+      guidanceUntil: 2,
+    }),
+    post
+  );
+  assert.doesNotMatch(sent(calls[2]).text, /additional|reset/u);
   assert.match(sent(calls[0]).text, /exhausted or near exhaustion/u);
   assert.doesNotMatch(sent(calls[0]).text, /reset|additional|cooldown/u);
   assert.match(
@@ -196,7 +209,7 @@ test("wrong channel, unreadable replies and errors all retry", async () => {
   );
 });
 
-test("only a private, closed channel configuration can enable delivery", () => {
+test("requires the stock function, a channel id and static links", () => {
   const policy = {
     annualLimit: null,
     otherMonthlyUsd: 0,

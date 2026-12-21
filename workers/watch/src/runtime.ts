@@ -84,15 +84,16 @@ const load = (file: string) => {
       process.env.POOL_USAGE_HEALTH,
       process.env.POOL_AUDIT_HEALTH,
     ]),
-    healthFile: healthPath(healthFile, [
-      ...(config.delivery && process.env.POOL_WATCH_ROSTER_FILE !== undefined
-        ? [process.env.POOL_WATCH_ROSTER_FILE]
-        : []),
-      file,
-      POOL_OWNER_FILE,
-      POOL_DATABASE_URL_FILE,
-      process.env.POOL_WATCH_ALIAS_FILE,
-    ]),
+    healthFile: healthPath(
+      healthFile,
+      [
+        file,
+        POOL_OWNER_FILE,
+        POOL_DATABASE_URL_FILE,
+        process.env.POOL_WATCH_ALIAS_FILE,
+      ],
+      config.delivery ? process.env.POOL_WATCH_ROSTER_FILE : undefined
+    ),
     availabilityFile: availabilityPath(process.env.POOL_AVAILABILITY_FILE, [
       healthFile,
       process.env.POOL_WATCH_ALIAS_FILE,

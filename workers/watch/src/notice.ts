@@ -2,6 +2,7 @@ import { Context, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { calendarResetAt } from "./page-reset.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import type { Projection } from "./report.ts";
 
@@ -38,6 +39,7 @@ export const Notice = Schema.Struct({
   provider: Schema.String,
   additional: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   reset: Schema.NullOr(Schema.Int),
+  guidanceUntil: Schema.NullOr(Schema.Int),
 });
 export const Digest = Schema.Struct({
   week: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
@@ -106,6 +108,7 @@ export const projectNotice = (input: {
         additional > 0
           ? additional
           : null,
+      guidanceUntil: capacity ? capture + DEFAULT_MAX_SAMPLE_GAP_MS : null,
       reset: capacity
         ? calendarResetAt(
             routes.filter((r) => r.provider === name),

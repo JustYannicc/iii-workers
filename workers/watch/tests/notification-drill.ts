@@ -236,6 +236,8 @@ export const notificationDrill = (directory: string) =>
       yield* tick(64);
       yield* send();
       assert.match(calls.at(-1)?.text ?? "", /Slot slot-a disconnected/u);
+      const receiptTime = sql`SELECT last_notified_at FROM watch_incidents WHERE kind='disconnected'`;
+      const confirmed = yield* receiptTime;
       yield* tick(66);
       yield* send();
       yield* send();
@@ -246,6 +248,7 @@ export const notificationDrill = (directory: string) =>
         yield* tick(i);
         yield* tick(i);
         if (i < 69) {
+          assert.deepEqual(yield* receiptTime, confirmed);
           yield* send();
           assert.equal(calls.length, 7);
         }

@@ -321,9 +321,10 @@ const recordHealthyMinute = (
       const healthy = incident.healthy_samples + 1;
       const closes = healthy >= HEALTHY_OBSERVATIONS;
       const revision = incident.revision + (closes ? 1 : 0);
+      // A receipt may have committed since the read. Preserve its clock.
       yield* sql`UPDATE watch_incidents SET healthy_samples = ${healthy}, updated_at = ${at},
         state = ${closes ? "closed" : "open"}, revision = ${revision},
-        last_notified_at = ${closes ? at : incident.last_notified_at}
+        last_notified_at = ${closes ? sql`${at}` : sql`last_notified_at`}
         WHERE incident_id = ${incident.incident_id} AND state = 'open'`;
       if (!closes) {
         continue;

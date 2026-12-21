@@ -27,6 +27,14 @@ test("a heartbeat may never replace a private input, including through a linked 
     healthPath(output, [input]),
     healthPath(path.join(link, "health"), [input])
   );
+  const missing = path.join(link, "absent-roster");
+  assert.equal(
+    healthPath(output, [input], missing),
+    healthPath(output, [input])
+  );
+  assert.throws(() =>
+    healthPath(path.join(dir, "absent-roster"), [input], missing)
+  );
   await symlink(input, output);
   assert.throws(() => healthPath(output, [input]));
 });

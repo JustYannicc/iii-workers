@@ -3,12 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
-import {
-  check,
-  fenced,
-  heldFor,
-  LeaseLost,
-} from "iii-effect-adapters/generation";
+import { check, fenced, LeaseLost } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
@@ -77,11 +72,14 @@ const authorized = (token: Generation, item: Delivery) =>
   Effect.gen(function* beforeCall() {
     const sql = yield* SqlClient.SqlClient;
     const deadline = performance.now() + 1000;
-    yield* heldFor(token, 6500);
-    const rows =
-      yield* sql`SELECT 1 FROM watch_outbox WHERE delivery_id=${item.eventId}
-    AND status='claimed' AND lease_owner=${item.owner} AND attempts=${item.attempt}
-    AND lease_until>extract(epoch FROM clock_timestamp())*1000+6500`;
+    const rows = yield* sql`SELECT 1 FROM watch_outbox o, pool_leases l
+        WHERE l.pool=${token.pool} AND l.owner=${token.owner}
+          AND l.generation=${token.generation}::bigint
+          AND l.expires_at>clock_timestamp()+interval '6500 milliseconds'
+          AND o.delivery_id=${item.eventId} AND o.status='claimed'
+          AND o.lease_owner=${item.owner} AND o.attempts=${item.attempt}
+          AND o.lease_until>extract(epoch FROM clock_timestamp())*1000+6500
+        FOR SHARE OF l,o`;
     if (rows.length !== 1 || performance.now() >= deadline) {
       return yield* new LeaseLost();
     }
