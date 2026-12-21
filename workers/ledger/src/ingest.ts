@@ -10,7 +10,9 @@ import { bucketTime, Delivery, quarter, Seal } from "./contracts.ts";
 import type { Turn } from "./contracts.ts";
 import { estimate } from "./prices.ts";
 import type { Cost } from "./prices.ts";
+import { acceptsWrite } from "./restart-storage.ts";
 
+export { restartTables } from "./restart-storage.ts";
 export type { Cell } from "./cells.ts";
 
 export const day = 86_400_000;
@@ -165,7 +167,7 @@ const write = (value: Delivery, observe?: Observe) =>
     }
     const closed =
       yield* sql`SELECT 1 FROM ledger_intervals WHERE bucket=${turn.bucket}`;
-    if (closed.length > 0) {
+    if (closed.length > 0 || !(yield* acceptsWrite(turn.bucket, deliveryId))) {
       return yield* new LedgerError({ reason: "sealed" });
     }
     const { version, estimated, stale } = yield* price(turn);
@@ -209,6 +211,9 @@ const close = (input: Seal, observe?: Observe) =>
         return yield* new LedgerError({ reason: "conflict" });
       }
       return { duplicate: true };
+    }
+    if (!(yield* acceptsWrite(bucket))) {
+      return yield* new LedgerError({ reason: "sealed" });
     }
     // Use only the version pinned at ingestion. Extract each provider/model price
     // once from the large catalog, even if many attempts used the same model.
