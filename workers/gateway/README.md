@@ -113,9 +113,11 @@ The first instance is the default. The front door uses its `trafficUrl` or the o
 
 ## Weekly tool usage
 
-In team mode the Models page calls `gateway::team::tools {}` for [Ledger’s released tool counts](../ledger/README.md#weekly-tool-counts). Expand a week to see the connector and action rows behind its totals. Weeks run Monday through Sunday in UTC. The four-week window advances on Tuesday at 00:00 UTC. The report covers Codex successes and Claude Code successes and reported failures. Recognized calls exclude the unknown action. Reported failures include only released failure counts.
+In team mode the Models page calls `gateway::team::tools {}` for [Ledger’s released tool counts](https://github.com/JustYannicc/iii-workers/blob/main/workers/ledger/README.md#weekly-tool-counts). Expand a week to see the connector and action rows behind its totals. Weeks run Monday through Sunday in UTC. The four-week window advances on Tuesday at 00:00 UTC. The report covers Codex successes and Claude Code successes and reported failures. Recognized calls exclude the unknown action. Reported failures include only released failure counts.
 
 “No counts released” covers both missing and withheld weeks. “Not released” is never a zero. A failed or unexpected answer clears the figures and offers a retry. The section stays hidden without a configured team pool. Personal mode makes no tool report call.
+
+When changing the collector’s connector and action catalogue, update `toolActionPairs` in [the dashboard contract](https://github.com/JustYannicc/iii-workers/blob/main/packages/health-contract/src/tools.ts) in the same change. Keep the pairs in release order. The dashboard refuses the entire report if it encounters an unfamiliar or out-of-order action.
 
 ## Usage history
 

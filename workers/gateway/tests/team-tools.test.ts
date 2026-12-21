@@ -11,6 +11,7 @@ import {
 } from "@iii-workers/pools-tools/report";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
+import { toolActionPairs } from "health-contract/tools";
 import { call, CallFailed, eventText, serve, testLayer } from "iii-effect";
 import * as Sql from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
@@ -100,6 +101,18 @@ test("the weekly report is an internal app read", () => {
   assert.equal(teamTools.readOnly, true);
   assert.equal(toolsSource.id, toolsReport.id);
 });
+
+test("the dashboard matches the collector’s complete catalogue in release order", () => {
+  const expected = catalog
+    .toSorted(compareActions)
+    .map(({ connector, action: name }) => `${connector}/${name}`);
+  assert.deepEqual(
+    toolActionPairs,
+    expected,
+    "Update toolActionPairs in packages/health-contract/src/tools.ts to match the collector catalogue in release order."
+  );
+});
+
 const actions = catalog
   .map(({ connector, action: name }) => ({
     connector,

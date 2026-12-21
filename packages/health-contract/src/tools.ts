@@ -2,7 +2,7 @@
 // wire order so a repeated, reordered or unfamiliar action fails the read.
 import * as Schema from "effect/Schema";
 
-const pairs = [
+export const toolActionPairs = Object.freeze([
   "github/get_issue",
   "github/search_issues",
   "gitlab/get_issue",
@@ -11,7 +11,7 @@ const pairs = [
   "jira/get_issue",
   "jira/search_issues",
   "unknown/unknown",
-];
+]);
 const count = Schema.NullOr(Schema.Int);
 const week = Schema.Struct({
   week: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
@@ -25,7 +25,7 @@ const week = Schema.Struct({
       count: Schema.Int,
       failures: count,
     })
-  ).check(Schema.isMaxLength(pairs.length)),
+  ).check(Schema.isMaxLength(toolActionPairs.length)),
 });
 
 // Check consistency only. Ledger owns the clock and the collector alone
@@ -41,7 +41,7 @@ const consistent = (row: typeof week.Type) => {
   let recognized = 0;
   let failures = 0;
   for (const item of row.actions) {
-    const index = pairs.indexOf(`${item.connector}/${item.action}`);
+    const index = toolActionPairs.indexOf(`${item.connector}/${item.action}`);
     if (
       index <= previous ||
       item.count < 3 ||
