@@ -37,7 +37,21 @@ test.each(handoverRoutes)(
     assert.match(query, /^HTTP\/1\.1 404 /u);
     assert.match(options, /^HTTP\/1\.1 404 /u);
     assert.match(oversize, /^HTTP\/1\.1 413 /u);
+    assert.ok(oversize.includes('{"error":"request_too_large"}'));
     assert.match(badAuth, /^HTTP\/1\.1 400 /u);
+    assert.equal(gate.attempts, 0);
+  }
+);
+
+test.each(["0", "02"])(
+  "control length %s is refused before handover",
+  async (length) => {
+    const gate = await fixture(createServer());
+    gate.state.reachable = false;
+    const response = await gate.raw(
+      `POST ${start} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n${json}Content-Length: ${length}\r\n\r\n${length === "0" ? "" : "{}"}`
+    );
+    assert.match(response, /^HTTP\/1\.1 400 /u);
     assert.equal(gate.attempts, 0);
   }
 );
