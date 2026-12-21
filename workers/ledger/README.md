@@ -89,7 +89,9 @@ CREATE TABLE ledger_evidence (
 
 Set one fixed `LEDGER_ZONE` for the dataset, shared by sealing and reading. Each comparison ends at local midnight. A clock change can give the periods different elapsed lengths (`unequalExposure`). Only `days` is a request parameter.
 
-**Ledger releases a day 65 minutes after local midnight.** A request can run for 60 minutes, with another minute for settlement and four minutes for Gateway to flush deliveries and seal the quarters. Until then Ledger treats the day as missing in every comparison, even if all quarters are already sealed. When the writer keeps up, a single open request cannot decide when figures appear.
+**Ledger releases a day 65 minutes after local midnight.** A request can run for 60 minutes, with another minute for settlement and four minutes for Gateway to flush deliveries and seal the quarters. Until then Ledger treats the day as missing in every comparison, even if all quarters are already sealed. With synchronized clocks and a healthy writer, a single open request cannot decide when figures appear.
+
+Keep the Ledger, Gateway and PostgreSQL clocks in sync. Ledger uses its own clock for release. If it runs ahead, the writer has less time to finish.
 
 A writer fault can leave a day missing. For example, a 100 ms pause just after an admission commits can leave a quarter unsealed, and a clock difference between Gateway and PostgreSQL at a quarter boundary can stop the writer. If a fault or backlog delays sealing beyond the budget, the day can still be missing at release time. A later read can show it as complete once the writer catches up.
 
