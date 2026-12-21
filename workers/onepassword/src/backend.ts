@@ -327,8 +327,13 @@ const vaultReason = (wanted: string, again: boolean) =>
 const readLimit = (store: ItemStore, token: boolean, wanted: string) => {
   const limit = token && wanted.trim() !== "" ? store.readLimit() : undefined;
   if (limit) {
-    recentStatus.delete(store);
-    lastFresh.delete(store);
+    for (const cache of [recentStatus, lastFresh]) {
+      const cached = cache.get(store);
+      // Keep the ordinary status polling windows if a recovery check timed out.
+      if (cached && (cached.reason !== "unreachable" || cached.at < limit.at)) {
+        cache.delete(store);
+      }
+    }
   }
   return limit;
 };

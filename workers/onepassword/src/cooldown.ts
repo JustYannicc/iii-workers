@@ -55,10 +55,24 @@ export const cooldowns = (now: () => number) => {
         limit.probing = true;
       }
     }
-    return (refusal?: {
-      readonly message: string;
-      readonly signingIn: boolean;
-    }) => {
+    return (
+      refusal?:
+        | "inconclusive"
+        | {
+            readonly message: string;
+            readonly signingIn: boolean;
+          }
+    ) => {
+      // A timeout says nothing about the quota. Keep the elapsed limit and
+      // allow one new probe immediately, without starting a wait for a network error.
+      if (refusal === "inconclusive") {
+        for (const limit of [previous.all, previous[operation]]) {
+          if (limit) {
+            limit.probing = false;
+          }
+        }
+        return;
+      }
       const scope =
         refusal && (refusal.signingIn || DAILY.test(refusal.message))
           ? "all"

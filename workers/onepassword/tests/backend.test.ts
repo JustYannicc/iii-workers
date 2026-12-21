@@ -875,6 +875,33 @@ test("a read limit overrides cached status across vault changes without hiding c
   assert.equal(state.calls, 3);
 });
 
+test("an inconclusive recovery check still respects the fresh status window", async () => {
+  const { port, state } = standIn();
+  let now = 0;
+  const store = storeOver(
+    async () => await Promise.resolve(port),
+    undefined,
+    undefined,
+    undefined,
+    () => now
+  );
+  state.fail = new RateLimitExceededError(VALUE);
+  const first = await run(call(status, { fresh: true }), { store });
+  assert.equal(success(first.result).reason, "rate_limited");
+  now = 60_000;
+  state.fail = new Error("request timed out");
+  const failed = await run(call(status, { fresh: true }), { store });
+  assert.equal(success(failed.result).reason, "unreachable");
+  state.fail = undefined;
+  const cached = await run(call(status, { fresh: true }), { store });
+  assert.deepEqual(success(cached.result), success(failed.result));
+  assert.equal(state.calls, 2);
+  assert.ok(
+    Result.isSuccess(await Effect.runPromise(Effect.result(store.vaults)))
+  );
+  assert.equal(state.calls, 3);
+});
+
 const cli = "iii-cli:call";
 
 test("a lost acknowledgement leaves an item even when the same name is live", async () => {

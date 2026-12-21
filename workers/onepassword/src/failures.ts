@@ -6,6 +6,8 @@ export type FailureKind =
   | "token_missing"
   /** The token file can be read by other users, so it is not used. */
   | "token_file_exposed"
+  /** The client was replaced while the request was waiting. */
+  | "token_changed"
   /** The token was refused, has expired or is malformed. */
   | "auth"
   /** No item (or vault) at the given id. */

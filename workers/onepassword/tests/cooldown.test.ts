@@ -252,7 +252,7 @@ test("old requests cannot cool down a replacement or move queued writes to it", 
   limited(await old);
   const moved = await queued;
   assert.ok(Result.isFailure(moved));
-  assert.equal(moved.failure.kind, "auth");
+  assert.equal(moved.failure.kind, "token_changed");
   assert.ok(Result.isSuccess(await run(store.create(item))));
   assert.deepEqual(writes, ["old", "new"]);
 });
@@ -291,6 +291,7 @@ test.each([
 test("a repeated limit caps at one hour and a healthy response resets the delay", async () => {
   let now = 0;
   let remaining = 8;
+  let timeout = false;
   let calls = 0;
   const store = storeOver(
     async () =>
@@ -298,6 +299,9 @@ test("a repeated limit caps at one hour and a healthy response resets the delay"
         ...ordinary,
         vaults: async () => {
           calls += 1;
+          if (timeout) {
+            throw new Error("request timed out");
+          }
           if (remaining !== 0) {
             remaining -= 1;
             throw new RateLimitExceededError("rate limited");
@@ -315,11 +319,16 @@ test("a repeated limit caps at one hour and a healthy response resets the delay"
     const before = calls;
     now += minutes * 60_000 - 1;
     limited(await run(store.vaults));
-    assert.equal(calls, before);
+    assert.equal(calls, before, `backoff lasts ${minutes} minutes`);
     now += 1;
   };
   await check(1);
   await check(2);
+  timeout = true;
+  const inconclusive = await run(store.vaults);
+  assert.ok(Result.isFailure(inconclusive));
+  assert.equal(inconclusive.failure.kind, "other");
+  timeout = false;
   await check(4);
   await check(8);
   await check(16);
@@ -330,5 +339,5 @@ test("a repeated limit caps at one hour and a healthy response resets the delay"
   remaining = 1;
   await check(1);
   assert.ok(Result.isSuccess(await run(store.vaults)));
-  assert.equal(calls, 11);
+  assert.equal(calls, 12);
 });

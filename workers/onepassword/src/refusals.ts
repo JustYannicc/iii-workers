@@ -86,6 +86,7 @@ const BY_KIND: Readonly<Record<FailureKind, Problem>> = {
   other: "unreachable",
   permission: "permission_denied",
   rate_limited: "rate_limited",
+  token_changed: "unreachable",
   token_file_exposed: "token_file_exposed",
   token_missing: "token_missing",
 };
