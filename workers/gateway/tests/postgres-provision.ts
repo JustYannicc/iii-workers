@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { createLeaseTable } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 
 import { openOutbox } from "../src/team/outbox.ts";
@@ -50,4 +51,26 @@ export const provisionUsage = async (
   const [result] = await opening.pending;
   assert.equal(result.status, "fulfilled");
   assert.equal(opening.lock?.kind, "advisory");
+};
+
+// public.pool_leases exists. The stored schema name must not be folded to
+// lowercase, and an already complete schema must take no creation lock.
+export const checkNamespace = async (client: SqlRuntime) => {
+  await client.runPromise(
+    Effect.gen(function* checkCreationLock() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE SCHEMA "Public"`;
+      const held = sql.withTransaction(
+        Effect.gen(function* initialize() {
+          yield* sql`SET LOCAL search_path TO "Public"`;
+          yield* createLeaseTable;
+          const rows = yield* sql`SELECT 1 FROM pg_catalog.pg_locks WHERE
+            pid = pg_backend_pid() AND locktype = 'advisory' AND granted`;
+          return rows.length;
+        })
+      );
+      assert.equal(yield* held, 1);
+      assert.equal(yield* held, 0);
+    })
+  );
 };
