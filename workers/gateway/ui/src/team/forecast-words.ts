@@ -8,7 +8,18 @@ import type {
 } from "../../../src/team/panels-contract.ts";
 import { providerName } from "../format.ts";
 import type { LabVerdict } from "../pool/enough-verdict.ts";
+import { formatMoment } from "../pool/moments.ts";
 import { plural } from "../pool/summary-format.ts";
+
+export const enrollmentMessage = {
+  empty: "No team members are enrolled yet.",
+  unobserved: "No enrollment data for this period yet.",
+  unverified:
+    "Enrollment history could not be verified. Check the directory and backups before using pools admin rebaseline-enrollment.",
+} as const;
+
+export const learningMessage = (since: number) =>
+  `Learning since ${formatMoment(since)} · needs two complete weeks.`;
 
 export interface ForecastRow {
   readonly key: string;
@@ -20,6 +31,8 @@ export interface ForecastRow {
 }
 
 export interface ForecastModel {
+  readonly enrollmentNotice: string | null;
+  readonly learning: string | null;
   /** People enrolled now, as the planner counts them. */
   readonly enrolled: string | null;
   /** The headcount of the asked stage, when one was asked. */
@@ -86,6 +99,13 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
   const [now, added] = view.stages;
   const providers = now?.providers ?? [];
   return {
+    enrollmentNotice: view.enrollment
+      ? enrollmentMessage[view.enrollment]
+      : null,
+    learning:
+      view.learningSince === undefined
+        ? null
+        : learningMessage(view.learningSince),
     addedHeadcount: added?.headcount ?? null,
     enrolled:
       view.enrolled === null

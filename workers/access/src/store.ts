@@ -10,7 +10,7 @@ import {
   privateTransaction,
 } from "iii-effect-adapters/private-sql";
 
-import { recordCounts } from "./enrollment.ts";
+import { initializeEnrollmentView, recordCounts } from "./enrollment.ts";
 import { DeniedError } from "./error.ts";
 import { digest } from "./keys.ts";
 import type { State, Transaction } from "./keys.ts";
@@ -81,6 +81,7 @@ const prepare = (issuer: string) =>
     actor text NOT NULL, action text NOT NULL, target text NOT NULL)`;
     yield* sql`CREATE INDEX IF NOT EXISTS access_enrollment_baseline
       ON access_audit(sequence DESC) WHERE action='enrollment.rebaseline'`;
+    yield* initializeEnrollmentView;
     yield* initializeAdminAuditInTransaction;
     const empty: State = {
       groups: [],

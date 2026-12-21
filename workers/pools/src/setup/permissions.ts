@@ -147,15 +147,19 @@ export const linkWorker = (command: string) =>
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ role: string }>`SELECT current_user AS role`;
     if (command === "grant-enrollment" && row?.role === "pool_access") {
-      yield* sql`GRANT SELECT ON pool_access.access_enrollment TO pool_watch`;
+      yield* sql`REVOKE SELECT ON pool_access.access_enrollment FROM pool_watch`;
+      yield* sql`GRANT SELECT ON pool_access.verified_enrollment, pool_access.enrollment_status TO pool_watch`;
       const [access] = yield* sql<{
         ok: boolean;
-      }>`SELECT has_table_privilege('pool_watch', 'pool_access.access_enrollment', 'SELECT') AS ok`;
+      }>`SELECT has_table_privilege('pool_watch', 'pool_access.verified_enrollment', 'SELECT')
+        AND has_table_privilege('pool_watch', 'pool_access.enrollment_status', 'SELECT')
+        AND NOT has_any_column_privilege('pool_watch', 'pool_access.access_enrollment', 'SELECT') AS ok`;
       if (access?.ok !== true) {
         return yield* Effect.fail("role");
       }
     } else if (command === "link-enrollment" && row?.role === "pool_watch") {
-      yield* sql`CREATE OR REPLACE VIEW pool_watch.access_enrollment AS SELECT team, at_ms, enrolled FROM pool_access.access_enrollment`;
+      yield* sql`CREATE OR REPLACE VIEW pool_watch.access_enrollment AS SELECT team, at_ms, enrolled FROM pool_access.verified_enrollment`;
+      yield* sql`CREATE OR REPLACE VIEW pool_watch.access_enrollment_status AS SELECT verified, cutoff FROM pool_access.enrollment_status`;
     } else if (command === "grant-sampling" && row?.role === "pool_writer") {
       yield* sql`GRANT SELECT ON public.gateway_route_state TO pool_sampler`;
       yield* sql`GRANT MAINTAIN ON public.gateway_policy_audit TO pool_sampler`;

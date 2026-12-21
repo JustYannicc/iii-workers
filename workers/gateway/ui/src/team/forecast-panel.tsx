@@ -63,8 +63,25 @@ const ForecastResults = () => {
   if (panel.kind === "unavailable") {
     return null;
   }
+  const model = panel.kind === "shown" ? forecastModel(panel.value) : null;
+  if (model && model.enrollmentNotice !== null) {
+    return (
+      <>
+        <p>{model.enrollmentNotice}</p>
+        <Button
+          onClick={() => {
+            retry(undefined);
+          }}
+          variant="outline"
+        >
+          Refresh
+        </Button>
+      </>
+    );
+  }
   return (
     <>
+      {model && model.learning !== null && <p>{model.learning}</p>}
       <AddPeople reading={panel.kind === "reading"} />
       {panel.kind === "reading" && <p>Reading the forecast…</p>}
       {panel.kind === "failed" && (
@@ -86,9 +103,7 @@ const ForecastResults = () => {
           </Button>
         </div>
       )}
-      {panel.kind === "shown" && (
-        <ForecastShown model={forecastModel(panel.value)} />
-      )}
+      {model && <ForecastShown model={model} />}
     </>
   );
 };

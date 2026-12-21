@@ -89,7 +89,7 @@ POOL_DATABASE_URL_FILE="$DB_FILES/watch.dsn" node workers/pools/src/setup/databa
 POOL_DATABASE_URL_FILE="$DB_FILES/writer.dsn" node workers/pools/src/setup/database.ts grant-sampling
 ```
 
-Expect the command name followed by `complete` each time. Access grants the count read, Watch installs its local view, then the writer grants the sampler its routing read and policy lock. Repeat safely after restart. Start Watch only after both enrollment commands succeed. Start sampling only after its grant succeeds. Ledger maintenance needs the same live generation. It uses `pool_ledger` for maintenance and opens a read-only connection with the same address for usage reports. Only weekly tools uses `pool_tools`, via `LEDGER_TOOLS_DATABASE_URL_FILE`.
+Expect the command name followed by `complete` each time. Access creates its views at startup. The first command revokes the raw enrollment read and grants the two views. Watch installs its local views, then the writer grants the sampler its routing read and policy lock. Repeat safely after restart. Start Watch only after both enrollment commands succeed. Start sampling only after its grant succeeds. Ledger maintenance needs the same live generation. It uses `pool_ledger` for maintenance and opens a read-only connection with the same address for usage reports. Only weekly tools uses `pool_tools`, via `LEDGER_TOOLS_DATABASE_URL_FILE`.
 
 ## When PostgreSQL stops answering
 
@@ -137,7 +137,7 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_access | pool_access.access_directory, pool_access.access_enrollment | Owner, SELECT, INSERT, UPDATE | Access | Access startup |
 | pool_access | pool_access.access_audit and identity sequence | Owner, SELECT, INSERT | Access | Access startup |
 | pool_access | Existing directory, enrollment, audit and lease view | Existing owner and lease lock rights, no new grants | [rebaseline-enrollment](release.md#6-recover-unverified-enrollment-history) with administrator sign-in | Explicit recovery only |
-| pool_watch | pool_access.access_enrollment via pool_watch.access_enrollment | SELECT | Watch | grant-enrollment and link-enrollment |
+| pool_watch | pool_access.verified_enrollment and pool_access.enrollment_status via pool_watch.access_enrollment and pool_watch.access_enrollment_status | SELECT on verified changes since the latest enrollment baseline, verification status and cutoff only | Watch | grant-enrollment and link-enrollment |
 | pool_writer | gateway_route_state | Owner, SELECT, INSERT, UPDATE | Pools | Pools startup |
 | pool_owner | gateway_usage_writer | Owner | Setup | init |
 | pool_writer | gateway_usage_writer | SELECT, INSERT, UPDATE(generation) | Pools | init on a new setup, or table owner on an earlier setup |

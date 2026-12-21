@@ -245,6 +245,7 @@ test("a queued forecast cannot credit a newer regular capture to the previous ti
     Effect.gen(function* delayed() {
       const sql = yield* SqlClient.SqlClient;
       yield* initializeLedger;
+      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
       yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
       yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
       yield* captureMinute(monitor.token, 0);
@@ -368,6 +369,7 @@ test("gauge and status read shared windows from either model across differing ro
     Effect.gen(function* readMixedHealth() {
       const sql = yield* SqlClient.SqlClient;
       yield* initializeLedger;
+      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
       yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
       yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
       for (const i of [0, 1]) {
@@ -406,6 +408,62 @@ test("gauge and status read shared windows from either model across differing ro
           [[1, 2]]
         );
       }
+    })
+  );
+});
+
+test("a measured pool needs a positive enrollment before either capacity read can return figures", async () => {
+  const { run, monitor } = await fixture();
+  await run(
+    Effect.gen(function* newPool() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* initializeLedger;
+      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
+      yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
+      yield* captureMinute(monitor.token, 0);
+      const forecast = timed(fire(0), plan({ teamSizes: [8] }));
+      const gauges = timed(fire(0), readGauges);
+      assert.ok(yield* Effect.isFailure(forecast));
+      yield* tick(monitor, fire(0));
+      for (const enrollment of ["unobserved", "empty"] as const) {
+        const projection = {
+          asOf: null,
+          enrolled: null,
+          stages: [],
+          enrollment,
+        };
+        assert.deepEqual((yield* forecast).projection, projection);
+        assert.deepEqual(yield* gauges, { enrollment, providers: [] });
+        const scheduled = yield* monitorPlan(1, {
+          through: fire(0),
+          capture: at(0),
+        });
+        assert.deepEqual(scheduled, {
+          projection,
+          breaches: [],
+          overBudget: false,
+        });
+        if (enrollment === "unobserved") {
+          yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 0)`;
+        }
+      }
+      yield* sql`UPDATE access_enrollment SET enrolled=1`;
+      assert.equal((yield* forecast).projection.enrolled, 1);
+      assert.equal((yield* gauges).providers.length, 1);
+      yield* sql`CREATE OR REPLACE VIEW access_enrollment_status AS SELECT false AS verified, NULL::bigint AS cutoff`;
+      assert.equal((yield* forecast).projection.enrollment, "unverified");
+      assert.deepEqual(yield* gauges, {
+        enrollment: "unverified",
+        providers: [],
+      });
+      yield* sql`DROP VIEW access_enrollment_status`;
+      assert.ok(yield* Effect.isFailure(forecast));
+      assert.ok(yield* Effect.isFailure(gauges));
+      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, 0::bigint AS cutoff`;
+      assert.equal((yield* forecast).projection.learningSince, 0);
+      yield* sql`DROP TABLE access_enrollment`;
+      assert.ok(yield* Effect.isFailure(forecast));
+      assert.ok(yield* Effect.isFailure(gauges));
     })
   );
 });

@@ -1,4 +1,4 @@
-import { enrollment } from "access/queries";
+import { planningEnrollment } from "access/queries";
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { operations } from "ledger/queries";
@@ -58,7 +58,7 @@ export const planningEvidence = (cutoff?: number) =>
     const from = to - horizon;
     yield* checkSizes(from, to, now);
     const policy = yield* readPolicy;
-    const roster = yield* enrollment({ from, to: now + 1 }).pipe(
+    const roster = yield* planningEnrollment({ from, to: now + 1 }).pipe(
       readerDeadline
     );
     const counters = yield* operations({ from, to }).pipe(readerDeadline);

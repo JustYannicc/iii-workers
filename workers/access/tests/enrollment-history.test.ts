@@ -179,6 +179,7 @@ test.each(["deleted", "changed", "legacy"])(
         }
         yield* directory.transact(join);
         yield* directory.transact((tx) => verify(tx, key, "verify"));
+        assert.deepEqual(yield* sql`SELECT * FROM verified_enrollment`, []);
         assert.equal((yield* Effect.flip(read)).reason, "incomplete_history");
       })
     );
@@ -207,7 +208,13 @@ test.each([
           (yield* read).days.map(({ total }) => total),
           expected
         );
+        const changes = sql`SELECT team, enrolled FROM verified_enrollment ORDER BY at_ms`;
+        assert.deepEqual(yield* changes, [
+          { team: "blue", enrolled: 3 },
+          { team: "blue", enrolled: 4 },
+        ]);
         yield* sql`DELETE FROM access_audit WHERE action='enrollment.rebaseline'`;
+        assert.deepEqual(yield* changes, []);
         assert.equal((yield* Effect.flip(read)).reason, "incomplete_history");
       })
     );

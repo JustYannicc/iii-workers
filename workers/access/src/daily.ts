@@ -7,7 +7,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { dailyEnrollment, DailyEnrollmentError, maxDays } from "./contracts.ts";
 import type { EnrollmentWindow } from "./contracts.ts";
-import { baseline, enrollmentDigest } from "./enrollment.ts";
+import { baseline, verifiedEnrollment } from "./enrollment.ts";
 
 const hour = 3_600_000;
 const onGrid = (ms: number) => Number.isSafeInteger(ms) && ms % 900_000 === 0;
@@ -41,8 +41,7 @@ const snapshots = (windows: readonly EnrollmentWindow[], end: number) =>
         ORDER BY at_ms DESC LIMIT 1
       ) c ON true
       WHERE ${end}::bigint <= extract(epoch FROM statement_timestamp()) * 1000
-        AND (SELECT document::jsonb->>'enrollmentDigest' FROM access_directory WHERE singleton)
-          = ${enrollmentDigest(sql)}
+        AND ${verifiedEnrollment(sql)}
       GROUP BY d.cutoff`;
   });
 

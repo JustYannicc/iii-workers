@@ -1,7 +1,7 @@
 // watch::forecast on a real PostgreSQL, run by hand against an empty
 // disposable instance: 36 days of synthetic minute readings for three
 // providers, the function as the gateway calls it through a role holding only
-// the five SELECT grants the planner needs, its answer against readProject's,
+// the six SELECT grants the planner needs, its answer against readProject's,
 // the learning state, each grant shown to be needed, and how long one read
 // holds the event loop. No engine, provider or network calls.
 import "iii-effect/private";
@@ -64,6 +64,7 @@ const tables = [
   "watch_alias_scope",
   "watch_readings",
   "access_enrollment",
+  "access_enrollment_status",
   "ledger_intervals",
 ] as const;
 
@@ -87,6 +88,7 @@ const seedTables = Effect.gen(function* seedTables() {
   const sql = yield* SqlClient.SqlClient;
   yield* createLeaseTable;
   yield* ledger;
+  yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
   yield* sql`CREATE TABLE access_enrollment(
     team TEXT NOT NULL, at_ms BIGINT NOT NULL, enrolled INTEGER NOT NULL)`;
   yield* sql`INSERT INTO access_enrollment VALUES ('alpha', 0, 5)`;

@@ -22,6 +22,21 @@ export const enrollmentDigest = (sql: SqlClient.SqlClient) =>
     ',' ORDER BY team COLLATE "C", at_ms), ''), 'UTF8')), 'hex')
     FROM access_enrollment)`;
 
+export const verifiedEnrollment = (sql: SqlClient.SqlClient) =>
+  sql`(SELECT document::jsonb->>'enrollmentDigest' FROM access_directory WHERE singleton)
+    = ${enrollmentDigest(sql)}`;
+
+// Watch reads changes in the same snapshot as its captures. The view owner
+// alone can read the directory and the audit boundary.
+export const initializeEnrollmentView = Effect.gen(function* createView() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE OR REPLACE VIEW enrollment_status WITH (security_barrier=true) AS
+    SELECT (${verifiedEnrollment(sql)}) IS TRUE AS verified, ${baseline(sql)} AS cutoff`;
+  yield* sql`CREATE OR REPLACE VIEW verified_enrollment WITH (security_barrier=true) AS
+    SELECT team, at_ms, enrolled FROM access_enrollment CROSS JOIN enrollment_status
+    WHERE verified AND (cutoff IS NULL OR at_ms >= cutoff)`;
+});
+
 export const history = Effect.gen(function* readDigest() {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{

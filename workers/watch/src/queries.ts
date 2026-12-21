@@ -185,15 +185,31 @@ const prepare = (
       selected.at(-1)?.at === capture
         ? selected
         : selected.filter((row) => row.at <= capture);
-    return prepareCapacity(
+    if (roster.enrollment !== undefined) {
+      return roster;
+    }
+    const prepared = prepareCapacity(
       { now, policy, roster, counters, history },
       teamSizes,
       gauge
     );
+    if (prepared.request.enrolled === null) {
+      return { enrollment: "unobserved" } as const;
+    }
+    return { ...prepared, cutoff: roster.cutoff };
   });
 
 export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
-  Effect.map(gaugeView),
+  Effect.map((result) => {
+    if ("enrollment" in result) {
+      return { enrollment: result.enrollment, providers: [] };
+    }
+    const view = gaugeView(result);
+    return result.cutoff !== null &&
+      view.providers.some((row) => row.state === "learning")
+      ? { ...view, learningSince: result.cutoff }
+      : view;
+  }),
   Effect.mapError((failure) =>
     failure instanceof PlanTimeout ||
     (SqlError.isSqlError(failure) &&
@@ -210,7 +226,19 @@ export const plan = (
   cutoff?: PlanningCutoff
 ) =>
   Effect.gen(function* buildPlan() {
-    const { request, verify } = yield* prepare(input, view, cutoff);
+    const result = yield* prepare(input, view, cutoff);
+    if ("enrollment" in result) {
+      return {
+        projection: {
+          enrollment: result.enrollment,
+          asOf: null,
+          enrolled: null,
+          stages: [],
+        },
+        breaches: new Set<string>(),
+      };
+    }
+    const { request, verify } = result;
     const { providers } = request;
     const projection = projectCapacity(request, verify);
     const breaches = new Set(
@@ -220,7 +248,16 @@ export const plan = (
           : []
       )
     );
-    return { projection, breaches };
+    const learning = projection.stages[0]?.providers.some(
+      (row) => row.quality === "learning"
+    );
+    return {
+      projection:
+        result.cutoff !== null && learning === true
+          ? { ...projection, learningSince: result.cutoff }
+          : projection,
+      breaches,
+    };
   });
 export const readProject = (input: ProjectInput) =>
   plan(input).pipe(

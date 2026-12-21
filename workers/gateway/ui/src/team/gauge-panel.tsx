@@ -7,6 +7,7 @@ import { providerName } from "../format.ts";
 import { GaugeCard } from "../pool/gauge.tsx";
 import { formatMoment } from "../pool/moments.ts";
 import { plural } from "../pool/summary-format.ts";
+import { enrollmentMessage, learningMessage } from "./forecast-words.ts";
 import { gaugeSnapshot, expires } from "./gauge-state.ts";
 import { gauges, gaugeRetryText } from "./panels-state.ts";
 import type { PageGauge as Row } from "./panels-state.ts";
@@ -155,9 +156,16 @@ export const GaugePanel = () => {
       </div>
       {panel.kind === "reading" && <output>Replaying recent usage…</output>}
       {panel.kind === "failed" && <p role="alert">{gaugeRetryText(panel)}</p>}
+      {panel.kind === "shown" && panel.value.learningSince !== undefined && (
+        <p>{learningMessage(panel.value.learningSince)}</p>
+      )}
       {panel.kind === "shown" &&
         (rows.length === 0 ? (
-          <p>No provider readings yet.</p>
+          <p>
+            {panel.value.enrollment
+              ? enrollmentMessage[panel.value.enrollment]
+              : "No provider readings yet."}
+          </p>
         ) : (
           <>
             <p className="pool-caption">

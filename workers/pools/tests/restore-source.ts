@@ -143,15 +143,16 @@ export const startSource = async (
     })
   );
   const projection = await run("pool_watch", readProject({ teamSizes: [] }));
-  assert.deepEqual(
-    projection.stages[0]?.providers.map((p) => [p.provider, p.quality]),
-    [["codex", "learning"]]
-  );
-  const gauges = await run("pool_watch", readGauges);
-  assert.deepEqual(
-    gauges.providers.map((p) => [p.provider, p.state]),
-    [["codex", "learning"]]
-  );
+  assert.deepEqual(projection, {
+    enrollment: "empty",
+    asOf: null,
+    enrolled: null,
+    stages: [],
+  });
+  assert.deepEqual(await run("pool_watch", readGauges), {
+    enrollment: "empty",
+    providers: [],
+  });
   await query("pool_watch", "DELETE FROM watch_policy");
   await query(
     "pool_owner",
@@ -203,6 +204,12 @@ export const legacyEnrollment = async (
       database
     );
     assert.equal(error.reason, "incomplete_history");
+    if (database === "managed") {
+      assert.deepEqual(
+        await db.query("pool_watch", "SELECT * FROM access_enrollment"),
+        []
+      );
+    }
     if (database === "restored") {
       await restoreEnrollment(db, dir, token, policy);
     }

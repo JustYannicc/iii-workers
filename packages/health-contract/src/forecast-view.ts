@@ -83,10 +83,32 @@ export const ForecastStage = Schema.Struct({
   providers: Schema.Array(ForecastProvider),
 });
 
+/** No verified observation, or a verified count with nobody enrolled. */
+export const EnrollmentHold = Schema.Literals([
+  "unobserved",
+  "empty",
+  "unverified",
+]);
+export const LearningSince = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: 8_640_000_000_000_000 })
+);
+
 /** Stage one is current enrolment; each later stage adds the next asked number of people. */
 export const ForecastView = Schema.Struct({
+  enrollment: Schema.optionalKey(EnrollmentHold),
+  learningSince: Schema.optionalKey(LearningSince),
   asOf: time,
   enrolled: amount,
   stages: Schema.Array(ForecastStage).check(Schema.isMaxLength(9)),
-});
+}).check(
+  Schema.makeFilter((view) =>
+    view.enrollment === undefined
+      ? (view.enrolled !== null && view.enrolled > 0) ||
+        view.stages.length === 0
+      : view.learningSince === undefined &&
+        view.enrolled === null &&
+        view.asOf === null &&
+        view.stages.length === 0
+  )
+);
 export type Forecast = typeof ForecastView.Type;

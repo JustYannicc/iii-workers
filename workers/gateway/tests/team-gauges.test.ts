@@ -125,6 +125,8 @@ test("a personal gateway reads no gauges", async () => {
 test("the pass-through refuses extra fields, invented precision and numbers on withheld rows", async () => {
   const answers = [
     { ...view, extra: true },
+    { ...view, enrollment: "unobserved" },
+    { providers: [], enrollment: "unknown words" },
     { providers: [{ ...estimate, account: "unexpected" }] },
     { providers: [{ ...estimate, weeks: 1 }] },
     { providers: [{ ...estimate, sparePercent: 31.5 }] },

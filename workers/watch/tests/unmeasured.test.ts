@@ -32,6 +32,7 @@ const checkGauges = Effect.gen(function* loadMixedPool() {
   const sql = yield* SqlClient.SqlClient;
   yield* initializeLedger;
   yield* initializePolicy;
+  yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
   yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
   yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
   yield* savePolicy({ ...training.policy, prices: [] });

@@ -81,6 +81,10 @@ export const published = (projection: Projection) =>
       });
     }
     return {
+      ...(projection.enrollment && { enrollment: projection.enrollment }),
+      ...(projection.learningSince !== undefined && {
+        learningSince: projection.learningSince,
+      }),
       asOf: projection.asOf,
       enrolled: projection.enrolled,
       stages,

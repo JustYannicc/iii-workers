@@ -17,9 +17,10 @@ import {
   teamGauges,
 } from "../../src/team/panels-contract.ts";
 import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
+import { formatMoment } from "../../ui/src/pool/moments.ts";
 import { WeeklyGauges } from "../../ui/src/pool/weekly-gauges.tsx";
 import { ProviderGauge } from "../../ui/src/team/gauge-panel.tsx";
-import type { PageGauge } from "../../ui/src/team/panels-state.ts";
+import type { PageGauges } from "../../ui/src/team/panels-state.ts";
 import { renderModels } from "./models.ts";
 
 const at = Date.UTC(2026, 9, 1);
@@ -40,7 +41,10 @@ const estimate = {
   bindingAt: null,
 } as const;
 
-const mount = async (answer: () => { providers: readonly PageGauge[] }) => {
+const mount = async (
+  answer: () => PageGauges,
+  forecast?: typeof teamForecast.output.Type
+) => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(at);
   const host = fakeConsole((id) => {
@@ -52,7 +56,7 @@ const mount = async (answer: () => { providers: readonly PageGauge[] }) => {
         return answer();
       }
       case teamForecast.id: {
-        return { asOf: null, enrolled: null, stages: [] };
+        return forecast ?? { asOf: null, enrolled: null, stages: [] };
       }
       default: {
         throw new Error("Unrelated source offline");
@@ -334,4 +338,62 @@ test("an unavailable provider explains the reason without adding a needle", () =
     render(mixed),
     /1 of 2 accounts not measured · Quota readings are stale/u
   );
+});
+
+test("a gauge cannot show an estimate alongside an enrollment hold", async () => {
+  const { panel } = await mount(() => ({
+    enrollment: "unverified",
+    providers: [estimate],
+  }));
+  assert.equal(panel().querySelector("meter"), null);
+  assert.equal(panel().querySelector("button")?.textContent, "Try again");
+});
+
+test.each([
+  {
+    enrollment: "unobserved",
+    words: "No enrollment data for this period yet.",
+  },
+  { enrollment: "unverified", words: "pools admin rebaseline-enrollment" },
+  { enrollment: "empty", words: "No team members are enrolled yet." },
+] as const)(
+  "both capacity panels explain $enrollment enrollment without figures",
+  async ({ enrollment, words }) => {
+    const { panel, click, container } = await mount(
+      () => ({ enrollment, providers: [] }),
+      { enrollment, enrolled: null, asOf: null, stages: [] }
+    );
+    await click("Show forecast");
+    const forecast = container.querySelector('[data-gateway-team="forecast"]');
+    assert.ok(forecast);
+    for (const section of [panel(), forecast]) {
+      assert.ok(
+        section.textContent?.includes(words),
+        section.textContent ?? ""
+      );
+      assert.doesNotMatch(
+        section.textContent ?? "",
+        /[0-9%$]|Try again|unavailable/iu
+      );
+      assert.equal(section.querySelector('input, meter, [role="alert"]'), null);
+    }
+  }
+);
+
+test("the enrollment restart explains when learning began in both panels", async () => {
+  const { panel, click, container } = await mount(
+    () => ({
+      learningSince: at,
+      providers: [{ provider: "codex", state: "learning", observedAt: at }],
+    }),
+    { learningSince: at, enrolled: 1, asOf: at, stages: [] }
+  );
+  await click("Show forecast");
+  const forecast = container.querySelector('[data-gateway-team="forecast"]');
+  assert.ok(forecast);
+  for (const section of [panel(), forecast]) {
+    assert.ok(
+      section.textContent?.includes(`Learning since ${formatMoment(at)}`)
+    );
+  }
 });

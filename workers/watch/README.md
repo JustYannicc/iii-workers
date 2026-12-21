@@ -322,7 +322,9 @@ At 68 windows, sample rows with 16-byte model names used 8,726, 9,102 and 9,579 
 
 If a new minute arrives while the previous check is still running, Watch samples capacity and publishes a fresh heartbeat. It skips alarm evaluation for that minute and records `watch.skipped` as `previous run still running`. It never queues or replays the skipped evaluation. Two consecutive skips set `healthy` to false until a full check succeeds.
 
-The monitor's role already reads everything the planner needs, because the monitor runs the planner every minute: SELECT on `watch_policy`, `watch_alias_scope`, `watch_readings`, `access_enrollment` and `ledger_intervals`. The forecast needs no other grant. Without any one of them it is unavailable.
+The monitor and dashboard planner need SELECT on `watch_policy`, `watch_alias_scope`, `watch_readings`, `access_enrollment`, `access_enrollment_status` and `ledger_intervals`. A missing grant makes the read unavailable. Access shares verified enrollment changes, verification status and the last recovery cutoff through views. Watch cannot read the raw enrollment table, directory or audit.
+
+Before the first observation, while no members are enrolled or when Access cannot verify enrollment history, both panels withhold all figures. Only the last case calls for investigating the directory and backups before using `pools admin rebaseline-enrollment`. Recovery excludes earlier enrollment and any week crossing the cutoff. Sizing needs at least two complete comparable local weeks after recovery, plus the remainder of the week in which tracking restarted if it was already underway. A fresh quota reading is still required.
 
 ## Projected spare capacity
 

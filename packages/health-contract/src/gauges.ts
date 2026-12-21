@@ -1,7 +1,11 @@
 // A snapshot for the dashboard. No worker identifiers or raw quota windows.
 import * as Schema from "effect/Schema";
 
-import { quotaReasons } from "./forecast-view.ts";
+import {
+  EnrollmentHold,
+  LearningSince,
+  quotaReasons,
+} from "./forecast-view.ts";
 
 export const GaugeReason = Schema.Literals(Object.values(quotaReasons));
 
@@ -50,6 +54,19 @@ export const GaugeRow = Schema.Union([
   }),
 ]);
 
-export const GaugeView = Schema.Struct({ providers: Schema.Array(GaugeRow) });
+export const gaugeViewSchema = <Row extends Schema.Top>(row: Row) =>
+  Schema.Struct({
+    enrollment: Schema.optionalKey(EnrollmentHold),
+    learningSince: Schema.optionalKey(LearningSince),
+    providers: Schema.Array(row),
+  }).check(
+    Schema.makeFilter(
+      (view) =>
+        view.enrollment === undefined ||
+        (view.learningSince === undefined && view.providers.length === 0)
+    )
+  );
+
+export const GaugeView = gaugeViewSchema(GaugeRow);
 export type Gauges = typeof GaugeView.Type;
 export type Gauge = typeof GaugeRow.Type;
