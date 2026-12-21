@@ -77,7 +77,8 @@ const balanceCurrent = (
   route: Route,
   at: number,
   databaseTime: number,
-  maxAgeMs: number
+  maxAgeMs: number,
+  requireOpen = route.billing === "metered"
 ) => {
   const through = Math.max(at, databaseTime);
   const fresh = (observed: number) =>
@@ -86,11 +87,19 @@ const balanceCurrent = (
     fresh(route.observedAt) &&
     route.windows.every(
       (window) =>
-        fresh(window.observedAt) &&
-        (route.billing !== "metered" || window.resetAt > through)
+        fresh(window.observedAt) && (!requireOpen || window.resetAt > through)
     )
   );
 };
+
+// A passive subscription snapshot can still contain the previous cycle
+// just after a reset. Do not carry that balance into the new cycle.
+export const operatorBalanceCurrent = (
+  route: Route,
+  at: number,
+  databaseTime: number,
+  maxAgeMs: number
+) => balanceCurrent(route, at, databaseTime, maxAgeMs, true);
 
 export const balancesCurrent = (
   routes: readonly Route[],
@@ -228,7 +237,7 @@ export const sampleCheckedQuota = (
         ...(source.operatorInventory === true && {
           balanceCurrent: (route: Route, at: number) =>
             databaseAt !== undefined &&
-            balanceCurrent(route, at, databaseAt, config.maxAgeMs),
+            operatorBalanceCurrent(route, at, databaseAt, config.maxAgeMs),
         }),
         validAt: (at) => validAt?.(at) === true,
         inventory,
