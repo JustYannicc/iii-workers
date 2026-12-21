@@ -1,0 +1,258 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { Effect, Option, Schema, Stream } from "effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { onTestFinished, test } from "vitest";
+
+import {
+  TeamNotConfigured,
+  teamForecast,
+} from "../src/team/panels-contract.ts";
+import type {
+  ForecastProviderView,
+  ForecastView,
+} from "../src/team/panels-contract.ts";
+import {
+  addedPeople,
+  forecastModel,
+  forecastVerdict,
+} from "../ui/src/team/forecast-words.ts";
+import { forecastFor } from "../ui/src/team/panels-state.ts";
+
+// Distinctive usage-derived figures: none may reach what the panel draws.
+const exact = {
+  baseline: 4321.5,
+  demand: 8765.25,
+  weeklyGap: -97,
+  peakGap: 13.75,
+  bindingAt: 1_797_000_060_000,
+};
+
+const provider = (
+  name: string,
+  quality: ForecastProviderView["quality"],
+  required: number | null,
+  additional: number | null
+): ForecastProviderView => ({
+  provider: name,
+  paid: 3,
+  healthy: 2,
+  quality,
+  reason:
+    quality === "ready"
+      ? null
+      : "Fewer than two complete comparable periods are available",
+  required,
+  additional,
+  monthlyUsd: required === null ? null : required * 25,
+  ...exact,
+});
+
+const view: ForecastView = {
+  asOf: 1_797_000_000_000,
+  enrolled: 5,
+  stages: [
+    {
+      headcount: 5,
+      monthEndUsd: 175,
+      incrementalMonthlyUsd: 0,
+      annualUsd: 2100,
+      providers: [
+        provider("codex", "ready", 3, 0),
+        provider("claude", "ready", 5, 2),
+        provider("xai", "learning", null, null),
+      ],
+    },
+    {
+      headcount: 13,
+      monthEndUsd: 300,
+      incrementalMonthlyUsd: 125,
+      annualUsd: 3600,
+      providers: [
+        provider("codex", "ready", 6, 3),
+        provider("claude", "ready", 9, 6),
+        provider("xai", "learning", null, null),
+      ],
+    },
+  ],
+};
+
+test("each provider's verdict for current enrolment uses the Enough section's chips", () => {
+  assert.deepEqual(forecastVerdict(provider("codex", "ready", 3, 0)), {
+    chip: "Covered",
+    text: "3 accounts cover current enrolment.",
+    title: null,
+    tone: "ok",
+  });
+  assert.deepEqual(forecastVerdict(provider("claude", "ready", 5, 2)), {
+    chip: "Tight",
+    text: "Current enrolment needs 5 accounts; the pool pays for 3.",
+    title: "Needs 2 more accounts",
+    tone: "warn",
+  });
+  const learning = forecastVerdict(provider("xai", "learning", null, null));
+  assert.equal(learning.chip, "Learning");
+  assert.equal(
+    learning.text,
+    "Fewer than two complete comparable periods are available"
+  );
+  assert.equal(
+    forecastVerdict({ ...provider("xai", "review", null, null), reason: null })
+      .chip,
+    "Unavailable"
+  );
+});
+
+test("the panel's model draws no figure derived from measured usage, whatever the view carries", () => {
+  const model = forecastModel(view);
+  const text = JSON.stringify(model);
+  for (const figure of Object.values(exact)) {
+    assert.ok(!text.includes(String(figure)), String(figure));
+  }
+  assert.deepEqual(
+    model.rows.map((row) => [row.name, row.now, row.added]),
+    [
+      ["Codex", "3 accounts", "6 accounts (3 more)"],
+      ["Claude", "5 accounts (2 more)", "9 accounts (6 more)"],
+      ["xAI", "Not sized yet", "Not sized yet"],
+    ]
+  );
+  assert.equal(model.addedHeadcount, 13);
+  assert.equal(model.enrolled, "5 people enrolled");
+  assert.equal(model.monthNow, "$175 a month");
+  assert.equal(model.monthAdded, "$300 a month");
+  const now = forecastModel({ ...view, stages: view.stages.slice(0, 1) });
+  assert.equal(now.addedHeadcount, null);
+  assert.deepEqual(
+    now.rows.map((row) => row.added),
+    [null, null, null]
+  );
+});
+
+test("an administrator may add a whole number of people from 1 to 1000, and nothing else", () => {
+  assert.equal(addedPeople("8"), 8);
+  assert.equal(addedPeople(" 1000 "), 1000);
+  for (const text of ["", "0", "1001", "7.5", "-3", "eight", "1e2x"]) {
+    assert.equal(addedPeople(text), null, text);
+  }
+});
+
+// The shown table reuses the Enough section's Verdict chip, whose module loads the console's own
+// components, which only the console provides; so its source is held instead of a render.
+test("the shown table draws only the model, with the Enough section's chip", () => {
+  const table = readFileSync(
+    new URL("../ui/src/team/forecast-table.tsx", import.meta.url),
+    "utf-8"
+  );
+  assert.match(table, /from "\.\.\/pool\/enough-accounts-view\.tsx"/u);
+  assert.match(table, /<Verdict verdict=\{row\.verdict\} \/>/u);
+  assert.doesNotMatch(
+    table,
+    /panel\.value|baseline|demand|weeklyGap|peakGap|bindingAt|<progress|<meter/u
+  );
+});
+
+test("the panel's component reads the answer only through its model", () => {
+  const panel = readFileSync(
+    new URL("../ui/src/team/forecast-panel.tsx", import.meta.url),
+    "utf-8"
+  );
+  assert.equal(panel.split("panel.value").length - 1, 1);
+  assert.match(panel, /forecastModel\(panel\.value\)/u);
+  assert.doesNotMatch(
+    panel,
+    /baseline|demand|weeklyGap|peakGap|bindingAt|<progress|<meter/u
+  );
+});
+
+const initial = () => view;
+const tab = (added: number) => {
+  let answer: () => ForecastView | Promise<ForecastView> = initial;
+  const host = fakeConsole(async (id) => {
+    assert.equal(id, teamForecast.id);
+    return await answer();
+  });
+  const registry = host.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  const read = forecastFor(added);
+  registry.mount(read.panel);
+  return {
+    host,
+    refresh: (next: typeof answer) => {
+      answer = next;
+      registry.set(read.retry, undefined);
+    },
+    settled: async () =>
+      Option.getOrThrow(
+        await Effect.runPromise(
+          AtomRegistry.toStream(registry, read.panel).pipe(
+            Stream.filter((panel) => panel.kind !== "reading"),
+            Stream.runHead
+          )
+        )
+      ),
+  };
+};
+
+test("the panel asks for current enrolment alone, or with the people added", async () => {
+  const none = tab(0);
+  await none.settled();
+  const eight = tab(8);
+  await eight.settled();
+  assert.deepEqual(
+    [...none.host.calls, ...eight.host.calls].map((entry) => entry.payload),
+    [{ teamSizes: [] }, { teamSizes: [8] }]
+  );
+});
+
+test("a failed or busy read clears the forecast, Try again reads afresh, and not configured hides it", async () => {
+  const { refresh, settled, host } = tab(0);
+  assert.deepEqual(await settled(), { kind: "shown", value: view });
+  refresh(() => {
+    throw new Error("busy");
+  });
+  assert.deepEqual(await settled(), { kind: "failed", timedOut: false });
+  refresh(() => view);
+  assert.deepEqual(await settled(), { kind: "shown", value: view });
+  refresh(() => {
+    throw typedFailure(
+      teamForecast.id,
+      Schema.encodeSync(Schema.toCodecJson(teamForecast.error ?? Schema.Never))(
+        new TeamNotConfigured()
+      )
+    );
+  });
+  assert.deepEqual(await settled(), { kind: "unavailable" });
+  assert.equal(host.calls.length, 4);
+});
+
+/** Why `page`'s source could draw the Forecast panel outside the team branch, or none of that. */
+const forecastPanelProblems = (page: string): string[] => {
+  const uses = page.split("<ForecastPanel").length - 1;
+  if (uses !== 1) {
+    return [`<ForecastPanel appears ${uses} times, not once`];
+  }
+  return page.includes(
+    '{teamPanelsFor(page).includes("forecast") && <ForecastPanel />}'
+  )
+    ? []
+    : ["<ForecastPanel is not behind the team branch's guard"];
+};
+
+test("the page draws the Forecast panel exactly once, behind the team branch's guard", () => {
+  const page = readFileSync(
+    new URL("../ui/src/page.tsx", import.meta.url),
+    "utf-8"
+  );
+  assert.deepEqual(forecastPanelProblems(page), []);
+  const personal = page.replace(
+    "return <PersonalPage {...props} />;",
+    "return (<><PersonalPage {...props} /><ForecastPanel /></>);"
+  );
+  assert.notEqual(personal, page, "the personal branch moved");
+  assert.notDeepEqual(forecastPanelProblems(personal), []);
+});

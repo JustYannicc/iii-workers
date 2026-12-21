@@ -1,0 +1,105 @@
+// A managed team pool's capacity forecast, in the place and words of the personal page's "Do we
+// have enough accounts?": per provider a verdict for current enrolment and the accounts it needs,
+// and the same for people the administrator asks to add. Drawn only from a fresh read: a failed,
+// busy or late read clears it and offers Try again, and a gateway not configured for a team pool
+// draws nothing.
+import { Input } from "@iii-dev/console-ui";
+import { useAtom, useAtomSet, useAtomValue } from "iii-effect-ui/react";
+import { useState } from "react";
+
+import { InlineError } from "../bits.tsx";
+import { Button } from "../pool/controls.tsx";
+import { ForecastShown } from "./forecast-table.tsx";
+import { addedPeople, forecastModel } from "./forecast-words.ts";
+import { forecastAdded, forecastFor } from "./panels-state.ts";
+
+const AddPeople = () => {
+  const [added, setAdded] = useAtom(forecastAdded);
+  const [text, setText] = useState(added === 0 ? "" : String(added));
+  const people = addedPeople(text);
+  return (
+    <form
+      className="pool-section-heading"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setAdded(people ?? 0);
+      }}
+    >
+      <label className="gateway-ui-field">
+        <span className="gateway-ui-quiet">Plan for more people</span>
+        <Input
+          autoComplete="off"
+          inputMode="numeric"
+          onChange={setText}
+          placeholder="1 to 1000"
+          value={text}
+        />
+      </label>
+      <Button disabled={people === null} size="sm" type="submit">
+        Plan
+      </Button>
+      {added !== 0 && (
+        <Button
+          onClick={() => {
+            setText("");
+            setAdded(0);
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          Clear
+        </Button>
+      )}
+    </form>
+  );
+};
+
+export const ForecastPanel = () => {
+  const added = useAtomValue(forecastAdded);
+  const read = forecastFor(added);
+  const panel = useAtomValue(read.panel);
+  const retry = useAtomSet(read.retry);
+  if (panel.kind === "unavailable") {
+    return null;
+  }
+  return (
+    <section
+      aria-labelledby="forecast-heading"
+      className="pool-capacity"
+      data-gateway-team="forecast"
+    >
+      <div className="pool-section-heading">
+        <h2 className="pool-capacity-title" id="forecast-heading">
+          Do we have enough accounts?
+        </h2>
+        <span className="pool-caption-pretty">
+          The pool&apos;s planner, for the people enrolled now and any you add
+        </span>
+      </div>
+      <AddPeople />
+      {panel.kind === "reading" && <p>Reading the forecast…</p>}
+      {panel.kind === "failed" && (
+        <div role="alert">
+          <InlineError
+            message={
+              panel.timedOut
+                ? "The forecast took too long to read."
+                : "Couldn't read the forecast. It may be busy with another read."
+            }
+          />
+          <Button
+            onClick={() => {
+              retry(undefined);
+            }}
+            variant="outline"
+          >
+            Try again
+          </Button>
+        </div>
+      )}
+      {panel.kind === "shown" && (
+        <ForecastShown model={forecastModel(panel.value)} />
+      )}
+    </section>
+  );
+};

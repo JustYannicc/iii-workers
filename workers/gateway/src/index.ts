@@ -41,6 +41,7 @@ import { ManagementKeys } from "./management.ts";
 import { poolModeLive } from "./pool-handlers.ts";
 import { settings } from "./settings.ts";
 import { gatewayMode } from "./team/config.ts";
+import { teamForecastLive } from "./team/panel-forecast.ts";
 import { teamHealthLive } from "./team/panel-health.ts";
 import { teamPoolLive } from "./team/panel-pool.ts";
 import { teamUsageLive } from "./team/panel-usage.ts";
@@ -109,7 +110,8 @@ if (isMainThread) {
             capacitySampleLive,
             teamHealthLive,
             teamPoolLive,
-            teamUsageLive
+            teamUsageLive,
+            teamForecastLive
           )
         )
       ),

@@ -174,7 +174,11 @@ const Accounts = function Accounts({
   );
 };
 
-const Verdict = function Verdict({ verdict }: { verdict: LabVerdict | null }) {
+export const Verdict = function Verdict({
+  verdict,
+}: {
+  verdict: LabVerdict | null;
+}) {
   if (verdict === null) {
     return (
       <div

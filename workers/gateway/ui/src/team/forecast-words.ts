@@ -1,0 +1,116 @@
+// What the team Forecast panel draws: per provider, a verdict for current enrolment in the words
+// and chips of "Do we have enough accounts?", the accounts that enrolment needs, and the same for
+// the people the administrator asked to add. No figure derived from measured usage is drawn: the
+// model has no field for one, whatever the view carries.
+import type {
+  ForecastProviderView,
+  ForecastView,
+} from "../../../src/team/panels-contract.ts";
+import { providerName } from "../format.ts";
+import type { LabVerdict } from "../pool/enough-verdict.ts";
+import { plural } from "../pool/summary-format.ts";
+
+export interface ForecastRow {
+  readonly key: string;
+  readonly name: string;
+  readonly accounts: string;
+  readonly now: string;
+  readonly added: string | null;
+  readonly verdict: LabVerdict;
+}
+
+export interface ForecastModel {
+  /** People enrolled now, as the planner counts them. */
+  readonly enrolled: string | null;
+  /** The headcount of the asked stage, when one was asked. */
+  readonly addedHeadcount: number | null;
+  readonly rows: readonly ForecastRow[];
+  readonly monthNow: string | null;
+  readonly monthAdded: string | null;
+}
+
+const usd = new Intl.NumberFormat("en-US", {
+  currency: "USD",
+  maximumFractionDigits: 0,
+  style: "currency",
+});
+const money = (value: number | null) =>
+  value === null ? null : `${usd.format(value)} a month`;
+
+const needs = (row: ForecastProviderView) => {
+  if (row.quality !== "ready" || row.required === null) {
+    return "Not sized yet";
+  }
+  const extra = row.additional ?? 0;
+  const total = plural(row.required, "account", "accounts");
+  return extra > 0 ? `${total} (${extra} more)` : total;
+};
+
+/** A provider's verdict for current enrolment, in the Enough section's chips. */
+export const forecastVerdict = (row: ForecastProviderView): LabVerdict => {
+  if (row.quality === "learning") {
+    return {
+      chip: "Learning",
+      text: row.reason ?? "Not enough history to size this yet.",
+      title: null,
+      tone: "muted",
+    };
+  }
+  if (row.quality === "review" || row.required === null) {
+    return {
+      chip: "Unavailable",
+      text: row.reason ?? "This can't be sized from the readings.",
+      title: null,
+      tone: "muted",
+    };
+  }
+  const extra = row.additional ?? 0;
+  if (extra > 0) {
+    return {
+      chip: "Tight",
+      text: `Current enrolment needs ${plural(row.required, "account", "accounts")}; the pool pays for ${row.paid}.`,
+      title: `Needs ${plural(extra, "more account", "more accounts")}`,
+      tone: "warn",
+    };
+  }
+  return {
+    chip: "Covered",
+    text: `${plural(row.required, "account covers", "accounts cover")} current enrolment.`,
+    title: null,
+    tone: "ok",
+  };
+};
+
+/** The panel's lines from one answer: stage one is now, stage two the asked addition. */
+export const forecastModel = (view: ForecastView): ForecastModel => {
+  const [now, added] = view.stages;
+  const providers = now?.providers ?? [];
+  return {
+    addedHeadcount: added?.headcount ?? null,
+    enrolled:
+      view.enrolled === null
+        ? null
+        : plural(view.enrolled, "person enrolled", "people enrolled"),
+    monthAdded: added === undefined ? null : money(added.monthEndUsd),
+    monthNow: now === undefined ? null : money(now.monthEndUsd),
+    rows: providers.map((row) => {
+      const later = added?.providers.find(
+        (entry) => entry.provider === row.provider
+      );
+      return {
+        accounts: `${row.healthy} healthy · ${row.paid} paid`,
+        added: later === undefined ? null : needs(later),
+        key: row.provider,
+        name: providerName(row.provider),
+        now: needs(row),
+        verdict: forecastVerdict(row),
+      };
+    }),
+  };
+};
+
+/** People an administrator may ask to add: a whole number from 1 to 1000, else nothing. */
+export const addedPeople = (text: string): number | null => {
+  const value = Number(text.trim());
+  return Number.isInteger(value) && value >= 1 && value <= 1000 ? value : null;
+};

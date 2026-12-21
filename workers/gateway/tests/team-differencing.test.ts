@@ -272,8 +272,11 @@ test.todo(
 test.todo(
   `pending tools::report: case 10 and 10b, ${pendingCalls("tools::report")} calls`
 );
+// The gateway passes the forecast on, to administrators only: since 21 December everyone who can
+// reach iii is one, and members reach only the model endpoint. Cases 11r and 26 were written for a
+// forecast members read; whether the usage-derived figures are published at all is still open.
 test.todo(
-  `pending watch::forecast: cases 11r and 26, ${pendingCalls("watch::forecast")} calls`
+  `pending watch::forecast (administrators only): cases 11r and 26 wait on whether its usage-derived figures are published, ${pendingCalls("watch::forecast")} calls`
 );
 test.todo(
   "pending publication model: cases 31-35, and the closed, fixed and two-day counts of cases 30 and 37, which need the day-total and tool-week publishers"
