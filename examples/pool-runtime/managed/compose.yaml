@@ -56,7 +56,7 @@ services:
         source: ${POOLS_DSN_FILE:?Supply the absolute path of the managed writer DSN file}
         target: /private/pools.dsn
         read_only: true
-        bind: { create_host_path: false }
+        bind: { create_host_path: false, propagation: rprivate }
       - type: volume
         source: managed-socket
         target: /run/managed

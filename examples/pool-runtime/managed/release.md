@@ -46,7 +46,9 @@ Expect `Release SHA256` and a fresh archive. Partial pushes can survive a failur
 
 ## 2. Verify and unpack on each host
 
-Use the same verified archive for provisioning, recovery and runtime. The hosts need Python 3.10 or newer and Node 26.15.0. Only runtime needs a dedicated Linux ARM64 Docker host with Compose v2, normal numeric UID mapping and tmpfs with POSIX ACLs. Run as the host administrator with a trusted PATH and local daemon. Set `ARCHIVE` to a stable private copy, `RELEASE_SHA256` to its independently approved digest and `RELEASE` to a new absolute directory under a trusted parent. Use a fresh directory even for rollback.
+Use the same verified archive for provisioning, recovery and runtime. The hosts need Python 3.10 or newer and Node 26.15.0. Only runtime needs a dedicated Linux ARM64 Docker host with Compose v2, normal numeric UID mapping and tmpfs with POSIX ACLs. The Linux rehearsal uses Docker Compose 2.38.2. Check the version with `docker compose version --short`. The release sets `propagation: rprivate` and `create_host_path: false` on private inputs. Compose 2.38.2 omits the false flag from rendered JSON. The supervisor requires the private propagation marker and refuses an enabled flag or unknown bind options. If preflight reports a bind options failure, check the Compose version and rendered mounts. Never create an empty directory for a missing file.
+
+Run as the host administrator with a trusted PATH and local daemon. Set `ARCHIVE` to a stable private copy, `RELEASE_SHA256` to its independently approved digest and `RELEASE` to a new absolute directory under a trusted parent. Use a fresh directory even for rollback.
 
 ```sh
 set -eu

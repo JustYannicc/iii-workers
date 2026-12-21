@@ -46,6 +46,21 @@ class ManagedLayout(unittest.TestCase):
                 with self.assertRaises((ValueError, KeyError)):
                     layout.validate(bad)
 
+    def test_writer_bind_renderings(self):
+        plan = rendered()
+        writer = plan["services"]["pools"]["volumes"][0]
+        self.assertEqual(writer["bind"], {"propagation": "rprivate", "create_host_path": False})
+        del writer["bind"]["create_host_path"]
+        layout.validate(plan)
+        for options in (None, {}, [], {"propagation": "shared"}, {"propagation": "rprivate", "future": True},
+                        *({"propagation": "rprivate", "create_host_path": flag} for flag in (True, 0, None, "false"))):
+            with self.subTest(options=options), self.assertRaises(layout.BindLayoutError):
+                writer["bind"] = options
+                layout.validate(plan)
+        del writer["bind"]
+        with self.assertRaisesRegex(layout.BindLayoutError, "Compose bind options"):
+            layout.validate(plan)
+
     def test_sidecar_mount_direction_and_isolation(self):
         for role in ("pools", "proxy"):
             for name in ("inbound", "outbound"):

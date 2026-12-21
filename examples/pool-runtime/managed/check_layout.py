@@ -12,6 +12,20 @@ class LayoutError(ValueError):
     pass
 
 
+class BindLayoutError(LayoutError):
+    pass
+
+
+def check_bind(mount):
+    # Compose 2.38.2 omits false booleans in config --format json. Require
+    # the explicit propagation marker so a missing bind object cannot pass.
+    options = mount.get("bind")
+    if (not isinstance(options, dict) or options.get("propagation") != "rprivate"
+            or options.get("create_host_path", False) is not False
+            or options.keys() - {"propagation", "create_host_path"}):
+        raise BindLayoutError("unrecognized or unsafe Compose bind options")
+
+
 def require(condition, message):
     if not condition:
         raise LayoutError(message)
@@ -22,8 +36,9 @@ def writer_file(services):
     target = "/private/pools.dsn"
     require(worker["environment"]["POOL_DATABASE_URL_FILE"] == target, "unexpected writer path")
     files = [m for m in worker["volumes"] if m["target"] == target]
-    require(len(files) == 1 and files[0]["type"] == "bind" and files[0]["read_only"] is True
-            and files[0]["bind"]["create_host_path"] is False, "unexpected writer mount")
+    require(len(files) == 1 and files[0]["type"] == "bind" and files[0].get("read_only") is True,
+            "unexpected writer mount")
+    check_bind(files[0])
     source = PurePosixPath(files[0]["source"])
     require(source.is_absolute() and source.name and ".." not in source.parts, "unexpected writer source")
     for name, service in services.items():

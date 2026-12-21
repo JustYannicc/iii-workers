@@ -4,6 +4,7 @@ import subprocess
 import time
 from contextlib import contextmanager
 
+import binds
 from build import run
 
 IDENTITIES = {"engine": "10001:10001", "access": "10001:10001", "ledger": "10001:10001",
@@ -29,6 +30,7 @@ def verify(project, images, task, revision, engine):
     overlay = json.loads((task / "task.json").read_bytes())["services"]
     for role, expected in IDENTITIES.items():
         row = active[role]
+        binds.verify(row)
         config, host = row["Config"], row["HostConfig"]
         assert config["User"] == expected and row["State"]["Running"] and not row["RestartCount"]
         assert config["Image"] == images[role] and host["ReadonlyRootfs"] and not host["Privileged"]
@@ -118,6 +120,7 @@ def observe(project, task, image):
         for name, leaf in (("pools", "audit"), ("watch", "watch")):
             reader = name + "-observer"
             row = processes(project + "-observers")[reader]
+            binds.verify(row)
             mount, = row["Mounts"]
             assert not mount["RW"] and mount["Destination"] == "/health"
             assert mount["Source"] == str(task / (name + "-health"))

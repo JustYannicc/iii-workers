@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 
+from managed.check_layout import BindLayoutError
 from managed.task_files import MANAGER, WORKERS, check_plan, prepare
 from supervise import validate_report_zone
 
@@ -100,6 +101,10 @@ class DockerTask:
                 # These writer-owned tables exist only after the first bootstrap.
                 # Refuse before any container can use a sampler login.
                 self.grant("grant-sampling")
+        except BindLayoutError:
+            print("Preflight failed checking Compose bind options. Require rprivate and no host path creation.",
+                  file=sys.stderr)
+            raise
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             # Show the failed prerequisite, never an exception with operator inputs.
             print(f"Preflight failed checking {step}.", file=sys.stderr)

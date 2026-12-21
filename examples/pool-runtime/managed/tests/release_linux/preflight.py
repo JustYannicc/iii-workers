@@ -1,9 +1,9 @@
 """Locate a failed preflight inside the installed release without exposing its inputs."""
 import json
 import os
-from pathlib import Path
 import sys
 import traceback
+from pathlib import Path
 
 # Only diagnostic code. A failure here or in the original supervisor stays fatal.
 root = Path.cwd()
