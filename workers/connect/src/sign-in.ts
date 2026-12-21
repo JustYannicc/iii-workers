@@ -403,7 +403,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         if (reviewed !== undefined) {
           const target = URL.parse(started.url);
           if (
-            started.clientId !== reviewed.id ||
+            (reviewed.id !== undefined && started.clientId !== reviewed.id) ||
+            started.clientRef !== reviewed.ref ||
             target?.origin !== reviewed.publicReview.address ||
             target.pathname !== reviewed.path
           ) {

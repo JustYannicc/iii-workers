@@ -72,7 +72,7 @@ const appRedirects = (
 
 type SuiteApps = Pick<
   SuiteRow,
-  "clients" | "needsApp" | "givenApp" | "newApp" | "importHere"
+  "providerTab" | "clients" | "needsApp" | "givenApp" | "newApp" | "importHere"
 >;
 
 /** Setup rows have no ref. A client saved at a previous address can still be edited or removed. */
@@ -98,6 +98,7 @@ export const appOf = (
     return [
       {
         accounts: item.accounts_bound,
+        firstSignIns: item.first_sign_ins,
         clientId: item.client_id,
         isDefault: usable && item.default,
         name: item.name,
@@ -109,7 +110,7 @@ export const appOf = (
       },
     ];
   });
-  const result: Mutable<SuiteApps> = {};
+  const result: Mutable<SuiteApps> = { providerTab: true };
   if (clients.length > 0) {
     result.clients = clients;
   }

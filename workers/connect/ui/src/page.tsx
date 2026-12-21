@@ -568,12 +568,15 @@ export const AccountsPage = ({
       const inBrowser = inBrowserOf(way);
       if (here && inBrowser !== undefined) {
         given.inBrowser = inBrowser;
-      } else if (suite.givenApp !== undefined) {
+      } else if (suite.providerTab === true) {
         // The confirmation click opens the provider tab. A refusal opens nothing.
-        given.browser = {
-          host: window.location.hostname,
-          open: () => window.open("", "_blank"),
-        };
+        given.browser =
+          action.first === undefined
+            ? {
+                host: window.location.hostname,
+                open: () => window.open("", "_blank"),
+              }
+            : openedNow();
         given.confirm = confirm;
       } else if (webSignInOf(suite, action) === undefined) {
         given.browser = openedNow();

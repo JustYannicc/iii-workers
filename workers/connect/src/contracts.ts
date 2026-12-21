@@ -2015,6 +2015,23 @@ export const signIn = defineFunction({
   }),
 });
 
+const ProviderReview = Schema.Struct({
+  account: AccountLabel,
+  address: Schema.String,
+  callback: Schema.String,
+  client: Schema.String,
+  confirm: Schema.String,
+  moves: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      from: Schema.String,
+      to: Schema.String,
+    })
+  ),
+  service: ServiceId,
+  services: Schema.Array(Schema.String),
+});
+
 /** The page confirms where the account is going before asking for a provider URL. */
 export const signInTab = defineFunction({
   callers: "app",
@@ -2030,24 +2047,7 @@ export const signInTab = defineFunction({
   internal: true,
   observable: false,
   onBehalf: "nobody_else",
-  output: Schema.Union([
-    Schema.Struct({
-      account: AccountLabel,
-      address: Schema.String,
-      callback: Schema.String,
-      client: Schema.String,
-      confirm: Schema.String,
-      moves: Schema.Array(
-        Schema.Struct({
-          name: Schema.String,
-          from: Schema.String,
-          to: Schema.String,
-        })
-      ),
-      services: Schema.Array(Schema.String),
-    }),
-    signIn.output,
-  ]),
+  output: Schema.Union([ProviderReview, signIn.output]),
   visibility: ["app"],
 });
 
@@ -3161,6 +3161,12 @@ const ClientName = Schema.String.check(
 });
 
 const ClientState = Schema.Struct({
+  first_sign_ins: Schema.optionalKey(
+    Schema.Array(ProviderReview).annotate({
+      description:
+        "What the Connect button can confirm for a first account, by service. Contains no authorization URL or OAuth state.",
+    })
+  ),
   site: Schema.optionalKey(
     Schema.String.annotate({
       description:

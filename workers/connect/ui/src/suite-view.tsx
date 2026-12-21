@@ -12,7 +12,7 @@ import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { AddAccount, KeyAdder, NameAnother } from "./add-account.tsx";
-import { declaredLines, startReplacing } from "./declared.ts";
+import { declaredLines, startReplacing, waitsOnKey } from "./declared.ts";
 import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
@@ -31,6 +31,7 @@ import {
   SignInProgress,
 } from "./sign-in-buttons.tsx";
 import { SuiteLogo } from "./suite-logo.tsx";
+import { clientsAt } from "./suites.ts";
 import type { Action, SuiteRow } from "./suites.ts";
 import { useWebChoices, WebChoices } from "./web-choices.tsx";
 
@@ -215,6 +216,37 @@ const connectionStatus = (suite: SuiteRow) => {
 const offersAnother = (suite: SuiteRow, paired: boolean) =>
   !paired && suite.accounts.length > 0 && rowOffers(suite) === "another";
 
+/** Only a first, unambiguous Connect can confirm the account and app shown on the row. */
+const firstConsent = (
+  suite: SuiteRow,
+  choice: string | undefined,
+  external: boolean
+) => {
+  const selected = clientsAt(suite).filter((app) =>
+    choice === undefined ? app.isDefault : app.ref === choice
+  );
+  return selected.length === 1 &&
+    suite.accounts.length === 0 &&
+    !waitsOnKey(suite, undefined) &&
+    external &&
+    rowOffers(suite) === "first"
+    ? selected[0]?.firstSignIns?.find(
+        (item) =>
+          item.service === suite.connect.input.service &&
+          item.account === "main" &&
+          item.moves.length === 0 &&
+          item.services.length === 1
+      )
+    : undefined;
+};
+
+const consentLine = (first: ReturnType<typeof firstConsent>) =>
+  first === undefined ? null : (
+    <p className={QUIET}>
+      {first.services[0]} · {first.account} · {first.client} · {first.address}
+    </p>
+  );
+
 export const SuiteView = ({
   routeAction,
   secondary,
@@ -257,12 +289,22 @@ export const SuiteView = ({
   // A sign-in over a key connect did not write asks the person first (startReplacing).
   const { confirm } = useRowDialogs();
   const readiness = useContext(ReadinessContext);
+  const first = firstConsent(
+    suite,
+    choice.value,
+    !goesHere(readiness, suite, suite.connect, "here")
+  );
   const start: Start = (row, action, way = "here") => {
-    const chosen = choice.take(row, action);
+    const chosen = choice.take(
+      row,
+      first !== undefined && action === suite.connect
+        ? { ...action, first }
+        : action
+    );
     void startReplacing(
       row,
       chosen,
-      row.givenApp !== undefined || goesHere(readiness, row, chosen, way),
+      row.providerTab === true || goesHere(readiness, row, chosen, way),
       async (title) =>
         await confirm({
           confirmLabel: "Replace",
@@ -315,6 +357,7 @@ export const SuiteView = ({
         name={suiteHeading(suite, secondary)}
         {...connectionStatus(suite)}
       >
+        {consentLine(first)}
         {declaredLines(suite).map((line) => (
           <p className={QUIET} key={line}>
             {line}

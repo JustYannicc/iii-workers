@@ -34,7 +34,12 @@ consent.search = new URLSearchParams({
 const unexpected = (): never =>
   assert.fail("Unexpected action on the account row");
 
-const click = async (accepted: boolean, url = consent.href, pick = false) => {
+const click = async (
+  accepted: boolean,
+  url = consent.href,
+  pick = false,
+  ordinary = true
+) => {
   const prompts: string[] = [];
   const visits: string[] = [];
   const tabs: { closed: boolean; opener: unknown }[] = [];
@@ -73,6 +78,7 @@ const click = async (accepted: boolean, url = consent.href, pick = false) => {
         account: "main",
         client: "Office",
         confirm: "reviewed",
+        service: "gmail",
         moves: [
           {
             name: "Drive",
@@ -94,18 +100,37 @@ const click = async (accepted: boolean, url = consent.href, pick = false) => {
   registry.mount(waitState);
   const [app] = sample.clients;
   assert.ok(app);
-  const office = {
+  const first = (client: string) =>
+    ordinary
+      ? [
+          {
+            account: "main",
+            service: "gmail",
+            address,
+            callback,
+            client,
+            confirm: client,
+            moves: [],
+            services: ["Gmail"],
+          },
+        ]
+      : [];
+  const primary = {
     ...app,
+    accounts_bound: [],
+    first_sign_ins: first("Google"),
+  };
+  const office = {
+    ...primary,
     default: false,
     client_ref: "workref",
     client_id: "work-app",
     name: "Office",
+    first_sign_ins: first("Office"),
   };
-  const google = suitesOf(
-    sample.services,
-    [],
-    [...sample.clients, office]
-  ).find((suite) => suite.id === "google");
+  const google = suitesOf(sample.services, [], [primary, office]).find(
+    (suite) => suite.id === "google"
+  );
   assert.ok(google?.givenApp);
   const container = document.createElement("div");
   document.body.append(container);
@@ -181,6 +206,14 @@ const click = async (accepted: boolean, url = consent.href, pick = false) => {
     });
     assert.match(picker.textContent, /Office/u);
   }
+  if (ordinary) {
+    assert.ok(
+      container.textContent.includes(
+        `Gmail · main · ${pick ? "Office" : "Google"} · ${address}`
+      ),
+      container.textContent
+    );
+  }
   const button = [...container.querySelectorAll("button")].find(
     (item) => item.textContent === "Connect Google"
   );
@@ -191,10 +224,14 @@ const click = async (accepted: boolean, url = consent.href, pick = false) => {
       AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
     );
   });
-  assert.match(
-    prompts.join(" "),
-    /accounts\.google\.com.*Gmail, Drive.*main.*Office.*new\.example\.com/u
-  );
+  if (ordinary) {
+    assert.deepEqual(prompts, []);
+  } else {
+    assert.match(
+      prompts.join(" "),
+      /accounts\.google\.com.*Gmail, Drive.*main.*Office.*new\.example\.com/u
+    );
+  }
   assert.ok(
     !host.calls.some(
       ({ functionId }) => functionId === "connect::accounts::sign-in"
@@ -211,29 +248,25 @@ const click = async (accepted: boolean, url = consent.href, pick = false) => {
   };
 };
 
-test("Connect Google confirms on the row and opens just the official consent URL in one detached tab", async () => {
+test("One click on Connect Google confirms on the row and opens just the official consent URL in one detached tab", async () => {
   const result = await click(true);
   assert.deepEqual(result.visits, [consent.href]);
   assert.equal(result.tabs.length, 1);
   assert.equal(result.tabs[0]?.opener, null);
   assert.equal(result.waiting[0]?.attempt, "provider-attempt");
-  assert.deepEqual(result.requests, [
-    { service: "gmail" },
-    { service: "gmail", confirm: "reviewed" },
-  ]);
+  assert.deepEqual(result.requests, [{ service: "gmail", confirm: "Google" }]);
 });
 
 test("a named app picked on the row survives confirmation", async () => {
   const result = await click(true, consent.href, true);
   assert.deepEqual(result.requests, [
-    { service: "gmail", client_ref: "workref" },
-    { service: "gmail", client_ref: "workref", confirm: "reviewed" },
+    { service: "gmail", client_ref: "workref", confirm: "Office" },
   ]);
   assert.deepEqual(result.visits, [consent.href]);
 });
 
 test("cancel opens no tab and leaves no pending sign-in", async () => {
-  const result = await click(false);
+  const result = await click(false, consent.href, false, false);
   assert.deepEqual(result.tabs, []);
   assert.deepEqual(result.waiting, []);
   assert.equal(result.requests.length, 1);

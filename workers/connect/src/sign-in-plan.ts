@@ -21,6 +21,7 @@ import type { OAuthService } from "./contracts.ts";
 import { BegunOnPage, closedSuite } from "./declared-gate.ts";
 import { signInFailed } from "./failures.ts";
 import { boundClient, clientServes, clientsOf } from "./oauth-clients.ts";
+import type { Client } from "./oauth-clients.ts";
 import { operatorAt } from "./oauth.ts";
 import type { OAuth } from "./oauth.ts";
 import { movedAddress } from "./pages.ts";
@@ -104,6 +105,102 @@ export const signInPlan = Effect.fnUntraced(function* signInPlan(
   return { asked, chosen, clientRef, existing, renew: renew === true, service };
 });
 
+const describeTab = (
+  plan: Effect.Success<ReturnType<typeof signInPlan>>,
+  app: Client | undefined,
+  account: string,
+  callback: string,
+  address: URL
+) => {
+  const { asked, chosen, existing, service } = plan;
+  const review = {
+    account,
+    address: address.origin,
+    callback,
+    service: service.id,
+    client: app?.name ?? "automatic registration",
+    moves:
+      existing === undefined
+        ? []
+        : asked
+            .flatMap((member) => movedSince(member, existing))
+            .map(({ name, from, to }) => ({
+              name,
+              from: movedAddress(from),
+              to: movedAddress(to),
+            })),
+    services: asked.map((member) => member.name),
+  };
+  const confirm = createHash("sha256")
+    .update(
+      JSON.stringify([
+        review,
+        chosen,
+        app?.client_ref,
+        app?.client_id,
+        existing !== undefined,
+        existing?.account_id,
+        address.href,
+        plan.renew,
+        asked.map((member) => [
+          member.id,
+          boundOf(member),
+          signedInAt(member),
+          member.auth.scopes,
+          member.auth.authorization_params,
+        ]),
+      ])
+    )
+    .digest("hex");
+  return { ...review, confirm };
+};
+
+/** The first click can confirm a fixed destination shown on the row. Listing does no discovery. */
+export const firstSignIns = (
+  members: readonly OAuthService[],
+  app: Client,
+  redirectUri: string
+) => {
+  const first = members.flatMap((service) => {
+    const { auth } = service;
+    const address =
+      auth.authorization_endpoint === undefined
+        ? null
+        : URL.parse(auth.authorization_endpoint);
+    if (
+      service.site !== undefined ||
+      auth.token_endpoint === undefined ||
+      address?.protocol !== "https:" ||
+      address.origin !== URL.parse(auth.issuer)?.origin ||
+      address.username !== "" ||
+      address.password !== "" ||
+      address.hash !== "" ||
+      address.pathname.endsWith("/connect/start") ||
+      !clientServes(app, signedInAt(service)) ||
+      !safeAddress(redirectUri)
+    ) {
+      return [];
+    }
+    return [
+      describeTab(
+        {
+          asked: [service],
+          chosen: undefined,
+          clientRef: app.client_ref,
+          existing: undefined,
+          renew: false,
+          service,
+        },
+        app,
+        "main",
+        redirectUri,
+        address
+      ),
+    ];
+  });
+  return first.length === 0 ? {} : { first_sign_ins: first };
+};
+
 /** Bind the person's confirmation to the actual grant and addresses, including a changed default account. */
 export const reviewTab = Effect.fnUntraced(function* reviewTab(
   oauth: typeof OAuth.Service,
@@ -111,9 +208,14 @@ export const reviewTab = Effect.fnUntraced(function* reviewTab(
   account: string,
   base: string
 ) {
-  const { asked, chosen, clientRef, existing, service } = plan;
-  const app = yield* operatorAt(service, { ref: clientRef });
-  if (Option.isNone(app)) {
+  const { clientRef, service } = plan;
+  const app = Option.getOrUndefined(
+    yield* operatorAt(service, { ref: clientRef })
+  );
+  if (
+    app === undefined &&
+    (clientRef !== undefined || service.auth.client.type !== "dynamic")
+  ) {
     return yield* signInFailed(
       "not_set_up",
       say("sign-in.client-not-set", { suite: suiteNameOf(service) })
@@ -141,47 +243,17 @@ export const reviewTab = Effect.fnUntraced(function* reviewTab(
   ) {
     return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
   }
-  const review = {
+  const publicReview = describeTab(
+    plan,
+    app,
     account,
-    address: address.origin,
-    callback: callbackUri(base),
-    client: app.value.name,
-    moves:
-      existing === undefined
-        ? []
-        : asked
-            .flatMap((member) => movedSince(member, existing))
-            .map(({ name, from, to }) => ({
-              name,
-              from: movedAddress(from),
-              to: movedAddress(to),
-            })),
-    services: asked.map((member) => member.name),
-  };
-  const confirm = createHash("sha256")
-    .update(
-      JSON.stringify([
-        review,
-        chosen,
-        app.value.client_ref,
-        app.value.client_id,
-        existing?.account_id,
-        endpoint,
-        plan.renew,
-        asked.map((member) => [
-          member.id,
-          boundOf(member),
-          signedInAt(member),
-          member.auth.scopes,
-          member.auth.authorization_params,
-        ]),
-      ])
-    )
-    .digest("hex");
+    callbackUri(base),
+    address
+  );
   return {
-    publicReview: { ...review, confirm },
+    publicReview,
     path: address.pathname,
-    ref: app.value.client_ref,
-    id: app.value.client_id,
+    ref: app?.client_ref,
+    id: app?.client_id,
   };
 });
