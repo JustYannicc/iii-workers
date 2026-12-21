@@ -7,7 +7,10 @@ import * as Schema from "effect/Schema";
 const amount = Schema.NullOr(Schema.Finite);
 const time = Schema.NullOr(Schema.Int);
 
-/** Ascending, distinct team sizes to plan for beyond current enrolment. */
+/**
+ * People to add beyond current enrolment, one stage each and added up: `[8, 12]` plans for current
+ * enrolment plus 8, then plus 20. Ascending and distinct.
+ */
 export const ForecastInput = Schema.Struct({
   teamSizes: Schema.Array(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
@@ -69,7 +72,7 @@ export const ForecastStage = Schema.Struct({
   providers: Schema.Array(ForecastProvider),
 });
 
-/** Stage one is current enrolment; each later stage adds the next asked size. */
+/** Stage one is current enrolment; each later stage adds the next asked number of people. */
 export const ForecastView = Schema.Struct({
   asOf: time,
   enrolled: amount,
