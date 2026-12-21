@@ -173,7 +173,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	opts := ex.Options{Stream: stream, Metadata: map[string]any{ex.CallerScopeMetadataKey: scope}, SourceFormat: formats[r.URL.Path], OriginalRequest: body}
 	if !stream {
 		res, e := provider.Execute(ctx, selected, req, opts)
-		if e != nil || !turn.used.Load() {
+		if release() || e != nil || !turn.used.Load() {
 			turn.failure(w, e)
 			return
 		}

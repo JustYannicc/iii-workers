@@ -67,7 +67,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 		return nil, refuse("POOL_ACCOUNTS_FILE lists no slots")
 	}
 	p := &pool{key: key, slots: map[string]*slot{}, rotations: &rotations{}}
-	report := &syncWriter{w: os.Stderr}
+	report := newReporter(os.Stderr)
 	buckets := map[string]bool{}
 	for i, a := range accounts {
 		switch {
@@ -322,6 +322,8 @@ func run() error {
 	}
 }
 func main() {
+	// A closed stderr must not end the process at a cut's report line.
+	signal.Ignore(syscall.SIGPIPE)
 	logrus.SetOutput(io.Discard)
 	log.SetOutput(io.Discard)
 	if err := run(); err != nil {
