@@ -69,6 +69,16 @@ In a local mid-stream freeze test with the six-second lease and a matching idle 
 
 These tests started replacements on fresh socket paths. The timeout does not start a replacement, remove stale sockets or restore traffic. Use a fresh task and socket volume, keep the previous owner fenced and check readiness before routing traffic. Allow extra time for scheduling, startup and recovery. Never replay an interrupted request.
 
+## Weekly tool counts
+
+Counting is off by default. With `POOL_TOOLS=enabled` the managed writer opens one collector under its pool lease. This setting alone does not serve uploads. The collector can lose open observations on restart. It never publishes its startup week and a replacement also skips the adjacent week and any later week protected by the calendar.
+
+The writer checks closed weeks every minute and on a planned drain. Only [qualified action counts](https://github.com/JustYannicc/iii-workers/tree/main/packages/pools-tools#reading-a-report) enter the team outbox. A missing week and a withheld week look identical. Each `tool_week` delivery has a stable ID for its pool and Monday. Its bucket is the Tuesday close after the upload grace period. The writer excludes these deliveries from model counts and quarter certification.
+
+The collector saves a release and queues it in one transaction. A prior delivery or Ledger receipt prevents it from saving a new version. Ledger records the week and removes the delivery in another. A replacement finishes pending deliveries even with collection turned off. Transient failures leave the original bytes queued. A different release for a stored week is discarded with a fixed warning. An unreadable envelope stays queued for inspection. Stop writers and empty the queue before downgrading to a writer that understands only turns.
+
+For recovery, fence writers and pruning and verify [signed coverage including tool weeks](https://github.com/JustYannicc/iii-workers/tree/main/packages/pool-restore#verifying-telemetry-offline) before startup. This offline operator check is required. Startup does not enforce it automatically. The hourly captures below do not establish that coverage. Keep the database clock accurate. If the collector calendar is older, preserve Ledger's first release. If Ledger is older, leave missing weeks unavailable. Never backfill from a local report or a partial week. A rollback of both stores can lose the first publication. Hold recovery on a mismatch, including a signed week missing after expiry.
+
 ## Optional hourly captures
 
 Hourly reads are off by default. No engine call can arm the issuer. It runs only in the managed Pools process. It signs Ledger's usage projection, including delivery, quarter and price digests. It does not include tool weeks.

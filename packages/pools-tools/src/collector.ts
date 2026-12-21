@@ -71,7 +71,8 @@ const readRelease = (week: string, payload: string): ToolWeek => {
 export const createCollector = (
   databaseTime: Operation<number>,
   check: Operation<void>,
-  pool: string
+  pool: string,
+  enqueue?: (report: ToolWeek) => Operation<boolean>
 ): Operation<Usage> =>
   Effect.gen(function* create() {
     if (!pool.trim()) {
@@ -263,6 +264,13 @@ export const createCollector = (
               }>`INSERT INTO pool_tool_weeks (pool, week, payload)
               VALUES (${pool}, ${week}, ${payload}) ON CONFLICT (pool, week) DO NOTHING RETURNING week`;
               if (rows.length === 1 && rows[0]?.week === week) {
+                if (enqueue && !(yield* enqueue(release))) {
+                  // The queue already owns this week. Undo only our fresh
+                  // insert and retire the sample without trying it again.
+                  yield* sql`DELETE FROM pool_tool_weeks
+                    WHERE pool=${pool} AND week=${week}`;
+                  continue;
+                }
                 saved.set(week, payload);
               }
             }

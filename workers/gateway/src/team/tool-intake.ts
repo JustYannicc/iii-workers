@@ -17,10 +17,13 @@ import type { accessRoute } from "./identity.ts";
 // Open once per active generation. A failed collector leaves intake unavailable.
 export const openToolUsage = (
   config: Pick<TeamConfig, "tools" | "pool">,
-  check: Effect.Effect<void, unknown, SqlClient.SqlClient>
+  check: Effect.Effect<void, unknown, SqlClient.SqlClient>,
+  enqueue?: Parameters<typeof createToolUsage>[2]
 ) =>
   config.tools
-    ? createToolUsage(check, config.pool).pipe(Effect.orElseSucceed(() => null))
+    ? createToolUsage(check, config.pool, enqueue).pipe(
+        Effect.orElseSucceed(() => null)
+      )
     : Effect.succeed(null);
 
 const UPSTREAM_TIMEOUT_MS = 5000;

@@ -76,6 +76,8 @@ For each threshold the collector keeps 32 in-memory trials with eight bins each.
 
 ## Ledger releases
 
+The host can supply an enqueue function to `createToolUsage`. It receives only the released week, on a fresh insert inside the collector's transaction. Use the same SQL client and transaction to write the outbox row. Return true only for a new delivery. Return false to retire the sample without saving a new local report when the week already has a delivery or receipt. A failure rolls back both writes. Do not make a network call or publish from a later scan of existing rows.
+
 The managed delivery format is one compact JSON `ToolWeek` per pool and Monday. Only the released counts and catalog names can leave the collector. With fewer than three verified callers there is no release. A missing week and a withheld week look the same in `ledger::tools::report`, with null counts and no actions. There are no cross-week figures or team or client filters.
 
 Ledger keeps the first release even after a collector restart. Replaying its exact bytes is harmless. A different release for that week conflicts and must never replace the first. Restore the calendar and Ledger together and verify signed tool-week coverage before resuming. If only the calendar rolls back, keep Ledger's version. If Ledger loses a week, leave it unavailable. Never rebuild a lost week from partial uploads, even if both stores roll back. A signed week missing after expiry still requires operator review. See [Ledger's restore instructions](../../workers/ledger/README.md#weekly-tool-counts).

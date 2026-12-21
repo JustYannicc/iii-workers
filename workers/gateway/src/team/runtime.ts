@@ -155,7 +155,7 @@ export const runTeam = (
       ),
       recover: (token) =>
         reportTakeover(token, loggers, config.renewMs).pipe(
-          Effect.andThen(recover(config, token)),
+          Effect.andThen(recover(config, token, loggers)),
           Effect.flatMap((state) => Deferred.succeed(ready, state)),
           Effect.asVoid
         ),
@@ -166,6 +166,7 @@ export const runTeam = (
     const { router, proxy, outbox, token, access } = state;
     const { restored, available } = yield* state.activate(runtime);
     yield* Effect.forkScoped(state.tick);
+    yield* Effect.forkScoped(state.weekTick);
     const stopService = service
       ? yield* startService(service, runtime, config)
       : undefined;

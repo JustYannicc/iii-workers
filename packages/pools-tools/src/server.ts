@@ -77,5 +77,9 @@ const databaseTime = Effect.gen(function* readClock() {
 
 export const createToolUsage = (
   check: Effect.Effect<void, unknown, SqlClient.SqlClient>,
-  pool: string
-) => createCollector(databaseTime, check, pool).pipe(Effect.map(forProducer));
+  pool: string,
+  enqueue?: Parameters<typeof createCollector>[3]
+) =>
+  createCollector(databaseTime, check, pool, enqueue).pipe(
+    Effect.map(forProducer)
+  );

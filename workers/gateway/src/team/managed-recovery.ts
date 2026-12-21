@@ -1,5 +1,5 @@
 import { boundAccessClient } from "access/client";
-import { Data, Effect, Redacted, Semaphore } from "effect";
+import { Data, Effect, Redacted, References, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { check, heldFor } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
@@ -48,9 +48,12 @@ export const managedExclusions = (
       )
     : Effect.fail(unavailable());
 
+type Loggers = (typeof References.CurrentLoggers)["Service"];
+
 export const usageMaintenance = (
   outbox: Effect.Success<ReturnType<typeof openOutbox>>,
-  file?: string
+  file?: string,
+  loggers?: Loggers
 ) => {
   const ledger = { healthy: false };
   const report = usageReporter(outbox.expiredPending, file);
@@ -63,10 +66,36 @@ export const usageMaintenance = (
     const advanced = yield* outbox.certify;
     return advanced || delivered > 0;
   }).pipe(serial.withPermits(1), privateSql);
+  // Only the collector can originate a release. Drain inherited rows
+  // even when collection is off. A failed sample must not stop routing.
+  const weeks = Effect.gen(function* publishWeeks() {
+    if (outbox.tools) {
+      yield* outbox.tools.flush().pipe(Effect.ignore);
+    }
+    const result = yield* outbox.flushWeeks;
+    if (result.conflict && loggers) {
+      yield* Effect.logWarning("Ledger refused a conflicting tool week").pipe(
+        Effect.provideService(References.CurrentLogAnnotations, {}),
+        Effect.provideService(References.CurrentLogSpans, []),
+        Effect.provideService(References.CurrentLoggers, loggers)
+      );
+    }
+    return result.delivered > 0;
+  }).pipe(
+    privateSql,
+    Effect.orElseSucceed(() => false)
+  );
+  const weekTick = weeks.pipe(
+    Effect.andThen(Effect.sleep("1 minute")),
+    Effect.forever
+  );
   // During drain, stop at the first pass without progress. Never wait
   // for the open quarter to close or bypass the ordinary seal checks.
   const drain = pass.pipe(
     Effect.repeat({ while: (progress) => progress }),
+    Effect.andThen(
+      weeks.pipe(Effect.repeat({ while: (progress) => progress }))
+    ),
     Effect.asVoid
   );
   const tick = pass.pipe(
@@ -77,10 +106,14 @@ export const usageMaintenance = (
     }),
     Effect.forever
   );
-  return { drain, ledger, tick };
+  return { drain, ledger, tick, weekTick };
 };
 
-export const recover = (config: TeamConfig, token: Generation) =>
+export const recover = (
+  config: TeamConfig,
+  token: Generation,
+  loggers?: Loggers
+) =>
   Effect.gen(function* restoreState() {
     const sql = yield* SqlClient.SqlClient;
     const key = Redacted.value(config.credentials);
@@ -143,10 +176,11 @@ export const recover = (config: TeamConfig, token: Generation) =>
     const access = boundAccessClient(config.accessPort, token);
     // Opening and maintenance own their commits. Only begin and finish
     // participate in the router's transactions.
-    const outbox = yield* openOutbox(token);
-    const { ledger, tick, drain } = usageMaintenance(
+    const outbox = yield* openOutbox(token, config.tools);
+    const { ledger, tick, weekTick, drain } = usageMaintenance(
       outbox,
-      config.usageHealth
+      config.usageHealth,
+      loggers
     );
     const probe = Effect.suspend(() =>
       ledger.healthy ? egress.ready : Effect.succeed(false)
@@ -197,6 +231,7 @@ export const recover = (config: TeamConfig, token: Generation) =>
       access,
       probe,
       tick,
+      weekTick,
       drain: drain.pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       ledger,
     };
