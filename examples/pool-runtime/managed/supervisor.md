@@ -95,6 +95,8 @@ A stalled database can leave the writer waiting for a transaction reply even aft
 
 Exit 81 identifies a writer fault even when cleanup completed before the timer fired. A stop request before or after the fault still leaves exit 81. The writer records `stopRequested` independently. Do not restart automatically after a requested stop. A clean stop without a fault exits 0.
 
+Writer process exit 130 means a second TERM or INT forced the writer to stop mid-drain, even after a fault, so check for requests in flight before starting it again. The final snapshot may be missing. Do not restart automatically after exit 130 or without a terminal record.
+
 Exits 82 and 83 take precedence if the freshness or shutdown deadline ends the process first. To see why the writer faulted, check `firstFault` in the [private writer snapshot](README.md#read-the-writer-with-service-logs-off). For example, an admission can reach its 15-second deadline and record `admission_deadline`, then the five-second fault timer can end the process with exit 81. A forced exit can interrupt publication. If the cause is missing, treat it as unknown.
 
 The timer exits without querying PostgreSQL or clearing the lease. A process that cannot run its timers still depends on the outer stop limits. A transaction sent before exit can commit even if its reply never arrives. Treat a lost commit reply as an unknown outcome. Check the current state and private audit log before acting. Do not repeat a sign-in or credential exchange. The supervisor does not restart the task.
