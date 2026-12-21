@@ -52,7 +52,7 @@ class Provider(Reply):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         assert private not in self.headers
-        if self.path == "/v1/messages":
+        if self.path == "/v1/messages?beta=true":
             request = json.loads(body)
             assert request["model"] == sonnet
             assert private.lower().encode() not in body.lower()
