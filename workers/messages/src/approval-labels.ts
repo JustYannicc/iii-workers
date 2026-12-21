@@ -9,7 +9,7 @@ const REPEATED_ID = new RegExp(
   "giu"
 );
 const CONTACT = new RegExp(
-  `@[a-z0-9.-]+_(${UUID.source}):|${UUID.source}`,
+  `@([a-z0-9.-]+)_(${UUID.source}):|${UUID.source}`,
   "giu"
 );
 
@@ -17,12 +17,19 @@ export const recipientLabel = (network: string, value: string) => {
   const label = network.trim();
   return value
     .replaceAll(REPEATED_ID, "$2")
-    .replaceAll(CONTACT, (match, ghost: string | undefined) => {
-      const id = reference((ghost ?? match).toLowerCase());
-      return ghost === undefined
-        ? `${label} user ${id}`
-        : `${label} user ${id} on `;
-    });
+    .replaceAll(
+      CONTACT,
+      (match, prefix: string | undefined, ghost: string | undefined) => {
+        const id = reference((ghost ?? match).toLowerCase());
+        if (prefix === undefined) {
+          return `${label} user ${id}`;
+        }
+        // Keep a different bridge prefix visible, even on the same homeserver.
+        return prefix.toLowerCase() === label.toLowerCase()
+          ? `${label} user ${id} on `
+          : `@${prefix}_${id}:`;
+      }
+    );
 };
 
 // Older calls can carry an incomplete UUID. Without the Matrix prefix or

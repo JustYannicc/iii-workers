@@ -5,7 +5,8 @@
 import { Effect } from "effect";
 
 import { ask } from "./backends.ts";
-import { directoryName, titleOf, UNNAMED } from "./display.ts";
+import type { NamedContact } from "./contracts.ts";
+import { directoryEntry, titleOf } from "./display.ts";
 import { split, tag } from "./ids.ts";
 import { BadId, NotWhatWasShown } from "./model.ts";
 import type { Account } from "./model.ts";
@@ -70,36 +71,31 @@ export const differsExactly = (
 export const checkedPeople = (
   backend: string,
   account: string,
-  network: string,
-  people: readonly { readonly id: string; readonly name: string }[]
+  people: readonly NamedContact[]
 ) =>
   Effect.all(
     people.map((person) =>
       Effect.gen(function* checking() {
-        // A generated label isn't a directory search term.
-        const networkLabel = `a ${network} contact`;
-        const fallback = same(person.name, networkLabel)
-          ? networkLabel
-          : UNNAMED;
+        const query = person.name_lookup ?? person.name;
         const { people: found } = yield* ask(backend, (b) => b.people, {
           account,
-          query: same(person.name, fallback) ? person.id : person.name,
+          query,
         });
         const match = found.find((each) => each.id === person.id);
-        if (match === undefined) {
+        const current =
+          match === undefined ? undefined : directoryEntry(match, query);
+        if (
+          current === undefined ||
+          current.name_lookup !== person.name_lookup
+        ) {
           return yield* new NotWhatWasShown({
-            actual: "nobody of that id",
+            actual: current?.name ?? "nobody of that id",
             field: "person",
             id: person.id,
             shown: person.name,
           });
         }
-        yield* differs(
-          person.id,
-          "person",
-          person.name,
-          directoryName(match, fallback)
-        );
+        yield* differs(person.id, "person", person.name, current.name);
       })
     )
   ).pipe(Effect.asVoid);

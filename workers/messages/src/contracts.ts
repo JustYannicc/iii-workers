@@ -23,6 +23,7 @@ import {
   NotSupported,
   NotWhatWasShown,
   optional,
+  Person,
   Refused,
   said,
   TooFast,
@@ -254,11 +255,34 @@ export const notesSend = defineFunction({
   output: op.SendOutput,
 });
 
+// Only the hub needs the search that found an unnamed person. A backend write
+// still receives the same person fields as before.
+const nameLookup = optional(
+  said(
+    "When people::search supplies a display label, pass its name_lookup unchanged so the hub can repeat the directory search."
+  )
+);
+const namedContact = Schema.Struct({
+  ...op.Named.fields,
+  name_lookup: nameLookup,
+});
+export type NamedContact = typeof namedContact.Type;
+const memberChanges = {
+  add: optional(Schema.Array(namedContact)),
+  remove: optional(Schema.Array(namedContact)),
+};
+
 export const chatsStart = defineFunction({
   ...sends("messages::chats::start"),
   description:
     "Opens a direct chat with someone on one account, by id, phone, email or username, and sends a first message if given. Finds the existing chat when there is one.",
-  input: onNetwork(op.ChatsStartInput.fields),
+  input: onNetwork({
+    ...op.ChatsStartInput.fields,
+    person: Schema.Struct({
+      ...op.ChatsStartInput.fields.person.fields,
+      name_lookup: nameLookup,
+    }),
+  }),
   output: op.ChatsStartOutput,
 });
 
@@ -406,21 +430,28 @@ export const peopleSearch = defineFunction({
   error: Failure,
   id: "messages::people::search",
   input: op.PeopleSearchInput,
-  output: op.PeopleSearchOutput,
+  output: Schema.Struct({
+    people: Schema.Array(
+      Schema.Struct({ ...Person.fields, ...namedContact.fields })
+    ),
+  }),
 });
 
 export const chatsCreate = defineFunction({
   ...sends("messages::chats::create"),
   description:
     "Creates a group on one account with the people named, and sends a first message if given.",
-  input: onNetwork(op.ChatsCreateInput.fields),
+  input: onNetwork({
+    ...op.ChatsCreateInput.fields,
+    people: Schema.Array(namedContact),
+  }),
   output: op.ChatsCreateOutput,
 });
 
 export const chatsMembers = defineFunction({
   ...sends("messages::chats::members"),
   description: "Adds people to a group or removes them.",
-  input: shown(op.MembersInput.fields),
+  input: shown({ ...op.MembersInput.fields, ...memberChanges }),
   output: op.Done,
 });
 
@@ -434,7 +465,7 @@ export const chatsLeave = defineFunction({
 export const peopleBlock = defineFunction({
   ...sends("messages::people::block"),
   description: "Blocks or unblocks someone on one account.",
-  input: onNetwork(op.BlockInput.fields),
+  input: onNetwork({ ...op.BlockInput.fields, person: namedContact }),
   output: op.Done,
 });
 
@@ -498,7 +529,7 @@ export const locationsShare = defineFunction({
 export const chatsAdmins = defineFunction({
   ...sends("messages::chats::admins"),
   description: "Makes members of a group its admins, or plain members again.",
-  input: shown(op.AdminsInput.fields),
+  input: shown({ ...op.AdminsInput.fields, ...memberChanges }),
   output: op.Done,
 });
 

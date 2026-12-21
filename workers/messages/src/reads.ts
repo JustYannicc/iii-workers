@@ -11,7 +11,7 @@ import { implement } from "iii-effect";
 
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
-import { directoryName } from "./display.ts";
+import { directoryEntry } from "./display.ts";
 import { attachmentsBucket, fileIn, keep, mostBytes } from "./files.ts";
 import { listHistory } from "./history-away.ts";
 import { availability, historyIsOn, stored } from "./history-state.ts";
@@ -216,10 +216,9 @@ export const peopleSearchLive = implement(c.peopleSearch, (input) =>
     yield* note({ found: answer.people.length });
     return {
       ...answer,
-      people: answer.people.map((person) => ({
-        ...person,
-        name: directoryName(person),
-      })),
+      people: answer.people.map((person) =>
+        directoryEntry(person, input.query)
+      ),
     };
   })
 );
