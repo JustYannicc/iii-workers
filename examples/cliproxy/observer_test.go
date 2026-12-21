@@ -73,7 +73,7 @@ func TestSnapshotCadence(t *testing.T) {
 					oldest = max(age, oldest)
 				}
 				stop()
-				if traffic != "overlap" && (calls.Load() != 61 || !reflect.DeepEqual(initial, a.reading)) {
+				if traffic != "overlap" && (calls.Load() != 60 || !reflect.DeepEqual(initial, a.reading)) {
 					t.Fatal("wrong hourly provider count or admission changed", calls.Load())
 				}
 				if traffic == "quiet" && (f.store.readsOf("one") != 2 || f.store.writes != 2) {
@@ -119,7 +119,7 @@ func TestSnapshotBackoff(t *testing.T) {
 				t.Fatalf("got %d calls, want %d", calls, want)
 			}
 		}
-		run(45*time.Second, 2)
+		run(75*time.Second, 2)
 		f.publishSnapshot()
 		failed := getSnapshot(t, f.pool)
 		if failed.Capabilities[0].ObservedAt != time.Now().UnixMilli() || failed.Capabilities[0].Status != "unknown_quota" || failed.Inventory[0].ObservedAt != 0 {
@@ -156,7 +156,7 @@ func TestSnapshotChangeAndExpiry(t *testing.T) {
 		})
 		f.enableSnapshot("1")
 		initial := a.probe(t.Context())
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		if !a.gate.enter(t.Context(), true) {
@@ -216,7 +216,8 @@ func TestSnapshotWhileStreaming(t *testing.T) {
 	defer func() { close(f.up.release); clean(t, done) }()
 	g := &a.gate
 	g.mu.Lock()
-	g.observer.latest.at -= 45000
+	g.observer.latest.at -= 75000
+	g.observer.activeAt = g.observer.latest.at
 	g.observer.latest.ObservedAt = g.observer.latest.at
 	g.mu.Unlock()
 	before := f.store.readsOf("one")

@@ -80,6 +80,12 @@ In a local mid-stream freeze test with the six-second lease and a matching idle 
 
 These tests started replacements on fresh socket paths. The timeout does not start a replacement, remove stale sockets or restore traffic. Use a fresh task and socket volume, keep the previous owner fenced and check readiness before routing traffic. Allow extra time for scheduling, startup and recovery. Never replay an interrupted request.
 
+## Idle account refresh
+
+Each writer starts [active inventory probes](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#keeping-idle-accounts-signed-in) automatically on startup and takeover, then at second 35 of every UTC minute. The probe shares a pending inventory read with admission. It works with quota sampling and the passive snapshot disabled. Check the writer log for `Scheduled inventory available` or `Scheduled inventory unavailable` on startup and when the result changes. A successful read can still contain unavailable slots.
+
+A request held through a full drain in the final nine minutes of a credential may be interrupted once for renewal, even in an otherwise idle pool. A rotation already in flight when the writer stops may require [manual reconciliation](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#unresolved-claims).
+
 ## Weekly tool counts
 
 Counting is off by default. With `POOL_TOOLS=enabled` the managed writer opens one collector under its pool lease. It serves uploads on the managed socket. Clients still need an entry point that forwards this route. The collector can lose open observations on restart. It never publishes its startup week and a replacement also skips the adjacent week and any later week protected by the calendar.

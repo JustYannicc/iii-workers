@@ -30,7 +30,7 @@ func TestSnapshotOverlappingAnswers(t *testing.T) {
 				})
 				f.enableSnapshot("1")
 				a.probe(t.Context())
-				time.Sleep(time.Minute)
+				time.Sleep(75 * time.Second)
 				a.scheduleObservation(t.Context())
 				synctest.Wait()
 				time.Sleep(time.Second)
@@ -109,7 +109,7 @@ func TestSnapshotLimitsConcurrentReads(t *testing.T) {
 		f.slots["peer"] = &slot{}
 		f.enableSnapshot("1")
 		a.probe(t.Context())
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		permits := a.gate.observer.permits
 		if cap(permits) != 8 || f.slots["peer"].gate.observer.permits != permits {
 			t.Fatal("expected one pool-wide observation limit")
@@ -153,7 +153,7 @@ func TestSnapshotWatchDuringActiveProbe(t *testing.T) {
 		a.stopObservationUnless("empty")
 		close(unblock)
 		synctest.Wait()
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		f.publishSnapshot()
@@ -161,7 +161,7 @@ func TestSnapshotWatchDuringActiveProbe(t *testing.T) {
 			t.Fatal("superseded probe revived the old credential")
 		}
 		a.probe(t.Context())
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		if calls != 4 {
@@ -187,7 +187,7 @@ func TestSnapshotOverlappingThrottle(t *testing.T) {
 		})
 		f.enableSnapshot("1")
 		a.probe(t.Context())
-		time.Sleep(time.Minute)
+		time.Sleep(75 * time.Second)
 		a.scheduleObservation(t.Context())
 		synctest.Wait()
 		a.probe(t.Context())
@@ -262,7 +262,7 @@ func TestSnapshotLateReadDuringRefusedDrain(t *testing.T) {
 				close(release)
 				synctest.Wait()
 				a.gate.leave()
-				time.Sleep(time.Minute)
+				time.Sleep(75 * time.Second)
 				a.scheduleObservation(t.Context())
 				synctest.Wait()
 				f.publishSnapshot()

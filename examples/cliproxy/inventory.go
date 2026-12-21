@@ -41,6 +41,7 @@ type slot struct {
 	clock *readingClock
 	account
 	gate      activity
+	usage     usagePause // guarded by gate.mu, even without snapshots
 	pending   atomic.Pointer[login]
 	vault     *vault
 	transport http.RoundTripper
@@ -75,6 +76,7 @@ type window struct {
 }
 type reading struct {
 	version string
+	paused  bool
 	denied  bool
 	empty   bool
 	// The credential serves, but its refresh claim was refused a drain.
@@ -142,10 +144,13 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 }
 
 // observe never writes admission state. A probe may call it while a
-// refresh holds the gate (pending.go). Provider pauses affect only the
-// optional scheduled reader.
+// refresh holds the gate (pending.go). Provider pauses cover every usage GET.
 func (a *slot) observe(ctx context.Context, version string, c credential, held bool) reading {
 	r := reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
+	if a.usagePaused() {
+		r.paused = true
+		return r
+	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	endpoint := "https://chatgpt.com/backend-api/wham/usage"
@@ -165,7 +170,7 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		return r
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
+	if res.StatusCode != http.StatusOK || res.Header.Get("Retry-After") != "" {
 		a.deferObservation(res.Header.Get("Retry-After"), res.StatusCode)
 	}
 	r.denied = res.StatusCode == 403
@@ -191,6 +196,7 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		r.Windows = windows
 		r.ObservedAt = now
 		r.Healthy = true
+		a.usageSucceeded()
 	}
 	return r
 }
