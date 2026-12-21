@@ -55,8 +55,11 @@ type slot struct {
 	refused string
 	// The record version whose refresh claim last failed for another reason
 	// than a refused drain. Kept in memory only, like refused.
-	failed    string
-	rotations *rotations
+	failed string
+	// On a lost sign-in reply, keep the previous version only on this slot
+	// until a later vault read confirms a different record.
+	unconfirmedSignIn atomic.Pointer[pendingReplacement]
+	rotations         *rotations
 	// Requests in flight and the watch over them (watch.go).
 	flight     flight
 	watchTimes watchTimes
