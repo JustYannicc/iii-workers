@@ -345,6 +345,15 @@ export const now = Clock.currentTimeMillis.pipe(
   Effect.map((millis) => new Date(millis).toISOString())
 );
 
+// Keep registration and listing available even when public_url is malformed.
+const startUrl = (base: string) => URL.parse(`${base}/connect/start`);
+
+const suiteUrl = (base: string, suite: string) => {
+  const url = startUrl(base);
+  url?.searchParams.set("suite", suite);
+  return url?.href ?? "";
+};
+
 /**
  * The link that signs one account in, or, with no account, a new one of the service's under a name
  * nobody in its suite has taken. A new account keeps a name the person gave as `named`.
@@ -362,9 +371,7 @@ export const signInUrl = (
   /** The operator's client to sign in with, by connect's ref (SignIns.start's `clientRef`). */
   client?: string
 ) => {
-  // Keep registration and listing available. The console's whyNotOpen points
-  // the person to public_url when it receives an empty link.
-  const url = URL.parse(`${base}/connect/start`);
+  const url = startUrl(base);
   if (url === null) {
     return "";
   }
@@ -439,7 +446,7 @@ export const renewalFor = (
   return {
     sign_in_url:
       renewed === undefined
-        ? signInUrl(base, record.service)
+        ? suiteUrl(base, record.service)
         : signInUrl(base, renewed, record.account, record.site, false, true),
   };
 };

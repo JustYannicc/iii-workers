@@ -483,6 +483,13 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
   );
 });
 
+const chooseConnection = () => ({
+  page: pages.donePage(
+    "Choose a connection",
+    "Open the Connections page in iii's console to choose the service and account."
+  ),
+});
+
 /**
  * What a start is for: a sign-in connect's own page began, by its id alone; else the service it
  * names, unless there is none, or its sign-in ends in writing a declared copy, which begins only
@@ -496,6 +503,10 @@ const startOf = Effect.fnUntraced(function* startOf(
 ) {
   if (query.attempt !== undefined) {
     return { page: yield* attemptStart(base, query, fromThisPage) };
+  }
+  // A suite link offers no renewal, even if a service has the same id.
+  if (query.service === undefined && (query.suite ?? "") !== "") {
+    return chooseConnection();
   }
   const id = query.service ?? "";
   const found = yield* forStart(id);
@@ -527,12 +538,7 @@ const startOf = Effect.fnUntraced(function* startOf(
       (Option.isSome(yield* findStepService(id)) ||
         (yield* membersOf(id)).length > 0)
     ) {
-      return {
-        page: pages.donePage(
-          "Choose a connection",
-          "Open Connections in iii's console to choose the service and account."
-        ),
-      };
+      return chooseConnection();
     }
     return { page: found.page };
   }

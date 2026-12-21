@@ -463,7 +463,7 @@ test("a waiting service leaves the account's revoked sign-in and last error inta
   assert.equal(result.value.last_error, "the token store did not answer");
   assert.equal(
     result.value.sign_in_url,
-    `${PUBLIC_URL}/connect/start?service=office`
+    `${PUBLIC_URL}/connect/start?suite=office`
   );
 });
 
@@ -484,10 +484,31 @@ test("a connected account with only a waiting service directs the person to Conn
   assert.ok(Exit.isSuccess(result), String(result));
   assert.equal(
     result.value.account.sign_in_url,
-    `${PUBLIC_URL}/connect/start?service=office`
+    `${PUBLIC_URL}/connect/start?suite=office`
   );
   assert.equal(result.value.account.status, "connected");
   assert.equal(result.value.account.reason, undefined);
   assert.match(result.value.page.body, /Connections/u);
   assert.doesNotMatch(result.value.page.body, /<form/u);
+});
+
+test("an account cannot renew through an off service named like its suite", async () => {
+  const run = await officeAccount(["files"]);
+  const result = await run(
+    Effect.gen(function* sameId() {
+      yield* services.set(office.id, member(office.id, office.name));
+      const url = new URL((yield* row).sign_in_url);
+      return {
+        account: yield* visit(Object.fromEntries(url.searchParams)),
+        service: yield* visit({ service: office.id }),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+  const { account, service } = result.value;
+  assert.equal(account.status_code, 200);
+  assert.equal(account.headers.location, undefined);
+  assert.doesNotMatch(account.body, /<form/u);
+  assert.match(account.body, /Connections/u);
+  assert.match(service.body, /<form/u);
 });

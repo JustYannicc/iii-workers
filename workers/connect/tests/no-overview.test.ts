@@ -229,10 +229,12 @@ test("services and accounts list only start links across all service kinds", asy
     const url = new URL(account.sign_in_url);
     assert.equal(url.pathname, "/connect/start");
     assert.equal(url.hash, "");
-    assert.equal(
-      url.searchParams.get("service"),
-      account.services[0] ?? account.service
-    );
+    if (account.account === "idle") {
+      assert.equal(url.searchParams.get("suite"), account.service);
+      assert.equal(url.searchParams.has("service"), false);
+    } else {
+      assert.equal(url.searchParams.get("service"), account.services[0]);
+    }
     assert.equal(
       url.searchParams.get("account"),
       account.account === "idle" ? null : "main"
