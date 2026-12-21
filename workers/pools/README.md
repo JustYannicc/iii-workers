@@ -200,6 +200,17 @@ Only the receiving side of the handover is active. The ordinary Gateway does not
     It names no address, credential, provider account or other slot.
 - `/access/v1/tools` takes a JSON array of counters up to 16 KiB. It answers 404 when counting is off. The writer verifies a tools-only key, reserves the affected weeks, then asks Access to consume the key once. Only the identity and directory evidence returned by that last step count. A `204` means the batch was accepted. It does not promise publication. An invalid batch can use up the key. Never retry an upload, including after a timeout or a `502` with `outcome_unknown`.
 
+### If the CLI times out during a change
+
+A database fault can leave Pools waiting for PostgreSQL to finish a commit or rollback after the CLI stops waiting. The five-second connection timeout covers opening a connection only. Pools sets no statement or transaction timeout for these writes. Lease expiry cannot stop that wait, so cleanup has no fixed time limit.
+
+The CLI exits with code 1 if it times out waiting for a reply. It attempts logout before showing the error.
+
+- For a model change, the 15-second timeout produces `Policy change unconfirmed.` Run `pools admin models --url <same-origin>` and compare the revision and settings with the private audit log before making another change.
+- For sign-in completion, the 30-second timeout produces `Account connection unconfirmed.` Run `pools admin status <account> --url <same-origin>` and compare the slot state with the private audit log. Status alone cannot identify which sign-in succeeded. Never resubmit the callback.
+
+A slow inventory check alone has a different outcome. A model change stops before writing if inventory takes too long. After a confirmed sign-in write, Pools waits at most one second for inventory. If the CLI says `Sign-in stored.`, retry only the status read.
+
 ### Administrator audit
 
 `pool_admin_audit` records administrator steps in the pool's database, beside the route state. Each row holds the pool, the Access caller id, the action, the account slot where the step names one, the outcome (`ok`, `refused`, `blocked` or `uncertain`) and the time. It holds no session, key, request body, URL or token.
