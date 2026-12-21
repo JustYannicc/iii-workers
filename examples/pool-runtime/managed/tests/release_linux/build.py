@@ -50,7 +50,7 @@ def download(url, target, digest):
     assert release.digest(target) == digest
 
 
-def stock(work, backend):
+def stock(work, backend, source):
     print("Fetching pinned ARM64 engine and three locked stock archives")
     pin = engine_release.RELEASES["0.28.0"]
     package = pin["platforms"]["linux-arm64"]
@@ -67,7 +67,7 @@ def stock(work, backend):
     shutil.copyfile(lock, project / lock.name)
     # Obtain the actual integrity receipts with a clean pinned Compose install.
     for name in ("events", backend):
-        engine_release._copy_worker(Path.cwd() / "workers", project, name, ())
+        engine_release._copy_worker(source / "workers", project, name, ())
     (project / "workers/tailscale").mkdir()
     shutil.copyfile(work / "tailscale", project / "workers/tailscale/tailscale")
     (project / "workers/tailscale/tailscale").chmod(0o555)
@@ -86,13 +86,12 @@ def stock(work, backend):
     print("Frozen installation supplied all three original receipts")
 
 
-def proxy(work):
-    path = work / "proxy"
+def proxy(root, path):
     path.mkdir()
-    source = Path("examples/cliproxy")
+    source = root / "examples/cliproxy"
     run("go", "build", "-mod=readonly", "-tags", "timetzdata", "-trimpath", "-o",
         path / "pool-proxy", ".", cwd=source, env={**os.environ, "CGO_ENABLED": "0"})
-    run("cc", "-O2", "-static", "-o", path / "restrict", MANAGED.parent / "restrict.c")
+    run("cc", "-O2", "-static", "-o", path / "restrict", root / "examples/pool-runtime/restrict.c")
     shutil.copyfile(source / "CLIProxyAPI-LICENSE", path / "CLIProxyAPI-LICENSE")
     (path / "DEPENDENCY-NOTICES.txt").write_text("Disposable test build only. Not for distribution.\n")
     print("Built static proxy and restrict")
@@ -118,7 +117,7 @@ def stop_registry(ident):
 
 
 @contextmanager
-def local_images(work):
+def local_images(work, pins):
     assert not run("docker", "ps", "-aq"), "expected a fresh disposable daemon"
     ident = run("docker", "run", "--rm", "-d", "-p", REGISTRY + ":5000", DISTRIBUTION)
     try:
@@ -131,7 +130,7 @@ def local_images(work):
         try:
             run("docker", "buildx", "inspect", "--bootstrap")
             run("curl", "-fsS", "http://" + REGISTRY + "/v2/")
-            build(work)
+            build(work, pins)
         finally:
             run("docker", "buildx", "rm", "proof")
         yield
@@ -164,15 +163,15 @@ def runtime(work, number):
     return name + "@" + json.loads(metadata.read_bytes())["containerimage.digest"]
 
 
-def assemble(work, number, backend, base):
-    builder = [sys.executable, "-IBS", MANAGED / "release.py"]
+def assemble(work, number, backend, base, source, proxy_dir):
+    builder = [sys.executable, "-IBS", source / "examples/pool-runtime/managed/release.py"]
     stage = work / f"stage-{number}"
     archive = work / f"release-{number}.tar.gz"
     response = run(*builder, "stage", "--output", stage, "--runtime", base,
                    "--iii", work / "iii", "--tailscale", work / "tailscale",
                    "--tailscale-sha256", release.digest(work / "tailscale"),
                    "--archives", work / "archives", "--receipts", work / "receipts",
-                   "--proxy", work / "proxy", "--backend", backend)
+                   "--proxy", proxy_dir, "--backend", backend, cwd=source)
     assert re.fullmatch(r"Stage SHA256 [0-9a-f]{64}", response)
     fingerprint = response.split()[-1]
     print(response)
@@ -190,30 +189,62 @@ def assemble(work, number, backend, base):
         print("Engine image refused base missing libatomic.so.1 by name")
     marker = stage / "unexpected"
     marker.touch()
-    refused = subprocess.run(publish, capture_output=True, check=False)
+    refused = subprocess.run(publish, capture_output=True, check=False, cwd=source)
     assert refused.returncode == 1 and b"Release failed" in refused.stderr and not archive.exists()
     marker.unlink()
     assert release.fingerprint(stage) == fingerprint
     print("Changed stage refused. Building seven images for release", number)
-    response = run(*publish)
+    response = run(*publish, cwd=source)
     assert re.fullmatch(r"Release SHA256 [0-9a-f]{64}", response)
     print(response)
     return {"sha256": response.split()[-1], "stage": fingerprint, "runtime": base}
 
 
-def build(work):
+def revisions(earlier, later):
     assert not run("git", "status", "--porcelain")
-    print("Clean source", run("git", "rev-parse", "HEAD"))
+    assert earlier != later
+    for pin in (earlier, later):
+        assert re.fullmatch(r"[0-9a-f]{40}", pin)
+        assert run("git", "rev-parse", "--verify", pin + "^{commit}") == pin
+    run("git", "merge-base", "--is-ancestor", earlier, later)
+    run("git", "merge-base", "--is-ancestor", later, "HEAD")
+    # Both releases share a Node runtime, stock archives and test services.
+    for pin in (earlier, later):
+        run("git", "diff", "--quiet", pin, "HEAD", "--", ".node-version",
+            "scripts/iii-release.json", "examples/pool-runtime/worker-compose.lock")
+    return earlier, later
+
+
+def export_source(work, number, pin):
+    source = work / f"source-{number}"
+    source.mkdir()
+    archive = work / f"source-{number}.tar"
+    run("git", "archive", "--format=tar", "--output", archive, pin)
+    run("tar", "-xf", archive, "-C", source)
+    archive.unlink()
+    run("pnpm", "install", "--frozen-lockfile", "--reporter=append-only", cwd=source)
+    return source
+
+
+def build(work, pins):
+    backend = fixtures.build(work)
+    approved = []
     with ThreadPoolExecutor(max_workers=2) as executor:
-        go = executor.submit(proxy, work)
-        first = executor.submit(runtime, work, 1)
-        for name in ("pools", "access", "ledger", "watch", "gateway", "events"):
-            print("Packing", name)
-            run("pnpm", "pack-worker", name)
-        backend = fixtures.build(work)
-        stock(work, backend)
-        go.result()
-        one = assemble(work, 1, backend, first.result())
-        two = assemble(work, 2, backend, runtime(work, 2))
+        for number, pin in enumerate(pins, 1):
+            print("Building release", number, "from", pin)
+            source = export_source(work, number, pin)
+            proxy_dir = work / f"proxy-{number}"
+            go = executor.submit(proxy, source, proxy_dir)
+            base = executor.submit(runtime, work, number)
+            for name in ("pools", "access", "ledger", "watch", "gateway", "events"):
+                print("Packing", name)
+                run("pnpm", "pack-worker", name, cwd=source)
+            shutil.copytree(Path.cwd() / "workers" / backend, source / "workers" / backend)
+            if number == 1:
+                stock(work, backend, source)
+            go.result()
+            result = assemble(work, number, backend, base.result(), source, proxy_dir)
+            approved.append({**result, "commit": pin})
+    one, two = approved
     assert one["runtime"] != two["runtime"] and one["stage"] != two["stage"]
-    (work / "approved.json").write_text(json.dumps([one, two]))
+    (work / "approved.json").write_text(json.dumps(approved))
