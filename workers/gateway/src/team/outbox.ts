@@ -1,7 +1,7 @@
 import { Clock, Effect, Option, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
-import { check, fenced } from "iii-effect-adapters/generation";
+import { check, fenced, lockCreation } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { bucketTime, quarter } from "ledger/contracts";
@@ -31,6 +31,16 @@ const retention = 30 * day;
 const recover = (token: Generation) =>
   Effect.gen(function* recoverUsage() {
     const sql = yield* SqlClient.SqlClient;
+    yield* lockCreation(
+      "ledger_rates",
+      "ledger_attempts",
+      "ledger_attempt_bucket",
+      "ledger_intervals",
+      "ledger_tool_weeks",
+      "gateway_usage_writer",
+      "gateway_outbox",
+      "gateway_pending"
+    );
     yield* initialize;
     yield* sql`CREATE TABLE IF NOT EXISTS gateway_usage_writer (
       singleton boolean PRIMARY KEY CHECK (singleton), pool text NOT NULL, generation bigint NOT NULL)`;

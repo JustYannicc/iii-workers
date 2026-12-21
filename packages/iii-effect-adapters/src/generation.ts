@@ -16,14 +16,33 @@ export class LeaseLost extends Schema.TaggedError<LeaseLost>()(
 
 const lost = Effect.fail(new LeaseLost());
 
+// In the same READ COMMITTED transaction as the DDL, lock the hash of
+// the group's first table until commit. Setup and workers use the same
+// key even if only an index is missing. Run IF NOT EXISTS in a separate
+// statement so a waiter sees the winner's commit. No lock on a complete
+// schema. Check the creation namespace, not a later search_path entry.
+export const lockCreation = (first: string, ...rest: string[]) =>
+  Effect.gen(function* lockMissingRelations() {
+    const sql = yield* SqlClient.SqlClient;
+    const names = [first, ...rest];
+    yield* sql`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(${first}))
+      WHERE (SELECT count(*) FROM pg_catalog.pg_class
+        WHERE relnamespace = pg_catalog.to_regnamespace(pg_catalog.current_schema())
+          AND relname IN ${sql.in(names)}) < ${names.length}`;
+  });
+
 export const createLeaseTable = Effect.gen(function* createLeaseTable() {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`CREATE TABLE IF NOT EXISTS pool_leases (
+  yield* sql.withTransaction(
+    lockCreation("pool_leases").pipe(
+      Effect.andThen(sql`CREATE TABLE IF NOT EXISTS pool_leases (
     pool text PRIMARY KEY CHECK (length(pool) > 0),
     owner text NOT NULL CHECK (length(owner) > 0),
     generation bigint NOT NULL CHECK (generation BETWEEN 1 AND 9007199254740991),
     expires_at timestamptz NOT NULL
-  )`;
+  )`)
+    )
+  );
 });
 
 const validTtl = (ttl: number) =>
