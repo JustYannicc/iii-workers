@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+
+import { Effect, Layer, Schema } from "effect";
+import type { WideEvent } from "evlog";
+import { forecast } from "health-contract/forecast";
+import { status } from "health-contract/status";
+import { call, eventText, serve, testLayer } from "iii-effect";
+import { CallFailed, defineFunction } from "iii-effect/contract";
+import { status as poolStatus } from "managed-contract/status";
+import { test } from "vitest";
+
+import { teamUsage } from "../src/contracts.ts";
+import { teamForecastLive } from "../src/team/panel-forecast.ts";
+import { teamHealthLive } from "../src/team/panel-health.ts";
+import { teamPoolLive } from "../src/team/panel-pool.ts";
+import { teamUsageLive, usageSource } from "../src/team/panel-usage.ts";
+import {
+  teamForecast,
+  teamHealth,
+  teamPool,
+} from "../src/team/panels-contract.ts";
+import { configured } from "./team-world.ts";
+
+const marker = "browser:planted-engine-field-a87";
+const period = {
+  from: 0,
+  to: 1,
+  state: "missing",
+  pool: null,
+  tokensPerPersonPerDay: null,
+  teams: [],
+};
+const panels = [
+  {
+    panel: teamPool,
+    source: poolStatus,
+    input: {},
+    answer: { protocol: 1, ready: true },
+  },
+  {
+    panel: teamHealth,
+    source: status,
+    input: {},
+    answer: { asOf: null, providers: [], incidents: [] },
+  },
+  {
+    panel: teamUsage,
+    source: usageSource,
+    input: { days: 7 },
+    answer: {
+      zone: "UTC",
+      previous: period,
+      current: period,
+      unequalExposure: false,
+    },
+  },
+  {
+    panel: teamForecast,
+    source: forecast,
+    input: { teamSizes: [8] },
+    answer: {
+      asOf: null,
+      enrolled: null,
+      stages: [],
+    },
+  },
+];
+
+for (const { panel, source, input, answer } of panels) {
+  // Send the whole wire object. The page's encoder runs before iii adds its field.
+  const wire = defineFunction({
+    id: panel.id,
+    description: panel.description,
+    input: Schema.Unknown,
+    output: Schema.Unknown,
+    readOnly: true,
+  });
+  const dispatch = async (
+    worker: string,
+    extra: { extra?: string; _caller_worker_id?: { marker: string } } = {}
+  ) => {
+    const events: WideEvent[] = [];
+    const asked: unknown[] = [];
+    const gateway = serve(
+      teamPoolLive,
+      teamForecastLive,
+      teamHealthLive,
+      teamUsageLive
+    ).pipe(
+      Layer.provide(configured),
+      Layer.provideMerge(
+        testLayer({
+          name: "gateway",
+          caller: { worker },
+          intercept: ({ functionId, payload }, proceed) => {
+            if (functionId !== source.id) {
+              return proceed;
+            }
+            asked.push(payload);
+            return Effect.succeed(answer);
+          },
+          onEvent: (event) => {
+            events.push(event);
+          },
+        })
+      )
+    );
+    const result = await Effect.runPromise(
+      call(wire, { ...input, _caller_worker_id: marker, ...extra }).pipe(
+        Effect.result,
+        Effect.provide(gateway)
+      )
+    );
+    assert.equal(events.length, 1);
+    for (const text of [
+      eventText(events),
+      JSON.stringify(result),
+      JSON.stringify(asked),
+    ]) {
+      assert.ok(!text.includes(marker));
+      assert.ok(!text.includes("_caller_worker_id"));
+    }
+    return { asked, result };
+  };
+
+  test(`${panel.id} sends just the page parameters to its source`, async () => {
+    const { result, asked } = await dispatch("browser:panel");
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success, answer);
+    assert.deepEqual(asked, [input]);
+  });
+
+  test(`${panel.id} still checks the calling worker`, async () => {
+    const { result, asked } = await dispatch("another-worker");
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof CallFailed
+    );
+    assert.equal(result.failure.code, "denied");
+    assert.deepEqual(asked, []);
+  });
+
+  if (panel === teamPool || panel === teamForecast) {
+    test(`${panel.id} drops engine metadata when decoding`, () => {
+      const decode = Schema.decodeUnknownSync(panel.json.input);
+      assert.deepEqual(decode({ ...input, _caller_worker_id: marker }), input);
+    });
+
+    test(`${panel.id} refuses malformed metadata without echoing it`, async () => {
+      const { result, asked } = await dispatch("browser:panel", {
+        _caller_worker_id: { marker },
+      });
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof CallFailed
+      );
+      assert.equal(result.failure.code, "invalid_input");
+      assert.deepEqual(asked, []);
+    });
+
+    test(`${panel.id} refuses a second extra field before calling the source`, async () => {
+      const { result, asked } = await dispatch("browser:panel", {
+        extra: "unknown",
+      });
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof CallFailed
+      );
+      assert.equal(result.failure.code, "invalid_input");
+      assert.deepEqual(asked, []);
+    });
+  }
+}

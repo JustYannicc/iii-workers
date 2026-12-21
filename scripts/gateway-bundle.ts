@@ -51,6 +51,7 @@ const contracts = [
       "src/view.ts",
       "src/forecast.ts",
       "src/forecast-view.ts",
+      "src/dashboard-input.ts",
     ],
   },
 ];

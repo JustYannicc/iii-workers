@@ -3,6 +3,10 @@
 // more. Safe to import into the page: it names no other worker's functions.
 import * as Schema from "effect/Schema";
 import {
+  dashboardInputChecks,
+  EmptyDashboardInput,
+} from "health-contract/dashboard-input";
+import {
   ForecastInput,
   ForecastView as forecastView,
 } from "health-contract/forecast-view";
@@ -69,19 +73,19 @@ export const teamPool = defineFunction({
     "Whether the team pool is ready to serve requests, with its reason when unavailable.",
   error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
   id: "gateway::team::pool",
-  input: Schema.Record(Schema.String, Schema.Never),
+  input: EmptyDashboardInput,
   internal: true,
   output: poolStatus,
   readOnly: true,
 });
 
-// Exactly the source's parameter: a request carrying any other key is refused, not trimmed.
+// Check the wire keys before decoding again to drop iii's field.
 const forecastInput: Schema.Codec<typeof ForecastInput.Type> =
   Schema.StructWithRest(ForecastInput, [
     Schema.Record(Schema.String, Schema.Unknown),
-  ]).check(
-    Schema.isPropertyNames(Schema.Literals(Object.keys(ForecastInput.fields)))
-  );
+  ])
+    .check(...dashboardInputChecks(Object.keys(ForecastInput.fields)))
+    .pipe(Schema.decodeTo(ForecastInput));
 
 export const teamForecast = defineFunction({
   callers: "app",
