@@ -109,6 +109,7 @@ func (a *slot) admit(ctx context.Context, end context.CancelCauseFunc) (credenti
 	if end == nil {
 		return c, nil, nil
 	}
+	a.limitBackoff(c.Expires)
 	return c, a.hold(version, end), nil
 }
 

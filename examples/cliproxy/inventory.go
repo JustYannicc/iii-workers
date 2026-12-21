@@ -44,7 +44,7 @@ type slot struct {
 	vault     *vault
 	transport http.RoundTripper
 	reading   reading
-	// No refresh claim before this time, after the gateway refused a drain.
+	// Ordinary backoff after a refused drain, shortened for live requests.
 	claimAfter time.Time
 	// The record version whose refresh claim the gateway last refused to
 	// drain. Any write gives the record a new version, so this stops matching

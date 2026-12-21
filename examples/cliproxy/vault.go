@@ -228,7 +228,8 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		return "", credential{}, unavailable
 	}
 	usable := func() bool { return time.Until(c.Expires) > expiryFloor }
-	if !rotate || !refreshDue(c, time.Now()) || time.Now().Before(a.claimAfter) || !a.rotations.begin() {
+	now := time.Now()
+	if !rotate || !refreshDue(c, now) || now.Before(a.claimAfter) || !a.rotations.begin() {
 		if !usable() {
 			return "", credential{}, unavailable
 		}
@@ -252,17 +253,17 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	if blank {
 		view.open, view.blank = false, true
 	}
-	claimCtx, cancelClaim := a.rotations.claimContext(detached)
-	defer cancelClaim()
 	a.gate.rotatingAs(view)
 	announce(ctx, a.Account, view)
-	claim, err := a.swap(claimCtx, raw, credential{Subject: c.Subject, Organization: c.Organization}, refreshClaim)
-	a.answered(detached, view, err)
+	claim, err := a.claim(detached, raw, c, view)
 	if errors.Is(err, notRotated) {
 		// Nothing was written. The old credential serves while it is above the
 		// floor; probes report the rotation's reading until the gate opens.
 		a.failed = ""
 		a.claimAfter = time.Now().Add(min(claimBackoff, time.Until(c.Expires)/4))
+		if a.liveCount() > 0 {
+			a.limitBackoff(c.Expires)
+		}
 		a.refused = raw
 		if usable() {
 			// The snapshot that made the claim may be gone: read on our own
