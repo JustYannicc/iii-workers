@@ -6,13 +6,13 @@ import { Reason, status } from "managed-contract/status";
 import { onTestFinished, test, vi } from "vitest";
 
 import { statusLive } from "../../pools/src/status.ts";
+import { notConfigured, TeamPool } from "../src/team-pool.ts";
 import { teamPoolLive } from "../src/team/panel-pool.ts";
 import {
   TeamNotConfigured,
   teamPool,
   UnexpectedTeamAnswer,
 } from "../src/team/panels-contract.ts";
-import { notConfigured, TeamPool } from "../src/team/pending-sources.ts";
 import { calls } from "./differencing/drill.ts";
 import { CLOCKS, DAY, T, TEAMS } from "./differencing/pool.ts";
 import { configured, undecoded } from "./team-world.ts";

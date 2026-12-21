@@ -6,6 +6,7 @@ import { Effect, Layer } from "effect";
 import { call, layer, serve } from "iii-effect";
 
 import { teamUsage } from "../../src/contracts.ts";
+import { notConfigured } from "../../src/team-pool.ts";
 import { teamForecastLive } from "../../src/team/panel-forecast.ts";
 import { teamGaugesLive } from "../../src/team/panel-gauges.ts";
 import { teamHealthLive } from "../../src/team/panel-health.ts";
@@ -20,7 +21,6 @@ import {
   teamPool,
   teamTools,
 } from "../../src/team/panels-contract.ts";
-import { notConfigured } from "../../src/team/pending-sources.ts";
 import { scratch } from "./scratch.ts";
 
 await using scope = new AsyncDisposableStack();

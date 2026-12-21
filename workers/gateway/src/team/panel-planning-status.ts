@@ -9,12 +9,12 @@ import { planningStatus } from "health-contract/planning-status-source";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 
+import { TeamPool } from "../team-pool.ts";
 import {
   teamPlanningStatus,
   TeamNotConfigured,
   UnexpectedTeamAnswer,
 } from "./panels-contract.ts";
-import { TeamPool } from "./pending-sources.ts";
 
 // Inspect the entire reply before a decoder can discard extra keys.
 const source = {

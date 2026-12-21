@@ -1447,6 +1447,9 @@ importers:
       pool-routing:
         specifier: workspace:*
         version: link:../../packages/pool-routing
+      unix-peer:
+        specifier: workspace:*
+        version: link:../../packages/unix-peer
       watch:
         specifier: workspace:*
         version: link:../watch

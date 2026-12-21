@@ -10,6 +10,7 @@ import { onTestFinished, test, vi } from "vitest";
 
 import { gaugesLive } from "../../watch/src/gauges.ts";
 import { readSlot } from "../../watch/src/read-slot.ts";
+import { notConfigured } from "../src/team-pool.ts";
 import { teamGaugesLive } from "../src/team/panel-gauges.ts";
 import {
   GaugeRetry,
@@ -17,7 +18,6 @@ import {
   TeamNotConfigured,
   UnexpectedTeamAnswer,
 } from "../src/team/panels-contract.ts";
-import { notConfigured } from "../src/team/pending-sources.ts";
 import { configured, undecoded } from "./team-world.ts";
 
 const now = Date.now();

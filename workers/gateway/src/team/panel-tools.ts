@@ -4,12 +4,12 @@ import { ToolsView } from "health-contract/tools";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
+import { TeamPool } from "../team-pool.ts";
 import {
   teamTools,
   TeamNotConfigured,
   UnexpectedTeamAnswer,
 } from "./panels-contract.ts";
-import { TeamPool } from "./pending-sources.ts";
 
 // Decode the complete answer below, before a struct can discard extra fields.
 export const toolsSource = defineFunction({

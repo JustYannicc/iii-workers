@@ -7,12 +7,12 @@ import { ReceivedStatusView } from "health-contract/view";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import { TeamPool } from "../team-pool.ts";
 import {
   TeamNotConfigured,
   teamHealth,
   UnexpectedTeamAnswer,
 } from "./panels-contract.ts";
-import { TeamPool } from "./pending-sources.ts";
 
 const asSent = Schema.toCodecJson(Schema.Unknown);
 

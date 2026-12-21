@@ -5,12 +5,12 @@ import { claudeWeeks } from "health-contract/claude-weeks-source";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 
+import { TeamPool } from "../team-pool.ts";
 import {
   teamClaudeWeeks,
   TeamNotConfigured,
   UnexpectedTeamAnswer,
 } from "./panels-contract.ts";
-import { TeamPool } from "./pending-sources.ts";
 
 // Check the original wire answer before a struct can discard extra keys.
 // Keep even a transport's free-text failure code off the wide event.
