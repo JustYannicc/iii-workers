@@ -17,7 +17,7 @@ interface Waiting {
 
 // One map per vault listener. Only the original runtime.run can execute the
 // commit. A second HTTP request supplies its input and waits for the result.
-export const refreshContinuations = () => {
+export const refreshContinuations = (fresh?: () => boolean) => {
   const waiting = new Map<string, Waiting>();
 
   // Capture the slot's generation before attempting the claim. A clear
@@ -45,6 +45,9 @@ export const refreshContinuations = () => {
         }),
         (entry) =>
           Effect.gen(function* finishRefresh() {
+            if (fresh?.() === false) {
+              return yield* Effect.fail(denied());
+            }
             response.end("swapped");
             // Even a delayed claim reply must arrive inside the proxy's 150 s
             // deadline. It then has 12 s for usage and 45 s to finish. The
