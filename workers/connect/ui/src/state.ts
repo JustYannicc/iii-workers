@@ -974,7 +974,8 @@ export const webReadiness = consoleRuntime.atom((get) =>
             why: "not_answered" as const,
           })),
           Effect.map(
-            (answer) => [suite, webBlock(answer, name) ?? { options: answer }] as const
+            (answer) =>
+              [suite, webBlock(answer, name) ?? { options: answer }] as const
           )
         )
       ),
