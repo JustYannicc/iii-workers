@@ -77,6 +77,23 @@ interface Target {
   readonly id: string;
 }
 
+// The proxy refused a sign-in step and wrote nothing: another session's
+// sign-in, a running credential change or a mismatched binding holds the slot.
+export class SignInBlockedError extends Error {
+  override readonly name = "SignInBlockedError";
+  constructor() {
+    super("The private proxy is unavailable.");
+  }
+}
+
+const signInReply = async (response: Response) => {
+  if (response.status === 409) {
+    await response.body?.cancel();
+    throw new SignInBlockedError();
+  }
+  return response;
+};
+
 const unavailable = () => new Error("The private proxy is unavailable.");
 const json = async <A>(
   response: Response,
@@ -276,11 +293,13 @@ export const proxyClient = (
     },
     async signIn(account: string, session: string, signal?: AbortSignal) {
       const { url } = await json(
-        await send(
-          "/start",
-          { "x-pool-account": account },
-          JSON.stringify({ session: bind(session) }),
-          signal
+        await signInReply(
+          await send(
+            "/start",
+            { "x-pool-account": account },
+            JSON.stringify({ session: bind(session) }),
+            signal
+          )
         ),
         Schema.Struct({ url: Schema.String })
       );
@@ -297,6 +316,20 @@ export const proxyClient = (
         throw unavailable();
       }
       return { url };
+    },
+    // Whether a sign-in has started on the slot and neither completed nor
+    // expired, or a sign-in step or credential change is running on it.
+    async signInPending(account: string, signal?: AbortSignal) {
+      const { pending } = await json(
+        await send(
+          "/sign-in/pending",
+          { "x-pool-account": account },
+          "{}",
+          signal
+        ),
+        Schema.Struct({ pending: Schema.Boolean })
+      );
+      return pending;
     },
     async enroll(account: string, session: string, signal?: AbortSignal) {
       const response = await send(
@@ -316,11 +349,13 @@ export const proxyClient = (
       callback: string,
       signal?: AbortSignal
     ) {
-      const response = await send(
-        "/complete",
-        { "x-pool-account": account },
-        JSON.stringify({ session: bind(session), callback }),
-        signal
+      const response = await signInReply(
+        await send(
+          "/complete",
+          { "x-pool-account": account },
+          JSON.stringify({ session: bind(session), callback }),
+          signal
+        )
       );
       if (response.status !== 204) {
         await response.body?.cancel();

@@ -71,7 +71,15 @@ The ordinary Gateway hands over the closed table of identity and administration 
   - `/access/v1/keys/list` `{offset}` and `/access/v1/keys/revoke` `{credential}` go to Access's key administration, which checks the session again and records both in `access_audit`. A key that does not exist is `404 {"error":"key_missing"}`.
   - `/pool/v1/models/policy` `{}` answers `{revision, models: [{provider, model, enabled}]}` for the models the administrator is entitled to, with no account names.
   - `/pool/v1/models/set-enabled` `{provider, model, enabled, revision}` changes one model and answers `{revision}`. A stale revision is `409 {"error":"conflict"}`, and a pair the administrator cannot set is `400 {"error":"model_unavailable"}`.
-- `/access/v1/tools`, `/pool/v1/sign-in/start`, `/pool/v1/sign-in/complete` and `/pool/v1/sign-in/status` answer 404 until they are served.
+  - `/pool/v1/sign-in/start` `{account}` and `/pool/v1/sign-in/complete` `{account, callback}` connect a pool account through Proxy, which keeps PKCE, the state and the provider exchange. Proxy never receives the session: it gets a binding derived from it under a key the worker makes when it starts, so both steps must come from the same administrator session and the same worker run. After a restart, the old start holds its slot until it expires (up to five minutes): `start` answers `409 {"error":"blocked"}`, and status says `pending`. `start` answers `{url}`, the provider's authorization link. `complete` takes only the provider's exact loopback callback and answers `{connected: true}` once Proxy shows the slot connected. A step Proxy refused without writing anything is `409 {"error":"blocked"}`. A step that may have written, or a stored credential not yet seen connected, is `502 {"error":"outcome_unknown"}`: read the status before anything else.
+  - `/pool/v1/sign-in/status` `{account}` answers `{state}` for one slot the deployment signs in:
+    - `uncertain`: the account journal holds an unreconciled uncertain outcome. Run the reconciliation in [TEAM.md](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md) and never start again.
+    - `pending`: the journal holds an entry with no outcome yet, or Proxy holds a pending sign-in or a running credential change.
+    - `connected`: the latest sign-in outcome is applied and Proxy shows the slot connected now.
+    - `disconnected`: otherwise.
+
+    It names no address, credential, provider account or other slot.
+- `/access/v1/tools` answers 404 until it is served.
 
 ### Administrator audit
 
@@ -79,7 +87,7 @@ The ordinary Gateway hands over the closed table of identity and administration 
 
 - The worker's own database role creates the table on its first administrator step and writes it under the pool lease. No other role needs access to it.
 - A row is written after the second session check, with the step's outcome. A session that verified but was refused gets a `refused` row, on the administrator rows that write rows as well as the rest.
-  - Reads (`models.read`) and refusals are recorded.
+  - Reads (`models.read`, `sign-in.status`) and refusals are recorded. Sign-in rows name their account slot.
   - A confirmed key list or revocation is recorded by Access instead.
   - A model change that took effect is recorded by the router in `gateway_policy_audit`.
 - If the row cannot be written, the worker withholds the answer. It answers `503`, or `502` when the step may already have applied.

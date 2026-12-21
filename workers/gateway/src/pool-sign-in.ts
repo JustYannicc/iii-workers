@@ -51,7 +51,7 @@ export interface AccountControl {
   ) => Promise<void>;
 }
 
-const knownProvider = (rows: readonly Account[], account: string) => {
+export const knownProvider = (rows: readonly Account[], account: string) => {
   const matches = rows.filter((row) => row.account === account);
   const [first] = matches;
   if (!first || matches.some((row) => row.provider !== first.provider)) {
@@ -60,7 +60,10 @@ const knownProvider = (rows: readonly Account[], account: string) => {
   return signInProvider(first.provider);
 };
 
-const approvedUrl = (raw: string, provider: (typeof providers)[number]) => {
+export const approvedUrl = (
+  raw: string,
+  provider: (typeof providers)[number]
+) => {
   const url = URL.parse(raw);
   if (!url || !raw.startsWith(`${provider.authorize}?`) || raw.includes("#")) {
     return false;
@@ -75,7 +78,7 @@ const approvedUrl = (raw: string, provider: (typeof providers)[number]) => {
   );
 };
 
-const canonical = (raw: string, expected: string) => {
+export const canonical = (raw: string, expected: string) => {
   const url = URL.parse(raw);
   if (!url) {
     return false;
