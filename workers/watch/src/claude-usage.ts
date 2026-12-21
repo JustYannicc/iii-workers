@@ -151,16 +151,11 @@ export const measureUsage = (
   };
   const close = (frame: Frame, through: number): Refusal | undefined => {
     let index = 0;
-    let tail: Uint16Array | undefined;
-    let boundary: number | undefined;
+    let closing: Map<number, Uint16Array> | undefined;
     for (const s of frame.slots) {
       for (const w of s.counters) {
         const end = valueAt(frame.values, w.offset + 3);
         if (end <= through) {
-          if (boundary !== undefined && boundary !== end) {
-            return refusal.reset;
-          }
-          boundary = end;
           const extra = closingDebit(
             limit - valueAt(frame.values, w.offset + 1),
             w.period,
@@ -179,14 +174,19 @@ export const measureUsage = (
             // local week can start between the last poll and that instant.
             const after = end > (ranges[period]?.to ?? cutoff);
             weeks[after ? period + 1 : period]?.add(s, w, end, extra);
-            tail ??= new Uint16Array(size);
+            closing ??= new Map();
+            const tail = closing.get(end) ?? new Uint16Array(size);
             tail[index] = extra;
+            closing.set(end, tail);
           }
         }
         index += 1;
       }
     }
-    if (tail && boundary !== undefined) {
+    if (!closing) {
+      return undefined;
+    }
+    for (const [boundary, tail] of [...closing].toSorted(([a], [b]) => a - b)) {
       const at = boundary - 1;
       const enrolled = enrolledAt(at);
       if (!Number.isSafeInteger(enrolled) || enrolled <= 0) {

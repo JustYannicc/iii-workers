@@ -76,7 +76,10 @@ const refresh = (step: Step, accounts: Candidate[], reserve: number) => {
       if (!w || !credit) {
         return false;
       }
-      const reset = valueAt(values, w.offset + 3);
+      // Closing loads share the last poll. Earlier refills in that gap
+      // have already restored credit, with outstanding holds still due.
+      const next = valueAt(values, w.offset + 3);
+      const reset = next <= at ? next + w.period : next;
       if (reset !== credit.resetAt) {
         const opening =
           credit.resetAt || account.clone

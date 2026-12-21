@@ -146,3 +146,36 @@ test("only a short uncovered interval at a verified reset can be estimated", () 
   });
   assert.equal(result, refusal.reset);
 });
+
+test("independent refills in one minute restore credit in timestamp order", () => {
+  const result = minutes(2, (at, i) =>
+    [40_000, 10_000].map((offset, index) => {
+      const slot = index === 0 ? "b" : "a";
+      const used = slot === "b" ? 5002 : 4999;
+      return route(
+        at,
+        [i ? 0 : used, 0],
+        slot,
+        "opus",
+        start + offset - 300 * minute
+      );
+    })
+  );
+  assert.ok(!("reason" in result));
+  assert.deepEqual(
+    result.steps.map((s) => [s.at - start, ...s.debit]),
+    [
+      [0, 0, 0, 0, 0],
+      [9999, 0, 0, 3, 0],
+      [39_999, 12, 0, 0, 0],
+      [minute, 0, 0, 0, 0],
+    ]
+  );
+  // Only A has three points available. It must refill before it can
+  // take B's twelve-point load. One more point held fails at A's close.
+  assert.equal(replayClaude(result.steps, trial(2, 0.4998), 0), null);
+  assert.equal(
+    replayClaude(result.steps, trial(2, 0.4999), 0)?.at,
+    start + 9999
+  );
+});
