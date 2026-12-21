@@ -118,7 +118,7 @@ Ledger sends the same full local days to `access::enrollment::daily`, at most 18
 Exact totals can reveal that someone used the minimum of one token. A certified total of 3 means three people used 1 token each. The same limit applies even when the displayed numbers are much larger.
 
 - A member who used 1,000 tokens and sees 1,002 knows two other people used 1 each. In a pool of three, the member knows who they are.
-- A pool total of 603 minus a visible team's 600 leaves 3 for the remainder. It includes a withheld certified team, so three people on that team used 1 each.
+- A pool total of 603 minus a visible team's 600 leaves 3 for the remainder. It includes a withheld certified team, so three people on that team used 1 each. A reader can identify them if they know the withheld team's roster and it has exactly three members.
 - If a visible team of three totals 3, anyone who knows the roster knows each member used 1, regardless of the size of the pool.
 
 ## Recording usage
