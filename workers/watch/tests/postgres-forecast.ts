@@ -24,7 +24,7 @@ import {
   initialize as initializeCollector,
 } from "../src/collector.ts";
 import { forecast, gauges } from "../src/contracts.ts";
-import { gaugeThread, threadRead } from "../src/forecast-thread.ts";
+import { gaugeThread, planLimits, threadRead } from "../src/forecast-thread.ts";
 import type { ForecastData } from "../src/forecast-thread.ts";
 import { gaugesLive } from "../src/gauges.ts";
 import { setup } from "../src/monitor.ts";
@@ -203,6 +203,7 @@ const spawn = (data: ForecastData) =>
       POOL_WATCH_ALIAS_FILE: process.env.POOL_WATCH_ALIAS_FILE,
     },
     execArgv: [],
+    resourceLimits: planLimits,
     workerData: data,
   });
 const readerUrl = Redacted.make(

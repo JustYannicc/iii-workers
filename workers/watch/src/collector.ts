@@ -13,15 +13,13 @@ import type { Aliases } from "./aliases.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { minute, quarter } from "./page-quarters.ts";
-import { ranks, withPosition } from "./reading-order.ts";
+import { ranks } from "./reading-order.ts";
+import { verifyReading } from "./stored-reading.ts";
 
 export { initializeHistory as initialize } from "./aliases.ts";
 export { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 
 const serialize = Schema.encodeEffect(Schema.fromJsonString(RecordedMinute));
-const deserialize = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(RecordedMinute)
-);
 
 interface Capability {
   readonly provider: string;
@@ -274,32 +272,10 @@ export const readings = (
       WHERE at_ms >= ${from} AND at_ms <= ${through}
       ${scope === "closes" ? sql`AND (at_ms + ${minute - 1}) % ${quarter} < ${minute}` : sql``}
       ORDER BY at_ms`;
-    return yield* Effect.all(
-      rows.map((row) =>
-        Effect.gen(function* verifyMinute() {
-          const at = Number(row.at_ms);
-          const order = yield* Effect.try({
-            try: () => names.order.open(at, row.payload, row.proof),
-            catch: invalidHistory,
-          });
-          if (!Number.isSafeInteger(at)) {
-            return yield* invalidHistory();
-          }
-          const sample = yield* deserialize(row.payload);
-          if (sample.at !== at || order.length !== sample.routes.length) {
-            return yield* invalidHistory();
-          }
-          for (const [index, route] of sample.routes.entries()) {
-            const rank = order[index];
-            if (rank === undefined || rank >= order.length) {
-              return yield* invalidHistory();
-            }
-            withPosition(route, rank);
-          }
-          return sample;
-        })
-      )
-    );
+    return yield* Effect.try({
+      try: () => rows.map((row) => verifyReading(names, row)),
+      catch: invalidHistory,
+    });
   });
 
 export const expire = (before: number) =>

@@ -27,6 +27,8 @@ import {
   authorizedInventory,
   initializeInventoryHead,
 } from "./inventory-head.ts";
+import { PlanTimeout } from "./monitor-plan.ts";
+import type { MonitorRead } from "./monitor-plan.ts";
 import { inventoryKnown, unverifiedReadings } from "./monitor-readings.ts";
 import { Publishing } from "./notice.ts";
 import type { Target } from "./notice.ts";
@@ -39,12 +41,14 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { scopeOf } from "./scheduled-inventory.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
+import { PlanTooLarge } from "./stored-reading.ts";
 
 const minute = 60_000;
 const day = 1440 * minute;
 const quarter = 15 * minute;
 export interface Monitor {
   readonly token: Generation;
+  readonly readPlan?: MonitorRead;
   readonly policy: Omit<PolicyValues, "reserve" | "failureRate">;
   readonly healthFile: string;
   readonly availabilityFile?: string | undefined;
@@ -162,8 +166,21 @@ export const checkMinute = (config: Monitor) =>
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
     );
-    const forecast = yield* plan({ teamSizes: [] }, "scheduled").pipe(
-      Effect.orElseSucceed(() => emptyPlan)
+    const read = Effect.gen(function* readScheduledPlan() {
+      if (config.readPlan) {
+        return yield* config.readPlan(policy.annualLimit);
+      }
+      return yield* plan({ teamSizes: [] }, "scheduled");
+    });
+    const forecast = yield* read.pipe(
+      Effect.catch((error) => {
+        if (error instanceof PlanTooLarge) {
+          log.set({ planningFailure: "size_limit" });
+        } else if (error instanceof PlanTimeout) {
+          log.set({ planningFailure: "timeout" });
+        }
+        return Effect.succeed(emptyPlan);
+      })
     );
     const evidence = {
       status,
@@ -310,7 +327,7 @@ class CheckFailed extends Schema.TaggedError<CheckFailed>()(
   "CheckFailed",
   {}
 ) {}
-export const monitor = (config: Monitor) =>
+export const monitor = (config: Monitor & { readonly readPlan: MonitorRead }) =>
   schedule(
     {
       id: "watch::sample",

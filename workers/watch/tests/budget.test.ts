@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { alerts, pausedRecoveries } from "../src/alarms.ts";
+import { alarmEvidence } from "../src/monitor-plan.ts";
 import { buildPlan } from "../src/planning.ts";
 import { projectCapacity } from "../src/projection.ts";
 import type { ProjectionProvider } from "../src/projection.ts";
@@ -24,6 +25,15 @@ const check = (
   };
   const budget = alerts(evidence).find((row) => row.kind === "budget");
   assert.equal(budget !== undefined, exceeds);
+  const reply = structuredClone(
+    alarmEvidence(projection, evidence.breaches, annualLimit)
+  );
+  const threaded = alerts({
+    ...evidence,
+    ...reply,
+    breaches: new Set(reply.breaches),
+  });
+  assert.deepEqual(threaded, alerts(evidence));
   assert.equal(
     pausedRecoveries(evidence).get("pool")?.has("budget") ?? false,
     annualLimit === null || (projection.stages[0]?.annualUsd ?? null) === null

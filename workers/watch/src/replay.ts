@@ -1,5 +1,5 @@
 import { select, spendable } from "pool-routing";
-import type { Route, Snapshot, Window } from "pool-routing";
+import type { Snapshot, Window } from "pool-routing";
 
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import { cycleStart, nextBoundary } from "./calendar.ts";
@@ -16,7 +16,7 @@ import type {
   ProjectionReplay,
   ProjectionReplayRequest,
 } from "./projection.ts";
-import { replayPosition } from "./reading-order.ts";
+import { replayPosition, withPosition } from "./reading-order.ts";
 import {
   DEFAULT_MAX_SAMPLE_GAP_MS,
   consistentScopes,
@@ -31,10 +31,8 @@ type ObservedWindow = WindowReading &
     readonly reserved: number;
     readonly cadence: "fixed" | "calendar_day" | "calendar_month";
   };
-type ObservedRoute = Omit<Route, "windows"> & {
+type ObservedRoute = Omit<RouteReading, "windows"> & {
   readonly windows: readonly ObservedWindow[];
-  readonly streams: number;
-  readonly selectorName?: string;
 };
 interface Frame {
   readonly at: number;
@@ -62,25 +60,19 @@ const known = (w: WindowReading): w is ObservedWindow =>
     w.unit === "micros" ||
     w.unit === "basis_points");
 
-const forReplay = (route: RouteReading): ObservedRoute | undefined => {
-  if (!route.windows.length || !route.windows.every(known)) {
-    return;
-  }
+// A replay step references the verified route. Only materialize selector
+// identities for the current minute, never a second copy of every route.
+const forReplay = (route: RouteReading): route is ObservedRoute =>
+  route.windows.length > 0 &&
+  route.windows.every(known) &&
+  (replayPosition(route) !== undefined ||
+    !/^[a-f0-9]{64}$/u.test(route.account));
+
+const selectorAccount = (route: ObservedRoute) => {
   const rank = replayPosition(route);
-  if (rank === undefined && /^[a-f0-9]{64}$/u.test(route.account)) {
-    return;
-  }
-  const order =
-    rank === undefined
-      ? {}
-      : { selectorName: `q${String(rank).padStart(12, "0")}` };
-  return {
-    ...route,
-    ...order,
-    aliases: [],
-    restriction: null,
-    windows: route.windows,
-  };
+  return rank === undefined
+    ? route.account
+    : `q${String(rank).padStart(12, "0")}${JSON.stringify(route.model)}`;
 };
 
 // A change to a shared balance cannot tell us which model spent it. Use an
@@ -199,22 +191,26 @@ const openingStep = (
     return;
   }
   let spent = false;
-  const routes = frame.routes.map((route) => ({
-    ...route,
-    windows: route.windows.map((window) => {
-      const split = boundary?.split.get(window.bucket);
-      if (split) {
-        spent ||= split.next > 0;
-        return { ...window, remaining: window.remaining + split.next };
-      }
-      const start = window.resetAt - window.periodMs;
-      if (start < from || window.remaining >= window.limit) {
-        return window;
-      }
-      spent = true;
-      return { ...window, remaining: window.limit };
-    }),
-  }));
+  const routes = frame.routes.map((route) => {
+    const restored = {
+      ...route,
+      windows: route.windows.map((window) => {
+        const split = boundary?.split.get(window.bucket);
+        if (split) {
+          spent ||= split.next > 0;
+          return { ...window, remaining: window.remaining + split.next };
+        }
+        const start = window.resetAt - window.periodMs;
+        if (start < from || window.remaining >= window.limit) {
+          return window;
+        }
+        spent = true;
+        return { ...window, remaining: window.limit };
+      }),
+    };
+    const rank = replayPosition(route);
+    return rank === undefined ? restored : withPosition(restored, rank);
+  });
   if (!spent) {
     return { ...frame, work: [] };
   }
@@ -245,11 +241,10 @@ const timeline = (
       if (sample.provider !== provider) {
         continue;
       }
-      const route = forReplay(sample);
-      if (!route || !observed(sample, minute)) {
+      if (!forReplay(sample) || !observed(sample, minute)) {
         return;
       }
-      routes.push(route);
+      routes.push(sample);
     }
     const enrolled = enrollmentAt(minute.at);
     if (
@@ -308,10 +303,9 @@ const candidates = (
   const inventory = step.routes.map((route) => ({
     ...route,
     slot: JSON.stringify([route.provider, "observed", route.account]),
-    account:
-      route.selectorName === undefined
-        ? route.account
-        : route.selectorName + JSON.stringify(route.model),
+    aliases: [],
+    restriction: null,
+    account: selectorAccount(route),
   }));
   if (!template) {
     return inventory;
@@ -320,6 +314,8 @@ const candidates = (
     for (const route of template) {
       inventory.push({
         ...route,
+        aliases: [],
+        restriction: null,
         slot: JSON.stringify([route.provider, "extra", i]),
         account: JSON.stringify(["extra", i]),
         streams: 0,

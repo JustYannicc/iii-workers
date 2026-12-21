@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import {
   isForecastData,
+  planLimits,
   runForecastThread,
   threadRead,
 } from "../src/forecast-thread.ts";
@@ -48,6 +49,7 @@ const spawn = (started: Worker[]) => (thread: ForecastData) => {
   const worker = new Worker(new URL("../src/index.ts", import.meta.url), {
     env: {},
     execArgv: [],
+    resourceLimits: planLimits,
     workerData: thread,
   });
   started.push(worker);
