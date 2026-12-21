@@ -1,4 +1,4 @@
-# Team gateway
+# Managed team vault
 
 ## Vault
 
@@ -12,7 +12,7 @@ The managed worker journals every account change before sending it to the vault.
 | `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. A restart marks the claim uncertain and keeps the slot excluded. |
 | `pending`, `uncertain` | The writer could not confirm the result. | Reconcile the slot before using it again. |
 
-An abandoned drain returns HTTP 409 with `{"status":"not_rotated","reason":"drain_timeout"}` to the vault client. Repeated timeouts can leave a credential too close to expiry to use. Check the proxy's capabilities and the journal. The status function reports no account details. A quarantined inactive slot prevents startup because retirement cannot be confirmed.
+A drain that gives up returns HTTP 409 with `{"status":"not_rotated","reason":"drain_timeout"}` to the vault client. On a claim, nothing was written and the old credential keeps serving. On a commit, the claim stays in the vault and the slot stays held for reconciliation. Repeated claim timeouts show in the proxy's capabilities as `connected` until the credential is within a minute of expiry, then `unavailable`; the journal's `abandoned` rows show each attempt. A quarantined inactive slot prevents startup because retirement cannot be confirmed.
 
 A refresh sends `X-Pool-Operation: refresh` and `X-Pool-Step: claim`, then `X-Pool-Step: commit`. While claimed, the journal holds only a keyed digest of the envelope. A commit without a claim is refused. A commit with a mismatched digest drains again and keeps the prior claim excluded if it times out. To inspect held slots as an operator, read only the slot and phase.
 

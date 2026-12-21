@@ -245,6 +245,42 @@ test("a read carrying an operation is refused, and a plain read answers", async 
   ]);
 });
 
+test("a step header outside a refresh is refused, and nothing is sent", async () => {
+  const step = { "x-pool-step": "claim" };
+  const result = await run(
+    Effect.gen(function* askWithStep() {
+      const plain = yield* vault({ current: envelope() });
+      const current = plain.records.get(`pool.${account}`) ?? "";
+      const signIn = yield* wait(
+        plain.ask(
+          { account, expected: current, value: envelope() },
+          { ...step, "x-pool-operation": "account.sign_in" }
+        )
+      );
+      const reading = yield* wait(plain.ask(read, step));
+      const service = yield* vault({ service: true, current: "empty" });
+      const enroll = yield* wait(
+        service.ask(
+          { account, expected: "empty", value: envelope() },
+          { ...step, "x-pool-operation": "account.enroll" }
+        )
+      );
+      return {
+        replies: [signIn, reading, enroll],
+        swaps: plain.state.swaps + service.state.swaps,
+      };
+    }).pipe(Effect.scoped)
+  );
+  assert.deepEqual(result, {
+    replies: [
+      { status: 403, body: "" },
+      { status: 403, body: "" },
+      { status: 403, body: "" },
+    ],
+    swaps: 0,
+  });
+});
+
 test("a slot the journal holds refuses reads and writes, and nothing is sent", async () => {
   const current = envelope();
   const result = await run(

@@ -71,6 +71,13 @@ interface Options extends VaultPolicy {
   readonly holds: (forMs: number) => Effect.Effect<void, unknown>;
 }
 
+// The socket's bearer key authenticates callers. The claim digest, which
+// the journal stores, is keyed with a separate key derived from it.
+export const claimDigestKey = (key: string) =>
+  createHmac("sha256", Buffer.from(key, "hex"))
+    .update("pool-claim-digest")
+    .digest();
+
 const isEnvelope = (text: string) =>
   text.length >= 40 && text.length <= 65_536 && /^[A-Za-z0-9_-]+$/u.test(text);
 const input = Schema.Struct({
@@ -171,7 +178,7 @@ const auditedSwap = (
     });
     const refresh = step && {
       step,
-      digest: createHmac("sha256", Buffer.from(options.key, "hex"))
+      digest: createHmac("sha256", claimDigestKey(options.key))
         .update(step === "claim" ? value : expected)
         .digest("hex"),
     };
