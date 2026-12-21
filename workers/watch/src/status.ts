@@ -16,8 +16,8 @@ const record = (page: "ok" | "refused" | "unavailable") =>
     log.set({ page });
   });
 
-export const statusLive = <R>(
-  read: Effect.Effect<PageReading, WatchUnavailable, R>
+export const statusLive = <R = never>(
+  read: Effect.Effect<PageReading, WatchUnavailable, R> | undefined
 ) =>
   implement(status, () =>
     Effect.gen(function* readForPage() {
@@ -26,6 +26,9 @@ export const statusLive = <R>(
         return yield* new StatusRefused({
           message: "watch::status answers the gateway only",
         });
+      }
+      if (read === undefined) {
+        return yield* unavailable();
       }
       return pageStatus(yield* read.pipe(Effect.mapError(unavailable)));
     }).pipe(
@@ -37,3 +40,5 @@ export const statusLive = <R>(
       )
     )
   );
+
+export const offlineStatus = statusLive(undefined);

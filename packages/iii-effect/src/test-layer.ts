@@ -90,8 +90,9 @@ export interface TestLayerOptions {
 /** iii's state worker in memory, for `testLayer({ state })`. */
 export type MemoryState = ReturnType<typeof memoryState>;
 
-/** What the runtime makes up for every wide event: random ids, the clock, the time taken. */
+/** Build and runtime metadata that can contain a test's planted values by chance. */
 const GENERATED = new Set([
+  "commitHash",
   "duration",
   "durationMs",
   "parentSpanId",
@@ -101,9 +102,9 @@ const GENERATED = new Set([
 ]);
 
 /**
- * The wide events as JSON without what the runtime makes up for each one (trace and span ids,
- * the timestamp, the duration), for a test that asserts a value never reached them: a random hex
- * id or a clock reading can contain a short number such as `72500` by chance, and only fail.
+ * Wide events as JSON without the build commit, trace and span ids, timestamp or duration.
+ * A hash or clock reading can contain a short number such as `72500` by chance.
+ * Only top-level metadata is removed so tests still see the handler's fields.
  */
 export const eventText = (events: readonly WideEvent[]): string =>
   JSON.stringify(

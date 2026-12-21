@@ -21,7 +21,7 @@ import { pageStatus } from "../src/page-status.ts";
 import type { PageReading } from "../src/page-status.ts";
 import { readPageStatus } from "../src/queries.ts";
 import { StatusView } from "../src/report.ts";
-import { statusLive } from "../src/status.ts";
+import { offlineStatus, statusLive } from "../src/status.ts";
 import {
   now,
   start,
@@ -171,6 +171,22 @@ test("any caller but the gateway is refused before the read", async () => {
   assert.equal(reads, 0);
   checkEvents(events, "refused", callers.length);
 });
+
+for (const [worker, tag, message] of [
+  ["gateway", "WatchUnavailable", "Provider status unavailable"],
+  ["other", "StatusRefused", "watch::status answers the gateway only"],
+] as const) {
+  test(`unconfigured Watch answers ${worker} with ${tag}`, async () => {
+    const live = serve(offlineStatus).pipe(
+      Layer.provideMerge(testLayer({ name: "watch", caller: { worker } }))
+    );
+    const failure = await Effect.runPromise(
+      call(status, {}).pipe(Effect.flip, Effect.provide(live))
+    );
+    assert.equal(failure._tag, tag);
+    assert.equal(failure.message, message);
+  });
+}
 
 // Nothing listens on port 1 of the loopback address: connecting is refused.
 const unusedPort = 1;
