@@ -19,7 +19,7 @@ import {
   vaultFixture,
 } from "./team-vault-fixture.ts";
 
-test("a suspended writer opens no inventory or sign-in request on the proxy socket", async () => {
+test("a suspended writer opens no inventory, sign-in or disconnect request on the proxy socket", async () => {
   await Effect.runPromise(
     Effect.gen(function* gated() {
       const config = configFor(yield* directory);
@@ -49,6 +49,10 @@ test("a suspended writer opens no inventory or sign-in request on the proxy sock
       yield* Effect.promise(async () => {
         await assert.rejects(proxy.inventory());
         await assert.rejects(proxy.signIn("one", "session"));
+        const { signal } = new AbortController();
+        assert.equal(await proxy.supportsDisconnect(signal), false);
+        await assert.rejects(proxy.signInPending("one", signal));
+        await assert.rejects(proxy.forget("one", signal));
         assert.deepEqual(paths, []);
         current = true;
         const closed = Promise.withResolvers<number>();

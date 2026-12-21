@@ -43,6 +43,9 @@ const confirm = (check: (signal: AbortSignal) => Promise<boolean>) =>
 const clear = (source: Source, account: string) =>
   Effect.gen(function* clearSlot() {
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (source.stopping()) {
+        return yield* Effect.fail(denied());
+      }
       const expected = Redacted.value(yield* readRecord(source, account));
       if (
         source.stopping() ||
@@ -80,7 +83,13 @@ export const disconnectAccount = (
     }
     const pending = Effect.gen(function* checkPending() {
       yield* confirm(source.peer.supportsDisconnect);
+      if (source.stopping()) {
+        return yield* Effect.fail(denied());
+      }
       const current = Redacted.value(yield* readRecord(source, account));
+      if (source.stopping()) {
+        return yield* Effect.fail(denied());
+      }
       const signingIn = yield* Effect.tryPromise({
         try: async (signal) => await source.peer.signInPending(account, signal),
         catch: denied,

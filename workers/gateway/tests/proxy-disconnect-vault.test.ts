@@ -7,7 +7,12 @@ import { inspect } from "node:util";
 
 import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
-import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
+import {
+  acquire,
+  createLeaseTable,
+  renew,
+  withConfirmation,
+} from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
 import { accountAudit } from "../src/proxy/account-audit.ts";
@@ -29,7 +34,14 @@ const setup = Effect.gen(function* setup() {
   yield* createLeaseTable;
   yield* createRouteState;
   const token = yield* acquire(config.pool, config.owner, 60_000);
-  const audit = yield* accountAudit(token, {
+  let fresh = true;
+  let suspendOnCheck = false;
+  const guard = withConfirmation(token, {
+    fresh: () => fresh,
+    wait: Effect.sync(() => fresh),
+    fault: Effect.void,
+  });
+  const audit = yield* accountAudit(guard, {
     accounts: config.accounts,
     drainMs: 500,
     liveHolds: () => Effect.succeed(0),
@@ -40,12 +52,19 @@ const setup = Effect.gen(function* setup() {
     consumer: "pools",
     run: (task) => task,
     stopping: () => stopping,
+    fresh: () => fresh,
     check: Effect.void,
     snapshot: (slot) => () => {
       cut.push(slot);
     },
     ttlMs: config.ttlMs,
-    holds: () => Effect.void,
+    holds: () =>
+      Effect.sync(() => {
+        if (suspendOnCheck) {
+          fresh = false;
+          suspendOnCheck = false;
+        }
+      }),
     expectedBackend: config.expectedBackend,
     accounts: config.accounts,
     key: Redacted.value(config.credentials),
@@ -73,10 +92,80 @@ const setup = Effect.gen(function* setup() {
     cut,
     disconnect,
     records,
+    suspend: () => {
+      fresh = false;
+    },
+    suspendAtSwap: () => {
+      suspendOnCheck = true;
+    },
+    confirm: renew(token, 60_000).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          fresh = true;
+        })
+      )
+    ),
     stop: () => {
       stopping = true;
     },
   };
+});
+
+test("a suspended disconnect skips the handshake and a late suspension leaves the clear held until an explicit retry", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* paused() {
+      const slot = yield* setup;
+      const sql = yield* SqlClient.SqlClient;
+      const rows = sql`SELECT phase FROM pool_account_audit`;
+      const original = slot.backend.current();
+      let probes = 0;
+      const request = slot.disconnect({
+        supportsDisconnect: async () => {
+          probes += 1;
+          return await Promise.resolve(true);
+        },
+      });
+      slot.suspend();
+      yield* Effect.flip(request);
+      assert.equal(probes, 0);
+      assert.deepEqual(slot.cut, []);
+      assert.deepEqual(yield* rows, []);
+      yield* slot.confirm;
+      slot.suspendAtSwap();
+      assert.equal(yield* request, "disconnecting");
+      assert.equal(probes, 1);
+      assert.deepEqual(yield* rows, [{ phase: "disconnecting" }]);
+      assert.deepEqual(slot.records, []);
+      assert.equal(slot.backend.swaps(), 0);
+      assert.ok(slot.backend.current() === original);
+      yield* Effect.flip(request);
+      assert.equal(probes, 1);
+      yield* slot.confirm;
+      assert.equal(slot.backend.swaps(), 0);
+      assert.equal(yield* request, "disconnected");
+      assert.equal(slot.backend.swaps(), 1);
+      assert.ok(emptyMarker(slot.backend.current()));
+      assert.deepEqual(slot.records, [slot.actor]);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test("a positive lease read arriving during suspension cannot clear a refresh claim", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* lateCommit() {
+      const slot = yield* setup;
+      const claim = { expected: slot.backend.current(), value: envelope() };
+      assert.equal(yield* post(slot.config, claim, "claim"), 200);
+      slot.suspendAtSwap();
+      const commit = { expected: claim.value, value: envelope() };
+      assert.equal(yield* post(slot.config, commit, "commit"), 403);
+      assert.equal(slot.backend.swaps(), 1);
+      assert.ok(slot.backend.current() === claim.value);
+      yield* slot.confirm;
+      assert.equal(yield* post(slot.config, commit, "commit"), 403);
+      assert.equal(slot.backend.swaps(), 1);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
 });
 
 test("the managed vault writes a fresh empty version, accepts only its exact sign-in and rejects marker writes", async () => {
@@ -227,13 +316,21 @@ test("simultaneous disconnects recheck the slot after the preceding clear", asyn
   );
 });
 
-test("a clear between the claim and registration refuses the late continuation before acknowledging it", async () => {
-  const rotations = refreshContinuations();
-  const hold = rotations.prepare("one");
-  rotations.cancel("one");
-  const response = new ServerResponse(new IncomingMessage(new Socket()));
-  await Effect.runPromise(
-    Effect.flip(hold(envelope(), response, () => Effect.die("late commit")))
-  );
-  assert.equal(response.writableEnded, false);
-});
+test.each(["disconnect", "suspension"])(
+  "a %s before registration prevents the claim acknowledgement",
+  async (cause) => {
+    let current = true;
+    const rotations = refreshContinuations(() => current);
+    const hold = rotations.prepare("one");
+    if (cause === "disconnect") {
+      rotations.cancel("one");
+    } else {
+      current = false;
+    }
+    const response = new ServerResponse(new IncomingMessage(new Socket()));
+    await Effect.runPromise(
+      Effect.flip(hold(envelope(), response, () => Effect.die("late commit")))
+    );
+    assert.equal(response.writableEnded, false);
+  }
+);

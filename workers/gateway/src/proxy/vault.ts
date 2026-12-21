@@ -492,9 +492,6 @@ const respond = (
       })
     );
     claims.forget(account);
-    if (options.fresh?.() === false) {
-      return yield* Effect.fail(denied());
-    }
     return yield* hold(value, response, (replacement) =>
       options.check.pipe(
         Effect.andThen(
@@ -573,7 +570,7 @@ export const serveVault = (options: Options) =>
     const context = yield* Effect.context<IIIWorker>();
     const probes = probeReads(options);
     const claims = refreshClaims(options);
-    const rotations = refreshContinuations();
+    const rotations = refreshContinuations(options.fresh);
     const policy = Effect.gen(function* verifyRecords() {
       yield* options.check;
       yield* Effect.forEach(
@@ -723,6 +720,7 @@ export const serveVault = (options: Options) =>
       return disconnectAccount(
         {
           ...options,
+          stopping: () => options.stopping() || options.fresh?.() === false,
           snapshot: options.snapshot,
           peer,
           disconnect: options.audit.disconnect,

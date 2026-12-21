@@ -139,12 +139,24 @@ export const disconnectJournal = (
         })
       );
     return Effect.gen(function* disconnect() {
-      const id = yield* reserve(yield* work.pending);
+      // A queued retry can outlive the lease proof it arrived with.
+      if (stopping()) {
+        return yield* blocked;
+      }
+      const pending = yield* work.pending;
+      if (stopping()) {
+        return yield* blocked;
+      }
+      const id = yield* reserve(pending);
       if (id === undefined) {
         return "disconnected" as const;
       }
+      // The committed hold cancels local work even during suspension.
       work.cut();
       const apply = Effect.gen(function* apply() {
+        if (stopping()) {
+          return yield* blocked;
+        }
         // The hold survives a timeout. Only a new administrator request
         // can complete it. No network operation runs under a database lock.
         yield* transaction(locked.pipe(Effect.map(({ count }) => count))).pipe(
@@ -154,6 +166,9 @@ export const disconnectJournal = (
           }),
           Effect.timeout(drain.drainMs)
         );
+        if (stopping()) {
+          return yield* blocked;
+        }
         yield* work.forget;
         if (stopping()) {
           return yield* blocked;
