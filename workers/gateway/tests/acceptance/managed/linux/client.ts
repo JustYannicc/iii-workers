@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:net";
 import type { Socket } from "node:net";
+import { text } from "node:stream/consumers";
 
 import {
   connectManaged,
@@ -39,15 +40,33 @@ const forward = async (request: Socket) => {
   request.pipe(stream).pipe(request);
 };
 
-requirePeerSupport();
-if (process.argv[2] === "refuse") {
+// Only a rejection from connectManaged itself counts. An accepted stream
+// sends the same request even in a negative case, so the listener sees it.
+const checkClient = async (refuse: boolean) => {
   const started = performance.now();
-  await assert.rejects(connectManaged(peer), {
-    message: "Managed service unavailable",
-  });
-  assert.ok(performance.now() - started < 1750);
+  let stream: Socket | undefined;
+  try {
+    stream = await connectManaged(peer);
+  } catch (error) {
+    assert.ok(refuse && error instanceof Error);
+    assert.equal(error.message, "Managed service unavailable");
+    assert.ok(performance.now() - started < 1750);
+  }
+  if (stream) {
+    stream.write(
+      "GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    );
+    const response = await text(stream);
+    assert.equal(response, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    assert.ok(!refuse);
+  } else {
+    assert.ok(refuse);
+  }
   process.stdout.write("checked client\n");
-} else {
+};
+
+requirePeerSupport();
+if (process.argv[2] === undefined) {
   const relay = "/mnt/relay/client.sock";
   createServer({ pauseOnConnect: true }, (request) => {
     forward(request).catch(() => {
@@ -56,4 +75,7 @@ if (process.argv[2] === "refuse") {
   }).listen(relay, () => {
     execFileSync("setfacl", ["-m", `u:${fixtureUid}:rw`, relay]);
   });
+} else {
+  assert.ok(process.argv[2] === "refuse" || process.argv[2] === "control");
+  await checkClient(process.argv[2] === "refuse");
 }
