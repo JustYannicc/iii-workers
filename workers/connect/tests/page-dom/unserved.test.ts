@@ -77,13 +77,16 @@ test("Remove asks once, respects Cancel and reports success after the last row g
   page.render([notes]);
   assert.match(
     page.container.textContent,
-    /Notes: nothing on this server offers it any more/u
+    /Stored description for Notes .*No running app offers this sign-in/u
   );
   assert.equal(page.container.querySelectorAll("button, a, input").length, 1);
   await page.click(false);
   assert.deepEqual(page.calls, []);
   await page.click(true);
-  assert.deepEqual(page.asked, ["Remove Notes?", "Remove Notes?"]);
+  assert.deepEqual(page.asked, [
+    "Remove the stored description for Notes (notes)?",
+    "Remove the stored description for Notes (notes)?",
+  ]);
   assert.deepEqual(page.calls, [
     {
       functionId: "connect::services::remove",
@@ -91,7 +94,10 @@ test("Remove asks once, respects Cancel and reports success after the last row g
     },
   ]);
   page.render([]);
-  assert.equal(page.container.textContent, "Removed Notes.");
+  assert.equal(
+    page.container.textContent,
+    "Removed the stored description for Notes (notes)."
+  );
 });
 
 test("a kept service says why in the page's words and stays on the list", async () => {
@@ -104,7 +110,7 @@ test("a kept service says why in the page's words and stays on the list", async 
   await page.click(true);
   assert.match(
     page.container.textContent,
-    /Kept Notes: accounts still use this sign-in and nothing on this server has claimed it yet\. Start the part of the server it came with, then remove it here\./u
+    /Kept Notes \(notes\): accounts still use this sign-in and nothing on this server has claimed it yet\. Start the part of the server it came with, then remove it here\./u
   );
   assert.doesNotMatch(page.container.textContent, /not for display/u);
   assert.equal(page.container.querySelector("button")?.disabled, false);

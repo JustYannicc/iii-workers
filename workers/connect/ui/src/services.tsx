@@ -211,7 +211,10 @@ export const Services = ({
         <CardTitle>
           <h2>Services</h2>
         </CardTitle>
-        <CardDescription>{servicesLine(counts)}</CardDescription>
+        <CardDescription>
+          {search.trim() !== "" && "Matching services · "}
+          {servicesLine(counts)}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <Input
@@ -299,9 +302,10 @@ export const Services = ({
                           {row.apps.map((app) => (
                             <AppConnection app={app} key={app.worker} />
                           ))}
-                          {row.unserved.map((stored) => (
-                            <UnservedRow key={stored.id} row={stored} />
-                          ))}
+                          {each.value === "all" &&
+                            row.unserved.map((stored) => (
+                              <UnservedRow key={stored.id} row={stored} />
+                            ))}
                         </li>
                       )
                     )}

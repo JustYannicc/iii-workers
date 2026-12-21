@@ -10,6 +10,8 @@ import { QUIET } from "./look.ts";
 import { removeDescription } from "./state.ts";
 import type { Unserved } from "./suites.ts";
 
+const descriptionName = (row: Unserved) => `${row.name} (${row.id})`;
+
 const Removal = createContext<{
   ask: (row: Unserved) => Promise<void>;
   waiting: boolean;
@@ -23,10 +25,11 @@ export const UnservedRow = ({ row }: { row: Unserved }) => {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <span className={QUIET}>
-        {row.name}: nothing on this server offers it any more
+        Stored description for {descriptionName(row)}. No running app offers
+        this sign-in.
       </span>
       <Button
-        aria-label={`Remove ${row.name}`}
+        aria-label={`Remove stored description for ${descriptionName(row)}`}
         disabled={removal.waiting}
         onClick={() => {
           void removal.ask(row);
@@ -58,11 +61,11 @@ export const DescriptionRemoval = ({
           confirmLabel: "Remove",
           description:
             "Accounts stay. Any credentials this service delivered are taken back.",
-          title: `Remove ${row.name}?`,
+          title: `Remove the stored description for ${descriptionName(row)}?`,
           tone: "danger",
         });
         if (sure) {
-          setName(row.name);
+          setName(descriptionName(row));
           remove({ service: row.id });
         }
       },
@@ -75,7 +78,9 @@ export const DescriptionRemoval = ({
       {name !== undefined &&
         !result.waiting &&
         AsyncResult.isSuccess(result) && (
-          <output className={QUIET}>Removed {name}.</output>
+          <output className={QUIET}>
+            Removed the stored description for {name}.
+          </output>
         )}
       {name !== undefined &&
         !result.waiting &&
