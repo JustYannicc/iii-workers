@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Effect, Exit, Option } from "effect";
 import { onTestFinished, test } from "vitest";
 
-import { services } from "../src/accounts.ts";
+import { services, signsInAt } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { decodeGrant } from "../src/grant.ts";
 import { addClientLive, setClientLive } from "../src/oauth-client-functions.ts";
@@ -130,14 +130,11 @@ test.each([
       })
     );
     assert.ok(Exit.isSuccess(exit), String(exit));
-    assert.equal(
-      exit.value,
-      change === "unchanged" || (legacy && !addressChanged)
-    );
+    assert.equal(exit.value, change === "unchanged" || change === "legacy");
   }
 );
 
-test.each(["first use", "set", "migrate"])(
+test.each(["first use before upgrade", "first use", "set", "migrate"])(
   "an address learned on %s cannot establish where an older grant came from",
   async (mode) => {
     const world = makeWorld();
@@ -160,7 +157,13 @@ test.each(["first use", "set", "migrate"])(
           "main",
           ({ client_ref: _ref, signed_in_at: _at, ...record }) => record
         );
-        yield* operatorClients.set(id, app);
+        // Older versions saved the app's address on first use, even without a callback.
+        yield* operatorClients.set(
+          id,
+          mode === "first use before upgrade"
+            ? { ...app, signs_in_at: signsInAt(moved.auth) }
+            : app
+        );
         yield* services.set(id, moved);
         if (mode === "set") {
           yield* setClientLive.handler({ ...app, service: id });
