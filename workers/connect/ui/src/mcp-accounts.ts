@@ -18,6 +18,9 @@ import type { ServiceEntry } from "./suites.ts";
 /** One MCP server's row as connect::mcp-accounts::list answers it. */
 export type McpRow = (typeof mcpAccountsList.output.Type)["services"][number];
 export type McpAccountRow = McpRow["accounts"][number];
+export type ManualAccount = NonNullable<
+  (typeof mcpAccountsList.output.Type)["manual"]
+>[number];
 
 /** The rule a label keeps, shown under its field. */
 export const LABEL_RULE = "Lowercase letters, digits and dashes, such as work.";
@@ -112,6 +115,18 @@ const STEP_WORDS: Readonly<
     "Removal stopped: signing out didn't go through. Press Remove again.",
 };
 
+const MANUAL_REFUSALS: Partial<Record<McpAccountRefused["code"], string>> = {
+  changed: "This server changed. Check its current status and try again.",
+  unsupported: "Update MCP client to manage this connection here.",
+  sign_in_unavailable: REFUSAL_WORDS.sign_in_unavailable,
+  guard_missing: REFUSAL_WORDS.guard_missing,
+  cant_check: REFUSAL_WORDS.cant_check,
+};
+
+export const manualRefusal = ({ code }: McpAccountRefused): string =>
+  MANUAL_REFUSALS[code] ??
+  "MCP client refused this action. Check the server settings.";
+
 /** A refusal of connect's in the page's words: from its code and step alone. */
 export const refusalWords = (
   refusal: Pick<McpAccountRefused, "code" | "step">
@@ -179,13 +194,15 @@ export interface McpServiceShown {
   readonly logo?: string | undefined;
   readonly notYet?: string | undefined;
   readonly row?: McpRow | undefined;
+  readonly manual?: ManualAccount;
 }
 
 export const mcpServicesOf = (
   services: readonly ServiceEntry[],
-  rows: readonly McpRow[]
-): readonly McpServiceShown[] =>
-  services.flatMap(({ takes, id, name, declared, connecting }) =>
+  rows: readonly McpRow[],
+  manual: readonly ManualAccount[] = []
+): readonly McpServiceShown[] => [
+  ...services.flatMap(({ takes, id, name, declared, connecting }) =>
     takes === "mcp_client"
       ? [
           {
@@ -197,13 +214,32 @@ export const mcpServicesOf = (
           },
         ]
       : []
-  );
+  ),
+  // A name in mcp-client isn't a worker id or a service declaration.
+  ...manual.map((account) => ({
+    id: `manual/${account.server}`,
+    name: `${account.server} (MCP)`,
+    manual: account,
+  })),
+];
 
 export const mcpUnder = (services: readonly McpServiceShown[], tab: Tab) => {
   if (tab === "all") {
     return services;
   }
-  return services.filter(({ row, notYet }) => {
+  return services.filter(({ row, notYet, manual }) => {
+    if (manual !== undefined) {
+      if (tab === "connected") {
+        return manual.state === "connected";
+      }
+      return (
+        tab === "attention" &&
+        (manual.state !== "connected" ||
+          manual.blocked !== undefined ||
+          !manual.approved ||
+          manual.pending)
+      );
+    }
     if (tab === "connected") {
       return (
         row !== undefined &&

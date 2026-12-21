@@ -112,6 +112,7 @@ export const Services = ({
   render,
   onStart,
   renderMcp,
+  renderMcpProblems,
   renderStep,
 }: {
   panelContext?: PageRenderProps["panelContext"];
@@ -122,6 +123,7 @@ export const Services = ({
   render: (suite: SuiteRow, start: Start, secondary: boolean) => ReactNode;
   onStart: Start;
   renderMcp: (service: McpServiceShown, onStart: () => () => void) => ReactNode;
+  renderMcpProblems?: (visible: readonly ServiceRow[]) => ReactNode;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
 }) => {
   const [search, setSearch] = useState("");
@@ -256,6 +258,7 @@ export const Services = ({
               );
             })}
           </TabsList>
+          {renderMcpProblems?.(under[tab])}
           {moved?.connecting?.not_yet !== undefined && (
             <p className="text-destructive text-sm" role="alert">
               {moved.name} · {moved.connecting.not_yet}

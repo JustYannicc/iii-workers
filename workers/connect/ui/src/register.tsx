@@ -4,12 +4,14 @@ import { ConsolePage } from "iii-effect-ui/react";
 import type { ComponentType, ReactNode } from "react";
 
 import { AgentsPage } from "./agents-page.tsx";
+import type { OpenTab } from "./mcp-accounts-view.tsx";
 import { AccountsPage } from "./page.tsx";
 
 export type ConsoleUi = Pick<
   typeof Ui,
   "LiveRegion" | "PageHeader" | "PageMain" | "PageShell"
 > & {
+  readonly openTab: OpenTab;
   readonly Confirmation: ComponentType<{ children: ReactNode }>;
 };
 
