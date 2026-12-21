@@ -59,7 +59,7 @@ export const teamPool = defineFunction({
     "Whether the team pool is ready to serve requests, with its reason when unavailable.",
   error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
   id: "gateway::team::pool",
-  input: Schema.Struct({}),
+  input: Schema.Record(Schema.String, Schema.Never),
   internal: true,
   output: poolStatus,
   readOnly: true,
