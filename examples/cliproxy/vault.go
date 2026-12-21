@@ -189,6 +189,9 @@ func (a *slot) decodeRecord(raw string) (string, credential, error) {
 	if raw == "empty" || a.meter == nil && retired(raw) {
 		return raw, c, nil
 	}
+	if tag.MatchString(raw) {
+		return "", c, foreign
+	}
 	blob, err := base64.RawURLEncoding.DecodeString(raw)
 	n := a.vault.cipher.NonceSize()
 	if err != nil || len(blob) <= n {

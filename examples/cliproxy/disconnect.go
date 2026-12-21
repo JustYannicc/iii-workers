@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -14,6 +16,14 @@ func retired(raw string) bool {
 }
 
 func vacant(raw string) bool { return raw == "empty" || retired(raw) }
+
+// A tagged record, `pool-v<n>.<kind>.<64 hex>`, is never a credential: the
+// dot is outside the sealed envelope's alphabet. One this slot cannot use,
+// a kind written by a later release among them, takes only this slot out;
+// an untagged record that does not decode still means a wrong vault key.
+var tag = regexp.MustCompile(`^pool-v[1-9][0-9]{0,3}\.[a-z][a-z0-9-]{0,31}\.[0-9a-f]{64}$`)
+
+var foreign = fmt.Errorf("%w: record of another format", unavailable)
 
 // Called under the gate lock. A read can outlive the rotation that
 // started it. Keep it reachable until its transport has returned.

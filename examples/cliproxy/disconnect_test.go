@@ -139,3 +139,55 @@ func TestForgetJoinsQuotaReads(t *testing.T) {
 		})
 	}
 }
+
+// A record of a format this sidecar does not know is the next release's
+// business: only its slot is out, so a rollback keeps every other slot
+// serving. An untagged record that does not decode is a wrong vault key.
+func TestForeignRecordStaysInItsSlot(t *testing.T) {
+	hex := strings.Repeat("c", 64)
+	for _, raw := range []string{"pool-v1.unknown." + hex, "pool-v2.empty." + hex, "pool-v1.commit." + hex} {
+		t.Run(raw[:14], func(t *testing.T) {
+			f := setup(t)
+			loginSlot(t, f.slots["one"])
+			loginSlot(t, f.slots["two"])
+			f.store.mu.Lock()
+			f.store.data["one"] = raw
+			f.store.mu.Unlock()
+			if !f.vaultReady(t.Context()) {
+				t.Fatal("one foreign record closed the pool")
+			}
+			for _, c := range f.capabilities(t.Context()) {
+				if c.Account == "one" && (c.Status == "connected" || c.Status == "admin_disconnected" || c.Status == "disconnected") {
+					t.Fatal("foreign record read as", c.Status)
+				}
+				if c.Account == "two" && c.Status != "connected" {
+					t.Fatal("sibling", c.Status)
+				}
+			}
+			if code := f.request("one", false).Code; code == 200 {
+				t.Fatal("foreign record served")
+			}
+			if code := f.request("two", false).Code; code != 200 {
+				t.Fatal("sibling refused", code)
+			}
+			code, body := f.post("/start", "one", startBody(session))
+			wantAnswer(t, "sign-in over a foreign record", code, body, 409)
+			f.store.mu.Lock()
+			kept := f.store.data["one"] == raw
+			f.store.mu.Unlock()
+			if !kept {
+				t.Fatal("foreign record replaced")
+			}
+		})
+	}
+	for _, raw := range []string{"pool-v1.empty." + hex + "\n", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"} {
+		f := setup(t)
+		loginSlot(t, f.slots["two"])
+		f.store.mu.Lock()
+		f.store.data["one"] = raw
+		f.store.mu.Unlock()
+		if f.vaultReady(t.Context()) {
+			t.Fatalf("undecodable untagged record %q left the pool ready", raw)
+		}
+	}
+}
