@@ -1,5 +1,5 @@
 // The hub's functions: one door to a person's chats on every network. Ids it gives out carry
-// their backend (`beeper:!room:beeper.com`), so any of them routes without a lookup. Callers
+// their backend (`bridges:!room:example.org`), so any of them routes without a lookup. Callers
 // import this file (`import { send } from "messages/contracts"`).
 import { Schema, Struct } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
@@ -68,7 +68,7 @@ export const WriteFailure = Schema.Union([Failure, NeedsPersonApproval]);
  * beside it, else the id alone. The id is what is checked; a name beside it must be the account's.
  */
 const From = said(
-  "Which of the person's accounts sends it: in a chat exactly as messages::chats::get gives it in shown.from; as an account, that account's number or handle from messages::accounts::list (self) with its id in brackets, `+15550199 (beeper:acc)`, or the id alone. The id must be the sending account's, and a name beside it that account's own; checked before anything is sent. Not who sent a message: search's from filters by that, and forward's from_chat is the chat the message is in."
+  "Which of the person's accounts sends it: in a chat exactly as messages::chats::get gives it in shown.from; as an account, that account's number or handle from messages::accounts::list (self) with its id in brackets, `+15550199 (bridges:acc)`, or the id alone. The id must be the sending account's, and a name beside it that account's own; checked before anything is sent. Not who sent a message: search's from filters by that, and forward's from_chat is the chat the message is in."
 );
 
 /**
@@ -135,7 +135,7 @@ const Unanswered = Schema.Array(
 export const backendsList = defineFunction({
   ...read,
   description:
-    "The backends running behind messages, such as beeper, each with the networks its accounts are on, and whether the message history is available.",
+    "The backends running behind messages, such as bridges, each with the networks its accounts are on, and whether the message history is available.",
   error: Failure,
   id: "messages::backends::list",
   input: Schema.Struct({}),

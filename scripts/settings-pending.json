@@ -155,14 +155,6 @@
     "sendsPerHour",
     "sendsPerMinute"
   ],
-  "messages-beeper": [
-    "events",
-    "mostAttachmentMegabytes",
-    "mostWaiting",
-    "raiseAttempts",
-    "raisesPerLook",
-    "pollSeconds"
-  ],
   "migros": [
     "paceMillis",
     "quoteMinutes",

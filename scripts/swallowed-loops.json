@@ -2,8 +2,6 @@
   "packages/iii-effect-adapters/src/changes-store.ts": 1,
   "packages/iii-effect-adapters/src/lock.ts": 1,
   "workers/connect/src/self-fetch.ts": 1,
-  "workers/messages-beeper/src/events.ts": 1,
-  "workers/messages-beeper/src/raising.ts": 1,
   "workers/messages/src/sweep.ts": 1,
   "workers/patreon/src/follow.ts": 1,
   "workers/photos/src/versions.ts": 1,

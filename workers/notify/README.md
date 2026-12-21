@@ -5,22 +5,24 @@ One way to tell the person something, whatever calls it: an approval waiting, an
 ## Install
 
 ```sh
-iii call compose::add worker=notify worker=messages worker=messages-beeper
+iii call compose::add worker=notify worker=messages worker=messages-bridges worker=connect
 ```
+
+Follow the [bridge setup instructions](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages-bridges#install) and sign in to a network with a chat that holds only you.
 
 ## Quickstart
 
 Whoever runs the engine names the person's own chat once, in the `messages` hub's environment (`messages::chats::own-candidates` proposes some):
 
 ```sh
-MESSAGES_OWN_CHATS=beeper:!abc:beeper.com
+MESSAGES_OWN_CHATS='bridges:!abc:example.org'
 ```
 
 Then, with `messages` started with it:
 
 ```sh
 iii call notify::send title='Approval waiting' body='A payment of 20 francs waits for you.' urgency=urgent
-# { "chat": "beeper:!abc:beeper.com", "message": "pending-1" }
+# { "chat": "bridges:!abc:example.org", "message": "pending-1" }
 ```
 
 ## Configuration

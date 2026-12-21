@@ -106,7 +106,6 @@ test("the sign-in and key prompts read naturally for every site label", () => {
     "Your Grafana address",
     "Your Zendesk subdomain",
     "Home Assistant address (HTTPS)",
-    "Beeper Desktop address",
   ]);
   for (const name of names) {
     const label = name.startsWith("Your ")

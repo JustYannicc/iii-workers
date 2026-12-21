@@ -69,7 +69,6 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `audible` | — | Simple Icons | — |
 | `audible-app` | — | Simple Icons | — |
 | `aws` | — | — | Yes |
-| `beeper` | — | — | Yes |
 | `chatgpt` | — | — | Yes |
 | `cloudflare` | `cloudflare.svg` | Simple Icons | — |
 | `confluence` | — | Simple Icons | — |
@@ -113,7 +112,6 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `luma` | — | — | Yes |
 | `luma-api` | — | — | Yes |
 | `luma-feed` | — | — | Yes |
-| `messages-beeper` | — | — | Yes |
 | `messages-bridges` | — | — | Yes |
 | `messages-bridges-twitter` | `x.svg` / `x_dark.svg` | Simple Icons | — |
 | `messages-bridges-whatsapp` | `whatsapp-icon.svg` | Simple Icons | — |

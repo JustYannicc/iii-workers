@@ -1,5 +1,5 @@
 // The input and output of every operation, shared by the hub's functions and every backend's. The
-// hub's take and give ids with their backend in front (`beeper:…`); a backend's take and give the
+// hub's take and give ids with their backend in front (`bridges:…`); a backend's take and give the
 // network's ids as they are.
 import { Schema } from "effect";
 

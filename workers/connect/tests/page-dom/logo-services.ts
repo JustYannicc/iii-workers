@@ -20,7 +20,6 @@ const service = (id: string, name: string, takes: Takes): ServiceEntry => ({
 export const singles = [
   service("asvz", "ASVZ", "web"),
   service("aws", "AWS", "sign_in"),
-  service("beeper", "Beeper", "key"),
   service("exa", "Exa", "key"),
   service("firecrawl", "Firecrawl", "key"),
   service("gitlab", "GitLab", "sign_in"),

@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- the failures are one-line tagged classes every backend and caller imports from one place; a schema and its type share a name. */
 // What a chat network holds, the same for every backend: accounts, chats, messages, people,
 // attachments, and the failures every operation shares. The hub's functions speak it with ids that
-// name their backend (`beeper:!room:beeper.com`); a backend's own functions speak it with the
+// name their backend (`bridges:!room:example.org`); a backend's own functions speak it with the
 // network's ids as they are, and the hub adds and strips the prefix.
 import { Schema } from "effect";
 
@@ -16,7 +16,7 @@ export const BACKEND_NAME = "[a-z][a-z0-9-]{0,30}";
 /** A backend's name: the part of its worker's name after `messages-`. */
 export const BackendName = Schema.String.check(
   Schema.isPattern(new RegExp(`^${BACKEND_NAME}$`, "u"))
-).annotate({ description: "A backend, such as beeper." });
+).annotate({ description: "A backend, such as bridges." });
 
 export const Person = Schema.Struct({
   email: optional(said("Their email address, where the network shows one.")),
@@ -275,7 +275,7 @@ export class NoSuchBackend extends Schema.TaggedError<NoSuchBackend>()(
 ) {
   override get message() {
     return this.running.length === 0
-      ? `no messages backend is running, so ${this.backend} is not either: start one, such as messages-beeper`
+      ? `no messages backend is running, so ${this.backend} is not either: start one, such as messages-bridges`
       : `no backend ${this.backend} is running; running: ${this.running.join(", ")}`;
   }
 }

@@ -13,6 +13,7 @@ import { workersList } from "../src/callees.ts";
 import type { Service } from "../src/contracts.ts";
 import { Declared, loadDeclarations } from "../src/declared-entries.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
+import { PinnedOwners } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld, open } from "./harness.ts";
@@ -40,10 +41,10 @@ const running = serve(
   )
 );
 
-const register = (service: Service) =>
+const register = (service: Service, worker = "network") =>
   registerServiceLive.handler(service).pipe(
     Effect.provideService(CurrentInvocation, {
-      caller: { function: undefined, invocation: undefined, worker: "network" },
+      caller: { function: undefined, invocation: undefined, worker },
       functionId: "connect::services::register",
       invocationId: "test",
       within: undefined,
@@ -69,7 +70,8 @@ const engine = () => {
       unknown,
       Layer.Success<typeof made.layer>
     > = Effect.void,
-    workers = true
+    workers = true,
+    pins: Readonly<Record<string, string>> = {}
   ) => {
     writeFileSync(file, JSON.stringify(contents));
     const declarations = loadDeclarations({ CONNECT_DESCRIPTIONS_FILE: file });
@@ -84,6 +86,7 @@ const engine = () => {
           return { list, status };
         }).pipe(
           Effect.provideService(Declared, declarations),
+          Effect.provideService(PinnedOwners, pins),
           Effect.provide(workers ? running : Layer.empty)
         )
       );
@@ -187,3 +190,73 @@ test("a malformed retirement list cannot release a declaration", async () => {
   assert.equal(held.status.services[0]?.reason, "file_unreadable");
   assert.equal(held.list.services[0]?.id, join.id);
 });
+
+test("retiring a stopped worker hides only its named, unused description across restarts", async () => {
+  const { made, start } = engine();
+  const feed = { ...join, id: "network-join-feed", name: "Other feed" };
+  const fresh = await start(retired);
+  assert.deepEqual(fresh.list.services, []);
+  assert.equal(fresh.list.unserved, undefined);
+
+  const previous = await start(
+    { services: [] },
+    register(join, "old-backend").pipe(
+      Effect.andThen(register(feed, "old-backend"))
+    )
+  );
+  assert.deepEqual(
+    previous.list.unserved?.map(({ id }) => id),
+    [join.id, feed.id]
+  );
+  const stored = made.records("connect.services");
+  const after = await start(retired);
+  assert.deepEqual(after.list.services, []);
+  assert.deepEqual(
+    after.list.unserved?.map(({ id }) => id),
+    [feed.id]
+  );
+  assert.deepEqual(made.records("connect.services"), stored);
+  const restored = await start({ services: [] });
+  assert.deepEqual(restored.list, previous.list);
+  const pinned = await start(retired, Effect.void, true, {
+    [join.id]: "pinned",
+  });
+  assert.deepEqual(pinned.list, previous.list);
+  const unknown = await start(retired, Effect.void, false);
+  assert.equal(
+    unknown.list.services.find(({ id }) => id === join.id)?.owner,
+    "old-backend"
+  );
+
+  assert.equal(made.writes, 0);
+});
+
+test.each([join.id, "former-suite"])(
+  "retirement preserves a stopped service linked to an account in %s",
+  async (suite) => {
+    const { made, start } = engine();
+    const previous = await start(
+      { services: [] },
+      register(join, "old-backend")
+    );
+    const linked = await start(
+      retired,
+      saveAccount({
+        account: "main",
+        connected_at: "2026-12-01T00:00:00.000Z",
+        identity: { id: "someone", name: "someone" },
+        on: { [join.id]: join.api.base_url },
+        scopes: [],
+        service: suite,
+        status: "connected",
+      })
+    );
+    assert.deepEqual(
+      linked.list.unserved?.map(({ id }) => id),
+      [join.id]
+    );
+    assert.deepEqual(linked.list, previous.list);
+    assert.equal(made.records("connect.accounts").length, 1);
+    assert.equal(made.writes, 0);
+  }
+);

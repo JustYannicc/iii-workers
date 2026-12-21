@@ -14,7 +14,7 @@ import { note } from "./route.ts";
 
 /** The person's own chat as a send needs it: the hub's id, and the backend's. */
 export interface OwnChat {
-  /** The chat's id as the hub gives it (`beeper:…`). */
+  /** The chat's id as the hub gives it (`bridges:…`). */
   readonly id: string;
   readonly network: string;
   readonly title: string;

@@ -32,9 +32,7 @@ const offersAService = (worker: string) => {
   }
 };
 
-// Workers whose service Connect knows by another id; connect hosts the kit, and sample-service is
-// the template.
-const SERVICE_ID = new Map([["messages-beeper", "beeper"]]);
+// Connect hosts the kit, and sample-service is the template.
 const NOT_A_SERVICE = new Set(["connect", "sample-service"]);
 
 test("src/icons.ts is what the pinned sources render for src/services.ts", () => {
@@ -50,9 +48,7 @@ test("every worker that offers a service has a logo entry", () => {
   );
   // The scan reaches subfolders (migros) and services registered by hand (aws).
   assert.ok(offering.includes("migros") && offering.includes("aws"));
-  const missing = offering
-    .map((worker) => SERVICE_ID.get(worker) ?? worker)
-    .filter((id) => serviceOf(id) === undefined);
+  const missing = offering.filter((id) => serviceOf(id) === undefined);
   assert.deepEqual(missing, []);
 });
 

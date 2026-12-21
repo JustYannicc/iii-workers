@@ -4,14 +4,14 @@ One door to a person's own chats on every network: accounts, chats, messages, pe
 
 **Reads are open to agents by default: an agent sees what the person sees,** every chat, message, person and file on every account. Writes are not: everything another person would see runs only on the person's approval of exactly that call ([Writes show what they do](#writes-show-what-they-do)). Leave the hub out of an agent's reach (agent-guard, approval-gate's `never`) where it should not read the person's chats.
 
-[`messages-beeper`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages-beeper) is the first backend: through Beeper Desktop it reaches every network the person has connected there (WhatsApp, Signal, Telegram, Instagram, Messenger, X, LinkedIn, Discord, Slack, Google Messages for SMS and RCS, iMessage on a Mac).
+[`messages-bridges`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages-bridges) connects WhatsApp, Signal and X accounts through local mautrix bridges. Follow its installation and sign-in instructions for each network.
 
-**Beside iii's own `whatsapp`, `slack` and `telegram-bot`.** iii's `whatsapp` worker, in its linked-phone mode, is the person's own WhatsApp account, paired as a linked device; its Cloud API mode is a business number, not the person. `slack` acts as a bot, or as a person with a user token. `telegram-bot` is a bot that talks to an agent, never the person's own Telegram. Each has functions of its own and none answers for every network, so `messages` is the layer, and these sit beside it. iii's `whatsapp` is not a backend of this layer: a `messages-whatsapp` worker serving the backend contract by calling it needs it to hand over what a received photo needs to be downloaded and which message a reaction is on, and it hands over neither. Where it does, WhatsApp works with or without Beeper, behind the same functions.
+**Beside iii's own `whatsapp`, `slack` and `telegram-bot`.** iii's `whatsapp` worker, in its linked-phone mode, is the person's own WhatsApp account, paired as a linked device; its Cloud API mode is a business number, not the person. `slack` acts as a bot, or as a person with a user token. `telegram-bot` is a bot that talks to an agent, never the person's own Telegram. Each has functions of its own and none answers for every network, so `messages` is the layer, and these sit beside it. iii's `whatsapp` is not a backend of this layer: a `messages-whatsapp` worker serving the backend contract by calling it needs it to hand over what a received photo needs to be downloaded and which message a reaction is on, and it hands over neither.
 
 ## Install
 
 ```sh
-iii call compose::add worker=messages worker=messages-beeper worker=connect
+iii call compose::add worker=messages worker=messages-bridges worker=connect
 ```
 
 It needs iii's `storage` worker for files and `cron` for the hourly sweep of received files. The message history is **off unless `MESSAGES_DATABASE` names a connection** in the hub's environment ([Message history](#message-history)); off, nothing reaches the `database` worker. To turn it on, it needs iii's [`database`](https://github.com/iii-hq/workers/tree/main/database) worker with a PostgreSQL connection of that name in the deployment's `database` configuration, and `cron` for the backfill. The hub creates its tables in that database's search path once the database answers; it starts and serves without it ([When the history is unavailable](#when-the-history-is-unavailable)):
@@ -30,20 +30,20 @@ With a backend running and its account connected (see its README):
 
 ```sh
 iii call messages::accounts::list
-# { "accounts": [ { "id": "beeper:whatsapp", "network": "WhatsApp", "status": "connected", … } ], "unanswered": [] }
+# { "accounts": [ { "id": "bridges:whatsapp:15550199", "network": "WhatsApp", "status": "connected", … } ], "unanswered": [] }
 
 iii call messages::chats::list unread_only=true limit=5
-# { "chats": [ { "id": "beeper:!abc:beeper.com", "title": "Ada", "network": "WhatsApp", "unread_count": 2, … } ], "has_more": true, "older": "eyJiZWVwZXIiOi…", "unanswered": [] }
+# { "chats": [ { "id": "bridges:!abc:example.org", "title": "Ada", "network": "WhatsApp", "unread_count": 2, … } ], "has_more": true, "older": "…", "unanswered": [] }
 
-iii call messages::chats::get chat='beeper:!abc:beeper.com'
-# { "chat": { … }, "shown": { "to": "Ada", "network": "WhatsApp", "from": "+15550199 (beeper:whatsapp)", "recipients": "Ada (+15550100)" } }
+iii call messages::chats::get chat='bridges:!abc:example.org'
+# { "chat": { … }, "shown": { "to": "Ada", "network": "WhatsApp", "from": "+15550199 (bridges:whatsapp:15550199)", "recipients": "Ada (+15550100)" } }
 
-iii call messages::send chat='beeper:!abc:beeper.com' to=Ada network=WhatsApp from='+15550199 (beeper:whatsapp)' recipients='Ada (+15550100)' text='On my way'
+iii call messages::send chat='bridges:!abc:example.org' to=Ada network=WhatsApp from='+15550199 (bridges:whatsapp:15550199)' recipients='Ada (+15550100)' text='On my way'
 # NeedsPersonApproval, reason "not_through_harness": a write others see runs only on the person's
 # approval of an agent's call, which a call from the command line never carries
 
 iii call messages::notes::send text='The parcel came'
-# { "chat": "beeper:!self:beeper.com", "message": "…" }: to the person's own chat, no approval
+# { "chat": "bridges:!self:example.org", "message": "…" }: to the person's own chat, no approval
 ```
 
 ## Configuration
@@ -76,54 +76,9 @@ Entry `default-messages` in the default Compose namespace (`messages` when start
 | `sendsPerMinute` | `6` | The most writes to people per account in a minute, whoever calls |
 | `sendsPerHour` | `60` | The same, per hour |
 
-## What a person can do, and how
-
-Every row is something a person does in a network's own app, with the function for it, for each network reached through `messages-beeper`. **API**: through Beeper's API. **route**: Beeper's API cannot, another route can (the network's own app, its own pages through web-sessions, its own API, the backend's own app); the function exists and refuses with `NotSupported`, `route: another_route` and a reason naming that route (`needs another route: the network's own app …`). **—**: not possible for that network; the function refuses with `route: not_possible` and why (`not possible: …`). A network's limits are read from the chat itself, so an edit Reddit or SMS cannot make is refused before anything is sent.
-
-| What a person does | Function | WhatsApp | Signal | Telegram | Instagram | X | LinkedIn | Discord | Reddit | SMS |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| See their accounts and whether each works | `messages::accounts::list` | API | API | API | API | API | API | API | API | API |
-| See, filter and find their chats | `messages::chats::list` | API | API | API | API | API | API | API | API | API |
-| Open a chat | `messages::chats::get` | API | API | API | API | API | API | API | API | API |
-| Read the history | `messages::list` | API | API | API | API | API | API | API | API | API |
-| Search messages | `messages::search` | API | API | API | API | API | API | API | API | API |
-| See one message, or whether a send went out | `messages::get` | API | API | API | API | API | API | API | API | API |
-| Send text, a file or a voice note, or reply | `messages::send` | API | API | API | API | API | API | API | API | API |
-| Edit what they sent | `messages::edit` | API | API | API | API ¹ | API ² | API ³ | API | — | — |
-| Unsend | `messages::delete` | API | API | API | API | API ² | API ³ | API | API ³ | API |
-| React | `messages::react` | API | API | API | API | API | API | API | API | API |
-| Mark read or unread | `messages::chats::mark-read`, `::mark-unread` | API | API | API | API | API | API | API | API | API |
-| Mark read without telling the others | none: `messages::list` reads without marking anything | — | — | — | — | — | — | — | — | — |
-| Archive, mute, pin a chat, rename a group, make messages disappear | `messages::chats::arrange`, `::update` | API | API | API | API | API | API | API | API | API |
-| Start a chat with someone | `messages::chats::start` | API | API | API | API | API | API | API | API | API |
-| Make a group | `messages::chats::create` | API | API | API | API | API | API | API | API | API |
-| Find someone to write to | `messages::people::search` | API | API | API | API | API | API | API | API | API |
-| Open a photo, voice note or file | `messages::attachments::get` | API | API | API | API | API | API | API | API | API |
-| Be told of a new message | `messages::on-message` (`new`) | API | API | API | API | API | API | API | API | API |
-| Be reminded of a chat later | `messages-beeper::reminders::set` | API | API | API | API | API | API | API | API | API |
-| Be told a message was edited or deleted | `messages::on-message` (`edited`, `deleted`) | route | route | route | route | route | route | route | route | route |
-| Add or remove people in a group | `messages::chats::members` | route | route | route | route | route | route | route | route | route |
-| Leave a group | `messages::chats::leave` | route | route | route | route | route | route | route | route | route |
-| Block someone | `messages::people::block` | route | route | route | route | route | route | route | route | route |
-| Show that they are typing | `messages::typing` | route | route | route | route | route | route | route | route | route |
-| Pin a message | `messages::pin` | route | route | route | — | — | — | route | — | — |
-| Start a poll | `messages::polls::create` | route | route | route | route | — | — | route | — | — |
-| Change their own name, about line or photo; LinkedIn's headline, about, experience, education, skills, featured and open to work | `messages::profile::update` | route | route | route | route | route | route ⁴ | route | route | — |
-| Post a story or status | `messages::stories::post` | — | — | route | route | — | — | — | — | — |
-| Call | `messages::calls::start` | route | route | route | route | route | — | route | — | route |
-| Share a location | `messages::locations::share` | route | route | route | route | — | — | — | — | route |
-| Forward a message | `messages::forward` | route | route | route | route | route | route | route | — | route |
-| Make someone a group admin, or not | `messages::chats::admins` | route | route | route | route | — | — | route | — | — |
-| Report a message or a person | `messages::report` | route | route | route | route | route | route | route | route | route |
-| Back up their chats | `messages::backups::create` | route | route | route | route | route | route | route | route | route |
-| Link another network account | `messages::accounts::link` | route | route | route | route | route | route | route | route | route |
-| **Through the API / needs another route / not possible** |  | **18 / 15 / 2** | **18 / 15 / 2** | **18 / 16 / 1** | **18 / 15 / 2** | **18 / 11 / 6** | **18 / 10 / 7** | **18 / 14 / 3** | **17 / 9 / 9** | **17 / 11 / 7** |
-
-¹ within 15 minutes. ² in encrypted chats only. ³ within 60 minutes. ⁴ through a `linkedin` worker on the person's signed-in web session.
-
-Writes another person sees are in the table as what the route can do; each runs only on the person's approval of exactly that call, `messages::send` to the person's own chat included, as [Writes show what they do](#writes-show-what-they-do) says.
-
 ## Functions
+
+Use `messages::backends::list` to see which networks are connected. Each backend implements the same contract. For an unsupported operation, `NotSupported` says whether another route is needed (`another_route`) or the network cannot do it (`not_possible`). See [what the bridges support](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages-bridges#how-it-works-the-model-on-matrix) for network limits.
 
 | Function | For |
 | --- | --- |
@@ -135,8 +90,8 @@ Writes another person sees are in the table as what the route can do; each runs 
 | `messages::chats::start`, `messages::chats::create` | A new direct chat or group |
 | `messages::chats::update`, `messages::chats::mark-read` | A group's name, description and disappearing timer; marking read, which the others may see |
 | `messages::chats::arrange`, `messages::chats::mark-unread` | Archiving, muting, pinning a chat, low priority; marking unread: only the owner sees them |
-| `messages::chats::members`, `messages::chats::admins`, `messages::chats::leave`, `messages::people::block`, `messages::typing`, `messages::pin`, `messages::polls::create`, `messages::profile::update`, `messages::calls::start`, `messages::locations::share`, `messages::forward`, `messages::report`, `messages::stories::post` | The rows above |
-| `messages::accounts::link`, `messages::backups::create` | The rows above that no backend's API takes part in: the hub refuses each itself, naming the route |
+| `messages::chats::members`, `messages::chats::admins`, `messages::chats::leave`, `messages::people::block`, `messages::typing`, `messages::pin`, `messages::polls::create`, `messages::profile::update`, `messages::calls::start`, `messages::locations::share`, `messages::forward`, `messages::report`, `messages::stories::post` | Membership, moderation, typing, pins, polls, profiles, calls, locations, forwarding, reports and stories |
+| `messages::accounts::link`, `messages::backups::create` | The hub refuses linking and backups and names the route to use |
 | `messages::attachments::get`, `messages::files::get`, `messages::people::search` | A file put into storage; what storage has for a file a write sends; people to write to |
 | `messages::chats::own`, `messages::chats::own-candidates` | The chats the person named as their own; chats that look like theirs, to name |
 | `messages::notes::send` | Tells the person something: a plain text to their own chat; reaches nobody else, so no approval |
@@ -147,7 +102,7 @@ Writes another person sees are in the table as what the route can do; each runs 
 
 **The sweep.** Every hour, on iii's `cron`, the hub deletes the objects under `attachments/` in the `MESSAGES_ATTACHMENTS_BUCKET` bucket last written more than `attachmentHours` ago, and nothing else in any bucket; `messages::attachments::sweep` with `{}` runs it now. A file fetched again is written again, and its time starts over. It lists a page at a time and deletes that page's files before the next; a page it cannot list fails the run, which the next hour runs again, and a single file it cannot delete is counted on the run's wide event while the rest go on. Copy a file elsewhere to keep it.
 
-**Ids.** Accounts, chats and attachments carry their backend: `beeper:whatsapp`, `beeper:!abc:beeper.com`. Messages are named with their chat and people with their account, so theirs are the network's own. A call that names no account asks every backend at once; one that cannot answer is listed under `unanswered` with why, and with the cursor that asks it again where it was. `has_more` speaks only for those that answered.
+**Ids.** Accounts, chats and attachments carry their backend: `bridges:whatsapp:15550199`, `bridges:!abc:example.org`. Messages are named with their chat and people with their account, so theirs are the network's own. A call that names no account asks every backend at once; one that cannot answer is listed under `unanswered` with why, and with the cursor that asks it again where it was. `has_more` speaks only for those that answered.
 
 **Paging.** `older` pages back until no backend that answered has anything more; a chat's history also gives `newer`, and its `has_more` is about the direction paged. A cursor of `messages::chats::list` holds each asked backend's own cursor; one that holds no page of the backend a call names is refused with `BadId`. There `limit` counts per backend asked, and order by time holds within a page. With the history on, `messages::list` and `messages::search` page the store instead: their cursors name a place in it (a time and a row), `limit` counts in all, and the order by time holds across pages.
 
@@ -175,7 +130,7 @@ With `MESSAGES_DATABASE` set, the hub keeps the history of every chat in its own
 
 What the store holds: the accounts and chats seen (ids as `<backend>:<network id>`, network, latest activity, how far each history was read and the backend's cursor to read on), and each message (its chat and id, account, sender's id and name, text, kind, when it was sent, edited and deleted, reactions, the attachments' ids and metadata, and the whole message as the backend gave it). Search runs on a `tsvector` of the text (PostgreSQL's `simple` configuration, accents taken off first) under a GIN index: every word given must be in the message, matched by whole word, case and accents aside; `from`, `after`, `before`, `media` and one account or chat filter beside it. `media: "link"` means text with an `http` address in it.
 
-What that means for a caller: **search finds only what the store has**, the messages that arrived while the hub ran and the history the backfill or a reader paged in, not the network's whole history. A message changes in the store only when its backend hands over its edit or deletion (`messages-beeper` hands over new messages only, so an edit or unsend made there does not reach the store), and `unanswered` is always empty for `messages::search`.
+What that means for a caller: **search finds only what the store has**, the messages that arrived while the hub ran and the history the backfill or a reader paged in, not the network's whole history. A message changes in the store only when its backend hands over its edit or deletion, and `unanswered` is always empty for `messages::search`.
 
 **This is other people's messages, kept in plain text.** The store holds other people's message text, names, handles and phone numbers as their messages carry them, unencrypted, in the PostgreSQL database the deployment names, on the machine that runs it and in its backups wherever they reach. Give the connection's role that database alone. When PostgreSQL refuses a write, its error can quote the row, text included: the hub's failures name only the kind of refusal, but the `database` worker logs the error it got. The `database` worker can read all of it, and so can any worker that can call `database::query` on the `messages` connection, beside this layer; reads through this layer stay open to agents as before ([Permissions](#permissions)). Nothing is ever removed from the store but the content of a deleted message: to forget it all, stop the hub and drop its tables (`accounts`, `chats`, `messages`, `messages_migrations`).
 
@@ -204,13 +159,13 @@ For a write by person id, copy the person from `messages::people::search`. A gen
 
 The search returns the query in `name_lookup` when it generates a name or the directory name looks like a generated label. Terms longer than 256 characters arrive as a list of consecutive parts so the approval card shows the whole term. Pass the string or list unchanged alongside `id` and `name` on a write. The hub repeats the search and checks the exact id, the display name and the lookup. A real name such as “A Contact” stays searchable by name. The lookup term stays out of the backend write. The call still carries the full id in `shown.from`, and the hub checks that exact id before dispatch. The reference is for display only.
 
-Every write names, besides the chat's or account's id, who it is about, the `network`, and `from`, which of the person's accounts sends it: the account's own number or handle as its backend gives it in `messages::accounts::list` (its `self`), with the account's id in brackets beside it (`+15550199 (beeper:whatsapp)`), else the id alone. It is always named, so the line keeps its shape when a second account of the network arrives. The hub checks `from` on the id, which must be exactly the sending account's, the chat's own account for a write in a chat: two accounts that show the same name (two numbers of one person's, or two accounts with no number or handle, named only by the person's name) differ there. A name beside the id must be the one the backend gives that account; reading it is the only reason a write in a chat asks the backend for its accounts, so a `from` of the id alone goes on while the accounts list does not answer, and `messages::chats::get` then gives the id alone. A write as an account reads the accounts list anyway, since it must find that account there. `from` is not who sent a message: `messages::search`'s `from` filters by that, and `messages::forward`'s `from_chat` is the chat the message is forwarded from. A write in a chat names `to` (the chat's title) and `recipients`, who receives it: for a direct chat the other person's name and handle or number as the network shows it (`Ada (+15550100)`), for a group how many are in it besides the account and up to the first ten by name and handle (`a group of 12 besides the account: Ada (@ada), Grace (+1…), and 10 more`). Names collide across networks and within one; the handle or number is what tells them apart. `messages::chats::get` gives `to`, `network`, `from` and `recipients` as `shown`, to pass on as they are. A write as an account names a `name` beside every person's id. That is what the person approving it reads, with the text and every file's name, type and size, and once the person has approved, the hub checks each against the chat, the account, storage and the network's own directory before anything is sent: a mismatch, or an id that no longer resolves to the name shown, is refused with `NotWhatWasShown`, naming the field, with ids only in its message. `recipients` may go unsaid only in a chat named as the person's own that holds nobody else (below); anywhere else leaving it out is refused the same way. Each write tells the rules guard it writes.
+Every write names, besides the chat's or account's id, who it is about, the `network`, and `from`, which of the person's accounts sends it: the account's own number or handle as its backend gives it in `messages::accounts::list` (its `self`), with the account's id in brackets beside it (`+15550199 (bridges:whatsapp:15550199)`), else the id alone. It is always named, so the line keeps its shape when a second account of the network arrives. The hub checks `from` on the id, which must be exactly the sending account's, the chat's own account for a write in a chat: two accounts that show the same name (two numbers of one person's, or two accounts with no number or handle, named only by the person's name) differ there. A name beside the id must be the one the backend gives that account; reading it is the only reason a write in a chat asks the backend for its accounts, so a `from` of the id alone goes on while the accounts list does not answer, and `messages::chats::get` then gives the id alone. A write as an account reads the accounts list anyway, since it must find that account there. `from` is not who sent a message: `messages::search`'s `from` filters by that, and `messages::forward`'s `from_chat` is the chat the message is forwarded from. A write in a chat names `to` (the chat's title) and `recipients`, who receives it: for a direct chat the other person's name and handle or number as the network shows it (`Ada (+15550100)`), for a group how many are in it besides the account and up to the first ten by name and handle (`a group of 12 besides the account: Ada (@ada), Grace (+1…), and 10 more`). Names collide across networks and within one; the handle or number is what tells them apart. `messages::chats::get` gives `to`, `network`, `from` and `recipients` as `shown`, to pass on as they are. A write as an account names a `name` beside every person's id. That is what the person approving it reads, with the text and every file's name, type and size, and once the person has approved, the hub checks each against the chat, the account, storage and the network's own directory before anything is sent: a mismatch, or an id that no longer resolves to the name shown, is refused with `NotWhatWasShown`, naming the field, with ids only in its message. `recipients` may go unsaid only in a chat named as the person's own that holds nobody else (below); anywhere else leaving it out is refused the same way. Each write tells the rules guard it writes.
 
 **Everything others see runs on the person's approval of exactly that call.** Sending someone something is treated like spending, through [`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval): the write acts only on a receipt approval-gate keeps when the person allows exactly that call, with exactly those arguments, and spends it once. Stock approval-gate keeps no receipts (person-approval's README says what a gate needs to), so on it every such write is refused (`gate_without_receipts`). That is a message, wherever it goes, `messages::send` to the person's own chat included, an edit, an unsend, a reaction, a read receipt (marking read), typing, a pinned message, leaving a group, a group's name, description or disappearing timer, a new chat or group, people added, an admin made, a poll, a call, a location, a forward, a report, a block, a profile and a story. The hub checks for missing lookups locally. It spends the approval before checking the network, reading a file from storage or counting the pace. So a call nobody approved reaches no backend and spends no slot, and an approved call that then shows the wrong chat, person or file is refused with its approval spent: get `shown` or the file's details again and ask the person again. Archiving, muting, pinning a chat and low priority (`messages::chats::arrange`) and marking unread (`messages::chats::mark-unread`) change only what the owner sees: no approval, no pace.
 
 Otherwise the write fails with `NeedsPersonApproval` and nothing is sent. Its `reason` says why, for the person and the operator: nobody allowed it (it was let through by an allow rule, an "always allow" grant or mode `full`, none of which leaves a receipt), the allow was used, the arguments changed, it did not come through the agent harness, no gate with receipts runs, or `not_shown_in_full`. That last one is approval-gate's card: it shows strings up to 256 characters, so a message (or any argument) longer than that is refused: the gate does not show it whole. A file is named by its place in storage and its etag, which fit; `recipients` is kept under that length. A caller treats every reason alike: nothing was sent; ask the person, never retry the same call.
 
-Each such write has a describe function, `<function>::describe`, that approval-gate calls to show the person one line: what the write does, in which chat or as which account, which of the person's accounts sends it, who receives it, on which network, every word it would send, quoted, and every file by name, type and size (`Send the file "plan.pdf" (application/pdf, 1.2 MB), captioned "On my way", in chat beeper:!abc:beeper.com (Ada, WhatsApp, from +15550199 (beeper:whatsapp), seen by Ada (+15550100))`; as an account, `as account beeper:whatsapp (+15550199) on WhatsApp`). It is built from the call's arguments alone and changes nothing. The sending account's number is the person's own, shown to them at the gate: it is no field of any wide event.
+Each such write has a describe function, `<function>::describe`, that approval-gate calls to show the person one line: what the write does, in which chat or as which account, which of the person's accounts sends it, who receives it, on which network, every word it would send, quoted, and every file by name, type and size (`Send the file "plan.pdf" (application/pdf, 1.2 MB), captioned "On my way", in chat bridges:!abc:example.org (Ada, WhatsApp, from +15550199 (bridges:whatsapp:15550199), seen by Ada (+15550100))`; as an account, `as account bridges:whatsapp:15550199 (+15550199) on WhatsApp`). It is built from the call's arguments alone and changes nothing. The sending account's number is the person's own, shown to them at the gate: it is no field of any wide event.
 
 **The person's own chats.** Whoever runs the engine names the person's own chats in the hub's environment (`MESSAGES_OWN_CHATS`, chat ids separated by commas), never in a setting any caller could change. A write to one needs the person's approval like any other, `messages::send` included; there, and only while the backend reports nobody else in it, checked at each write, `recipients` may go unsaid. `messages::chats::own-candidates` proposes chats that look like the person's own, to name; `messages::chats::own` lists the named ones and whether each holds only the person now.
 
@@ -220,7 +175,7 @@ Each such write has a describe function, `<function>::describe`, that approval-g
 
 ## Networks' terms
 
-Some networks allow software to act for a person only through an official API, and some forbid it outright for personal accounts; reaching them through a bridge such as Beeper's, or through a person's signed-in web session, is against their terms and can get an account checkpointed, limited or closed. Telegram allows it with its own rules (consent for each action, no reading in secret). Writing at a person's pace, only what the person asked for, only to people they already talk to, keeps that risk low; it does not remove it.
+Some networks allow software to act for a person only through an official API, and some forbid it outright for personal accounts; reaching them through a bridge or through a person's signed-in web session is against their terms and can get an account checkpointed, limited or closed. Telegram allows it with its own rules (consent for each action, no reading in secret). Writing at a person's pace, only what the person asked for, only to people they already talk to, keeps that risk low; it does not remove it.
 
 **Privacy.** Other people's messages are private. The hub keeps them out of traces (`III_DISABLE_TRACE_PAYLOADS=1`, set by the worker itself whatever its environment says) and out of wide events, which carry backends, networks and counts only. A file `messages::attachments::get` fetched sits in storage, readable by whatever can read that bucket, until the sweep deletes it `attachmentHours` later. Message history is kept in the hub's store in plain text, as [Message history](#message-history) says.
 
