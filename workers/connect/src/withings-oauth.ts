@@ -58,8 +58,14 @@ const envelope = Schema.is(
   })
 );
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
+// The reference shows an integer. Some clients describe its decimal spelling.
+// Accept the same IDs in either representation, without rounding or alternate spellings.
+const decimalId = Schema.String.check(
+  Schema.isPattern(/^[1-9]\d{0,15}$/u),
+  Schema.makeFilter((value: string) => Number.isSafeInteger(Number(value)))
+);
 const Grant = Schema.Struct({
-  userid: positive,
+  userid: Schema.Union([positive, decimalId]),
   access_token: Schema.NonEmptyString,
   refresh_token: Schema.NonEmptyString,
   expires_in: positive,
