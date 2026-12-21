@@ -19,7 +19,11 @@ import type { GrantDrain } from "watch/grants";
 import { journalExclusions } from "../proxy/account-audit.ts";
 import { liveHolds } from "../routing/drain.ts";
 import type { RouterOptions } from "../routing/types.ts";
-import { findGrantStore, requireNoGrantStore } from "./grant-recovery.ts";
+import {
+  findGrantStore,
+  requireNoGrantStore,
+  requirePriorJournal,
+} from "./grant-recovery.ts";
 
 /** How often expired drains whose waiter stopped are abandoned. */
 export const SWEEP_MS = 5000;
@@ -68,7 +72,10 @@ export const wireGrants = (
     if (!(yield* findGrantStore)) {
       return noStore;
     }
-    yield* fenced(token, migrateGrantStore).pipe(privateSql);
+    yield* fenced(
+      token,
+      migrateGrantStore.pipe(Effect.andThen(requirePriorJournal))
+    ).pipe(privateSql);
     const lease = { ...token };
     const recover = Clock.currentTimeMillis.pipe(
       Effect.flatMap((at) => recoverGrantAttempts(lease, at)),

@@ -7,7 +7,7 @@ import { test } from "vitest";
 
 import { requireNoGrantStore } from "../src/team/grant-recovery.ts";
 
-test("only a confirmed absence of both grant tables permits admission", async () => {
+test("only a confirmed absence of all grant tables permits admission", async () => {
   await Promise.all(
     [true, false, null, undefined].map(async (found) => {
       const rows = found === undefined ? [] : [{ found }];
@@ -20,6 +20,7 @@ test("only a confirmed absence of both grant tables permits admission", async ()
               assert.match(query, /pg_catalog\.pg_class/u);
               assert.match(query, /watch_grant_attempts/u);
               assert.match(query, /watch_grant_decisions/u);
+              assert.match(query, /watch_grant_feed/u);
               return Effect.succeed({
                 columns: [{ name: "found", type: "bool" }],
                 rows,

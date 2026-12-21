@@ -12,7 +12,7 @@ export const requireNoGrantStore = Effect.gen(function* checkGrantStore() {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ found: boolean }>`SELECT EXISTS(
     SELECT 1 FROM pg_catalog.pg_class c
-    WHERE c.relname IN ('watch_grant_attempts', 'watch_grant_decisions')
+    WHERE c.relname IN ('watch_grant_attempts', 'watch_grant_decisions', 'watch_grant_feed')
       AND NOT pg_catalog.pg_is_other_temp_schema(c.relnamespace)
   ) AS found`;
   if (row?.found !== false) {
@@ -29,12 +29,20 @@ export const requireNoGrantStore = Effect.gen(function* checkGrantStore() {
  * One outside the route state's schema (or, before the route state exists,
  * outside the schema it will be created in) refuses: the migration would
  * create a second, empty store beside the route state, and attempts the
- * other one still holds would stop keeping their accounts out.
+ * other one still holds would stop keeping their accounts out. A partial
+ * store without attempts has the same problem. Older stores without a
+ * feed still have attempts and can be upgraded.
  */
 export const findGrantStore = Effect.gen(function* locateGrantStore() {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ found: boolean; elsewhere: boolean }>`SELECT
+  const [row] = yield* sql<{
+    found: boolean;
+    attempts: boolean;
+    elsewhere: boolean;
+  }>`SELECT
     COUNT(*) > 0 AS found,
+    COUNT(*) FILTER (WHERE c.relname = 'watch_grant_attempts'
+      AND c.relkind IN ('r','p')) = 1 AS attempts,
     COUNT(*) FILTER (WHERE c.relnamespace IS DISTINCT FROM home.oid) > 0 AS elsewhere
     FROM pg_catalog.pg_class c
     CROSS JOIN (SELECT COALESCE(
@@ -44,7 +52,7 @@ export const findGrantStore = Effect.gen(function* locateGrantStore() {
         WHERE n.nspname = pg_catalog.current_schema())) AS oid) home
     WHERE c.relname IN ('watch_grant_attempts', 'watch_grant_decisions', 'watch_grant_feed')
       AND NOT pg_catalog.pg_is_other_temp_schema(c.relnamespace)`;
-  if (row?.elsewhere !== false) {
+  if (row?.elsewhere !== false || (row.found && !row.attempts)) {
     return yield* Effect.fail(new GrantsUnavailable());
   }
   return row.found;
@@ -52,3 +60,20 @@ export const findGrantStore = Effect.gen(function* locateGrantStore() {
   privateSql,
   Effect.mapError(() => new GrantsUnavailable())
 );
+
+// A feed mark means a router has already read both stores. The journal
+// is shared by all pools in the schema. Never bootstrap an empty replacement
+// under another pool's old grant feed, even on the first start of this pool.
+export const requirePriorJournal = Effect.gen(function* checkJournal() {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ ready: boolean }>`SELECT
+    (NOT pg_catalog.row_security_active('watch_grant_feed')
+      AND NOT EXISTS (SELECT 1 FROM watch_grant_feed))
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_class j
+      JOIN pg_catalog.pg_class f ON f.relnamespace = j.relnamespace
+      WHERE f.oid = pg_catalog.to_regclass('watch_grant_feed')
+        AND j.relname = 'pool_account_audit' AND j.relkind IN ('r','p')) AS ready`;
+  if (row?.ready !== true) {
+    return yield* Effect.fail(new GrantsUnavailable());
+  }
+});
