@@ -106,12 +106,7 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	if len(prior.active) == 0 {
 		return
 	}
-	next := contribution{}
-	for _, old := range prior.departed {
-		if old.until > time.Now().UnixMilli() {
-			next.departed = append(next.departed, old)
-		}
-	}
+	next := contribution{departed: unexpired(prior.departed)}
 	for _, sample := range prior.active {
 		if sample.exhaustedUntil > 0 {
 			next.departed = append(next.departed, exhaustion{sample.at, sample.exhaustedUntil})
@@ -129,16 +124,23 @@ func (m *quotaMember) publish(order uint64, r reading) {
 	}
 	m.group.mu.Lock()
 	defer m.group.mu.Unlock()
-	if order <= m.fenced {
-		return
-	}
-	sample := quotaSample{published: m.begin(), at: r.ObservedAt, windows: slices.Clone(r.Windows)}
+	sample := quotaSample{at: r.ObservedAt, windows: slices.Clone(r.Windows)}
 	for _, w := range r.Windows {
 		if w.Remaining <= 0 {
 			sample.exhaustedUntil = max(sample.exhaustedUntil, min(w.ResetAt, r.ObservedAt+quotaAgeMs+1))
 		}
 	}
 	prior := (*m.group.view.Load())[m.index]
+	// A late read never raises what the group believes. Its zero was still
+	// observed through this subscription, so it bounds older readings.
+	if order <= m.fenced {
+		if sample.exhaustedUntil > 0 {
+			prior.departed = append(unexpired(prior.departed), exhaustion{sample.at, sample.exhaustedUntil})
+			m.store(prior)
+		}
+		return
+	}
+	sample.published = m.begin()
 	next := contribution{active: []quotaSample{sample}, departed: prior.departed}
 	for _, old := range prior.active {
 		if order <= old.published || sample.at <= old.at {
@@ -146,6 +148,18 @@ func (m *quotaMember) publish(order uint64, r reading) {
 		}
 	}
 	m.store(next)
+}
+
+// Returns a new slice, so appending never writes into a published view.
+func unexpired(bounds []exhaustion) []exhaustion {
+	now := time.Now().UnixMilli()
+	var kept []exhaustion
+	for _, b := range bounds {
+		if b.until > now {
+			kept = append(kept, b)
+		}
+	}
+	return kept
 }
 
 // Writers hold group.mu. Readers only load the published slice.
