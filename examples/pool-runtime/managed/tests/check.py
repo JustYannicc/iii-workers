@@ -280,9 +280,21 @@ def exercise(managed, digest):
 def main():
     if not __debug__:
         raise SystemExit("run with assertions enabled")
-    for name in ("test_managed_supervision.py", "test_managed_launch.py", "test_managed_entry.py", "test_managed_task.py",
-                 "test_managed_apps.py", "test_managed_engine.py", "test_managed_commands.py",
-                 "test_managed_release.py", "test_managed_host_control.py", "test_managed_signals.py"):
+    tests = ("test_managed_supervision.py", "test_managed_launch.py", "test_managed_grace.py",
+             "test_managed_entry.py", "test_managed_task.py", "test_managed_apps.py", "test_managed_engine.py",
+             "test_managed_commands.py", "test_managed_release.py", "test_managed_host_control.py", "test_managed_signals.py")
+    excluded = {
+        "test_assemble.py",  # Needs PyYAML, unavailable under -IBS.
+        "test_offline_stock.py",  # Needs PyYAML, unavailable under -IBS.
+        "test_runtime.py",  # Needs PyYAML, unavailable under -IBS.
+        "test_managed_layout.py",  # Needs PyYAML, unavailable under -IBS.
+        "test_shutdown.py",  # Exercises the base supervisor.
+        "test_helper_faults.py",  # Runs separately in ci.yml.
+    }
+    unlisted = {path.name for path in HERE.parents[1].glob("test_*.py")} - set(tests) - excluded
+    if unlisted:
+        raise AssertionError(f"Unlisted pool runtime tests: {sorted(unlisted)}")
+    for name in tests:
         run(sys.executable, "-IBS", "-m", "unittest", "discover", "-s", HERE.parents[1], "-p", name)
     if sys.argv[1:] == ["--pull"]:
         run("docker", "pull", IMAGE, timeout=180)
