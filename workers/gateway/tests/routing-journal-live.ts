@@ -24,6 +24,8 @@ import { liveHolds } from "../src/routing/drain.ts";
 import { RoutingError, makeRouter } from "../src/routing/router.ts";
 import type { Principal, Request } from "../src/routing/router.ts";
 import type { RouterOptions } from "../src/routing/types.ts";
+import { proveManagedDrain } from "./routing-drain-live.ts";
+import type { On } from "./routing-drain-live.ts";
 
 const url = new URL(process.env.ROUTING_PG_URL ?? "");
 assert.equal(url.hostname, "127.0.0.1", "loopback PostgreSQL only");
@@ -79,9 +81,6 @@ const request: Request = {
 };
 const open = () => Effect.void;
 
-type On = <A, E>(
-  effect: Effect.Effect<A, E, SqlClient.SqlClient>
-) => Effect.Effect<A, E>;
 const on =
   (context: Context.Context<SqlClient.SqlClient>): On =>
   (effect) =>
@@ -139,6 +138,17 @@ const main = Effect.scoped(
   Effect.gen(function* proofs() {
     const router = on(yield* Layer.build(pool("router")));
     const vault = on(yield* Layer.build(pool("vault")));
+
+    yield* proveManagedDrain(
+      router,
+      vault,
+      (accounts) =>
+        start(
+          router,
+          accounts.map((name) => route(name))
+        ),
+      request
+    );
 
     // The journal predicate: open and uncertain rows exclude, others do not.
     {
