@@ -2,7 +2,8 @@
 // a tab, the person signs in on LinkedIn's own page and presses Continue, and web-sessions checks
 // the tab by LinkedIn's description before it keeps the session. The stand-in's pages carry the
 // nav LinkedIn ships now, whose class names are build hashes, so only the server's answer to a
-// signed-in page tells a member from a visitor.
+// signed-in page tells a member from a visitor. Reconnect and the accounts added after the first
+// run the same way, each on a session of its own.
 import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
@@ -90,14 +91,30 @@ const person =
       })
     );
 
+/** The sign-in cookie LinkedIn set for an account's session, as web-sessions keeps it. */
+const sessionOf = (
+  sessions: ReturnType<typeof memorySessions>,
+  account: string
+) =>
+  sessions.kept
+    .get(`linkedin/${account}`)
+    ?.cookies.find((c) => c.name === "li_at")?.value;
+
+/** How one sign-in goes: what the person does in its tab, and whether it replaces a session. */
+interface SignInAs {
+  readonly submits?: boolean;
+  readonly confirmed?: boolean;
+  readonly again?: true;
+}
+
 /**
- * LinkedIn registered by its worker, an account signed in by the person as connect starts it, and
- * the account's state once the sign-in has ended. One engine's state, seen by each worker in turn.
+ * LinkedIn registered by its worker on one engine's state, seen by each worker in turn: `signIn`
+ * signs an account in as connect starts it (Connect, then Add another LinkedIn account, each with
+ * the name the person typed) and answers the account once that sign-in, by its id, has ended.
  */
-const signedInByPerson = async (
-  submits: boolean,
+const linkedInOn = async (
   origin = site.origin,
-  { confirmed = true, failedFetch = false, brokenBrowser = false } = {}
+  { failedFetch = false, brokenBrowser = false } = {}
 ) => {
   const browser = fakeBrowser({
     send: async (url, init) => {
@@ -114,7 +131,6 @@ const signedInByPerson = async (
       return await fetch(url, init);
     },
   });
-  browser.person = person(submits, confirmed);
   const state = memoryState();
   const sessions = memorySessions();
   const secrets = fakeSecrets(new Map());
@@ -148,26 +164,62 @@ const signedInByPerson = async (
   await as(manifest.name)(
     call(register, { ...describeLinkedIn(250), origins: [origin] })
   );
-  return await as("connect")(
-    Effect.gen(function* signsIn() {
-      const started = yield* call(signIn, {
-        account: "main",
-        site: "linkedin",
-      });
-      assert.equal(started.state, "signing_in");
-      const seen = yield* until(
-        "the person's sign-in to end",
-        call(listAccounts, { site: "linkedin" }),
-        (found) => found.accounts.some((a) => a.state !== "signing_in")
-      );
-      const account = seen.accounts.find((a) => a.account === "main");
-      assert.equal(
-        sessions.kept.has("linkedin/main"),
-        account?.state === "connected"
-      );
-      return account;
-    })
-  );
+  const list = async () =>
+    await as("connect")(call(listAccounts, { site: "linkedin" }));
+  const signInAs = async (
+    account: string,
+    { submits = true, confirmed = true, again }: SignInAs = {}
+  ) => {
+    browser.person = person(submits, confirmed);
+    const had = sessionOf(sessions, account);
+    return await as("connect")(
+      Effect.gen(function* signsIn() {
+        const input: typeof signIn.input.Type = { account, site: "linkedin" };
+        const started = yield* call(
+          signIn,
+          again === true ? { ...input, again } : input
+        );
+        assert.equal(started.state, "signing_in");
+        assert.ok(started.sign_in_id !== undefined);
+        const seen = yield* until(
+          `${account}'s sign-in to end`,
+          call(listAccounts, { site: "linkedin" }),
+          (found) =>
+            found.accounts.some(
+              (a) =>
+                a.account === account &&
+                a.sign_ins?.some((s) => s.id === started.sign_in_id) === true
+            )
+        );
+        const found = seen.accounts.find((a) => a.account === account);
+        // A session is kept once the person connected; one that does not connect saves none,
+        // so an account signed in before keeps the session it had.
+        assert.equal(
+          sessionOf(sessions, account) !== undefined,
+          found?.state === "connected" || had !== undefined
+        );
+        if (found?.state !== "connected") {
+          assert.equal(sessionOf(sessions, account), had);
+        }
+        return found;
+      })
+    );
+  };
+  return { list, sessions, signIn: signInAs };
+};
+
+/** The first account, signed in by the person as connect starts it, once its sign-in ended. */
+const signedInByPerson = async (
+  submits: boolean,
+  origin = site.origin,
+  {
+    confirmed = true,
+    failedFetch = false,
+    brokenBrowser = false,
+  }: SignInAs & { failedFetch?: boolean; brokenBrowser?: boolean } = {}
+) => {
+  const linkedIn = await linkedInOn(origin, { brokenBrowser, failedFetch });
+  return await linkedIn.signIn("main", { confirmed, submits });
 };
 
 test("a person who signs in on LinkedIn and presses Continue leaves the account connected", async () => {
@@ -263,4 +315,74 @@ test("a browser failure after submitting the form reports a server problem witho
   });
   assert.equal(account?.why, "sign_in_unavailable");
   assert.doesNotMatch(JSON.stringify(account), /private browser failure/u);
+});
+
+test("Reconnect replaces a connected account's session, and only when the person asks for it", async () => {
+  const linkedIn = await linkedInOn();
+  const signedIn = await linkedIn.signIn("main");
+  assert.equal(signedIn?.state, "connected");
+  const first = sessionOf(linkedIn.sessions, "main");
+  assert.ok(first !== undefined);
+  await assert.rejects(linkedIn.signIn("main"), { _tag: "NotAllowed" });
+  assert.equal(sessionOf(linkedIn.sessions, "main"), first);
+  const again = await linkedIn.signIn("main", { again: true });
+  assert.equal(again?.state, "connected", again?.why);
+  const second = sessionOf(linkedIn.sessions, "main");
+  assert.ok(second !== undefined);
+  assert.notEqual(second, first);
+});
+
+test("each account added keeps its own session, and Reconnect of one leaves the others as they are", async () => {
+  const linkedIn = await linkedInOn();
+  const names = ["main", "work", "recruiting"];
+  // One after another, as the person presses Connect, then Add another LinkedIn account twice.
+  const added = [
+    await linkedIn.signIn("main"),
+    await linkedIn.signIn("work"),
+    await linkedIn.signIn("recruiting"),
+  ];
+  assert.deepEqual(
+    added.map((a) => a?.state),
+    ["connected", "connected", "connected"]
+  );
+  const before = names.map((name) => sessionOf(linkedIn.sessions, name));
+  assert.equal(new Set(before).size, names.length);
+
+  const work = await linkedIn.signIn("work", { again: true });
+  assert.equal(work?.state, "connected", work?.why);
+  const recruiting = await linkedIn.signIn("recruiting", {
+    again: true,
+    submits: false,
+  });
+  assert.equal(recruiting?.why, "signed_out");
+
+  const after = names.map((name) => sessionOf(linkedIn.sessions, name));
+  // main untouched; work on its new session; recruiting, whose Reconnect was not finished, still
+  // holding the one it had, which web-sessions refuses to use until the person signs in again.
+  assert.equal(after[0], before[0]);
+  assert.notEqual(after[1], before[1]);
+  assert.equal(after[2], before[2]);
+  const listed = await linkedIn.list();
+  assert.deepEqual(
+    Object.fromEntries(listed.accounts.map((a) => [a.account, a.state])),
+    { main: "connected", recruiting: "needs_person", work: "connected" }
+  );
+});
+
+test("a hundred accounts signed in side by side each keep a session of their own", async () => {
+  const linkedIn = await linkedInOn();
+  const names = Array.from({ length: 100 }, (_, i) =>
+    i === 0 ? "main" : `account-${i + 1}`
+  );
+  const signedIn = await Promise.all(
+    names.map(async (name) => await linkedIn.signIn(name))
+  );
+  assert.ok(signedIn.every((a) => a?.state === "connected"));
+  const kept = names.map((name) => sessionOf(linkedIn.sessions, name));
+  assert.equal(new Set(kept).size, names.length);
+  const listed = await linkedIn.list();
+  assert.equal(
+    listed.accounts.filter((a) => a.state === "connected").length,
+    names.length
+  );
 });
