@@ -188,9 +188,9 @@ const follow = (attempt: string) =>
   );
 
 /** A click starts once. Only the state read repeats, for as long as the page shows the code. */
-export const connectAws = consoleRuntime.fn<typeof startSignIn.input.Type>()(
+const connecting = consoleRuntime.fn<typeof startSignIn.input.Type>()(
   (input, get) =>
-    Effect.gen(function* connecting() {
+    Effect.gen(function* signingIn() {
       get.set(
         activeForm,
         input.again === true && input.account !== undefined
@@ -207,7 +207,7 @@ export const connectAws = consoleRuntime.fn<typeof startSignIn.input.Type>()(
       }
       return result;
     }).pipe(
-      // A failed or interrupted read ends the attempt too, so its code never stays on the page.
+      // A failed read ends the attempt too, so its code never stays on the page.
       Effect.ensuring(
         Effect.sync(() => {
           get.set(challenge, undefined);
@@ -216,8 +216,25 @@ export const connectAws = consoleRuntime.fn<typeof startSignIn.input.Type>()(
     )
 );
 
+// An interrupted run's atom context is gone before its finalizers run, so a new submit or a reset
+// drops the shown code here, before the run it replaces is stopped.
+export const connectAws = Atom.writable(
+  (get) => get(connecting),
+  (
+    ctx,
+    value:
+      | typeof startSignIn.input.Type
+      | typeof Atom.Reset
+      | typeof Atom.Interrupt
+  ) => {
+    Atom.batch(() => {
+      ctx.set(challenge, undefined);
+      ctx.set(connecting, value);
+    });
+  }
+);
+
 export const dismissSignIn = Atom.fnSync<undefined>()((_input, get) => {
   get.set(connectAws, Atom.Reset);
-  get.set(challenge, undefined);
   get.set(activeForm, undefined);
 });
