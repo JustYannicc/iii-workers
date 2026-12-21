@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 )
 
@@ -39,7 +40,7 @@ type slot struct {
 	meter meteredProvider
 	account
 	gate      activity
-	pending   *login
+	pending   atomic.Pointer[login]
 	vault     *vault
 	transport http.RoundTripper
 	reading   reading

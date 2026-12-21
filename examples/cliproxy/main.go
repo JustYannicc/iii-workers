@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -189,6 +190,14 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/sign-in/pending":
+		if in.Session == "" && in.Callback == "" {
+			if pending, e := a.signInPending(); e == nil {
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]bool{"pending": pending})
+				return
+			}
+		}
 	case "/enroll":
 		if in.Callback == "" && a.enroll(r.Context(), in.Session) == nil {
 			w.WriteHeader(204)
@@ -201,13 +210,32 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(map[string]string{"url": link})
 			return
 		}
+		w.WriteHeader(signInStatus(e))
+		return
 	case "/complete":
-		if a.complete(r.Context(), in.Session, in.Callback) == nil {
+		e := a.complete(r.Context(), in.Session, in.Callback)
+		if e == nil {
 			w.WriteHeader(204)
 			return
 		}
+		w.WriteHeader(signInStatus(e))
+		return
 	}
 	w.WriteHeader(403)
+}
+
+// A refused sign-in step answers with an empty body. 409: nothing was
+// written. 502: the vault may hold a credential nobody confirmed, so the slot
+// needs reconciliation before anyone signs it in again. 403: the slot or the
+// request is not one this command signs in.
+func signInStatus(err error) int {
+	switch {
+	case errors.Is(err, blocked):
+		return http.StatusConflict
+	case errors.Is(err, unconfirmed):
+		return http.StatusBadGateway
+	}
+	return http.StatusForbidden
 }
 
 func run() error {

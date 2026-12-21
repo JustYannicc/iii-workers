@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -68,17 +70,37 @@ func (a *slot) refresh(ctx context.Context, c credential) (credential, error) {
 var digest = regexp.MustCompile("^[0-9a-f]{64}$")
 var authCode = regexp.MustCompile("^[A-Za-z0-9._~-]{1,1000}$")
 
+// A sign-in step refused with nothing written: another binding's sign-in,
+// a running credential change or an unresolved record holds the slot, or the
+// binding, state or callback did not match. The pending sign-in, if any, is
+// left as it was unless the step had already spent it.
+var blocked = errors.New("blocked")
+
+// The provider issued a credential and the vault write that should have
+// stored it failed or went unanswered, so the record may or may not hold it.
+var unconfirmed = errors.New("unconfirmed")
+
+func sameBinding(p *login, session string) bool {
+	return subtle.ConstantTimeCompare([]byte(p.session), []byte(session)) == 1
+}
+
+// start offers one sign-in per slot. Another binding's unexpired sign-in
+// holds the slot; the same binding replaces its own, so a lost reply never
+// locks out the administrator who started it.
 func (a *slot) start(ctx context.Context, session string) (string, error) {
-	if !a.gate.enter(ctx, true) {
-		return "", unavailable
-	}
-	defer a.gate.leave()
 	if a.meter != nil || !a.supported() || !digest.MatchString(session) {
 		return "", unavailable
 	}
+	if !a.gate.enter(ctx, true) {
+		return "", blocked
+	}
+	defer a.gate.leave()
+	if held := a.pending.Load(); held != nil && time.Now().Before(held.until) && !sameBinding(held, session) {
+		return "", blocked
+	}
 	version, current, err := a.read(ctx)
 	if err != nil || version != "empty" && (current.Access == "" || current.Refresh == "") {
-		return "", unavailable
+		return "", blocked
 	}
 	nonce := make([]byte, 32)
 	rand.Read(nonce)
@@ -87,7 +109,7 @@ func (a *slot) start(ctx context.Context, session string) (string, error) {
 	if a.Provider == "codex" {
 		pkce, e := codex.GeneratePKCECodes()
 		if e != nil {
-			return "", unavailable
+			return "", blocked
 		}
 		client := sdk.NewCodexGrantClient(nil, "", a.grants())
 		link, err = client.GenerateAuthURL(p.state, pkce)
@@ -101,7 +123,7 @@ func (a *slot) start(ctx context.Context, session string) (string, error) {
 	} else {
 		pkce, e := claude.GeneratePKCECodes()
 		if e != nil {
-			return "", unavailable
+			return "", blocked
 		}
 		client := sdk.NewClaudeGrantClient(nil, "", a.grants())
 		link, _, err = client.GenerateAuthURL(p.state, pkce)
@@ -114,18 +136,36 @@ func (a *slot) start(ctx context.Context, session string) (string, error) {
 		}
 	}
 	if err != nil {
-		return "", unavailable
+		return "", blocked
 	}
-	a.pending = p
+	a.pending.Store(p)
 	return link, nil
 }
 
+// signInPending reports whether a sign-in started and has neither completed
+// nor expired, or a sign-in step or credential change is running on the slot
+// now. It never waits for the slot, says nothing else about the login, and
+// reaches no provider or vault.
+func (a *slot) signInPending() (bool, error) {
+	if a.meter != nil || !a.supported() {
+		return false, unavailable
+	}
+	p := a.pending.Load()
+	return a.gate.busy() || p != nil && time.Now().Before(p.until), nil
+}
+
+// complete finishes the sign-in its binding started. A refusal on the
+// binding, state or callback, or while the slot is held, leaves the pending
+// sign-in as it was; once those match, the sign-in is spent whatever follows.
 func (a *slot) complete(ctx context.Context, session, callback string) error {
-	if !a.gate.enter(ctx, true) {
+	if a.meter != nil || !a.supported() {
 		return unavailable
 	}
+	if !a.gate.enter(ctx, true) {
+		return blocked
+	}
 	defer a.gate.leave()
-	p := a.pending
+	p := a.pending.Load()
 	redirect := codex.RedirectURI
 	if a.Provider == "claude" {
 		redirect = claude.RedirectURI
@@ -134,24 +174,27 @@ func (a *slot) complete(ctx context.Context, session, callback string) error {
 	params, err := url.ParseQuery(query)
 	code, embedded, hasState := strings.Cut(params.Get("code"), "#")
 	if hasState && (a.Provider != "claude" || embedded != params.Get("state")) {
-		return unavailable
+		return blocked
 	}
 	// Reject conflicting state,
 	// duplicates and ambiguous encodings before handing anything to the SDK.
-	if !ok || err != nil || p == nil || p.session != session || !time.Now().Before(p.until) ||
+	if !ok || err != nil || p == nil || !sameBinding(p, session) || !time.Now().Before(p.until) ||
 		len(params) != 2 || len(params["state"]) != 1 || len(params["code"]) != 1 ||
 		params.Get("state") != p.state || !authCode.MatchString(code) || strings.Contains(query, "#") {
-		return unavailable
+		return blocked
 	}
-	a.pending = nil
+	a.pending.Store(nil)
 	raw, old, err := a.read(ctx)
 	if err != nil || raw != p.version || !time.Now().Before(p.until) {
-		return unavailable
+		return blocked
 	}
 	fresh, err := p.exchange(ctx, code)
 	if err != nil {
-		return unavailable
+		return blocked
 	}
-	_, err = a.commit(ctx, raw, old, fresh, signIn)
+	// A credential that fails commit's checks is never sent to the vault.
+	if _, err = a.commit(ctx, raw, old, fresh, signIn); err != nil && !errors.Is(err, unconfirmed) {
+		return blocked
+	}
 	return err
 }

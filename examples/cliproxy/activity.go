@@ -61,3 +61,10 @@ func (g *activity) leave() {
 	close(g.done)
 	g.done = nil
 }
+
+// busy reports, without waiting, whether a credential change holds the slot.
+func (g *activity) busy() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.changing
+}
