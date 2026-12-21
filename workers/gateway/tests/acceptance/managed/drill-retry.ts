@@ -141,7 +141,10 @@ const crashRecovery = async (
     onChunk: (number) => {
       if (number === 2 && killedAt === 0) {
         killedAt = Date.now();
-        owner.process.signal("SIGKILL");
+        if (!owner.writer.kill()) {
+          killed.reject(new Error("Failed to kill streaming writer"));
+          return;
+        }
         killed.resolve(undefined);
       }
     },

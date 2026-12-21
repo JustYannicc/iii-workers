@@ -19,6 +19,7 @@ import { grantDrill } from "./drill-grant.ts";
 import { leaseDrill } from "./drill-lease.ts";
 import { logical } from "./drill-lib.ts";
 import { personalDrill } from "./drill-personal.ts";
+import { renewalDrill } from "./drill-renewal.ts";
 import { retryDrill } from "./drill-retry.ts";
 import { swapDrill } from "./drill-swap.ts";
 import { teamDrill } from "./drill-team.ts";
@@ -63,6 +64,7 @@ export const drills = {
   d5: retryDrill,
   d5b: leaseDrill,
   grant: grantDrill,
+  renewal: renewalDrill,
   drain: drainDrill,
   admin: adminDrill,
 };
@@ -112,6 +114,24 @@ const finish = (
   return { inspection, clean, result };
 };
 
+const checkWriters = (
+  run: Run | undefined,
+  exits: Awaited<ReturnType<typeof stopAll>>
+) => {
+  if (run) {
+    run.check("at least one Pools process ran", run.instances.length > 0);
+    for (const { process: child, writer } of run.instances) {
+      const exit = exits[`${child.name}#${child.pid}`];
+      const result = exit && writer.verdict(exit);
+      run.check(
+        `${child.name} exit and operator snapshot`,
+        result?.pass === true,
+        result
+      );
+    }
+  }
+};
+
 const runDrill = async (
   name: keyof typeof drills,
   evidence: string,
@@ -149,6 +169,7 @@ const runDrill = async (
   }
   try {
     exits = await stopAll();
+    checkWriters(run, exits);
     await run?.collect();
   } catch (error) {
     record(
@@ -169,7 +190,8 @@ const runDrill = async (
     engine: run?.engine,
     postgres: run?.cluster.version,
     access: run?.access.kind,
-    peer: "isolated test entry accepts every peer",
+    peer: "synthetic host on a private socket",
+    writer: "workers/pools/src/index.ts",
     entry: "direct managed socket, except the ordinary personal Gateway in d3",
     assertions: run?.assertions,
     detail,

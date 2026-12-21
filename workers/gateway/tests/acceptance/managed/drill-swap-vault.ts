@@ -28,19 +28,53 @@ export const swapCredential = async (
   socket: string,
   account: string,
   expected: string,
-  value: string
+  value: string,
+  step?: "claim" | "commit"
+) =>
+  await vaultRequest(
+    run.files.proxyKey,
+    socket,
+    account,
+    expected,
+    value,
+    step
+      ? { "x-pool-operation": "refresh", "x-pool-step": step }
+      : { "x-pool-operation": "account.sign_in" }
+  );
+
+export const vaultRequest = async (
+  key: string,
+  socket: string,
+  account: string,
+  expected: string,
+  value: string,
+  headers: Record<string, string>
+) =>
+  await postSocket(
+    path.join(path.dirname(socket), "vault.sock"),
+    "/vault",
+    key,
+    headers,
+    { account, expected, value }
+  );
+
+export const postSocket = async (
+  socketPath: string,
+  route: string,
+  key: string,
+  headers: Record<string, string>,
+  body: Record<string, string>
 ): Promise<VaultAnswer> => {
   const reply = Promise.withResolvers<VaultAnswer>();
-  const socketPath = path.join(path.dirname(socket), "vault.sock");
   const req = request(
     {
       socketPath,
       method: "POST",
-      path: "/vault",
+      path: route,
       headers: {
-        authorization: `Bearer ${run.files.proxyKey}`,
+        authorization: `Bearer ${key}`,
         "content-type": "application/json",
-        "x-pool-operation": "account.sign_in",
+        ...headers,
       },
       timeout: 15_000,
     },
@@ -66,7 +100,7 @@ export const swapCredential = async (
   req.on("error", (error) => {
     reply.reject(error);
   });
-  req.end(JSON.stringify({ account, expected, value }));
+  req.end(JSON.stringify(body));
   return await reply.promise;
 };
 
