@@ -103,6 +103,7 @@ const arrange = Effect.gen(function* register() {
 const exercise = async (
   scenario: (control: {
     finish: (time: string) => void;
+    timeout: (id: string, time: string) => void;
     starts: unknown[];
   }) => Effect.Effect<
     void,
@@ -181,8 +182,24 @@ const exercise = async (
       },
     ];
   };
+  // A tab that expires after another tab connected the account has its own
+  // result, but the keeper leaves the account and its check time alone.
+  const timeout = (id: string, time: string) => {
+    accounts = [
+      {
+        site,
+        account: "work",
+        state: "connected",
+        checked_at: time,
+        sign_ins: [
+          { id: "tab-1", state: "connected" },
+          { id, state: "needs_person", why: "sign_in_incomplete" },
+        ],
+      },
+    ];
+  };
   const exit = await run(
-    Effect.andThen(arrange, scenario({ finish, starts })).pipe(
+    Effect.andThen(arrange, scenario({ finish, starts, timeout })).pipe(
       Effect.provide(keeper),
       Effect.provideService(PinnedOwners, { [app]: site, [site]: site })
     )
@@ -311,6 +328,38 @@ test("a website belongs to the chosen app id through Continue, reconnect, rename
       assert.equal(kept.status, "connected");
       yield* removeAccountLive.handler(renamed);
       assert.ok(Option.isNone(yield* storedAccount(renamed)));
+    })
+  );
+});
+
+test("only the pending tab's timeout restores a website the keeper kept connected", async () => {
+  await exercise(({ finish, timeout }) =>
+    Effect.gen(function* lateTimeout() {
+      const checked = "2026-01-02T00:00:00Z";
+      yield* webSignInLive.handler(chosen);
+      yield* webContinueLive.handler(web);
+      yield* placeSession;
+      finish(checked);
+      yield* read();
+      const retry = yield* webSignInLive.handler({ ...web, again: true });
+      timeout("another-tab", checked);
+      yield* read();
+      yield* expectWaiting(retry.attempt, site);
+      assert.equal(
+        (yield* getAccountLive.handler(work)).web_accounts,
+        undefined
+      );
+      const listed = yield* listAccountsLive.handler({});
+      assert.ok(!JSON.stringify(listed).includes("tab-2"));
+      timeout("tab-2", checked);
+      yield* read();
+      assert.equal((yield* getAccountLive.handler(web)).status, "connected");
+      assert.deepEqual((yield* getAccountLive.handler(work)).web_accounts, {
+        shop: "work",
+      });
+      yield* expectEnded(retry.attempt, site, {
+        key: "web-accounts.reason.sign-in-incomplete",
+      });
     })
   );
 });

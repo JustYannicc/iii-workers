@@ -131,7 +131,10 @@ const RecordFields = {
       account_id: Schema.String,
     })
   ),
-  web_pending: Schema.optionalKey(Schema.Literal(true)),
+  // Keep the keeper's sign-in id until the reconnect ends. Older keepers give no id.
+  web_pending: Schema.optionalKey(
+    Schema.Union([Schema.Literal(true), Schema.String])
+  ),
   // For a web account: when connect first told a keeper where its session is kept. Until then
   // no state connects it, so a state read before an account was removed cannot connect the one
   // made under its name since.
@@ -1419,7 +1422,7 @@ const shown = (
   const turnedOn = Object.keys(onOf(record)).toSorted();
   const refusal = blockedSite(record, place, registered);
   const status =
-    refusal === undefined && record.web_pending !== true
+    refusal === undefined && record.web_pending === undefined
       ? record.status
       : "needs_sign_in";
   const visible = {

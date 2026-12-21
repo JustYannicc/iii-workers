@@ -1686,13 +1686,26 @@ const connectedTab = (id: string, checked: string) =>
     })
   );
 
-for (const { tab, duringWrite } of [
+const timedOutTab = () =>
+  applyWebState(
+    state("work", "connected", {
+      checked_at: "2026-01-02T00:00:00Z",
+      sign_ins: [
+        { id: "previous", state: "connected" },
+        { id: "current", state: "needs_person", why: "sign_in_incomplete" },
+      ],
+    })
+  );
+
+for (const { tab, duringWrite, timeout = false } of [
+  { tab: "previous", duringWrite: false, timeout: true },
   { tab: "previous", duringWrite: false },
   { tab: "current", duringWrite: false },
   { tab: "current", duringWrite: true },
 ]) {
   const when = duringWrite ? "during" : "after";
-  test(`a reconnect opens ${when} the write for the ${tab} tab`, async () => {
+  const outcome = timeout ? "times out" : "connects";
+  test(`a reconnect opens ${when} the write for the ${tab} tab and ${outcome}`, async () => {
     const opening = Effect.runSync(Deferred.make<true>());
     const answer = Effect.runSync(Deferred.make<true>());
     let pauseAfterWrite = false;
@@ -1746,9 +1759,18 @@ for (const { tab, duringWrite } of [
           yield* expectWaiting(attempt, network.id);
           const pending = yield* listAccountsLive.handler({});
           assert.equal(pending.accounts[0]?.status, "needs_sign_in");
-          yield* connectedTab("current", "2026-01-03T00:00:00Z");
+          yield* timeout
+            ? timedOutTab()
+            : connectedTab("current", "2026-01-03T00:00:00Z");
         }
-        yield* expectEnded(attempt, network.id, { account: "work" });
+        yield* expectEnded(
+          attempt,
+          network.id,
+          timeout
+            ? { key: "web-accounts.reason.sign-in-incomplete" }
+            : { account: "work" }
+        );
+
         const done = yield* listAccountsLive.handler({});
         assert.equal(done.accounts[0]?.status, "connected");
         const announced = world.events.length;

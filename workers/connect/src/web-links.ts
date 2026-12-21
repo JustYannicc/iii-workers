@@ -234,7 +234,7 @@ export const websitesOf = Effect.fnUntraced(function* websitesOf(
     if (
       matches.length === 1 &&
       only?.status === "connected" &&
-      only.web_pending !== true &&
+      only.web_pending === undefined &&
       (yield* sameOwner(web.id, app.id))
     ) {
       pairs.set(web.id, only.account);
