@@ -88,7 +88,15 @@ const drill = async (cluster: Cluster) => {
     grant.slice(grant.indexOf("DO $reader$"), grant.indexOf("COMMIT;"))
   );
   await assert.rejects(query("managed", "SELECT 1", "pool_restore"));
-  await admin("ALTER ROLE pool_restore LOGIN");
+  await admin(
+    readFileSync(
+      new URL(
+        "../../../packages/pool-restore/examples/enable-reader.sql",
+        import.meta.url
+      ),
+      "utf-8"
+    )
+  );
   await assert.rejects(
     query("managed", "DELETE FROM pool_leases", "pool_restore")
   );
@@ -136,7 +144,7 @@ const drill = async (cluster: Cluster) => {
       "POLICY",
       "EVIDENCE",
       ...(operation === "capture"
-        ? ["ACCESS", "TELEMETRY", "MANIFEST"]
+        ? ["ACCESS", "TELEMETRY", "MANIFEST", "TRANSFER"]
         : ["PIN"]),
     ];
     const result = spawnSync(
@@ -161,9 +169,13 @@ const drill = async (cluster: Cluster) => {
     if (expected === undefined) {
       assert.equal(result.stderr, "");
       if (operation === "capture") {
-        assert.match(result.stdout, /^captured [a-f0-9]{64}\n$/u);
+        assert.equal(result.stdout, "captured\n");
         assert.equal(statSync(file("EVIDENCE")).mode % 0o1000, 0o600);
-        save("PIN", result.stdout.slice(9).trim());
+        assert.equal(statSync(file("TRANSFER")).mode % 0o1000, 0o600);
+        const transfer = readFileSync(file("TRANSFER"), "utf-8");
+        assert.ok(/^[a-f0-9]{64}$/u.test(transfer));
+        save("PIN", transfer);
+        rmSync(file("TRANSFER"));
       } else {
         assert.equal(
           result.stdout,
@@ -189,6 +201,15 @@ const drill = async (cluster: Cluster) => {
       run("capture", "managed", "database_not_isolated");
     })
   );
+  await source("UPDATE watch_grant_attempts SET updated_at=9000000000000");
+  run("capture", "managed", "after_cutoff");
+  await source("UPDATE watch_grant_attempts SET updated_at=1");
+  await source(
+    "INSERT INTO pool_account_audit(id,pool,generation,account,operation,started_at) VALUES (gen_random_uuid(),'example',1,'test','refresh',clock_timestamp()+interval '1 hour')"
+  );
+  run("capture", "managed", "after_cutoff");
+  await source("DELETE FROM pool_account_audit");
+  fencedAtMs = Date.now();
   run("capture", "managed");
   const clone = async () => {
     await admin("DROP DATABASE IF EXISTS restored");
@@ -263,7 +284,7 @@ const drill = async (cluster: Cluster) => {
   await target("CREATE TABLE pool_leases(id integer)");
   run("check-telemetry", "restored", "lease_present");
   await clone();
-  await target("CREATE TABLE pool_admin_audit(id int)");
+  await target("CREATE TABLE pool_admin_audit(at timestamptz)");
   await target("ALTER TABLE pool_admin_audit OWNER TO pool_writer");
   await target("GRANT SELECT ON pool_admin_audit TO pool_restore");
   run("check", "restored", "managed_content_changed");

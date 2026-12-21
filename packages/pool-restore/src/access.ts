@@ -16,7 +16,7 @@ const credential = Schema.Struct({
   owner: id,
   parent: Schema.NullOr(id),
   digest: hex,
-  kind: Schema.Literals(["session", "short", "static", "tools"]),
+  kind: Schema.Literals(["session", "admin", "short", "static", "tools"]),
   issued: positive,
   expiresAt: positive,
 });
@@ -177,6 +177,9 @@ const validate = (snapshot: AccessSnapshot, cutoff: Cutoff) => {
         key.issued >= key.expiresAt
       ) {
         return true;
+      }
+      if (key.kind === "admin") {
+        return key.parent !== null || key.expiresAt - key.issued !== 900_000;
       }
       if (key.parent === null) {
         return key.kind !== "session";

@@ -84,11 +84,12 @@ const run = async (command: string) => {
       return problem;
     }
     try {
-      publish(JSON.stringify(evidence));
+      publish("EVIDENCE", JSON.stringify(evidence));
+      publish("TRANSFER", pin);
     } catch {
       return "cannot_save_evidence";
     }
-    console.log(`captured ${pin}`);
+    console.log("captured");
     return;
   }
   try {

@@ -1,7 +1,13 @@
-import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import {
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+  sign,
+} from "node:crypto";
 
 import { expect, it } from "vitest";
 
+import type { AccessSnapshot } from "../src/access.ts";
 import {
   capture,
   compareRestore,
@@ -123,4 +129,66 @@ it("requires the lease only for the full comparison", () => {
       900_002
     )
   ).toBe("invalid_snapshot");
+});
+
+it("accepts a signed-in administrator only as a short-lived root without children", () => {
+  const owner = randomUUID();
+  const admin = {
+    id: randomUUID(),
+    owner,
+    parent: null,
+    kind: "admin",
+    digest: fingerprint,
+    issued: 10,
+    expiresAt: 900_010,
+  };
+  const session = {
+    ...admin,
+    id: randomUUID(),
+    kind: "session",
+    digest: "d".repeat(64),
+  };
+  const child = { ...session, kind: "short", parent: admin.id };
+  const issue = (credentials: readonly (typeof admin | typeof child)[]) => {
+    const state = source.managed.snapshot;
+    const audit: AccessSnapshot["audit"] = [
+      state.audit[0],
+      ...credentials.map((key, index) => ({
+        action: `issue.${key.kind}`,
+        atMs: key.issued,
+        sequence: index + 2,
+        actor: owner,
+        target: key.id,
+      })),
+    ];
+    const document = JSON.stringify({
+      users: [
+        { id: owner, active: true, userName: "test", externalId: "test" },
+      ],
+      groups: [],
+      counters: [],
+      credentials,
+      revision: 1,
+    });
+    const snapshot = {
+      ...state,
+      audit,
+      lastSequence: audit.length,
+      counts: { ...state.counts, audit: audit.length },
+      directory: { ...state.directory, document },
+    };
+    const data = { ...source, managed: { ...source.managed, snapshot } };
+    const evidence = capture(rules, at, data, (issuer, message) =>
+      sign(null, Buffer.from(message), keys[issuer].privateKey).toString("hex")
+    );
+    return compareRestore(rules, cutoffId, evidence, data, "managed", 900_002);
+  };
+  expect(issue([admin])).toBeUndefined();
+  expect(() => issue([{ ...admin, expiresAt: 900_011 }])).toThrow(
+    "Invalid Access snapshot"
+  );
+  expect(() => issue([session, { ...admin, parent: session.id }])).toThrow(
+    "Invalid Access snapshot"
+  );
+  expect(() => issue([admin, child])).toThrow("Invalid Access snapshot");
 });

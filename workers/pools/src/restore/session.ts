@@ -9,6 +9,8 @@ export const reader = (database: string) =>
     const [row] = yield* sql<{ ok: boolean }>`SELECT
       current_database()=${database} AND session_user='pool_restore'
       AND current_user=session_user AND rolcanlogin
+      AND rolvaliduntil > clock_timestamp()
+      AND rolvaliduntil <= clock_timestamp() + interval '10 minutes'
       AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
       AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid OR roleid=r.oid)
       AND NOT EXISTS (SELECT FROM pg_database WHERE datname=current_database() AND datdba=r.oid)

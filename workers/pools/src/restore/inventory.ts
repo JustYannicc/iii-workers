@@ -77,7 +77,32 @@ const expected = (full: boolean, coverage: Coverage) => {
   return tables;
 };
 
-export const inventory = (full: boolean, coverage: Coverage) =>
+// Only observed times belong here. Lease expiry, retry dates, deadlines
+// and scheduled redemption can legitimately fall beyond the cutoff.
+const recorded = new Map([
+  ["public.watch_grant_attempts", "greatest(created_at,updated_at)"],
+  ["public.watch_grant_decisions", "recorded_at"],
+  [
+    "public.pool_account_audit",
+    "extract(epoch FROM greatest(started_at,resolved_at,reconciled_at))*1000",
+  ],
+  ["public.gateway_policy_audit", "extract(epoch FROM changed_at)*1000"],
+  ["public.pool_admin_audit", "extract(epoch FROM at)*1000"],
+  ["public.gateway_usage_takeovers", "quarter"],
+  ["public.ledger_evidence", "greatest(captured,fenced)"],
+  ["public.watch_readings", "at_ms"],
+  ["pool_watch.watch_availability", "greatest(at_ms,checked_at)"],
+  [
+    "pool_watch.watch_incidents",
+    "greatest(opened_at,updated_at,last_notified_at)",
+  ],
+  ["pool_watch.watch_signal_state", "last_at"],
+  ["pool_watch.watch_evaluation_clock", "at_ms"],
+  ["pool_watch.watch_inventory_publication", "issued"],
+  ["pool_watch.watch_outbox", "greatest(created_at,sent_at,failed_at)"],
+]);
+
+export const inventory = (full: boolean, coverage: Coverage, fence: number) =>
   Effect.gen(function* compareCatalog() {
     const sql = yield* SqlClient.SqlClient;
     const relations = yield* sql<{
@@ -118,12 +143,20 @@ export const inventory = (full: boolean, coverage: Coverage) =>
       const [row] = yield* sql.unsafe<{
         digest: string;
         empty: boolean;
-      }>(`SELECT
+        later: boolean;
+      }>(
+        `SELECT
         encode(sha256(int8send(count(*)) || coalesce(string_agg(h, ''::bytea ORDER BY h), ''::bytea)), 'hex') AS digest,
-        count(*) = 0 AS empty
-        FROM (SELECT sha256(record_send(t)) AS h FROM ${name} AS t) AS rows`);
+        count(*) = 0 AS empty, coalesce(max(observed) > $1::bigint,false) AS later
+        FROM (SELECT sha256(record_send(t)) AS h, ${recorded.get(name) ?? "NULL::bigint"} AS observed
+          FROM ${name} AS t) AS rows`,
+        [fence]
+      );
       if (!row) {
         return yield* Effect.fail("incomplete_read");
+      }
+      if (row.later) {
+        return yield* Effect.fail("after_cutoff");
       }
       if (
         !row.empty &&
