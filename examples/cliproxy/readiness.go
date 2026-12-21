@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 )
 
@@ -29,6 +30,10 @@ func (a *slot) readable(ctx context.Context, ticket string) bool {
 		return true
 	}
 	raw, activation, err := a.readRecord(ctx, ticket)
+	if errors.Is(err, foreign) {
+		// The vault answered and the key is right; only this slot is out.
+		return true
+	}
 	if err != nil {
 		return false
 	}

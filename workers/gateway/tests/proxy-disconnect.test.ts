@@ -51,6 +51,14 @@ test("a timed-out disconnect keeps routing closed until a confirmed new sign-in"
       yield* TestClock.adjust(drain.drainMs);
       assert.equal(yield* Fiber.join(clearing), "disconnecting");
       assert.equal(yield* audit.isAvailable(account), false);
+      // No renewal starts on a held slot, whoever asks: a request, an
+      // observer or the scheduled inventory pass all claim through here.
+      yield* Effect.flip(
+        audit.perform(account, "refresh", applied, {
+          step: "claim",
+          digest: "c".repeat(64),
+        })
+      );
       yield* router.finish(ticket, { kind: "never_dispatched" });
       yield* Effect.flip(audit.perform(account, "account.sign_in", applied));
       assert.equal(
