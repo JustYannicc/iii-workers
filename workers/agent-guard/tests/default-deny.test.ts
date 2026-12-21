@@ -190,6 +190,32 @@ test("a reviewed worker named with a version is trusted at that version only", (
   assert.equal(at(moved, "todoist::tasks::list").basis, "unclassified");
 });
 
+test.each([
+  fn("watch::status", "watch", { readOnly: true }),
+  fn("ledger::usage::report", "ledger", { readOnly: true }),
+  fn("ledger::evidence::put", "ledger", { onBehalf: "nobody_else" }),
+  fn("access::enrollment::daily", "access", { readOnly: true }),
+  fn("gateway::team::health", "gateway", { readOnly: true }),
+  fn("pools::status", "pools", { readOnly: true }),
+])(
+  "the default list denies $function_id before and after registration",
+  (entry) => {
+    const { function_id: functionId, worker } = entry;
+    for (const mode of ["list", "default_deny"] as const) {
+      for (const registry of [registryOf(), registryOf(entry)]) {
+        const policy = known({ mode, registry, reviewedWorkers: [worker] });
+        for (const namespace of [undefined, "default", "other"]) {
+          assert.deepEqual(decide(policy, { functionId, namespace }), {
+            basis: "list",
+            decision: "deny",
+            matched: functionId,
+          });
+        }
+      }
+    }
+  }
+);
+
 test("the default list denies Ledger maintenance and leaves reviewed status readable", () => {
   const maintain = "ledger::maintain";
   const statusId = "ledger::status";

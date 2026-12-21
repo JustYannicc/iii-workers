@@ -156,12 +156,32 @@
     "why": "Watch updates incidents and queues events. Only the schedule should start this check."
   },
   {
+    "glob": "watch::status",
+    "why": "Only the gateway reads shared provider availability and incidents from Watch."
+  },
+  {
     "glob": "*::workflow::sweep",
     "why": "A worker's durable-workflow sweep (iii-effect-workflow): it fires due clocks and replays stopped runs on the cron tick. Only the tick and the worker's own clocks call it."
   },
   {
     "glob": "ledger::maintain",
     "why": "Ledger deletes expired usage records and refreshes price snapshots on its own schedule."
+  },
+  {
+    "glob": "ledger::usage::report",
+    "why": "Only the gateway may read pooled token totals for the team dashboard."
+  },
+  {
+    "glob": "ledger::evidence::put",
+    "why": "Only the pools worker's issuer submits signed hourly captures to Ledger."
+  },
+  {
+    "glob": "access::enrollment::daily",
+    "why": "Only Ledger reads daily pool headcounts to prepare usage reports."
+  },
+  {
+    "glob": "pools::status",
+    "why": "The gateway polls this control read to stop requests when the pool is unavailable."
   },
   {
     "glob": "connect::request",
@@ -482,6 +502,10 @@
   {
     "glob": "gateway::caps::list",
     "why": "The list reveals every client label, daily allowance and spending."
+  },
+  {
+    "glob": "gateway::team::health",
+    "why": "Only the gateway's console page reads the team's shared health report."
   },
   {
     "glob": "gateway::history::sync",
