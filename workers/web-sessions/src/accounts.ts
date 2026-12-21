@@ -3,7 +3,7 @@
 // Which account a call means and whether it may run is account-of.ts.
 import { Cause, Effect, Exit, Option, Predicate, Semaphore } from "effect";
 
-import { markConnected, turnOf } from "./account-of.ts";
+import { markConnected, ownRecord, turnOf } from "./account-of.ts";
 import type { Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
@@ -11,7 +11,6 @@ import { openTab } from "./gate.ts";
 import { loginAllowed } from "./logins.ts";
 import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
-import { stillCurrent } from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
 import { boundTo, differs, empty, rebased, strayHosts } from "./saved.ts";
 import { capture, needsPerson, restore } from "./session.ts";
@@ -148,7 +147,8 @@ const saveIfCurrent = (
   finished?: SignInFinished
 ) =>
   Effect.gen(function* finish() {
-    if (!(yield* stillCurrent(rec))) {
+    const current = yield* ownRecord(rec, "save");
+    if (Option.isNone(current)) {
       return yield* new SiteUnavailable({
         site: site.id,
         reason: "The account changed during sign-in.",
@@ -157,7 +157,7 @@ const saveIfCurrent = (
     yield* persist(site, rec.account, before, saved, signIn);
     if (signIn) {
       forgetTokens(site.id, rec.account);
-      yield* markConnected(rec, finished);
+      yield* markConnected(rec, { expected: current.value, finished });
     }
   }).pipe(withSessionLock(site.id, rec.account));
 

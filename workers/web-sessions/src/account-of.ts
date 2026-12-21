@@ -81,7 +81,7 @@ export const usable = (
     return Effect.fail(
       new SiteUnavailable({
         site: site.id,
-        reason: "Sign-in is still in progress.",
+        reason: "Sign-in has not finished. Check the account or sign in again.",
       })
     );
   }
@@ -176,10 +176,14 @@ export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
 
 // What each account's last connect replaced, and with what: a call whose renewal connected its
 // account again may still mark it, though the record the call read is no longer stored.
-const reconnected = new Map<string, { from: Account; to: Account }>();
+const reconnected = new Map<
+  string,
+  { from: Account; to: Account; rechecked: boolean }
+>();
 
-/** The stored record when it is still `rec`, or what `rec`'s own reconnect left; else none. */
-const ownRecord = (rec: Account) =>
+// A renewal can span a successful check of the same connected account. Only a check
+// can bridge that gap for a save. A completed sign-in may also differ only in checked_at.
+export const ownRecord = (rec: Account, use: "save" | "mark" = "mark") =>
   findAccount(rec.site, rec.account).pipe(
     Effect.map(
       Option.filter((current) => {
@@ -189,6 +193,7 @@ const ownRecord = (rec: Account) =>
         const last = reconnected.get(accountKey(rec.site, rec.account));
         return (
           last !== undefined &&
+          (use === "mark" || last.rechecked) &&
           sameAccount(last.from, rec) &&
           sameAccount(last.to, current)
         );
@@ -196,15 +201,30 @@ const ownRecord = (rec: Account) =>
     )
   );
 
-export const markConnected = (rec: Account, finished?: SignInFinished) =>
+export const markConnected = (
+  rec: Account,
+  options: {
+    check?: boolean;
+    expected?: Account;
+    finished?: SignInFinished | undefined;
+  } = {}
+) =>
   Effect.gen(function* connect() {
     const next: Account = {
       ...withoutReason(rec),
       checked_at: yield* now,
       state: "connected",
     };
-    yield* saveAccount(next, Option.some(rec), finished);
-    reconnected.set(accountKey(rec.site, rec.account), { from: rec, to: next });
+    yield* saveAccount(
+      next,
+      Option.some(options.expected ?? rec),
+      options.finished
+    );
+    reconnected.set(accountKey(rec.site, rec.account), {
+      from: rec,
+      to: next,
+      rechecked: options.check === true && rec.state === "connected",
+    });
   });
 
 /** The saved session, or NeedsPerson when there is none. */
