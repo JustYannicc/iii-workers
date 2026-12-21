@@ -112,7 +112,11 @@ export const claudePlan = (
   if ("reason" in usage) {
     return decline(usage);
   }
-  const weeklyLimits = now.slots.map(() => limit);
+  const supply = {
+    healthy: now.slots.length,
+    healthyModels: now.slots.map((slot) => new Set(slot.models)),
+    weeklyLimits: now.slots.map(() => limit),
+  };
   const periods = current.periods.map((period, i) => {
     const range = ranges[i];
     const data = usage.weeks[i];
@@ -127,7 +131,7 @@ export const claudePlan = (
       {
         ...period,
         ...data,
-        weeklyLimits,
+        ...supply,
         incomparable: false,
         resetsAmbiguous: false,
       },
@@ -140,7 +144,7 @@ export const claudePlan = (
     incomparable: false,
     resetsAmbiguous: false,
     unknownLimit: false,
-    weeklyLimits,
+    ...supply,
     weeklyCapacityPerAccount: limit,
     weeklyByAccount: new Map(now.slots.map((s) => [s.account, [limit]])),
   };

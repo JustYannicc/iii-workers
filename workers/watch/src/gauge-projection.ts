@@ -1,6 +1,7 @@
 import type { Gauge, Gauges } from "health-contract/gauges";
 
 import { cycleStart } from "./calendar.ts";
+import { compactCapture } from "./capture-format.ts";
 import { currentCapacity } from "./projection.ts";
 import type {
   ProjectionInput,
@@ -109,6 +110,12 @@ const observation = (
     return { provider, state: "waiting", observedAt: null };
   }
   const routes = inventoryNow.routes.filter((r) => r.provider === provider);
+  // Named Claude counters can be measured on a healthy sibling route.
+  // The planner separately verifies the full shared layout and eligibility.
+  const active =
+    provider === "claude" && compactCapture(inventoryNow)
+      ? new Set(routes.filter((r) => r.healthy).map((r) => r.account))
+      : undefined;
   const unsupported =
     inventoryNow.unmeasured?.find((row) => row.provider === provider)?.slots ??
     0;
@@ -120,7 +127,7 @@ const observation = (
       (r) =>
         r.unavailable === true ||
         !r.connected ||
-        !r.healthy ||
+        (!r.healthy && active?.has(r.account) !== true) ||
         !r.windows.length
     )
   ) {

@@ -18,7 +18,7 @@ const now = start + 4 * week;
 const models = ["opus", "sonnet"];
 // A hidden weekly debit in minute 10,080 is gone before sampling.
 // The uninterrupted five-hour counter still sees its own 320 points.
-const historyFor = () => {
+const historyFor = (disabled?: string) => {
   const cache: LayoutCache = new Map();
   return Array.from({ length: (4 * week) / minute + 1 }, (_, i) => {
     const at = start + i * minute;
@@ -37,7 +37,10 @@ const historyFor = () => {
     ];
     return sample(
       at,
-      models.map((m) => route(at, amounts, "a", m)),
+      models.map((m) => ({
+        ...route(at, amounts, "a", m),
+        healthy: m !== disabled,
+      })),
       cache
     );
   });
@@ -221,3 +224,34 @@ test("a withheld two-counter plan cannot report a zero baseline for unknown dema
   assert.equal(row.peakGap, null);
   assert.equal(row.weeklyGap, null);
 });
+
+test.each(models)(
+  "the usable peer of an unhealthy %s route sizes one set of counters",
+  (disabled) => {
+    const evidence = { ...source, history: historyFor(disabled) };
+    const plan = prepareCapacity(evidence, [], false);
+    const [provider] = plan.request.providers;
+    assert.ok(provider);
+    assert.equal(provider.paid, 1);
+    assert.equal(provider.healthy, 1);
+    assert.deepEqual(provider.weeklyLimits, [limit]);
+    const active = models.filter((m) => m !== disabled);
+    assert.deepEqual(provider.healthyModels, [new Set(active)]);
+    for (const period of provider.periods) {
+      assert.equal(period.burn, 5040);
+      assert.equal(Math.max(...period.peaks.map((p) => p.demand)), 7560);
+      assert.ok(
+        period.peaks.every(
+          (p) => p.models?.length === 1 && p.models[0] === active[0]
+        )
+      );
+    }
+    const row = projectCapacity(plan.request, plan.verify).stages[0]
+      ?.providers[0];
+    assert.equal(row?.quality, "ready");
+    assert.equal(row.required, 1);
+    const [gauge] = gaugeView(prepareCapacity(evidence, [], true)).providers;
+    assert.ok(gauge?.state === "ready");
+    assert.equal(gauge.sparePercent, 24);
+  }
+);
