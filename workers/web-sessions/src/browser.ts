@@ -82,7 +82,8 @@ type Run<A> = Effect.Effect<A, BrowserFailed>;
 export interface Tab {
   /** The tab's id at the browser worker. Never leaves web-sessions but for a person's sign-in. */
   readonly id: string;
-  readonly go: (url: string) => Run<string>;
+  /** Only a completed navigation can establish the destination for a document check. */
+  readonly go: (url: string, mode?: "document") => Run<string>;
   readonly locate: (
     target: Target,
     select: boolean
@@ -106,8 +107,10 @@ export interface Tab {
     body: unknown,
     options?: FetchOptions
   ) => Run<Answer>;
+  /** Inspect immediately, or wait for the document and read its navigation status. */
   readonly probe: (
-    checks: Readonly<Record<string, readonly string[]>>
+    checks: Readonly<Record<string, readonly string[]>>,
+    mode?: "document"
   ) => Run<Probe>;
   /**
    * What the first element matching `css` is as a form field: its tag, its type, and where its

@@ -178,13 +178,14 @@ return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after
  * web-sessions tells signed in, a second factor, a captcha or a sign-in form apart.
  */
 export const probe = (
-  checks: Readonly<Record<string, readonly string[]>>
+  checks: Readonly<Record<string, readonly string[]>>,
+  mode?: "document"
 ): string =>
   withArgs(
-    { checks },
+    { checks, inspectDocument: mode === "document" },
     `${FIND}
-// A navigation can return before the new document has finished loading.
-if (document.readyState !== "complete") {
+// Only a document check waits for completion, within the browser worker's execution timeout.
+if (args.inspectDocument && document.readyState !== "complete") {
   await new Promise((resolve) => {
     const ready = () => {
       if (document.readyState !== "complete") return;
@@ -197,6 +198,7 @@ if (document.readyState !== "complete") {
 const matched = Object.entries(args.checks)
   .filter(([, list]) => list.some((css) => { try { return find({ css }) !== null; } catch { return false; } }))
   .map(([name]) => name);
+if (!args.inspectDocument) return { path: location.pathname, origin: location.origin, matched, status: 0 };
 const navigation = performance.getEntriesByType("navigation")[0];
 // This document's status, kept when the page rewrites its query or fragment in place.
 const loaded = (() => { try { return new URL(navigation?.name ?? ""); } catch { return null; } })();

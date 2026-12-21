@@ -166,7 +166,7 @@ for (const [kind, entry, status] of [
   ],
 ] as const) {
   test(`a probe reports only this document's status (${kind})`, async () => {
-    const observed = await runOn(page, probe({}), {
+    const observed = await runOn(page, probe({}, "document"), {
       document: { readyState: "complete" },
       location,
       performance: {
@@ -187,7 +187,7 @@ test("a probe waits for document completion before reading the navigation", asyn
   let readyState = "interactive";
   Object.defineProperty(document, "readyState", { get: () => readyState });
   const reads: string[] = [];
-  const observed = runOn(page, probe({}), {
+  const observed = runOn(page, probe({}, "document"), {
     document,
     location,
     performance: {
@@ -201,4 +201,21 @@ test("a probe waits for document completion before reading the navigation", asyn
   document.dispatchEvent(new Event("readystatechange"));
   await observed;
   assert.deepEqual(reads, ["complete"]);
+});
+
+test("a regular probe can see a page while it is still loading", async () => {
+  const observed = await runOn(page, probe({}), {
+    document: {
+      readyState: "loading",
+      addEventListener: () =>
+        assert.fail("ordinary probes must not wait for load"),
+    },
+    location,
+  });
+  assert.deepEqual(observed, {
+    origin: location.origin,
+    path: location.pathname,
+    matched: [],
+    status: 0,
+  });
 });
