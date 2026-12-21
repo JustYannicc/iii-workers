@@ -9,6 +9,7 @@ import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import type { databaseInMemory } from "iii-effect-adapters/testing/database";
 import type { Route } from "pool-routing";
 
+import type { proxyClient } from "../src/proxy/client.ts";
 import { routerWithStore, RoutingError } from "../src/routing/router.ts";
 import { authorization } from "../src/team/dispatch.ts";
 import type { Refusal } from "../src/team/transport.ts";
@@ -78,6 +79,7 @@ export const fixture = (
   controls?: {
     fresh: (calls: readonly (string | Refusal)[]) => boolean;
     response?: () => Response;
+    dispatch?: ReturnType<typeof proxyClient>["dispatch"];
     admissionCaller?: string;
     onSettlement?: (owner: string | undefined) => void;
   }
@@ -242,8 +244,11 @@ export const fixture = (
         }),
     },
     proxy: {
-      dispatch: async () => {
+      dispatch: async (...args) => {
         await record("proxy");
+        if (controls?.dispatch) {
+          return await controls.dispatch(...args);
+        }
         if (controls?.response) {
           return controls.response();
         }

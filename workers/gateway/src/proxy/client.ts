@@ -116,6 +116,15 @@ const signInReply = async (response: Response) => {
 };
 
 const unavailable = () => new Error("The private proxy is unavailable.");
+// Only the freshness guard can prove that no headers or body were queued.
+const ProxySendBlockedError = Data.TaggedError("ProxySendBlockedError");
+const blockedBeforeSend = () =>
+  new ProxySendBlockedError<{ message: string }>({
+    message: "The private proxy is unavailable.",
+  });
+export const isBlockedBeforeSend = (cause: unknown) =>
+  cause instanceof ProxySendBlockedError;
+
 export const ProxyReplyTooLargeError = Data.TaggedError(
   "ProxyReplyTooLargeError"
 );
@@ -248,7 +257,7 @@ export const proxyClient = (
     signal?: AbortSignal
   ) => {
     if (fresh?.() === false) {
-      throw unavailable();
+      throw blockedBeforeSend();
     }
     const { promise, resolve, reject } = Promise.withResolvers<Response>();
     const req = request(
@@ -302,7 +311,12 @@ export const proxyClient = (
       // Node can buffer end() until the Unix socket connects. Keep the
       // body out of that queue so a suspension can still prevent the send.
       const sendConnected = () => {
-        if (!fresh() || signal?.aborted === true) {
+        if (!fresh()) {
+          reject(blockedBeforeSend());
+          req.destroy();
+          return;
+        }
+        if (signal?.aborted === true) {
           req.destroy(unavailable());
           return;
         }
