@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func geminiActivation(t *testing.T, account *slot) string {
@@ -54,6 +55,7 @@ func exerciseGeminiRotation(t *testing.T, unexpected bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		configured.clock.now = func() time.Time { return time.Date(2028, 2, 29, 12, 0, 0, 0, time.UTC) }
 		configured.slots["slot-b"].vault = retiring.slots["one"].vault
 		return configured
 	}
@@ -175,7 +177,7 @@ func exerciseGeminiRotation(t *testing.T, unexpected bool) {
 	call("/vault-ready", "", "", 200)
 	checkAccounting(false)
 	checkCapability("service", "connected")
-	if !configured.slots["slot-b"].probe(t.Context()).usable() {
+	if !configured.slots["slot-b"].probe(t.Context()).usableAt(configured.clock.time().UnixMilli()) {
 		t.Fatal("fresh enrollment failed")
 	}
 }

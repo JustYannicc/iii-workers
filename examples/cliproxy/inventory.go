@@ -38,6 +38,7 @@ type account struct {
 }
 type slot struct {
 	meter meteredProvider
+	clock *readingClock
 	account
 	gate      activity
 	pending   atomic.Pointer[login]
@@ -207,8 +208,38 @@ func (r reading) fresh(now int64) bool {
 	return true
 }
 
+type readingClock struct {
+	now func() time.Time
+}
+
+func (c *readingClock) time() time.Time {
+	if c != nil && c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+// Admission must not refresh the activation or change the cached observation.
+// Only Gemini's configured ceilings can be reconstructed without a new probe.
+func (a *slot) admissionReading(at time.Time) reading {
+	r := a.reading
+	api, local := a.meter.(*geminiAPI)
+	if !local || !slices.ContainsFunc(r.Windows, func(w window) bool { return w.ResetAt <= at.UnixMilli() }) {
+		return r
+	}
+	// Never replace a missing, depleted or otherwise different set of limits.
+	if slices.Equal(r.Windows, api.Windows(a.Bucket, time.UnixMilli(r.ObservedAt))) {
+		r.Windows = api.Windows(a.Bucket, at)
+	}
+	return r
+}
+
 func (r reading) usable() bool {
-	return r.fresh(time.Now().UnixMilli()) && !slices.ContainsFunc(r.Windows, func(w window) bool { return w.Remaining <= 0 })
+	return r.usableAt(time.Now().UnixMilli())
+}
+
+func (r reading) usableAt(now int64) bool {
+	return r.fresh(now) && !slices.ContainsFunc(r.Windows, func(w window) bool { return w.Remaining <= 0 })
 }
 
 func (a *slot) windows(data []byte, now int64) []window {
@@ -333,7 +364,7 @@ func (p *pool) collectInventory(ctx context.Context, probe observeSlot, stop <-c
 			results <- route{reading: r, Account: a.Account}
 		}()
 	}
-	snapshot := time.Now()
+	snapshot := p.clock.time()
 	observed := make(map[string]reading, len(p.slots))
 	notice := func(n announced) {
 		if _, seen := observed[n.account]; !seen {
@@ -425,7 +456,7 @@ func (p *pool) observeCapabilities(ctx context.Context, probe observeSlot) []cap
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	rows := p.collectInventory(ctx, probe, ctx.Done())
-	return p.describe(rows, time.Now().UnixMilli())
+	return p.describe(rows, p.clock.time().UnixMilli())
 }
 
 func (p *pool) describe(rows []route, now int64) []capability {
@@ -482,7 +513,7 @@ func (a *slot) project(m model, r reading, at time.Time) route {
 // Recovery needs the configured ceilings even when no key is available.
 // Take one time for the entire inventory so all slots agree across resets.
 func (p *pool) accounting() []route {
-	at := time.Now()
+	at := p.clock.time()
 	rows := []route{}
 	for _, a := range p.slots {
 		if a.meter == nil {

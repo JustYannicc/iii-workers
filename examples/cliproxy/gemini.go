@@ -74,11 +74,11 @@ func (api *geminiAPI) SameProject(other meteredProvider) bool {
 	return ok && api.project == peer.project
 }
 
-func (api *geminiAPI) Probe(ctx context.Context, key string, _ http.RoundTripper, bucket string, shared bool) ([]window, error) {
+func (api *geminiAPI) Probe(ctx context.Context, key string, _ http.RoundTripper, bucket string, shared bool, at time.Time) ([]window, error) {
 	if ctx.Err() != nil || !api.ValidKey(key) || !slug.MatchString(bucket) || !shared {
 		return nil, unavailable
 	}
-	return api.Windows(bucket, time.Now()), nil
+	return api.Windows(bucket, at), nil
 }
 
 func (api *geminiAPI) Windows(_ string, now time.Time) []window {
