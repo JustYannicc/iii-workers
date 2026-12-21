@@ -85,6 +85,7 @@ import {
   LABEL,
   queueEntry,
   queueOrder,
+  QUEUE_WINDOW_DAYS,
   quoted,
   readiness,
   toRead,
@@ -472,24 +473,107 @@ interface RecheckedQueue {
   readonly queued: PickQueue["queued"];
 }
 
-/** Reads queue approval before spending the PR and status reads on each confirmed candidate. */
+/** Recheck the writer as well as the comment. A cancellation or a new push ends the old approval. */
+const rereadCandidate = (number: number): Reread | undefined => {
+  const entry = entryOf(number, (login) => permissionOf(login, "V"));
+  if (entry.kind === "unknown") {
+    reportUnreadableQueue(number, entry.reason);
+    return undefined;
+  }
+  if (entry.kind === "none") {
+    console.log(`#${number} is no longer queued`);
+    return undefined;
+  }
+  recordCandidateRead();
+  try {
+    return measurePhase("pick", "candidate-reread", () =>
+      candidateOf(number, entry, "N")
+    );
+  } catch {
+    throwIfRateLimited();
+    reportUnreadableQueue(number, "pull request or checks could not be read");
+    return undefined;
+  }
+};
+
+const fetchHead = (source: string): string | undefined => {
+  try {
+    git([
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "origin",
+      `+${source}:refs/land/head`,
+    ]);
+    return git(["rev-parse", "--verify", "refs/land/head^{commit}"]);
+  } catch {
+    throwIfRateLimited();
+    return undefined;
+  }
+};
+
+/**
+ * A force push can leave the pull ref behind the API. Before any writes, check the queue and
+ * eligibility again on disagreement. Fetch only the approved object from origin, never a branch
+ * supplied by the pull request. Both the train and the conflict check use that same commit.
+ */
+const prepareCandidate = (number: number): Reread | undefined => {
+  const current = rereadCandidate(number);
+  if (current?.open !== true) {
+    return undefined;
+  }
+  const { head, queued } = current.candidate;
+  if (readiness(current.candidate).kind !== "ready") {
+    return current;
+  }
+  if (queued.kind !== "approved" || !SHA.test(head)) {
+    return undefined;
+  }
+  const fetched = fetchHead(`refs/pull/${number}/head`);
+  if (fetched === head) {
+    return current;
+  }
+  const fresh = rereadCandidate(number);
+  if (fresh?.open !== true) {
+    return undefined;
+  }
+  if (fresh.candidate.head !== head) {
+    console.log(`#${number} waits: its head moved since it was read`);
+    return undefined;
+  }
+  const approval = fresh.candidate.queued;
+  if (
+    approval.kind !== "approved" ||
+    approval.at !== queued.at ||
+    approval.by !== queued.by ||
+    readiness(fresh.candidate).kind !== "ready"
+  ) {
+    console.log(`#${number} waits: its approval or readiness changed`);
+    return undefined;
+  }
+  const difference = `#${number} pull ref ${fetched ?? "unavailable"}, confirmed head ${head}`;
+  if (fetchHead(head) !== head) {
+    const message = `${difference}. Git could not fetch the confirmed commit. The next pick retries while the ${QUEUE_WINDOW_DAYS}-day approval lasts. Check the pushed commit before queuing again.`;
+    console.log(
+      `::warning title=Lander head unavailable::${commandText(message)}`
+    );
+    reportDiagnosticLine(message);
+    return undefined;
+  }
+  reportDiagnosticLine(`${difference}. Fetched the exact commit from origin.`);
+  return fresh;
+};
+
+/** Finish any extra reads for stale refs before a rate limit could interrupt a train push. */
 const recheckCandidates = (candidates: PickQueue["queued"]): RecheckedQueue => {
   const currentByNumber = new Map<number, Reread>();
   const queued: PickQueue["queued"] = [];
   for (const { number } of candidates) {
-    const entry = entryOf(number, (login) => permissionOf(login, "V"));
-    if (entry.kind === "unknown") {
-      reportUnreadableQueue(number, entry.reason);
+    const current = prepareCandidate(number);
+    if (current === undefined || current.candidate.queued.kind !== "approved") {
       continue;
     }
-    if (entry.kind === "none") {
-      console.log(`#${number} is no longer queued`);
-      continue;
-    }
-    recordCandidateRead();
-    const current = measurePhase("pick", "candidate-reread", () =>
-      candidateOf(number, entry, "N")
-    );
+    const entry = current.candidate.queued;
     currentByNumber.set(number, current);
     queued.push({ entry, number, queuedAt: entry.at });
   }
@@ -551,20 +635,10 @@ type Rebased =
   | { readonly kind: "rebased"; readonly commit: string; readonly tree: string }
   | { readonly kind: "conflict"; readonly files: readonly string[] }
   | { readonly kind: "empty" }
-  | { readonly kind: "moved" }
   | { readonly kind: "workflows"; readonly files: readonly string[] };
 
 /** The head rebased onto `onto` (main's tip, or the train so far) in a throwaway worktree, hooks off. */
-const rebase = (number: number, head: string, onto: string): Rebased => {
-  git([
-    "fetch",
-    "--quiet",
-    "origin",
-    `+refs/pull/${number}/head:refs/land/head`,
-  ]);
-  if (git(["rev-parse", "refs/land/head"]) !== head) {
-    return { kind: "moved" };
-  }
+const rebase = (head: string, onto: string): Rebased => {
   const folder = mkdtempSync(path.join(tmpdir(), "lander-"));
   const there = (args: readonly string[]): string =>
     git(
@@ -656,7 +730,7 @@ const conflicted = (
   { ahead, base }: Stacking,
   files: readonly string[]
 ): void => {
-  const withMain = ahead.length === 0 ? undefined : rebase(number, head, base);
+  const withMain = ahead.length === 0 ? undefined : rebase(head, base);
   const after = afterConflict(
     ahead.length,
     withMain === undefined || withMain.kind === "conflict"
@@ -725,11 +799,7 @@ const stack = (
 ): TrainPull | undefined => {
   const { ahead, base, runId } = stacking;
   const onto = ahead.at(-1)?.rebased ?? base;
-  const rebased = rebase(number, head, onto);
-  if (rebased.kind === "moved") {
-    console.log(`#${number} waits: its head moved since it was read`);
-    return undefined;
-  }
+  const rebased = rebase(head, onto);
   if (rebased.kind === "conflict") {
     conflicted(number, head, stacking, rebased.files);
     return undefined;

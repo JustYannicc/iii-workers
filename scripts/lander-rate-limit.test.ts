@@ -390,10 +390,9 @@ if (
   process.env.FAKE_GH_MODE === "pick-many-checks" ||
   process.env.FAKE_GH_MODE === "pick-unknown-and-confirmed"
 ) {
-  const revParse = args.indexOf("rev-parse");
-  const ref = args[revParse + 1];
+  const ref = args.at(-1);
   if (ref === "origin/main") process.stdout.write(process.env.FAKE_BASE);
-  else if (ref === "refs/land/head") process.stdout.write(process.env.FAKE_HEAD);
+  else if (ref === "refs/land/head^{commit}") process.stdout.write(process.env.FAKE_HEAD);
   else if (ref === "HEAD") process.stdout.write(process.env.FAKE_MERGE_SHA);
   else if (ref === "HEAD^{tree}") process.stdout.write(process.env.FAKE_MERGE_TREE);
   else if (ref && ref.endsWith("^{tree}")) process.stdout.write("e".repeat(40));
