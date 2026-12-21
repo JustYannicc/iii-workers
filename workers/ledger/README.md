@@ -36,6 +36,8 @@ No settings in the console. The operator supplies startup policy and private fil
 
 Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused. Recording and closing a quarter share a transaction lock against cleanup and check expiry against PostgreSQL’s clock after waiting, as cleanup does. Keep the database clock accurate.
 
+A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exclusively on its own connection with `pg_advisory_lock` before it begins its repeatable-read, read-only snapshot, and releases it with `pg_advisory_unlock` after it commits. Recording, closing a quarter and saving a price version take the shared side inside their transactions, and cleanup takes it exclusively, so none of them commits between the lock and the snapshot. A lock taken inside the capture's own transaction would not do: the snapshot is fixed at its first statement, before the lock is granted. `pnpm exec node live/capture-barrier.ts`, with `LEDGER_TEST_PORT` and `LEDGER_TEST_PASSWORD` for a fresh disposable database, shows a price write waiting for a capture, record, seal, a price write and cleanup finishing behind a capture, a capture waiting for record, seal and a price write held together and for cleanup, and all of them at once, with no deadlock. Gateway's own outbox writes do not take this key; Gateway fences them itself.
+
 ## Functions
 
 - `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last run.

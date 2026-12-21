@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 
 import { Effect, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { Reactivity } from "effect/reactivity";
+import { SqlClient } from "effect/sql";
 import { test } from "vitest";
 
-import { fetchPrices, pricesWhenDue } from "../src/maintenance.ts";
+import { fetchPrices, pricesWhenDue, savePrices } from "../src/maintenance.ts";
+import { reportClient } from "./report-client.ts";
 
 const request = async (body: string, status: number) =>
   await fetchPrices.pipe(
@@ -60,4 +63,30 @@ test("offline retention never contacts the catalog, including on an empty databa
     Result.succeed(null),
   ]);
   assert.equal(outcomes[2]._tag, "Failure");
+});
+
+test("a price write takes the capture's shared lock inside its transaction before inserting", async () => {
+  const statements: string[] = [];
+  const record = (sql: string) =>
+    Effect.sync(() => {
+      statements.push(sql.replaceAll(/\s+/gu, " ").trim());
+      return [];
+    });
+  const client = reportClient(record, record);
+  await Effect.runPromise(
+    savePrices({ retrieved: 1, hash: "h", rates: {} }).pipe(
+      Effect.provideServiceEffect(SqlClient.SqlClient, client),
+      Effect.provide(Reactivity.layer)
+    )
+  );
+  const lock = statements.indexOf(
+    "SELECT pg_advisory_xact_lock_shared(173045, -1)"
+  );
+  const insert = statements.findIndex((s) =>
+    s.startsWith("INSERT INTO ledger_rates")
+  );
+  assert.notEqual(lock, -1, "the price write took no capture lock");
+  assert.ok(lock < insert, "the price write inserted before locking");
+  assert.match(statements[0] ?? "", /^BEGIN/u);
+  assert.match(statements.at(-1) ?? "", /^COMMIT/u);
 });

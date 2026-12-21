@@ -92,10 +92,17 @@ export const pricesWhenDue = (due: boolean, pricing: string) => {
     : Effect.fail(new LedgerError({ reason: "invalid" }));
 };
 
+// A signed capture holds (173045, -1) exclusively from before its snapshot
+// until after it commits. Taking the shared side here makes a price write wait
+// for the capture, as record and seal do, instead of committing unseen.
 export const savePrices = (prices: Effect.Success<typeof fetchPrices>) =>
-  Effect.gen(function* storeVersion() {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO ledger_rates(retrieved,hash,rates)
-    VALUES (${prices.retrieved},${prices.hash},${JSON.stringify(prices.rates)}::jsonb)
-    ON CONFLICT DO NOTHING`;
-  });
+  SqlClient.SqlClient.use((sql) =>
+    sql.withTransaction(
+      Effect.gen(function* storeVersion() {
+        yield* sql`SELECT pg_advisory_xact_lock_shared(173045, -1)`;
+        yield* sql`INSERT INTO ledger_rates(retrieved,hash,rates)
+        VALUES (${prices.retrieved},${prices.hash},${JSON.stringify(prices.rates)}::jsonb)
+        ON CONFLICT DO NOTHING`;
+      })
+    )
+  );
