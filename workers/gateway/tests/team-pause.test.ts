@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Clock, Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 import { waitFor } from "iii-effect";
 import {
   acquire,
@@ -13,66 +12,18 @@ import {
   release,
   withConfirmation,
 } from "iii-effect-adapters/generation";
-import { startRuntime, WriterLifetime } from "iii-effect-adapters/pool-runtime";
 import { test } from "vitest";
 
 import { idleProbe } from "../src/team/idle-probe.ts";
+import { occupy, start } from "./team-pause-fixture.ts";
 import { postgres } from "./team-postgres.ts";
-
-const start = (pauseMs = 10_000) =>
-  Effect.gen(function* startWriter() {
-    const scheduler = yield* TestClock.make();
-    const elapsed = yield* TestClock.make();
-    const confirmations: number[] = [];
-    const faults: (string | undefined)[] = [];
-    const runtime = yield* startRuntime({
-      pool: randomUUID(),
-      owner: randomUUID(),
-      ttlMs: 30_000,
-      renewMs: 5000,
-      drainMs: 1000,
-      pauseMs,
-      recover: () => Effect.void,
-      probe: () => Effect.succeed(true),
-    }).pipe(
-      Effect.provideService(Clock.Clock, {
-        ...scheduler,
-        monotonicTimeNanos: elapsed.monotonicTimeNanos,
-        monotonicTimeNanosUnsafe: () => elapsed.monotonicTimeNanosUnsafe(),
-      }),
-      Effect.provideService(WriterLifetime, {
-        confirmed: (remaining) => {
-          confirmations.push(remaining);
-        },
-        fault: (reason) => {
-          faults.push(reason);
-          confirmations.push(-1);
-        },
-      })
-    );
-    return { runtime, scheduler, elapsed, confirmations, faults };
-  });
-
-const occupy = Effect.gen(function* occupySingleSession() {
-  const sql = yield* SqlClient.SqlClient;
-  const held = yield* Deferred.make<undefined>();
-  const fiber = yield* Effect.forkChild(
-    sql.reserve.pipe(
-      Effect.andThen(Deferred.succeed(held, undefined)),
-      Effect.andThen(Effect.never),
-      Effect.scoped
-    )
-  );
-  yield* Deferred.await(held);
-  return Fiber.interrupt(fiber);
-});
 
 test.each([0, 10_000])(
   "a missed renewal with tolerance %i closes admission before any retry",
   async (pauseMs) => {
     await Effect.runPromise(
       Effect.gen(function* missed() {
-        const { runtime, scheduler, elapsed, confirmations } =
+        const { runtime, scheduler, elapsed, confirmations, faults } =
           yield* start(pauseMs);
         const resume = yield* occupy;
         yield* elapsed.adjust(5000);
@@ -85,6 +36,8 @@ test.each([0, 10_000])(
         assert.ok(yield* Effect.isFailure(runtime.run(Effect.die("admitted"))));
         yield* resume;
         if (pauseMs === 0) {
+          yield* runtime.fault;
+          assert.deepEqual(faults, ["renewal_unconfirmed"]);
           assert.deepEqual(confirmations, [25_000, -1]);
           return;
         }
@@ -105,6 +58,7 @@ test.each([0, 10_000])(
         assert.equal(yield* runtime.ready, true);
         assert.ok(Atomics.load(confirmation, 0) > 0n);
         assert.deepEqual(confirmations, [25_000, 25_000]);
+        assert.deepEqual(faults, []);
         assert.equal(yield* runtime.run(Effect.succeed(42)), 42);
       }).pipe(Effect.scoped, Effect.provide(postgres))
     );

@@ -13,11 +13,13 @@ import type { Generation } from "./generation.ts";
 import { confirmation } from "./pool-confirmation.ts";
 import type { LeaseFault } from "./pool-confirmation.ts";
 
+export type { LeaseFault } from "./pool-confirmation.ts";
+
 /** A dedicated writer process may bound its own shutdown outside Effect. */
 export const WriterLifetime = Context.Reference<
   | {
       readonly confirmed: (remainingMs: number) => void;
-      readonly fault: (reason?: LeaseFault) => void;
+      readonly fault: () => void;
     }
   | undefined
 >("iii-effect-adapters/pool-runtime/WriterLifetime", {
@@ -32,6 +34,8 @@ export interface RuntimeOptions<E, R> {
   readonly drainMs: number;
   readonly pauseMs?: number | undefined;
   readonly heartbeat?: SqlClient.SqlClient | undefined;
+  /** Report the first terminal lease fault synchronously before shutdown. */
+  readonly onLeaseFault?: ((cause: LeaseFault) => void) | undefined;
   /** Best-effort fenced maintenance after tracked calls finish, within drainMs. */
   readonly beforeRelease?: Effect.Effect<void, unknown>;
   /** Reserve time for a planned cut. Verify settlement after maintenance. */
@@ -88,18 +92,29 @@ const admission = (limit: number) =>
     let active = 0;
     let external = 0;
     let closed = false;
-    const empty = () =>
-      closed && active === 0
-        ? Deferred.succeed(exhausted, undefined)
-        : Effect.void;
-    const close = Effect.suspend(() => {
+    const signalEmpty = () => {
+      if (closed && active === 0) {
+        Deferred.doneUnsafe(exhausted, Effect.undefined);
+      }
+    };
+    const close = () => {
       closed = true;
-      return empty();
-    });
-    const stop = Effect.andThen(
-      close,
-      Deferred.succeed(stopped, undefined)
-    ).pipe(Effect.andThen(interrupt), Effect.asVoid);
+      signalEmpty();
+    };
+    // No yield between the first-fault notification and closing the gate.
+    const stop = (notify?: () => void) =>
+      Effect.sync(() => {
+        if (Deferred.isDoneUnsafe(stopped)) {
+          return;
+        }
+        try {
+          notify?.();
+        } finally {
+          close();
+          Deferred.doneUnsafe(stopped, Effect.undefined);
+          Deferred.doneUnsafe(interrupted, Effect.undefined);
+        }
+      });
     const end = Deferred.await(stopped);
     // A planned cut must interrupt calls without masking a subsequent fault.
     const cancelled = Effect.andThen(Deferred.await(interrupted), reject);
@@ -117,16 +132,16 @@ const admission = (limit: number) =>
         }),
         () => Effect.raceFirst(body, cancelled),
         () =>
-          Effect.suspend(() => {
+          Effect.sync(() => {
             active -= 1;
             if (!settles) {
               external -= 1;
             }
-            return empty();
+            signalEmpty();
           })
       );
     return {
-      close,
+      close: Effect.sync(close),
       empty: Deferred.await(exhausted),
       end,
       hasExternal: () => external > 0,
@@ -145,14 +160,17 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
   Effect.gen(function* start() {
     const { pool, owner, ttlMs, renewMs, drainMs } = options;
     if (
-      ![renewMs, drainMs].every(
+      ![ttlMs, renewMs, drainMs].every(
         (n) => Number.isSafeInteger(n) && n > 0 && n <= 2_147_483_647
       ) ||
+      !pool.trim() ||
+      !owner.trim() ||
       renewMs * 3 > ttlMs ||
       (options.pauseMs !== undefined &&
         options.pauseMs !== 0 &&
         (options.pauseMs !== 10_000 || ttlMs !== 30_000 || renewMs !== 5000))
     ) {
+      options.onLeaseFault?.("writer_defect");
       return yield* reject;
     }
     const services = yield* Effect.context<R | SqlClient.SqlClient>();
@@ -170,12 +188,17 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       options.pauseMs === 10_000 ? maxTracked : Infinity
     );
     const fault = (reason?: LeaseFault) =>
-      Effect.suspend(() => {
-        if (!gate.isStopped()) {
-          lifetime?.fault(reason);
-        }
-        return gate.stop;
-      }).pipe(Effect.uninterruptible);
+      gate
+        .stop(() => {
+          try {
+            if (reason) {
+              options.onLeaseFault?.(reason);
+            }
+          } finally {
+            lifetime?.fault();
+          }
+        })
+        .pipe(Effect.uninterruptible);
     const proof = confirmation({
       acquired,
       started,
@@ -268,7 +291,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
               )
             : relinquish.pipe(Effect.timeout(renewMs), Effect.ignore);
         }
-        yield* gate.stop;
+        yield* gate.stop();
       }).pipe(Effect.provide(services), Effect.uninterruptible)
     );
     yield* Effect.addFinalizer(() => drain);
