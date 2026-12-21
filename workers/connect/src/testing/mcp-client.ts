@@ -119,6 +119,29 @@ const managedError = (code: typeof McpManagedCode.Type) => ({
   error: { code },
 });
 
+const selectedName = (
+  world: McpClientWorld,
+  input: typeof mcpLoginStart.input.Type
+) => {
+  if ("server" in input) {
+    return input.server;
+  }
+  const name = input.manual_server;
+  const entry = world.servers.get(name);
+  if (
+    !entry ||
+    entry.managedBy !== undefined ||
+    world.conflicts.has(name) ||
+    entry.approved !== entry.fingerprint ||
+    entry.fingerprint !== input.manual_fingerprint ||
+    entry.state === "disabled" ||
+    entry.state === "unapproved"
+  ) {
+    throw new Error("Manual entry unavailable or changed");
+  }
+  return name;
+};
+
 const handlers = (world: McpClientWorld) =>
   serve(
     implement(mcpConfigValidate, ({ mcpServers }) =>
@@ -271,7 +294,8 @@ const handlers = (world: McpClientWorld) =>
         return { approved: true };
       })
     ),
-    implement(mcpLoginStart, ({ server }) => {
+    implement(mcpLoginStart, (input) => {
+      const server = selectedName(world, input);
       const there = world.servers.get(server);
       if (there?.approved === undefined) {
         return Effect.die(new Error(`${server} is not approved`));
@@ -286,7 +310,8 @@ const handlers = (world: McpClientWorld) =>
         redirect_uri: "http://127.0.0.1:3111/mcp-client/oauth/callback",
       });
     }),
-    implement(mcpLoginSignOut, ({ server }) => {
+    implement(mcpLoginSignOut, (input) => {
+      const server = selectedName(world, input);
       const there = world.servers.get(server);
       if (there === undefined) {
         return Effect.die(new Error(`${server} is not there`));

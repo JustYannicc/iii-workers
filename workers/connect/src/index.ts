@@ -95,6 +95,7 @@ import {
   mcpGrantsStopLive,
   mcpGrantsListLive,
 } from "./mcp-grants.ts";
+import { mcpAccountsManageLive } from "./mcp-manual.ts";
 import {
   addClientLive,
   keepClientSecretLive,
@@ -254,6 +255,7 @@ const functions = serve(
   mcpGrantsStopLive,
   mcpGrantsListLive,
   mcpAccountsListLive,
+  mcpAccountsManageLive,
   mcpAccountsAddLive,
   mcpAccountsSignInLive,
   mcpAccountsSignOutLive,

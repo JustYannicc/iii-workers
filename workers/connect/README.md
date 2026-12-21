@@ -159,6 +159,7 @@ Run `image-resize` for icons to appear. It re-encodes each image as a PNG within
 | `connect::accounts::replace-consent` | The Connections page's alone (`callers: "app"`, denied to agents): a consent to replace the key someone else keeps where one declared copy goes, for the service and the account, usable once within five minutes by the paste or sign-in in iii's browser that presents it, for that copy's name alone. Answers only its id |
 | `connect::mcp-grants::grant`, `connect::mcp-grants::stop` | The Connections page alone lets the person allow or stop agent reads on one Cloudflare account |
 | `connect::mcp-grants::list` | Only `mcp-access` reads the recorded grants. It checks the live binding on every read |
+| `connect::mcp-accounts::manage` | The Connections page can start or end a browser sign-in or retry a connection for an existing HTTP entry in mcp-client. |
 | `connect::mcp-accounts::list`, `connect::mcp-accounts::add`, `connect::mcp-accounts::sign-in-again`, `connect::mcp-accounts::sign-out`, `connect::mcp-accounts::remove` | The Connections page's alone (`callers: "app"`): the accounts of an MCP server whose accounts are mcp-client entries, adding one, signing one in again or out, and removing one. See [MCP servers whose accounts are mcp-client entries](#mcp-servers-whose-accounts-are-mcp-client-entries) |
 | `connect::declared::status` | For whoever runs the engine, and its CLI: where each service declared in `CONNECT_DESCRIPTIONS_FILE` stands, by id, owner, `accepted` or `refused` with its code, and whether its owner runs. Internal and read-only; denied to agents. See [Services whoever runs the engine declares](#services-whoever-runs-the-engine-declares) |
 | `auth::get_token` | iii's credential slot, for stock workers that ask it for a sign-in: an account's current token or key, only to the worker a person allowed that account to on the delivery page. A service declared with `deliver_on_allow` returns `RequestRefused` to everyone. Other callers get `null`. Never for agents. See [iii's credential slot](#iiis-credential-slot) |
@@ -273,6 +274,19 @@ What works today, and what waits:
 | An MCP server | The page starts `mcp-client::login::start` and shows each entry's state. Tested on stand-ins, not against a running `mcp-client`. The entry has to exist in mcp-client's settings and be approved (`mcp-client::servers::approve`) first, by hand today; the sign-in then ends on mcp-client's own page, in a browser on the engine's own machine. | An `mcp-client` that takes its redirect as a setting, so the sign-in comes back to this page from any device; and adding and removing an account's entry from this page. |
 | From the vault | The page offers it and falls back to the form. | The secrets layer's `vault::pick::offer`, which does not exist yet. |
 
+## HTTP servers already configured in mcp-client
+
+The Connections page reads `mcp-client::servers::list` even when Connect has no MCP declarations. Each configured name identifies one account. Two names can use the same service. OAuth challenges appear alongside explicit OAuth, bearer, secret header and client credentials entries. Public servers without a challenge and local processes stay out of this list. A fixed `mcp` service keeps its own sign-in flow.
+
+Approve the entry in the MCP client after checking its settings. For sign-in and retry, agent-guard must be hooked and deny all the entry's tools. For example, `mcp::notes-work::*` covers one entry and `mcp::notes-*::*` covers a group. Sign-out remains available when the guard is offline.
+
+- **Connect** or **Sign in again** opens the authorization address returned by mcp-client. A private or loopback sign-in must use the approved server’s own origin. Other sign-in addresses must use public HTTPS. The browser returns to mcp-client's own `/mcp-client/oauth/callback`. Set `III_MCP_CLIENT_PUBLIC_URL` there for browsers on another machine. Refresh the list to check the result.
+- **Reconnect** retries the existing connection. Change a vault credential in its secret store. Connect never reads or replaces it.
+- **Settings** opens the MCP client page. Compatible clients select the server automatically. On older clients, select it by name.
+- **Sign out** ends the OAuth session in mcp-client and cancels any pending sign-in. It keeps the server settings and approval. It does not revoke access at the provider.
+
+`connect::mcp-accounts::list` returns these entries in `manual`. The page passes the server name, current revision and one offered action to `connect::mcp-accounts::manage`. Refresh after a settings change or restart. Connect checks the row again and sends `manual_server` and `manual_fingerprint` to the native login or reconnect function. This requires a client that marks eligible entries with `manual: true` and checks both fields before acting. Older clients provide status only. A conflicting name cannot be used to take over a managed account or its grants. The page cannot use this function to approve, edit or remove a server, or to grant tools to agents.
+
 ## MCP servers whose accounts are mcp-client entries
 
 Cloudflare appears once under **Connections → Services**. Choose **Add account**, enter a label such as `work`, and finish OAuth on Cloudflare. Return to Connections to see the updated state. Each label has its own login in iii's `mcp-client`. Connect never receives the OAuth token, invokes an `mcp::*` tool or writes mcp-client's settings.
@@ -343,7 +357,7 @@ Two changes require **Remove** followed by **Add account**. If an add or a repla
 The page calls `connect::mcp-accounts::*` with `service` and `label` for writes. An entry name is `<service>-<label>`, at most 24 characters. A label starts with a lowercase letter or digit and may also contain dashes. For Cloudflare that leaves 13 characters. Another service's name or prefix is reserved.
 
 - **Add account** checks for name collisions. For the Cloudflare example, it calls `mcp-client::config::validate` on exactly `{"type":"http","url":"https://mcp.cloudflare.com/mcp","auth":{"type":"oauth"}}`. After the guard check, `managed::put` keeps that entry. Connect verifies ownership, calls `servers::approve` with the server name and validated fingerprint, then opens the link from `login::start`. If approval stopped, add the same label again to resume.
-- **List** joins `servers::list` with `managed::list` and Connect's local records. Entries set up by hand and names in conflict are read-only. If the managed functions are absent, Connect refuses changes with `unsupported`.
+- **List** joins `servers::list` with `managed::list` and Connect's local records. Entries set up by hand stay separate. Names in conflict are read-only. Without the managed functions, Connect refuses managed changes with `unsupported`.
 - **Sign in again** and **Sign out** call `login::start` and `login::sign-out` respectively. Connect checks current ownership and the fingerprint before either action.
 - **Remove** signs out first, then calls `managed::remove` with the name and fingerprint. For a stale entry that mcp-client no longer serves, `managed::remove` clears the saved session directly. Connect forgets the record once both lists confirm the entry is gone. A partial removal records the step that stopped so the person can retry. Starting a new sign-in for the same account clears that warning.
 

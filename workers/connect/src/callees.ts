@@ -6,11 +6,29 @@ import { defineFunction } from "iii-effect/contract";
 
 import { McpFingerprint, McpGeneration } from "./contracts.ts";
 
+// A client too old to check a manual entry must reject it for lack of "server".
+const ManualServer = Schema.Struct({
+  manual_server: Schema.String,
+  manual_fingerprint: McpFingerprint,
+});
+const LoginServer = Schema.Union([
+  Schema.Struct({ server: Schema.String }),
+  ManualServer,
+]);
+
+export const mcpServersReconnect = defineFunction({
+  description:
+    "Retries an approved HTTP connection with the existing credentials.",
+  id: "mcp-client::servers::reconnect",
+  input: ManualServer,
+  output: Schema.Struct({ state: Schema.String }),
+});
+
 /** mcp-client (iii's stock worker): start a sign-in to one of its servers. */
 export const mcpLoginStart = defineFunction({
   description: "Starts mcp-client's sign-in to one server.",
   id: "mcp-client::login::start",
-  input: Schema.Struct({ server: Schema.String }),
+  input: LoginServer,
   output: Schema.Struct({
     authorize_url: Schema.String,
     expires_at: Schema.Finite,
@@ -29,19 +47,28 @@ export const mcpLoginComplete = defineFunction({
 /**
  * mcp-client: its servers and the state of each (disabled, config_error, unapproved, connecting,
  * ready, unavailable, auth_failed, needs_login, as mcp-client's README lists them). `state` is
- * read as any text, and `stage` and `error` leniently, so a state a later mcp-client adds reads as
- * unknown rather than failing the list; `error` is mcp-client's words and is never shown.
+ * read as any text so a state a later client adds reads as unknown. Use the target only for an origin
+ * check. Leave out diagnostics and everything reported by the remote server.
  */
 export const mcpServersList = defineFunction({
   description: "Lists mcp-client's servers.",
   id: "mcp-client::servers::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
+    callback_url: Schema.optionalKey(Schema.String),
     servers: Schema.Array(
       Schema.Struct({
-        error: Schema.optionalKey(Schema.Unknown),
+        approved: Schema.optionalKey(Schema.Boolean),
+        auth: Schema.optionalKey(Schema.String),
+        fingerprint: Schema.optionalKey(Schema.String),
+        login: Schema.optionalKey(
+          Schema.NullOr(Schema.Struct({ pending: Schema.Boolean }))
+        ),
+        manual: Schema.optionalKey(Schema.Boolean),
+        since: Schema.optionalKey(Schema.Finite),
+        transport: Schema.optionalKey(Schema.String),
+        target: Schema.optionalKey(Schema.String),
         name: Schema.String,
-        stage: Schema.optionalKey(Schema.Unknown),
         state: Schema.String,
       })
     ),
@@ -99,7 +126,7 @@ export const mcpServersApprove = defineFunction({
 export const mcpLoginSignOut = defineFunction({
   description: "Signs one mcp-client entry out.",
   id: "mcp-client::login::sign-out",
-  input: Schema.Struct({ server: Schema.String }),
+  input: LoginServer,
   output: Schema.Struct({ state: Schema.String }),
 });
 

@@ -138,6 +138,8 @@ test("each account reads plainly; one set up by hand, or hand-made on connect's 
   const exit = await run(mcpAccountsListLive.handler({}));
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, {
+    manual: [],
+    manual_status: "ready",
     services: [
       {
         accounts: [
@@ -250,4 +252,25 @@ test("a declared MCP account cannot be used for a Connect HTTP request", async (
   assert.ok(Exit.isSuccess(result));
   assert.match(result.value.message, /call its tools through mcp-client/u);
   assertNothingElse(mcp);
+});
+
+test("an absent optional client adds no prompt, but a failed inventory is not an empty list", async () => {
+  const { run, mcp } = mcpWorld({ entries: [] });
+  mcp.running = false;
+  const absent = await run(mcpAccountsListLive.handler({}));
+  assert.ok(Exit.isSuccess(absent));
+  assert.deepEqual(absent.value, {
+    manual: [],
+    manual_status: "ready",
+    services: [],
+  });
+  mcp.running = true;
+  mcp.breaks.set("mcp-client::servers::list", "down");
+  const failed = await run(mcpAccountsListLive.handler({}));
+  assert.ok(Exit.isSuccess(failed));
+  assert.deepEqual(failed.value, {
+    manual: [],
+    manual_status: "cant_check",
+    services: [],
+  });
 });

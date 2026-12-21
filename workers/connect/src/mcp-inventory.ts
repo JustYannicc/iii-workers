@@ -1,0 +1,272 @@
+// List and action use the same fresh inventory. Nothing about a server's display name,
+// URL or prefix can make it a managed account or authorize a write.
+import { createHmac, randomBytes } from "node:crypto";
+
+import { Effect, Option, Schema } from "effect";
+import { call } from "iii-effect";
+
+import { services } from "./accounts.ts";
+import { mcpServersList } from "./callees.ts";
+import {
+  McpFingerprint,
+  McpManualAccount,
+  McpManualAuth,
+  STOCK_READ_TIMEOUT_MS,
+} from "./contracts.ts";
+import type { McpManualAction } from "./contracts.ts";
+import { mcpAccounts } from "./mcp-account-records.ts";
+import { guardAnswer, managedSnapshot } from "./mcp-client-calls.ts";
+import { stateOf } from "./mcp-names.ts";
+import { originOf } from "./redirects.ts";
+
+type Server = (typeof mcpServersList.output.Type)["servers"][number];
+type Guard = Effect.Success<typeof guardAnswer>;
+type Account = typeof McpManualAccount.Type;
+
+const validName = Schema.is(McpManualAccount.fields.server);
+const validFingerprint = Schema.is(McpFingerprint);
+const knownMethod = Schema.is(McpManualAuth);
+
+// A restart invalidates open dialogs. The page never sees a reusable hash of private settings.
+const revisionKey = randomBytes(32);
+const revisionOf = (entry: Server, redirect: string | undefined) =>
+  createHmac("sha256", revisionKey)
+    .update(
+      JSON.stringify([
+        entry.name,
+        entry.fingerprint,
+        entry.auth,
+        entry.state,
+        entry.since,
+        entry.login?.pending,
+        entry.approved,
+        entry.manual,
+        redirect,
+      ])
+    )
+    .digest("hex");
+
+const methodOf = (entry: Server): Account["auth"] | undefined => {
+  if (entry.transport !== "http") {
+    return;
+  }
+  if (knownMethod(entry.auth)) {
+    return entry.auth;
+  }
+  // A public server with no challenge is not a sign-in.
+  const challenge =
+    entry.state === "needs_login" || entry.login?.pending === true;
+  return entry.auth === "none" && challenge ? "oauth" : undefined;
+};
+
+// Accept a deny for every tool of this entry, a whole service prefix, or all MCP tools.
+const covered = (guard: Guard, server: string) =>
+  Option.exists(
+    guard,
+    ({ hooked, deny }) =>
+      hooked &&
+      deny.some(
+        (rule) =>
+          rule === "mcp::*" ||
+          rule === "mcp::*::*" ||
+          rule === `mcp::${server}::*` ||
+          (rule.startsWith("mcp::") &&
+            rule.endsWith("-*::*") &&
+            server.startsWith(rule.slice(5, -4)))
+      )
+  );
+
+const available = (
+  entry: Server,
+  auth: Account["auth"],
+  guard: Guard,
+  duplicate: boolean
+): Pick<Account, "actions" | "blocked"> => {
+  if (duplicate) {
+    return { actions: [], blocked: "conflict" };
+  }
+  if (entry.manual !== true || !validFingerprint(entry.fingerprint)) {
+    return { actions: [], blocked: "unsupported" };
+  }
+  const state = stateOf(entry.state);
+  if (
+    entry.approved !== true ||
+    state === "disabled" ||
+    state === "unapproved" ||
+    state === "unknown"
+  ) {
+    return { actions: [] };
+  }
+  const actions: (typeof McpManualAction.Type)[] = [];
+  const pending = entry.login?.pending === true;
+  if (auth === "oauth" && (pending || entry.state !== "needs_login")) {
+    actions.push("sign_out");
+  }
+  if (pending || state === "connecting") {
+    return { actions };
+  }
+  if (!covered(guard, entry.name)) {
+    return {
+      actions,
+      blocked: Option.isNone(guard) ? "cant_check" : "guard_missing",
+    };
+  }
+  if (auth === "oauth" && state !== "config_error") {
+    actions.push("sign_in");
+  }
+  if (auth !== "oauth" || state !== "sign_in_again") {
+    actions.push("reconnect");
+  }
+  return { actions };
+};
+
+const snapshot = managedSnapshot.pipe(
+  Effect.map((value) => ({ reach: "ready" as const, value })),
+  Effect.catchTag("McpAccountRefused", ({ code }) =>
+    Effect.succeed({
+      reach:
+        code === "unsupported" || code === "not_managing"
+          ? code
+          : ("cant_check" as const),
+      value: undefined,
+    })
+  ),
+  Effect.timeoutOption(STOCK_READ_TIMEOUT_MS),
+  Effect.map(
+    Option.getOrElse(() => ({ reach: "cant_check" as const, value: undefined }))
+  )
+);
+
+interface Selection {
+  readonly row: Account;
+  readonly fingerprint: string | undefined;
+  readonly origin: string | undefined;
+}
+
+const manualAccount = (
+  entries: readonly Server[],
+  guard: Guard,
+  redirect: string | undefined
+): Selection | undefined => {
+  const entry = entries.find(
+    (item) => item.manual !== false && methodOf(item) !== undefined
+  );
+  const auth = entry && methodOf(entry);
+  if (!entry || !auth) {
+    return;
+  }
+  const duplicate = entries.length !== 1;
+  return {
+    fingerprint: entry.fingerprint,
+    origin: entry.target === undefined ? undefined : originOf(entry.target),
+    row: {
+      server: entry.name,
+      auth,
+      revision: revisionOf(entry, redirect),
+      approved: !duplicate && entry.approved === true,
+      state: duplicate ? "unknown" : stateOf(entry.state),
+      pending: !duplicate && entry.login?.pending === true,
+      ...available(entry, auth, guard, duplicate),
+    },
+  };
+};
+
+const serverInventory = call(
+  mcpServersList,
+  {},
+  { timeout: STOCK_READ_TIMEOUT_MS }
+).pipe(
+  Effect.map((view) => ({ view, absent: false })),
+  Effect.catchTag("CallFailed", ({ code }) =>
+    Effect.succeed({
+      view: undefined,
+      absent: code === "function_not_found",
+    })
+  ),
+  Effect.timeoutOption(STOCK_READ_TIMEOUT_MS),
+  Effect.map(Option.getOrElse(() => ({ view: undefined, absent: false })))
+);
+
+const partition = (
+  view: typeof mcpServersList.output.Type | undefined,
+  guard: Guard,
+  fixed: ReadonlySet<string>,
+  reserved: ReadonlySet<string>
+) => {
+  const states = new Map<string, string>();
+  const conflicts = new Set<string>();
+  const manual = new Map<string, Selection>();
+  const grouped = Map.groupBy(view?.servers ?? [], ({ name }) => name);
+  for (const [name, entries] of grouped) {
+    if (!validName(name)) {
+      continue;
+    }
+    const [first] = entries;
+    if (!first) {
+      continue;
+    }
+    if (reserved.has(name)) {
+      states.set(name, first.state);
+      if (entries.length !== 1 || first.manual === true) {
+        conflicts.add(name);
+      }
+      continue;
+    }
+    // Older lists without transport or auth can still supply a declared row's status.
+    if (first.transport === undefined && first.auth === undefined) {
+      states.set(name, first.state);
+      continue;
+    }
+    if (fixed.has(name)) {
+      continue;
+    }
+    const account = manualAccount(entries, guard, view?.callback_url);
+    if (account) {
+      manual.set(name, account);
+    }
+  }
+  return { states, conflicts, manual };
+};
+
+export const inventory = Effect.gen(function* inventory() {
+  const [listed, managed, guard, records, registered] = yield* Effect.all(
+    [
+      serverInventory,
+      snapshot,
+      guardAnswer.pipe(
+        Effect.timeoutOption(STOCK_READ_TIMEOUT_MS),
+        Effect.map(Option.flatten)
+      ),
+      mcpAccounts.list,
+      services.list,
+    ],
+    { concurrency: "unbounded" }
+  );
+  const { view } = listed;
+  const fixed = new Set(
+    registered.flatMap(({ auth }) => (auth.type === "mcp" ? [auth.server] : []))
+  );
+  const reserved = new Set(
+    [...records, ...(managed.value?.servers ?? [])].map(({ server }) => server)
+  );
+  const { states, conflicts, manual } = partition(view, guard, fixed, reserved);
+  return {
+    redirect: view?.callback_url,
+    conflicts,
+    guard,
+    // With no MCP services or saved accounts, an absent optional client adds no setup task.
+    absent:
+      listed.absent &&
+      managed.reach === "unsupported" &&
+      reserved.size === 0 &&
+      fixed.size === 0,
+    listed:
+      view === undefined
+        ? Option.none<Map<string, string>>()
+        : Option.some(states),
+    manual,
+    reach: view === undefined ? ("cant_check" as const) : managed.reach,
+    records,
+    snapshot: managed.value,
+  };
+});
