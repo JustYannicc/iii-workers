@@ -6,9 +6,9 @@ Photos is two services of the Google suite. One Google sign-in serves [Gmail](ht
 
 **Why picking.** Since 31 March 2025 Google's Photos Library API reaches only what an app made itself; the scopes that read a person's whole library are gone ([Google's notice](https://developers.google.com/photos/support/updates)). A person's own photos are reached through the [Picker API](https://developers.google.com/photos/picker/guides/get-started-picker): the app starts a session, the person opens its link and picks, and the app reads what was picked until the session ends.
 
-**The two services.** `google-photos` is the Picker, on `photospicker.googleapis.com`. `google-photos-library` is the [Library API](https://developers.google.com/photos/library/reference/rest), on `photoslibrary.googleapis.com`, for albums this app makes and media items it uploaded. Connect sends a service's token to one origin only, so they are two services, and a person turns on each by itself.
+**The two services.** `google-photos` is the Picker, on `photospicker.googleapis.com`. `google-photos-library` is the [Library API](https://developers.google.com/photos/library/reference/rest), on `photoslibrary.googleapis.com`, for albums this app makes and media items it uploaded. Each service has its own scopes. Both declare `https://lh3.googleusercontent.com` as a media origin. An account connected before that declaration must sign in again to approve the new address.
 
-**Where it sits in iii.** Callers use [`photos`](https://github.com/JustYannicc/iii-workers/tree/main/workers/photos), the layer every device and automation adds to and reads from; this worker is the first library behind it (see [Behind the photos layer](#behind-the-photos-layer)), and keeps what only Google has (picking, enrichments, the Library API's own shapes, Takeout exports) under its own name. The files' bytes belong to other workers, [`media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) and iii's `storage`, once connect can carry them (see [Not here](#not-here)).
+**Where it sits in iii.** Callers use [`photos`](https://github.com/JustYannicc/iii-workers/tree/main/workers/photos), the layer every device and automation adds to and reads from; this worker is the first library behind it (see [Behind the photos layer](#behind-the-photos-layer)), and keeps what only Google has (picking, enrichments, the Library API's own shapes, Takeout exports) under its own name. Downloads go into iii's `storage` worker so other workers can read them by bucket and key.
 
 ## Install
 
@@ -16,7 +16,7 @@ Photos is two services of the Google suite. One Google sign-in serves [Gmail](ht
 iii call compose::add worker=google-photos worker=connect worker=google-drive
 ```
 
-`google-drive` is needed only by `google-photos::exports::list` and `::exports::read`, and iii's `storage` worker by `::exports::read` to copy a file out of an archive.
+`google-drive` is needed only by `google-photos::exports::list` and `::exports::read`, and iii's `storage` worker by `::exports::read` and `::media::download` to keep a file. Configure a bucket that supports signed PUT uploads.
 
 ## Quickstart
 
@@ -43,7 +43,7 @@ Changed while the worker runs with `configuration::set` on the worker's entry.
 | Setting | Default | For |
 | --- | --- | --- |
 | `batchConcurrency` | 10 | How many items `google-photos::library-items::batch-get` reads at once. Google's `batchGet` repeats a query key, which connect cannot send, so each item is one request against the project's Library quota |
-| `exportBucket` | `photos` | The storage bucket `google-photos::exports::read` copies a file of a Takeout archive into, under `takeout/<archive id>/` |
+| `exportBucket` | `photos` | Existing storage bucket for downloads under `media/` and Takeout files under `takeout/<archive id>/` |
 | `exportEntryMaxMegabytes` | 64 | The largest file one `google-photos::exports::read` call copies, in MB. Each 4 MB is one ranged read through `google-drive`, one after another within the call, so a caller should wait at least a second for each 4 MB |
 
 ### Connect an account
@@ -68,11 +68,12 @@ Besides Google's own scopes for who signed in:
 
 Every function but `google-photos::photos::version` takes `account`, the name of a connected Google account, and uses the default account without it.
 
-| Through the API (26) | Through another route (16) | Not possible (2) |
+| Through the API (27) | Through another route (15) | Not possible (2) |
 | --- | --- | --- |
 | `google-photos::sessions::create`: starts picking: the link the person opens, and how often to ask whether they are done |  |  |
 | `google-photos::sessions::get`: whether the person has picked yet |  |  |
 | `google-photos::media::list`: what they picked: id, photo or video, type, file name, when taken and size |  |  |
+| `google-photos::media::download` copies one picked or app-created photo or video into storage |  |  |
 | `google-photos::sessions::delete`: ends the session, and access to what was picked in it |  |  |
 | `google-photos::albums::create`: makes an album of this app's |  |  |
 | `google-photos::albums::get`: one album this app made: title, how many items, cover, link |  |  |
@@ -111,7 +112,6 @@ Every function but `google-photos::photos::version` takes `account`, the name of
 |  | `google-photos::creations::create`: collages, animations, highlight videos; web-sessions |  |
 |  | `google-photos::prints::order`: order prints and photo books; web-sessions; runs only on the person's approval of exactly that order, paying at most `max_total` |  |
 |  | `google-photos::settings::update`: partner sharing, face groups, memories settings, every call on the person's approval (it can invite a partner); web-sessions |  |
-|  | `google-photos::media::download`: download a photo or video; connect carrying bytes from `lh3.googleusercontent.com` |  |
 |  |  | The **Locked Folder**: it opens only in the Photos app on a phone, behind that phone's lock, never on the web |
 |  |  | **Backup settings**: they belong to the Photos app on each phone |
 
@@ -123,11 +123,20 @@ pnpm --filter google-photos dev
 pnpm call google-photos::sessions::create '{"max_items":10}'        # give the person picker_link
 pnpm call google-photos::sessions::get '{"id":"<session id>"}'      # every poll_every_seconds, until picked
 pnpm call google-photos::media::list '{"session_id":"<session id>"}'
+pnpm call google-photos::media::download '{"source":"picked","session_id":"<session id>","id":"<item id>","type":"PHOTO"}'
 pnpm call google-photos::sessions::delete '{"id":"<session id>"}'
 pnpm call google-photos::albums::create '{"title":"Garden"}'
 ```
 
 The person opens `picker_link` signed in to the same Google account. It cannot be shown in a frame; adding `/autoclose` closes the page once they press Done. Polling stops when `picked` is true or `stop_polling_after_seconds` has passed. Item ids stay the same across sessions. Google's base URL for an item's bytes is never answered: whoever holds one may be able to fetch the bytes, so it is kept like a credential.
+
+### Downloading a photo or video
+
+Call `google-photos::media::download` with the item's `id`, `type` and the same `account` you used to list it. For `source: "picked"`, include `session_id` and download before ending the session. The worker pages through the selection until it finds the item. For `source: "library"`, omit `session_id`. The Library API can read only items the app created.
+
+Connect fetches the [media bytes](https://developers.google.com/photos/overview/access-media-items) using that service's token. A photo uses `=d` by default. Give `width`, `height` or both for a smaller version. A video uses `=dv` and accepts no dimensions. Downloads must fit Connect's `most_answer_megabytes` limit. For larger originals use a Takeout archive.
+
+A successful copy returns `bucket`, `key`, `bytes` and `content_type`. Each call creates a new object under `media/` with a random key. The copy remains accessible to readers of the bucket after the session ends. Deleting the session does not delete the copy.
 
 Picked items cannot go into the worker's albums: Google lets an app add only items it uploaded itself, and uploading needs bytes (see [Not here](#not-here)).
 
@@ -143,9 +152,11 @@ The web-sessions route is Google Photos' own pages at photos.google.com, signed 
 | --- | --- | --- |
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Photos (or Photos Library) is not turned on for the account | A person opens its `sign_in_url` |
-| `ServiceUnavailable` | Google, connect or (for `google-photos::exports::read`) storage could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Google answered with an error: 400 from `google-photos::media::list` while the person is still picking, 404 for a session that ended, 403 once it expired; 404 for an unknown album or item and 400 for a malformed id; `google-photos::library-items::batch-get` answers those two per item and fails the call on any other status. From `google-photos::exports::read`: storage refused the copy (a bucket it does not have, a rule), or google-drive is a version that reads no byte range | Read its `reason` |
+| `ServiceUnavailable` | Google, connect or storage could not be reached; the sign-in is kept | Try again later |
+| `ServiceRefused` | Google answered with an error: 400 from `google-photos::media::list` while the person is still picking, 404 for a session that ended, 403 once it expired; 404 for an unknown album or item and 400 for a malformed id; `google-photos::library-items::batch-get` answers those two per item and fails the call on any other status. Storage can refuse a download or Takeout copy if the bucket is missing or disallows uploads. Takeout also requires a google-drive version that reads ranges | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `MediaUnavailable` | The session lacks the item, its type differs or a video is not ready | Check the selection and type, or wait for the video to finish processing |
+| `AnswerTooLarge` | The file exceeds Connect's response limit | Request a smaller photo or use Takeout |
 | `UnreadableArchive` | `google-photos::exports::read` on what is no zip (Takeout's `.tgz` cannot be read in parts), a Google file, a broken archive, a path it does not hold or one that cannot name a file in storage (`..`), a file larger than `exportEntryMaxMegabytes`, a file that does not unpack to what the archive says, or a cursor it did not give | Read its `reason`; for a `.tgz`, schedule the export as `.zip` |
 
 ## Behind the photos layer
@@ -178,15 +189,16 @@ Recommended: both. web-sessions for live reads behind `photos::list`, `photos::s
 
 ## Permissions
 
-Open to agents: `google-photos::sessions::get` and `google-photos::media::list` show only what the person chose to share in Google's own page, and the album and item reads show only what this app put in the library itself. Everything that makes, changes or deletes needs approval: `google-photos::sessions::create` (nothing in the library changes, but it makes a session on Google's side, which Google limits per person), `google-photos::sessions::delete`, and every album and item change. `google-photos::exports::list` and the layer's `google-photos::photos::*` are not listed: the first reads the person's Drive, whose reads need approval in `google-drive` too, and the second are for the `photos` layer to call, under its own permissions. `google-photos::sharing::share`, `google-photos::settings::update` (inviting a partner reaches another person), `google-photos::my-albums::update`, `google-photos::albums::delete` and joining or leaving a shared album (their members see it) are marked `onBehalf: "sends"`, and `google-photos::prints::order` (it spends money) `"spends"`: they go in the deployment's approval-gate `always_ask`, each runs only on the person's approval of exactly that call, and today each refuses (`refuses` in its contract) without asking; their `::describe` functions, which change nothing, are open. The other writes change only the person's own library (`onBehalf: "nobody_else"`).
+Open to agents: `google-photos::sessions::get` and `google-photos::media::list` show only what the person chose to share in Google's own page, and the album and item reads show only what this app put in the library itself. Copying a file with `google-photos::media::download` requires approval. Other actions that make, change or delete things also require approval, including `google-photos::sessions::create` (nothing in the library changes, but it makes a session on Google's side, which Google limits per person), `google-photos::sessions::delete`, and every album and item change. `google-photos::exports::list` and the layer's `google-photos::photos::*` are not listed: the first reads the person's Drive, whose reads need approval in `google-drive` too, and the second are for the `photos` layer to call, under its own permissions. `google-photos::sharing::share`, `google-photos::settings::update` (inviting a partner reaches another person), `google-photos::my-albums::update`, `google-photos::albums::delete` and joining or leaving a shared album (their members see it) are marked `onBehalf: "sends"`, and `google-photos::prints::order` (it spends money) `"spends"`: they go in the deployment's approval-gate `always_ask`, each runs only on the person's approval of exactly that call, and today each refuses (`refuses` in its contract) without asking; their `::describe` functions, which change nothing, are open. The other writes change only the person's own library (`onBehalf: "nobody_else"`).
 
 ## Not here
 
-- **The bytes of an item.** They are on `lh3.googleusercontent.com`, at a base URL this worker never answers. Connect carries files both ways (`service.download`, base64 answers up to `most_answer_megabytes`, 10 by default), but only to and from a service's own origin, and neither `google-photos` nor `google-photos-library` is on `lh3.googleusercontent.com`. Until connect can reach that origin, nothing here hands a photo or video to the media or storage worker.
 - **Uploading** (`mediaItems.batchCreate`) needs an upload of the file's bytes first (a raw-bytes POST to `/v1/uploads` with the headers `X-Goog-Upload-Protocol` and `X-Goog-Upload-Content-Type`: connect carries the bytes and a per-call `accept`, but no other per-request headers). Without it, the Library holds only what this app uploaded some other way, and `google-photos::albums::add-items` has nothing of the person's to add.
 - **Shared albums** (`albums.share`, `sharedAlbums.*`) need the `photoslibrary.sharing` scope, which Google removed on 31 March 2025.
 
 ## Proving it without a Google account
+
+`pnpm --filter google-photos test` exercises downloads with synthetic Picker and Library answers through `connect/testing` and a local stand-in for signed storage uploads.
 
 `live/fake.ts` is an in-memory Picker and `live/library-fake.ts` an in-memory Library for the stand-in in [`google-suite`](https://github.com/JustYannicc/iii-workers/tree/main/packages/google-suite#proving-a-google-worker-without-a-google-account). A new session waits for the person, and the second time it is read the person has picked one photo and one video. Each account's Library starts with one photo and one video this app uploaded, and no albums.
 
@@ -196,6 +208,7 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 | --- | --- |
 | `src/service.ts` | Both services in the Google suite: addresses and scopes |
 | `src/contracts.ts` | Every contract: the Picker's, the Library's (`src/album-contracts.ts`, `src/item-contracts.ts`), the layer's backend (`src/library-contracts.ts`), the exports (`src/export-contracts.ts`) and what is not built yet (`src/planned-contracts.ts`) |
+| `src/media-contract.ts`, `src/media-download.ts`, `src/storage.ts` | Selecting one item, downloading its bytes and uploading to storage. Takeout uses the same signed upload. |
 | `src/picker.ts`, `src/albums.ts`, `src/library-items.ts` | The handlers |
 | `src/library-backend.ts`, `src/library-failures.ts` | google-photos behind the `photos` layer: the backend contract over the Library API, and connect's failures as the contract's |
 | `src/exports.ts`, `src/export-read.ts` | Takeout archives in the person's Drive; reading inside one |

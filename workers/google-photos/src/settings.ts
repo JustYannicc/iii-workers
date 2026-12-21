@@ -14,9 +14,9 @@ export const settings = defineSettings({
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     exportBucket: Schema.NonEmptyString.annotate({
-      title: "Bucket for Takeout files",
+      title: "Bucket for downloaded photos and Takeout files",
       description:
-        "The storage bucket google-photos::exports::read copies a file of a Takeout archive into, under takeout/<archive id>/.",
+        "Store downloaded photos and videos under media/ and files copied from Takeout archives under takeout/<archive id>/ in this bucket.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("photos"))),
     exportEntryMaxMegabytes: Schema.Int.check(
       Schema.isBetween({ maximum: 4096, minimum: 1 })

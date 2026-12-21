@@ -36,6 +36,9 @@ const PickedMediaItem = Schema.Struct({
       mediaFileMetadata: Schema.optionalKey(
         Schema.Struct({
           height: Schema.optionalKey(Schema.Int),
+          videoMetadata: Schema.optionalKey(
+            Schema.Struct({ processingStatus: Text })
+          ),
           width: Schema.optionalKey(Schema.Int),
         })
       ),
@@ -112,21 +115,23 @@ export const deleteSessionLive = implement(deleteSession, ({ account, id }) =>
   )
 );
 
+export const pickedPage = (input: typeof listMedia.input.Type) =>
+  service
+    .send({
+      account: input.account,
+      method: "GET",
+      path: "/v1/mediaItems",
+      query: {
+        pageSize: input.limit,
+        pageToken: input.page_token,
+        sessionId: input.session_id,
+      },
+    })
+    .pipe(service.as(MediaPage));
+
 export const listMediaLive = implement(listMedia, (input) =>
   note({ session: input.session_id }).pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        method: "GET",
-        path: "/v1/mediaItems",
-        query: {
-          pageSize: input.limit,
-          pageToken: input.page_token,
-          sessionId: input.session_id,
-        },
-      })
-    ),
-    service.as(MediaPage),
+    Effect.andThen(pickedPage(input)),
     Effect.map((page) => ({
       items: (page.mediaItems ?? []).map((item) => ({
         created_at: item.createTime ?? null,

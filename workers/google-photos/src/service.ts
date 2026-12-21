@@ -6,12 +6,19 @@
 // own photos are reached through the Picker API, where they choose what to share in Google's
 // own page. `service` is the Picker: https://developers.google.com/photos/picker/reference/rest
 // `library` is the Library API for what this app itself made (albums, and media items it
-// uploaded): https://developers.google.com/photos/library/reference/rest. It lives on another
-// origin, and connect sends a service's token to one origin only, so it is a second service of
-// the suite, turned on by itself.
+// uploaded): https://developers.google.com/photos/library/reference/rest. Each service has its own
+// consent and scopes, including when fetching the bytes of an item.
 import { defineService, suites } from "connect/service";
 
-export const service = defineService(
+export const MEDIA_ORIGIN = "https://lh3.googleusercontent.com";
+
+const photosService = (description: ReturnType<typeof suites.google>) =>
+  defineService({
+    ...description,
+    api: { ...description.api, media_origins: [MEDIA_ORIGIN] },
+  });
+
+export const service = photosService(
   suites.google({
     base_url: "https://photospicker.googleapis.com",
     id: "google-photos",
@@ -23,7 +30,7 @@ export const service = defineService(
   })
 );
 
-export const library = defineService(
+export const library = photosService(
   suites.google({
     base_url: "https://photoslibrary.googleapis.com",
     id: "google-photos-library",

@@ -166,7 +166,6 @@ export {
   describeShare,
   describeUpdateMyAlbum,
   describeUpdateSettings,
-  downloadMedia,
   editLibrary,
   joinSharedAlbum,
   leaveSharedAlbum,
@@ -181,6 +180,7 @@ export {
   updateMyAlbum,
   updateSettings,
 } from "./planned-contracts.ts";
+export { downloadMedia, MediaUnavailable } from "./media-contract.ts";
 export { listExports, readExport } from "./export-contracts.ts";
 export { UnreadableArchive } from "./unreadable-archive.ts";
 
