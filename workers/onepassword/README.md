@@ -84,7 +84,7 @@ The first three are the `secrets` worker's backend contract (see its README, "Wo
 
 1Password limits service accounts: per token, 1,000 reads and 100 writes an hour on Individual, Families and Teams (10,000 and 1,000 on Business), and per account 1,000 requests a day on Individual and Families, 5,000 on Teams, 50,000 on Business. A call over a limit answers `RATE_LIMITED`. This worker asks only what a call needs (the vault is remembered, `status` reused), and the `secrets` worker reads each item once and keeps the value in memory, so a model request or an API call does not cost a 1Password request.
 
-1Password also refuses simultaneous writes to one vault ("data conflict occurred on the server"; with the SDK 0.5, three of four simultaneous creates failed). The worker therefore creates and deletes items one at a time, and a write that still meets a conflict, from another client writing the vault, is tried again up to three times, 250 ms later each time. After that the call answers `ONEPASSWORD_UNAVAILABLE`, and `secrets` keeps the item and logs it, so nothing that may still be in use is lost.
+1Password also refuses simultaneous writes to one vault ("data conflict occurred on the server"; with the SDK 0.5, three of four simultaneous creates failed). The worker therefore creates and deletes items one at a time, and a write that still meets a conflict, from another client writing the vault, is tried again up to three times, 250 ms later each time. After that the call answers `ONEPASSWORD_UNAVAILABLE`. If cleanup fails, check the backend call’s wide event and verify in the private vault whether the item remains. The packaged managed supervisor discards service logs.
 
 ## Items
 
