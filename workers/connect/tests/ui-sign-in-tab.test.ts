@@ -158,6 +158,7 @@ test("old overview links give directions, while a prefixed start link and a cons
     "/connect/?service=notes",
     "/connect/start",
     "/connect/start?suite=notes",
+    "/authorize?server=cloudflare-home",
   ]) {
     const refused = whyNotOpen(new URL(path, BASE).href, "console.example.com");
     assert.ok("why" in refused);
