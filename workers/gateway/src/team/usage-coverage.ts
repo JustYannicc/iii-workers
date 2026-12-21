@@ -70,6 +70,32 @@ export const coverage = (first: number) => {
     )
   );
 
+  // Both callbacks run after commit. A missed admission leaves a gap.
+  // A missed settlement simply supplies no witness.
+  const confirmInTime = (
+    bucket: number,
+    confirmed: (witnesses: Contributions) => void
+  ) =>
+    Effect.gen(function* confirm() {
+      const start = performance.now();
+      const now = yield* time.pipe(
+        Effect.interruptible,
+        Effect.timeout(confirmationMs)
+      );
+      const elapsed = Math.ceil(performance.now() - start);
+      const witnesses = intervals.get(bucket)?.witnesses;
+      if (
+        elapsed < confirmationMs &&
+        bucketTime(now) === bucket &&
+        now + elapsed < bucket + quarter &&
+        bucket >= next &&
+        bucket >= closedBefore &&
+        witnesses
+      ) {
+        confirmed(witnesses);
+      }
+    }).pipe(Effect.ignoreCause);
+
   const reserve = (
     delivery: Delivery,
     caller: string,
@@ -87,41 +113,35 @@ export const coverage = (first: number) => {
       directoryRevision: evidence.directoryRevision,
       directoryHistory: evidence.directoryHistory,
     };
-    return Effect.gen(function* confirm() {
-      const start = performance.now();
-      const now = yield* time.pipe(
-        Effect.interruptible,
-        Effect.timeout(confirmationMs)
-      );
-      const elapsed = Math.ceil(performance.now() - start);
+    return confirmInTime(bucket, (witnesses) => {
       const id = deliveryId.toLowerCase();
-      if (
-        elapsed < confirmationMs &&
-        bucketTime(now) === bucket &&
-        now + elapsed < bucket + quarter &&
-        bucket >= next &&
-        bucket >= closedBefore &&
-        current.witnesses &&
-        !current.deliveries.has(id)
-      ) {
-        const checked = current.witnesses.add(turn, caller, directory);
-        if (!day) {
-          const range = usageDay(bucket);
-          if (range && range.from >= completeFrom) {
-            day = dayContributions(range);
-          }
-        }
-        day?.add(caller, checked ? directory : undefined);
-        current.deliveries.add(id);
-        current.pending -= 1;
+      if (current.deliveries.has(id)) {
+        return;
       }
-    }).pipe(Effect.ignoreCause);
+      const checked = witnesses.admit(delivery, caller, directory);
+      if (!day) {
+        const range = usageDay(bucket);
+        if (range && range.from >= completeFrom) {
+          day = dayContributions(range);
+        }
+      }
+      day?.observe(checked ? directory : undefined);
+      current.deliveries.add(id);
+      current.pending -= 1;
+    });
   };
 
   return {
     observe,
     time,
     reserve,
+    settle(delivery: Delivery, caller: string) {
+      return confirmInTime(delivery.turn.bucket, (witnesses) => {
+        if (witnesses.complete(delivery, caller)) {
+          day?.add(caller);
+        }
+      });
+    },
     get next() {
       return next;
     },

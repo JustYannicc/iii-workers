@@ -122,7 +122,8 @@ export const openOutbox = (generation: Generation) =>
       id: string,
       status: Turn["status"],
       answer?: AnswerUsage,
-      stage: "terminal" | "reselecting" | "retried" = "terminal"
+      stage: "terminal" | "reselecting" | "retried" = "terminal",
+      caller?: string
     ) =>
       run(
         true,
@@ -141,6 +142,9 @@ export const openOutbox = (generation: Generation) =>
           );
           yield* sql`UPDATE gateway_outbox SET ready=${stage !== "reselecting"},turn=${JSON.stringify(delivery.turn)}::jsonb
         WHERE delivery=${id}`;
+          if (stage === "terminal" && caller !== undefined) {
+            yield* sql.afterCommit(history.settle(delivery, caller));
+          }
         })
       );
 

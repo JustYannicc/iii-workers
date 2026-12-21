@@ -1,83 +1,20 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
-import { quarter, Seal } from "ledger/contracts";
+import { quarter } from "ledger/contracts";
 import { day, seal } from "ledger/ingest";
 import { afterEach, test, vi } from "vitest";
 
-import { coverage } from "../src/team/usage-coverage.ts";
-import { provisional } from "../src/team/usage-turn.ts";
+import { completed } from "../src/team/usage-turn.ts";
+import { directory, start, end, writer, usage } from "./team-usage-writer.ts";
 
-const directory = { directoryRevision: 1, directoryHistory: "a".repeat(64) };
 const hour = 4 * quarter;
-const start = Date.UTC(2026, 0, 1);
-const end = start + day;
-const strict = Schema.decodeUnknownSync(Seal, { onExcessProperty: "error" });
 afterEach(() => {
   vi.unstubAllEnvs();
 });
-
-// Only the database clock is simulated. Run the writer's confirmation and
-// freeze paths, including the case where sealing trails the clock by a day.
-const writer = (first = start, zone = "UTC") => {
-  vi.stubEnv("LEDGER_ZONE", zone);
-  const history = coverage(first);
-  let millis = first;
-  const db = sqlLayer({ dialect: "postgres" }).pipe(
-    Layer.provide(
-      testLayer({
-        intercept: ({ functionId, payload }) => {
-          assert.equal(functionId, "database::query");
-          assert.match(JSON.stringify(payload), /clock_timestamp/u);
-          return Effect.succeed({
-            columns: [{ name: "millis", type: "float8" }],
-            rows: [{ millis }],
-            row_count: 1,
-            truncated: false,
-          });
-        },
-      })
-    )
-  );
-  const add = async (bucket: number, owner: string, evidence = directory) => {
-    millis = bucket + 1000;
-    const delivery = Effect.runSync(
-      provisional(
-        {
-          id: randomUUID(),
-          provider: "lab",
-          model: "small",
-          peakStreams: 1,
-        },
-        "alpha",
-        bucket,
-        0
-      )
-    );
-    await Effect.runPromise(
-      history.reserve(delivery, owner, evidence).pipe(Effect.provide(db))
-    );
-  };
-  const close = (to = end) => {
-    history.observe(to);
-    while (history.next < to - quarter) {
-      const earlier = history.candidate();
-      assert.ok(earlier);
-      assert.ok(!Object.hasOwn(earlier.certificate, "poolDaySafe"));
-      history.advance(true);
-    }
-    const last = history.candidate();
-    assert.ok(last);
-    assert.deepEqual(history.candidate(), last);
-    history.advance(true);
-    return strict(last.certificate);
-  };
-  return { history, add, close };
-};
 
 test("two people across quarters never qualify and no witnesses escape", async () => {
   const pool = writer();
@@ -86,6 +23,7 @@ test("two people across quarters never qualify and no witnesses escape", async (
   await pool.add(end - quarter, "first");
   assert.deepEqual(pool.close(), {
     bucket: end - quarter,
+    witnessVersion: 1,
     poolSafe: false,
     poolDaySafe: false,
     cells: [],
@@ -109,6 +47,7 @@ test.each([
     await pool.add(to, "fourth");
     assert.deepEqual(pool.close(to), {
       bucket: to - quarter,
+      witnessVersion: 1,
       poolSafe: false,
       poolDaySafe: true,
       cells: [],
@@ -119,6 +58,18 @@ test.each([
     assert.equal(pool.close(to + day).poolDaySafe, false);
   }
 );
+
+test("two contributors across the day and a denied third never qualify", async () => {
+  const pool = writer();
+  await pool.add(start, "first");
+  await pool.add(start + hour, "second");
+  const denied = await pool.admit(end - quarter, "third");
+  await pool.settle(
+    Effect.runSync(completed(denied, "denied", true, usage)),
+    "third"
+  );
+  assert.equal(pool.close().poolDaySafe, false);
+});
 
 test("a restart cannot inherit witnesses or certify a partial day", async () => {
   const prior = writer();
@@ -175,7 +126,7 @@ test.each([false, true])(
   }
 );
 
-test("Ledger binds only the final boolean and preserves legacy seals", async () => {
+test("Ledger stores the witness version and preserves legacy seals", async () => {
   const pool = writer();
   await pool.add(start, "first");
   await pool.add(start + hour, "second");
@@ -246,7 +197,8 @@ test("Ledger binds only the final boolean and preserves legacy seals", async () 
       yield* seal(prior);
       yield* seal(last);
       for (const invalid of [
-        { ...prior, poolDaySafe: true },
+        { ...prior, witnessVersion: 1 as const, poolDaySafe: true },
+        { ...prior, bucket: end - quarter, poolDaySafe: true },
         { ...last, owner: "first" },
         { ...last, contributors: 3 },
       ]) {

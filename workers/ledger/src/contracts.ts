@@ -71,6 +71,9 @@ export type Delivery = typeof DeliverySchema.Type;
 
 const SealSchema = Schema.Struct({
   bucket: Bucket,
+  // Version 1 requires final, non-denied attempts with known positive token
+  // totals for every witness. Unmarked seals counted admissions alone.
+  witnessVersion: Schema.optionalKey(Schema.Literal(1)),
   poolSafe: Schema.Boolean,
   // Only the last quarter of a local day can certify the pool for that day.
   // Older seals omit this field and cannot certify a day.

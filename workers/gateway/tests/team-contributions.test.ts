@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 
 import { Schema } from "effect";
 import { quarter, Seal, Turn } from "ledger/contracts";
@@ -12,10 +13,10 @@ const cell = { team: "alpha", provider: "lab", model: "one" };
 const turn = Schema.decodeUnknownSync(Turn)({
   ...cell,
   bucket: 0,
-  status: "interrupted",
+  status: "ok",
   final: true,
-  input: null,
-  output: null,
+  input: 1,
+  output: 0,
   cacheRead: null,
   cacheWrite: null,
   actualUsd: null,
@@ -25,15 +26,26 @@ const turn = Schema.decodeUnknownSync(Turn)({
   peakStreams: 1,
 });
 const readSeal = Schema.decodeUnknownSync(Seal, { onExcessProperty: "error" });
+const record = (
+  counts: Contributions,
+  outcome: typeof turn,
+  caller: string,
+  evidence: Parameters<Contributions["admit"]>[2]
+) => {
+  const deliveryId = randomUUID();
+  counts.admit({ deliveryId, turn: outcome }, caller, evidence);
+  counts.complete({ deliveryId, turn: outcome }, caller);
+};
 const complete = () => {
   const counts = new Contributions();
   for (const caller of callers) {
-    counts.add(turn, caller, directory);
+    record(counts, turn, caller, directory);
   }
   return counts;
 };
 const withheld = {
   bucket: 0,
+  witnessVersion: 1,
   poolSafe: false,
   teams: [],
   segments: false,
@@ -56,14 +68,15 @@ test("three distinct owners qualify without revealing owners or directory eviden
     "first-owner",
     "second-owner",
   ]) {
-    counts.add(turn, caller, directory);
+    record(counts, turn, caller, directory);
   }
   assert.deepEqual(counts.certificate(0), withheld);
-  counts.add(turn, "third-owner", directory);
-  counts.add(turn, "third-owner", directory);
+  record(counts, turn, "third-owner", directory);
+  record(counts, turn, "third-owner", directory);
   const snapshot = counts.snapshot(0, directoryMarker());
   const expected = {
     bucket: 0,
+    witnessVersion: 1,
     poolSafe: true,
     teams: [cell.team],
     segments: true,
@@ -79,30 +92,31 @@ test("three distinct owners qualify without revealing owners or directory eviden
 
 test("a pool witness cannot certify either of two small teams", () => {
   const counts = new Contributions();
-  counts.add(turn, "first-owner", directory);
-  counts.add(turn, "second-owner", directory);
-  counts.add({ ...turn, team: "beta" }, "third-owner", directory);
+  record(counts, turn, "first-owner", directory);
+  record(counts, turn, "second-owner", directory);
+  record(counts, { ...turn, team: "beta" }, "third-owner", directory);
   assert.deepEqual(counts.certificate(0), { ...withheld, poolSafe: true });
 });
 
 test("each team, provider and model combination needs its own witnesses", () => {
   const counts = complete();
   const other = { ...turn, team: "beta" };
-  counts.add(other, "first-owner", directory);
+  record(counts, other, "first-owner", directory);
   assert.deepEqual(counts.certificate(0), {
     bucket: 0,
+    witnessVersion: 1,
     poolSafe: true,
     teams: ["alpha"],
     segments: false,
     cells: [cell],
   });
   for (const caller of callers) {
-    counts.add(other, caller, directory);
+    record(counts, other, caller, directory);
   }
   for (const change of [{ model: "two" }, { provider: "other" }]) {
     const target = { ...turn, ...change };
-    counts.add(target, "first-owner", directory);
-    counts.add(target, "second-owner", directory);
+    record(counts, target, "first-owner", directory);
+    record(counts, target, "second-owner", directory);
     const partial = readSeal(counts.certificate(0));
     assert.deepEqual(partial.teams, ["alpha", "beta"]);
     assert.equal(partial.segments, false);
@@ -112,7 +126,7 @@ test("each team, provider and model combination needs its own witnesses", () => 
       ),
       false
     );
-    counts.add(target, "third-owner", directory);
+    record(counts, target, "third-owner", directory);
     assert.equal(counts.certificate(0).segments, true);
   }
   assert.deepEqual(counts.certificate(0).cells, [
@@ -137,9 +151,9 @@ test("missing or mixed evidence permanently withholds the whole interval", () =>
     { ...directory, directoryHistory: "a".repeat(63) },
   ]) {
     for (const counts of [new Contributions(), complete()]) {
-      counts.add({ ...turn, team: "other" }, "another-owner", changed);
+      record(counts, { ...turn, team: "other" }, "another-owner", changed);
       for (const caller of callers) {
-        counts.add(turn, caller, directory);
+        record(counts, turn, caller, directory);
       }
       assert.deepEqual(counts.snapshot(0, directoryMarker()), {
         certificate: withheld,
@@ -152,7 +166,7 @@ test("missing or mixed evidence permanently withholds the whole interval", () =>
 test("blank owners and other quarters cannot contribute evidence", () => {
   for (const caller of ["", " ", "first-owner "]) {
     const counts = complete();
-    counts.add(turn, caller, directory);
+    record(counts, turn, caller, directory);
     assert.deepEqual(counts.certificate(0), withheld);
   }
   const counts = complete();
@@ -161,7 +175,7 @@ test("blank owners and other quarters cannot contribute evidence", () => {
     certificate: { ...withheld, bucket: quarter },
     directory: undefined,
   });
-  counts.add({ ...turn, bucket: quarter }, "another-owner", directory);
+  record(counts, { ...turn, bucket: quarter }, "another-owner", directory);
   assert.deepEqual(counts.certificate(0), withheld);
 });
 
@@ -169,7 +183,7 @@ test("only consecutive matching directories share a local marker", () => {
   const mark = directoryMarker();
   const read = (history: string) => {
     const counts = new Contributions();
-    counts.add(turn, "first-owner", {
+    record(counts, turn, "first-owner", {
       ...directory,
       directoryHistory: history,
     });
@@ -181,4 +195,19 @@ test("only consecutive matching directories share a local marker", () => {
   assert.notEqual(read("b".repeat(64)), first);
   assert.notEqual(read(directory.directoryHistory), first);
   assert.equal(new Contributions().snapshot(0, mark).directory, undefined);
+});
+
+test("a cell with only denied attempts prevents complete segmentation", () => {
+  const counts = complete();
+  for (const caller of callers) {
+    record(
+      counts,
+      { ...turn, model: "other", status: "denied" },
+      caller,
+      directory
+    );
+  }
+  const seal = counts.certificate(0);
+  assert.deepEqual(seal.cells, [cell]);
+  assert.equal(seal.segments, false);
 });
