@@ -6,7 +6,7 @@ The tests use a loopback listener with in-memory state and storage. `tests/wire-
 
 ## The listener
 
-- Off unless `CAPTURE_ALLOWED_LOGIN` is set to something other than blanks. With it, `CAPTURE_PORT` must be a TCP port (1 to 65535), or the worker does not start. It listens on `127.0.0.1:<CAPTURE_PORT>` only.
+- Off unless `CAPTURE_ALLOWED_LOGIN` is set to something other than blanks. With a login set, a nonblank `CAPTURE_SOCKET` selects a Unix socket. Otherwise `CAPTURE_PORT` must be a TCP port from 1 to 65535 on `127.0.0.1`. Both transports use the same HTTP handler and identity check. See `socket-start.test.ts` and `socket.test.ts`.
 - Node’s HTTP/1.1 server allows up to 64 KiB of request headers and ten minutes to receive the request. See the server limits test in `wire.test.ts`.
 - The listener checks identity (`403`), then preparation capacity (`503`), then the route.
 
