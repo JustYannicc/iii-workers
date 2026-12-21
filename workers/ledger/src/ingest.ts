@@ -2,13 +2,15 @@ import { Clock, Data, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
-import { accumulate, empty } from "./aggregate.ts";
-import type { Priced, Summary } from "./aggregate.ts";
+import type { Priced } from "./aggregate.ts";
 import { reportDay } from "./calendar.ts";
+import { compact } from "./cells.ts";
 import { bucketTime, Delivery, quarter, Seal } from "./contracts.ts";
 import type { Turn } from "./contracts.ts";
 import { estimate } from "./prices.ts";
 import type { Cost } from "./prices.ts";
+
+export type { Cell } from "./cells.ts";
 
 export const day = 86_400_000;
 
@@ -172,25 +174,6 @@ const write = (value: Delivery, observe?: Observe) =>
     return { duplicate: false };
   });
 
-export interface Cell {
-  readonly team: string;
-  readonly provider: string;
-  readonly model: string;
-  readonly summary: Summary;
-}
-
-const compact = (rows: readonly Priced[]) => {
-  const cells = new Map<string, Cell>();
-  for (const row of rows) {
-    const { team, provider, model } = row.turn;
-    const key = JSON.stringify([team, provider, model]);
-    const cell = cells.get(key) ?? { team, provider, model, summary: empty() };
-    accumulate(cell.summary, row);
-    cells.set(key, cell);
-  }
-  return [...cells.values()];
-};
-
 const close = (input: Seal, observe?: Observe) =>
   Effect.gen(function* sealInterval() {
     const decoded = yield* decodeSeal(input).pipe(Effect.mapError(invalid));
@@ -238,6 +221,9 @@ const close = (input: Seal, observe?: Observe) =>
       SELECT turn,estimate,stale,cost FROM attempts
       LEFT JOIN prices USING (version,model_key)`;
     const cells = compact(rows);
+    if (cells.some((cell) => !Number.isSafeInteger(cell.measuredTokens))) {
+      return yield* invalid();
+    }
     yield* sql`INSERT INTO ledger_intervals(bucket,certificate,cells)
     VALUES (${bucket},${certificate}::jsonb,${JSON.stringify(cells)}::jsonb)`;
     return { duplicate: false };

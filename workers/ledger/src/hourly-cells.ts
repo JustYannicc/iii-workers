@@ -39,6 +39,7 @@ const cell = Schema.Struct({
   provider: Turn.fields.provider,
   model: Turn.fields.model,
   summary,
+  measuredTokens: Schema.optionalKey(Schema.Natural),
 });
 const decode = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -153,6 +154,24 @@ const consistent = (s: typeof summary.Type) => {
   );
 };
 
+const consistentMeasurement = ({
+  measuredTokens,
+  summary: s,
+}: typeof cell.Type) => {
+  if (measuredTokens === undefined) {
+    return true;
+  }
+  if (s.input !== null && s.output !== null) {
+    return measuredTokens === s.input + s.output;
+  }
+  // At least one attempt lacked a counter, so it contributed neither side.
+  const limit = (s.attempts - 1) * 2_147_483_647;
+  return (
+    measuredTokens <=
+    Math.min(limit, s.input ?? limit) + Math.min(limit, s.output ?? limit)
+  );
+};
+
 const checkedHour = (rows: readonly unknown[]) => {
   const valid: Row[] = [];
   const total = empty();
@@ -164,9 +183,10 @@ const checkedHour = (rows: readonly unknown[]) => {
     const { bucket, certificate, cells } = decoded.value;
     const seen = new Set<string>();
     const checked: Cell[] = [];
-    for (const { team, provider, model, summary: s } of cells) {
+    for (const stored of cells) {
+      const { team, provider, model, summary: s } = stored;
       const key = JSON.stringify([team, provider, model]);
-      if (seen.has(key) || !consistent(s)) {
+      if (seen.has(key) || !consistent(s) || !consistentMeasurement(stored)) {
         return [];
       }
       seen.add(key);
@@ -176,7 +196,7 @@ const checkedHour = (rows: readonly unknown[]) => {
         cacheSavingsUsd: s.cacheSavingsUsd ?? null,
       };
       merge(total, value);
-      checked.push({ team, provider, model, summary: value });
+      checked.push({ ...stored, summary: value });
     }
     if (checked.reduce((n, c) => n + c.summary.attempts, 0) > maxAttempts) {
       return [];

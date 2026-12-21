@@ -51,6 +51,10 @@ A writer that tracks quarter boundaries in memory can use `const { record, seal 
 
 After all deliveries for a quarter commit, call `seal` in a fenced transaction. Close observed idle intervals too. Leave gaps open after lost coverage. The gateway attests at least three distinct verified contributors in memory for the pool and separately for each listed team. List certified combinations in `cells`. Set `segments` only if every populated team, provider and model combination independently meets the threshold. Never send contributor identities. Sealing freezes the summary and rejects later new attempts.
 
+Each new sealed cell stores `measuredTokens`, the sum of input and output for attempts where both are known. Cache reads and writes are already in input and count only once. An attempt missing either counter adds zero, even if the other counter is known. The separate summary keeps unknown counters as null. A cell containing only unmeasured attempts still stores `measuredTokens: 0`.
+
+Upgrade strict readers before the writer. Older cells lack this field and remain valid. Sealing never rewrites them, so their existing row digests stay valid. New digests cover the field along with the rest of the stored row.
+
 ## Reading usage
 
 **Upgrading an existing deployment.** When the clock skips midnight, earlier versions could apply that day's later start to earlier dates. Ledger now resolves each day separately, which can change the quarters in rolling periods and fixed weeks. Before upgrading, withhold affected reports. Independently verify the original evidence for every corrected quarter, including idle quarters, and check overlapping prior releases for what subtraction could reveal. If either check is inconclusive, keep those reports off until an independent review establishes a safe boundary for the dataset. Ledger does not reconcile past releases automatically or authorize disclosure.
