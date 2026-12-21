@@ -209,6 +209,18 @@ const drill = async (cluster: Cluster) => {
   );
   run("capture", "managed", "after_cutoff");
   await source("DELETE FROM pool_account_audit");
+  await source(`UPDATE gateway_route_state SET body=jsonb_set(body::jsonb,'{settled}',
+    '[{"meter":null,"metered":false,"unit":"tokens","bucket":"test","amount":1,
+       "provider":"test","observedAt":1,"settledAt":9000000000000,"resetAt":9000000000001}]')::text`);
+  run("capture", "managed", "after_cutoff");
+  await source(
+    `UPDATE gateway_route_state SET body=jsonb_set(body::jsonb,'{settled,0,settledAt}','2')::text`
+  );
+  await source(
+    `INSERT INTO watch_readings VALUES (1,'{"at":1,"routes":[{"observedAt":9000000000000}]}','fixture')`
+  );
+  run("capture", "managed", "after_cutoff");
+  await source("DELETE FROM watch_readings");
   fencedAtMs = Date.now();
   run("capture", "managed");
   const clone = async () => {
@@ -242,9 +254,10 @@ const drill = async (cluster: Cluster) => {
   save("EVIDENCE", original);
   const cases = [
     ["DROP TABLE ledger_rates", "missing_table"],
+    ["UPDATE gateway_route_state SET body='invalid'", "incomplete_read"],
     ["TRUNCATE watch_grant_attempts", "managed_content_changed"],
     [
-      "UPDATE gateway_route_state SET body='changed'",
+      "UPDATE gateway_route_state SET body=jsonb_set(body::jsonb,'{revision}','2')::text",
       "managed_content_changed",
     ],
     ["UPDATE pool_access.access_audit SET at_ms=9000000000000", "after_cutoff"],

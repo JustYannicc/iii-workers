@@ -77,6 +77,26 @@ const expected = (full: boolean, coverage: Coverage) => {
   return tables;
 };
 
+// These documents also contain future limits, reset times and deadlines.
+// Read only the recorded instants and keep the documents inside PostgreSQL.
+const latest = (column: "body" | "payload" | "document", path: string) =>
+  `(SELECT max(value::numeric) FROM jsonb_path_query(${column}::jsonb,'${path}') AS stamp(value))`;
+
+// A malformed text record must hold without a cast error echoing its value.
+const documentTime = (column: "body" | "payload" | "document", time: string) =>
+  `CASE WHEN ${column} IS JSON OBJECT WITH UNIQUE KEYS AND pg_input_is_valid(${column},'jsonb')
+     THEN ${time} ELSE 'NaN'::numeric END`;
+
+const routeTime = `greatest(
+  ${latest("body", "$.settled[*].settledAt")},
+  ${latest("body", "$.settled[*].observedAt")},
+  ${latest("body", "$.active[*].estimates[*].observedAt")})`;
+
+const readingTime = `greatest(at_ms,
+  ${latest("payload", "$.at")},
+  ${latest("payload", "$.routes[*].observedAt")},
+  ${latest("payload", "$.routes[*].windows[*].observedAt")})`;
+
 // Only observed times belong here. Lease expiry, retry dates, deadlines
 // and scheduled redemption can legitimately fall beyond the cutoff.
 const recorded = new Map([
@@ -90,7 +110,19 @@ const recorded = new Map([
   ["public.pool_admin_audit", "extract(epoch FROM at)*1000"],
   ["public.gateway_usage_takeovers", "quarter"],
   ["public.ledger_evidence", "greatest(captured,fenced)"],
-  ["public.watch_readings", "at_ms"],
+  ["public.watch_readings", documentTime("payload", readingTime)],
+  ["public.gateway_route_state", documentTime("body", routeTime)],
+  [
+    "pool_access.access_directory",
+    documentTime(
+      "document",
+      `${latest("document", "$.counters[*].minute")} * 60000`
+    ),
+  ],
+  [
+    "public.ledger_attempts",
+    "greatest(bucket,version,(turn->'bucket')::numeric)",
+  ],
   ["pool_watch.watch_availability", "greatest(at_ms,checked_at)"],
   [
     "pool_watch.watch_incidents",
@@ -101,6 +133,17 @@ const recorded = new Map([
   ["pool_watch.watch_inventory_publication", "issued"],
   ["pool_watch.watch_outbox", "greatest(created_at,sent_at,failed_at)"],
 ]);
+
+const accessIdentity = Effect.gen(function* checkIdentity() {
+  const sql = yield* SqlClient.SqlClient;
+  const [identity] = yield* sql<{ ok: boolean }>`SELECT
+        pg_get_serial_sequence('pool_access.access_audit','sequence')='pool_access.access_audit_sequence_seq'
+        AND (SELECT relkind='S' AND relowner='pool_access'::regrole FROM pg_class
+          WHERE oid=to_regclass('pool_access.access_audit_sequence_seq')) AS ok`;
+  if (identity?.ok !== true) {
+    return yield* Effect.fail("missing_identity");
+  }
+});
 
 export const inventory = (full: boolean, coverage: Coverage, fence: number) =>
   Effect.gen(function* compareCatalog() {
@@ -144,15 +187,20 @@ export const inventory = (full: boolean, coverage: Coverage, fence: number) =>
         digest: string;
         empty: boolean;
         later: boolean;
+        malformed: boolean;
       }>(
         `SELECT
         encode(sha256(int8send(count(*)) || coalesce(string_agg(h, ''::bytea ORDER BY h), ''::bytea)), 'hex') AS digest,
-        count(*) = 0 AS empty, coalesce(max(observed) > $1::bigint,false) AS later
+        count(*) = 0 AS empty, coalesce(max(observed) = 'NaN'::numeric,false) AS malformed,
+        coalesce(max(observed) > $1::bigint,false) AS later
         FROM (SELECT sha256(record_send(t)) AS h, ${recorded.get(name) ?? "NULL::bigint"} AS observed
           FROM ${name} AS t) AS rows`,
         [fence]
       );
       if (!row) {
+        return yield* Effect.fail("incomplete_read");
+      }
+      if (row.malformed) {
         return yield* Effect.fail("incomplete_read");
       }
       if (row.later) {
@@ -169,13 +217,7 @@ export const inventory = (full: boolean, coverage: Coverage, fence: number) =>
       commitments[name] = row.digest;
     }
     if (full) {
-      const [identity] = yield* sql<{ ok: boolean }>`SELECT
-        pg_get_serial_sequence('pool_access.access_audit','sequence')='pool_access.access_audit_sequence_seq'
-        AND (SELECT relkind='S' AND relowner='pool_access'::regrole FROM pg_class
-          WHERE oid=to_regclass('pool_access.access_audit_sequence_seq')) AS ok`;
-      if (identity?.ok !== true) {
-        return yield* Effect.fail("missing_identity");
-      }
+      yield* accessIdentity;
     }
     return commitments;
   });
