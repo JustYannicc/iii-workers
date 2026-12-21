@@ -189,9 +189,13 @@ Each rename is atomic on its own. If interrupted between them, reconcile the two
 
 Keep the old task and its inputs unchanged until the new set is reviewed. Stop as in step 5, start the replacement with the new inputs, a fresh task and `--sampling-inputs`, and verify two captures. An unreadable new subscription can remain unknown while fresh peers retain their readings. Redraft and confirm after a fresh observation. If the new plan cannot be verified in advance, leave the current task unchanged until a scheduled bootstrap window and repeat steps 2–6 with fresh task paths. Changing pinned accounts requires a replacement and a minute can be missed.
 
+### After an automatic replacement
+
+Follow the [supervisor's restart rules](supervisor.md#automatic-replacement-after-a-serving-fault). Keep the original task path and observer project for the lifetime of the foreground supervisor. Use the new printed project name for container checks. For sampling status and inventory changes, set `TASK` to the active sibling, the original path followed by `.restart-N` with the current `launchOrdinal` in place of `N`. Confirm the new generation and two new captures. The original readers stay on their original mounts. If the reviewed inventory and the active copy differ, the supervisor stops for reconciliation.
+
 ## 5. Rehearse replacement and rollback
 
-Keep traffic closed. Stop with TERM, expect exit zero, verify the old containers and Watch deliveries have ended and retire the old observers and disposable task files. After a forced stop follow the supervisor's failure procedure and wait for lease expiry. Never delete a lease. Repeat step 4 with fresh task storage. Require a higher generation, current health files and functioning alarms. Record both generations.
+Keep traffic closed. Send TERM to the foreground supervisor, expect exit zero, verify the old containers and Watch deliveries have ended and retire the old observers and disposable task files. After a forced stop follow the supervisor's failure procedure and wait for lease expiry. Never delete a lease. Repeat step 4 with fresh task storage. Require a higher generation, current health files and functioning alarms. Record both generations.
 
 For an ordinary compatible rollback with sampling already enabled, retain `--sampling-inputs` and verify two new regular captures on the replacement task. Skip the snapshot-only bootstrap.
 
