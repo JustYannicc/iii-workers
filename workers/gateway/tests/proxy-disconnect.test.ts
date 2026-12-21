@@ -215,7 +215,7 @@ test.each([
   }
 );
 
-test("work after the hold that outlives the caller's deadline answers disconnecting, never unknown", async () => {
+test("work after the hold that outlives the caller's deadline answers disconnecting", async () => {
   await run(
     Effect.gen(function* stalled() {
       const { request, recorded } = work();
@@ -239,6 +239,40 @@ test("work after the hold that outlives the caller's deadline answers disconnect
       assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
       assert.deepEqual(recorded, []);
       assert.equal(yield* audit.disconnect?.(request), "disconnected");
+      assert.deepEqual(recorded, [actor]);
+    })
+  );
+});
+
+test("the confirming transaction finishes past the caller's deadline and is answered as done", async () => {
+  await run(
+    Effect.gen(function* confirming() {
+      const { request } = work();
+      const { audit } = yield* arrange(false);
+      const recording = yield* Deferred.make<undefined>();
+      const release = yield* Deferred.make<undefined>();
+      const recorded: string[] = [];
+      const clearing = yield* Effect.forkChild(
+        audit.disconnect?.({
+          ...request,
+          // The clear is done; the journal's own record is still being
+          // written when the deadline passes.
+          record: (who: string) =>
+            Deferred.succeed(recording, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(
+                Effect.sync(() => {
+                  recorded.push(who);
+                })
+              )
+            ),
+          deadline: performance.now() + 1000,
+        }) ?? Effect.die("no disconnect")
+      );
+      yield* Deferred.await(recording);
+      yield* TestClock.adjust(2000);
+      yield* Deferred.succeed(release, undefined);
+      assert.equal(yield* Fiber.join(clearing), "disconnected");
       assert.deepEqual(recorded, [actor]);
     })
   );

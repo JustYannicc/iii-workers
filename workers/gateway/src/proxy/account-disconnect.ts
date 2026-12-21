@@ -178,10 +178,11 @@ export const disconnectJournal = (
         }
         yield* work.clear;
       });
-      // Once the hold is written the answer is never unknown: the waits
-      // before the clear stop at the caller's deadline and say so. The
-      // resolving transaction is never cut short, so an answer of
-      // disconnecting never hides a commit that recorded the clear.
+      // Once the hold is written, the waits before the clear stop at the
+      // caller's deadline and answer disconnecting. The resolving transaction
+      // is never cut short by that deadline, so disconnecting never hides a
+      // commit. Only the route's own limit or a runtime drain can still cut
+      // the whole call, which the caller then reads as unknown.
       const left =
         work.deadline === undefined
           ? undefined

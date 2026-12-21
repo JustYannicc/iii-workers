@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import {
   mkdtempSync,
   readFileSync,
@@ -14,8 +14,9 @@ import path from "node:path";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
-import { release } from "iii-effect-adapters/generation";
+import { acquire, release } from "iii-effect-adapters/generation";
 
+import { accountAudit } from "../../gateway/src/proxy/account-audit.ts";
 import { openOutbox } from "../../gateway/src/team/outbox.ts";
 import { startCluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import type { Cluster } from "../../gateway/tests/acceptance/managed/pg.ts";
@@ -298,6 +299,23 @@ const drill = async (cluster: Cluster) => {
     `INSERT INTO ledger_intervals SELECT at_ms,jsonb_build_object('bucket',at_ms),'[]'
       FROM generate_series(${firstBucket}::bigint,${fencedAtMs - quarter},${quarter}) at_ms`
   );
+  // One account an administrator disconnected and one still being
+  // disconnected: both holds must come back from a restore as they were.
+  const held = `to_timestamp(${fencedAtMs - 60_000} / 1000.0)`;
+  await source(`INSERT INTO pool_account_audit
+    (id,pool,generation,account,operation,phase,outcome,started_at,resolved_at,disconnect_actor)
+    VALUES (gen_random_uuid(),'example',1,'disconnected-slot','account.retire',
+      'disconnected','applied',${held},${held},'administrator'),
+    (gen_random_uuid(),'example',1,'disconnecting-slot','account.retire',
+      'disconnecting',NULL,${held},NULL,'administrator')`);
+  const holds = async (database: string) =>
+    await query(
+      database,
+      `SELECT account,phase,outcome FROM pool_account_audit
+        WHERE operation='account.retire' ORDER BY account`
+    );
+  const before = await holds("managed");
+  assert.equal(before.length, 2);
   run("capture", "managed");
   const clone = async () => {
     await admin("DROP DATABASE IF EXISTS restored");
@@ -317,6 +335,19 @@ const drill = async (cluster: Cluster) => {
   run("check", "restored");
   await target("GRANT CONNECT ON DATABASE restored TO pool_writer");
   await restartRestoredWriter(db);
+  // A writer starting on the restored journal keeps both holds: never
+  // quarantined, never cleared, so neither account is routed.
+  await db.run(
+    "pool_writer",
+    Effect.gen(function* restartJournal() {
+      const owner = yield* acquire("example", randomUUID(), 60_000);
+      yield* accountAudit(owner);
+      yield* release(owner);
+    }),
+    "restored"
+  );
+  assert.deepEqual(await holds("restored"), before);
+  console.log("Disconnect holds survive restore and writer restart");
   await clone();
   await target("ALTER TABLE gateway_usage_writer OWNER TO pool_watch");
   run("check", "restored", "unexpected_table_or_permissions");
