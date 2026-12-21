@@ -647,6 +647,8 @@ test("a website choice keeps the app account and opens the selected home", async
     calledWith(console.calls, "connect::accounts::web-sign-in"),
     [{ service: "network", origin, app_account: "home" }]
   );
-  assert.equal(registry.get(waitState).waiting[0]?.account, "home");
+  const [pending] = registry.get(waitState).waiting;
+  assert.equal(pending?.account, "home");
+  assert.equal(pending?.attempt, "example-attempt");
   assert.equal(registry.get(waitState).said, null);
 });

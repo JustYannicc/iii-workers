@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
 
+import * as Effect from "effect/Effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
@@ -8,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
 import { webSignInOf } from "../../ui/src/sign-in-tab.ts";
+import { webReadiness } from "../../ui/src/state.ts";
 import { suitesOf } from "../../ui/src/suites.ts";
 import { useWebChoices, WebChoices } from "../../ui/src/web-choices.tsx";
 import { audible } from "./logo-services.ts";
@@ -19,6 +22,7 @@ const other = "https://shop.example.org";
 const defaultChoice = (home?: string) =>
   home === undefined ? {} : { default_home: home };
 const draw = async (homes: string[], defaultHome?: string) => {
+  let ready = false;
   const client = fakeConsole((id) => {
     switch (id) {
       case "connect::services::list": {
@@ -31,19 +35,38 @@ const draw = async (homes: string[], defaultHome?: string) => {
         return { clients: [] };
       }
       case "connect::accounts::web-can-sign-in": {
-        return {
-          ready: true,
+        const answer = {
+          ready,
           ...defaultChoice(defaultHome),
           homes,
           apps: [{ account: "work" }, { account: "home", website: "personal" }],
         };
+        return ready ? answer : { ...answer, why: "browser_unavailable" };
       }
       default: {
         return assert.fail(id);
       }
     }
   });
-  const [row] = suitesOf(audible, []);
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(webReadiness);
+  const read = async () => {
+    const sites = await Effect.runPromise(
+      AtomRegistry.getResult(registry, webReadiness, { suspendOnWaiting: true })
+    );
+    const [row] = suitesOf(audible, [], [], sites);
+    return row;
+  };
+  const initial = await read();
+  const blocked = initial?.otherWays?.[0];
+  assert.ok(blocked?.cannotStart);
+  assert.equal(blocked.webOptions, undefined);
+  ready = true;
+  registry.refresh(webReadiness);
+  const row = await read();
   const web = row?.otherWays?.[0];
   assert.ok(web);
   const suite = web;
