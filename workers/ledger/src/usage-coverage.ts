@@ -162,7 +162,8 @@ const reservations = Effect.gen(function* readReservations() {
         WHERE bucket BETWEEN r.first_bucket AND r.through_bucket) a
       FULL JOIN (SELECT delivery,bucket FROM ledger_attempts
         WHERE bucket BETWEEN r.first_bucket AND r.through_bucket) t USING (delivery,bucket)
-      WHERE a.delivery IS NULL OR t.delivery IS NULL
+      GROUP BY delivery,bucket
+      HAVING count(*) <> 1 OR bool_or(a.delivery IS NULL OR t.delivery IS NULL)
     ) ELSE false END AS reconciled
     FROM gateway_usage_ranges r ORDER BY r.first_bucket`;
 });
@@ -183,6 +184,11 @@ export const readUsage = ({ from, to }: Range) =>
         >`SELECT bucket::float8, certificate, cells
         FROM ledger_intervals WHERE bucket >= ${from} AND bucket < ${to}`;
         for (const { bucket, certificate, cells } of intervals) {
+          if (rows.has(bucket)) {
+            // A damaged restore can lose the primary key. Never let row
+            // order pick which seal the day uses.
+            return { ...strict, rows: new Map<number, Interval>() };
+          }
           rows.set(bucket, { certificate, cells });
         }
         if (!readable) {
@@ -203,11 +209,15 @@ export const readUsage = ({ from, to }: Range) =>
           return strict;
         }
         const ranges = yield* reservations;
+        // Count before joining. A second, unmatched claim or cursor
+        // must not disappear behind the generation comparison.
         const [progress] =
           yield* sql<Progress>`SELECT p.generation::float8, p.first_bucket::float8 AS first,
         p.next_bucket::float8 AS next FROM gateway_usage_progress p
         JOIN gateway_usage_writer w USING (generation)
-        WHERE NOT EXISTS (SELECT FROM ledger_intervals WHERE bucket >= p.next_bucket)`;
+        WHERE (SELECT count(*)=1 FROM gateway_usage_progress)
+          AND (SELECT count(*)=1 FROM gateway_usage_writer)
+          AND NOT EXISTS (SELECT FROM ledger_intervals WHERE bucket >= p.next_bucket)`;
         if (!progress) {
           return strict;
         }
