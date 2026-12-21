@@ -1,13 +1,18 @@
 // Only workers/pools may import the gateway/managed entry point.
 import type { TeamConfig } from "./config.ts";
 import { managedLayer, statusHolder } from "./runtime.ts";
-import type { ManagedReason, Opener, StatusHolder } from "./runtime.ts";
+import type {
+  ManagedReason,
+  ManagedService,
+  Opener,
+  StatusHolder,
+} from "./runtime.ts";
 
 export { hasManagedSettings } from "./config.ts";
 export { socketDoor } from "./managed-socket.ts";
 export type { AcceptPeer } from "./managed-socket.ts";
 export { statusHolder } from "./runtime.ts";
-export type { ManagedReason, StatusHolder } from "./runtime.ts";
+export type { ManagedReason, ManagedService, StatusHolder } from "./runtime.ts";
 
 export interface ManagedStatus {
   readonly protocol: 1;
@@ -44,9 +49,12 @@ export interface ManagedDoor {
   readonly open: Opener;
 }
 
-export const managedTeam = (door: ManagedDoor) => {
+export const managedTeam = (door: ManagedDoor, service?: ManagedService) => {
   const status = statusHolder();
-  return { status, layer: managedLayer(door.read, () => door.open, status) };
+  return {
+    status,
+    layer: managedLayer(door.read, () => door.open, status, service),
+  };
 };
 
 export type ManagedTeam = ReturnType<typeof managedTeam>;

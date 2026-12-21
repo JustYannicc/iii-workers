@@ -187,6 +187,42 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       );
     }
 
+    const captureDir = path.join(dir, "captures");
+    const nested = path.join(captureDir, "hour");
+    const captureAlias = path.join(dir, "hour-alias");
+    mkdirSync(nested, { recursive: true });
+    symlinkSync(nested, captureAlias, "dir");
+    const signing = put(randomUUID());
+    const secondName = path.join(dir, "same-key");
+    linkSync(signing, secondName);
+    const capture = {
+      ...managed,
+      POOLS_CAPTURE_DIR: captureDir,
+      POOLS_CAPTURE_KEY_FILE: signing,
+    };
+    assert.equal(managedConfig(capture).socket, managedSocket);
+    for (const output of [
+      { POOLS_CAPTURE_DIR: undefined, POOL_USAGE_HEALTH: signing },
+      { POOLS_CAPTURE_DIR: path.relative(process.cwd(), captureDir) },
+      { POOLS_CAPTURE_DIR: captureAlias },
+      { POOLS_CAPTURE_DIR: `${captureAlias}/..` },
+      { POOLS_CAPTURE_KEY_FILE: path.relative(process.cwd(), signing) },
+      { POOLS_CAPTURE_KEY_FILE: undefined },
+      { POOL_USAGE_HEALTH: signing },
+      { POOL_USAGE_HEALTH: secondName },
+      {
+        POOL_AUDIT_HEALTH: path.join(dir, path.basename(signing).toUpperCase()),
+      },
+      { POOL_AUDIT_HEALTH: path.join(captureDir, "challenge") },
+      { POOL_USAGE_HEALTH: path.join(captureAlias, "arm") },
+      { POOLS_SOCKET: path.join(nested, "reset") },
+      { POOL_SOCKS_SOCKET: path.join(captureAlias, "pin") },
+    ]) {
+      assert.throws(
+        () => managedConfig({ ...capture, ...output }),
+        TeamConfigInvalidError
+      );
+    }
     assert.equal(config.expectedBackend, "secrets-store");
     for (const backend of [
       undefined,

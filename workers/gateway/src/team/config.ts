@@ -181,6 +181,65 @@ const healthReports = (
       files.add(id);
     }
   };
+  // Only the managed issuer owns these paths. Check ancestor identities
+  // too, since a later hour creates its own directory below the root.
+  const reserveCapture = (root: string) => {
+    if (!pathsNode.isAbsolute(root) || realpathSync.native(root) !== root) {
+      throw refuse();
+    }
+    const directory = identity(root);
+    if (directory === undefined || !statSync(root).isDirectory()) {
+      throw refuse();
+    }
+    reserve("POOLS_CAPTURE_DIR", entry("POOLS_CAPTURE_DIR", root));
+    const key = env.POOLS_CAPTURE_KEY_FILE;
+    if (
+      key === undefined ||
+      !pathsNode.isAbsolute(key) ||
+      realpathSync.native(key) !== key
+    ) {
+      throw refuse();
+    }
+    reserve("POOLS_CAPTURE_KEY_FILE", entry("POOLS_CAPTURE_KEY_FILE", key));
+    for (const output of [
+      socket,
+      env.POOL_PROXY_SOCKET,
+      env.POOL_VAULT_SOCKET,
+      env.POOL_SOCKS_SOCKET,
+      env.POOL_AUDIT_HEALTH,
+      env.POOL_USAGE_HEALTH,
+    ]) {
+      if (output === undefined) {
+        continue;
+      }
+      const value = entry("output", output);
+      const id = identity(value);
+      if (
+        names("output", value).some((name) => reserved.has(name)) ||
+        (id !== undefined && files.has(id))
+      ) {
+        throw refuse();
+      }
+      let parent = pathsNode.dirname(value);
+      while (true) {
+        if (identity(parent) === directory) {
+          throw refuse();
+        }
+        const next = pathsNode.dirname(parent);
+        if (next === parent) {
+          break;
+        }
+        parent = next;
+      }
+    }
+  };
+  if (socket !== undefined) {
+    if (env.POOLS_CAPTURE_DIR !== undefined) {
+      reserveCapture(env.POOLS_CAPTURE_DIR);
+    } else if (env.POOLS_CAPTURE_KEY_FILE !== undefined) {
+      throw refuse();
+    }
+  }
   if (
     env.POOL_AUDIT_HEALTH !== undefined ||
     env.POOL_USAGE_HEALTH !== undefined
