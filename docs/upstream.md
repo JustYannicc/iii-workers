@@ -927,6 +927,10 @@ Status: **filed** [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2
 
 `browser::sessions::start` accepts `proxy` and an optional `proxy_bypass` for incognito tabs. The proxy must appear in `allowed_proxies`, which defaults to an empty list. This lets [`web-sessions`](../workers/web-sessions) route one account's traffic through its own proxy while other tabs keep their usual network route.
 
+### `browser`: a Chromium supplied by another worker
+
+Status: **pr** to iii-hq/workers (`browser`): a `chromium_provider` setting naming a worker that answers `<worker>::browser::launch` with a build to download (and its SHA-256), switches to add and default switches to leave out, and environment for the launch. Until a release carries it, [`cloakbrowser`](../workers/cloakbrowser) needs a `browser` built from that change; any other `browser` never asks it.
+
 ### `browser`: the cookies of a tab's context, not only its page
 
 Status: **pr** to iii-hq/workers (`browser`). `urls` on `browser::cookies::list`, passed to `Network.getCookies`. Until it lands, `web-sessions` visits each origin and each GET token endpoint after a sign-in to read their cookies; a cookie only a POST endpoint is sent stays out of reach.

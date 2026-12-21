@@ -1,0 +1,223 @@
+// What the tests share: a signing key of their own, manifests it signs, a stand-in for CloakHQ's two
+// reads, and the worker's functions on a test layer with a stand-in for secrets::resolve.
+import { generateKeyPairSync, sign } from "node:crypto";
+
+import { Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import type { WideEvent } from "evlog";
+import { CallFailed, memoryState, serve, testLayer } from "iii-effect";
+import type { IIIWorker, MemoryState } from "iii-effect";
+import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+
+import { recentLayer } from "../src/asked.ts";
+import { browserLayer } from "../src/callers.ts";
+import { CloakHQ, CloakHQUnreachable } from "../src/cloakhq.ts";
+import { lastPlatformLayer } from "../src/key.ts";
+import { launchLive } from "../src/launch.ts";
+import { settings } from "../src/settings.ts";
+import type { Settings } from "../src/settings.ts";
+import { statusLive } from "../src/status.ts";
+
+export const KEY = "cb_test-key-NEVER-logged-0123456789";
+export const ORIGIN = "https://mirror.example.com";
+
+const pair = generateKeyPairSync("ed25519");
+/** The tests' signing key, base64 of the raw 32 bytes, as CloakHQ's is pinned. */
+export const SIGNING_KEY = pair.publicKey
+  .export({ format: "der", type: "spki" })
+  .subarray(-32)
+  .toString("base64");
+const other = generateKeyPairSync("ed25519");
+
+/** A SHA256SUMS of `version` naming `sum` for the linux-x64 archive. */
+export const sums = (version: string, sum: string, extra = ""): Uint8Array =>
+  Buffer.from(
+    `version=${version}\n${sum}  cloakbrowser-linux-x64.tar.gz\n${"b".repeat(64)}  cloakbrowser-darwin-arm64.tar.gz\n${extra}`
+  );
+
+/** Its signature as CloakHQ publishes it: base64 of the raw 64 bytes. */
+export const signed = (manifest: Uint8Array, byOther = false): string =>
+  sign(null, manifest, byOther ? other.privateKey : pair.privateKey).toString(
+    "base64"
+  );
+
+export interface Releases {
+  /** The latest version per platform tag; absent means CloakHQ does not answer. */
+  latest: string | undefined;
+  /** Each version's manifest and signature. */
+  manifests: Map<string, { manifest: Uint8Array; signature: string }>;
+  /** Reads made, as `latest:<tag>` and `manifest:<version>`. */
+  asked: string[];
+  /** CloakHQ takes the connection and never answers. */
+  hang?: boolean;
+}
+
+export const releases = (): Releases => ({
+  asked: [],
+  latest: undefined,
+  manifests: new Map(),
+});
+
+/** Publish `version` with a manifest naming `sum`, signed by the tests' key unless `byOther`. */
+export const publish = (
+  r: Releases,
+  version: string,
+  sum: string,
+  byOther = false
+) => {
+  const manifest = sums(version, sum);
+  r.manifests.set(version, { manifest, signature: signed(manifest, byOther) });
+};
+
+export const cloakhqOver = (r: Releases, pinned = "") =>
+  Layer.succeed(CloakHQ)(
+    CloakHQ.of({
+      latest: (tag) =>
+        Effect.suspend(() => {
+          r.asked.push(`latest:${tag}`);
+          if (r.hang === true) {
+            return Effect.never;
+          }
+          return r.latest === undefined
+            ? Effect.fail(
+                new CloakHQUnreachable({ status: 503, step: "latest" })
+              )
+            : Effect.succeed(r.latest);
+        }),
+      manifest: (version) =>
+        Effect.suspend(() => {
+          r.asked.push(`manifest:${version}`);
+          const found = r.manifests.get(version);
+          return found === undefined
+            ? Effect.fail(
+                new CloakHQUnreachable({ status: 404, step: "manifest" })
+              )
+            : Effect.succeed(found);
+        }),
+      origin: ORIGIN,
+      pinned,
+      signingKey: SIGNING_KEY,
+    })
+  );
+
+export interface Run {
+  readonly releases: Releases;
+  readonly state?: MemoryState;
+  readonly caller?: string;
+  /** The secret's value, the secrets worker's refusal code, or no answer at all. */
+  readonly key?:
+    | { readonly value: string }
+    | { readonly refused: string }
+    | { readonly hangs: true };
+  readonly settings?: Partial<Settings>;
+  /** CLOAKBROWSER_VERSION, as the machine sets it. */
+  readonly pinned?: string;
+  /** What engine::workers::list answers; the browser worker as `conn-browser` unless given. */
+  readonly workers?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly namespace: string;
+  }[];
+  /** engine::workers::list fails. */
+  readonly engineDown?: boolean;
+  /** state::* fails. */
+  readonly stateDown?: boolean;
+  /** state::* never answers. */
+  readonly stateHangs?: boolean;
+  /** engine::workers::list never answers. */
+  readonly engineHangs?: boolean;
+}
+
+/** The connection id the engine stamps on the browser's calls in these tests. */
+export const BROWSER_CONNECTION = "conn-browser";
+
+const defaults: Settings = {
+  check_every_minutes: 60,
+  fingerprint_platform: "windows",
+  license_key: "secret://CLOAKBROWSER_LICENSE_KEY",
+};
+
+/** `effect` on a test worker named cloakbrowser serving both functions. */
+export const run = async <A, E>(
+  options: Run,
+  effect: Effect.Effect<A, E, IIIWorker>
+) => {
+  const events: WideEvent[] = [];
+  const resolved: string[] = [];
+  const key = options.key ?? { value: KEY };
+  const worker = Layer.mergeAll(serve(launchLive, statusLive)).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        settings.of({ ...defaults, ...options.settings }),
+        cloakhqOver(options.releases, options.pinned),
+        keyValueStore({ scope: "cloakbrowser" }),
+        lastPlatformLayer,
+        browserLayer,
+        recentLayer
+      )
+    ),
+    Layer.provideMerge(TestClock.layer()),
+    Layer.provideMerge(
+      testLayer({
+        caller: { worker: options.caller ?? "browser" },
+        intercept: ({ functionId, payload }, proceed) => {
+          if (
+            functionId === "engine::workers::list" &&
+            options.engineHangs === true
+          ) {
+            return Effect.never;
+          }
+          if (options.stateHangs === true && functionId.startsWith("state::")) {
+            return Effect.never;
+          }
+          if (functionId === "engine::workers::list") {
+            return options.engineDown === true
+              ? Effect.fail(
+                  new CallFailed({ code: "TIMEOUT", functionId, message: "x" })
+                )
+              : Effect.succeed({
+                  workers: options.workers ?? [
+                    {
+                      id: BROWSER_CONNECTION,
+                      name: "browser",
+                      namespace: "default",
+                    },
+                  ],
+                });
+          }
+          if (options.stateDown === true && functionId.startsWith("state::")) {
+            return Effect.fail(
+              new CallFailed({ code: "TIMEOUT", functionId, message: "x" })
+            );
+          }
+          if (functionId !== "secrets::resolve") {
+            return proceed;
+          }
+          resolved.push(JSON.stringify(payload));
+          if ("hangs" in key) {
+            return Effect.never;
+          }
+          return "refused" in key
+            ? Effect.fail(
+                new CallFailed({
+                  code: key.refused,
+                  functionId,
+                  message: key.refused,
+                })
+              )
+            : Effect.succeed({
+                name: "CLOAKBROWSER_LICENSE_KEY",
+                value: key.value,
+              });
+        },
+        name: "cloakbrowser",
+        onEvent: (event) => {
+          events.push(event);
+        },
+        state: options.state ?? memoryState(),
+      })
+    )
+  );
+  const result = await Effect.runPromise(effect.pipe(Effect.provide(worker)));
+  return { events, resolved, result };
+};

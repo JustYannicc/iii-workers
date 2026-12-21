@@ -71,6 +71,7 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `aws` | — | — | Yes |
 | `beeper` | — | — | Yes |
 | `chatgpt` | — | — | Yes |
+| `cloakbrowser` | — | — | Yes |
 | `cloudflare` | `cloudflare.svg` | Simple Icons | — |
 | `confluence` | — | Simple Icons | — |
 | `dropout` | — | — | Yes |
