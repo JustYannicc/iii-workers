@@ -21,6 +21,7 @@ import { wireGrants } from "../../gateway/src/team/grant-wiring.ts";
 import { adminJournal } from "../../gateway/src/team/managed-admin-audit.ts";
 import { managedExclusions } from "../../gateway/src/team/managed-recovery.ts";
 import { reportTakeover } from "../../gateway/src/team/usage-takeover.ts";
+import { capture } from "../../watch/src/collector.ts";
 import { setup } from "../../watch/src/monitor.ts";
 import type { prepare } from "./setup-logins.ts";
 
@@ -123,6 +124,41 @@ export const startSource = async (
     })
   );
 
+  const observedAt = Date.now();
+  const account = "fixture";
+  const provider = "claude";
+  await run(
+    "pool_sampler",
+    capture(
+      ["base", "other"].map((model) => ({
+        account,
+        model,
+        provider,
+        aliases: [],
+        restriction: null,
+        billing: "quota" as const,
+        connected: true,
+        healthy: true,
+        maxStreams: 2,
+        observedAt,
+        windows: ["five_hour", "seven_day"].map((suffix, i) => ({
+          bucket: `fixture-${suffix}`,
+          cadence: "fixed" as const,
+          kind: "quota" as const,
+          unit: "basis_points" as const,
+          shared: false,
+          limit: 10_000,
+          remaining: 9000,
+          observedAt,
+          periodMs: i === 0 ? 18_000_000 : 604_800_000,
+          resetAt: observedAt + 3_600_000,
+        })),
+      })),
+      { streams: [], charges: [] },
+      [{ provider, account, status: "connected" }],
+      "regular"
+    )
+  );
   await query(
     "pool_owner",
     `INSERT INTO watch_grant_attempts

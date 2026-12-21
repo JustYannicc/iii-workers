@@ -106,6 +106,7 @@ Expect `telemetry evidence_matches`. This covers only the telemetry subset. Both
 | `unsafe_reader_or_database`, `database_not_isolated` | Check the role, permissions, database version and assignment. Stop other sessions and independently resolve prepared transactions. |
 | `unclassified_schema`, `missing_table`, `missing_identity`, `missing_inventory`, `unexpected_table_or_permissions` | Verify the table and column inventory, owners, sequence, SELECT access and absence of row filtering. Use the verifier for that schema. Restore intact history. |
 | `database_read_failed`, `incomplete_read` | Check authentication, locks, database health and extraction size. Each projection is limited to 8 MiB and the transaction to 60 seconds. Discard partial output. |
+| `invalid_watch_capture` | Check the Watch writer and verifier versions. Restore the original rows with a verifier that understands their capture format. Never remove a row to pass the cutoff. |
 | `invalid_source_or_signer`, `missing_access_history`, `after_cutoff`, `coverage_policy` | Check issuer files, policy audit, populated enrollment, fence and actual tracking history. Investigate later rows or omitted coverage. Never manufacture missing history. |
 | `cannot_save_evidence` | Check space, permissions, the 24 MiB evidence limit and a fresh path. Discard both outputs after any failure. |
 | `untrusted_cutoff`, `invalid_snapshot` | Confirm the latest ID, keys, policy, signatures, time, completeness and restart history independently. Recover trusted evidence or keep holding. |

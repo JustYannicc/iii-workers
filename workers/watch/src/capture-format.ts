@@ -138,7 +138,7 @@ export const openCapture = (
   order: readonly number[],
   cache?: LayoutCache
 ): Minute => {
-  const { v, layout: text, values, ...meta } = raw;
+  const { v, layout: text, observedAt, values: balances, ...meta } = raw;
   const pattern = cache?.get(text) ?? compile(text);
   // Every minute already retains its layout. Keep the index for this
   // snapshot so a recurring layout never allocates a second copy.
@@ -146,19 +146,31 @@ export const openCapture = (
   if (
     pattern.links.length !== order.length ||
     order.some((i) => i >= order.length) ||
-    values.length !== pattern.length
+    observedAt.length !== pattern.entries.length + pattern.windows ||
+    balances.length + observedAt.length !== pattern.length
   ) {
     throw invalidHistory();
   }
-  for (const { offset, s } of pattern.entries) {
-    for (let i = 0; i < 2 + 4 * s.windows.length; i += 1) {
-      const n = numberAt(values, offset + i);
-      if (
-        !Number.isSafeInteger(n) ||
-        (n < 0 && !(n === -1 && i % 4 === 1 && i > 1))
-      ) {
-        throw invalidHistory();
-      }
+  // Restore can inspect all observation times without mistaking future
+  // reset dates for observations. Interleave the numeric fields once
+  // here for indexed access throughout aggregation and replay.
+  const values: number[] = [];
+  let time = 0;
+  let balance = 0;
+  const take = (min: number) => {
+    const value = numberAt(balances, balance);
+    balance += 1;
+    if (!Number.isSafeInteger(value) || value < min) {
+      throw invalidHistory();
+    }
+    return value;
+  };
+  for (const { s } of pattern.entries) {
+    values.push(numberAt(observedAt, time), take(0));
+    time += 1;
+    for (const _window of s.windows) {
+      values.push(numberAt(observedAt, time), take(0), take(0), take(-1));
+      time += 1;
     }
   }
   const sample = {

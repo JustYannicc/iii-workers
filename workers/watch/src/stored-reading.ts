@@ -7,6 +7,7 @@ import { openCapture, patternOf } from "./capture-format.ts";
 import { captureBytes, decodeCapture } from "./capture-layout.ts";
 import type { LayoutCache } from "./capture-layout.ts";
 import type { RecordedMinute } from "./contracts.ts";
+import { invalidCapture } from "./failure.ts";
 import { withPosition } from "./reading-order.ts";
 
 interface Stored {
@@ -68,7 +69,7 @@ const pageSize = 128;
 const captures = 45 * 1440;
 const minutes = 36 * 1440 + 15;
 const accountBudget = 40;
-const windowBudget = 80;
+const windowBudget = 136;
 
 const excess = (accounts: number, windows: number, count: number) => {
   if (accounts > accountBudget * count) {
@@ -134,7 +135,7 @@ export const planningReadings = (from: number, through: number) =>
         }
         const sample = yield* Effect.try({
           try: () => verifyReading(names, { at_ms, payload, proof }, layouts),
-          catch: invalidHistory,
+          catch: invalidCapture,
         });
         const current = observations(sample);
         accounts += current.accounts;

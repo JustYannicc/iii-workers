@@ -13,7 +13,11 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { published } from "./capacity-forecast.ts";
 import type { ReadForecast } from "./capacity-forecast.ts";
-import { WatchUnavailable } from "./failure.ts";
+import {
+  WatchUnavailable,
+  invalidCapture,
+  isInvalidCapture,
+} from "./failure.ts";
 import { monitorPlan, MonitorReply } from "./monitor-plan.ts";
 import type { MonitorRead } from "./monitor-plan.ts";
 import { PlanTimeout } from "./planning-inputs.ts";
@@ -83,6 +87,9 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
       privateSql,
       Effect.match({
         onFailure: (failure) => {
+          if (isInvalidCapture(failure)) {
+            return { ok: false, reason: "invalid_watch_capture" };
+          }
           if (failure instanceof PlanTimeout) {
             return { ok: false, reason: "timeout" };
           }
@@ -135,6 +142,10 @@ const readOnThread = <A>(
           "message",
           (message: { readonly ok: boolean; readonly value?: A }) => {
             const failure = Option.getOrUndefined(decodeFailure(message));
+            if (failure?.reason === "invalid_watch_capture") {
+              resume(Effect.fail(invalidCapture()));
+              return;
+            }
             if (failure) {
               resume(
                 Effect.fail(
@@ -181,7 +192,7 @@ const readOnThread = <A>(
 const decodeFailure = Schema.decodeUnknownOption(
   Schema.Struct({
     ok: Schema.Literal(false),
-    reason: Schema.Literals(["size_limit", "timeout"]),
+    reason: Schema.Literals(["size_limit", "timeout", "invalid_watch_capture"]),
     limit: Schema.optional(PlanningLimit),
   })
 );

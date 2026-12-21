@@ -134,6 +134,7 @@ const failures = Schema.is(
     "missing_identity",
     "lease_present",
     "incomplete_read",
+    "invalid_watch_capture",
     "database_clock",
   ])
 );

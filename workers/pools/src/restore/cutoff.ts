@@ -58,6 +58,23 @@ const release = (key: string) =>
   WHEN ${key} = week THEN ${releaseTime} ELSE ${invalid} END`
   );
 
+// The v2 writer separates observation times from reset deadlines.
+// Unknown formats cannot establish a restore cutoff.
+const watchTime = documentTime(
+  "payload",
+  `(SELECT CASE
+  WHEN NOT doc ? 'v' AND jsonb_typeof(doc->'routes')='array' THEN
+    greatest(${latest("doc", "$.at")},${latest("doc", "$.routes[*].observedAt")},
+      ${latest("doc", "$.routes[*].windows[*].observedAt")})
+  WHEN doc->'v'='2'::jsonb AND jsonb_typeof(doc->'at')='number'
+    AND jsonb_typeof(doc->'layout')='string' AND jsonb_typeof(doc->'values')='array'
+    AND jsonb_typeof(doc->'observedAt')='array' THEN
+    greatest((doc->'at')::numeric,
+      (SELECT max(CASE WHEN jsonb_typeof(value)='number' THEN value::numeric ELSE ${invalid} END)
+       FROM jsonb_array_elements(doc->'observedAt') AS stamps(value)))
+  ELSE ${invalid} END FROM (SELECT payload::jsonb AS doc OFFSET 0) AS capture)`
+);
+
 // Return an event time in Unix milliseconds. Only these rules can omit
 // a time from the comparison. The full record still enters the digest.
 const rules = {
@@ -132,13 +149,7 @@ const rules = {
       ${latest("body", "$.active[*].estimates[*].observedAt")},
       ${latest("body", "$.pins[*].until")} - 2147483647)`
     ),
-  readings: () =>
-    observations(
-      "payload",
-      "$.at",
-      "$.routes[*].observedAt",
-      "$.routes[*].windows[*].observedAt"
-    ),
+  readings: () => watchTime,
   notification: () =>
     observations("payload", "$.openedAt", "$.updatedAt", "$.at"),
   policy: () => policy,
