@@ -146,8 +146,12 @@ test("the status poll rejects mismatched and late responses, retaining only clos
       yield* TestClock.adjust(5000);
       assert.deepEqual(yield* pool.current, up);
     }).pipe(
-      Effect.provide(managedPool.pipe(Layer.provide(worker))),
-      Effect.provide(TestClock.layer())
+      Effect.provide(
+        managedPool.pipe(
+          Layer.provide(worker),
+          Layer.provideMerge(TestClock.layer())
+        )
+      )
     )
   );
 });
