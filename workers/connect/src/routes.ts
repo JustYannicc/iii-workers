@@ -328,20 +328,18 @@ const withoutAccount = (
     : pages.redirect(signInUrl(base, service.id));
 
 /**
- * Why a renewal link may not go on: it would ask for more than the account has on (a service or a
- * ticked one not on), or there is no account to renew. None when it renews only what it has, or
- * is no renewal.
+ * Refuse a renewal that names a waiting service, adds a service or has no account to renew.
+ * The page and the tracked attempt must explain the same refusal.
  */
 const renewalRefused = Effect.fnUntraced(function* renewalRefused(
   renew: boolean,
-  base: string,
   service: Service,
   account: string,
   query: Readonly<Record<string, string>>,
   fromThisPage: boolean
 ) {
   if (!renew) {
-    return Option.none<pages.PageResponse>();
+    return;
   }
   const had = (yield* accountsOf(suiteOf(service))).find(
     (record) => record.account === account
@@ -355,18 +353,21 @@ const renewalRefused = Effect.fnUntraced(function* renewalRefused(
       discard: true,
     }).pipe(Effect.result);
     if (Result.isFailure(allowed)) {
-      return Option.some(pages.failedPage(base, 409, allowed.failure.reason));
+      return {
+        status: 409,
+        refused: "not_yet",
+        reason: fromSaid(allowed.failure),
+      };
     }
   }
-  return renewalWidens(had, [service.id, ...turnOn])
-    ? Option.some(
-        pages.failedPage(
-          base,
-          400,
-          say("sign-in.renew-widens", { suite: suiteNameOf(service) }).text
-        )
-      )
-    : Option.none<pages.PageResponse>();
+  if (!renewalWidens(had, [service.id, ...turnOn])) {
+    return;
+  }
+  return {
+    status: 400,
+    refused: "renew_widens",
+    reason: say("sign-in.renew-widens", { suite: suiteNameOf(service) }),
+  };
 });
 
 /**
@@ -526,9 +527,12 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
   }
   const found = yield* forStart(base, pending.value.service, "pending");
   const { account, named, renew } = pending.value;
-  if ("page" in found) {
+  if (found.reason !== undefined) {
     // An unavailable service ends the console's wait. Only removal uses up the pending start.
-    if (found.page.status_code === 409 || Option.isSome(yield* attempts.take(id))) {
+    if (
+      found.page.status_code === 409 ||
+      Option.isSome(yield* attempts.take(id))
+    ) {
       const tracked = yield* (yield* Attempts).claim(
         id,
         pending.value.service,
@@ -609,7 +613,7 @@ const startOf = Effect.fnUntraced(function* startOf(
     return { page: yield* attemptStart(base, query, fromThisPage) };
   }
   const found = yield* forStart(base, query.service ?? "");
-  if ("page" in found || (yield* startsOnPageOnly(found.service))) {
+  if (found.reason !== undefined || (yield* startsOnPageOnly(found.service))) {
     const tracked = yield* (yield* Attempts).claim(
       query.track,
       query.service ?? "",
@@ -617,9 +621,7 @@ const startOf = Effect.fnUntraced(function* startOf(
       false
     );
     if (tracked !== undefined) {
-      yield* tracked.failed(
-        "page" in found ? found.reason : say("sign-in.unavailable")
-      );
+      yield* tracked.failed(found.reason ?? say("sign-in.unavailable"));
     }
     if ("page" in found) {
       return { page: found.page };
@@ -666,18 +668,17 @@ export const startPageLive = implement(startPage, (request) =>
       );
     }
     // A link that signs an account in again renews only what it has on, whatever kind of sign-in
-    // it is: a renewal that would ask for more, or of no account, is refused here, with no retry.
+    // it is. An explicit request for a blocked service also stops here, with no retry.
     const renew = query.again === "1";
-    const widens = yield* renewalRefused(
+    const refusal = yield* renewalRefused(
       renew,
-      base,
       service,
       account,
       query,
       fromThisPage
     );
-    if (Option.isSome(widens)) {
-      log.set({ connect: { refused: "renew_widens" } });
+    if (refusal !== undefined) {
+      log.set({ connect: { refused: refusal.refused } });
       const pending = yield* (yield* Attempts).claim(
         query.track,
         service.id,
@@ -685,11 +686,9 @@ export const startPageLive = implement(startPage, (request) =>
         false
       );
       if (pending !== undefined) {
-        yield* pending.failed(
-          say("sign-in.renew-widens", { suite: suiteNameOf(service) })
-        );
+        yield* pending.failed(refusal.reason);
       }
-      return widens.value;
+      return pages.failedPage(base, refusal.status, refusal.reason.text);
     }
     // A site used through its own pages is signed in by web-sessions, in iii's Browser app.
     if (service.auth.type === "web_session") {
