@@ -110,6 +110,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [audible](workers/audible) | A person's Audible library, listening progress, catalogue, wishlist, membership and purchases, playable copies of their books in storage, and events for new books and wishlist sales. |
 | [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
 | [aws](workers/aws) | AWS accounts through IAM Identity Center, with the account and role picker, production marks and AWS's managed MCP server, for a sign-in connected through Connect. |
+| [cloakbrowser](workers/cloakbrowser) | Supplies CloakBrowser, CloakHQ's patched Chromium, to iii's browser worker as its Chromium provider. |
 | [dropout](workers/dropout) | Read My List and Continue Watching for connected Dropout accounts through watching. |
 | [exa](workers/exa) | Exa's web search, answers with citations and page contents as functions, for any Exa key connected through connect. |
 | [firecrawl](workers/firecrawl) | Searches the web, maps and crawls whole sites, and pulls structured data out of pages, through Firecrawl, for any Firecrawl key connected through connect. |
