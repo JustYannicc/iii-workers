@@ -4,6 +4,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { GaugeRow, gaugeViewSchema } from "health-contract/gauges";
 import { ReceivedStatusView } from "health-contract/view";
+import { CallFailed } from "iii-effect/contract";
 
 import { teamUsage } from "../../../src/contracts.ts";
 import {
@@ -30,7 +31,6 @@ export type PageGauge = typeof pageRow.Type;
 const pageGauges = gaugeViewSchema(pageRow);
 export type PageGauges = typeof pageGauges.Type;
 
-// Replaying several weeks of history is expensive. Only read on mount or an explicit retry.
 export const gauges = freshRead(
   {
     ...teamGauges,
@@ -142,6 +142,11 @@ export const forecastFor = Atom.family((added: number) =>
   freshRead(
     teamForecast,
     { teamSizes: added === 0 ? [] : [added] },
-    (failure) => failure instanceof TeamNotConfigured
+    (failure) => failure instanceof TeamNotConfigured,
+    [],
+    (failure) =>
+      failure instanceof CallFailed && failure.code === "ForecastBusy"
+        ? "busy"
+        : undefined
   )
 );

@@ -6,6 +6,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schedule from "effect/Schedule";
 import { changes, consoleRuntime } from "iii-effect-ui";
 import type { Source } from "iii-effect-ui";
 import { call } from "iii-effect/client";
@@ -72,6 +73,11 @@ export const freshRead = <I, O, E>(
       get(changed);
     }
     return call(contract, input, { timeout: READ_TIMEOUT_MS }).pipe(
+      Effect.retry({
+        while: (failure) => reason?.(failure) === "busy",
+        times: 5,
+        schedule: Schedule.spaced("2 seconds"),
+      }),
       Effect.timeout(Duration.millis(READ_TIMEOUT_MS))
     );
   });
