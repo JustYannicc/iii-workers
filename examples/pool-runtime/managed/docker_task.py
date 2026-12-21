@@ -9,9 +9,12 @@ import subprocess
 import sys
 import time
 
-from managed.check_layout import BindLayoutError
 from managed import supervision
-from managed.task_files import MANAGER, WORKERS, TaskPathError, VaultKeyError, check_plan, prepare
+from managed.check_layout import BindLayoutError, LayoutError
+from managed.host_schema import FAILURE_CAUSES, SERVICES
+from managed.task_files import (
+    MANAGER, WORKERS, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError, check_plan, prepare,
+)
 from supervise import unique_fields, validate_report_zone
 
 HERE = Path(__file__).resolve().parent
@@ -27,10 +30,12 @@ ROLES = {"grant-enrollment": "access", "link-enrollment": "watch", "grant-sampli
 
 
 class GenerationLost(Exception):
-    pass
+    observer_cause = "generation_changed"
 
 
 class GenerationUnavailable(Exception):
+    observer_cause = "generation_unverified"
+
     def __init__(self, database_unavailable):
         super().__init__()
         self.database_unavailable = database_unavailable
@@ -73,6 +78,9 @@ class DockerTask:
         self.supervision: supervision.Attempt | None = None
         self.writer_evidence: supervision.WriterEvidence | None = None
         self.writer_terminal: supervision.Terminal | None = None
+        self.writer_exit = None
+        self.failure_cause = None
+        self.failure_service = None
         self.probe_stop = None
         self.probe_deadline = None
         self.pause_enabled = False
@@ -87,6 +95,19 @@ class DockerTask:
 
     def dc(self, *args, timeout=5):
         return command(*self.compose, *args, timeout=timeout, env=self.host, stopping=self.probe_stop)
+
+    def fail(self, cause, service=None):
+        if isinstance(cause, str) and cause in FAILURE_CAUSES:
+            self.failure_cause = cause
+            self.failure_service = service if isinstance(service, str) and service in SERVICES else None
+
+    def clear_failure(self):
+        self.failure_cause = None
+        self.failure_service = None
+
+    def stop_failure(self, cause, service):
+        if self.failure_cause in (None, "service_state_unverified"):
+            self.fail(cause, service)
 
     def bounded(self, seconds):
         if self.probe_deadline is None:
@@ -110,44 +131,53 @@ class DockerTask:
         })
 
     def preflight(self):
+        self.clear_failure()
         try:
-            step = "private inputs and task permissions"
+            step, cause = "private inputs and task permissions", "input_file_invalid"
             additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling,
                                 self.snapshot_only, supervision=self.supervision)
-            step = "reporting time zone"
+            step, cause = "reporting time zone", "report_zone_invalid"
             validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
-            step = "Docker Compose configuration"
+            step, cause = "Docker Compose configuration", "compose_config_failed"
             plan = json.loads(self.dc("config", "--format", "json", timeout=15))
-            step = "service identities, mounts and socket layout"
+            step, cause = "service identities, mounts and socket layout", "service_layout_invalid"
             self.backend = check_plan(plan, additions, self.task)
             env = plan["services"]["pools"]["environment"]
             self.pause_enabled = env.get("POOL_DB_PAUSE_MS") != "0"
-            step = "empty Compose project"
-            if self.dc("ps", "-aq") or plan["name"] != self.project:
+            step, cause = "empty Compose project", "service_state_unverified"
+            if self.dc("ps", "-aq"):
+                cause = "project_not_empty"
                 raise ValueError
-            step = "shared audit outbox for writer and Access"
+            if plan["name"] != self.project:
+                raise ValueError
+            step, cause = "shared audit outbox for writer and Access", "audit_check_failed"
             self.setup("outbox.ts", timeout=20)
-            step = "Watch login, pool name and alias key"
+            step, cause = "Watch login, pool name and alias key", "watch_scope_failed"
             self.setup("scope.ts", role="watch")
-            step = "sampler grants"
             if self.sampling:
-                # These writer-owned tables exist only after the first bootstrap.
-                # Refuse before any container can use a sampler login.
+                step, cause = "sampler grants", "sampler_grant_failed"
                 self.grant("grant-sampling")
         except TaskPathError as error:
+            self.fail(error.cause)
             print(f"Preflight failed checking {error}. Supply an existing canonical absolute path without symlinks.",
                   file=sys.stderr)
             raise
         except VaultKeyError:
+            self.fail("vault_key_invalid", "proxy")
             print("Preflight failed checking vault.key. Supply 64 lowercase hex digits with no newline.",
                   file=sys.stderr)
             raise
         except BindLayoutError:
+            self.fail("bind_layout_invalid")
             print("Preflight failed checking Compose bind options. Require rprivate and no host path creation.",
                   file=sys.stderr)
             raise
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-            # Show the failed prerequisite, never an exception with operator inputs.
+        except (LayoutError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            if isinstance(error, (Refusal, TaskNotFreshError)) and cause == "input_file_invalid":
+                cause = error.cause
+            self.fail(cause, {"pool_invalid": "pools", "access_config_invalid": "access",
+                              "watch_config_invalid": "watch", "watch_scope_failed": "watch",
+                              "sampling_input_invalid": "pools", "sampler_grant_failed": "pools"}.get(cause))
             print(f"Preflight failed checking {step}.", file=sys.stderr)
             raise
         print("Private inputs, socket declarations and audit table verified.", flush=True)
@@ -156,71 +186,131 @@ class DockerTask:
         if self.supervision is None:
             raise ValueError("Missing managed launch counters")
         launched_at = supervision.now_ms()
+        self.clear_failure()
         self.created = True
-        self.dc("up", "-d", "--no-deps", "--no-build", "--no-recreate", "--pull", "never",
-                name, timeout=30)
+        try:
+            self.dc("up", "-d", "--no-deps", "--no-build", "--no-recreate", "--pull", "never",
+                    name, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            self.fail("service_start_failed", name)
+            raise
         self.started[name] = self.container(name)
         if name == "pools":
             self.writer_evidence = supervision.WriterEvidence(
                 self.supervision, self.task / "pools-health", self.started[name], launched_at)
 
     def container(self, name):
-        ident = self.dc("ps", "-aq", name).decode("ascii")
-        if not re.fullmatch("[0-9a-f]{64}", ident):
+        try:
+            ident = self.dc("ps", "-aq", name).decode("ascii")
+        except (UnicodeError, OSError, subprocess.SubprocessError):
+            self.fail("service_state_unverified", name)
+            raise
+        if not re.fullmatch(r"[0-9a-f]{64}", ident):
+            self.fail("service_state_unverified", name)
             raise ValueError
         return ident
 
     def live(self):
         if not self.started:
             return True
-        rows = self.docker("inspect", "--format", "{{.State.Status}} {{.RestartCount}}",
-                           *self.started.values()).splitlines()
-        live = rows == [b"running 0"] * len(self.started)
-        if live and self.writer_evidence:
+        if self.failure_cause == "service_state_unverified":
+            self.clear_failure()
+        names = tuple(self.started)
+        try:
+            rows = self.docker("inspect", "--format", "{{.State.Status}} {{.RestartCount}}",
+                               *self.started.values()).splitlines()
+        except (OSError, subprocess.SubprocessError):
+            self.fail("service_state_unverified")
+            raise
+        if len(rows) != len(names):
+            self.fail("service_state_unverified")
+            return False
+        for name, row in zip(names, rows):
+            if row == b"running 0":
+                continue
+            match = re.fullmatch(rb"([a-z]+) ([0-9]+)", row)
+            if match is None:
+                self.fail("service_state_unverified", name)
+            elif match[1] == b"running" and match[2] != b"0":
+                self.fail("service_restarted", name)
+            elif match[1] == b"exited":
+                self.fail("service_exited", name)
+            else:
+                self.fail("service_state_unverified", name)
+            return False
+        if self.writer_evidence:
             self.writer_evidence.observe()
-        return live
+        return True
 
     def call(self, function, *args):
         try:
             raw = self.docker("exec", self.started["engine"], "iii", "--no-update-check",
                               "call", function, *args, "--engine", MANAGER, "--no-follow")
-            return json.loads(raw, object_pairs_hook=unique_fields)
+            result = json.loads(raw, object_pairs_hook=unique_fields)
+            if isinstance(result, dict):
+                return result
         except subprocess.TimeoutExpired:
             if self.probe_deadline is not None:
                 raise
-            return {}
+
         except (ValueError, subprocess.SubprocessError):
-            return {}
+            pass
+        self.fail("service_state_unverified", "engine")
+        return {}
 
     def status(self, name):
         return self.call(name + "::status")
 
     def workers(self):
-        return {row["name"] for row in self.call("engine::workers::list").get("workers", [])
-                if row["status"] == "connected"}
+        rows = self.call("engine::workers::list").get("workers")
+        if not isinstance(rows, list):
+            self.fail("service_state_unverified", "engine")
+            return set()
+        return {row["name"] for row in rows if row["status"] == "connected"}
 
     def expected(self):
         return {"state", "cron", "secrets", "tailscale", "events", self.backend}
 
     def dependencies(self):
+        self.clear_failure()
         names = self.workers()
         if names.intersection((*WORKERS, "gateway")):
+            self.fail("unexpected_registration")
             raise ValueError
-        return self.expected() <= names
+        if not self.expected() <= names and not self.failure_cause:
+            self.fail("dependency_missing", "engine")
+        return self.failure_cause is None
 
     def connected(self):
+        self.clear_failure()
         names = self.workers()
-        return self.expected().union(WORKERS) <= names and "gateway" not in names
+        missing = self.expected().union(WORKERS) - names
+        if "gateway" in names:
+            self.fail("unexpected_registration")
+        elif missing and not self.failure_cause:
+            self.fail("registration_missing", next(iter(missing)) if len(missing) == 1 else None)
+        if self.failure_cause:
+            return False
+        return True
 
     def watch_registered(self):
-        # Watch serves its status only after monitor setup. Only Gateway may invoke it.
         listing = self.call("engine::functions::list", "include_internal=true", "prefix=watch::")
-        return any(row.get("function_id") == "watch::status" and row.get("worker_name") == "watch"
-                   for row in listing.get("functions", []))
+        if self.failure_cause:
+            return False
+        if not any(row.get("function_id") == "watch::status" and row.get("worker_name") == "watch"
+                   for row in listing.get("functions", [])):
+            self.fail("registration_missing", "watch")
+            return False
+        return True
 
     def registered(self):
-        return (self.connected() and self.status("ledger").get("state") == "ready"
-                and self.watch_registered())
+        if not self.connected():
+            return False
+        if self.status("ledger").get("state") != "ready":
+            if not self.failure_cause:
+                self.fail("readiness_lost", "ledger")
+            return False
+        return self.watch_registered()
 
     def serving_registered(self):
         # A failed Ledger maintenance pass is different from a missing worker.
@@ -229,17 +319,30 @@ class DockerTask:
     def proxy_ready(self):
         try:
             self.docker("exec", self.started["proxy"], *SOCKET, "published", "proxy")
-            self.docker("exec", self.started["proxy"], "/bin/restrict", "/bin/pool-proxy", "check")
-            return True
         except subprocess.SubprocessError:
+            self.fail("proxy_socket_unverified", "proxy")
             return False
+        try:
+            self.docker("exec", self.started["proxy"], "/bin/restrict", "/bin/pool-proxy", "check")
+        except subprocess.SubprocessError:
+            self.fail("proxy_liveness_failed", "proxy")
+            return False
+        self.clear_failure()
+        return True
 
     def sockets_ready(self):
         for role in ("pools", "proxy"):
-            self.docker("exec", self.started[role], *SOCKET, "check", role)
+            try:
+                self.docker("exec", self.started[role], *SOCKET, "check", role)
+            except (OSError, subprocess.SubprocessError, KeyError):
+                self.fail("sockets_unverified", role)
+                raise
+        self.clear_failure()
         return True
 
     def generation(self):
+        if getattr(self, "failure_cause", None) == "service_state_unverified":
+            self.clear_failure()
         try:
             raw = self.setup("generation.ts", timeout=7)
         except subprocess.CalledProcessError as error:
@@ -253,11 +356,21 @@ class DockerTask:
         return int(raw)
 
     def grant(self, action):
-        self.setup("database.ts", action, role=ROLES[action], timeout=15)
+        role = ROLES[action]
+        try:
+            self.setup("database.ts", action, role=role, timeout=15)
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            self.fail("grant_failed", "pools" if role == "writer" else role)
+            raise
+        self.clear_failure()
 
     def admission(self, generation):
-        with (self.task / "ready").open("x", encoding="ascii") as ready:
-            ready.write(str(generation) + "\n")
+        try:
+            with (self.task / "ready").open("x", encoding="ascii") as ready:
+                ready.write(str(generation) + "\n")
+        except OSError:
+            self.fail("readiness_failed", "pools")
+            raise
         if self.writer_evidence:
             self.writer_evidence.admitted(generation)
         if self.snapshot_only:
@@ -266,7 +379,21 @@ class DockerTask:
 
     def suspend_admission(self):
         if self.created:
-            (self.task / "ready").unlink(missing_ok=True)
+            try:
+                (self.task / "ready").unlink(missing_ok=True)
+            except OSError:
+                self.stop_failure("readiness_failed", "pools")
+                raise
+
+    @staticmethod
+    def verified_exit(result):
+        match = re.fullmatch(rb"exited ([0-9]{1,3}) (true|false)", result)
+        if match is None:
+            return None
+        code = int(match[1])
+        if code > 255:
+            return None
+        return code, match[2] == b"true"
 
     def close_admission(self):
         self.probe_stop = None
@@ -275,8 +402,14 @@ class DockerTask:
 
     def report_writer_exit(self, result, ident):
         self.writer_terminal = None
-        if self.writer_evidence and re.fullmatch(rb"exited [0-9]+ false", result):
-            self.writer_terminal = self.writer_evidence.terminal(ident)
+        verified = self.verified_exit(result)
+        if verified is not None:
+            if self.writer_evidence and not verified[1] and self.writer_exit in (None, verified):
+                self.writer_terminal = self.writer_evidence.terminal(ident)
+            if self.writer_exit is None:
+                self.writer_exit = verified
+            if self.failure_cause == "service_state_unverified":
+                self.clear_failure()
         # An unsuccessful stop can be followed by a second inspection after KILL.
         reason = WRITER_EXITS.get(result)
         if reason and not self.watchdog_reported:
@@ -285,7 +418,13 @@ class DockerTask:
 
     def stop(self, name, seconds, deadline):
         # Recover a container ID even when the command that started it timed out.
-        ident = self.started.get(name) or self.container(name)
+        if name == "pools":
+            self.writer_exit = None
+        try:
+            ident = self.started.get(name) or self.container(name)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.stop_failure("stop_unverified", name)
+            raise
         left = min(seconds, deadline - time.monotonic())
         try:
             self.docker("stop", "--time", str(max(0, math.ceil(left))), ident, timeout=left)
@@ -293,23 +432,36 @@ class DockerTask:
                                  timeout=min(2, deadline - time.monotonic()))
             if name == "pools":
                 self.report_writer_exit(result, ident)
-            return result == b"exited 0 false"
+            stopped = result == b"exited 0 false"
+            state = self.verified_exit(result)
+            if not stopped and state is None:
+                self.stop_failure("stop_unverified", name)
+            elif not stopped and name != "pools":
+                self.stop_failure("service_exited", name)
+            return stopped
         except (OSError, subprocess.SubprocessError):
+            self.stop_failure("stop_unverified", name)
             self.docker("kill", ident, timeout=2)
             return False
 
     def kill_writer(self):
         self.release_blocked = True
-        ident = self.started.get("pools") or self.container("pools")
+        try:
+            ident = self.started.get("pools") or self.container("pools")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.stop_failure("stop_unverified", "pools")
+            raise
         try:
             self.docker("kill", "--signal", "KILL", ident, timeout=3)
         except subprocess.SubprocessError:
             # The request may have reached Docker, or the writer may have exited.
             pass
         result = self.docker("inspect", "--format", EXIT_STATE, ident)
-        if not re.fullmatch(rb"exited [0-9]+ (true|false)", result):
-            raise RuntimeError
+        verified = self.verified_exit(result)
         self.report_writer_exit(result, ident)
+        if verified is None:
+            self.stop_failure("stop_unverified", "pools")
+            raise RuntimeError
         self.release_blocked = False
 
     def cleanup(self):

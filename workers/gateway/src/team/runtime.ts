@@ -3,7 +3,7 @@ import { finished } from "node:stream/promises";
 import { Cause, Context, Deferred, Effect, Layer, References } from "effect";
 import type { Scope } from "effect";
 import { SqlClient } from "effect/sql";
-import { check } from "iii-effect-adapters/generation";
+import { check, LeaseLost } from "iii-effect-adapters/generation";
 import {
   startRuntime,
   WriterLeaseUnavailable,
@@ -12,8 +12,10 @@ import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { handoverRoute } from "managed-contract/routes";
 
+import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
+import { GrantsUnavailable } from "./grant-recovery.ts";
 import { idleProbe } from "./idle-probe.ts";
 import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
@@ -23,12 +25,33 @@ import { serviceProbe } from "./readiness.ts";
 import { toolGate } from "./tool-gate.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
+import { UsageStorageMismatch } from "./usage-storage.ts";
 import { reportTakeover } from "./usage-takeover.ts";
 import { writerDatabase } from "./writer-database.ts";
 import { WriterSignals } from "./writer-signals.ts";
-import type { OpenSignals, WriterRecorder } from "./writer-signals.ts";
+import type {
+  OpenSignals,
+  WriterFault,
+  WriterRecorder,
+} from "./writer-signals.ts";
 
 export { managedExclusions, TeamUnavailable } from "./managed-recovery.ts";
+
+export const recoveryStartupCode = (error: Error | undefined): 75 | 76 =>
+  error instanceof UsageStorageMismatch ||
+  (error instanceof GrantsUnavailable && error.reason === "layout")
+    ? 75
+    : 76;
+
+export const initialStartupCode = (
+  error: Error | undefined,
+  firstFault: WriterFault | undefined
+): 70 | 74 | undefined => {
+  if (!(error instanceof LeaseLost)) {
+    return undefined;
+  }
+  return firstFault === "writer_defect" ? 70 : 74;
+};
 
 const unavailable = () => new TeamUnavailable();
 
@@ -152,19 +175,27 @@ export const runTeam = (
   status: StatusHolder,
   loggers: Loggers,
   service?: PoolService,
-  heartbeat?: SqlClient.SqlClient
+  heartbeat?: SqlClient.SqlClient,
+  reportRefusal?: ManagedStartupReporter
 ) =>
   Effect.gen(function* manageTeam() {
     const signals = yield* WriterSignals;
     const ready = yield* Deferred.make<Recovered>();
     const uploads = toolGate();
+    let recoveryStarted = false;
+    let initialFault: WriterFault | undefined;
     const runtime = yield* startRuntime({
       pool: config.pool,
       owner: config.owner,
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
       pauseMs: config.pauseMs,
-      onLeaseFault: signals?.fault,
+      onLeaseFault: (cause) => {
+        if (!recoveryStarted) {
+          initialFault ??= cause;
+        }
+        signals?.fault(cause);
+      },
       heartbeat,
       drainMs: config.drainMs,
       confirmSettled: Deferred.await(ready).pipe(
@@ -176,16 +207,40 @@ export const runTeam = (
         )
       ),
       recover: (token) => {
+        recoveryStarted = true;
         signals?.generation(token.generation);
         return reportTakeover(token, loggers, config.renewMs).pipe(
-          Effect.andThen(recover(config, token, loggers)),
+          Effect.andThen(recover(config, token, loggers, reportRefusal)),
           Effect.flatMap((state) => Deferred.succeed(ready, state)),
-          Effect.asVoid
+          Effect.asVoid,
+          Effect.tapError((failure) =>
+            Effect.sync(() =>
+              reportRefusal?.(
+                recoveryStartupCode(
+                  failure instanceof Error ? failure : undefined
+                )
+              )
+            )
+          )
         );
       },
       probe: () =>
         Deferred.await(ready).pipe(Effect.flatMap((state) => state.probe)),
-    });
+    }).pipe(
+      Effect.tapError((failure) =>
+        Effect.sync(() => {
+          if (!recoveryStarted) {
+            const code = initialStartupCode(
+              failure instanceof Error ? failure : undefined,
+              initialFault
+            );
+            if (code !== undefined) {
+              reportRefusal?.(code);
+            }
+          }
+        })
+      )
+    );
     const state = yield* Deferred.await(ready);
     const { router, proxy, outbox, token, access } = state;
     status.restartTracking = outbox.restartTracking;
@@ -320,7 +375,8 @@ export const managedLayer = <C extends TeamConfig>(
   opener: (config: C) => Opener,
   status: StatusHolder,
   service?: PoolService,
-  observe?: OpenSignals
+  observe?: OpenSignals,
+  reportRefusal?: ManagedStartupReporter
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* managed() {
@@ -346,7 +402,8 @@ export const managedLayer = <C extends TeamConfig>(
                 status,
                 loggers,
                 service,
-                heartbeat
+                heartbeat,
+                reportRefusal
               );
             }).pipe(
               Effect.scoped,

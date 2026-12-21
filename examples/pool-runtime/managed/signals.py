@@ -281,15 +281,49 @@ def _alarm(reason):
     }, 1
 
 
+def check_host(directory, *, now_ms=None):
+    from managed import host_control, host_store
+
+    if Path(directory) != host_control.ROOT / "operator":
+        return {"status": "alarm", "reason": "invalid_directory"}, 1
+    try:
+        snapshot = host_store.read()
+    except FileNotFoundError:
+        return {"status": "alarm", "reason": "missing_snapshot"}, 1
+    except PermissionError:
+        return {"status": "alarm", "reason": "unreadable_snapshot"}, 1
+    except (OSError, ValueError, TypeError, RecursionError, RuntimeError):
+        return {"status": "alarm", "reason": "invalid_snapshot"}, 1
+    if now_ms is None:
+        now_ms = time.time_ns() // 1_000_000
+    age = now_ms - snapshot["checkedAt"]
+    if age < 0:
+        return {"status": "alarm", "reason": "future_snapshot"}, 1
+    if snapshot["lifecycle"] == "active" and age > SNAPSHOT_MAX_AGE_MS:
+        return {"status": "alarm", "reason": "stale_snapshot"}, 1
+    snapshot["status"] = "fresh_snapshot" if snapshot["lifecycle"] == "active" else "terminal_history"
+    for event in snapshot["history"]:
+        if event["cause"] == "supervisor_stopped_writer":
+            event["explanation"] = (
+                "Database grace expired. The writer was still running, so the supervisor stopped it. "
+                "No automatic restart. Start manually after verification."
+            )
+    return snapshot, 0
+
+
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
-    if len(args) != 2 or args[0] != "--writer-health" or not Path(args[1]).is_absolute():
+    if len(args) != 2 or args[0] not in ("--writer-health", "--operator-state") or not Path(args[1]).is_absolute():
         print(json.dumps({"status": "usage", "reason": "invalid_arguments"}, separators=(",", ":")))
         return 2
-    result, code = check_writer(args[1], now_ms=time.time_ns() // 1_000_000)
+    if args[0] == "--operator-state":
+        result, code = check_host(args[1])
+    else:
+        result, code = check_writer(args[1], now_ms=time.time_ns() // 1_000_000)
     print(json.dumps(result, separators=(",", ":")))
     return code
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     raise SystemExit(main())

@@ -81,6 +81,43 @@ Size CPU and memory from observed peak demand for the chosen route count, includ
 
 ## 4. Observe and stop
 
+### Read the private host history
+
+From the verified release directory, run this in a second terminal as the host administrator. Keep the JSON output private.
+
+```sh
+python3 -IBS managed/signals.py --operator-state /var/lib/managed-pool/operator
+```
+
+The supervisor creates `operator/` with mode 0700 under the host lock and replaces `host.json` there with mode 0600. No service receives this mount. Keep the control record separate. The checker reads it locally to verify the run and lifecycle. It never prints the project identifier. Poll every five seconds, from locked preflight through cleanup. Monitor the supervisor process and the poller independently. The supervisor joins the publisher before releasing the lock. A hung local filesystem can stall that step. Keep the host fenced if the process or its storage stops responding.
+
+- Exit 0 means valid evidence. Check `lifecycle` even then. `fresh_snapshot` reports an active supervisor. Check `task_ready` and the generation before relying on readiness. `terminal_history` retains a stopped or blocked run after its task directory is gone. Alarm on `blocked` and [reconcile](#5-reconcile-a-blocked-host). Acknowledging a block preserves its history. The next explicit start replaces the history.
+- Alarm on a missing first reading after 30 seconds, a lost process, no reply, or a nonzero exit. Exit 1 covers missing, malformed, mismatched or future evidence and active snapshots older than 30 seconds. Exit 2 means incorrect arguments. A write failure prints a fixed foreground warning with the reason. The current task can still run. Alarm on that warning or `publicationFailed: true`, which stays set for the run even if writing resumes. Automatic restart is off. Verify storage, permissions and the task before a manual replacement.
+- Track `runSequence` across starts and `sequence` and `checkedAt` (Unix milliseconds) within the run. Alarm on regression. Read `history` in `eventSequence` order. Retain notifications independently, deduplicate by run and event number, and alarm on a gap since the last event you saw. History retains 64 task transitions and reserves 64 separate entries for restart decisions. `rows` counts each kind of transition within this run. A repeated heartbeat adds no event.
+- Read the first `failure` and any later `writer_exit` and cleanup failures. `stage` names the operation in progress. `service` names the affected service when known. For `startup_timeout`, check the preceding failed prerequisite. For `symlink_parent`, supply physical absolute directories. For database, audit, scope or grant checks, verify the target and permissions before another start. Keep traffic closed on a lost generation or failed shutdown.
+- Release, runtime, origin, limits, engine layout and drain-budget checks can refuse before locking. Read the foreground refusal. These checks and lock contention leave any previous host history untouched.
+
+Read a verified Pools exit by `exitCode` and `cause`. A kernel out-of-memory report takes precedence. Exit 137 alone cannot establish it. An unclassified exit, `stop_unverified` or missing evidence needs manual verification. Never release a lease or replay a request based on a status code.
+
+| Exit | Cause | What to check |
+| --- | --- | --- |
+| 70 | `writer_config_refused` | Managed settings, account declarations, egress and limits |
+| 71 | `writer_files_refused` | File access, paths, permissions and separate destinations |
+| 72 | `writer_identity_refused` | Peer support and identities, owner and key provisioning |
+| 73 | `writer_database_refused` | [Lease table or acquisition failure](database.md). Check connectivity, database permissions and ownership. An unanswered acquisition may have committed |
+| 74 | `writer_lease_refused` | Acquisition and ownership history. A competing owner is only one possibility |
+| 75 | `writer_schema_refused` | Grant or tracking table layout and required history. Check the writer’s tracking group if available |
+| 76 | `writer_recovery_refused` | Recovery of the account journal, grants, routing and usage. Preserve the existing stores |
+| 77 | `writer_listener_refused` | Socket availability, permissions and listener startup |
+| 78 | `writer_database_config_refused` | Writer database address |
+| 130 | `forced_stop` | A second TERM or INT during drain can lose the final writer snapshot. Verify shutdown and reconcile |
+
+In a `writer_exit` event, `writerSequence` identifies the final observation verified against the serving run, generation and container. If it is null, the writer's `firstFault` and `writerStopRequested` are unknown. Even with a verified final observation, an absent fault cannot rule out an interrupted publication. A forced exit can outrun the file. Exit 81 or 82 alone never authorizes a replacement.
+
+A clean writer exit is 0. An unrelated failure can still exit 1. Check the writer's own `firstFault` separately for 81–83. The host’s `stopRequested` records an actual TERM or INT received by the supervisor. Failure cleanup alone never sets it. A stop request always rules out automatic replacement, even when the writer also recorded a fault.
+
+### Monitor the task and stop it
+
 Give an independent alarm service its own trusted Compose base with two readers named `pools-observer` and `watch-observer`. Use pinned images with their own alarm configuration, no other task mounts and no access to the engine. Use this task's project name as `PROJECT`. The generated observer overlay mounts only each reader's health directory read-only at `/health`, using the producer's UID in a separate container. Keep readers running independently of the supervisor.
 
 ```sh

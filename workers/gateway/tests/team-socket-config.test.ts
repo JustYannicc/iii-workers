@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { unlinkSync, writeFileSync } from "node:fs";
+import pathsNode from "node:path";
 import { inspect } from "node:util";
 
 import { Effect, Layer, Logger } from "effect";
@@ -8,6 +10,7 @@ import { test } from "vitest";
 
 import { managedConfig, TeamConfigInvalidError } from "../src/team/config.ts";
 import { managedTeam, socketDoor } from "../src/team/managed.ts";
+import { directory, recorder } from "./team-socket-fixture.ts";
 
 test("a null byte in the managed socket path never reaches startup errors or logs", async () => {
   const marker = randomUUID();
@@ -48,4 +51,33 @@ test("a null byte in the managed socket path never reaches startup errors or log
   assert.ok(!inspect(failure).includes(marker));
   assert.deepEqual(logs, []);
   assert.equal(await status.probe(), "starting");
+});
+
+test("a failed managed listener bind reports only its fixed refusal group", async () => {
+  const file = pathsNode.join(directory(), "occupied");
+  writeFileSync(file, "", { mode: 0o600 });
+  try {
+    const reports: number[] = [];
+    const door = socketDoor(
+      file,
+      async () => await Promise.resolve(false),
+      (code) => {
+        reports.push(code);
+      }
+    );
+    const failure = await Effect.runPromise(
+      door
+        .open(recorder().options)
+        .pipe(
+          Effect.flatten,
+          Effect.scoped,
+          Effect.flip,
+          Effect.provide(testLayer())
+        )
+    );
+    assert.equal(failure._tag, "TeamUnavailable");
+    assert.deepEqual(reports, [77]);
+  } finally {
+    unlinkSync(file);
+  }
 });

@@ -282,7 +282,8 @@ def main():
         raise SystemExit("run with assertions enabled")
     tests = ("test_managed_supervision.py", "test_managed_launch.py", "test_managed_grace.py",
              "test_managed_entry.py", "test_managed_task.py", "test_managed_apps.py", "test_managed_engine.py",
-             "test_managed_commands.py", "test_managed_release.py", "test_managed_host_control.py", "test_managed_signals.py")
+             "test_managed_commands.py", "test_managed_release.py", "test_managed_host_control.py", "test_managed_signals.py",
+             "test_managed_host_probes.py", "test_managed_host_signals.py")
     excluded = {
         "test_assemble.py",  # Needs PyYAML, unavailable under -IBS.
         "test_offline_stock.py",  # Needs PyYAML, unavailable under -IBS.

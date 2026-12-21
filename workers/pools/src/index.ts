@@ -3,6 +3,7 @@ import { isMainThread, parentPort, workerData } from "node:worker_threads";
 
 import { Effect, Layer } from "effect";
 import { hasManagedSettings, scheduledQuota } from "gateway/managed";
+import type { ManagedStartupReporter } from "gateway/managed";
 import { runMain } from "iii-effect";
 
 import type { observeWriter } from "./observe-writer.ts";
@@ -14,9 +15,17 @@ import { startPools } from "./start.ts";
 import { poolsWorker, worker } from "./worker.ts";
 import { runWriter } from "./writer-main.ts";
 
-const services = (observe?: typeof observeWriter) =>
-  startPools(process.env, process.geteuid?.(), undefined, (door) =>
-    poolsWorker(door, new URL(import.meta.url), observe)
+const services = (
+  observe?: typeof observeWriter,
+  report?: ManagedStartupReporter
+) =>
+  startPools(
+    process.env,
+    process.geteuid?.(),
+    undefined,
+    (door) => poolsWorker(door, new URL(import.meta.url), observe),
+    undefined,
+    report
   ).pipe(Layer.provide(worker));
 
 if (isMainThread) {

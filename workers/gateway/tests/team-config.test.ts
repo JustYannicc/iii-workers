@@ -165,6 +165,31 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       pauseMs: 10_000,
       socket: managedSocket,
     });
+    const startupCode = (overrides: NodeJS.ProcessEnv) => {
+      let code: number | undefined;
+      let failure: unknown;
+      try {
+        managedConfig({ ...managed, ...overrides }, (value) => {
+          code = value;
+        });
+      } catch (error) {
+        failure = error;
+      }
+      assert.ok(failure instanceof TeamConfigInvalidError);
+      assert.equal(failure.message, "Invalid team gateway configuration");
+      return code;
+    };
+    assert.equal(startupCode({ POOL_NAME: "" }), 70);
+    assert.equal(
+      startupCode({ POOL_OWNER_FILE: path.join(dir, "missing") }),
+      71
+    );
+    assert.equal(startupCode({ POOL_OWNER_FILE: put("not a UUID") }), 72);
+    assert.equal(startupCode({ POOL_ROUTING_KEY_FILE: put("not a key") }), 72);
+    assert.equal(
+      startupCode({ POOL_DATABASE_URL_FILE: put("not a database URL") }),
+      78
+    );
     assert.equal(config.pauseMs, 0);
     assert.equal(
       managedConfig({ ...managed, POOL_DB_PAUSE_MS: "0" }).pauseMs,

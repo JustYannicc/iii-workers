@@ -1,0 +1,82 @@
+"""Root-only storage for the supervisor. Never expose the control record."""
+from contextlib import contextmanager, ExitStack
+import errno
+import json
+import os
+import secrets
+import stat
+
+from managed import host_control, host_schema
+from managed.signals import MAX_BYTES, _unique_object
+
+
+@contextmanager
+def directory(*, create=False):
+    root = host_control.ROOT
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    if root.parent.resolve(strict=True) != root.parent:
+        raise NotADirectoryError(errno.ENOTDIR, "Noncanonical path")
+    with ExitStack() as stack:
+        def opened(name, parent=None):
+            fd = os.open(name, flags, dir_fd=parent)
+            stack.callback(os.close, fd)
+            info = os.fstat(fd)
+            if info.st_uid != host_control.ADMIN or info.st_mode & 0o022:
+                raise PermissionError
+            if parent is not None and stat.S_IMODE(info.st_mode) != 0o700:
+                raise PermissionError
+            return fd
+
+        control = opened(root.name, opened(root.parent))
+        if create:
+            try:
+                os.mkdir("operator", 0o700, dir_fd=control)
+                os.fsync(control)
+            except FileExistsError:
+                pass
+        yield control, opened("operator", control)
+
+
+def read():
+    with directory() as (control, operator):
+        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+        with os.fdopen(os.open("host.json", flags, dir_fd=operator), "rb") as file:
+            host_control.private_file(file.fileno())
+            data = file.read(MAX_BYTES + 1)
+            if not 0 < len(data) <= MAX_BYTES:
+                raise ValueError
+        snapshot = host_schema.validate(json.loads(data.decode("ascii"), object_pairs_hook=_unique_object))
+        # A failed initial write must not leave a previous run looking current.
+        record = host_control.read(control)
+        if snapshot["runSequence"] != record["runSequence"]:
+            raise ValueError
+        if snapshot["lifecycle"] != record["state"]:
+            # Acknowledging a block never rewrites the historical failure.
+            if (snapshot["lifecycle"], record["state"]) != ("blocked", "stopped"):
+                raise ValueError
+        return snapshot
+
+
+def write(snapshot):
+    data = json.dumps(host_schema.validate(snapshot), separators=(",", ":"), allow_nan=False).encode("ascii")
+    if len(data) > MAX_BYTES:
+        raise ValueError
+    with directory(create=True) as (_, operator):
+        temporary = ".host-" + secrets.token_hex(12)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(temporary, flags, 0o600, dir_fd=operator)
+        try:
+            with os.fdopen(fd, "wb") as file:
+                host_control.private_file(fd)
+                if file.write(data) != len(data):
+                    raise OSError
+                file.flush()
+                os.fsync(fd)
+            os.replace(temporary, "host.json", src_dir_fd=operator, dst_dir_fd=operator)
+            os.fsync(operator)
+        except BaseException:
+            try:
+                os.unlink(temporary, dir_fd=operator)
+            except FileNotFoundError:
+                pass
+            raise
