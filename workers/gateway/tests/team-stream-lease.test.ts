@@ -232,7 +232,6 @@ const exercise = (websocket: boolean, paused = false) =>
         }).pipe(Effect.andThen(runtime.fault)),
       run: async (task, signal) =>
         await run(privateSql(runtime.run(task)), { signal }),
-      readCatalog: async () => await Promise.resolve([]),
       restored: Effect.succeed(true),
       proxy,
       router,

@@ -377,7 +377,16 @@ export const authorization =
         if (services.stopped()) {
           throw new Error("This owner has stopped.");
         }
-        return await services.readCatalog(principal, abort);
+        return await services.run(
+          services.restored.pipe(
+            Effect.flatMap((ready) =>
+              ready && !services.stopped()
+                ? services.router.discover(principal, "quota")
+                : Effect.fail(unavailable())
+            )
+          ),
+          abort
+        );
       },
       dispatch: async (input, output) => {
         const verify = Effect.tryPromise({

@@ -140,8 +140,6 @@ const proveDispatch = Effect.gen(function* exercise() {
       },
     },
     router,
-    readCatalog: async (who, abort) =>
-      await run(privateSql(router.discover(who)), { signal: abort }),
     outbox: {
       begin: (...args) => {
         const [, team, caller, , directory] = args;

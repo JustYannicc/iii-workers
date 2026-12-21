@@ -12,7 +12,7 @@ import { fixture, route } from "./team-dispatch-fixture.ts";
 import type { Stop, Refused } from "./team-dispatch-fixture.ts";
 
 const dispatch = async (stop?: Stop, refused?: Refused) => {
-  const { authorize, calls, record } = fixture(stop, refused);
+  const { authorize, calls, record, holds } = fixture(stop, refused);
   const { signal } = new AbortController();
   const session = await authorize(randomUUID(), signal);
   const input = parseInference(
@@ -28,6 +28,9 @@ const dispatch = async (stop?: Stop, refused?: Refused) => {
     },
   });
   await record(result ?? "success");
+  if (refused?.kind === "paid") {
+    assert.equal(await holds(), 0);
+  }
   return calls;
 };
 
@@ -167,8 +170,8 @@ test("a stop while opening the terminal throttle transaction prevents its lease 
 const unexpected = (): never => {
   throw new Error("Unexpected control route");
 };
-const discover = async (stop?: Stop) => {
-  const { authorize, calls } = fixture(stop);
+const discover = async (stop?: Stop, refused?: Refused) => {
+  const { authorize, calls } = fixture(stop, refused);
   const door = teamDoor({
     authorize,
     access: unexpected,
@@ -193,7 +196,7 @@ const discover = async (stop?: Stop) => {
 
 test("a stop during discovery authorization returns 503 before reading the catalog", async () => {
   const listed = {
-    calls: ["authorize", "catalog", "initial inventory"],
+    calls: ["authorize", "readiness", "catalog", "initial inventory"],
     status: 200,
     body: {
       object: "list",
@@ -201,10 +204,15 @@ test("a stop during discovery authorization returns 503 before reading the catal
     },
   };
   assert.deepEqual(await discover(), listed);
-  // Discovery checks only before starting the read. A pending catalog can still answer.
+  assert.deepEqual(await discover("readiness"), {
+    calls: ["authorize", "readiness", "stop"],
+    status: 503,
+    body: { error: { code: "unavailable", message: "unavailable" } },
+  });
+  // A catalog read already in progress can still answer.
   assert.deepEqual(await discover("catalog"), {
     ...listed,
-    calls: ["authorize", "catalog", "stop", "initial inventory"],
+    calls: ["authorize", "readiness", "catalog", "stop", "initial inventory"],
   });
   assert.deepEqual(await discover("authorize"), {
     calls: ["authorize", "stop"],
@@ -213,7 +221,18 @@ test("a stop during discovery authorization returns 503 before reading the catal
   });
 });
 
-test("quota-only dispatch refuses a metered row before any admission or denial write", async () => {
+test("the model list omits a metered-only model", async () => {
+  const database = databaseInMemory();
+  try {
+    const response = await discover(undefined, { kind: "paid", database });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { object: "list", data: [] });
+  } finally {
+    database.main.close();
+  }
+});
+
+test("a metered-only model is unavailable without holds or denial writes", async () => {
   const result = await refusal("paid");
   assert.deepEqual(result.calls, [
     ...admission,
