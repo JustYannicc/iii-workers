@@ -160,6 +160,10 @@
     "why": "Only the gateway reads shared provider availability and incidents from Watch."
   },
   {
+    "glob": "watch::forecast",
+    "why": "Only the gateway reads the pool's capacity forecast from Watch."
+  },
+  {
     "glob": "*::workflow::sweep",
     "why": "A worker's durable-workflow sweep (iii-effect-workflow): it fires due clocks and replays stopped runs on the cron tick. Only the tick and the worker's own clocks call it."
   },
@@ -526,6 +530,18 @@
   {
     "glob": "gateway::team::health",
     "why": "Only the gateway's console page reads the team's shared health report."
+  },
+  {
+    "glob": "gateway::team::forecast",
+    "why": "Only the gateway's console page reads the team's capacity forecast."
+  },
+  {
+    "glob": "gateway::team::pool",
+    "why": "Only the gateway's console page checks whether the team pool can serve requests."
+  },
+  {
+    "glob": "gateway::team::usage",
+    "why": "Only the gateway's console page reads the team's usage totals."
   },
   {
     "glob": "gateway::history::sync",
