@@ -504,6 +504,22 @@
     "why": "The list reveals every client label, daily allowance and spending."
   },
   {
+    "glob": "gateway::connections",
+    "why": "The Connections overview reads what the gateway needs to connect."
+  },
+  {
+    "glob": "gateway::settings-content",
+    "why": "The console loads the gateway's settings panel through this function."
+  },
+  {
+    "glob": "gateway::settings-status",
+    "why": "The settings panel shows when the gateway last read its settings and finished a public call."
+  },
+  {
+    "glob": "gateway::pool::mode",
+    "why": "The Models page checks whether to show the personal or team view."
+  },
+  {
     "glob": "gateway::team::health",
     "why": "Only the gateway's console page reads the team's shared health report."
   },

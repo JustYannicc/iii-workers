@@ -195,6 +195,10 @@ test.each([
   fn("ledger::usage::report", "ledger", { readOnly: true }),
   fn("ledger::evidence::put", "ledger", { onBehalf: "nobody_else" }),
   fn("access::enrollment::daily", "access", { readOnly: true }),
+  fn("gateway::connections", "gateway", { readOnly: true }),
+  fn("gateway::settings-content", "gateway", { readOnly: true }),
+  fn("gateway::settings-status", "gateway", { readOnly: true }),
+  fn("gateway::pool::mode", "gateway", { readOnly: true }),
   fn("gateway::team::health", "gateway", { readOnly: true }),
   fn("pools::status", "pools", { readOnly: true }),
 ])(
@@ -215,6 +219,22 @@ test.each([
     }
   }
 );
+
+test.each([
+  "gateway::balance::shares",
+  "gateway::capacity::runway",
+  "gateway::balance::explain",
+  "gateway::status",
+  "gateway::accounts::list",
+  "gateway::models::list",
+  "gateway::usage::read",
+])("a reviewed Gateway keeps %s readable in both modes", (functionId) => {
+  const registry = registryOf(fn(functionId, "gateway", { readOnly: true }));
+  for (const mode of ["list", "default_deny"] as const) {
+    const policy = known({ mode, registry, reviewedWorkers: ["gateway"] });
+    assert.equal(at(policy, functionId).decision, "continue");
+  }
+});
 
 test("the default list denies Ledger maintenance and leaves reviewed status readable", () => {
   const maintain = "ledger::maintain";
