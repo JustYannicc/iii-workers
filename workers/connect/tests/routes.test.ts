@@ -68,6 +68,7 @@ import type { Machine, probe, SelfFetchRefusal } from "../src/self-fetch.ts";
 import { removeServiceLive } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { defaults } from "../src/settings.ts";
+import { expectEnded } from "./attempt-checks.ts";
 import { connect, makeWorld, open, POSTED, PUBLIC_URL } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -659,14 +660,20 @@ test("the generic start page refuses a stored managed MCP service without a decl
         ...linear,
         auth: { type: "mcp_client", url: "https://mcp.linear.example.com/mcp" },
       });
-      return yield* startPageLive.handler({
-        ...POSTED,
-        query_params: { service: linear.id, account: "work" },
+      const { attempt, url } = yield* signInLive.handler({
+        service: linear.id,
+        account: "work",
       });
+      const page = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: Object.fromEntries(new URL(url).searchParams),
+      });
+      yield* expectEnded(attempt, linear.id, { key: "sign-in.unavailable" });
+      return page;
     })
   );
   await close();
-  assert.ok(Exit.isSuccess(exit));
+  assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value.status_code, 400);
   assert.match(exit.value.body, /accounts are added on the Connections page/u);
 });
