@@ -295,11 +295,13 @@ def exercise_grace(work, host, tasks):
                        timing=timing) as (child, log):
             project, token = wait_ready(child, task, log)
             writer = observe.verify(project, images, task, 2, host / "engine", False)
-            grace.pause(cluster, project, writer, child, log, timing, task, token, expire=False)
-            check(project, images)
-            database.compete(task)
-            reason = grace.pause(cluster, project, writer, child, log, timing, task, token, expire=True)
-            assert child.wait(timeout=270) == 1
+            with grace.writer_process(writer) as exited:
+                grace.pause(cluster, project, writer, child, log, timing, task, token, exited=exited, expire=False)
+                check(project, images)
+                database.compete(task)
+                reason = grace.pause(cluster, project, writer, child, log, timing, task, token, exited=exited, expire=True)
+                assert child.wait(timeout=270) == 1
+                assert exited()
         assert not observe.containers(project)
         value = host_observer.HostObserver(release).blocked(token)
         database_failure = any(row["cause"] == "database_grace_expired" for row in value["history"])
