@@ -262,7 +262,7 @@ test("a client whose tokens only its own worker gets is taken only when listed, 
   assert.ok(Exit.isSuccess(seen.pinned), String(seen.pinned));
 });
 
-test("connect::services::list says which worker gets a client's tokens", async () => {
+test("connect::services::list lists the client fields and the worker that gets its tokens together", async () => {
   const { run } = await world();
   const exit = await run(
     listServicesLive
@@ -274,6 +274,10 @@ test("connect::services::list says which worker gets a client's tokens", async (
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value?.read_by_owner, "fleet");
+  assert.deepEqual(exit.value?.key_labels, {
+    user: "Client ID",
+    key: "Client secret",
+  });
 });
 
 /** A field of the JSON Schema that takes some words only, as Effect writes a literal. */

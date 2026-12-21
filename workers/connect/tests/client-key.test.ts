@@ -109,29 +109,31 @@ test("a first link through linkKeyHere mints a token and a new secret alone keep
   assert.equal(provider.machineTokens, before + 2);
 });
 
-test("an offline client link sends nothing and leaves no secret in the atom", async () => {
-  const { list } = await listed();
-  const suite = suitesOf(list.services, []).find(({ id }) => id === fleet.id);
-  assert.ok(suite);
-  const client = fakeConsole(() => null, { state: "disconnected" });
-  const registry = client.registry();
-  onTestFinished(() => {
-    registry.dispose();
-  });
-  const key = pastedOnce(crypto.randomUUID());
-  registry.set(linkKeyHere, {
-    key,
-    service: fleet.id,
-    suite,
-    user: "client-7",
-  });
-  await Effect.runPromise(
-    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
-  );
-  assert.equal(client.calls.length, 0);
-  assert.ok(key.value === undefined);
-  assert.equal(
-    registry.get(problems)[fleet.id],
-    `${NOT_CONNECTED} Paste the client secret again.`
-  );
-});
+test.each([
+  { service: fleet.id, retry: "Paste the client secret again." },
+  { service: notes.id, retry: "Paste the key again." },
+])(
+  "an offline link for $service sends nothing and clears the paste",
+  async ({ service, retry }) => {
+    const { list } = await listed();
+    const suite = suitesOf(list.services, []).find(({ id }) => id === service);
+    assert.ok(suite);
+    const client = fakeConsole(() => null, { state: "disconnected" });
+    const registry = client.registry();
+    onTestFinished(() => {
+      registry.dispose();
+    });
+    const key = pastedOnce(crypto.randomUUID());
+    const given = { key, service, suite };
+    registry.set(
+      linkKeyHere,
+      service === fleet.id ? { ...given, user: "client-7" } : given
+    );
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+    );
+    assert.equal(client.calls.length, 0);
+    assert.ok(key.value === undefined);
+    assert.equal(registry.get(problems)[service], `${NOT_CONNECTED} ${retry}`);
+  }
+);
