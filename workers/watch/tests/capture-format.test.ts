@@ -95,14 +95,14 @@ test("four and eight models share observations, never their tie order or counter
     assert.equal(windows?.[2]?.claudeWindow, "seven_day_opus");
     assert.equal(windows?.[2]?.models.length, count);
   }
-  assert.equal(planningWarning(reopen(multi(20, 1))), null);
-  for (const count of [21, 30]) {
+  assert.equal(planningWarning(reopen(multi(18, 1))), null);
+  for (const count of [19, 30]) {
     assert.equal(planningWarning(reopen(multi(count, 1))), "windows");
   }
 });
 
 test("route health and occupancy never multiply identical account windows", () => {
-  const row = multi(20, 2);
+  const row = multi(18, 2);
   const mixed = reopen({
     ...row,
     routes: row.routes.map((r, i) =>
@@ -117,8 +117,8 @@ test("route health and occupancy never multiply identical account windows", () =
     ),
   });
   const view = compactCapture(mixed);
-  assert.equal(view?.pattern.windows, 120);
-  assert.equal(view?.pattern.accounts, 20);
+  assert.equal(view?.pattern.windows, 108);
+  assert.equal(view?.pattern.accounts, 18);
   assert.equal(planningWarning(mixed), null);
   assert.equal(compactWindows(mixed, "claude")?.[0]?.models.length, 2);
   assert.equal(view?.pattern.links[1]?.windowsAt, 0);
@@ -136,7 +136,7 @@ test("route health and occupancy never multiply identical account windows", () =
         : r
     ),
   });
-  assert.equal(compactCapture(conflict)?.pattern.windows, 121);
+  assert.equal(compactCapture(conflict)?.pattern.windows, 109);
   assert.equal(planningWarning(conflict), "windows");
 });
 

@@ -69,7 +69,7 @@ const pageSize = 128;
 const captures = 45 * 1440;
 const minutes = 36 * 1440 + 15;
 const accountBudget = 40;
-const windowBudget = 120;
+const windowBudget = 108;
 
 const excess = (accounts: number, windows: number, count: number) => {
   if (accounts > accountBudget * count) {

@@ -109,6 +109,6 @@ Keep traffic closed. Stop with TERM, expect exit zero, verify the old containers
 
 For rollback first confirm the previous release can read the current schema, grants, vault and reporting calendar. If uncertain, stay stopped and reconcile offline. Verify and unpack its retained archive from step 2, pull its pinned images and repeat step 4 using the same durable stores, stable keys and another new task directory. Require a still higher generation and repeat the alarm and stop checks. A binary rollback never rolls back data. Do not run an old migration against newer data or restore a snapshot to change binaries.
 
-With v2 quota captures, the previous release still checks restore cutoffs, but Watch cannot refresh its heartbeat or serve status, forecasts or gauges while it reads those captures. Keep traffic closed and roll forward to a v2 reader.
+The pre-v2 verifier still checks restore cutoffs on v2 captures. A pre-v2 Watch reading those captures cannot refresh its heartbeat or serve status, forecasts or gauges. Keep traffic closed until you roll forward to a v2 reader.
 
 The portable tests check staging, refusal, archive selection and the supervisor with substitutes. Linux peer CI also renders the generated Compose layout. These checks cannot establish that real ARM64 images start, the external alarms work, a real rollback succeeds, or the ordinary Gateway can hand over traffic. Verify those conditions independently before use.
