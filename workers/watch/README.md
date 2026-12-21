@@ -271,21 +271,24 @@ An admitted page read has 20 seconds. The monitor has 25 seconds once admitted, 
 
 Watch starts 36 days before the most recent UTC quarter-hour boundary and reads through the current partial quarter. It verifies every capture, including extra samples at resets, in timestamp order in pages of 128. It keeps the last observations per counter and compares adjacent minutes. Replay uses the original routes, reservations, occupancy and verified selector order. It never drops a minute to fit a limit.
 
+**Before setup, count each account once and add its distinct quota windows.** At one capture per minute, up to 40 accounts and 120 windows fit the 36-day count budget. Count a window once across models of the same account. Ten accounts with six windows and four with two use 68. Eighteen with six and six with two use all 120. Nineteen six-window accounts fit (114). Thirty do not (180).
+
+The minute tick reports `planningWarning` as `windows` or `accounts` from the first measured inventory above that budget. Planning continues while the actual history fits. The warning projects the current inventory at the regular cadence. Additional captures, changes to the inventory and earlier history still count against the actual read. An unavailable account cannot tell Watch how many windows it will have when it reconnects.
+
+Watch writes version 2 captures. Each account's observations and bucket aliases are linked to the models that use them, in route order. Conflicting observations stay distinct. Known Claude counters also carry their window names. The names alone establish no model applicability. Watch compresses the layout separately from the observation times and balances. The proof covers the full payload and selector order. The reader still accepts unversioned captures, counting each stored route and its windows. Unknown versions and invalid proofs stop the read with `invalid_watch_capture`. Upgrade readers, including the managed restore command, before enabling the new writer.
+
 | Enforced limit per plan | What fits |
 | --- | --- |
 | 64,800 captures | One per minute plus about 25% extra in the planning range |
-| 2,074,200 route observations and separately 2,074,200 window observations | 40 routes with one window each or 20 with two, captured every minute for 36 days and 15 minutes. Extra captures count too. |
-| 128 KiB of stored text and proof per capture | About 3.2 KiB per route at 40 routes, including the shared envelope. Each page holds at most 16 MiB of input text. |
+| 2,074,200 account observations and 6,222,600 window observations | 51,855 minutes at 40 accounts and 120 windows. Extra captures count too. |
+| Eight model routes per provider account, 128 UTF-8 bytes per model name | The collector refuses the whole capture and logs `watch_capture_refused` with `models_per_account` or `model_label_bytes`. |
+| 128 KiB each for the uncompressed layout and for the full stored row including proof | The collector logs `capture_bytes` if either exceeds the bound. Each planning page holds at most 16 MiB of stored input text. |
 | 128 distinct providers including pricing, 1 MiB of stored policy | Counts retired providers still in history. Each provider can appear once per stage in the reply. |
 | 65,536 enrollment intervals with 16 MiB of team labels | Over one change per minute across all teams, including the counts already in force at the start |
 | 3,456 sealed quarters with 96 MiB of certificate and cell JSON | About 28 KiB per quarter across all teams and models |
 | V8 worker limits of 1,280 MiB old generation and 32 MiB young generation | Watch refuses to start the read if process flags raise the effective heap ceiling above 1,376 MiB. Native buffers and the rest of the process are outside these limits. |
 
-Count every account and model pair as a route, including its full set of windows. In synthetic PostgreSQL captures with 16-byte model names, 14 routes with 68 windows used 21,512 bytes including proof. Five unmeasured slots added 112 bytes and no windows. At 19 routes with 78 windows the row used 25,376 bytes. At 30 routes with six windows each it used 55,122 bytes, below half the 128 KiB limit.
-
-At one capture per minute, the window budget fits 30,502 minutes at 68 windows per capture (about 21 days) or 11,523 minutes at 180 windows (about eight days). If a row or the cumulative count exceeds its limit, Watch withholds the forecast, gauges and monitor plan until the full history in range fits again.
-
-These are refusal thresholds. A read can hit the heap or time limit first. A failed read gives no partial estimate. Check the minute tick's wide event for `planningFailure` set to `size_limit` or `timeout`. On either failure, `watch.planningAvailable` is false. Budget and reserve warnings get no new evidence of a breach or recovery. Other alarms still run and the next minute retries.
+These are refusal thresholds. A read can hit the heap or time limit first. A failed read gives no partial estimate. Check the minute tick's wide event for `planningFailure` set to `size_limit` or `timeout`. For a size refusal, `planningLimit` names the bound, such as `windows`, `accounts`, `capture_bytes` or `heap`. On either failure, `watch.planningAvailable` is false. Budget and reserve warnings get no new evidence of a breach or recovery. Other alarms still run and the next minute retries.
 
 With or without delivery, two consecutive failed checks in the same monitor generation set `healthy` to false. This includes an unavailable plan, an error reading failure counts, a failed incident write or a skipped alarm evaluation. An unsealed quarter provides no failure-rate evidence and cannot advance recovery. An empty result by itself is not a failed check. The first complete check restores the current capacity result. Neither correction advances `checkedAt`. A check that cannot publish a sample leaves the old one to expire.
 
@@ -293,22 +296,25 @@ For repeated size refusals, check the number of captures, routes and windows, th
 
 ### Sizing Watch
 
-Allow **2 GiB for Watch** at 30 routes with one quota window each, plus memory for the other processes. Give the pool **at least two processor cores** at that size while the monitor recomputes the full plan every minute. Request latency under a one-core limit is unmeasured. The memory allowance includes headroom over measured resident memory (RSS). It is not an enforced process limit.
+Allow **2 GiB for Watch** plus memory for other processes. At 120 windows peak resident memory was 1,317 MiB, leaving 731 MiB of that allowance. Provide at least two cores for the pool at this size. Performance under a one-core limit is unmeasured.
 
-All four rows are measured cold runs on a shared 18-core host with Node 26 and PostgreSQL 18. The one-minute load average was 10.75 at the start and 6.20 at the end. Each pool had three providers, 90 days of synthetic minute captures, one independent weekly window per route and weekday demand. A route is an account and model pair. The forecast used current enrollment only. CPU includes the planner thread and garbage collection, excludes PostgreSQL and is shown as a share of one core over a 60-second minute.
+These cold reads used Node 26 and PostgreSQL 18 on a shared 18-core host. Each read covered 36 days of synthetic minute captures plus the current partial quarter. The weekly rows had three providers, one model and one independent weekly window per account, with weekday demand. The mixed rows had six Claude windows and two Codex windows per account of the respective provider, with debits every minute and every other minute respectively. The forecast used current enrollment only.
 
-| Routes | CPU seconds per tick | One core | Tick peak RSS | Forecast peak RSS | Forecast time |
-| --: | --: | --: | --: | --: | --: |
-| 9 | 4.60 | 8% | 679 MiB | 677 MiB | 3.98 s |
-| 14 | 6.68 | 11% | 861 MiB | 851 MiB | 5.32 s |
-| 19 | 8.64 | 14% | 1,075 MiB | 1,061 MiB | 7.50 s |
-| 30 | 15.56 | 26% | 1,379 MiB | 1,351 MiB | 16.62 s |
+| Accounts | Windows | Models per account | Tick wall time | Tick CPU | Forecast time | Gauge time | Peak old generation | Peak RSS |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: |
+| 9 weekly | 9 | 1 | 2.46 s | 3.49 s | 2.37 s | — | 344 MiB | 588 MiB |
+| 14 weekly | 14 | 1 | 3.42 s | 4.61 s | 3.56 s | — | 445 MiB | 699 MiB |
+| 19 weekly | 19 | 1 | 5.00 s | 6.58 s | 5.07 s | — | 541 MiB | 807 MiB |
+| 30 weekly | 30 | 1 | 7.82 s | 9.60 s | 7.88 s | — | 777 MiB | 1,063 MiB |
+| 10 + 4 | 68 | 1 | 5.10 s | 6.18 s | 4.75 s | 11.37 s | 555 MiB | 903 MiB |
+| 10 + 4 | 68 | 4 | 4.34 s | 5.14 s | 4.25 s | 5.03 s | 460 MiB | 821 MiB |
+| 10 + 4 | 68 | 8 | 6.58 s | 6.36 s | 5.63 s | 6.52 s | 484 MiB | 855 MiB |
+| 18 + 6 | 120 | 1 | 9.68 s | 11.23 s | 15.24 s | 11.08 s | 845 MiB | 1,269 MiB |
+| 18 + 6 | 120 | 8 | 7.56 s | 9.40 s | 8.44 s | 13.22 s | 802 MiB | 1,317 MiB |
 
-At 14 and 19 routes, a forecast took 5 to 8 seconds. At 30 routes, a forecast or gauge read took about 16 to 17 seconds under lighter load. That leaves little margin before the 20-second deadline. On a busy host the forecast took 18.65 seconds and the gauge timed out. If the page says unavailable, try again when load falls.
+Each column shows its maximum across the measured runs. Dashes mean unmeasured. CPU includes the planning thread and garbage collection and excludes PostgreSQL. Old generation sums non-young V8 spaces sampled at garbage collections, rounded up. RSS covers the process. At 120 windows, four ticks took 7.39 to 9.68 seconds of the 25 available. The slowest page had 4.76 seconds left of 20. Old generation peaked at 66% of 1,280 MiB. At 136 windows it reached 940 MiB, leaving less margin.
 
-At 30 routes the monitor uses about 24% of one processor core continuously (13.73 to 14.34 CPU seconds per tick over three active minutes). It does the work in bursts, holding the slot for roughly a quarter of each minute. A page read during that time returns busy. Rebuilding the full plan each minute accounts for this cost. Retaining verified history between ticks could avoid that repeated work.
-
-With all three reads requested together, Watch peaked at 1,393 MiB under lighter load and 1,411 MiB on the busier host. With gauges first, forecast first and monitor first, the corresponding tick times were 28.59, 24.66 and 11.97 seconds under lighter load and 37.69, 36.70 and 16.84 seconds under heavier load. Without delivery the heartbeat file appeared within 50 ms of tick start in all six runs. With delivery, allow for the sender’s separate five-second cycle.
+At 68 windows, sample rows with 16-byte model names used 7,493, 7,857 and 8,358 bytes including proof at one, four and eight models. Names and selector positions still take space. The 68 balances are stored once in each case. Shared-host load and eligibility for replay affect timing. Six-window Claude accounts stayed in learning because overlapping weekly windows could not be compared. The cost of sizing those accounts is unmeasured. Watch also withholds a gauge when it cannot attribute a debit among models.
 
 If a new minute arrives while the previous check is still running, Watch samples capacity and publishes a fresh heartbeat. It skips alarm evaluation for that minute and records `watch.skipped` as `previous run still running`. It never queues or replays the skipped evaluation. Two consecutive skips set `healthy` to false until a full check succeeds.
 

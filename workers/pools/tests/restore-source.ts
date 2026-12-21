@@ -16,14 +16,16 @@ import type { Generation } from "iii-effect-adapters/generation";
 import { readDaily } from "../../access/src/daily.ts";
 import { store } from "../../access/src/store.ts";
 import { accountAudit } from "../../gateway/src/proxy/account-audit.ts";
-import { makeStore } from "../../gateway/src/routing/store.ts";
+import { makeRouter } from "../../gateway/src/routing/router.ts";
 import { wireGrants } from "../../gateway/src/team/grant-wiring.ts";
 import { adminJournal } from "../../gateway/src/team/managed-admin-audit.ts";
 import { managedExclusions } from "../../gateway/src/team/managed-recovery.ts";
 import { reportTakeover } from "../../gateway/src/team/usage-takeover.ts";
-import { capture } from "../../watch/src/collector.ts";
 import { setup } from "../../watch/src/monitor.ts";
+import { savePolicy } from "../../watch/src/policy.ts";
+import { readProject, readGauges } from "../../watch/src/queries.ts";
 import type { prepare } from "./setup-logins.ts";
+import { captureForRestore } from "./setup-sampling.ts";
 
 const pool = "example";
 const owner = randomUUID();
@@ -34,7 +36,7 @@ const writer = Effect.gen(function* startWriter() {
   const token = yield* acquire(pool, owner, 300_000);
   const grants = yield* wireGrants(token, { accounts: [], drainMs: 5000 });
   yield* accountAudit(token);
-  const routing = makeStore({
+  const routing = makeRouter({
     pool,
     generation: token.generation,
     grantExclusions: yield* managedExclusions(token, token, grants.feed),
@@ -48,6 +50,7 @@ const writer = Effect.gen(function* startWriter() {
   });
   yield* routing.initialize;
   yield* grants.recover;
+  yield* routing.recover;
   yield* adminJournal(token)({
     actor: "fixture",
     action: "models.read",
@@ -76,8 +79,9 @@ const policy = {
 
 export const startSource = async (
   dir: string,
-  { query, run }: Awaited<ReturnType<typeof prepare>>
+  db: Awaited<ReturnType<typeof prepare>>
 ) => {
+  const { query, run } = db;
   const alias = path.join(dir, "alias");
   writeFileSync(alias, randomBytes(32), { mode: 0o600 });
   process.env.POOL_WATCH_ALIAS_FILE = alias;
@@ -124,41 +128,30 @@ export const startSource = async (
     })
   );
 
-  const observedAt = Date.now();
-  const account = "fixture";
-  const provider = "claude";
+  await captureForRestore(db, token, dir, key);
   await run(
-    "pool_sampler",
-    capture(
-      ["base", "other"].map((model) => ({
-        account,
-        model,
-        provider,
-        aliases: [],
-        restriction: null,
-        billing: "quota" as const,
-        connected: true,
-        healthy: true,
-        maxStreams: 2,
-        observedAt,
-        windows: ["five_hour", "seven_day"].map((suffix, i) => ({
-          bucket: `fixture-${suffix}`,
-          cadence: "fixed" as const,
-          kind: "quota" as const,
-          unit: "basis_points" as const,
-          shared: false,
-          limit: 10_000,
-          remaining: 9000,
-          observedAt,
-          periodMs: i === 0 ? 18_000_000 : 604_800_000,
-          resetAt: observedAt + 3_600_000,
-        })),
-      })),
-      { streams: [], charges: [] },
-      [{ provider, account, status: "connected" }],
-      "regular"
-    )
+    "pool_watch",
+    savePolicy({
+      zone: "UTC",
+      prices: [],
+      weekStartsOn: 1,
+      reserve: 0.2,
+      failureRate: 0.05,
+      annualLimit: null,
+      otherMonthlyUsd: null,
+    })
   );
+  const projection = await run("pool_watch", readProject({ teamSizes: [] }));
+  assert.deepEqual(
+    projection.stages[0]?.providers.map((p) => [p.provider, p.quality]),
+    [["codex", "learning"]]
+  );
+  const gauges = await run("pool_watch", readGauges);
+  assert.deepEqual(
+    gauges.providers.map((p) => [p.provider, p.state]),
+    [["codex", "learning"]]
+  );
+  await query("pool_watch", "DELETE FROM watch_policy");
   await query(
     "pool_owner",
     `INSERT INTO watch_grant_attempts
