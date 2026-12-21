@@ -1084,6 +1084,48 @@ const makeProviderPlan = (
   };
 };
 
+// Keep the same exact usage fractions, account template and routing checks
+// as the first forecast stage. Vary only the share held back in each limit.
+export const currentCapacity = (
+  provider: ProjectionProvider,
+  headcount: number,
+  reserve: number,
+  replay: ProjectionReplay
+) => {
+  const size = (held: number) =>
+    makeProviderPlan(
+      provider,
+      headcount,
+      held,
+      provider.paid,
+      MAX_ADDITIONAL_ACCOUNTS,
+      replay
+    ).plan;
+  const plan = size(reserve);
+  if (plan.required === null) {
+    return;
+  }
+  const additional = plan.required - provider.paid;
+  const withoutReserve = reserve === 0 ? plan : size(0);
+  if (withoutReserve.required === null) {
+    return;
+  }
+  return {
+    additional,
+    additionalAtZero: withoutReserve.required - provider.paid,
+    test: (held: number) =>
+      runProjectionReplay(
+        replay,
+        provider.provider,
+        headcount,
+        provider.paid,
+        held,
+        provider.sharedCapacity,
+        plan.forecast
+      ),
+  };
+};
+
 /**
  * Converts complete aggregate weeks into an enrollment-adjusted expansion plan.
  * A replay is required before the function reports an account count.

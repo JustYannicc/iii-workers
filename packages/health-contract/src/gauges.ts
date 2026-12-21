@@ -1,0 +1,38 @@
+// A snapshot for the dashboard. No worker identifiers or raw quota windows.
+import * as Schema from "effect/Schema";
+
+const percent = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: 100 })
+);
+const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const provider = Schema.NonEmptyString.check(Schema.isMaxLength(128));
+const timing = { observedAt: count, expiresAt: count };
+
+const estimate = Schema.Struct({
+  provider,
+  ...timing,
+  state: Schema.Literals(["limited", "ready"]),
+  weeks: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 4 })),
+  sparePercent: percent,
+  reservePercent: percent,
+  distancePoints: percent,
+  relation: Schema.Literals(["below", "at", "above"]),
+  additional: count,
+  additionalAtZero: count,
+  bound: Schema.NullOr(Schema.Literals(["weekly", "pre_reset"])),
+  window: Schema.NullOr(Schema.Literals(["week", "reset", "minute"])),
+  bindingAt: Schema.NullOr(count),
+});
+
+export const GaugeRow = Schema.Union([
+  estimate,
+  Schema.Struct({
+    provider,
+    state: Schema.Literals(["waiting", "unavailable", "stale", "learning"]),
+    observedAt: Schema.NullOr(count),
+  }),
+]);
+
+export const GaugeView = Schema.Struct({ providers: Schema.Array(GaugeRow) });
+export type Gauges = typeof GaugeView.Type;
+export type Gauge = typeof GaugeRow.Type;

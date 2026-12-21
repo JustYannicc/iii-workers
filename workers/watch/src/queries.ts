@@ -7,6 +7,7 @@ import { operations } from "ledger/queries";
 import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
+import { gaugeView } from "./gauge-projection.ts";
 import { aggregateHistory } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { openIncidents } from "./incidents.ts";
@@ -164,7 +165,7 @@ const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
   return total;
 };
 
-export const plan = (input: ProjectInput, view: View = "latest") =>
+const prepare = (input: ProjectInput, view: View | "gauges") =>
   Effect.gen(function* buildProjection() {
     const { teamSizes } =
       yield* Schema.decodeUnknownEffect(ProjectInput)(input);
@@ -175,10 +176,19 @@ export const plan = (input: ProjectInput, view: View = "latest") =>
       counters,
       history: recorded,
     } = yield* evidence;
-    const history = forView(recorded, now, view);
+    // A failed regular capture hides the gauge even when the monitor
+    // can still use the preceding minute. Extra samples only aid replay.
+    const gauge = view === "gauges";
+    const history = gauge
+      ? recorded.slice(
+          0,
+          recorded.findLastIndex((row) => row.regular === true) + 1
+        )
+      : forView(recorded, now, view);
     const options = {
       now,
       periodCount: 4,
+      sinceLastGap: gauge,
       providers: policy.prices,
       timezone: policy.zone,
       weekStartsOn: policy.weekStartsOn,
@@ -218,7 +228,7 @@ export const plan = (input: ProjectInput, view: View = "latest") =>
         return { ...current, periods: [], unknownLimit: true };
       }
       const provider = { ...current, periods: prior.periods };
-      const samples = closed.filter((row) => row.at >= start);
+      const replaySamples = closed.filter((row) => row.at >= start);
       const reference = policy.prices.find(
         (p) => p.provider === provider.provider
       )?.equivalentAccount;
@@ -244,10 +254,11 @@ export const plan = (input: ProjectInput, view: View = "latest") =>
       }
       const replay = makeReplay(
         provider,
-        samples,
+        replaySamples,
         enrolledAt(roster),
         template,
-        inventoryNow
+        inventoryNow,
+        gauge ? start : undefined
       );
       if (!replay) {
         return { ...provider, unknownLimit: true };
@@ -270,6 +281,21 @@ export const plan = (input: ProjectInput, view: View = "latest") =>
         peakGap: 0,
         bindingAt: null,
       };
+    return { request, verify, inventoryNow, now };
+  });
+
+export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
+  Effect.map(gaugeView),
+  privateSql,
+  Effect.mapError(
+    () => new WatchUnavailable({ message: "Projection unavailable" })
+  )
+);
+
+export const plan = (input: ProjectInput, view: View = "latest") =>
+  Effect.gen(function* buildPlan() {
+    const { request, verify } = yield* prepare(input, view);
+    const { providers } = request;
     const projection = projectCapacity(request, verify);
     const breaches = new Set(
       providers.flatMap(({ provider }) =>

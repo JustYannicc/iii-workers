@@ -1,0 +1,190 @@
+import type { Gauge, Gauges } from "health-contract/gauges";
+
+import { cycleStart } from "./calendar.ts";
+import { currentCapacity } from "./projection.ts";
+import type {
+  ProjectionInput,
+  ProjectionProvider,
+  ProjectionReplay,
+  ProjectionReplayResult,
+} from "./projection.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import type { Reading } from "./readings.ts";
+
+interface Snapshot {
+  readonly request: ProjectionInput;
+  readonly verify: ProjectionReplay;
+  readonly inventoryNow: Reading | undefined;
+  readonly now: number;
+}
+
+// Test the actual inventory. A smaller reserve can change route selection,
+// so a binary search over the selector could miss a feasible higher share.
+// Weekly and reset gaps stop a trial before the expensive minute replay.
+const headroom = (test: (held: number) => ProjectionReplayResult) => {
+  let binding: ProjectionReplayResult | undefined;
+  for (let points = 100; points >= 0; points -= 1) {
+    const trial = test(points / 100);
+    if (trial.feasible) {
+      return { sparePercent: points, binding };
+    }
+    binding = trial;
+  }
+  return { sparePercent: 0, binding };
+};
+
+const constraint = (binding: ProjectionReplayResult | undefined) => {
+  if (!binding) {
+    return { bound: null, window: null, bindingAt: null };
+  }
+  if (binding.weeklyGap > 0) {
+    return { bound: "weekly", window: "week", bindingAt: null } as const;
+  }
+  // Never send a raw window name. It can identify the underlying account.
+  return {
+    bound: "pre_reset",
+    window: binding.peakGap > 0 ? "reset" : "minute",
+    bindingAt: binding.bindingAt,
+  } as const;
+};
+
+const observation = (
+  { inventoryNow, now }: Snapshot,
+  provider: string
+): Gauge | { observedAt: number; expiresAt: number } => {
+  if (!inventoryNow) {
+    return { provider, state: "waiting", observedAt: null };
+  }
+  const routes = inventoryNow.routes.filter((r) => r.provider === provider);
+  if (
+    inventoryNow.unavailable === true ||
+    !routes.length ||
+    routes.some(
+      (r) =>
+        r.unavailable === true ||
+        !r.connected ||
+        !r.healthy ||
+        !r.windows.length
+    )
+  ) {
+    return { provider, state: "unavailable", observedAt: null };
+  }
+  const windows = routes.flatMap((route) => route.windows);
+  const times = [...routes, ...windows].map((row) => row.observedAt);
+  const observedAt = Math.min(...times);
+  const expiresAt = Math.min(
+    observedAt + DEFAULT_MAX_SAMPLE_GAP_MS,
+    ...windows.flatMap((row) => row.resetAt ?? [])
+  );
+  const unavailable = { provider, state: "unavailable", observedAt } as const;
+  if (inventoryNow.at > now || times.some((time) => time > inventoryNow.at)) {
+    return unavailable;
+  }
+  if (now >= expiresAt) {
+    return { provider, state: "stale", observedAt };
+  }
+  // A recent poll can still report an impossible reset or balance.
+  // Such a route cannot supply the inventory used for the projection.
+  if (
+    windows.some(
+      (w) =>
+        cycleStart(w) === undefined || w.limit === null || w.remaining > w.limit
+    )
+  ) {
+    return unavailable;
+  }
+  return { observedAt, expiresAt };
+};
+
+const projectedShare = (
+  capacity: NonNullable<ReturnType<typeof currentCapacity>>,
+  reserve: number
+) => {
+  const { sparePercent, binding } = headroom(capacity.test);
+  // Report complete points for both shares. A fractional policy can
+  // still fail at the same displayed point. Keep its exact decision.
+  const below = capacity.additional > 0;
+  const reservePercent = Math.floor(reserve * 100 + Number.EPSILON * 100);
+  if (
+    (below && sparePercent > reservePercent) ||
+    (!below && sparePercent < reservePercent) ||
+    capacity.additionalAtZero > capacity.additional ||
+    (capacity.additionalAtZero > 0 && sparePercent !== 0)
+  ) {
+    return;
+  }
+  const distancePoints = Math.abs(sparePercent - reservePercent);
+  const covered = sparePercent > reservePercent ? "above" : "at";
+  const relation = below ? "below" : covered;
+  return {
+    sparePercent,
+    reservePercent,
+    distancePoints,
+    relation,
+    additional: capacity.additional,
+    additionalAtZero: capacity.additionalAtZero,
+    ...constraint(binding),
+  } as const;
+};
+
+const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
+  const { request, verify } = snapshot;
+  const { provider } = source;
+  const reading = observation(snapshot, provider);
+  if ("state" in reading) {
+    return reading;
+  }
+  const { observedAt, expiresAt } = reading;
+  const unavailable = { provider, state: "unavailable", observedAt } as const;
+  if (source.stale || source.paid !== source.healthy || source.paid === 0) {
+    return unavailable;
+  }
+  const weeks = source.periods.filter((week) => week.complete).length;
+  if (weeks < 2) {
+    return { provider, state: "learning", observedAt };
+  }
+  if (
+    request.enrolled === null ||
+    request.enrolled <= 0 ||
+    source.metered === true ||
+    source.periods.length !== weeks
+  ) {
+    return unavailable;
+  }
+  const capacity = currentCapacity(
+    source,
+    request.enrolled,
+    request.reserve,
+    verify
+  );
+  if (!capacity) {
+    return unavailable;
+  }
+  const share = projectedShare(capacity, request.reserve);
+  if (!share) {
+    return unavailable;
+  }
+  return {
+    provider,
+    observedAt,
+    expiresAt,
+    state: weeks === 4 ? "ready" : "limited",
+    weeks,
+    ...share,
+  };
+};
+
+export const gaugeView = (snapshot: Snapshot): Gauges => ({
+  providers: snapshot.request.providers.map((provider) =>
+    gauge(snapshot, provider)
+  ),
+});
+
+// A projection can age out during replay or in the open dashboard.
+export const freshGauges = (view: Gauges, now: number): Gauges => ({
+  providers: view.providers.map((row) =>
+    "expiresAt" in row && now >= row.expiresAt
+      ? { provider: row.provider, state: "stale", observedAt: row.observedAt }
+      : row
+  ),
+});

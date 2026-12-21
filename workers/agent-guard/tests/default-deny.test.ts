@@ -193,6 +193,7 @@ test("a reviewed worker named with a version is trusted at that version only", (
 test.each([
   fn("watch::status", "watch", { readOnly: true }),
   fn("watch::forecast", "watch", { readOnly: true }),
+  fn("watch::gauges", "watch", { readOnly: true }),
   fn("ledger::usage::report", "ledger", { readOnly: true }),
   fn("ledger::tools::report", "ledger", { readOnly: true }),
   fn("ledger::evidence::put", "ledger", { onBehalf: "nobody_else" }),

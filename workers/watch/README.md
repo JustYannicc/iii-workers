@@ -170,13 +170,14 @@ The internal readiness helper groups the observations into the last 24 completed
 | --- | --- |
 | `watch::runway` | Provider health, paid and healthy counts, first unmet minute, next reset, deficit and unit |
 | `watch::status` | Provider availability and open incidents for the gateway's [team dashboard](#team-dashboard) |
+| `watch::gauges` | [Projected spare capacity](#projected-spare-capacity) for each provider at current enrolment |
 | `watch::forecast` | The planner's capacity forecast for the gateway's dashboard: per provider, the accounts current enrolment needs and what each asked addition of people would need ([capacity forecast](#capacity-forecast)) |
 
 The `watch::runway` simulation uses the higher observed consumption rate over 15 and 60 minutes and simulates the next 48 hours. Each window has its own limit, remaining balance, reserved units, refill period and reset time. A refill replenishes only its bucket. Report spend and rate windows separately for metered routes. A missing reading or ambiguous reset can leave the forecast unknown. Simulation results never trigger delivery or change a subscription.
 
 ## Permissions
 
-Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status` and `watch::forecast`.
+Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::gauges` and `watch::forecast`.
 
 ## Team dashboard
 
@@ -265,6 +266,16 @@ The internal, read-only `watch::forecast` answers the gateway only, the same way
 One read replays weeks of minute readings, so it runs in a thread of its own: Watch starts its own bundle again as a thread with only `POOL_NAME` and `POOL_WATCH_ALIAS_FILE` in its environment. The thread opens one connection with the monitor's database URL, read-only by session default and with a 15-second statement timeout. It answers once and is ended, and a read past its deadline ends the thread. Measured on 36 days of synthetic minute readings for nine accounts, one read through its thread took about 8 to 9 seconds, and the event loop's longest delay was 21 to 38 ms. On the worker's own thread, the same reads held the event loop for 0.8 to 6.8 seconds at a time. The read time grows with the minute readings in the planning window times the routes in each (accounts and models), and with providers times stages: each stage replays each provider's history once for every account count it tries, up to 256 added accounts. A pool with many more accounts or providers, or a request for many sizes, can take longer than the 20-second deadline; it then reads as unavailable, and asking for fewer sizes is the first thing to try.
 
 The monitor's role already reads everything the planner needs, because the monitor runs the planner every minute: SELECT on `watch_policy`, `watch_alias_scope`, `watch_readings`, `access_enrollment` and `ledger_intervals`. The forecast needs no other grant. Without any one of them it is unavailable.
+
+## Projected spare capacity
+
+The gateway reads `watch::gauges` with `{}`. This internal read uses the current pool only. It runs in a separate thread with the same read-only grants and deadline as the forecast. A second gauge read while one is running gets `GaugeFailure` with reason `busy`. A different worker gets `refused`. Missing configuration, errors and timeouts give `unavailable`.
+
+Watch replays the most recent consecutive run of two to four complete comparable weeks at current enrolment against the existing inventory. A gap excludes that week and everything before it from the gauge. The separate capacity forecast still requires its entire history to be complete. The spare percentage is the largest whole share of each limit that replay can hold back while still serving the projected demand. The first failing point above it shows the constraint. At 100% no window binds. The marker also shows whole points. Watch tests the exact configured reserve even if a fractional miss is smaller than one point. A weekly miss takes precedence at a tie. A reset miss names the historical window start and a routing miss the historical minute. Neither predicts a future failure time. A weekly bound has no single timestamp. If demand cannot fit even with no reserve, the gauge reads zero. The two extra account counts come from sizing at the configured reserve and at zero. Unverified additions never count as a shortfall.
+
+Only scheduled captures advance the reading. `waiting` means no capture yet, `learning` too little complete history, and `unavailable` an incomplete inventory or a plan Watch cannot verify. Each figure expires at the first reset or when the oldest contributing route or window observation reaches 120 seconds. A stale reading has no figures. Two or three complete weeks give a limited estimate and four give the full history. These are quota projections. No output token rate is measured.
+
+Administrators who know who was active can narrow what one person or a pair used from changes in the projection and the usage report. Matching exact totals could reveal their usage by subtraction. The gauge publishes no underlying totals, user or account identifiers, caller fingerprints, request records or content. It neither changes which quarters qualify for usage reporting nor controls when that report appears.
 
 ## PostgreSQL check
 

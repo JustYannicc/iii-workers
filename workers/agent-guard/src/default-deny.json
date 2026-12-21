@@ -164,6 +164,10 @@
     "why": "Only the gateway reads the pool's capacity forecast from Watch."
   },
   {
+    "glob": "watch::gauges",
+    "why": "Only the gateway reads the pool's projected spare capacity from Watch."
+  },
+  {
     "glob": "*::workflow::sweep",
     "why": "A worker's durable-workflow sweep (iii-effect-workflow): it fires due clocks and replays stopped runs on the cron tick. Only the tick and the worker's own clocks call it."
   },

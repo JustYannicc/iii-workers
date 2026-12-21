@@ -61,3 +61,26 @@ export const nextBoundary = (
   const target = DateTime.toPartsUtc(next);
   return dateStart(target.year, target.month, target.day, local.value.zone);
 };
+
+// A period can change length with the local clock. Validate its opening
+// before assigning any observed debit to the new cycle.
+export const cycleStart = (window: {
+  readonly cadence?: "fixed" | "calendar_day" | "calendar_month" | undefined;
+  readonly timeZone?: string | undefined;
+  readonly periodMs: number | null;
+  readonly resetAt: number | null;
+  readonly observedAt: number;
+}) => {
+  const { cadence, timeZone, periodMs, resetAt, observedAt } = window;
+  if (periodMs === null || resetAt === null || !cadence) {
+    return;
+  }
+  const start = resetAt - periodMs;
+  if (
+    start > observedAt ||
+    (cadence !== "fixed" && nextBoundary(start, cadence, timeZone) !== resetAt)
+  ) {
+    return;
+  }
+  return start;
+};
