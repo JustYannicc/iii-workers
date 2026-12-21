@@ -111,8 +111,14 @@ const environment = Layer.merge(
   sqlLayer().pipe(Layer.provide(testLayer()))
 );
 
-const run = async <A>(effect: Effect.Effect<A, unknown>) =>
-  await Effect.runPromise(effect);
+const run = async <A>(
+  effect: Effect.Effect<A, unknown, Layer.Success<typeof environment>>
+) => await Effect.runPromise(effect.pipe(Effect.provide(environment)));
+
+// A union of nothing would mark the pool one way and exclude nothing, so it
+// does not type-check. Never called: the guard is the compiler's.
+// @ts-expect-error anyExclusion needs at least one source
+const noSources = () => anyExclusion();
 
 const reason = <A, R>(effect: Effect.Effect<A, { reason: string }, R>) =>
   Effect.map(Effect.flip(effect), (failure) => failure.reason);
@@ -144,30 +150,35 @@ test("either source excluding the account refuses it as capacity", async () => {
 });
 
 test("a retry avoids an account either source excludes", async () => {
-  const journal = source();
-  const grants = source();
-  const router = fixture(
-    [first, second],
-    anyExclusion(journal.feed, grants.feed)
-  );
-  await run(
-    Effect.gen(function* retryExcluded() {
-      yield* TestClock.setTime(now);
-      grants.state.slots = [everywhere(second.account)];
-      const initial = yield* router.admit(request, open);
-      assert.equal(initial.account, first.account);
-      yield* router.checkDispatch(initial, who, request.model);
-      const retried = router.retry(
-        initial,
-        { kind: "rejected", retryAfterSeconds: 10 },
-        request,
-        open,
-        Effect.void
-      );
-      assert.equal(yield* reason(retried), "capacity");
-      assert.equal((yield* router.snapshot).streams.length, 1);
-    }).pipe(Effect.provide(environment))
-  );
+  const attempts = ["journal", "grants"].map(async (which) => {
+    const journal = source();
+    const grants = source();
+    const router = fixture(
+      [first, second],
+      anyExclusion(journal.feed, grants.feed)
+    );
+    (which === "journal" ? journal : grants).state.slots = [
+      everywhere(second.account),
+    ];
+    await run(
+      Effect.gen(function* retryExcluded() {
+        yield* TestClock.setTime(now);
+        const initial = yield* router.admit(request, open);
+        assert.equal(initial.account, first.account);
+        yield* router.checkDispatch(initial, who, request.model);
+        const retried = router.retry(
+          initial,
+          { kind: "rejected", retryAfterSeconds: 10 },
+          request,
+          open,
+          Effect.void
+        );
+        assert.equal(yield* reason(retried), "capacity");
+        assert.equal((yield* router.snapshot).streams.length, 1);
+      })
+    );
+  });
+  await Promise.all(attempts);
 });
 
 test("one source failing closes admission and sends while a finish still settles", async () => {
@@ -198,8 +209,14 @@ test("one source failing closes admission and sends while a finish still settles
         [1]
       );
       grants.state.down = false;
+      const later = yield* router.admit(request, open);
       journal.state.down = true;
       assert.equal(yield* reason(router.admit(request, open)), "unavailable");
+      assert.equal(
+        yield* reason(router.checkDispatch(later, who, request.model)),
+        "unavailable"
+      );
+      yield* router.finish(later, unsent);
       journal.state.down = false;
       yield* router.admit(request, open);
     }).pipe(Effect.provide(environment))
@@ -251,10 +268,10 @@ test("an any-provider exclusion survives an exact slot of another provider on th
     const any = source();
     exactOnly.state.slots = [{ provider: "elsewhere", account: first.account }];
     any.state.slots = [everywhere(first.account)];
-    const feeds = exactFirst
+    const [head, tail] = exactFirst
       ? [exactOnly.feed, any.feed]
       : [any.feed, exactOnly.feed];
-    const router = fixture([first], anyExclusion(...feeds));
+    const router = fixture([first], anyExclusion(head, tail));
     await run(
       Effect.gen(function* bothKept() {
         yield* TestClock.setTime(now);
@@ -278,18 +295,19 @@ test("the union keeps each distinct entry once", async () => {
   assert.deepEqual(await union, [lab, everywhere("one"), joined, split]);
 });
 
-test("zero sources exclude nothing and one source passes through", async () => {
-  assert.deepEqual(await run(anyExclusion()), []);
+test("the union needs a source and one source passes through", async () => {
+  assert.equal(noSources.length, 0);
   const only = [everywhere("one"), exact(second)];
   assert.deepEqual(await run(anyExclusion(Effect.succeed(only))), only);
-  const router = fixture([first], anyExclusion());
+  const empty = source();
+  const router = fixture([first], anyExclusion(empty.feed));
   await run(
-    Effect.gen(function* noSources() {
+    Effect.gen(function* oneEmptySource() {
       yield* TestClock.setTime(now);
       const ticket = yield* router.admit(request, open);
       yield* router.checkDispatch(ticket, who, request.model);
       yield* router.withIdleAccount(second, Effect.void);
       yield* router.finish(ticket, { kind: "completed" });
-    }).pipe(Effect.provide(environment))
+    })
   );
 });
