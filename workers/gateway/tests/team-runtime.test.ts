@@ -13,7 +13,7 @@ import {
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
-import { startRuntime } from "iii-effect-adapters/pool-runtime";
+import { startRuntime, WriterLifetime } from "iii-effect-adapters/pool-runtime";
 import { test } from "vitest";
 
 import {
@@ -183,7 +183,16 @@ test("freshness expires one renewal interval early even when heartbeat and wall 
         startRuntime({ ...options, ttlMs: 30_000.5 })
       );
       assert.equal(invalid._tag, "LeaseLost");
+      const events: (number | string)[] = [];
       const runtime = yield* startRuntime(options).pipe(
+        Effect.provideService(WriterLifetime, {
+          confirmed: (remaining) => {
+            events.push(remaining);
+          },
+          fault: () => {
+            events.push("fault");
+          },
+        }),
         Effect.provideService(Clock.Clock, clock)
       );
       assert.equal(runtime.fresh(), true);
@@ -205,6 +214,7 @@ test("freshness expires one renewal interval early even when heartbeat and wall 
       yield* elapsed.adjust(4000);
       yield* Fiber.interrupt(holder);
       yield* Effect.scoped(sql.reserve);
+      assert.deepEqual(events, [25_000, 21_000]);
       yield* elapsed.adjust(20_999);
       assert.equal(runtime.fresh(), true);
       yield* elapsed.adjust(1);
@@ -213,6 +223,8 @@ test("freshness expires one renewal interval early even when heartbeat and wall 
       yield* scheduler.adjust(5000);
       assert.equal(runtime.fresh(), true);
       yield* runtime.fault;
+      yield* runtime.fault;
+      assert.deepEqual(events, [25_000, 21_000, 25_000, "fault"]);
       assert.equal(runtime.fresh(), false);
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );

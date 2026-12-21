@@ -1,4 +1,5 @@
-import { Clock, Deferred, Effect, Exit, Fiber } from "effect";
+import { Clock, Context, Deferred, Effect, Exit, Fiber } from "effect";
+import { constUndefined } from "effect/Function";
 import type { SqlClient } from "effect/sql";
 
 import {
@@ -10,6 +11,17 @@ import {
   renew,
 } from "./generation.ts";
 import type { Generation } from "./generation.ts";
+
+/** A dedicated writer process may bound its own shutdown outside Effect. */
+export const WriterLifetime = Context.Reference<
+  | {
+      readonly confirmed: (remainingMs: number) => void;
+      readonly fault: () => void;
+    }
+  | undefined
+>("iii-effect-adapters/pool-runtime/WriterLifetime", {
+  defaultValue: constUndefined,
+});
 
 export interface RuntimeOptions<E, R> {
   readonly pool: string;
@@ -136,10 +148,24 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
     // Measure from before the database call so a delayed reply cannot
     // extend the lease. Leave one heartbeat interval for scheduling delay.
     const clock = yield* Clock.Clock;
+    const lifetime = yield* WriterLifetime;
     let confirmed = clock.monotonicTimeNanosUnsafe();
     const token = yield* acquire(pool, owner, ttlMs);
     const freshnessNanos = BigInt(ttlMs - renewMs) * 1_000_000n;
+    const report = () =>
+      lifetime?.confirmed(
+        Number(confirmed + freshnessNanos - clock.monotonicTimeNanosUnsafe()) /
+          1_000_000
+      );
+    report();
     const gate = yield* admission;
+    // A planned drain also stops the gate. Only a fault shortens its budget.
+    const fault = Effect.suspend(() => {
+      if (!gate.isStopped()) {
+        lifetime?.fault();
+      }
+      return gate.stop;
+    });
     const beat = Effect.sleep(renewMs).pipe(
       Effect.andThen(() => {
         if (gate.isStopped()) {
@@ -151,12 +177,13 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
           Effect.tap(() =>
             Effect.sync(() => {
               confirmed = started;
+              report();
             })
           )
         );
       }),
       Effect.forever,
-      Effect.catchCause(() => gate.stop)
+      Effect.catchCause(() => fault)
     );
     yield* Effect.forkScoped(Effect.raceFirst(beat, gate.end));
     // The heartbeat remains live through a planned drain. A lost lease or
@@ -251,12 +278,12 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       return yield* check(token).pipe(
         Effect.timeout(renewMs),
         Effect.map(() => !gate.isClosed()),
-        Effect.catch(() => Effect.as(gate.stop, false))
+        Effect.catch(() => Effect.as(fault, false))
       );
     }).pipe(Effect.provide(services));
     const runtime: StartedPoolRuntime = {
       drain,
-      fault: Effect.uninterruptible(gate.stop),
+      fault: Effect.uninterruptible(fault),
       isStopped: gate.isInterrupted,
       fresh: () =>
         !gate.isInterrupted() &&
