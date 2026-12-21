@@ -460,6 +460,22 @@ const kept = (
   account: "alpha:acc",
 });
 
+test("get, list and search hide a UUID sender name already stored in history", async () => {
+  const { run } = setup({});
+  const id = "dddddddd-1111-4000-8000-444444444444";
+  const prior = { ...kept("m1", 5, "parcel"), sender: { id, name: id } };
+  // Seed the old body directly, without going through the hub's backend mapping.
+  await run(keepMessages("alpha", [prior]));
+  const got = await run(call(get, { chat: prior.chat, message: prior.id }));
+  const listed = await run(call(list, { chat: prior.chat }));
+  const found = await run(call(search, { query: "parcel", from: id }));
+  for (const item of [got.message, listed.messages[0], found.messages[0]]) {
+    assert.equal(item?.sender.id, id);
+    assert.notEqual(item.sender.name, id);
+    assert.equal(item.text, prior.text);
+  }
+});
+
 test("search finds a word through the tsvector's GIN index, accents and case aside", async () => {
   const { database, run } = setup({});
   await run(

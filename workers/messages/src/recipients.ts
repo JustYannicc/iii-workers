@@ -4,7 +4,7 @@
 // chat as its backend reports it, so chats::get gives it out and every write is checked against it
 // again before anything is sent.
 import { recipientLabel } from "./approval-labels.ts";
-import { displayName } from "./display.ts";
+import { clipped, displayName } from "./display.ts";
 import type { Chat, Person } from "./model.ts";
 
 /** At most this many people are named; the rest are counted. */
@@ -13,14 +13,6 @@ const NAMED = 10;
 const LONGEST = 200;
 /** One name and handle at most this long. */
 const LONGEST_ONE = 100;
-
-const clipped = (words: string, most: number) => {
-  // Code points, as approval-gate counts them.
-  const points = words.match(/./gsu) ?? [];
-  return points.length <= most
-    ? words
-    : `${points.slice(0, most - 1).join("")}…`;
-};
 
 /** The handle or number the network shows, else its id for them: what tells two Adas apart. */
 const handleOf = (person: Person) =>

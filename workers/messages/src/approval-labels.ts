@@ -37,13 +37,21 @@ export const seenBy = (network: string, recipients: string) =>
   );
 
 interface NamedPerson {
-  readonly id: string;
+  readonly id?: string;
+  readonly phone?: string;
+  readonly email?: string;
+  readonly username?: string;
   readonly name: string;
 }
 
 export const named = (network: string, person: NamedPerson) => {
-  const label = displayName(person.name, person.id) ?? `a ${network} contact`;
-  return `${label} (${recipientLabel(network, person.id)})`;
+  const handle =
+    person.id ?? person.phone ?? person.email ?? person.username ?? "";
+  const label =
+    displayName(person.name, person.id ?? "") ?? `a ${network} contact`;
+  return handle === ""
+    ? label
+    : `${label} (${recipientLabel(network, handle)})`;
 };
 
 export const namesOf = (

@@ -5,7 +5,7 @@
 import { Effect } from "effect";
 
 import { ask } from "./backends.ts";
-import { titleOf } from "./display.ts";
+import { directoryName, titleOf, UNNAMED } from "./display.ts";
 import { split, tag } from "./ids.ts";
 import { BadId, NotWhatWasShown } from "./model.ts";
 import type { Account } from "./model.ts";
@@ -70,21 +70,35 @@ export const differsExactly = (
 export const checkedPeople = (
   backend: string,
   account: string,
+  network: string,
   people: readonly { readonly id: string; readonly name: string }[]
 ) =>
   Effect.all(
     people.map((person) =>
       Effect.gen(function* checking() {
+        // A generated label isn't a directory search term.
+        const networkLabel = `a ${network} contact`;
+        const fallback = same(person.name, networkLabel)
+          ? networkLabel
+          : UNNAMED;
         const { people: found } = yield* ask(backend, (b) => b.people, {
           account,
-          query: person.name,
+          query: same(person.name, fallback) ? person.id : person.name,
         });
         const match = found.find((each) => each.id === person.id);
+        if (match === undefined) {
+          return yield* new NotWhatWasShown({
+            actual: "nobody of that id",
+            field: "person",
+            id: person.id,
+            shown: person.name,
+          });
+        }
         yield* differs(
           person.id,
           "person",
           person.name,
-          match?.name ?? "nobody of that id"
+          directoryName(match, fallback)
         );
       })
     )
