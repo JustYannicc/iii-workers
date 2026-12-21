@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 // Serialized tokens carry identity alone and never authorize an external act.
 const local = Symbol("lease confirmation");
 interface Confirmation {
+  readonly completedPauses?: () => number;
   readonly fresh: () => boolean;
   readonly wait: Effect.Effect<boolean>;
   readonly fault: Effect.Effect<void>;
@@ -173,6 +174,9 @@ export const withConfirmation = (
   });
 
 export const current = (token: Generation) => token[local]?.fresh() ?? true;
+
+export const completedPauses = (token: Generation) =>
+  token[local]?.completedPauses?.();
 
 const databaseCheck = (token: Generation) =>
   Effect.flatMap(lookup(token.pool, token.owner), (lease) =>

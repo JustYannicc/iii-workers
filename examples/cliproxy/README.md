@@ -70,6 +70,10 @@ A cache hit can also miss a quarter close. For example, a 14:13:35 probe can reu
 
 A draining writer starts no new scheduled read and refuses new rotation claims. A rotation can outlive the read that started it. During a planned stop the writer waits for the matching commit of an accepted claim within the drain budget. If the lease is lost or the deadline passes before the replacement is saved, the next writer can quarantine the slot. Follow the [recovery instructions for an unresolved claim](#unresolved-claims) before relying on that slot.
 
+### Claude dispatch after a family limit runs out
+
+Only the authenticated writer can request [last-resort admission](../../workers/gateway/src/routing/README.md#claude-subscriptions). It sends one private `X-Pool-Claude-Fallback` header containing a 64-character lowercase SHA-256 fingerprint of the final checked observation. The proxy independently checks the model, limits and freshness under the account lock. Every reported balance, reset and observation time must still match, including the exhausted week. A smaller positive balance might no longer cover the reservation. A newly reported limit would have no reservation at all. The fingerprint checks agreement and confers no authority by itself. Keep it out of logs and provider requests.
+
 ## Passive quota snapshot
 
 Set `POOL_PROXY_SNAPSHOT=1` on the proxy to enable a scheduled observer for quota history and inventory drafts. Leave it unset to disable it. Outside the managed layout, run an active probe at least once a minute, even on an idle pool. Only that probe can load a slot from the vault, verify a service activation or start a refresh. The snapshot cannot replace it for routing or for the final drain before expiry.
