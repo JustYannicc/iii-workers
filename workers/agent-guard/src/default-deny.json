@@ -172,6 +172,10 @@
     "why": "Only the gateway may read pooled token totals for the team dashboard."
   },
   {
+    "glob": "ledger::tools::report",
+    "why": "Only the gateway may read the pool's weekly tool totals for the team dashboard."
+  },
+  {
     "glob": "ledger::evidence::put",
     "why": "Only the pools worker's issuer submits signed hourly captures to Ledger."
   },
