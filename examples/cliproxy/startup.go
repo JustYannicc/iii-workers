@@ -38,7 +38,7 @@ func announceUnsupported(w io.Writer, p *pool, order []string) {
 	}
 }
 
-// What main prints when startup fails.
+// What main prints when run fails, at startup or when a stop ends badly.
 func startupMessage(err error) string {
 	var m misconfigured
 	if errors.As(err, &m) {
