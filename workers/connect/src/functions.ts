@@ -501,6 +501,29 @@ const whyNotSent = (
   return undefined;
 };
 
+/** Decide who can make the request before looking up an account. */
+const serviceForRequest = Effect.fnUntraced(function* serviceForRequest(
+  id: string,
+  secret: boolean
+) {
+  const known = yield* services.get(id);
+  // A service declared to be used only through the copy the person allows is sent for by no
+  // caller at all, before any account is read.
+  if (Option.isSome(known) && (yield* usedOnlyThroughCopy(known.value))) {
+    const log = yield* EvlogLogger;
+    log.set({ connect: { refused: "copy_only" } });
+    return yield* copyOnlyRefusal(known.value);
+  }
+  if (secret) {
+    yield* ownerOnly(id);
+  }
+  const carried = Option.isSome(known) ? known.value : yield* findService(id);
+  if (!secret) {
+    yield* ownerOnlyWhenReadByOwner(carried);
+  }
+  return carried;
+});
+
 /**
  * connect::request and connect::request-secret, one body: `secret` is the door it serves, and a
  * path the description's api.secret_answers selects goes through that door alone.
@@ -521,22 +544,7 @@ const requestBody = (
     if (secret) {
       log.set({ connect: { secret } });
     }
-    const known = yield* services.get(input.service);
-    // A service declared to be used only through the copy the person allows is sent for by no
-    // caller at all, before any account is read.
-    if (Option.isSome(known) && (yield* usedOnlyThroughCopy(known.value))) {
-      log.set({ connect: { refused: "copy_only" } });
-      return yield* copyOnlyRefusal(known.value);
-    }
-    if (secret) {
-      yield* ownerOnly(input.service);
-    }
-    const carried = Option.isSome(known)
-      ? known.value
-      : yield* findService(input.service);
-    if (!secret) {
-      yield* ownerOnlyWhenReadByOwner(carried);
-    }
+    const carried = yield* serviceForRequest(input.service, secret);
     // The door is judged on the path filled in, before any account or token is read.
     const refused =
       whyNotSent(carried, input) ??
