@@ -285,6 +285,21 @@ These are refusal thresholds. A read can hit the heap or time limit first. The p
 
 For repeated size refusals, check the number of captures, routes and windows, the stored sizes and any Node heap flags. Check for unintended extra sampling or duplicate routes before increasing capacity. More host RAM alone will not raise the limits. A larger workload needs a build with limits verified against that workload. For repeated timeouts, check database and CPU load, then allow more processor capacity.
 
+### Sizing Watch
+
+Allow **2 GiB for Watch** at 30 routes with one quota window each, plus memory for the other processes. Give the pool **at least two processor cores** at that size while the monitor recomputes the full plan every minute. Request latency under a one-core limit is unmeasured. The memory allowance includes headroom over measured resident memory (RSS). It is not an enforced process limit.
+
+These are individual cold runs on a shared multicore host with Node 26 and PostgreSQL 18. Each pool had three providers, 90 days of synthetic minute captures, one independent weekly window per route and weekday demand. A route is an account and model pair. The forecast used current enrollment only. CPU includes the planner thread and garbage collection, excludes PostgreSQL and is shown as a share of one core over a 60-second minute.
+
+| Routes | CPU seconds per tick | One core | Tick peak RSS | Forecast peak RSS | Forecast time |
+| --: | --: | --: | --: | --: | --: |
+| 9 | 4.60 | 8% | 679 MiB | 677 MiB | 3.98 s |
+| 14 | 6.68 | 11% | 861 MiB | 851 MiB | 5.32 s |
+| 19 | 8.64 | 14% | 1,075 MiB | 1,061 MiB | 7.50 s |
+| 30 | 15.56 | 26% | 1,379 MiB | 1,351 MiB | 16.62 s |
+
+At 30 routes, the monitor used about 24% of one processor core continuously over three successive active minutes (13.73 to 14.34 CPU seconds per tick). It used that time in bursts. With forecast, gauges and a tick requested together, the process peaked at 1,393 MiB across the three starting orders. The tick took 28.59 seconds with gauges first, 24.66 seconds with forecast first and 11.97 seconds when it went first. All three wrote the heartbeat within 33 ms of starting. Host load varied, so these timings are examples, not deadlines.
+
 The monitor's role already reads everything the planner needs, because the monitor runs the planner every minute: SELECT on `watch_policy`, `watch_alias_scope`, `watch_readings`, `access_enrollment` and `ledger_intervals`. The forecast needs no other grant. Without any one of them it is unavailable.
 
 ## Projected spare capacity
