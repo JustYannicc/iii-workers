@@ -1,0 +1,380 @@
+name: Watch stop timing
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  stop:
+    name: watch-stop-${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    env:
+      REVISION: 82ce02e92ccbfda45c93616629278c08171aa6a1
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+          fetch-depth: 6
+      - name: Verify the worker revision
+        env:
+          EXPECTED: ${{ env.REVISION }}
+        run: |
+          set -eu
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Install PostgreSQL 18
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common lsof
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18
+      - run: pnpm pack-worker watch
+      - name: Measure process exits on 36 days of synthetic history
+        timeout-minutes: 52
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+          SAMPLE: ${{ matrix.runner }}
+          CORES: "2"
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/measure-stop" <<'MEASURE'
+          set -euo pipefail
+          umask 077
+          root=$(mktemp -d "$RUNNER_TEMP/planner.XXXXXXXX")
+          data="$root/pg"
+          cleanup() {
+            if [[ -f "$data/postmaster.pid" ]]; then
+              "$PG_BIN/pg_ctl" -D "$data" -w -m fast stop >/dev/null
+            fi
+            rm -rf -- "$root"
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT TERM
+          export POOL_NAME=forecast-test
+          export POOL_WATCH_ALIAS_FILE="$root/alias"
+          openssl rand 32 > "$POOL_WATCH_ALIAS_FILE"
+          openssl rand -hex 32 > "$root/password"
+          WATCH_TEST_PASSWORD=$(cat "$root/password")
+          export WATCH_TEST_PASSWORD
+          WATCH_TEST_PORT=$(python3 -IBS -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+          export WATCH_TEST_PORT
+          "$PG_BIN/initdb" -D "$data" -U postgres --locale=C --encoding=UTF8 --auth=scram-sha-256 --pwfile="$root/password" > /dev/null
+          cat >> "$data/postgresql.auto.conf" <<EOF
+          port = $WATCH_TEST_PORT
+          listen_addresses = '127.0.0.1'
+          unix_socket_directories = ''
+          log_statement = 'none'
+          log_min_error_statement = 'panic'
+          log_parameter_max_length = 0
+          log_parameter_max_length_on_error = 0
+          EOF
+          "$PG_BIN/pg_ctl" -D "$data" -l "$root/database.log" -w start >/dev/null
+          echo "Fixture started at $SECONDS seconds"
+          df -h "$root"
+          date -u
+          node --version
+          nproc
+          free -m
+          lscpu | grep -E '^(CPU\(s\)|Model name|Architecture|Thread\(s\)|Core\(s\)|Socket\(s\)):'
+          lscpu -e=CPU,CORE,SOCKET,ONLINE
+          for resource in cpu memory; do
+            file="/sys/fs/cgroup/$resource.max"
+            if [[ -r "$file" ]]; then
+              echo "$resource.max: $(cat "$file")"
+            else
+              echo "$resource.max: not exposed at cgroup root"
+            fi
+          done
+          cpus=$(python3 -IBS - "$CORES" <<'PY'
+          import os,sys,pathlib
+          available=sorted(os.sched_getaffinity(0))
+          topology=lambda cpu: pathlib.Path(f'/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list').read_text()
+          first=list(dict.fromkeys(topology(cpu) for cpu in available))
+          ordered=sorted(available,key=lambda cpu: (next(n for n in available if topology(n)==topology(cpu)) != cpu,first.index(topology(cpu))))
+          count=int(sys.argv[1]) or len(available)
+          assert len(first)>=count
+          print(','.join(map(str,ordered[:count])))
+          PY
+          )
+          echo "Watch CPU affinity: $cpus; PostgreSQL unrestricted"
+          taskset -c "$cpus" grep '^Cpus_allowed_list:' /proc/self/status
+          cd workers/watch
+          mkdir "$root/bundle"
+          tar -xf watch-0.0.1.tar.gz -C "$root/bundle"
+          sha256sum "$root/bundle/dist/index.js"
+          cat > "$root/markers.mjs" <<'JS'
+          import fs from 'node:fs';
+          import threads from 'node:worker_threads';
+          import {syncBuiltinESMExports} from 'node:module';
+          const mark = tag => fs.writeSync(3,tag+' '+process.hrtime.bigint()+'\n');
+          const open=fs.openSync;
+          fs.openSync=function(path,...args){
+            if(path===process.env.POOL_WATCH_ALIAS_FILE) mark('alias');
+            return open.call(this,path,...args);
+          };
+          threads.Worker=class extends threads.Worker {
+            constructor(url,options) {
+              super(url,options);
+              const role=options?.workerData?.role;
+              if(!['watch-monitor','watch-forecast'].includes(role)) return;
+              mark(role);
+              this.once('message',m=>{
+                const providers=m?.value?.projection?.stages?.[0]?.providers;
+                mark(!m?.ok?'failed':providers?.length && providers.every(p=>p.quality==='ready')?'ready':'reply');
+              });
+              this.once('exit',()=>mark('retired'));
+            }
+            terminate(){mark('terminate');return super.terminate()}
+          };
+          syncBuiltinESMExports();
+          process.once('SIGTERM',()=>mark('signal'));
+          process.once('exit',()=>mark('exit'));
+          JS
+          python3 -IBS - <<'PY'
+          from pathlib import Path
+          prefix=Path('tests/postgres-forecast.ts').read_text().split('const used =')[0]
+          assert prefix.count('acquire(randomUUID(), randomUUID(), 600_000)')==1
+          prefix=prefix.replace('acquire(randomUUID(), randomUUID(), 600_000)', 'acquire(process.env.POOL_NAME,taskOwner,3600000)')
+          Path('tests/stop-study.ts').write_text(prefix)
+          PY
+          cat >> tests/stop-study.ts <<'JS'
+          import {writeFileSync,writeSync} from 'node:fs';
+          import {encodeCapture,counterName} from '../src/capture-layout.ts';
+          import {ranks} from '../src/reading-order.ts';
+          const size=[10,4], width=68, monday=4*86400000;
+          const models=['claude-opus-4-6','claude-sonnet-4-6'];
+          const fullBalance = 10_000;
+          const rates = ['claude','codex'];
+          const policy = {annualLimit:null,otherMonthlyUsd:0,zone:'UTC',weekStartsOn:1,
+            prices:rates.map(provider => ({provider, equivalentAccount:'unit-0',priceAsOf:latest(),monthlyUsdPerAccount:25,fixedMonthlyUsd:0}))};
+          const inventory = ['claude','codex'].flatMap(provider => Array.from({length:provider==='claude'?size[0]:size[1]},(_,index) =>
+            (provider==='claude'?models:['gpt-codex']).map(model => ({provider,model,account:`unit-${index}`})))).flat();
+          const order = ranks(inventory);
+          const populate = Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const names = yield* aliases;
+            const [{last}] = yield* sql`SELECT coalesce(max(at_ms),0)::float8 AS last FROM watch_readings`;
+            const from = Math.floor(Date.now()/900000)*900000 - 36*86400000;
+            yield* sql`INSERT INTO ledger_intervals(bucket,certificate,cells)
+              SELECT t,jsonb_build_object('bucket',t,'poolSafe',false,'teams','[]'::jsonb),'[]'::jsonb
+              FROM generate_series(${from}::bigint,${from+36*86400000-900000}::bigint,900000) t ON CONFLICT DO NOTHING`;
+            const batch = [];
+            const shape = inventory.map(({account,provider,model}) => ({
+              provider,model,account:names.account(provider,account),billing:'quota',connected:true,healthy:true,maxStreams:4,streams:0,
+              windows:(provider==='claude'?['five_hour','seven_day','seven_day_opus','seven_day_sonnet','seven_day_oauth_apps','seven_day_cowork']:['primary','secondary']).map((name,index) => ({
+                ...counterName(provider,account+'-'+name),bucket:names.bucket(provider,account+'-'+name),cadence:'fixed',kind:'quota',
+                limit:fullBalance,periodMs:index?week:18000000,reserved:0,shared:false,unit:'basis_points'
+              }))
+            }));
+            for (let at=last?last+minute:from; at<=latest(); at+=minute) {
+              const routes = shape.map(row => ({...row, observedAt:at, windows:row.windows.map((window,index) => {
+                const elapsed = (at-monday)%window.periodMs;
+                const rate = row.provider==='codex'?0.25:[8,0.5,0.5,0.75,1/3,0][index];
+                return {...window,observedAt:at,resetAt:at-elapsed+window.periodMs,remaining:fullBalance-Math.floor(elapsed/minute*rate)};
+              })}));
+              const payload = encodeCapture({at,regular:true,routes});
+              if (!batch.length && (at===from || at===last+minute)) {
+                assert.equal(new Set(routes.flatMap(row=>row.windows.map(window=>window.bucket))).size,width);
+                assert.equal(JSON.parse(payload).values.length,size[0]+size[1]+width*3);
+              }
+              batch.push({at_ms:at,payload,proof:names.order.seal(at,payload,order)});
+              if (batch.length===128 || at+minute>latest()) {
+                yield* sql`INSERT INTO watch_readings ${sql.insert(batch)}`;
+                batch.length=0;
+              }
+            }
+            yield* savePolicy({...policy,reserve:0.2,failureRate:0.05});
+          });
+          const run = effect => Effect.runPromise(effect.pipe(Effect.provide(owner)));
+          import {createRequire} from 'node:module';
+          import {spawn as childProcess} from 'node:child_process';
+          import {once} from 'node:events';
+          import {setTimeout as sleep} from 'node:timers/promises';
+          import {createInterface} from 'node:readline';
+          const {WebSocketServer}=createRequire(new URL('../../../packages/iii-effect/package.json',import.meta.url))('ws');
+          const root=process.env.STUDY;
+          const taskOwner=randomUUID();
+          const out=row=>writeSync(3,'WATCH '+JSON.stringify(row)+'\n');
+          const execute=f=>run(SqlClient.SqlClient.use(f));
+          const write=(file,data)=>writeFileSync(root+'/'+file,data,{mode:0o600});
+          const destination={functionId:'slack::chat::post-message',channel:'CTEST',owner:'Operations',
+            signInUrl:'https://example.org/sign-in',runbookUrl:'https://example.org/runbook',providers:rates};
+          const notice={action:'opened',kind:'disconnected',severity:'critical',provider:'codex',additional:null,guidanceUntil:null,reset:null};
+          const clock=()=>Number(process.hrtime.bigint())/1e6;
+          const round=x=>Math.round(x*10)/10;
+          const server=new WebSocketServer({host:'127.0.0.1',port:0});
+          await once(server,'listening');
+          write('owner',taskOwner);
+          write('dsn','postgres://postgres:'+password+'@127.0.0.1:'+port+'/postgres');
+          await run(seedTables);
+          await execute(sql=>sql`CREATE SCHEMA IF NOT EXISTS pool_watch`);
+          await execute(sql=>sql`CREATE VIEW pool_watch.pool_sampling_mode AS SELECT pool,owner,generation,'expected'::text AS mode,
+            floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS since_ms FROM pool_leases`);
+          await run(populate);
+          out({seed:await execute(sql=>sql`SELECT count(*)::int AS captures FROM watch_readings`),width,runner:process.env.SAMPLE});
+          let active;
+          server.on('connection',(socket,request)=>{
+            if(request.url.startsWith('/otel'))return;
+            const state=active;
+            state.socket=socket;
+            const send=frame=>{if(socket.readyState===1)socket.send(JSON.stringify(frame))};
+            state.send=send;
+            send({type:'workerregistered',worker_id:'worker-1',features:['observe.v1','observe.v2','observe.capture','local-dispatch.v1']});
+            socket.on('message',raw=>{
+              const m=JSON.parse(raw.toString());
+              const id=m.function_id;
+              if(m.type==='registerfunction'){
+                state.registered.add(m.id);
+                send({type:'functionregistered',id:m.id,local_dispatch:true,observers:[],revision:1});
+              }else if(m.type==='observe'){
+                send({type:'observeresult',id:m.id,state:'active'});
+                if(m.id==='watch::sample@cron::on-tick')state.observed=true;
+              }else if(m.type==='invokefunction' && id===destination.functionId){
+                state.delivery=clock();
+                // Only this local socket sees the synthetic delivery. Keep the reply pending.
+                setTimeout(()=>send({type:'invocationresult',invocation_id:m.invocation_id,
+                  result:{ok:true,channel:destination.channel,ts:'1710000000.000200'}}),4000).unref();
+              }else if(m.type==='invokefunction' && m.invocation_id){
+                send({type:'invocationresult',invocation_id:m.invocation_id,
+                  result:id==='engine::workers::list'?{workers:[{id:'worker-1',name:'watch'}]}:null});
+              }else if(m.type==='invocationresult' && m.invocation_id===state.id){
+                state.answer=m.error?'error':m.result?.ran===false?'skipped':'ok';
+              }
+            });
+          });
+          async function trial(phase,n,delay=0){
+            const delivery=phase==='delivery';
+            const page=phase==='page';
+            const control=phase==='baseline';
+            const stall=phase==='commit';
+            const state={registered:new Set(),id:randomUUID(),marks:[]};
+            active=state;
+            await run(populate);
+            await execute(sql=>sql`DELETE FROM watch_outbox WHERE dedupe_key LIKE 'notice:%'`);
+            write('config',JSON.stringify({delivery:delivery?destination:null,policy}));
+            const env={POOL_NAME:process.env.POOL_NAME,POOL_WATCH_ALIAS_FILE:root+'/alias',POOL_OWNER_FILE:root+'/owner',
+              POOL_DATABASE_URL_FILE:root+'/dsn',POOL_WATCH_CONFIG_FILE:root+'/config',POOL_WATCH_HEALTH:root+'/watch.json',
+              III_URL:'ws://127.0.0.1:'+server.address().port,III_DISABLE_TRACE_PAYLOADS:'1',PATH:process.env.PATH,HOME:root};
+            const child=childProcess(process.execPath,['--import',root+'/markers.mjs',root+'/bundle/dist/index.js'],
+              {env,stdio:['ignore','ignore','ignore','pipe']});
+            const ended=once(child,'exit').then(([code,signal])=>state.exit={code,signal,at:clock()});
+            createInterface({input:child.stdio[3]}).on('line',line=>{
+              const [tag,stamp]=line.split(' ');
+              state.marks.push([tag,Number(BigInt(stamp))/1e6]);
+            });
+            const mark=tag=>state.marks.find(([key])=>key===tag)?.[1];
+            const wait=async(test,stage,limit=12000)=>{
+              const until=clock()+limit;
+              while(!test()){
+                if(state.exit || clock()>until) throw new Error(stage);
+                await sleep(3);
+              }
+            };
+            try{
+              await wait(()=>state.observed&&state.registered.has('watch::sample')&&state.registered.has('watch::forecast'),'registration');
+              await sleep(200);
+              state.marks.length=0;
+              if(delivery){
+                const event=randomUUID();
+                await execute(sql=>sql`INSERT INTO watch_outbox(delivery_id,dedupe_key,incident_id,kind,payload,available_at,created_at)
+                  VALUES (${event},${'notice:'+event},${randomUUID()},'incident',${JSON.stringify(notice)},0,0)`);
+                await wait(()=>state.delivery,'delivery');
+              }else if(phase!=='idle'){
+                if(stall)await execute(sql=>sql`DELETE FROM watch_policy`);
+                const tick=new Date(Math.floor(Date.now()/60000)*60000+15000).toISOString();
+                state.sent=clock();
+                state.send({type:'invokefunction',invocation_id:state.id,
+                  ...(page?{function_id:'watch::forecast',caller:{worker_name:'gateway'},data:{teamSizes:[20]}}:
+                  {function_id:'watch::sample',activation:{observer_id:'watch::sample@cron::on-tick'},
+                   data:{input:{actual_time:new Date().toISOString(),scheduled_time:tick,expression:'15 * * * * *'}}})});
+                if(stall){
+                  const until=clock()+5000;
+                  while(true){
+                    const rows=await execute(sql=>sql`SELECT 1 FROM pg_stat_activity WHERE wait_event='PgSleep' AND state='active' AND query ILIKE 'COMMIT%'`);
+                    if(rows.length)break;
+                    if(clock()>until)throw new Error('commit');
+                    await sleep(20);
+                  }
+                }else if(phase==='tick'){
+                  await wait(()=>mark('alias'),'tick');
+                }else{
+                  await wait(()=>mark(page?'watch-forecast':'watch-monitor'),'spawn');
+                  if(control)await wait(()=>state.answer,'baseline',35000);
+                  else await sleep(delay);
+                  if(!control && (mark('retired')||state.answer))throw new Error('missed');
+                }
+              }
+              const term=clock();
+              if(!child.kill('SIGTERM'))throw new Error('signal');
+              const cap=setTimeout(()=>child.kill('SIGKILL'),35000);
+              const exit=await ended;
+              clearTimeout(cap);
+              await sleep(20);
+              const elapsed=exit.at-term;
+              const offsets=Object.fromEntries(state.marks.filter(([tag])=>tag!=='alias').map(([tag,t])=>[tag,round(t-term)]));
+              const status=delivery?(await execute(sql=>sql`SELECT status FROM watch_outbox WHERE dedupe_key LIKE 'notice:%'`))[0]?.status:undefined;
+              out({phase,n,ms:round(elapsed),code:exit.code,signal:exit.signal,over:elapsed>=10000,
+                invoked:state.sent?round(state.sent-term):undefined,firstAlias:mark('alias')?round(mark('alias')-term):undefined,
+                receiver:state.delivery?round(state.delivery-term):undefined,status,answer:state.answer,offsets});
+              if(control && (!mark('ready')||state.answer!=='ok'))throw new Error('quality');
+              if(!mark('signal'))throw new Error('marker');
+              return term-mark('watch-monitor');
+            }catch(error){
+              out({phase,n,failure:['registration','delivery','tick','spawn','missed','baseline','quality','commit','signal','marker'].includes(error.message)?error.message:'fixture',
+                count:state.registered.size,observed:!!state.observed,answer:state.answer,code:state.exit?.code,marks:state.marks.map(x=>x[0]).slice(-12)});
+              throw error;
+            }finally{
+              if(!state.exit)child.kill('SIGKILL');
+              await ended;
+              for(const s of server.clients)s.terminate();
+            }
+          }
+          const duration=await trial('baseline',0);
+          for(let n=1;n<=20;n++){
+            for(const phase of ['idle','tick','mid','page','delivery']){
+              await trial(phase,n,phase==='mid'?Math.floor(duration/2):1000);
+            }
+          }
+          // Additional fault control. Hold a real monitor COMMIT past the Docker allowance.
+          await execute(sql=>sql.unsafe('CREATE FUNCTION pause_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(12); RETURN NEW; END $$'));
+          await execute(sql=>sql.unsafe('CREATE CONSTRAINT TRIGGER pause_commit AFTER INSERT ON watch_policy DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pause_commit()'));
+          await trial('commit',1);
+          await trial('commit',2);
+          server.close();
+          out({complete:true});
+          JS
+          cat > "$root/run" <<'SH'
+          set -euo pipefail
+          umask 077
+          root=$1
+          export STUDY=$1 SAMPLE=$2 WATCH_TEST_PORT=$3 POOL_NAME=forecast-test POOL_WATCH_ALIAS_FILE="$root/alias"
+          export WATCH_TEST_PASSWORD=$(cat "$root/password")
+          cd "$4"
+          scope="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)"
+          echo "Memory ceiling: $(cat "$scope/memory.max")"
+          test "$(cat "$scope/memory.max")" = 2147483648
+          grep '^Cpus_allowed_list:' /proc/self/status
+          result=0
+          "$5" tests/stop-study.ts 3>&1 >"$root/output" 2>"$root/errors" || result=$?
+          if [[ "$result" != 0 ]]; then
+            grep -Eo '([[:alnum:]-]+Error|[[:alnum:]-]+Unavailable|[[:alnum:]-]+Failure|ERR_[A-Z_]+|[[:alnum:]-]+\.ts:[0-9]+|[[:alnum:]-]+\.mjs:[0-9]+)' "$root/errors" | sort -u | head -40 || true
+          fi
+          cat "$scope/memory.events"
+          exit "$result"
+          SH
+          git diff --exit-code -- src tests
+          sudo systemd-run --scope --quiet -p MemoryMax=2048M -p MemorySwapMax=0 \
+            setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            taskset -c "$cpus" /bin/bash "$root/run" "$root" "$SAMPLE" "$WATCH_TEST_PORT" "$PWD" "$(command -v node)"
+          MEASURE
+          bash "$RUNNER_TEMP/measure-stop"
