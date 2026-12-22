@@ -168,7 +168,7 @@ const receive = async (
 };
 
 const draining =
-  "Routing to this account has stopped. The credential clear is pending. Run pools admin disconnect <account> --url <same-origin> to finish.";
+  "Routing stopped. The credential clear is unconfirmed. Run pools admin disconnect <account> --url <same-origin> to finish or confirm it before any new sign-in.";
 
 export const connectAccount = async (
   rt: Terminal,
