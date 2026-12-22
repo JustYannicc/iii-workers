@@ -95,6 +95,43 @@ export const withinObservationBudget = (routes: readonly Route[]) => {
   );
 };
 
+// Schema.is validates known properties but retains extra JSON. Never clone
+// the original objects into the observation thread.
+export const observationRoute = (r: Route): Route => ({
+  account: r.account,
+  provider: r.provider,
+  model: r.model,
+  aliases: [...r.aliases],
+  billing: r.billing,
+  connected: r.connected,
+  healthy: r.healthy,
+  inactive: r.inactive,
+  maxStreams: r.maxStreams,
+  observedAt: r.observedAt,
+  quotaScope: r.quotaScope,
+  restriction: r.restriction && {
+    organization: r.restriction.organization,
+    workspace: r.restriction.workspace,
+    project: r.restriction.project,
+    product: r.restriction.product,
+    group: r.restriction.group,
+    expiresAt: r.restriction.expiresAt,
+  },
+  windows: r.windows.map((w) => ({
+    bucket: w.bucket,
+    unit: w.unit,
+    kind: w.kind,
+    limit: w.limit,
+    remaining: w.remaining,
+    cadence: w.cadence,
+    timeZone: w.timeZone,
+    periodMs: w.periodMs,
+    resetAt: w.resetAt,
+    observedAt: w.observedAt,
+    shared: w.shared,
+  })),
+});
+
 // Include startup, cancellation and connection close. Keep the single-flight
 // slot until exit, even when the host is too busy to reap the thread on time.
 export const assessInventory = (
@@ -158,7 +195,7 @@ export const assessInventory = (
               generation: token.generation,
             },
             hasGrants,
-            routes,
+            routes: routes.map(observationRoute),
           } satisfies Observation,
           []
         );

@@ -10,6 +10,7 @@ import type { State } from "../src/routing/store.ts";
 import { readAvailability } from "../src/team/availability-read.ts";
 import {
   assessInventory,
+  observationRoute,
   withinObservationBudget,
 } from "../src/team/availability-worker.ts";
 import { idleProbe } from "../src/team/idle-probe.ts";
@@ -166,6 +167,10 @@ test.each([true, false])(
           yield* sql`UPDATE watch_grant_attempts SET state='abandoned'`;
           assert.equal((yield* observe()).reason, "candidate");
         }
+        yield* sql`INSERT INTO pool_account_audit(id,pool,generation,account,operation,phase)
+        VALUES(gen_random_uuid(),${pool},${token.generation},repeat('a',129),'refresh','draining')`;
+        assert.equal(yield* Effect.isFailure(observe()), true);
+        yield* sql`UPDATE pool_account_audit SET phase='abandoned',outcome='abandoned',resolved_at=clock_timestamp() WHERE octet_length(account)>128`;
         yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp()`;
         assert.equal(yield* Effect.isFailure(observe()), true);
       })
@@ -269,4 +274,24 @@ test("a unique alias cannot bypass an ambiguous canonical spelling", () => {
     now
   );
   assert.equal(sample?.reason, "no_route");
+});
+
+test("the observer copies only known properties at every depth", () => {
+  const extra = "extra".repeat(100_000);
+  const value = {
+    ...route,
+    extra,
+    windows: route.windows.map((w) => ({ ...w, extra })),
+    restriction: {
+      organization: "o",
+      workspace: "w",
+      project: "p",
+      group: "g",
+      product: "t",
+      expiresAt: now + 1,
+      extra,
+    },
+  };
+  assert.ok(withinObservationBudget([value]));
+  assert.ok(!JSON.stringify(observationRoute(value)).includes("extra"));
 });

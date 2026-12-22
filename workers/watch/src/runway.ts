@@ -653,14 +653,40 @@ const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
   return true;
 };
 
+// Demand attribution needs a common scope per model. A zero needs only
+// agreement among readings that actually refer to the same bucket.
 const emptySharedBalance = (
   routes: readonly RouteReading[],
   last: Reading | undefined,
   now: number
-) =>
-  last !== undefined &&
-  consistentScopes(routes, "balance") &&
-  noQuota(routes, last.at, now);
+) => {
+  if (!last || !noQuota(routes, last.at, now)) {
+    return false;
+  }
+  const counters = new Map<string, string>();
+  for (const route of routes) {
+    for (const w of route.windows) {
+      const value = JSON.stringify([
+        w.kind,
+        w.unit,
+        w.cadence,
+        w.timeZone,
+        w.periodMs,
+        w.limit,
+        w.resetAt,
+        w.remaining,
+        w.reserved,
+        w.observedAt,
+      ]);
+      const previous = counters.get(w.bucket);
+      if (previous !== undefined && value !== previous) {
+        return false;
+      }
+      counters.set(w.bucket, value);
+    }
+  }
+  return true;
+};
 
 const measuredStatus = (
   status: Omit<typeof ProviderStatus.Type, "state">,

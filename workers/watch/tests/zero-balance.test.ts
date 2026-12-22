@@ -91,7 +91,7 @@ test("a live peer or a valid family alternative prevents an all-empty verdict", 
   );
 });
 
-const codex = (account: string, remaining: number) => {
+const codex = (account: string, remaining: number, group = "shared") => {
   const r = route(start, [1000, 10_000], account);
   return {
     ...r,
@@ -99,7 +99,7 @@ const codex = (account: string, remaining: number) => {
     model: "test",
     windows: r.windows.map((w, i) => ({
       ...w,
-      bucket: i === 0 ? "shared-primary" : "shared-secondary",
+      bucket: i === 0 ? `${group}-primary` : `${group}-secondary`,
       shared: true,
       remaining: i === 0 ? 9000 : remaining,
     })),
@@ -116,4 +116,20 @@ test("shared primary and weekly balances can prove exhaustion without demand att
   assert.equal(sharedState(0, 0), "exhausted");
   assert.equal(sharedState(0, 1000), "learning");
   assert.equal(sharedState(1000, 1000), "learning");
+});
+
+test("two independent shared groups can both have an empty week", () => {
+  const routes = [codex("a", 0, "one"), codex("b", 0, "two")];
+  assert.equal(
+    forecast("codex", [{ at: start, routes }], start).state,
+    "exhausted"
+  );
+  assert.equal(
+    forecast(
+      "codex",
+      [{ at: start, routes: [...routes, codex("c", 1000, "three")] }],
+      start
+    ).state,
+    "learning"
+  );
 });

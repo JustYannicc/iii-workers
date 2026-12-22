@@ -117,3 +117,34 @@ export const grantPhases = (pool: string) =>
     Effect.withTracerEnabled(false),
     Effect.mapError(() => new GrantUnavailable({ reason: "store" }))
   );
+
+// An observation checks the feed mark in its read-only snapshot. It cannot
+// establish the mark or authorize admission. Refuse a truncated result.
+export const observedGrantExclusions = ({ pool, generation }: GrantLease) =>
+  Effect.gen(function* observeGrants() {
+    const sql = yield* SqlClient.SqlClient;
+    const schema = yield* locate("beside");
+    const attempts = sql`${sql.literal(schema)}.watch_grant_attempts`;
+    const [feed] =
+      yield* sql`SELECT 1 FROM ${sql.literal(schema)}.watch_grant_feed
+      WHERE pool=${pool} AND generation=${generation}
+      AND NOT EXISTS (SELECT 1 FROM ${attempts}
+        WHERE (pool IS NULL AND state IN ${active(sql)}) OR (pool=${pool} AND generation>${generation}))`;
+    if (!feed) {
+      return yield* refuse("store");
+    }
+    const rows = yield* sql<{ slot: string | null }>`SELECT DISTINCT
+      CASE WHEN octet_length(account_id) <= 128 THEN account_id END AS slot
+      FROM ${attempts} WHERE pool=${pool} AND state IN ${active(sql)} LIMIT 513`;
+    if (rows.length > 512) {
+      return yield* refuse("store");
+    }
+    const slots: string[] = [];
+    for (const { slot } of rows) {
+      if (slot === null) {
+        return yield* refuse("store");
+      }
+      slots.push(slot);
+    }
+    return slots;
+  });

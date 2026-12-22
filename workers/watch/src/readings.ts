@@ -103,10 +103,7 @@ export const consistentOwnership = (routes: readonly RouteReading[]) => {
 // must name the same shared windows, so adding a key cannot add capacity.
 // Subscription scopes can differ by model. Distinct shared buckets on
 // alternative routes do not establish how much demand belongs to each.
-export const consistentScopes = (
-  routes: readonly RouteReading[],
-  purpose: "demand" | "balance" = "demand"
-) => {
+export const consistentScopes = (routes: readonly RouteReading[]) => {
   const scopes = new Map<string, string>();
   if (!consistentOwnership(routes)) {
     return false;
@@ -125,10 +122,7 @@ export const consistentScopes = (
           ]
         : []
     );
-    if (
-      (metered || purpose === "demand") &&
-      new Set(dimensions).size !== dimensions.length
-    ) {
+    if (new Set(dimensions).size !== dimensions.length) {
       return false;
     }
     const scope = metered ? route.provider : route.model;
