@@ -1,5 +1,5 @@
 import { select, spendable } from "pool-routing";
-import type { Snapshot, Window } from "pool-routing";
+import type { Snapshot } from "pool-routing";
 
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import { cycleStart, nextBoundary } from "./calendar.ts";
@@ -23,29 +23,17 @@ import {
   observedInTime,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
+import { fitsIndependent } from "./replay-independent.ts";
+import { candidates } from "./replay-inventory.ts";
+import type {
+  Frame,
+  Load,
+  ObservedRoute,
+  ObservedWindow,
+  Step,
+} from "./replay-inventory.ts";
 import { fixedLimits } from "./window-capacity.ts";
 import type { FixedLimits } from "./window-capacity.ts";
-
-type ObservedWindow = WindowReading &
-  Window & {
-    readonly reserved: number;
-    readonly cadence: "fixed" | "calendar_day" | "calendar_month";
-  };
-type ObservedRoute = Omit<RouteReading, "windows"> & {
-  readonly windows: readonly ObservedWindow[];
-};
-interface Frame {
-  readonly at: number;
-  readonly routes: readonly ObservedRoute[];
-  readonly enrolled: number;
-}
-interface Load {
-  readonly model: string;
-  readonly amount: Readonly<Record<string, number>>;
-}
-interface Step extends Frame {
-  readonly work: readonly Load[];
-}
 
 const known = (w: WindowReading): w is ObservedWindow =>
   w.cadence !== undefined &&
@@ -67,13 +55,6 @@ const forReplay = (route: RouteReading): route is ObservedRoute =>
   route.windows.every(known) &&
   (replayPosition(route) !== undefined ||
     !/^[a-f0-9]{64}$/u.test(route.account));
-
-const selectorAccount = (route: ObservedRoute) => {
-  const rank = replayPosition(route);
-  return rank === undefined
-    ? route.account
-    : `q${String(rank).padStart(12, "0")}${JSON.stringify(route.model)}`;
-};
 
 // A change to a shared balance cannot tell us which model spent it. Use an
 // independent meter for each account and model, and decline ambiguous splits.
@@ -288,53 +269,6 @@ interface Credit extends Balance {
   resetAt: number;
 }
 
-// Use synthetic IDs in a disjoint namespace for new independent accounts.
-// Keep provider-wide caps on the original bucket even on a new route.
-const candidates = (
-  step: Step,
-  count: number,
-  reference: string | undefined
-) => {
-  const accounts = Map.groupBy(step.routes, (r) => r.account);
-  const template =
-    reference === undefined ? undefined : accounts.get(reference);
-  // Only the selector uses transient per-model positions. Keep aliases for
-  // all history, template and window joins and keep generated IDs intact.
-  const inventory = step.routes.map((route) => ({
-    ...route,
-    slot: JSON.stringify([route.provider, "observed", route.account]),
-    aliases: [],
-    restriction: null,
-    account: selectorAccount(route),
-  }));
-  if (!template) {
-    return inventory;
-  }
-  for (let i = accounts.size; i < count; i += 1) {
-    for (const route of template) {
-      inventory.push({
-        ...route,
-        aliases: [],
-        restriction: null,
-        slot: JSON.stringify([route.provider, "extra", i]),
-        account: JSON.stringify(["extra", i]),
-        streams: 0,
-        windows: route.windows.map((w) =>
-          w.shared
-            ? w
-            : {
-                ...w,
-                bucket: JSON.stringify(["extra", i, w.bucket]),
-                remaining: w.limit,
-                reserved: 0,
-              }
-        ),
-      });
-    }
-  }
-  return inventory;
-};
-
 const minuteSupply = (
   step: Step,
   count: number,
@@ -392,7 +326,7 @@ const minuteSupply = (
   };
 };
 
-const admits = (
+export const admits = (
   steps: readonly Step[],
   request: Pick<ProjectionReplayRequest, "accountCount" | "reserve"> & {
     readonly headcount: number | null;
@@ -641,6 +575,18 @@ const peakShortfall = (
   return { sharedMiss, missingTemplate, peakGap, bindingAt };
 };
 
+// Only a complete independent placement can skip the original trial.
+// Restart on unsupported input or a miss to preserve every stop reason.
+const placement = (
+  steps: readonly Step[],
+  request: ProjectionReplayRequest,
+  reference: string | undefined,
+  coincident: boolean
+) =>
+  !coincident && fitsIndependent(steps, request, reference)
+    ? null
+    : admits(steps, request, reference, coincident);
+
 const replayFor =
   (coincident: boolean) =>
   (
@@ -710,7 +656,7 @@ const replayFor =
         }
         return missingTemplate ? { ...result, blocked: "template" } : result;
       }
-      const failure = admits(steps, request, reference, coincident);
+      const failure = placement(steps, request, reference, coincident);
       const result = {
         feasible: !failure,
         weeklyGap,
