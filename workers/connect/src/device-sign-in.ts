@@ -82,8 +82,8 @@ interface Attempt {
 const MOST_ATTEMPTS = 50;
 /** How much longer to wait between asks when AWS says slow_down, as RFC 8628 says. */
 const SLOWER_SECONDS = 5;
-/** How long an approved sign-in is kept at least, to be saved and its result read. */
-const APPROVED_KEPT_MS = 10 * 60_000;
+/** How long the result of an approved sign-in is kept at least, from the end of its save. */
+const RESULT_KEPT_MS = 10 * 60_000;
 
 export interface DeviceSignInsCalls {
   /** Start a sign-in and return its id, to read its state by. */
@@ -269,10 +269,19 @@ export const deviceSignInsLive: Layer.Layer<
         },
         record
       );
-      if (others.length === 0) {
-        yield* setDefault(service.id, account);
-      }
-      yield* announceConnected(service.name, record, at, "");
+      // The account is connected from here on, whatever becomes of its default or the news of it.
+      yield* Effect.gen(function* afterwards() {
+        if (others.length === 0) {
+          yield* setDefault(service.id, account);
+        }
+        yield* announceConnected(service.name, record, at, "");
+      }).pipe(
+        Effect.catchDefect(() =>
+          Effect.logWarning(
+            "a device sign-in was saved, but not set as the default or announced"
+          )
+        )
+      );
       return record;
     });
 
@@ -306,11 +315,9 @@ export const deviceSignInsLive: Layer.Layer<
         const tokens = yield* ask(device.intervalSeconds).pipe(
           Effect.timeout(`${device.expiresInSeconds} seconds`)
         );
+        const { forgetAt } = attempt;
         attempt.approved = true;
-        attempt.forgetAt = Math.max(
-          attempt.forgetAt,
-          (yield* Clock.currentTimeMillis) + APPROVED_KEPT_MS
-        );
+        attempt.forgetAt = Number.POSITIVE_INFINITY;
         yield* attempt.progress.approved;
         return yield* save(
           service,
@@ -322,6 +329,21 @@ export const deviceSignInsLive: Layer.Layer<
           tokens,
           attempt.renew,
           attempt.startedOn
+        ).pipe(
+          // iii's state not answering dies: the person is told, and the sign-in still ends.
+          Effect.catchDefect(() =>
+            Effect.logWarning("an approved device sign-in was not saved").pipe(
+              Effect.andThen(refused("store", say("device-sign-in.not-saved")))
+            )
+          ),
+          Effect.ensuring(
+            Effect.gen(function* ended() {
+              attempt.forgetAt = Math.max(
+                forgetAt,
+                (yield* Clock.currentTimeMillis) + RESULT_KEPT_MS
+              );
+            })
+          )
         );
       }).pipe(
         Effect.matchEffect({
