@@ -29,10 +29,10 @@ export interface AwsStandIn {
   link: string;
   /** StartDeviceAuthorization's verificationUri: the same page, as AWS names it without a code. */
   page: string;
-  /** What RegisterClient or StartDeviceAuthorization refuses with, when it does. */
+  /** What one of the OIDC API's calls refuses with, when it does. */
   refusal:
     | {
-        readonly at: "/client/register" | "/device_authorization";
+        readonly at: "/client/register" | "/device_authorization" | "/token";
         readonly code: string;
         readonly status: number;
       }

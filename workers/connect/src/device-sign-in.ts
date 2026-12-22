@@ -119,8 +119,8 @@ const notStarted = (failure: PollFailure): Said => {
   if (id === "identity-center.not-answered") {
     return say("device-sign-in.not-reached");
   }
-  if (id === "identity-center.app-refused") {
-    return say("device-sign-in.app-refused");
+  if (id === "identity-center.request-refused") {
+    return say("device-sign-in.request-refused");
   }
   // The rest are a link, a code or an answer connect could not use.
   return id === "identity-center.answered"

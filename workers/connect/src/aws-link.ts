@@ -13,7 +13,8 @@
 //
 // The hosts are those of AWS's allow lists for the access portal: "Update firewalls and gateways to
 // allow access to the AWS access portal" in the IAM Identity Center user guide, and the Identity
-// Center pages of the GovCloud (US), China and European Sovereign Cloud guides.
+// Center pages of the GovCloud (US), China and European Sovereign Cloud guides. The first device
+// page's dual-stack hosts are not listed there by name; they are in the same domains.
 const REGION = "[a-z]{2,4}(?:-[a-z]+)+-\\d";
 const NAME = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 
@@ -93,24 +94,19 @@ const platformLink = ({
   return `https://${hostname}${PLATFORM_PATH}?request_uri=${request}${from}`;
 };
 
-/** A query's name as AWS writes them; a code, in capitals, is never one. */
-const QUERY_NAME = /^[a-z][a-z_]{1,31}$/u;
-
 /**
- * The names in a sign-in platform link's query that connect leaves out, for the log: were one of
- * them needed, AWS's page would not open.
+ * How many parts of a sign-in platform link's query connect leaves out, for the log: were one
+ * needed, AWS's page would not open.
  */
-export const leftOutOf = (given: string): readonly string[] => {
+export const leftOut = (given: string): number => {
   const url = URL.parse(given);
   if (url === null || !PLATFORM_HOST.test(url.hostname)) {
-    return [];
+    return 0;
   }
-  return [...url.searchParams.keys()].flatMap((name) => {
-    if (name === "request_uri" || name === "identitystore_id") {
-      return [];
-    }
-    return [QUERY_NAME.test(name) ? name : "*"];
-  });
+  const names = [...url.searchParams.keys()];
+  return names.filter(
+    (name) => name !== "request_uri" && name !== "identitystore_id"
+  ).length;
 };
 
 /** Whether an address is plain https: no user, no password and no port. */
@@ -120,9 +116,16 @@ const isPlainHttps = (url: URL): boolean =>
   url.password === "" &&
   url.port === "";
 
-const linkOf = (given: string, userCode: string): string | undefined => {
+/**
+ * The link connect shows for a device sign-in, from one of AWS's links and the user code. None for
+ * a link of a form connect does not know, or a code that is not a user code.
+ */
+export const deviceLink = (
+  given: string,
+  userCode: string
+): string | undefined => {
   const url = URL.parse(given);
-  if (url === null || !isPlainHttps(url)) {
+  if (url === null || !isPlainHttps(url) || !isUserCode(userCode)) {
     return undefined;
   }
   const { hash, hostname, pathname } = url;
@@ -137,26 +140,6 @@ const linkOf = (given: string, userCode: string): string | undefined => {
     PORTAL_PAGE.test(hash)
     ? `https://${hostname}${pathname}#/device?user_code=${userCode}`
     : undefined;
-};
-
-/**
- * The link connect shows for a device sign-in, from the first of AWS's links it knows and the user
- * code. None when it knows neither, or when the code is not a user code.
- */
-export const deviceLink = (
-  given: readonly string[],
-  userCode: string
-): string | undefined => {
-  if (!isUserCode(userCode)) {
-    return undefined;
-  }
-  for (const each of given) {
-    const link = linkOf(each, userCode);
-    if (link !== undefined) {
-      return link;
-    }
-  }
-  return undefined;
 };
 
 /** Words in AWS's host names that name no customer. */
@@ -206,8 +189,14 @@ export const refusedLink = (given: string, startUrl: string): string => {
   }
   const [portal = "", ...rest] = URL.parse(startUrl)?.hostname.split(".") ?? [];
   const labels = url.hostname.split(".");
+  /** An alias at awsapps.com, whatever it looks like; GovCloud's and China's own label is AWS's. */
+  const isAlias = (label: string, index: number) =>
+    labels[index + 1] === "awsapps" &&
+    label !== "us-gov-home" &&
+    labels.at(-1) !== "cn";
   const isShown = (label: string, index: number) =>
     label !== portal &&
+    !isAlias(label, index) &&
     LABEL.test(label) &&
     (HOST_WORDS.has(label) ||
       AWS_REGION.test(label) ||
