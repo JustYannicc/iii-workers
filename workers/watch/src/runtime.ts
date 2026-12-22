@@ -27,6 +27,7 @@ import { readPageStatus } from "./queries.ts";
 import { readSlot } from "./read-slot.ts";
 import { inventorySource } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
+import type { WatchShutdown } from "./shutdown.ts";
 import { statusLive } from "./status.ts";
 import { availabilityPath } from "./supervisor.ts";
 
@@ -132,22 +133,28 @@ export const startupGeneration = (pool: string, owner: string) =>
 
 // Delivery, health and page reads share a pool. Retire only the silent
 // transport. The driver still negotiates and verifies TLS on that socket.
-export const monitorDatabase = (url: Redacted.Redacted, silenceMs = 30_000) => {
+export const monitorDatabase = (
+  url: Redacted.Redacted,
+  silenceMs = 30_000,
+  shutdown?: WatchShutdown
+) => {
   const { hostname, port } = new URL(Redacted.value(url));
   const host = hostname.startsWith("[")
     ? hostname.slice(1, -1)
     : decodeURIComponent(hostname);
+  const open = () =>
+    connect({
+      host,
+      port: port === "" ? 5432 : Number(port),
+      noDelay: true,
+    });
   return PgClient.layer({
     url,
     acquireTimeout: "5 seconds",
     connectTimeout: "5 seconds",
     idleTimeout: "20 seconds",
     stream: () => {
-      const socket = connect({
-        host,
-        port: port === "" ? 5432 : Number(port),
-        noDelay: true,
-      });
+      const socket = shutdown ? shutdown.open(open) : open();
       socket.setTimeout(silenceMs, () => {
         socket.destroy();
       });
@@ -163,11 +170,15 @@ export const monitorDatabase = (url: Redacted.Redacted, silenceMs = 30_000) => {
   });
 };
 
-export const monitoring = (file: string, spawn: SpawnForecast) =>
+export const monitoring = (
+  file: string,
+  spawn: SpawnForecast,
+  shutdown: WatchShutdown
+) =>
   Layer.unwrap(
     Effect.gen(function* bindPrivateTask() {
       const config = yield* Effect.try(() => load(file));
-      const db = monitorDatabase(config.database);
+      const db = monitorDatabase(config.database, 30_000, shutdown);
       return Layer.unwrap(
         Effect.gen(function* registerMonitor() {
           const token = yield* startupGeneration(
@@ -182,7 +193,12 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
             Effect.timeout("2 minutes")
           );
           const service = config.options.delivery
-            ? deliveryService(token, config.options.delivery, config.healthFile)
+            ? deliveryService(
+                token,
+                config.options.delivery,
+                config.healthFile,
+                shutdown.signal
+              )
             : null;
           const slot = readSlot();
           const planning = planningPressure();

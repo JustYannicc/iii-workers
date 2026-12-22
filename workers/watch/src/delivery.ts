@@ -216,7 +216,8 @@ export const sender = (schema: typeof Notice | (typeof Notice.members)[0]) => {
     item: Delivery,
     config: Target,
     slot?: string,
-    current?: WeeklyActions
+    current?: WeeklyActions,
+    stopping?: AbortSignal
   ) =>
     Effect.gen(function* send() {
       const text = render(
@@ -229,6 +230,9 @@ export const sender = (schema: typeof Notice | (typeof Notice.members)[0]) => {
       );
       if (text === undefined || config.functionId !== postMessage.id) {
         return retry;
+      }
+      if (stopping?.aborted === true) {
+        return yield* Effect.interrupt;
       }
       const result = yield* call(
         postMessage,
@@ -243,7 +247,11 @@ export const sender = (schema: typeof Notice | (typeof Notice.members)[0]) => {
     }).pipe(
       Effect.timeout("5 seconds"),
       // Swallowed on purpose: the outbox records the failure and alerts without logging private receiver errors.
-      Effect.catchCause(() => Effect.succeed<DeliveryResult>(retry))
+      Effect.catchCause(() =>
+        stopping?.aborted === true
+          ? Effect.interrupt
+          : Effect.succeed<DeliveryResult>(retry)
+      )
     );
 };
 

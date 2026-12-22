@@ -353,3 +353,24 @@ test("seal warnings give a UTC boundary and no slot or capacity advice", async (
     /slot-a|private-marker|sign-in|additional/u
   );
 });
+
+test("a stop after claiming a notice prevents a new receiver call", async () => {
+  const stopping = new AbortController();
+  const send = deliver(item(), config, undefined, undefined, stopping.signal);
+  let called = false;
+  stopping.abort();
+  await Effect.runPromiseExit(
+    send.pipe(
+      Effect.provide(
+        testLayer({
+          name: "watch",
+          intercept: () => {
+            called = true;
+            return Effect.succeed(response);
+          },
+        })
+      )
+    )
+  );
+  assert.equal(called, false);
+});

@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { ForecastView } from "health-contract/forecast-view";
 import { GaugeView } from "health-contract/gauges";
 import { managedSession } from "iii-effect-adapters/managed-postgres";
+import { postgresTransport } from "iii-effect-adapters/postgres-transport";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { published } from "./capacity-forecast.ts";
@@ -25,6 +26,7 @@ import { PlanTimeout } from "./planning-inputs.ts";
 import { planBudgetMs } from "./planning-pressure.ts";
 import { readGauges, readProject } from "./queries.ts";
 import type { readSlot } from "./read-slot.ts";
+import { requireServing, StopFlag } from "./shutdown.ts";
 import { PlanTooLarge, PlanningLimit } from "./stored-reading.ts";
 
 export const planLimits = {
@@ -38,6 +40,7 @@ const ThreadData = Schema.Union([
   Schema.Struct({
     role: Schema.Literal("watch-monitor"),
     database: Schema.String,
+    stopping: Schema.optionalKey(StopFlag),
     limit: Schema.NullOr(Schema.Finite),
     through: Schema.Int,
     capture: Schema.NullOr(Schema.Int),
@@ -45,12 +48,14 @@ const ThreadData = Schema.Union([
   Schema.Struct({
     role: Schema.Literal(ROLE),
     database: Schema.String,
+    stopping: Schema.optionalKey(StopFlag),
     teamSizes: Schema.Array(Schema.Int),
     admittedMax: Schema.optionalKey(Schema.Int),
   }),
   Schema.Struct({
     role: Schema.Literal("watch-gauges"),
     database: Schema.String,
+    stopping: Schema.optionalKey(StopFlag),
   }),
 ]);
 /** Private inputs for one planning thread. */
@@ -63,9 +68,19 @@ export const isForecastData = Schema.is(ThreadData);
 export type SpawnForecast = (data: ForecastData) => Worker;
 
 // Keep the snapshot budget above both page and scheduled read limits.
-export const planningDatabase = (url: Redacted.Redacted) =>
-  managedSession(PgClient, 30_000, {
+export const planningDatabase = (
+  url: Redacted.Redacted,
+  stopping?: typeof StopFlag.Type
+) => {
+  const transport = postgresTransport(url, 30_000);
+  return managedSession(PgClient, 30_000, {
     url,
+    ...(stopping && {
+      stream: () => {
+        requireServing(stopping);
+        return transport.stream();
+      },
+    }),
     connectTimeout: "5 seconds",
     startupParameters: {
       default_transaction_read_only: "on",
@@ -73,6 +88,7 @@ export const planningDatabase = (url: Redacted.Redacted) =>
       transaction_timeout: "30000",
     },
   });
+};
 
 /** The thread's side: one read, one reply carrying nothing of a failure. */
 export const runForecastThread = (data: ForecastData, port: MessagePort) => {
@@ -91,7 +107,9 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
         }),
       }).pipe(Effect.flatMap(published));
     }).pipe(
-      Effect.provide(planningDatabase(Redacted.make(data.database))),
+      Effect.provide(
+        planningDatabase(Redacted.make(data.database), data.stopping)
+      ),
       privateSql,
       Effect.match({
         onFailure: (failure) => {
