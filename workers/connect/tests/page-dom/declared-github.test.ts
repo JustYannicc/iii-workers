@@ -57,7 +57,7 @@ const draw = (suite: SuiteRow) => {
       })
     )
   );
-  assert.doesNotMatch(markup, /GH_TOKEN|secret:\/\/|Add another/iu);
+  assert.doesNotMatch(markup, /GH_TOKEN|secret:\/\//iu);
   const page = new DOMParser().parseFromString(markup, "text/html");
   assert.equal(page.querySelector("h3")?.textContent, "GitHub");
   return page;
@@ -92,6 +92,9 @@ const github = (base: string, step: "setup" | "review" | "allowed") => {
     account: "main",
     connected_at: "2026-01-01T00:00:00Z",
     default: true,
+    ...(step === "allowed"
+      ? { delivers: true as const }
+      : { delivery_pending: true as const }),
     identity: { id: "101", name: "example-login" },
     labels: [],
     scopes: ["read:user", "repo"],
@@ -123,6 +126,10 @@ test.each([SERVE, "https://auth.example.com"])(
     assert.match(setup.body.textContent, /Set up the app/u);
     const waiting = draw(github(base, "review"));
     assert.match(waiting.body.textContent, /Not in use yet/u);
+    assert.doesNotMatch(waiting.body.textContent, /Active|next check/u);
+    assert.ok(
+      waiting.querySelector('[aria-label="Add another GitHub account"]')
+    );
     assert.match(waiting.body.textContent, /example-login/u);
     const link = 'a[aria-label^="Review "]';
     assert.equal(waiting.querySelector(link)?.getAttribute("href"), REVIEW);
@@ -130,5 +137,9 @@ test.each([SERVE, "https://auth.example.com"])(
     assert.equal(allowed.querySelector(link), null);
     assert.doesNotMatch(allowed.body.textContent, /Not in use yet/u);
     assert.match(allowed.body.textContent, /Connected/u);
+    assert.match(allowed.body.textContent, /Active/u);
+    assert.ok(
+      allowed.querySelector('[aria-label="Add another GitHub account"]')
+    );
   }
 );

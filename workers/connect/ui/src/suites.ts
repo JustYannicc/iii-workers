@@ -5,7 +5,7 @@
 import { canConnect, notYetOf } from "../../src/connection-status.ts";
 import { isServiceAccount } from "../../src/contracts.ts";
 import type {
-  Account,
+  ServiceAccountRow as Account,
   listAccounts,
   listClients,
   listServices,
@@ -16,7 +16,7 @@ import { appOf } from "./oauth-client-rows.ts";
 import type { Installation } from "./page-lists.ts";
 import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
 
-export type { Account } from "../../src/contracts.ts";
+export type { ServiceAccountRow as Account } from "../../src/contracts.ts";
 
 /** One service connect offers: an entry of what connect::services::list returns. */
 export type ServiceEntry =
@@ -101,6 +101,8 @@ export interface AccountRow {
    */
   readonly unchecked?: boolean;
   readonly isDefault: boolean;
+  readonly delivers?: true;
+  readonly deliveryPending?: true;
   readonly needsPerson: boolean;
   readonly siteBlocked?: boolean;
   /** Every service this account has on is waiting to allow sign-in. */
@@ -195,10 +197,7 @@ export interface DeclaredRow {
   readonly givenAt?: string;
   /** Connect cannot keep it current now (its declaration was refused, or did not read). */
   readonly held?: true;
-  /**
-   * Its copy has one name, whatever the account: it holds the default account alone, so the row
-   * offers no other account, only to replace the key.
-   */
+  /** Its copy has one name and follows the suite's default. */
   readonly oneCopy?: true;
   /** The service whose logo the row wears, when its declaration names one the page has. */
   readonly logo?: string;
@@ -434,6 +433,12 @@ const accountRow = (
   };
   if (waiting !== undefined) {
     row.renewalBlocked = true;
+  }
+  if (account.delivers === true) {
+    row.delivers = true;
+  }
+  if (account.delivery_pending === true) {
+    row.deliveryPending = true;
   }
   return row;
 };

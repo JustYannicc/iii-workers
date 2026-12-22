@@ -82,11 +82,6 @@ export const rowOffers = (
   if (suite.accounts.length === 0) {
     return "first";
   }
-  // A declared copy of one name holds the default account alone: another would never be read.
-  // Its account's row offers to replace the key instead.
-  if (suite.declared?.oneCopy === true) {
-    return "none";
-  }
   // Another account can sign in only once the app is set.
   return suite.needsApp === undefined ? "another" : "set-up";
 };

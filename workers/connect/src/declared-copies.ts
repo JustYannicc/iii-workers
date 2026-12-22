@@ -15,6 +15,7 @@ import { Effect, Option } from "effect";
 import { accountFor, accountsOf, now, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
+import { defaultCopies } from "./declared-active.ts";
 import {
   copies,
   grantOf,
@@ -72,7 +73,7 @@ const withAllow = (written: Copy, before: Option.Option<Copy>): Copy => {
 };
 
 const sameReview = (copy: Copy, account: string, review?: Reviewed) =>
-  (review === undefined || copy.account === account) &&
+  copy.account === account &&
   copy.reviewed?.account_id === review?.account_id &&
   copy.reviewed?.identity === review?.identity &&
   copy.reviewed?.template === review?.template &&
@@ -349,6 +350,24 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
   }
 );
 
+/** A default change concerns only the copies of that suite that follow its default. */
+const moveDefaultCopies = Effect.fn("connect.declared.moveDefaultCopies")(
+  function* moveDefaultCopies(suite: string) {
+    for (const { service, handover } of yield* defaultCopies(suite)) {
+      for (const record of yield* accountsFor(service, handover)) {
+        yield* keepCurrent(service, handover, record).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              `could not switch ${service.id}'s declared copy`,
+              cause
+            )
+          )
+        );
+      }
+    }
+  }
+);
+
 /**
  * Keep every declared copy current, or take it back: one whose entry or description is gone,
  * whose name or readers the declaration changed, or whose account was removed. Runs with
@@ -418,7 +437,7 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
 
 /** Changes to a suite take effect immediately for reviews, including a change of default. */
 export const reconcileReviews = Effect.fn("connect.declared.reconcileReviews")(
-  function* reconcileReviews(suite: string) {
+  function* reconcileReviews(suite: string, defaultChanged?: boolean) {
     const entries = yield* acceptedEntries();
     if (
       entries.some(
@@ -427,6 +446,8 @@ export const reconcileReviews = Effect.fn("connect.declared.reconcileReviews")(
       )
     ) {
       yield* syncDeclared();
+    } else if (defaultChanged === true) {
+      yield* moveDefaultCopies(suite);
     }
   }
 );

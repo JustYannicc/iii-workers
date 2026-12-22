@@ -7,6 +7,7 @@ import { findAccount } from "../src/accounts.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
 import { copies } from "../src/declared-copy-records.ts";
 import { registerDeclared } from "../src/declared.ts";
+import { listAccountsLive } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { keyName } from "../src/token-store.ts";
 import {
@@ -69,6 +70,10 @@ test.each(
         yield* linkNewKeyLive.handler({ service, ...user, key: first });
         assert.equal((yield* allow(account)).status_code, 200);
         assert.equal(made.secrets.get(FIXED), prefix + first);
+        assert.equal(
+          (yield* listAccountsLive.handler({})).accounts[0]?.delivers,
+          true
+        );
         const pending = yield* ask(account);
         assert.equal(pending.status_code, 200);
         const before = yield* findAccount(service, account);
@@ -87,6 +92,9 @@ test.each(
         const after = yield* findAccount(service, account);
         assert.equal(before.account_id, after.account_id);
         assert.equal(before.identity.id, after.identity.id);
+        const [changed] = (yield* listAccountsLive.handler({})).accounts;
+        assert.equal(changed?.delivery_pending, true);
+        assert.equal(changed.delivers, undefined);
         yield* syncDeclared();
         assert.equal(made.secrets.has(FIXED), false);
         assert.equal((yield* answer(pending.offer)).status_code, 400);
@@ -119,6 +127,9 @@ test("a temporary read failure leaves the decision and copy intact without askin
       assert.ok(name !== undefined);
       made.refuseReads.add(name);
       yield* syncDeclared();
+      const [unchecked] = (yield* listAccountsLive.handler({})).accounts;
+      assert.equal(unchecked?.delivers, undefined);
+      assert.equal(unchecked?.delivery_pending, true);
       const row = yield* rowOf;
       assert.deepEqual(row?.review_unknown_accounts, ["slack"]);
       assert.equal(row?.review_accounts, undefined);
@@ -144,6 +155,9 @@ test("a missing source key withdraws the copy and requires fresh approval after 
       const name = keyName((yield* findAccount("slack", "slack")).secret);
       assert.ok(name !== undefined);
       assert.equal(made.secrets.delete(name), true);
+      const [gone] = (yield* listAccountsLive.handler({})).accounts;
+      assert.equal(gone?.delivery_pending, true);
+      assert.equal(gone.delivers, undefined);
       yield* syncDeclared();
       assert.equal(made.secrets.has(FIXED), false);
       assert.equal((yield* rowOf)?.review_unknown_accounts, undefined);
@@ -154,7 +168,15 @@ test("a missing source key withdraws the copy and requires fresh approval after 
       made.secrets.set(name, "example");
       yield* syncDeclared();
       assert.equal(made.secrets.has(FIXED), false);
+      assert.equal(
+        (yield* listAccountsLive.handler({})).accounts[0]?.delivery_pending,
+        true
+      );
       assert.equal((yield* allow("slack")).status_code, 200);
+      assert.equal(
+        (yield* listAccountsLive.handler({})).accounts[0]?.delivers,
+        true
+      );
       assert.equal(made.secrets.get(FIXED), "example");
     }).pipe(under(readOf(entry)))
   );

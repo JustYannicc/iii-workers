@@ -1296,12 +1296,22 @@ export const updateAccount = (
 export const forgetAccount = (record: AccountRecord) =>
   accounts.remove(keyOf(record.service, record.account));
 
-/** Forget the account. Removing the default leaves the service without one: nothing is promoted. */
+/** Only suites with a copy that follows the default promote another account. */
 export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
-  record: AccountRecord
+  record: AccountRecord,
+  promoteOldest?: boolean
 ) {
   yield* accounts.remove(keyOf(record.service, record.account));
   if (Option.contains(yield* chosenDefault(record.service), record.account)) {
+    if (promoteOldest === true) {
+      const [oldest] = (yield* accountsOf(record.service)).toSorted((a, b) =>
+        a.connected_at.localeCompare(b.connected_at)
+      );
+      if (oldest !== undefined) {
+        yield* setDefault(record.service, oldest.account);
+        return;
+      }
+    }
     yield* defaults.remove(record.service);
   }
 });

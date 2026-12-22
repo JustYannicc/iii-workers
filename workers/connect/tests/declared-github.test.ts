@@ -163,7 +163,8 @@ test.each([
         yield* absent;
         const waiting = yield* row;
         assert.equal(suiteLook(waiting).label, "Not in use yet");
-        assert.equal(rowOffers(waiting), "none");
+        assert.equal(rowOffers(waiting), "another");
+        assert.equal(waiting.accounts[0]?.deliveryPending, true);
         const review = waiting.accounts[0]?.review;
         assert.equal(
           review?.url,
@@ -187,6 +188,7 @@ test.each([
         const connected = yield* row;
         assert.equal(suiteLook(connected).status, "connected");
         assert.equal(connected.accounts[0]?.review, undefined);
+        assert.equal(connected.accounts[0]?.delivers, true);
         assert.equal((yield* answer(SERVE, LOGIN)).status_code, 400);
         assert.deepEqual(yield* copies.list, [copy]);
         world.changeAccount(github.id, "main", (stored) => ({

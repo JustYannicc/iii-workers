@@ -5,19 +5,12 @@
 // the service; connect's name for it is what Rename changes.
 
 import { Button } from "console-blocks/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "console-blocks/ui/dropdown-menu";
-import { Ellipsis, ExternalLink, Pencil } from "lucide-react";
-import { useContext, useState } from "react";
+import { Pencil } from "lucide-react";
+import { useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
+import { AccountOptions } from "./account-options.tsx";
 import type { Start } from "./actions.ts";
-import { ReadinessContext, goesHere, opensTab } from "./here.ts";
 import { accountAt, removalWords, renameStart } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
@@ -118,7 +111,6 @@ export const AccountMenu = ({
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
 }) => {
   const { ConfirmDialog } = useRowDialogs();
-  const readiness = useContext(ReadinessContext);
   const [asking, setAsking] = useState<Asking>(null);
   const closeOr = (which: Exclude<Asking, null>) => (open: boolean) => {
     setAsking(open ? which : null);
@@ -126,68 +118,13 @@ export const AccountMenu = ({
   const named = accountAt(suite, row);
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              aria-label={`More for ${named}`}
-              size="icon-sm"
-              variant="ghost"
-            />
-          }
-        >
-          <Ellipsis aria-hidden />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {reconnect !== undefined && (
-            <DropdownMenuItem
-              onClick={() => {
-                reconnect.onStart(suite, reconnect.action);
-              }}
-            >
-              Reconnect
-              {opensTab(readiness, suite, reconnect.action) && (
-                <ExternalLink aria-hidden className="ml-auto" />
-              )}
-            </DropdownMenuItem>
-          )}
-          {reconnect !== undefined &&
-            goesHere(readiness, suite, reconnect.action, "private") && (
-              <DropdownMenuItem
-                onClick={() => {
-                  reconnect.onStart(suite, reconnect.action, "private");
-                }}
-              >
-                Reconnect in a private tab
-              </DropdownMenuItem>
-            )}
-          {!row.isDefault && (
-            <DropdownMenuItem
-              onClick={() => {
-                manage.makeDefault(suite, row);
-              }}
-            >
-              Make default
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            onClick={() => {
-              setAsking("labels");
-            }}
-          >
-            Labels…
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={() => {
-              setAsking("remove");
-            }}
-            variant="destructive"
-          >
-            Remove…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <AccountOptions
+        ask={setAsking}
+        makeDefault={manage.makeDefault}
+        reconnect={reconnect}
+        row={row}
+        suite={suite}
+      />
       <OneLine
         check={() => null}
         description="Words such as personal or work, which rules use to treat accounts alike across services. These replace the ones it has."
