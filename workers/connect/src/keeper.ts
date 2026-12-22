@@ -7,6 +7,7 @@ import type { StatusReason } from "onepassword/contracts";
 
 import { configurationGet, configurationList, secretsList } from "./callees.ts";
 import { keeperSettingsChanged, keeperStatus } from "./contracts.ts";
+import { TokenStore } from "./token-store.ts";
 
 type Answer = typeof keeperStatus.output.Type;
 
@@ -254,6 +255,13 @@ export const keeperStatusLive = implement(keeperStatus, (input) =>
   Effect.gen(function* keeperStatusHandler() {
     const log = yield* EvlogLogger;
     const answer: Answer = yield* keeperAnswer(input.fresh === true);
+    if (
+      input.fresh === true &&
+      answer.keeper === "onepassword" &&
+      answer.state === "working"
+    ) {
+      yield* (yield* TokenStore).answered;
+    }
     log.set({ connect: { keeper: answer.keeper, keeper_state: answer.state } });
     if (answer.reason !== undefined) {
       log.set({ connect: { keeper_reason: answer.reason } });

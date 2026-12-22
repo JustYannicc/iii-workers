@@ -143,6 +143,7 @@ export interface AccountRow {
   readonly renewalBlocked?: true;
   /** Why it needs a person, or why the last check did not go through. */
   readonly note?: string;
+  readonly pendingCheck?: { readonly checkedAt: string | undefined };
   /** The names of the suite's services it has on. */
   readonly on: readonly string[];
   readonly again: Action | undefined;
@@ -492,6 +493,16 @@ const accountRow = (
     needsPerson: account.status === "needs_sign_in",
     siteBlocked: account.site_blocked === true,
     ...(note === undefined ? {} : { note }),
+    ...(account.check_pending === true &&
+    note === undefined &&
+    account.status === "connected"
+      ? {
+          pendingCheck: {
+            checkedAt:
+              account.key_unchecked === true ? undefined : account.checked_at,
+          },
+        }
+      : {}),
     on: on.map((member) => member.name),
     turnOn: members
       .filter(

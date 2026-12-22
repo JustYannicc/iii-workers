@@ -7,6 +7,7 @@ export const checkPhrases = {
   "check.no-longer-allowed":
     "{{service}} says this {{what}} is no longer allowed to read the account.",
   "check.sign-in": "sign-in",
+  "check.offline": "This server couldn't reach the network.",
   "check.key": "key",
   "check.answered": "{{service}} answered {{answer}}",
 } as const satisfies Phrases<"check">;

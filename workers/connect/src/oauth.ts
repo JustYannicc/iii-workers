@@ -17,6 +17,7 @@ import * as oauth from "oauth4webapi";
 import { signedInAt, suiteOf } from "./accounts.ts";
 import { isLoopbackHttp } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
+import { offline } from "./check-retry.ts";
 import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
@@ -471,6 +472,9 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
   // A client refused at the token endpoint, said with a challenge header (RFC 6749 5.2) or with
   // no body to read, is refused for good: asking again changes nothing.
   const status = refusedStatus(error);
+  if (status === undefined && error instanceof Error && offline(error)) {
+    return oauthUnavailable(say("check.offline"));
+  }
   if (status === 401 || status === 403) {
     return oauthRejected(
       codeOf("invalid_client"),

@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { readAnswerJson } from "./answer-json.ts";
+import { offline } from "./check-retry.ts";
 import type { AmazonService } from "./contracts.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
 import { safeIdentity } from "./identity-filter.ts";
@@ -296,11 +297,13 @@ export const amazonLayer = (
           // The transport's own message names the address and its text, so only the kind is said.
           Effect.mapError((failure) =>
             oauthUnavailable(
-              say("amazon.not-answered", {
-                why: kindSaid(
-                  failure._tag === "TimeoutError" ? "timeout" : "transport"
-                ),
-              })
+              offline(failure)
+                ? say("check.offline")
+                : say("amazon.not-answered", {
+                    why: kindSaid(
+                      failure._tag === "TimeoutError" ? "timeout" : "transport"
+                    ),
+                  })
             )
           )
         );

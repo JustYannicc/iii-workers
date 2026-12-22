@@ -4,6 +4,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { isRegion } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
 import { deviceLink, isUserCode, leftOut, refusedLink } from "./aws-link.ts";
+import { offline } from "./check-retry.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
 import type { RateLimitObserver } from "./limits.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
@@ -261,11 +262,13 @@ export const identityCenterLayer = (
           // The transport's own message names the address and its text, so only the kind is said.
           Effect.mapError((failure) =>
             oauthUnavailable(
-              say("identity-center.not-answered", {
-                why: kindSaid(
-                  failure._tag === "TimeoutError" ? "timeout" : "transport"
-                ),
-              })
+              offline(failure)
+                ? say("check.offline")
+                : say("identity-center.not-answered", {
+                    why: kindSaid(
+                      failure._tag === "TimeoutError" ? "timeout" : "transport"
+                    ),
+                  })
             )
           )
         );

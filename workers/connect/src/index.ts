@@ -24,6 +24,7 @@ import { amazonStandIn } from "./amazon-sites.ts";
 import { amazonLayer } from "./amazon.ts";
 import { accountAttemptLive, attemptsLive } from "./attempts.ts";
 import { authGetTokenLive } from "./auth-token.ts";
+import { checksFinishedLive, retryMissedChecks } from "./check-recovery.ts";
 import { recover, recoverKeys } from "./check.ts";
 import { listConnectionsLive } from "./connections-list.ts";
 import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
@@ -241,6 +242,7 @@ const announce = Layer.effect(
 );
 
 const functions = serve(
+  checksFinishedLive,
   accountAttemptLive,
   registerServiceLive,
   listSiteIconsLive,
@@ -427,6 +429,7 @@ const observers = Layer.effectDiscard(
 // sign-in or the key it points at, is a chance to get it working again without a person.
 const recovery = Layer.effectDiscard(
   Effect.gen(function* recovery() {
+    yield* retryMissedChecks.pipe(Effect.forkScoped);
     const store = yield* TokenStore;
     yield* store.changes.pipe(
       Stream.tap(forgetKeyLimits),
