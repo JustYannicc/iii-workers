@@ -6,6 +6,7 @@ import { Effect, Stream } from "effect";
 
 import { NOT_A_MODEL_ROUTE, refuseSocket } from "./model-routes.ts";
 import type { DoorLimits } from "./model-routes.ts";
+import { personalDrain } from "./personal-drain.ts";
 import { settings } from "./settings.ts";
 
 type Current = typeof settings.schema.Type;
@@ -23,35 +24,13 @@ type Attach = (server: Server, onStop: (stop: Stop) => void) => void;
 
 /** A listening front door and every socket it has open, upgraded ones included. */
 interface Door {
-  readonly stop: Stop | undefined;
+  readonly stop: Stop;
   readonly listen: string;
-  readonly server: Server;
   readonly sockets: Set<Duplex>;
 }
 
 /** How long open connections get at shutdown before they are cut. */
 export const SHUTDOWN_GRACE_MS = 5000;
-
-/**
- * Stop taking connections at once (the port is free again), let open ones finish for up to
- * `graceMs`, then cut what is left. Completes when every connection is gone.
- */
-const drain = (door: Door, graceMs: number) =>
-  Effect.callback<undefined>((resume) => {
-    const cut = setTimeout(() => {
-      for (const socket of door.sockets) {
-        socket.destroy();
-      }
-    }, graceMs);
-    door.server.close(() => {
-      clearTimeout(cut);
-      resume(Effect.undefined);
-    });
-    door.server.closeIdleConnections();
-    return Effect.sync(() => {
-      clearTimeout(cut);
-    });
-  });
 
 export const listenForChanges = (
   limits: DoorLimits,
@@ -64,7 +43,7 @@ export const listenForChanges = (
     const runFork = Effect.runForkWith(yield* Effect.context());
     let door: Door | undefined;
     // A moved listener may still have streams when the process stops.
-    const managed = new Set<Door>();
+    const doors = new Set<Door>();
     /** A front door on `listen`, or undefined when it cannot listen there (logged). */
     const open = (listen: string) =>
       Effect.callback<Door | undefined>((resume) => {
@@ -88,11 +67,11 @@ export const listenForChanges = (
           headersTimeout: limits.headersMs,
           requestTimeout: limits.requestMs,
         });
-        let stop: Stop | undefined;
+        let stop = personalDrain(next);
         attach(next, (handler) => {
           stop = handler;
         });
-        const opened = { listen, server: next, sockets, stop };
+        const opened = { listen, sockets, stop };
         // A CONNECT asks for a tunnel to another host: never relayed.
         next.on("connect", (_req, socket: Duplex) => {
           refuseSocket(socket, "404 Not Found", connectRefusal);
@@ -114,12 +93,7 @@ export const listenForChanges = (
               );
             });
             runFork(Effect.logInfo(`the front door listens on ${listen}`));
-            if (stop) {
-              managed.add(opened);
-              next.once("close", () => {
-                managed.delete(opened);
-              });
-            }
+            doors.add(opened);
             resume(Effect.succeed(opened));
           });
         } catch (error) {
@@ -127,12 +101,10 @@ export const listenForChanges = (
           failed(error instanceof Error ? error : new Error("Listen failed"));
           return;
         }
-        // Scope closure can interrupt a managed bind before it yields a door.
-        return stop
-          ? Effect.sync(() => {
-              next.close();
-            })
-          : undefined;
+        // Scope closure can interrupt a bind before it yields a door.
+        return Effect.sync(() => {
+          next.close();
+        });
       });
 
     // The first value is the current one, then every accepted change.
@@ -148,34 +120,27 @@ export const listenForChanges = (
         // is running on it finishes within its own limit, then is cut.
         if (old !== undefined) {
           const grace = next.streamTotalMinutes * 60_000;
-          const { stop } = old;
-          if (stop) {
-            const done = stop(old.sockets, grace);
-            runFork(
-              Effect.promise(async () => {
-                await done;
-              })
-            );
-          } else {
-            runFork(drain(old, grace));
-          }
+          const done = old.stop(old.sockets, grace);
+          runFork(
+            Effect.promise(async () => {
+              await done;
+              doors.delete(old);
+            })
+          );
         }
         if (next.listen !== "") {
           door = yield* open(next.listen);
         }
       });
 
-    yield* Effect.addFinalizer(() => {
-      if (door && !door.stop) {
-        return drain(door, shutdownGraceMs);
-      }
-      return Effect.promise(async () => {
+    yield* Effect.addFinalizer(() =>
+      Effect.promise(async () => {
         await Promise.all(
-          Array.from(managed, async (item) => {
-            await item.stop?.(item.sockets, shutdownGraceMs);
+          Array.from(doors, async (item) => {
+            await item.stop(item.sockets, shutdownGraceMs);
           })
         );
-      });
-    });
+      })
+    );
     yield* settings.changes.pipe(Stream.runForEach(follow), Effect.forkScoped);
   });

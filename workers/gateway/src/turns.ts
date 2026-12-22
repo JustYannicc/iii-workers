@@ -21,10 +21,18 @@ const annotateEstimate = (facts: TurnFacts) =>
     estimatedUsd: facts.estimatedUsd ?? "unknown",
   });
 
-const conversationTokens = (facts: TurnFacts) =>
-  facts.usageEstimated
-    ? { input: facts.chargedInput ?? 0, output: facts.chargedOutput ?? 0 }
-    : { input: facts.tokens?.input ?? 0, output: facts.tokens?.output ?? 0 };
+const conversationTokens = (facts: TurnFacts) => {
+  if (facts.outcome === "interrupted") {
+    return facts.tokens ?? {};
+  }
+  return {
+    cacheRead: facts.tokens?.cacheRead ?? 0,
+    cacheWrite: facts.tokens?.cacheWrite ?? 0,
+    ...(facts.usageEstimated
+      ? { input: facts.chargedInput ?? 0, output: facts.chargedOutput ?? 0 }
+      : { input: facts.tokens?.input ?? 0, output: facts.tokens?.output ?? 0 }),
+  };
+};
 
 export const turnLive = implement(turn, (facts) =>
   Effect.gen(function* recordTurn() {
@@ -56,8 +64,6 @@ export const turnLive = implement(turn, (facts) =>
     });
     yield* conversation.add(facts.conversation, {
       [facts.usageEstimated ? "estimatedUsage" : "usage"]: {
-        cacheRead: facts.tokens?.cacheRead ?? 0,
-        cacheWrite: facts.tokens?.cacheWrite ?? 0,
         durationMs: facts.durationMs,
         failed: failed ? 1 : 0,
         ...conversationTokens(facts),

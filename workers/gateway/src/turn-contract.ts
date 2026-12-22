@@ -24,6 +24,7 @@ export const Turn = Schema.Struct({
   outcome: Schema.Literals([
     "completed",
     "client-gone",
+    "interrupted",
     "upstream-failed",
     "timed-out",
   ]),
@@ -68,6 +69,11 @@ export const Turn = Schema.Struct({
   chargedInput: Schema.optionalKey(Schema.NullOr(Count)),
   chargedOutput: Schema.optionalKey(Schema.NullOr(Count)),
   estimatedUsd: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  usageUnknown: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description: "The relay ended without any provider token counts.",
+    })
+  ),
   usageEstimated: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:

@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { Duplex } from "node:stream";
 
+import { wasInterrupted } from "./personal-drain.ts";
 import { callerOf, pathOf } from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
 import type { TurnFacts } from "./turn-contract.ts";
@@ -123,15 +124,15 @@ export const relayUpgrade = (
       durationMs: Math.round(performance.now() - started),
       instance: target.instance,
       method: req.method ?? "GET",
-      outcome,
+      ...(wasInterrupted(socket)
+        ? { outcome: "interrupted", usageUnknown: true }
+        : { outcome }),
       path: pathOf(req.url),
       streamed: true,
       websocket: true,
     };
     const facts = status === undefined ? turn : { ...turn, status };
-    setImmediate(() => {
-      done(facts);
-    });
+    done(facts);
   };
   const touch = () => {
     clearTimeout(idle);

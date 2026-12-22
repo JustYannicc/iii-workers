@@ -35,7 +35,8 @@ export const withDoor = async (
     reached: string[]
   ) => Promise<void>,
   entries: readonly KeyCap[] = [cap],
-  respond?: RequestListener
+  respond?: RequestListener,
+  priceClient?: HttpClient.HttpClient
 ) => {
   const reached: string[] = [];
   const events: WideEvent[] = [];
@@ -88,23 +89,24 @@ export const withDoor = async (
     Layer.provide(serve(turnLive)),
     Layer.provide(
       Layer.succeed(HttpClient.HttpClient)(
-        HttpClient.make((req) =>
-          Effect.succeed(
-            HttpClientResponse.fromWeb(
-              req,
-              Response.json({
-                example: {
-                  models: {
-                    "private-request-model": {
-                      limit: { context: 500, output: 12 },
-                      cost: { input: 1, output: 2 },
+        priceClient ??
+          HttpClient.make((req) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                req,
+                Response.json({
+                  example: {
+                    models: {
+                      "private-request-model": {
+                        limit: { context: 500, output: 12 },
+                        cost: { input: 1, output: 2 },
+                      },
                     },
                   },
-                },
-              })
+                })
+              )
             )
           )
-        )
       )
     ),
     Layer.provide(conversation.layer),
@@ -126,6 +128,7 @@ export const withDoor = async (
         });
       }).pipe(Effect.scoped)
     );
+    return events.filter((event) => event.action === "gateway::turn");
   } finally {
     for (const client of sockets.clients) {
       client.terminate();

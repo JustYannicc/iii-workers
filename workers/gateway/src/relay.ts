@@ -6,6 +6,7 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 import { answerCopy } from "./answer-copy.ts";
+import { wasInterrupted } from "./personal-drain.ts";
 import { callerOf, passOn, pathOf } from "./relay-headers.ts";
 import type { StreamReading } from "./stream-output.ts";
 import type { TurnFacts } from "./turn-contract.ts";
@@ -50,12 +51,16 @@ export const relayHttp = (
     const reader = copy?.reader;
     const usage = reader?.done() ?? {};
     const { model, ...tokens } = usage;
+    const reported = Object.keys(tokens).length > 0;
     const facts: TurnFacts = {
       ...caller,
       durationMs: Math.round(performance.now() - started),
       instance: target.instance,
       method: req.method ?? "GET",
-      outcome: reader?.failed === true ? "upstream-failed" : outcome,
+      outcome:
+        reader?.failed === true && outcome !== "interrupted"
+          ? "upstream-failed"
+          : outcome,
       upstreamSent,
       path: pathOf(req.url),
       streamed,
@@ -66,7 +71,8 @@ export const relayHttp = (
       ...(model === undefined ? {} : { model }),
       ...(proxyTrace === undefined ? {} : { proxyTrace }),
       ...(status === undefined ? {} : { status }),
-      ...(Object.keys(tokens).length === 0 ? {} : { tokens }),
+      ...(reported ? { tokens } : {}),
+      ...(!reported && outcome === "interrupted" ? { usageUnknown: true } : {}),
     };
     // After the answer's last bytes have gone out, never before.
     setImmediate(() => {
@@ -86,11 +92,12 @@ export const relayHttp = (
     finished = true;
     clearTimeout(idle);
     clearTimeout(total);
+    const result = wasInterrupted(req.socket) ? "interrupted" : outcome;
     if (copy === undefined) {
-      record(outcome);
+      record(result);
     } else {
       copy.drain(() => {
-        record(outcome);
+        record(result);
       });
     }
   };

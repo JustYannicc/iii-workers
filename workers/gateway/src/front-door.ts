@@ -31,6 +31,7 @@ import { settings } from "./settings.ts";
 import type { CurrentSettings, Instance } from "./settings.ts";
 import { turn } from "./turn-contract.ts";
 import type { TurnFacts } from "./turn-contract.ts";
+import { turnDrain } from "./turn-drain.ts";
 import { framingOf } from "./upstream-request.ts";
 
 type Current = typeof settings.schema.Type;
@@ -101,9 +102,8 @@ export const frontDoorWith = (
       // A turn's record must never hold up or break the relay: it is sent after the answer, and a
       // failure to record is logged, not passed on. A model turn brings the account's new limit
       // figures, so the balancer works the shares out again (turns that come together, once).
-      const records = yield* FiberSet.make();
+      const records = yield* turnDrain("turn records");
       const sendRecord = yield* FiberSet.runtime(records)<IIIWorker>();
-      yield* Effect.addFinalizer(() => FiberSet.awaitEmpty(records));
       const record = (facts: TurnFacts) => {
         sendRecord(
           call(turn, facts).pipe(
