@@ -4,14 +4,15 @@ import { Effect, Layer, Schedule } from "effect";
 import { createLogger } from "evlog";
 import { handoverRoute } from "managed-contract/routes";
 
-import { listenForChanges, SHUTDOWN_GRACE_MS } from "../listener.ts";
+import { listenForChanges } from "../listener.ts";
 import { DOOR_LIMITS, isModelRoute, refuseSocket } from "../model-routes.ts";
 import { pathOf } from "../relay-headers.ts";
 import { isWebSocketHandshake } from "../relay-upgrade.ts";
 import { settings } from "../settings.ts";
 import { TeamPool } from "../team-pool.ts";
 import { accessHandler } from "./access.ts";
-import { open, refuse } from "./exchange.ts";
+import { managedDrain, MANAGED_GRACE_MS } from "./drain.ts";
+import { open, refuse, unavailable } from "./exchange.ts";
 import type { Target } from "./exchange.ts";
 import { models } from "./models.ts";
 import type { startup } from "./transport.ts";
@@ -32,7 +33,10 @@ const probe = async (res: ServerResponse, target: Target) => {
   res.once("close", () => {
     stop.abort();
   });
-  const stream = await open(target, stop.signal).catch(() => null);
+  const signal = target.cutoff
+    ? AbortSignal.any([stop.signal, target.cutoff])
+    : stop.signal;
+  const stream = await open(target, signal).catch(() => null);
   const ready = stream !== null;
   stream?.destroy();
   res.writeHead(ready ? 200 : 503, {
@@ -62,7 +66,11 @@ export const managedListener = (
       });
     };
   };
-  const handle = async (req: IncomingMessage, res: ServerResponse) => {
+  const handle = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    target: Target
+  ) => {
     if (used.has(req.socket)) {
       res.destroy();
       return;
@@ -73,7 +81,7 @@ export const managedListener = (
       return;
     }
     if (req.method === "GET" && req.url === "/readyz") {
-      await probe(res, current());
+      await probe(res, target);
       return;
     }
     const route = req.method === "POST" ? handoverRoute(req.url) : undefined;
@@ -87,7 +95,7 @@ export const managedListener = (
           done(res.headersSent ? res.statusCode : 499);
         });
       }
-      await access(req, res, route, current());
+      await access(req, res, route, target);
       return;
     }
     if (!isModelRoute(req.url)) {
@@ -100,9 +108,11 @@ export const managedListener = (
     res.once("close", () => {
       done(res.headersSent ? res.statusCode : 499);
     });
-    await models(req, { kind: "http", res }, current());
+    await models(req, { kind: "http", res }, target);
   };
   return (server: Server) => {
+    const drain = managedDrain(server);
+    const target = () => ({ ...current(), cutoff: drain.cutoff });
     // Count all raw headers within Node's byte bound, without truncation.
     server.maxHeadersCount = 0;
     server.on("request", (req, res) => {
@@ -112,7 +122,11 @@ export const managedListener = (
       res.on("error", () => {
         res.destroy();
       });
-      handle(req, res).catch(() => {
+      if (drain.stopping()) {
+        refuse(res, 503, isModelRoute(req.url) ? unavailable : undefined);
+        return;
+      }
+      handle(req, res, target()).catch(() => {
         refuse(res, 503);
       });
     });
@@ -120,6 +134,10 @@ export const managedListener = (
       socket.on("error", () => {
         socket.destroy();
       });
+      if (drain.stopping()) {
+        refuseSocket(socket, "503 Service Unavailable", unavailable);
+        return;
+      }
       if (used.has(req.socket) || !isModelRoute(req.url)) {
         refuseSocket(socket, "404 Not Found", notFound);
         return;
@@ -136,10 +154,11 @@ export const managedListener = (
       const report = (code: number) => {
         status = code;
       };
-      models(req, { kind: "ws", socket, head, report }, current()).catch(() =>
+      models(req, { kind: "ws", socket, head, report }, target()).catch(() =>
         socket.destroy()
       );
     });
+    return drain.stop;
   };
 };
 
@@ -147,8 +166,11 @@ type Current = typeof settings.schema.Type;
 const allowed = (value: Current) =>
   value.caps.length === 0 && value.instances.length === 0;
 
-export const managedDoor = (config: Managed) =>
-  Layer.effectDiscard(
+export const managedDoor = <R = never>(
+  config: Managed,
+  dashboard: Layer.Layer<never, never, R> = Layer.empty
+) =>
+  Layer.unwrap(
     Effect.gen(function* managedFrontDoor() {
       // The defaults contain no caps or instances. They cannot establish
       // that the stored configuration is safe to serve.
@@ -183,14 +205,19 @@ export const managedDoor = (config: Managed) =>
         totalMs: value.streamTotalMinutes * 60_000,
         idleMs: value.streamIdleSeconds * 1000,
       }));
-      yield* listenForChanges(
+      const listener = listenForChanges(
         DOOR_LIMITS,
-        SHUTDOWN_GRACE_MS,
+        MANAGED_GRACE_MS,
         (next) => {
           value = next;
         },
-        attach,
+        (server, onStop) => {
+          onStop(attach(server));
+        },
         notFound
       );
+      // Check settings before registering the dashboard. Drain both in parallel
+      // so a slow panel cannot postpone closing the listener.
+      return Layer.merge(Layer.effectDiscard(listener), dashboard);
     })
   );

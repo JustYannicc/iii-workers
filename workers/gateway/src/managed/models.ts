@@ -97,6 +97,7 @@ export const models = async (
     if (stop.signal.aborted) {
       return;
     }
+    target.cutoff?.removeEventListener("abort", cut);
     stop.abort();
     clearTimeout(handshaking);
     clearTimeout(total);
@@ -116,7 +117,6 @@ export const models = async (
       downstream.destroy();
     } else if (client.kind === "http") {
       if (uncertain) {
-        client.res.setHeader("x-should-retry", "false");
         refuse(client.res, 502);
       } else {
         refuse(client.res, 503, unavailable);
@@ -129,7 +129,7 @@ export const models = async (
     } else {
       client.report(503);
       client.socket.end(
-        `HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(unavailable)}\r\n\r\n${unavailable}`
+        `HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(unavailable)}\r\n\r\n${unavailable}`
       );
     }
   };
@@ -143,6 +143,7 @@ export const models = async (
       idle = setTimeout(cut, target.idleMs);
     }
   };
+  target.cutoff?.addEventListener("abort", cut, { once: true });
   downstream.once("close", finish);
   downstream.on("error", finish);
   if (client.kind === "ws") {

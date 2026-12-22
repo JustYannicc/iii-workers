@@ -76,7 +76,7 @@ def without_status(engine, project):
                  "pools::status", "--engine", ENGINE, "--no-follow", timeout=10)
     assert json.loads(result) == {"protocol": 1, "ready": True}
     print("Pool ready. Separate manager without pools::status, Gateway live 200, ready false 503, "
-          "device start text 503 Retry-After 5 after 11 seconds with real socket mounted")
+          "device start text 503 without Retry-After after 11 seconds with real socket mounted")
 
 
 def panels(engine):
@@ -130,7 +130,9 @@ def local(reply, status):
     assert code == status
     assert dict(headers).get("content-type") == "text/plain"
     assert body == b"Gateway could not confirm the outcome."
-    assert dict(headers).get("retry-after") == ("5" if status == 503 else None)
+    assert "retry-after" not in dict(headers)
+    if status == 502:
+        assert dict(headers).get("x-should-retry") == "false"
 
 
 def unavailable():
