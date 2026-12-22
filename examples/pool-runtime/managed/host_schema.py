@@ -28,6 +28,18 @@ WRITER_EXITS = {
     78: "writer_database_config_refused", 81: "writer_fault", 82: "freshness_expired",
     83: "shutdown_timeout", 84: "task_stop_requested", 130: "forced_stop",
 }
+# Foreground diagnostics only. Keep the persisted v1 history readable on rollback.
+ACCESS_EXITS = {
+    100: "configuration_refused", 101: "database_unavailable", 102: "lease_refused",
+    103: "directory_initialization_failed", 104: "api_port_in_use", 105: "scim_port_in_use",
+    106: "listen_failed",
+}
+SERVICE_EXITS = {"pools": WRITER_EXITS, "proxy": PROXY_EXITS, "access": ACCESS_EXITS}
+EXIT_LINES = frozenset(
+    f"Managed service exit {service} {reason}"
+    for service in SERVICES
+    for reason in (*SERVICE_EXITS.get(service, {}).values(), "unexpected_stop", "unclassified_exit", "oom")
+)
 TRIGGERS = (FAULT_CODES - {"lease_lost", "writer_defect"}) | {
     "own_expired", "database_grace_expired", "freshness_deadline_declared",
 }

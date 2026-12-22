@@ -30,6 +30,7 @@ import trace_checks
 import volume_refusal
 from build import run
 from installation import install
+from managed.host_schema import EXIT_LINES
 
 
 def wait_ready(child, task, log, *, supervised_front=False):
@@ -87,8 +88,10 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
             result = child.wait(timeout=270)
             if result and diagnose:
                 for line in log.read_text().splitlines():
-                    if line in ("Pools watchdog exit 81 writer_fault", "Pools watchdog exit 82 freshness_expired",
-                                "Pools watchdog exit 83 shutdown_timeout"):
+                    if line in EXIT_LINES or line in (
+                        "Managed engine port reservations unverified.", "Pools watchdog exit 81 writer_fault",
+                        "Pools watchdog exit 82 freshness_expired", "Pools watchdog exit 83 shutdown_timeout",
+                    ):
                         print(line)
                     if line.startswith(("Preflight failed checking ", "Managed task failed during ", "Managed task did not stop",
                                         "Task cleanup failed.", "Check the release,")):

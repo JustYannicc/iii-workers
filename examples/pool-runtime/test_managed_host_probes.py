@@ -10,7 +10,7 @@ from io import StringIO
 from typing import Optional
 from unittest.mock import Mock, patch
 
-from managed import check_layout, docker_task, run_socket, supervision
+from managed import check_layout, docker_task, host_schema, run_socket, supervision
 
 IMAGE = "example@sha256:" + "a" * 64
 
@@ -194,6 +194,49 @@ class ManagedHostProbes(unittest.TestCase):
             self.assertFalse(self.driver.stop("watch", 10, float("inf")))
         self.assertEqual(self.driver.failure_cause, "service_exited")
         self.assertEqual(self.driver.failure_service, "watch")
+
+    def test_installed_engine_requires_live_port_reservations_before_any_peer_starts(self):
+        self.driver.release_backend = "onepassword"
+        self.driver.supervision = supervision.Attempt(1, 0)
+        ident = "a" * 64
+        with patch.object(self.driver, "dc", return_value=ident.encode()), patch.object(
+            self.driver, "docker", return_value=b"8317,39869,39871,39874"
+        ) as inspect, redirect_stderr(StringIO()) as stderr:
+            with self.assertRaises(ValueError):
+                self.driver.start("engine")
+            self.assertEqual(self.driver.failure_service, "engine")
+            self.assertEqual(self.driver.failure_cause, "service_layout_invalid")
+            self.assertEqual(self.driver.started, {"engine": ident})
+            self.assertNotIn(ident, stderr.getvalue())
+            inspect.assert_called_once_with("exec", ident, "cat", "/proc/sys/net/ipv4/ip_local_reserved_ports")
+            inspect.return_value = b"8317,39869,39871-39872,39874"
+            self.driver.start("engine")
+
+    def test_service_exit_diagnostics_require_verified_service_specific_evidence(self):
+        for role, result, reason in (
+            ("access", b"exited 104 false", "api_port_in_use"),
+            ("access", b"exited 105 false", "scim_port_in_use"),
+            ("access", b"exited 105 true", "oom"),
+            ("access", b"exited 105 false private-detail", None),
+            ("watch", b"exited 105 false", "unclassified_exit"),
+            ("ledger", b"exited 1 false", "unclassified_exit"),
+            ("pools", b"exited 74 false", "writer_lease_refused"),
+            ("proxy", b"exited 95 false", "proxy_listen_failed"),
+            ("engine", b"exited 0 false", "unexpected_stop"),
+        ):
+            self.driver.started = {role: "container"}
+            with patch.object(self.driver, "docker", return_value=b"exited 0"):
+                self.assertFalse(self.driver.live())
+            with self.subTest(role=role, result=result), redirect_stderr(StringIO()) as stderr, patch.object(
+                self.driver, "docker", side_effect=[b"", result]
+            ):
+                self.driver.stop(role, 10, float("inf"))
+                if reason is None:
+                    self.assertEqual(stderr.getvalue(), "")
+                else:
+                    line = f"Managed service exit {role} {reason}"
+                    self.assertEqual(stderr.getvalue(), line + "\n")
+                    self.assertIn(line, host_schema.EXIT_LINES)
 
     def test_kill_does_not_use_older_exit_as_current_confirmation(self):
         self.driver.started["pools"] = "container"
