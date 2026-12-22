@@ -1,0 +1,34 @@
+name: Restart reader on PostgreSQL 18
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  restart-reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        utc: ["00:36:23", "12:00:00"]
+    env:
+      READER_UTC: ${{ matrix.utc }}
+      MANAGED_PG_BIN: /usr/lib/postgresql/18/bin
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Install PostgreSQL 18
+        run: |
+          set -euo pipefail
+          sudo -n /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo -n apt-get install -y --no-install-recommends postgresql-18
+          "$MANAGED_PG_BIN/postgres" --version
+          node --version
+      - run: node workers/pools/tests/setup-postgres.ts
+      - run: node workers/pools/tests/restore-postgres.ts
+        if: ${{ !cancelled() }}

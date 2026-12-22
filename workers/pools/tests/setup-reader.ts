@@ -50,7 +50,12 @@ export const checkRestartReader = async (
     database
   );
   assert.ok(claim);
-  const window = restartWindow();
+  const time = process.env.READER_UTC;
+  assert.ok(time === "00:36:23" || time === "12:00:00");
+  const today = new Date().toISOString().slice(0, 10);
+  const now = Date.parse(`${today}T${time}Z`);
+  const window = restartWindow(now);
+  console.log("Restart reader UTC:", new Date(now).toISOString(), database);
   const from = window.to - day;
   const gap = window.to - quarter;
   const read = async () => {
