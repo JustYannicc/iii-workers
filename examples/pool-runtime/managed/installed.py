@@ -62,6 +62,13 @@ class InvalidStart(ValueError):
     pass
 
 
+def profile_enabled(profile, manifest):
+    selected = profile == "supervised-front"
+    if selected:
+        require(manifest.get("managedGateway") is True)
+    return selected
+
+
 @contextmanager
 def checking(code):
     try:
@@ -70,7 +77,8 @@ def checking(code):
         raise InvalidStart(code) from None
 
 
-def base(images, backend, root, origin, limits):
+def base(images, backend, root, origin, limits, *, supervised_front=False):
+    require(type(supervised_front) is bool)
     with checking("origin_invalid"):
         url = urlsplit(origin)
         require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
@@ -101,6 +109,16 @@ def base(images, backend, root, origin, limits):
         tmpfs=[path + ":uid=10001,gid=10001,mode=0700,nosuid,nodev,exec"
                for path in ("/run/pool/home", "/opt/pool/project/.iii", "/tmp")],
     )
+    if supervised_front:
+        # Gateway shares the engine namespace, so publish its listener on the
+        # namespace owner rather than on the Gateway service.
+        services["engine"]["ports"] = [{
+            "host_ip": "127.0.0.1", "published": 18317, "target": 8317, "protocol": "tcp",
+        }]
+        services["gateway"]["environment"] = {
+            "III_DISABLE_TRACE_PAYLOADS": "1",
+            "III_EFFECT_FAILURE_WIRE_MODE": "redacted",
+        }
     return {"services": services}
 
 
@@ -179,6 +197,8 @@ def main():
     start.add_argument("--pool", required=True)
     start.add_argument("--origin", required=True)
     start.add_argument("--drain-ms", type=int, default=90000)
+    start.add_argument("--profile", choices=("supervised-front",),
+                       help="start the ordinary Gateway behind the supervised loopback listener")
     launch.sampling_options(start)
     commands.add_parser("start", parents=[start])
     upgrade = commands.add_parser("upgrade", parents=[start])
@@ -212,10 +232,12 @@ def main():
     with checking("release_invalid"):
         backend = manifest["backend"]
         require(manifest["engineTracePolicy"] == POLICY)
+        supervised_front = (args.action in ("start", "upgrade")
+                            and profile_enabled(args.profile, manifest))
     previous = (partial(legacy_archive, args.previous_archive, args.previous_sha256)
                 if args.action == "upgrade" else None)
     try:
-        plan = base(images, backend, args.engine, args.origin, limits)
+        plan = base(images, backend, args.engine, args.origin, limits, supervised_front=supervised_front)
     except InvalidStart:
         raise
     except (OSError, ValueError):
@@ -224,11 +246,14 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "base.json"
         path.write_text(json.dumps(plan))
-        return launch.main(["--base", str(path), "--inputs", str(args.inputs), "--task", str(args.task),
-                            "--pool", args.pool, "--drain-ms", str(args.drain_ms),
-                            *(["--snapshot-only"] if args.snapshot_only else []),
-                            *(["--sampling-inputs"] if args.sampling_inputs else [])], backend=backend,
-                           trace_policy=InstalledPolicy(args.engine, previous))
+        launch_args = ["--base", str(path), "--inputs", str(args.inputs), "--task", str(args.task),
+                       "--pool", args.pool, "--drain-ms", str(args.drain_ms),
+                       *(["--snapshot-only"] if args.snapshot_only else []),
+                       *(["--sampling-inputs"] if args.sampling_inputs else [])]
+        policy = InstalledPolicy(args.engine, previous)
+        if supervised_front:
+            return launch.main(launch_args, backend=backend, trace_policy=policy, supervised_front=True)
+        return launch.main(launch_args, backend=backend, trace_policy=policy)
 
 
 if __name__ == "__main__":

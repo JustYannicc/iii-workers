@@ -24,6 +24,16 @@ HOST_FILES = ("restart.py", "restart_files.py", "restart_loop.py", "restart_stop
               "supervision.py", "serving.py", "host_control.py", "host_schema.py", "host_store.py", "host_signals.py", "host_task.py",
               "launch.py", "installed.py", "docker_task.py", "task_files.py", "failure_modes.py",
               "trace_policy.py", "trace_admission.py",
+              "front_control.py",
+              "front_dispatch.py",
+              "front_history.py",
+              "front_lifecycle.py",
+              "front_peer.py",
+              "front_retire.py",
+              "front_serial.py",
+              "front_work.py",
+              "gateway_container.py",
+              "gateway_front.py",
               "check_layout.py", "compose.yaml", "release.md", "README.md",
               "run_socket.py", "socket_access.py", "signals.py", "managed-engine.yaml")
 

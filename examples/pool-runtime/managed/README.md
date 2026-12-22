@@ -6,7 +6,7 @@ This is a layout and connector example. The ordinary Gateway must support manage
 
 ## Pack and start a release
 
-[Build or install the managed release](release.md). Verify its digest, initialize the database with the packaged commands and run the supervisor. Expect a verified generation with Gateway stopped. The release guide includes replacement and rollback.
+[Build or install the managed release](release.md). Verify its digest, initialize the database with the packaged commands and run the supervisor. Expect a verified generation with Gateway stopped by default. The installed [supervised Gateway profile](release.md#opt-in-to-a-supervised-gateway) adds a seventh service on the trusted pool engine. The release guide includes replacement and rollback.
 
 For a running release, follow [Observe and stop](supervisor.md#4-observe-and-stop). The independent readers see the private health files. In the Pools reader, also check `/health/usage.json`. Alarm if it is missing, malformed, dated in the future, more than 90 seconds old by `checkedAt` (Unix milliseconds), or reports `expiredPending: true`. That flag stays set for the generation once the writer observes expired pending usage. Check delivery receipts and coverage across replacements. Never replay expired deliveries.
 

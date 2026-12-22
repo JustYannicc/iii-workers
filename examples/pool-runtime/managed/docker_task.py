@@ -78,6 +78,8 @@ def command(*args, env=None, timeout=5, stopping=None):
 class DockerTask:
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
                  release_backend=None, trace_policy=None):
+        self.supervised_front = False
+        self.gateway = self.gateway_plan = None
         self.trace_policy = trace_policy
         self.expected_observability = None
         self.release_backend = release_backend
@@ -179,7 +181,10 @@ class DockerTask:
             step, cause = "Docker Compose configuration", "compose_config_failed"
             plan = json.loads(self.dc("config", "--format", "json", timeout=COMPOSE_CONFIG_SECONDS))
             step, cause = "service identities, mounts and socket layout", "service_layout_invalid"
-            self.backend = check_plan(plan, additions, self.task, self.release_backend)
+            self.backend = check_plan(plan, additions, self.task, self.release_backend,
+                                      supervised_front=self.supervised_front)
+            if self.supervised_front:
+                self.gateway_plan = plan["services"]["gateway"]
             env = plan["services"]["pools"]["environment"]
             self.pause_enabled = env.get("POOL_DB_PAUSE_MS") != "0"
             if self.run_files:
@@ -314,11 +319,19 @@ class DockerTask:
         return self.call(name + "::status")
 
     def workers(self):
+        expected_gateway = self.gateway.worker_id if self.gateway else None
         rows = self.call("engine::workers::list").get("workers")
         if not isinstance(rows, list):
             self.fail("service_state_unverified", "engine")
             return set()
-        return {row["name"] for row in rows if row["status"] == "connected"}
+        connected = [row for row in rows if row["status"] == "connected"]
+        if self.gateway is not None:
+            registrations = [row for row in connected if row["name"] == "gateway"]
+            if registrations and not self.gateway.accepts(registrations):
+                self.gateway.fault.set()
+            elif not registrations and expected_gateway is not None:
+                self.gateway.fault.set()
+        return {row["name"] for row in connected}
 
     def expected(self):
         return {"state", "cron", "secrets", "tailscale", "events", self.backend}
@@ -337,7 +350,9 @@ class DockerTask:
         self.clear_failure()
         names = self.workers()
         missing = self.expected().union(WORKERS) - names
-        if "gateway" in names:
+        # After dispatch, the front owns Gateway registration faults. Closing
+        # that front must never be interpreted as a reason to replace Pools.
+        if "gateway" in names and self.gateway is None:
             self.fail("unexpected_registration")
         elif missing and not self.failure_cause:
             self.fail("registration_missing", next(iter(missing)) if len(missing) == 1 else None)
@@ -477,7 +492,8 @@ class DockerTask:
             self.writer_evidence.admitted(generation)
         if self.snapshot_only:
             print("Sampling off: snapshot-only mode. Draft and review inventory before replacement.", flush=True)
-        print(f"Managed pool ready at generation {generation}. Gateway remains stopped.", flush=True)
+        detail = "Gateway supervised separately." if getattr(self, "supervised_front", False) else "Gateway remains stopped."
+        print(f"Managed pool ready at generation {generation}. {detail}", flush=True)
 
     def suspend_admission(self):
         if self.created:
