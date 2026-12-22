@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./status": "./src/status.ts",
+    "./socket-status": "./src/socket-status.ts",
     "./routes": "./src/routes.ts"
   },
   "scripts": {
