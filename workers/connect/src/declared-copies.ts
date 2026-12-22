@@ -17,6 +17,7 @@ import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { defaultCopies } from "./declared-active.ts";
 import {
+  allowCovers,
   copies,
   grantOf,
   leftOf,
@@ -63,13 +64,32 @@ const takeBack = Effect.fn("connect.declared.takeBack")(function* takeBack(
   yield* Effect.logInfo(`declared copy taken back: ${copy.service}`);
 });
 
+type Decision = Pick<Copy, "allowed"> & { readonly reviewed?: Reviewed };
+
 /**
- * A person's allow stays on its copy's record when connect writes the copy again: it covers the
- * copy only under the name and reader it was given for (allowCovers), so a move ends it there.
+ * A fixed name can move to another account. Carry a handed-over Allow forward only
+ * when it still covers the account, credential and destination being written.
  */
-const withAllow = (written: Copy, before: Option.Option<Copy>): Copy => {
-  const allowed = Option.getOrUndefined(before)?.allowed;
-  return allowed === undefined ? written : { ...written, allowed };
+const decisionFor = (
+  before: Option.Option<Copy>,
+  record: AccountRecord | undefined,
+  name: string,
+  handover: Handover,
+  reviewed?: Reviewed
+): Decision => {
+  if (reviewed !== undefined) {
+    return { reviewed };
+  }
+  const copy = Option.getOrUndefined(before);
+  if (
+    record !== undefined &&
+    copy?.account === record.account &&
+    copy.allowed !== undefined &&
+    allowCovers(copy.allowed, record, name, handover.readers)
+  ) {
+    return { allowed: copy.allowed };
+  }
+  return {};
 };
 
 const sameReview = (copy: Copy, account: string, review?: Reviewed) =>
@@ -84,11 +104,12 @@ const unchanged = (
   account: string,
   handover: Handover,
   next: string,
-  review?: Reviewed
+  decision: Decision
 ) =>
   sameReaders(copy.readers, handover.readers) &&
   copy.written === next &&
-  sameReview(copy, account, review);
+  copy.allowed === decision.allowed &&
+  sameReview(copy, account, decision.reviewed);
 
 /**
  * Write `value` as the copy for `key`: over what connect wrote there last (its fingerprint
@@ -99,11 +120,12 @@ const unchanged = (
 const put = Effect.fn("connect.declared.put")(function* put(
   service: Service,
   handover: Handover,
-  account: string,
+  record: AccountRecord | undefined,
   value: Redacted.Redacted,
   replace: boolean,
   reviewed?: Reviewed
 ) {
+  const account = record?.account ?? "";
   const key = deliveryKey(service.id, account, perAccountCopy(handover));
   const before = yield* copies.get(key);
   const declaredName = nameFor(handover, account);
@@ -123,11 +145,18 @@ const put = Effect.fn("connect.declared.put")(function* put(
     : Option.none<Redacted.Redacted>();
   const ours = moved ? Option.none<Redacted.Redacted>() : old;
   const next = yield* fingerprintOf(value);
+  const decision = decisionFor(
+    before,
+    record,
+    declaredName,
+    handover,
+    reviewed
+  );
   if (
     Option.isSome(before) &&
     !moved &&
     Option.isSome(ours) &&
-    unchanged(before.value, account, handover, next, reviewed)
+    unchanged(before.value, account, handover, next, decision)
   ) {
     return "same";
   }
@@ -153,6 +182,7 @@ const put = Effect.fn("connect.declared.put")(function* put(
   }
   const written: Copy = {
     account,
+    ...decision,
     at: yield* now,
     key,
     readers: [...handover.readers],
@@ -160,11 +190,7 @@ const put = Effect.fn("connect.declared.put")(function* put(
     service: service.id,
     written: next,
   };
-  const kept =
-    reviewed === undefined
-      ? withAllow(written, before)
-      : { ...written, reviewed };
-  yield* keep(kept, before, moved && Option.isSome(old));
+  yield* keep(written, before, moved && Option.isSome(old));
   yield* Effect.logInfo(`declared copy written: ${service.id}`);
   return "written";
 });
@@ -242,7 +268,7 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
       }
       return "changed";
     }
-    return yield* put(service, handover, record.account, token, false, review);
+    return yield* put(service, handover, record, token, false, review);
   }
 );
 
@@ -259,7 +285,7 @@ const updateCopy = Effect.fn("connect.declared.updateCopy")(
       return yield* writeReviewed(service, handover, record, permission);
     }
     const token = yield* freshToken(service, record);
-    return yield* put(service, handover, record.account, token, replace);
+    return yield* put(service, handover, record, token, replace);
   }
 );
 
@@ -575,7 +601,7 @@ export const giveOnce = Effect.fn("connect.declared.giveOnce")(
     key: Redacted.Redacted,
     replace: boolean
   ) {
-    const result = yield* put(service, handover, "", key, replace);
+    const result = yield* put(service, handover, undefined, key, replace);
     const copy = yield* copies.get(service.id);
     return { at: copy.pipe(Option.map(({ at }) => at)), result };
   }

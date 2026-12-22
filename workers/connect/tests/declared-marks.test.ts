@@ -1368,57 +1368,78 @@ test("no new Allow is given for an id while connect cannot read whether a declar
   assert.deepEqual(exit.value.delivered, []);
 });
 
-test("moving a fixed-name copy's default to an account without the mark ends its allow for good", async () => {
-  provider.person = { email: "zed@example.com", id: "u-zed" };
-  const { made, run } = world();
-  const fixed: OAuthService = {
-    ...slack,
-    deliver: { secret: "SLACK_TEAM_TOKEN", worker: "slack" },
-  };
-  const first = await run(
-    Effect.gen(function* allowedFixed() {
-      yield* operatorApp;
-      yield* registerServiceLive.handler(fixed).pipe(as("slack"));
-      yield* connect(provider, "work", fixed);
-      provider.person = { email: "zed.home@example.com", id: "u-zed-home" };
-      yield* connect(provider, "home", fixed);
-      const refused = yield* confirmDelivery(
-        fixed,
-        { ...SHOWN, secret: "SLACK_TEAM_TOKEN" },
-        []
-      );
-      assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
-    }).pipe(under(nothing()))
-  );
-  assert.ok(Exit.isSuccess(first), String(first));
-  const entry = readOf({ description: fixed, owner: "slack" });
-  const exit = await run(
-    Effect.gen(function* moved() {
-      yield* registerDeclared;
-      yield* refreshWork(made);
-      yield* syncDeclared();
-      const followed = made.secrets.get("SLACK_TEAM_TOKEN");
-      yield* setDefaultAccountLive.handler({
-        account: "home",
-        service: "slack",
-      });
-      yield* syncDeclared();
-      yield* setDefaultAccountLive.handler({
-        account: "work",
-        service: "slack",
-      });
-      yield* refreshWork(made);
-      yield* syncDeclared();
-      return followed;
-    }).pipe(under(entry))
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  // Kept current from the allow while work was the default...
-  assert.notEqual(exit.value, undefined);
-  // ...and not after the default went to home and came back.
-  assert.equal(made.secrets.get("SLACK_TEAM_TOKEN"), exit.value);
-  assert.notEqual(made.secrets.get("SLACK_TEAM_TOKEN"), accessOf(made, "work"));
-});
+test.each(["off page", "on page", "on page before upgrade"])(
+  "a fixed copy loses its handed-over Allow when the default changes to an account signed in %s",
+  async (scenario) => {
+    const onPage = scenario !== "off page";
+    provider.person = { email: "zed@example.com", id: "u-zed" };
+    const { made, run } = world();
+    const fixed: OAuthService = {
+      ...slack,
+      deliver: { secret: "SLACK_TEAM_TOKEN", worker: "slack" },
+    };
+    const first = await run(
+      Effect.gen(function* allowedFixed() {
+        yield* operatorApp;
+        yield* registerServiceLive.handler(fixed).pipe(as("slack"));
+        yield* connect(provider, "work", fixed);
+        provider.person = { email: "zed.home@example.com", id: "u-zed-home" };
+        yield* onPage ? signInOnPage("home") : connect(provider, "home", fixed);
+        const refused = yield* confirmDelivery(
+          fixed,
+          { ...SHOWN, secret: "SLACK_TEAM_TOKEN" },
+          []
+        );
+        assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
+      }).pipe(under(nothing()))
+    );
+    assert.ok(Exit.isSuccess(first), String(first));
+    const entry = readOf({ description: fixed, owner: "slack" });
+    const exit = await run(
+      Effect.gen(function* moved() {
+        yield* registerDeclared;
+        yield* refreshWork(made);
+        yield* syncDeclared();
+        assert.equal(
+          made.secrets.get("SLACK_TEAM_TOKEN"),
+          accessOf(made, "work")
+        );
+        const [original] = yield* copies.list;
+        assert.ok(original?.allowed !== undefined);
+        yield* setDefaultAccountLive.handler({
+          account: "home",
+          service: "slack",
+        });
+        yield* syncDeclared();
+        const afterSwitch = made.secrets.get("SLACK_TEAM_TOKEN");
+        assert.equal(afterSwitch, accessOf(made, onPage ? "home" : "work"));
+        const [switched] = yield* copies.list;
+        assert.ok(switched !== undefined);
+        if (scenario === "on page before upgrade") {
+          // An older version copied work's Allow onto home's record.
+          yield* copies.set(switched.key, {
+            ...switched,
+            allowed: original.allowed,
+          });
+        }
+        yield* setDefaultAccountLive.handler({
+          account: "work",
+          service: "slack",
+        });
+        yield* refreshWork(made);
+        yield* syncDeclared();
+        return { afterSwitch, switched };
+      }).pipe(under(entry))
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(made.secrets.get("SLACK_TEAM_TOKEN"), exit.value.afterSwitch);
+    assert.notEqual(
+      made.secrets.get("SLACK_TEAM_TOKEN"),
+      accessOf(made, "work")
+    );
+    assert.equal(exit.value.switched?.allowed, undefined);
+  }
+);
 
 const WAITING_MOVES = [
   ["another name", declaredAs("slack", "SLACK_{ACCOUNT}_WAITING_MOVED")],

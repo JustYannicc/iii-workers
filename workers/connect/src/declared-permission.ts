@@ -44,7 +44,9 @@ export const permissionFor = Effect.fnUntraced(function* permissionFor(
   const copy = Option.getOrUndefined(yield* copies.get(key));
   const name = nameFor(handover, record.account);
   if (!handover.onAllow) {
-    return allowCovers(copy?.allowed, record, name, handover.readers)
+    // Older copies can still carry a previous account's decision.
+    return copy?.account === record.account &&
+      allowCovers(copy.allowed, record, name, handover.readers)
       ? ("declared" as const)
       : undefined;
   }
