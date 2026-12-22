@@ -99,6 +99,8 @@ The supervisor creates `operator/` with mode 0700 under the host lock and replac
 
 Read a verified Pools exit by `exitCode` and `cause`. A kernel out-of-memory report takes precedence. Exit 137 alone cannot establish it. An unclassified exit, `stop_unverified` or missing evidence needs manual verification. Never release a lease or replay a request based on a status code.
 
+This table covers writer exits only. The prelaunch database probe reports its outcome by name in `cause` and never replaces the writer’s `exitCode`.
+
 | Exit | Cause | What to check |
 | --- | --- | --- |
 | 70 | `writer_config_refused` | Managed settings, account declarations, egress and limits |
@@ -165,7 +167,7 @@ While admission is suspended, new inference requests can receive HTTP 503 with `
 
 The supervisor waits at least 30 seconds from confirmed writer death and checks for the same expired owner and generation under a PostgreSQL row lock. It allows up to 15 minutes after teardown for a confirmed connection failure to clear, the lock to become available or the same lease to expire. Each probe has up to seven seconds. Retries wait 2, 4, 8, 16 and then 30 seconds at a time, within the same limit. These checks spend no launches.
 
-A competing owner ends recovery immediately. A missing lease or an inconclusive check, including a statement timeout or a connection lost during the query, stops recovery with `lease_inconsistent`. Verify the lease before starting again. The new writer must replace that exact lease, even if a different owner has come and gone since the check.
+The supervisor waits on `database_unavailable`, `lock_busy` or `lease_wait`. A competing owner ends recovery immediately. A missing lease or an inconclusive check, including a statement timeout or a connection lost during the query, stops recovery with `lease_inconsistent`. Verify the lease before starting again. The new writer must replace that exact lease, even if a different owner has come and gone since the check.
 
 Up to three replacements may start. Six uninterrupted hours of verified healthy service on one generation restore the budget. The cumulative recovery count stays visible. A replacement gets up to 180 seconds to become ready. If startup fails, the supervisor keeps the pool stopped for a person even when launches remain. Read the recorded failure and [reconcile the host](#5-reconcile-a-blocked-host). The existing shutdown allowances still apply.
 
