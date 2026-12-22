@@ -32,9 +32,7 @@ func TestRecordReplacedElsewhereEndsLiveRequest(t *testing.T) {
 			if a.liveCount() != 0 {
 				t.Fatal("a cut request is still held")
 			}
-			if got := f.said.String(); got != "pool-proxy: ended live requests on slot one: "+tc.reason+"\n" {
-				t.Fatalf("reported %q", got)
-			}
+			f.reported(t, tc.reason)
 		})
 	}
 }
@@ -47,9 +45,7 @@ func TestFrozenGatewayEndsLiveRequest(t *testing.T) {
 		t.Fatal("the provider request outlived a silent gateway")
 	}
 	broken(t, done)
-	if got := f.said.String(); got != "pool-proxy: ended live requests on slot one: unanswered\n" {
-		t.Fatalf("reported %q", got)
-	}
+	f.reported(t, "unanswered")
 }
 
 func TestOwnSwapEndsLiveRequestAtOnce(t *testing.T) {
@@ -62,9 +58,7 @@ func TestOwnSwapEndsLiveRequestAtOnce(t *testing.T) {
 		t.Fatal("a confirmed swap left the request running")
 	}
 	broken(t, done)
-	if got := f.said.String(); got != "pool-proxy: ended live requests on slot one: changed\n" {
-		t.Fatalf("reported %q", got)
-	}
+	f.reported(t, "changed")
 }
 
 func TestRefusalsPastTheBoundEndLiveRequest(t *testing.T) {
@@ -75,9 +69,7 @@ func TestRefusalsPastTheBoundEndLiveRequest(t *testing.T) {
 		t.Fatal("a slot refused past the drain bound kept its request")
 	}
 	broken(t, done)
-	if got := f.said.String(); got != "pool-proxy: ended live requests on slot one: refused\n" {
-		t.Fatalf("reported %q", got)
-	}
+	f.reported(t, "refused")
 }
 
 // What must not cut: each case ends with the stream finishing cleanly and
@@ -144,9 +136,7 @@ func TestOtherSlotIsUntouched(t *testing.T) {
 		t.Fatal("the other slot's request was cut")
 	}
 	clean(t, doneTwo)
-	if got := f.said.String(); got != "pool-proxy: ended live requests on slot one: changed\n" {
-		t.Fatalf("reported %q", got)
-	}
+	f.reported(t, "changed")
 }
 
 // A claim the gateway refused, or one whose answer was lost, writes nothing
@@ -330,9 +320,7 @@ func TestSilenceAfterASlowSpellCutsInTime(t *testing.T) {
 	}
 	f.ending(t)
 	broken(t, done)
-	if got := f.said.String(); got != "pool-proxy: ended live requests on slot one: unanswered\n" {
-		t.Fatalf("reported %q", got)
-	}
+	f.reported(t, "unanswered")
 }
 
 // An admission reads the record, so one on a newer record ends the requests

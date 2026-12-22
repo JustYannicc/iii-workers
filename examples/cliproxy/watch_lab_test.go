@@ -213,6 +213,16 @@ func clean(t *testing.T, done chan answer) {
 }
 
 // broken checks a stream cut after output: it breaks off, with no final event.
+// A cut ends the request before it reports, so both peers can see the end
+// first. Wait for the line, then require exactly that one.
+func (f *watchLab) reported(t *testing.T, reason string) {
+	t.Helper()
+	waitFor(t, "the report of the cut", func() bool { return f.said.String() != "" })
+	if got := f.said.String(); got != "pool-proxy: ended live requests on slot one: "+reason+"\n" {
+		t.Fatalf("reported %q", got)
+	}
+}
+
 func broken(t *testing.T, done chan answer) {
 	t.Helper()
 	select {
