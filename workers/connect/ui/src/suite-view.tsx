@@ -5,6 +5,7 @@
 
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
+import { useAtomValue } from "iii-effect-ui/react";
 import { useContext, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -12,6 +13,9 @@ import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { AddAccount, KeyAdder, NameAnother } from "./add-account.tsx";
+import { ticksAgain } from "./choices.ts";
+import { AfterRefusal, OpenChecklist } from "./choose-services.tsx";
+import type { Choosing } from "./choose-services.tsx";
 import { declaredLines, startReplacing, waitsOnKey } from "./declared.ts";
 import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
@@ -30,6 +34,7 @@ import {
   PrivateTab,
   SignInProgress,
 } from "./sign-in-buttons.tsx";
+import { askedLast } from "./state.ts";
 import { SuiteLogo } from "./suite-logo.tsx";
 import { clientsAt } from "./suites.ts";
 import type { Action, SuiteRow } from "./suites.ts";
@@ -64,12 +69,15 @@ const FirstActions = ({
   onStart,
   problem,
   onSetUp,
+  onChoose,
 }: {
   suite: SuiteRow;
   give: Give;
   onStart: Start;
   problem: string | null;
   onSetUp: () => void;
+  /** Opens the checklist of the suite's services. */
+  onChoose: () => void;
 }) => {
   if (suite.notYet !== undefined || suite.cannotStart !== undefined) {
     return null;
@@ -93,6 +101,13 @@ const FirstActions = ({
   if (suite.asksSite !== undefined) {
     return <NameAnother first onStart={onStart} suite={suite} />;
   }
+  if (suite.choices !== undefined) {
+    return (
+      <Button onClick={onChoose} size="sm">
+        Connect {suite.name}
+      </Button>
+    );
+  }
   return (
     <Button
       onClick={() => {
@@ -115,12 +130,14 @@ const rowActions = ({
   start,
   problem,
   setUp,
+  choose,
 }: {
   suite: SuiteRow;
   give: Give;
   start: Start;
   problem: string | null;
   setUp: () => void;
+  choose: () => void;
 }): ReactNode => {
   const offers = rowOffers(suite);
   if (offers === "none") {
@@ -130,6 +147,7 @@ const rowActions = ({
     return (
       <FirstActions
         give={give}
+        onChoose={choose}
         onSetUp={setUp}
         onStart={start}
         problem={problem}
@@ -170,6 +188,8 @@ const Alternatives = ({
   const bringIn = first && suite.importHere !== undefined;
   const privately =
     first &&
+    // The checklist has its own private-tab button.
+    suite.choices === undefined &&
     suite.asksSite === undefined &&
     goesHere(readiness, suite, suite.connect, "private");
   if (suite.otherWays === undefined && !paste && !bringIn && !privately) {
@@ -191,6 +211,27 @@ const Alternatives = ({
       {bringIn && <ImportAccount manage={manage} suite={suite} />}
     </OtherWays>
   );
+};
+
+/** Every service by name; once accounts say which they have on, the row does not list the rest. */
+const servicesText = (suite: SuiteRow) => {
+  const text = suite.services.map((service) => service.name).join(", ");
+  return text === suite.name ||
+    (suite.choices !== undefined && suite.accounts.length > 0)
+    ? undefined
+    : text;
+};
+
+/**
+ * The suite's last sign-in for several services, and whether to offer it with less: while it
+ * waits, since a provider that refuses may send nobody back, and once it ended as a refusal does.
+ */
+const useAsked = (suite: SuiteRow, waiting: boolean) => {
+  const last = useAtomValue(askedLast).get(suite.id);
+  return {
+    asked: last?.input,
+    offered: waiting || last?.refused === true ? last?.input : undefined,
+  };
 };
 
 const suiteHeading = (suite: SuiteRow, secondary = false) =>
@@ -226,6 +267,7 @@ const firstConsent = (
     choice === undefined ? app.isDefault : app.ref === choice
   );
   return selected.length === 1 &&
+    suite.choices === undefined &&
     suite.accounts.length === 0 &&
     !waitsOnKey(suite, undefined) &&
     external &&
@@ -286,6 +328,10 @@ export const SuiteView = ({
   const choices = useWebChoices(suite);
   const [settingUp, setSettingUp] = useState(false);
   const choice = useClientChoice(suite);
+  // The checklist of a first account, or of a sign-in the provider refused.
+  const [choosing, setChoosing] = useState<Choosing>();
+  const { asked, offered } = useAsked(suite, waiting);
+  const prepare = (action: Action) => choice.take(suite, action);
   // A sign-in over a key connect did not write asks the person first (startReplacing).
   const { confirm } = useRowDialogs();
   const readiness = useContext(ReadinessContext);
@@ -331,7 +377,6 @@ export const SuiteView = ({
     clickedHere,
     fallen
   );
-  const servicesText = suite.services.map((service) => service.name).join(", ");
   // A suite with accounts still says when its app is missing.
   const step = nextStep(suite);
   const actions = choices.paired
@@ -339,6 +384,9 @@ export const SuiteView = ({
     : rowActions({
         give,
         problem,
+        choose: () => {
+          setChoosing({ base: {}, ticked: ticksAgain(asked) });
+        },
         setUp: () => {
           setSettingUp(true);
         },
@@ -352,7 +400,7 @@ export const SuiteView = ({
       <ConnectionRow
         actions={routeAction ?? actions}
         className="pt-4 pb-3"
-        description={servicesText === suite.name ? undefined : servicesText}
+        description={servicesText(suite)}
         logo={<SuiteLogo suite={suite} />}
         name={suiteHeading(suite, secondary)}
         {...connectionStatus(suite)}
@@ -399,14 +447,23 @@ export const SuiteView = ({
               suite={suite}
             />
           )}
+          <AfterRefusal
+            asked={offered}
+            onChoose={setChoosing}
+            onStart={start}
+            prepare={prepare}
+            suite={suite}
+          />
           {suite.accounts.length > 0 && (
             <ul className="flex flex-col divide-y rounded-lg border">
               {suite.accounts.map((row) => (
                 <AccountItem
+                  asked={asked}
                   give={give}
                   key={row.account}
                   manage={manage}
                   onStart={start}
+                  prepare={prepare}
                   problem={problem}
                   row={row}
                   suite={suite}
@@ -419,6 +476,9 @@ export const SuiteView = ({
               <AddAccount
                 give={give}
                 manage={manage}
+                onChoose={() => {
+                  setChoosing({ base: {}, naming: true });
+                }}
                 onStart={start}
                 problem={problem}
                 suite={suite}
@@ -440,6 +500,16 @@ export const SuiteView = ({
           )}
         </div>
       )}
+      <OpenChecklist
+        choosing={choosing}
+        manage={manage}
+        onClose={() => {
+          setChoosing(undefined);
+        }}
+        onStart={start}
+        prepare={prepare}
+        suite={suite}
+      />
       {suite.notYet === undefined && suite.needsApp !== undefined && (
         <AppSheet
           onOpenChange={setSettingUp}

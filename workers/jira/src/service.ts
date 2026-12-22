@@ -43,7 +43,12 @@ export const SCOPES = [
   "read:permission:jira",
 ] as const;
 
-const described = atlassian({ id: "jira", name: "Jira", scopes: SCOPES });
+const described = atlassian({
+  about: "Read and change issues, boards and sprints",
+  id: "jira",
+  name: "Jira",
+  scopes: SCOPES,
+});
 
 export const service = defineService({
   ...described,

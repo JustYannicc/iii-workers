@@ -42,4 +42,16 @@ It answers as connect does where a worker could tell: a service that did not reg
 
 It refuses an `III_URL` that is not on this machine or is on the default port 49134, and stops before registering anything when the engine already serves `connect::request`: on a shared engine it would take connect's function ids away from the real connect, and a tunnel to one looks local.
 
+## Trying a Google sign-in without a Google account
+
+`live/sign-in.ts` plays Google's side of a sign-in for the real connect: a consent page with a box per permission, so part of a request can be granted, a button for Google's own error page, which sends nobody back, and the token and who-am-I endpoints. It registers the services of the workers' own descriptions with every address moved to this machine.
+
+```sh
+pnpm engine --with secrets --with cron --with ade
+pnpm --filter connect dev &
+node --env-file=.env --import ./scripts/engine-check.ts packages/google-suite/live/sign-in.ts workers/{gmail,google-drive,google-admin}/src/service.ts &
+```
+
+Set connect's `public_url` to the scratch engine's http address, open **Connections** in the console, give the Google app any client ID and press **Connect Google**. It listens on `127.0.0.1:4390`; `STAND_IN_PORT` names another port.
+
 When connect's kit grows a fan-out and the marks, this package moves there.

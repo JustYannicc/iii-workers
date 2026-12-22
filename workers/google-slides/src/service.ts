@@ -5,6 +5,7 @@ import { defineService, suites } from "connect/service";
 
 export const service = defineService(
   suites.google({
+    about: "Read and write presentations",
     base_url: "https://slides.googleapis.com",
     id: "google-slides",
     name: "Google Slides",

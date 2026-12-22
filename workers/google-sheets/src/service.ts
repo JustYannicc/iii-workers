@@ -5,6 +5,7 @@ import { defineService, suites } from "connect/service";
 
 export const service = defineService(
   suites.google({
+    about: "Read and write spreadsheets",
     base_url: "https://sheets.googleapis.com",
     id: "google-sheets",
     name: "Google Sheets",

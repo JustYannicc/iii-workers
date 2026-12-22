@@ -52,6 +52,7 @@ import {
   sayingOf,
 } from "./said.ts";
 import type { Said } from "./said.ts";
+import { choiceAfter } from "./service-choice.ts";
 import { clearSiteIcon, storeRegistration } from "./site-icon-records.ts";
 import { atSite, identityAddress, placeOf, siteRefusal } from "./sites.ts";
 import type { Place } from "./sites.ts";
@@ -973,6 +974,8 @@ const RENEWAL_OWNS = [
 /** What a renewal renewed: the services it asked for again, and any it turns off. */
 export interface Renewed {
   readonly services: readonly string[];
+  /** Those the provider was asked for: one of them still off was withheld. */
+  readonly asked?: readonly string[];
 }
 
 /**
@@ -997,9 +1000,11 @@ export const renewalInto = (
     identity_hashed: _hashed,
     identity_origin: _origin,
     last_error: _lastError,
+    left_out: _leftOut,
     reason: _reason,
     renewed_at: _renewed,
     signed_in_at: _signedIn,
+    withheld: _withheld,
     ...kept
   } = stored;
   // What it renewed is everything the account has on (stillRenewing): on, at the address it was
@@ -1016,6 +1021,8 @@ export const renewalInto = (
   const merged: Types.Mutable<AccountRecord> = {
     ...kept,
     ...Struct.pick(record, RENEWAL_OWNS),
+    // Reconnect asks nobody what to leave out: what was left out stays so.
+    ...choiceAfter(stored, { asked: renewed.asked ?? [], on: Object.keys(on) }),
     identity: record.identity,
     on,
     scopes,
@@ -1594,6 +1601,15 @@ const shown = (
     // where it is, which can hold a directory id: not a name for the person to read.
     (other.site !== undefined && other.identity.name === other.site);
   const turnedOn = Object.keys(onOf(record)).toSorted();
+  // A service nobody registers any more is neither left out nor withheld: there is none to add.
+  const known = (ids: readonly string[] | undefined) =>
+    (ids ?? []).filter(
+      (id) =>
+        !turnedOn.includes(id) &&
+        registered.some(
+          (service) => service.id === id && suiteOf(service) === record.service
+        )
+    );
   const refusal = blockedSite(record, place, registered);
   // A pending tab says nothing about the account's last check.
   const status = refusal === undefined ? record.status : "needs_sign_in";
@@ -1615,12 +1631,19 @@ const shown = (
       "key_revision",
       "key_worked_at",
       "last_error",
+      "left_out",
       "origin",
       "on",
       "reason",
       "secret",
       "signed_in_at",
+      "withheld",
     ]),
+    ...choiceAfter(undefined, {
+      asked: known(record.withheld),
+      leftOut: known(record.left_out),
+      on: turnedOn,
+    }),
     ...reasonsShown(record),
     ...keyShown({ ...record, status }),
     ...askedShown(record, registered),

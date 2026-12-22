@@ -15,7 +15,7 @@ Google lets no app register itself, so the engine's operator registers one OAuth
 
 ## Scopes per service
 
-A new Google sign-in starts with one service. On **Connections**, use **Turn on** beside the account to add each additional service. The table lists the permissions each service needs.
+One Google sign-in covers every service that runs. **Connect Google** on **Connections** lists them, all ticked but Google Admin and the Google Cloud services, which say why, and asks Google once for what stays ticked. The table lists the permissions each service needs.
 
 Every sign-in also asks for `openid` and `https://www.googleapis.com/auth/userinfo.email`, which tell connect who signed in. The rest, all under `https://www.googleapis.com/auth/`:
 
@@ -39,8 +39,9 @@ Connections lists the services offered by running workers. Turning a service on 
 
 ## What only the account's owner can do
 
-- In **Connections** in iii's console, choose **Connect Google**, select an account at Google and approve the first service. Check which services are on beside the account. For each additional service you need, choose its **Turn on** button and approve the requested permissions.
-- Turn on **opt-in services** only where they apply. Use Google Admin on an account that holds an admin role in a Workspace (another account may be able to consent, but Google then answers every call with 403, which the worker reports as `ServiceRefused`; a custom role with the needed privileges is enough). Use Google Contacts directory only on Workspace accounts (a consumer account may be refused `directory.readonly`).
+- In **Connections** in iii's console, choose **Connect Google**, untick what this account should not use, continue, select the account at Google and tick every box there. What Google did not grant stays off and the account's row names it. The account's **Add** button asks for everything missing in one more sign-in. **Choose services** in its menu changes what is left out.
+- **If Google shows an error page instead of the permissions**, it refused the whole request and sends nobody back. On **Connections**, the waiting sign-in names the services only some accounts can use, such as Google Admin, and goes on without them in one press, or offers **Choose fewer services**. An app in _Testing_ may also be refused for asking for too many permissions at once.
+- Untick **services only some accounts can use** where they do not apply; the list says which. **Google Cloud services** start unticked: a Google Workspace can end the whole sign-in of an app that holds a Google Cloud scope after 1 to 24 hours. Tick Google Admin on an account that holds an admin role in a Workspace (another account may be able to consent, but Google then answers every call with 403, which the worker reports as `ServiceRefused`; a custom role with the needed privileges is enough). Use Google Contacts directory only on Workspace accounts (a consumer account may be refused `directory.readonly`).
 - **A Workspace's own controls**: a Workspace administrator may have to allow the app (Admin console → Security → Access and data control → API controls → Manage app access) before its users can consent. An app nobody configured cannot reach services the administrator set to _Restricted_; mark it _Trusted_ there.
 
 ## Beyond the API: routes that need more than a sign-in

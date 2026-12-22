@@ -442,7 +442,7 @@ export const signInHereLive = implement(signInHereFn, (input) =>
     if (
       existing !== undefined &&
       (yield* movedAmong(
-        [service.id, ...Object.keys(onOf(existing))],
+        [service.id, ...Object.keys(onOf(existing)), ...(input.services ?? [])],
         existing
       )).length > 0
     ) {
@@ -456,7 +456,7 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       .start(
         service,
         account,
-        [],
+        input.services,
         input.site?.toLowerCase(),
         input.account !== undefined,
         base.value,
@@ -464,7 +464,8 @@ export const signInHereLive = implement(signInHereFn, (input) =>
         // The person's yes on the row, a consent for this account's copy, used now.
         yield* consented(service, account, input.replace),
         input.client_ref,
-        input.confirm
+        input.confirm,
+        input.left_out
       )
       .pipe(Effect.provideService(BegunOnPage, true));
     // Known before the browser answers, so a callback that comes first still finds its tab.

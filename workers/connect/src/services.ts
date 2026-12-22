@@ -60,6 +60,7 @@ import {
 } from "./secret-answers-kept.ts";
 import { areSecretEntries } from "./secret-answers.ts";
 import { SelfFetch } from "./self-fetch.ts";
+import { choiceShown, whyNotWords } from "./service-choice.ts";
 import {
   claim,
   listedServices,
@@ -595,7 +596,8 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotDiscoveredPinOrInputs(service) ??
   whyNotKeyFieldsOrConnecting(service) ??
   whyNotErrors(service) ??
-  whyNotTokenRefused(service);
+  whyNotTokenRefused(service) ??
+  whyNotWords(service);
 
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (given: Service): Said | undefined => {
@@ -1050,6 +1052,13 @@ export const listServicesLive = implement(listServices, () =>
           sign_in_url: signInUrl(base, service.id),
           ...siteOf(service),
           ...signInWithOf(service),
+          ...choiceShown(
+            service,
+            known.some(
+              (other) =>
+                other.id !== service.id && suiteOf(other) === suiteOf(service)
+            )
+          ),
           ...inputsOf(service),
           // A declared row names no worker: not its owner, nor the one that reads its key.
           ...keyOf(service, named.get(service.id)),

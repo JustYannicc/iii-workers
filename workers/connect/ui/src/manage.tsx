@@ -33,6 +33,11 @@ export interface Manage {
     row: AccountRow,
     labels: readonly string[]
   ) => void;
+  readonly leaveOut: (
+    suite: SuiteRow,
+    row: AccountRow,
+    services: readonly string[]
+  ) => void;
   readonly remove: (suite: SuiteRow, row: AccountRow) => void;
   readonly checkImport: (given: ImportGiven) => Promise<ImportChecked>;
   readonly bringIn: (given: ImportGiven) => Promise<void>;
@@ -108,6 +113,7 @@ export const AccountMenu = ({
   problem,
   reconnect,
   onReplaceKey,
+  onChoose,
 }: {
   row: AccountRow;
   suite: SuiteRow;
@@ -119,6 +125,8 @@ export const AccountMenu = ({
   onReplaceKey?: (() => void) | undefined;
   /** Signs a working account in again; left out while the row has the button itself. */
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
+  /** Opens the checklist of the suite's services, where there is one with something to choose. */
+  onChoose?: (() => void) | undefined;
 }) => {
   const { ConfirmDialog } = useRowDialogs();
   const [asking, setAsking] = useState<Asking>(null);
@@ -140,6 +148,7 @@ export const AccountMenu = ({
           }
         }}
         onReplaceKey={onReplaceKey}
+        onChoose={onChoose}
         reconnect={reconnect}
         row={row}
         suite={suite}

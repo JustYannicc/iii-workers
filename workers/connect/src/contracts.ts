@@ -993,6 +993,30 @@ export const Service = Schema.Struct({
     })
   ),
   name: Schema.String.annotate({ description: "What people call it." }),
+  about: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What it is for, in a few plain words (Read, sort and send mail), shown beside its name where a person chooses the services of a sign-in. At most 120 letters, digits, spaces and .,&'()/-, and no dot inside a word (v2.0, e.g.), which could be an address.",
+    })
+  ),
+  limited_to: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Which accounts it can work with, when not every account of the suite can use it, such as Only for Workspace administrators. The same plain words as about.",
+    })
+  ),
+  unticked_because: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Why the page does not tick it by itself, for a service that costs the account something the person should choose, such as Off by default. Your organisation may ask for a new sign-in every day. Shown beside its name. The same plain words as about.",
+    })
+  ),
+  known_limit: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What may keep it from working though it is on, such as a provider that refuses it beside other access. Shown in the list and on every account that has it on. The same plain words as about.",
+    })
+  ),
   opt_in: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
@@ -1242,6 +1266,18 @@ export const Account = Schema.Struct({
   services: Schema.Array(ServiceId).annotate({
     description: "The services turned on for this account.",
   }),
+  left_out: Schema.optionalKey(
+    Schema.Array(ServiceId).annotate({
+      description:
+        "Services of the suite the person chose to leave out for this account. They are off on purpose, not missing.",
+    })
+  ),
+  withheld: Schema.optionalKey(
+    Schema.Array(ServiceId).annotate({
+      description:
+        "Services a sign-in asked for whose access was not granted at the provider, so they are off.",
+    })
+  ),
   sign_in_url: Schema.String.annotate({
     description: "The link a person opens to sign this account in again.",
   }),
@@ -1827,6 +1863,16 @@ export const listServices = defineFunction({
           })
         ),
         name: Schema.String,
+        about: Service.fields.about,
+        limited_to: Service.fields.limited_to,
+        known_limit: Service.fields.known_limit,
+        unticked_because: Service.fields.unticked_because,
+        sends_to: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For an OAuth service of a suite: a host outside the provider's own domains the account's token would be sent to. The page does not tick such a service by itself.",
+          })
+        ),
         owner: Schema.optionalKey(
           Schema.String.annotate({
             description:
@@ -2169,6 +2215,22 @@ const ConsoleAddress = Schema.String.check(Schema.isMaxLength(2048)).annotate({
     "The address of the console the sign-in is started in. When whoever runs the engine listed it (CONNECT_CONSOLE_URLS), the sign-in's tab goes back there; otherwise it is ignored and the sign-in ends on connect's own page.",
 });
 
+/** What a person ticked and left out on the page, for a suite with several services. */
+const SignInChoice = {
+  services: Schema.optionalKey(
+    Schema.Array(ServiceId).check(Schema.isMaxLength(64)).annotate({
+      description:
+        "Every service of the suite to ask for in this one sign-in, beside those the account already has on. Left out, only service.",
+    })
+  ),
+  left_out: Schema.optionalKey(
+    Schema.Array(ServiceId).check(Schema.isMaxLength(64)).annotate({
+      description:
+        "The services the person left out for this account, kept once the sign-in finishes. Absent, what was left out before stays so.",
+    })
+  ),
+};
+
 export const signIn = defineFunction({
   description:
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
@@ -2230,6 +2292,7 @@ export const signInTab = defineFunction({
   id: "connect::accounts::sign-in-tab",
   input: Schema.Struct({
     ...SignInInput.fields,
+    ...SignInChoice,
     confirm: Schema.optionalKey(Schema.String),
     console: Schema.optionalKey(ConsoleAddress),
     replace: Schema.optionalKey(ConsentId),
@@ -3454,6 +3517,22 @@ export const labelAccount = defineFunction({
   output: Account,
 });
 
+export const leaveOutServices = defineFunction({
+  description:
+    "Keeps which of a suite's services the person leaves out for one account, replacing what was left out before. It turns nothing on or off: a service that is on stays on.",
+  error: Schema.Union([UnknownService, AccountNotFound]),
+  id: "connect::accounts::leave-out",
+  // Only the Connections page: another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    account: AccountLabel,
+    left_out: Schema.Array(ServiceId).check(Schema.isMaxLength(64)),
+    service: ServiceId,
+  }),
+  output: Account,
+});
+
 /** A client's name as the person gives it: connect's name rules. */
 const ClientName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9 .&'+()-]{1,48}$/u),
@@ -3910,6 +3989,7 @@ export const signInHereFn = defineFunction({
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::sign-in-here",
   input: Schema.Struct({
+    ...SignInChoice,
     confirm: Schema.optionalKey(Schema.String),
     account: Schema.optionalKey(AccountLabel),
     client_ref: Schema.optionalKey(
@@ -3978,6 +4058,12 @@ export const signInHereFn = defineFunction({
  */
 export const SignInEnded = Schema.Struct({
   redirect_mismatch: Schema.optionalKey(Schema.Literal(true)),
+  not_completed: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The service sent the person back without completing the sign-in, as it does when it refuses what was asked for. Absent when connect ended it, such as for an account connected already.",
+    })
+  ),
   account: AccountLabel,
   outcome: Schema.Literals(["declined", "failed"]).annotate({
     description:

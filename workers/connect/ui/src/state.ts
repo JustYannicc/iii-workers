@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry, getResult } from "effect/reactivity/AtomRegistry";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
   action,
@@ -30,6 +31,7 @@ import {
   checkImport,
   importAccount,
   labelAccount,
+  leaveOutServices,
   linkKey,
   linkNewKey,
   addClient,
@@ -74,6 +76,7 @@ import {
 import { identityName } from "./account-name.ts";
 import { agentRevoked } from "./agents.ts";
 import { untilEnded } from "./attempt-state.ts";
+import { askedSeveral } from "./choices.ts";
 import { vouched, withNext } from "./declared.ts";
 import {
   attemptWords,
@@ -128,6 +131,8 @@ import type {
   Action,
   AppInput,
   Mutable,
+  ProviderReview,
+  SignInInput,
   Snapshot,
   SuiteRow,
 } from "./suites.ts";
@@ -175,6 +180,7 @@ export const CHANGES = [
   setDefaultAccount,
   renameAccount,
   labelAccount,
+  leaveOutServices,
   removeAccount,
   importAccount,
   registerService,
@@ -621,6 +627,51 @@ const endedEarly = Atom.make<Readonly<Record<string, Ending>>>({}).pipe(
 /** How many early endings are kept, the newest. */
 const EARLY_KEPT = 20;
 
+/** A suite's last sign-in for several services, and whether it ended as a refusal would. */
+export interface Asked {
+  readonly input: SignInInput;
+  readonly refused: boolean;
+}
+
+/**
+ * The last sign-in for several services of each suite, until another starts, it connects, or its
+ * account is renamed, removed or given another choice: trying again starts from its ticks, and only one that ended as a provider's
+ * refusal would is offered with less.
+ */
+export const askedLast = Atom.make<ReadonlyMap<string, Asked>>(new Map()).pipe(
+  Atom.keepAlive
+);
+
+type AskedBySuite = Atom.Type<typeof askedLast>;
+
+const withoutAsked = (before: AskedBySuite, suite: string): AskedBySuite =>
+  new Map([...before].filter(([id]) => id !== suite));
+
+const markRefused = (before: AskedBySuite, suite: string): AskedBySuite => {
+  const had = before.get(suite);
+  return had === undefined
+    ? before
+    : new Map(before).set(suite, { ...had, refused: true });
+};
+
+/** The endings that leave a provider's refusal possible: it may show its own page for one. */
+const MAYBE_REFUSED = new Set(["sign-in.expired", "sign-in.not-completed"]);
+
+/**
+ * Whether a sign-in's account has any service on that it asked for. It asks only for services that
+ * were off, so one that is on now came with it.
+ */
+const cameOn = (asked: SignInInput, account: string | undefined) =>
+  call(accountsForPage, {}, READ).pipe(
+    Effect.map(({ accounts }) =>
+      accounts.some(
+        (each) =>
+          each.account === (asked.account ?? account) &&
+          asked.services?.some((id) => each.services?.includes(id)) === true
+      )
+    )
+  );
+
 /** How ending a suite's attempt in iii's browser reads and writes atoms: a registry, or an atom's get. */
 interface Reach {
   readonly read: <A>(atom: Atom.Atom<A>) => A;
@@ -635,13 +686,18 @@ const endHere = (
   { read, write }: Reach,
   suite: string,
   name: string,
-  how: Ending
+  how: Ending,
+  /** The provider sent it back unfinished, as it does when it refuses what was asked for. */
+  refused: boolean
 ) => {
   const { [suite]: _ended, ...otherTabs } = read(hereTabs);
   write(hereTabs, otherTabs);
   write(waitState, { suite, type: "stop" });
   write(problems, { ...read(problems), [suite]: signInEndedWords(name, how) });
   write(hereFallback, { ...read(hereFallback), [suite]: true });
+  if (refused) {
+    write(askedLast, markRefused(read(askedLast), suite));
+  }
 };
 
 /**
@@ -678,7 +734,8 @@ const signInEndings = consoleRuntime.atom((get) =>
             },
             suite,
             wait.name,
-            ended.outcome
+            ended.outcome,
+            ended.not_completed === true
           );
           return;
         }
@@ -693,6 +750,40 @@ const signInEndings = consoleRuntime.atom((get) =>
     )
   )
 );
+
+/**
+ * Connect no longer knows a sign-in for several services: it ran out, or finished long enough ago.
+ * The account says which. False while it cannot be read, or once another took its place: then
+ * nothing is said here.
+ */
+const forgotten = ({ read, write }: Reach, wait: Waiting) =>
+  Effect.gen(function* told() {
+    const { suite, name } = wait;
+    const asked = read(askedLast).get(suite)?.input;
+    if (asked === undefined) {
+      return false;
+    }
+    const connected = yield* cameOn(asked, wait.account).pipe(Effect.option);
+    if (
+      Option.isNone(connected) ||
+      !read(currentWaits).waiting.includes(wait)
+    ) {
+      return false;
+    }
+    if (connected.value) {
+      write(askedLast, withoutAsked(read(askedLast), suite));
+      return true;
+    }
+    // A provider that refuses on its own page sends nobody back: it only runs out.
+    write(askedLast, markRefused(read(askedLast), suite));
+    const message = attemptWords("sign-in.expired", name);
+    write(problems, { ...read(problems), [suite]: message });
+    if (read(hereTabs)[suite] !== undefined) {
+      write(hereFallback, { ...read(hereFallback), [suite]: true });
+    }
+    write(announcement, nextAnnouncement(read(announcement), message));
+    return true;
+  });
 
 // One read at a time for this exact wait. Changing the list keeps other rows' polls
 // alive. A late answer after Stop or Try again has no row to update.
@@ -715,7 +806,26 @@ const followAttempt = Atom.family((attempt: string) =>
         if (!get.once(currentWaits).waiting.includes(wait)) {
           return;
         }
+        if (answer.state === "gone") {
+          yield* forgotten(
+            {
+              read: (atom) => get.once(atom),
+              write: (atom, value) => {
+                get.set(atom, value);
+              },
+            },
+            wait
+          );
+          get.refresh(snapshot);
+          // Another sign-in may have started while the account was read: its wait is not this one's.
+          if (!get.once(currentWaits).waiting.includes(wait)) {
+            return;
+          }
+        }
         if (answer.state === "failed") {
+          if (MAYBE_REFUSED.has(answer.reason.key)) {
+            get.set(askedLast, markRefused(get.once(askedLast), suite));
+          }
           if (wait.inBrowser !== undefined) {
             get.set(waitState, { type: "continued", wait });
           }
@@ -734,6 +844,7 @@ const followAttempt = Atom.family((attempt: string) =>
           );
         }
         if (answer.state === "done") {
+          get.set(askedLast, withoutAsked(get.once(askedLast), suite));
           if (wait.registration !== undefined) {
             rememberConfirmation(wait.registration);
           }
@@ -786,6 +897,33 @@ const signInOutcomes = Atom.make((get) => {
       get.mount(followAttempt(wait.attempt));
     }
   }
+});
+
+const decodeAsked = Schema.decodeUnknownOption(
+  Schema.fromJsonString(signInTab.input)
+);
+
+/**
+ * Where the sign-in a checklist amounts to would go, by the input as JSON: what connect answers
+ * before anything is confirmed. Nothing for no input, while it is asked, or when connect refuses;
+ * the button then asks again and says why.
+ */
+export const signInReview = Atom.family((asked: string) => {
+  const input = Option.getOrUndefined(decodeAsked(asked));
+  const none: ProviderReview | undefined = undefined;
+  if (input === undefined) {
+    return Atom.make(none);
+  }
+  // Asked once the choice rests: one tick or letter more takes this one's place.
+  const answer = Effect.sleep("300 millis").pipe(
+    Effect.andThen(call(signInTab, input, { timeout: SIGN_IN_TIMEOUT })),
+    Effect.map((given) => ("confirm" in given ? given : none)),
+    Effect.orElseSucceed(() => none)
+  );
+  return consoleRuntime.atom(answer).pipe(
+    Atom.map((read) => (AsyncResult.isSuccess(read) ? read.value : none)),
+    Atom.setIdleTTL(0)
+  );
 });
 
 /**
@@ -909,7 +1047,8 @@ const signInHerePanel = (
         },
         suite.id,
         suite.name,
-        early
+        early,
+        false
       );
       return Option.none<HereOpened>();
     }
@@ -938,14 +1077,36 @@ const expireAfter = (
     yield* Effect.sleep(Math.max(0, until - Date.now()));
     // Only this attempt's: a later click on the suite, of any kind, has taken its place.
     const ours = registry.get(hereTabs)[suite.id] === tab;
-    const still = registry
+    const wait = registry
       .get(waitState)
-      .waiting.some(
+      .waiting.find(
         (each) => each.suite === suite.id && each.account === account
       );
-    if (!(ours && still)) {
+    if (!ours || wait === undefined) {
       return;
     }
+    // It may have finished while this page slept: then the account has what it asked for.
+    if (registry.get(askedLast).has(suite.id)) {
+      const told = yield* forgotten(
+        {
+          read: (atom) => registry.get(atom),
+          write: (atom, value) => {
+            registry.set(atom, value);
+          },
+        },
+        wait
+      );
+      if (!registry.get(waitState).waiting.includes(wait)) {
+        return;
+      }
+      registry.refresh(snapshot);
+      if (told) {
+        registry.set(waitState, { suite: suite.id, type: "stop" });
+        return;
+      }
+    }
+    // Its time is up, whether or not the account could be read.
+    registry.set(askedLast, markRefused(registry.get(askedLast), suite.id));
     registry.set(waitState, { suite: suite.id, type: "stop" });
     registry.set(problems, {
       ...registry.get(problems),
@@ -974,6 +1135,17 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         return;
       }
       registry.set(opening, [...registry.get(opening), suite.id]);
+      const several = askedSeveral(clicked);
+      const askedBefore = withoutAsked(registry.get(askedLast), suite.id);
+      registry.set(
+        askedLast,
+        several === undefined
+          ? askedBefore
+          : new Map(askedBefore).set(suite.id, {
+              input: several,
+              refused: false,
+            })
+      );
       // A new click replaces whatever sign-in of the suite was waiting in iii's browser.
       const { [suite.id]: _earlier, ...otherTabs } = registry.get(hereTabs);
       registry.set(hereTabs, otherTabs);
@@ -1805,6 +1977,16 @@ export interface AccountAt {
 export const personOf = (suite: SuiteRow, who: string): string =>
   who.trim() === "" ? `the ${suite.name} account` : who;
 
+/** Forgets a suite's last sign-in for several services when it was for this account. */
+const forgetAsked = (suite: SuiteRow, account: string) =>
+  Effect.gen(function* forgetting() {
+    const registry = yield* AtomRegistry;
+    const before = registry.get(askedLast);
+    if (before.get(suite.id)?.input.account === account) {
+      registry.set(askedLast, withoutAsked(before, suite.id));
+    }
+  });
+
 /** Makes one account the suite's default (connect::accounts::set-default). */
 export const makeDefault = consoleRuntime.fn<AccountAt>()(
   ({ account, suite, who }) =>
@@ -1831,8 +2013,32 @@ export const renameHere = consoleRuntime.fn<
         renameAccount,
         { account, service: suite.id, to },
         { timeout: WRITE_TIMEOUT }
+      ).pipe(
+        // One remembered under the new name was for an account that never came to be.
+        Effect.tap(() => forgetAsked(suite, account)),
+        Effect.tap(() => forgetAsked(suite, to))
       ),
       `The ${suite.name} account is now called ${to}.`
+    ),
+  { concurrent: true }
+);
+
+/** Keeps which services an account leaves out (connect::accounts::leave-out). */
+export const leaveOutHere = consoleRuntime.fn<
+  AccountAt & { readonly leftOut: readonly string[] }
+>()(
+  ({ account, leftOut, suite, who }) =>
+    forSuite(
+      suite,
+      call(
+        leaveOutServices,
+        { account, left_out: [...leftOut], service: suite.id },
+        { timeout: WRITE_TIMEOUT }
+      ).pipe(
+        // What the account leaves out now counts, not the ticks of its sign-in that failed.
+        Effect.tap(() => forgetAsked(suite, account))
+      ),
+      `The services of ${personOf(suite, who)} are saved.`
     ),
   { concurrent: true }
 );
@@ -1872,7 +2078,7 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
         removeAccount,
         { account, service: suite.id },
         { timeout: REMOVE_TIMEOUT }
-      ),
+      ).pipe(Effect.tap(() => forgetAsked(suite, account))),
       `${suite.name} (${personOf(suite, who)}) is removed.`
     ),
   { concurrent: true }

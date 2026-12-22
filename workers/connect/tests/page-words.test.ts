@@ -254,6 +254,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "services.authorization-params",
       "services.bad-name",
       "services.bad-suite-name",
+      "services.words",
       "services.basic-no-name",
       "services.center-host",
       "services.center-identity",

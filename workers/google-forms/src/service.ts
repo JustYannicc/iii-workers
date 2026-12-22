@@ -5,6 +5,7 @@ import { defineService, suites } from "connect/service";
 
 export const service = defineService(
   suites.google({
+    about: "Make forms and read their answers",
     base_url: "https://forms.googleapis.com",
     id: "google-forms",
     name: "Google Forms",

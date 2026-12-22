@@ -1,0 +1,473 @@
+// @vitest-environment happy-dom
+// The checklist on the Connections page, pressed as a person would: what it shows, the one
+// sign-in it starts, and what an account that has only some of the services offers.
+import assert from "node:assert/strict";
+
+import { Schema } from "effect";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { act } from "react";
+import { beforeEach, test, vi } from "vitest";
+
+import {
+  canSignInHereFn,
+  leaveOutServices,
+  signInEnded,
+  signInHereFn,
+  signInTab,
+} from "../../src/contracts.ts";
+import { sample } from "../../ui/fixtures/sample.ts";
+import {
+  confirmationFor,
+  rememberConfirmation,
+} from "../../ui/src/redirect-confirmation.ts";
+import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
+import { answers } from "../service-answers.ts";
+import { mountConnections } from "./connections-page.ts";
+
+const address = "https://accounts.google.com";
+const callback = "https://auth.example.com/connect/callback";
+beforeEach(() => {
+  sessionStorage.clear();
+});
+
+const entry = (
+  id: string,
+  name: string,
+  more: Partial<ServiceEntry> = {}
+): ServiceEntry => ({
+  accounts: [],
+  id,
+  name,
+  sign_in_url: `https://engine.example.com/connect/start?service=${id}`,
+  suite: "google",
+  suite_name: "Google",
+  takes: "sign_in",
+  ...more,
+});
+const SERVICES = [
+  entry("gmail", "Gmail", { about: "Read and send mail" }),
+  entry("google-admin", "Google Admin", {
+    limited_to: "Only for Workspace administrators",
+  }),
+  entry("google-drive", "Google Drive"),
+];
+const [, main] = sample.accounts;
+const account = (more: Partial<Account>): Account => {
+  assert.ok(main);
+  return { ...main, services: ["gmail"], ...more };
+};
+
+const sheet = () => {
+  const found = document.querySelector<HTMLElement>('[role="dialog"]');
+  assert.ok(found, "the checklist is open");
+  return found;
+};
+
+/** The sheet's checkbox called `name`. */
+const box = (name: string) => {
+  const label = [...sheet().querySelectorAll("label")].find(
+    (each) => each.textContent === name
+  );
+  const input = sheet().querySelector<HTMLInputElement>(
+    `[id="${label?.htmlFor ?? ""}"]`
+  );
+  assert.ok(input, name);
+  return input;
+};
+
+const boxes = () =>
+  [...sheet().querySelectorAll("label")].flatMap(({ textContent }) => {
+    const { checked, disabled, type } = box(textContent);
+    const state = checked ? "ticked" : "unticked";
+    return type === "checkbox"
+      ? [`${textContent}: ${state}${disabled ? ", fixed" : ""}`]
+      : [];
+  });
+
+/**
+ * The page over a Connect whose sign-ins open in iii's browser, so what each asks for is a call
+ * the test can read. The tab of a person's own is provider-tab.test.ts's.
+ */
+const mount = async (accounts: readonly Account[] = []) => {
+  const now = { callback, client: "Google" };
+  const inPanel: (typeof signInHereFn.input.Type)[] = [];
+  const reviewed: (readonly string[] | undefined)[] = [];
+  const other = answers([]);
+  const client = fakeConsole((id, payload) => {
+    switch (id) {
+      case "connect::accounts::list": {
+        return { accounts };
+      }
+      case "connect::clients::list": {
+        return { clients: sample.clients.slice(0, 1) };
+      }
+      case "connect::services::list": {
+        return { services: SERVICES };
+      }
+      case "connect::accounts::attempt": {
+        return { service: "gmail", state: "waiting" };
+      }
+      case canSignInHereFn.id: {
+        return { ready: true };
+      }
+      case signInHereFn.id: {
+        inPanel.push(Schema.decodeUnknownSync(signInHereFn.input)(payload));
+        return {
+          account: "main",
+          attempt: "one-attempt",
+          expires_at: new Date(Date.now() + 600_000).toISOString(),
+          outcome: "opened",
+          tab: "tab-1",
+        };
+      }
+      case leaveOutServices.id: {
+        return accounts[0];
+      }
+      case signInTab.id: {
+        const input = Schema.decodeUnknownSync(signInTab.input)(payload);
+        reviewed.push(input.services);
+        return {
+          account: input.account ?? "main",
+          address,
+          callback: now.callback,
+          client: now.client,
+          confirm: "reviewed",
+          moves: [],
+          registration: { id: "google-app", ref: "legacy" },
+          service: input.service,
+          services: input.services ?? [],
+        };
+      }
+      default: {
+        return other(id, payload);
+      }
+    }
+  });
+  const page = await mountConnections(client, { panels: true });
+  return {
+    ...page,
+    /** Connect's word that the sign-in in the panel ended without connecting. */
+    ended: async (outcome: "declined" | "failed", notCompleted = false) => {
+      await act(async () => {
+        await client.fire(signInEnded.id, {
+          account: "main",
+          ...(notCompleted ? { not_completed: true } : undefined),
+          outcome,
+          service: "google",
+          tab: "tab-1",
+        });
+      });
+    },
+    now,
+    inPanel,
+    settled: async (text: string | RegExp) => {
+      await vi.waitFor(async () => {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        const shown = sheet().textContent;
+        assert.ok(
+          text instanceof RegExp ? text.test(shown) : shown.includes(text),
+          shown
+        );
+      });
+    },
+    /** Connect has said where the sign-in for exactly these services would go. */
+    reviewedFor: async (services: readonly string[]) => {
+      await vi.waitFor(async () => {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        assert.deepEqual(reviewed.at(-1), services);
+      });
+    },
+    shows: async (what: RegExp) => {
+      await vi.waitFor(async () => {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        assert.match(page.container.textContent, what);
+      });
+    },
+    submit: async () => {
+      await act(async () => {
+        const button = sheet().querySelector<HTMLButtonElement>(
+          'button[type="submit"]'
+        );
+        assert.ok(button);
+        button.click();
+        await Promise.resolve();
+      });
+    },
+    tick: async (name: string) => {
+      await act(async () => {
+        box(name).click();
+        await Promise.resolve();
+      });
+    },
+  };
+};
+
+test("Connect shows every service ticked, says where it goes, and one press starts one sign-in", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  assert.deepEqual(boxes(), [
+    "Gmail: ticked",
+    "Google Admin: ticked",
+    "Google Drive: ticked",
+  ]);
+  assert.match(sheet().textContent, /Read and send mail/u);
+  assert.match(sheet().textContent, /Only for Workspace administrators/u);
+  assert.deepEqual(
+    page.inPanel,
+    [],
+    "nothing starts before the person goes on"
+  );
+
+  await page.tick("Google Admin");
+  await page.settled(callback);
+  assert.match(sheet().textContent, /accounts\.google\.com/u);
+  await page.submit();
+  await vi.waitFor(() => {
+    assert.equal(page.opened.length, 1);
+  });
+  assert.deepEqual(page.inPanel, [
+    {
+      confirm: "reviewed",
+      left_out: ["google-admin"],
+      service: "gmail",
+      services: ["gmail", "google-drive"],
+    },
+  ]);
+  assert.deepEqual(page.prompts, [], "the checklist was the confirmation");
+});
+
+test("with nothing ticked the checklist says so and stays", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.tick("Gmail");
+  await page.tick("Google Admin");
+  await page.tick("Google Drive");
+  await page.submit();
+  assert.match(sheet().textContent, /Tick at least one service/u);
+  assert.deepEqual(page.inPanel, []);
+});
+
+test("an account with Gmail alone gets one button, which adds the rest in one sign-in", async () => {
+  const page = await mount([account({})]);
+  assert.doesNotMatch(page.container.textContent, /Turn on/u);
+  await page.press("Add 2 services for ada@example.com");
+  assert.deepEqual(boxes(), [
+    "Gmail: ticked, fixed",
+    "Google Admin: ticked",
+    "Google Drive: ticked",
+  ]);
+  await page.settled(callback);
+  await page.submit();
+  await vi.waitFor(() => {
+    assert.equal(page.inPanel.length, 1);
+  });
+  assert.deepEqual(page.inPanel[0], {
+    account: "main",
+    confirm: "reviewed",
+    left_out: [],
+    service: "google-admin",
+    services: ["google-admin", "google-drive"],
+  });
+});
+
+test("leaving the rest out is saved without a trip to the provider", async () => {
+  const page = await mount([account({})]);
+  await page.press("Add 2 services for ada@example.com");
+  await page.tick("Google Admin");
+  await page.tick("Google Drive");
+  await page.submit();
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      page.calls
+        .filter(({ functionId }) => functionId === leaveOutServices.id)
+        .map(({ payload }) => payload),
+      [
+        {
+          account: "main",
+          left_out: ["google-admin", "google-drive"],
+          service: "google",
+        },
+      ]
+    );
+  });
+  assert.deepEqual(page.inPanel, []);
+});
+
+test("an account whose other services were left out looks finished", async () => {
+  const page = await mount([
+    account({ left_out: ["google-admin", "google-drive"] }),
+  ]);
+  assert.doesNotMatch(
+    page.container.textContent,
+    /Add \d|Add Google|didn't grant/u
+  );
+  assert.match(page.container.textContent, /ada@example\.com/u);
+});
+
+test("what Google did not grant is named on the row beside the way to add it", async () => {
+  const page = await mount([account({ withheld: ["google-drive"] })]);
+  assert.match(
+    page.container.textContent,
+    /Google didn't grant access to Google Drive, so it is off/u
+  );
+  await page.press("Add 2 services for ada@example.com");
+  assert.equal(box("Google Drive").checked, true);
+});
+
+test("while a sign-in waits the row names the likely reason for a refusal and goes on without it in one press", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.tick("Google Drive");
+  await page.settled(callback);
+  await page.submit();
+  await page.shows(/likely reason is Google Admin/u);
+  await page.reviewedFor(["gmail"]);
+  await page.press("Go on without Google Admin");
+  await vi.waitFor(() => {
+    assert.equal(page.inPanel.length, 2);
+  });
+  assert.deepEqual(
+    page.inPanel.map(({ left_out, services }) => ({ left_out, services })),
+    [
+      { left_out: ["google-drive"], services: ["gmail", "google-admin"] },
+      { left_out: ["google-drive", "google-admin"], services: ["gmail"] },
+    ]
+  );
+  assert.deepEqual(page.prompts, []);
+});
+
+test("with no likely reason the checklist opens again with the same ticks", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.tick("Google Admin");
+  await page.settled(callback);
+  await page.submit();
+  await page.shows(/choose fewer services/u);
+  await page.press("Choose fewer services");
+  assert.deepEqual(boxes(), [
+    "Gmail: ticked",
+    "Google Admin: unticked",
+    "Google Drive: ticked",
+  ]);
+});
+
+test("the row lists what an account was granted, not everything the suite has", async () => {
+  const page = await mount([account({ withheld: ["google-drive"] })]);
+  const text = page.container.textContent;
+  // Drive is named once, as not granted; Admin nowhere.
+  assert.equal(text.match(/Google Drive/gu)?.length, 1);
+  assert.doesNotMatch(text, /Google Admin/u);
+  assert.match(text, /Gmail/u);
+});
+
+test("what changed since the refused sign-in is on the page before the press that accepts it", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.settled(callback);
+  await page.submit();
+  page.now.callback = "https://moved.example.com/connect/callback";
+  page.now.client = "Office";
+  await page.shows(/Go on without Google Admin/u);
+  await page.shows(/with the app Office/u);
+  await page.shows(/https:\/\/moved\.example\.com\/connect\/callback/u);
+});
+
+test("the address it comes back to is shown even once this tab has confirmed it before", async () => {
+  const known = confirmationFor("google", {
+    account: "main",
+    address,
+    callback,
+    client: "Google",
+    confirm: "reviewed",
+    moves: [],
+    registration: { id: "google-app", ref: "legacy" },
+    service: "gmail",
+    services: [],
+  });
+  assert.ok(known);
+  rememberConfirmation(known);
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.settled(callback);
+});
+
+test("a choice saved after a failed sign-in is what the checklist opens with", async () => {
+  const page = await mount([account({})]);
+  await page.press("Add 2 services for ada@example.com");
+  await page.settled(callback);
+  await page.submit();
+  await page.shows(/likely reason/u);
+  await page.ended("failed", true);
+  assert.doesNotMatch(page.container.textContent, /Finish in the/u);
+  assert.match(page.container.textContent, /likely reason is Google Admin/u);
+  await page.press("Add 2 services for ada@example.com");
+  assert.deepEqual(boxes().slice(1), [
+    "Google Admin: ticked",
+    "Google Drive: ticked",
+  ]);
+  await page.tick("Google Admin");
+  await page.tick("Google Drive");
+  await page.submit();
+  // Saved: nothing of the failed sign-in is offered any more.
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.doesNotMatch(page.container.textContent, /likely reason/u);
+  });
+});
+
+test("a sign-in the person declined is not called a refusal of Google's", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.settled(callback);
+  await page.submit();
+  await page.shows(/likely reason/u);
+  await page.ended("declined");
+  assert.doesNotMatch(page.container.textContent, /likely reason/u);
+});
+
+test("a sign-in connect itself ended is not called a refusal of Google's", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.settled(callback);
+  await page.submit();
+  await page.shows(/likely reason/u);
+  await page.ended("failed");
+  assert.doesNotMatch(page.container.textContent, /likely reason/u);
+  // The checklist still opens with what was ticked.
+  await page.press("Connect Google");
+  assert.equal(box("Google Admin").checked, true);
+});
+
+test("the choice of one account leaves another's waiting sign-in alone", async () => {
+  const page = await mount([
+    account({}),
+    account({
+      account: "work",
+      default: false,
+      display_name: "Work",
+      identity: { id: "u2", name: "work@example.com" },
+    }),
+  ]);
+  await page.press("Add 2 services for ada@example.com");
+  await page.settled(/for the account called main/u);
+  await page.submit();
+  await page.shows(/likely reason/u);
+  await page.press("Add 2 services for Work");
+  await page.tick("Google Admin");
+  await page.tick("Google Drive");
+  await page.submit();
+  await vi.waitFor(() => {
+    assert.ok(
+      page.calls.some(({ functionId }) => functionId === leaveOutServices.id)
+    );
+  });
+  assert.match(page.container.textContent, /likely reason/u);
+});

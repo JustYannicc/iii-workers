@@ -32,18 +32,9 @@ import {
 
 import type { Fake } from "./fake.ts";
 import { loadFakes } from "./fakes.ts";
+import { refuseSharedEngine } from "./own-engine.ts";
 
-const url = process.env.III_URL ?? "";
-const local =
-  /^wss?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(?<port>\d+)(?:\/|$)/u.exec(
-    url
-  );
-if (local === null || local.groups?.port === "49134") {
-  console.error(
-    "stand-in: set III_URL to an engine of your own on this machine, on a port other than 49134: `pnpm engine` starts one and writes it into .env. It never joins a shared engine."
-  );
-  process.exit(2);
-}
+refuseSharedEngine();
 
 const paths = process.argv.slice(2);
 if (paths.length === 0) {

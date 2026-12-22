@@ -95,6 +95,10 @@ export const reviewProvider = async (
   validateReview(review, externalHost);
   const registration = confirmationFor(suite, review);
   const askPerson = async (check: boolean) => {
+    // The checklist showed all of this beside the button the person pressed.
+    if (action.confirmed === true) {
+      return true;
+    }
     const changes = review.moves.map(
       ({ name, from, to }) => `${name} moved from ${from} to ${to}.`
     );

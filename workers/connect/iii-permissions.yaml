@@ -105,6 +105,7 @@ rules:
   # 1Password again now, which spends one of its requests, so it is the page's alone.
   - "!connect::keeper::status"
   - "!connect::accounts::label"
+  - "!connect::accounts::leave-out"
   - "!connect::accounts::check-all"
   # A person's secrets a service's requests carry: given and forgotten on the Accounts page only.
   - "!connect::inputs::*"
