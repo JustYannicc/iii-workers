@@ -201,10 +201,13 @@ export const runTeam = (
       pauseMs: config.pauseMs,
       onPause: signals?.invalidateAvailability,
       onLeaseFault: (cause) => {
+        // A previous release must still read both v1 snapshots on rollback.
+        // An uncertain release is terminal and never qualifies for restart.
+        const code = cause === "release_unconfirmed" ? "writer_defect" : cause;
         if (!recoveryStarted) {
-          initialFault ??= cause;
+          initialFault ??= code;
         }
-        signals?.fault(cause);
+        signals?.fault(code);
       },
       heartbeat,
       drainMs: config.drainMs,

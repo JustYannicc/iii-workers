@@ -302,13 +302,28 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
           !gate.isStopped() &&
           (options.pauseMs !== 10_000 || proof.fresh())
         ) {
-          const relinquish = release(token);
-          yield* reserve
-            ? runMaintenance(relinquish).pipe(
-                Effect.timeout(Math.min(reserve, renewMs)),
-                Effect.ignore
-              )
-            : relinquish.pipe(Effect.timeout(renewMs), Effect.ignore);
+          // Retire the proof while the exact owner and generation are locked.
+          // Other sessions can see expiry before this client receives COMMIT.
+          // Keep the fault latch open until the outcome is known.
+          const sql = yield* SqlClient.SqlClient;
+          const relinquish = sql.withTransaction(
+            release(token).pipe(
+              Effect.tapError((error) =>
+                recovered && error instanceof LeaseLost
+                  ? fault("lease_lost")
+                  : Effect.void
+              ),
+              Effect.andThen(() => (gate.isStopped() ? reject : proof.retire))
+            )
+          );
+          const committed = yield* runMaintenance(relinquish).pipe(
+            Effect.timeout(reserve ? Math.min(reserve, renewMs) : renewMs),
+            Effect.map(Exit.isSuccess),
+            Effect.orElseSucceed(() => false)
+          );
+          if (recovered && !committed) {
+            yield* fault("release_unconfirmed");
+          }
         }
         yield* gate.stop();
       }).pipe(Effect.provide(services), Effect.uninterruptible)

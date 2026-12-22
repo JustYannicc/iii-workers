@@ -13,6 +13,7 @@ const transient = (error: LeaseLost | SqlError.SqlError) =>
 export type LeaseFault =
   | "freshness_expired"
   | "lease_lost"
+  | "release_unconfirmed"
   | "renewal_unconfirmed"
   | "writer_defect";
 
@@ -34,8 +35,9 @@ interface Options {
 // A missed deadline blocks new work even while the driver is still cancelling.
 // Only this loop can advance the proof. Never retry a business transaction here.
 export const confirmation = (options: Options) => {
-  const { acquired, ttlMs, renewMs, pauseMs, clock, fault, stopped, end } =
-    options;
+  const { acquired, ttlMs, renewMs, pauseMs, clock, fault, end } = options;
+  let retiring = false;
+  const stopped = () => retiring || options.stopped();
   const now = () => clock.monotonicTimeNanosUnsafe();
   const lifetime = BigInt(ttlMs - renewMs) * nanos;
   const interval = BigInt(renewMs) * nanos;
@@ -79,7 +81,11 @@ export const confirmation = (options: Options) => {
     remaining() > 0 &&
     (!pauseMs || (!suspended && now() < due()));
   const expired = fault("freshness_expired");
-  const lost = fault("lease_lost");
+  // A renewal or check queued behind our release sees the expired row.
+  // Only the matching UPDATE under the row lock can retire this proof.
+  const lost = Effect.suspend(() =>
+    retiring ? Effect.void : fault("lease_lost")
+  );
   // An unavailable identity read can precede the first missed heartbeat.
   // Waiting for a new proof must not suspend unrelated traffic.
   const waitForProof = (next: boolean) =>
@@ -227,6 +233,11 @@ export const confirmation = (options: Options) => {
     next: waitForProof(true),
     ready,
     shared,
+    retire: Effect.sync(() => {
+      retiring = true;
+      publish();
+      notify();
+    }),
     close: () => {
       if (shared) {
         Atomics.store(shared, 0, 0n);

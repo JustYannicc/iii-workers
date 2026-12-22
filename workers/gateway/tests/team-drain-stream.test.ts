@@ -12,10 +12,12 @@ import { test } from "vitest";
 import { usageMaintenance } from "../src/team/managed-recovery.ts";
 import { openOutbox } from "../src/team/outbox.ts";
 import { parseInference } from "../src/team/request.ts";
+import { WriterSignals } from "../src/team/writer-signals.ts";
 import { accessKey, owner } from "./team-managed-owner.ts";
 import { postgres } from "./team-postgres.ts";
 import { proxySocket } from "./team-takeover.ts";
 import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
+import { collectSignals } from "./writer-signals.ts";
 
 test("a planned cut delivers the interrupted stream before releasing the lease", async () => {
   await Effect.runPromise(
@@ -23,7 +25,10 @@ test("a planned cut delivers the interrupted stream before releasing the lease",
       const sql = yield* SqlClient.SqlClient;
       const config = configFor(yield* directory);
       const proxy = yield* proxySocket(config);
-      const first = yield* owner(config, yield* vaultFixture, 1);
+      const { signals, faults } = collectSignals();
+      const first = yield* owner(config, yield* vaultFixture, 1).pipe(
+        Effect.provideService(WriterSignals, signals)
+      );
       const { signal } = new AbortController();
       const session = yield* Effect.promise(
         async () => await first.door.authorize(accessKey(), signal)
@@ -69,6 +74,7 @@ test("a planned cut delivers the interrupted stream before releasing the lease",
         [{ ...pending[0], status: "interrupted", input: null, output: null }]
       );
       assert.deepEqual(proxy.attempts, ["one"]);
+      assert.deepEqual(faults, []);
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
 });
