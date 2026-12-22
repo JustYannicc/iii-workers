@@ -56,16 +56,26 @@ export const read = (key: string) =>
     return { row, save };
   });
 
-// The Gateway is the sole owner of these keys. A marker outside the live
-// set is either from a previous process or a turn whose final write failed.
-export const recover = (row: typeof Row.Type, live: ReadonlySet<string>) => {
+export interface Reservations {
+  readonly live: Set<string>;
+  readonly finished: Map<string, "release" | SavedCharge>;
+  nextId: string;
+}
+
+// One Gateway owns these keys. Ignore unacknowledged admissions and
+// cancelled reservations. Only a marker still present can add a charge.
+export const recover = (
+  row: typeof Row.Type,
+  { live, finished, nextId }: Reservations
+) => {
   let { tally } = row;
   const pending = [];
   for (const marker of row.pending) {
+    const outcome = finished.get(marker.id);
     if (live.has(marker.id)) {
       pending.push(marker);
-    } else {
-      tally = addTurn(tally, marker.charge ?? unknownCharge);
+    } else if (marker.id !== nextId && outcome !== "release") {
+      tally = addTurn(tally, outcome ?? marker.charge ?? unknownCharge);
     }
   }
   return { day: row.day, pending, tally };

@@ -7,7 +7,7 @@ import type { CapSummary } from "./cap-contract.ts";
 import { turnPrices } from "./cap-prices.ts";
 import type { UsageBound } from "./cap-request.ts";
 import { keyOf, read, recover, unavailable, updateMarker } from "./cap-row.ts";
-import type { MarkerUpdate } from "./cap-row.ts";
+import type { MarkerUpdate, Reservations } from "./cap-row.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import { chargeOf, emptyTally, reached, splitSpend } from "./cap-tally.ts";
 import type { SavedCharge } from "./cap-tally.ts";
@@ -72,10 +72,9 @@ export const capSummary = (cap: KeyCap) =>
     )
   );
 
-interface Activity {
+interface Activity extends Reservations {
   readonly lock: Semaphore.Semaphore;
   day: string;
-  readonly live: Set<string>;
 }
 
 // Called under the key's lock. If a turn is admitted, its reservation and
@@ -86,6 +85,7 @@ const prepare = (cap: KeyCap, activity: Activity) =>
     const { day, missing, now, save } = current;
     if (activity.day !== day) {
       activity.live.clear();
+      activity.finished.clear();
       activity.day = "";
     } else if (missing) {
       return yield* Effect.fail(unavailable);
@@ -93,13 +93,25 @@ const prepare = (cap: KeyCap, activity: Activity) =>
     if (!missing) {
       activity.day = day;
     }
-    const row = recover(current, activity.live);
+    const row = recover(current, activity);
     if (row.pending.length !== activity.live.size) {
       return yield* Effect.fail(unavailable);
     }
+    // Clear outcomes only after the row reflects them. A lost reply
+    // leaves nothing to reapply if the marker is already gone.
+    const persist = (next: typeof row) =>
+      save(next).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            activity.finished.clear();
+          })
+        )
+      );
     const repair =
-      row.pending.length === current.pending.length ? Effect.void : save(row);
-    return { row, now, save, repair };
+      row.pending.length === current.pending.length
+        ? Effect.void
+        : persist(row);
+    return { row, now, save: persist, repair };
   });
 
 export const makeCaps = Effect.gen(function* makeCaps() {
@@ -110,6 +122,8 @@ export const makeCaps = Effect.gen(function* makeCaps() {
       lock: Semaphore.makeUnsafe(1),
       day: "",
       live: new Set<string>(),
+      finished: new Map<string, "release" | SavedCharge>(),
+      nextId: randomUUID(),
     };
     active.set(key, activity);
     return activity;
@@ -144,10 +158,13 @@ export const makeCaps = Effect.gen(function* makeCaps() {
 
       // Keep the deadline for older readers. Age alone cannot settle a live turn.
       const { streamTotalMinutes } = yield* settings.get;
-      const id = randomUUID();
+      // Reuse this id until the write is acknowledged. While it is still
+      // nextId, no request with this reservation has reached the proxy.
+      const id = activity.nextId;
       const expiresAt = now + (streamTotalMinutes + 3) * 60_000;
       yield* save({ day, tally, pending: [...pending, { id, expiresAt }] });
       activity.day = day;
+      activity.nextId = randomUUID();
       activity.live.add(id);
 
       const update = (action: MarkerUpdate) =>
@@ -155,10 +172,15 @@ export const makeCaps = Effect.gen(function* makeCaps() {
           if (activity.day !== day) {
             return;
           }
-          yield* updateMarker(key, day, id, action);
           if (action === "release" || "commit" in action) {
             activity.live.delete(id);
+            activity.finished.set(
+              id,
+              action === "release" ? action : action.commit
+            );
           }
+          yield* updateMarker(key, day, id, action);
+          activity.finished.delete(id);
         }).pipe(Semaphore.withPermit(activity.lock));
 
       const checkpoint = (charge: SavedCharge) =>
