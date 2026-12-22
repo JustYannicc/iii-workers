@@ -409,8 +409,8 @@ const succeeded = (status: number) =>
   status >= SUCCESS && status < PAST_SUCCESS;
 
 /**
- * Forgets a `once` input a request carried. A value the person gave since stays; one the store
- * cannot say is only taken off the account, so it is never sent twice.
+ * Forgets a `once` input a request carried, so it is never sent twice. A value the person gave
+ * since stays.
  */
 const forgetSent = Effect.fnUntraced(function* forgetSent(
   service: Service,
@@ -425,9 +425,8 @@ const forgetSent = Effect.fnUntraced(function* forgetSent(
   if (Option.exists(held, (value) => Redacted.value(value) !== sent)) {
     return;
   }
-  if (Option.isSome(held)) {
-    yield* store.remove(kept).pipe(Effect.ignore);
-  }
+  // Deleted too when it could not be read: off the account, nothing would delete it later.
+  yield* store.remove(kept).pipe(Effect.ignore);
   yield* updateAccount(account, (current) => ({
     ...current,
     inputs: (current.inputs ?? []).filter(

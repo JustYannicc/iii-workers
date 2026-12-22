@@ -408,6 +408,72 @@ test("a new value given while the one used once was on its way is kept", async (
   );
 });
 
+test("an input used once is deleted though the store cannot read it back", async () => {
+  const { made, run } = world();
+  const name = inputSecret("tasks", "main", "code");
+  const seen = await run(
+    Effect.gen(function* unreadable() {
+      yield* give("code", "the-first-code-01234");
+      yield* codeSent(Effect.sync(() => made.refuseReads.add(name)));
+      return yield* record;
+    })
+  );
+  assert.deepEqual(seen.inputs, []);
+  assert.equal(made.secrets.has(name), false);
+});
+
+/** An answer that brings a secret the certificate is kept as, once `meanwhile` is done. */
+const captured = <A, E, R>(meanwhile: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* brought() {
+    const before = yield* record;
+    yield* meanwhile;
+    return yield* afterAnswer(
+      {
+        ...tasks,
+        api: {
+          ...tasks.api,
+          captures: [
+            { field: "token", input: "certificate", path: "/api/mint" },
+          ],
+        },
+      },
+      before,
+      "/api/mint",
+      { body: { token: "brought-0123456789" }, status: 200 },
+      []
+    );
+  });
+
+test("a secret an answer brings is kept under a renamed account's new name", async () => {
+  const { made, run } = world();
+  const body = await run(captured(rename));
+  assert.deepEqual(body, { token: CERTIFICATE });
+  assert.equal(
+    made.secrets.get(inputSecret("tasks", "home", "certificate")),
+    "brought-0123456789"
+  );
+  assert.equal(
+    made.secrets.has(inputSecret("tasks", "main", "certificate")),
+    false
+  );
+});
+
+test("a secret an answer brings for an account removed meanwhile is blanked and kept nowhere", async () => {
+  const { made, run } = world();
+  const body = await run(
+    captured(
+      Effect.sync(() => {
+        made.changeAccount("tasks", "main", (): undefined => undefined);
+      })
+    )
+  );
+  assert.deepEqual(body, { token: CERTIFICATE });
+  assert.equal(
+    made.secrets.has(inputSecret("tasks", "main", "certificate")),
+    false
+  );
+});
+
 test("not now stops asking and deletes nothing that is given", async () => {
   const { made, run } = world();
   const name = inputSecret("tasks", "main", "certificate");
