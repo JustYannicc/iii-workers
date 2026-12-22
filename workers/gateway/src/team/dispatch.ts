@@ -135,6 +135,19 @@ const recordDenial = (
   );
 };
 
+type Attempted = Effect.Success<ReturnType<typeof send>>;
+
+// The other account can run out before its own send. No provider refused
+// anything then, so the caller keeps the sidecar's answer and its wait.
+const keepRefusal = (first: Attempted, second: Attempted): Attempted =>
+  first.outcome.kind === "rejected" &&
+  first.outcome.unsent === true &&
+  first.failure !== undefined &&
+  second.outcome.kind === "never_dispatched" &&
+  second.failure?.code === "capacity"
+    ? { ...second, failure: first.failure }
+    : second;
+
 const dispatch = (
   services: Services,
   principal: Principal,
@@ -393,7 +406,7 @@ const dispatch = (
         // Keep the first throttle for the caller. Settle the new ticket
         // according to what actually happened on this attempt.
         throttle = result.failure;
-        result = yield* attempt(ticket);
+        result = keepRefusal(first, yield* attempt(ticket));
       }
       const inventoryFailure = result.failure?.code === "inventory_unavailable";
       const withoutUsage = () =>

@@ -48,6 +48,8 @@ interface Controls {
   readonly refusal?: (account: string) => Record<string, string> | undefined;
   /** Whether this account's next inventory row has no usable reading. */
   readonly unreadable?: (account: string) => boolean;
+  /** Whether this account's next inventory row has no five-hour quota left. */
+  readonly exhausted?: (account: string) => boolean;
 }
 
 // A sidecar stand-in with one healthy Claude subscription per account. Every
@@ -57,7 +59,7 @@ interface Controls {
 // request in flight is read at each inventory read and at the inference.
 export const sidecar = (
   config: TeamConfig,
-  { checking, beforeInventory, refusal, unreadable }: Controls
+  { checking, beforeInventory, refusal, unreadable, exhausted }: Controls
 ) =>
   Effect.gen(function* listen() {
     const sql = yield* SqlClient.SqlClient;
@@ -74,7 +76,8 @@ export const sidecar = (
     const observedAt = Date.now() - 100;
     const reading = (account: string) => {
       const larger = checking?.() === true && account === "two";
-      const row = route(sonnet, account, [], larger ? 10_000 : 9000);
+      const zeros = exhausted?.(account) === true ? [0] : [];
+      const row = route(sonnet, account, zeros, larger ? 10_000 : 9000);
       if (unreadable?.(account) === true) {
         return { ...row, healthy: false, observedAt: 0, windows: [] };
       }
