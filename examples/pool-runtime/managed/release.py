@@ -125,6 +125,7 @@ def stage(args):
             "automaticWriterRestart": True,
             "managedSocketStatusProducer": 1,
             "engineTracePolicy": "off-v1",
+            "managedGateway": True,
         }))
         checksum = fingerprint(root)
         root.rename(args.output)

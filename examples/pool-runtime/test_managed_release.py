@@ -125,11 +125,13 @@ class Release(unittest.TestCase):
                                 cwd=directory, capture_output=True, check=True)
         self.assertIn(b"--limits", result.stdout)
         self.assertIn(b"--snapshot-only", result.stdout)
-        self.assertEqual(json.dumps(installed.read_json(directory / "release.json")["managedSocketStatusProducer"]), "1")
-        self.assertEqual(installed.read_json(directory / "release.json")["engineTracePolicy"], "off-v1")
+        manifest = installed.read_json(directory / "release.json")
+        self.assertEqual(json.dumps(manifest["managedSocketStatusProducer"]), "1")
+        self.assertEqual(manifest["engineTracePolicy"], "off-v1")
+        self.assertIs(manifest.get("managedGateway"), True)
         self.assertTrue((directory / "managed/trace_policy.py").is_file())
         self.assertTrue((directory / "managed/trace_admission.py").is_file())
-        return installed.read_json(directory / "release.json")["images"]
+        return manifest["images"]
 
     def test_installed_launcher_loads_its_own_serving_checks(self):
         self.publish("c")
