@@ -1,0 +1,230 @@
+"""Run the installed ordinary Gateway on the actual pool engine and writer socket."""
+import http.client
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import time
+
+from build import run
+import database
+import fixtures
+import gateway
+import host_observer
+import observe
+import routes
+import sampling
+import trace_checks
+
+HISTORY = host_observer.OPERATOR / "front.json"
+
+
+def snapshot(token):
+    if HISTORY.is_file():
+        value = json.loads(HISTORY.read_bytes())
+        if value["generation"] == token:
+            return value
+    return None
+
+
+def wait_front(child, token, *, phase="serving"):
+    end = time.monotonic() + 95
+    while time.monotonic() < end:
+        assert child.poll() is None
+        state = snapshot(token)
+        if state:
+            last = state["history"][-1]["phase"]
+            if last == phase:
+                return state
+            if last in ("retired", "blocked"):
+                print("Gateway stopped early", state["firstAlarm"], last)
+                break
+        time.sleep(0.1)
+    raise AssertionError("No expected Gateway state")
+
+
+def private_only(project, child, token):
+    wait_front(child, token, phase="checking")
+    members = observe.processes(project)
+    assert set(members) == {*observe.IDENTITIES, "gateway"}
+    engine = members["engine"]
+    assert engine["HostConfig"]["PortBindings"] == {
+        "8317/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18317"}]}
+    for network in engine["NetworkSettings"]["Networks"].values():
+        for address in ("127.0.0.1", network["IPAddress"]):
+            for port in (39869, 39874):
+                with socket.socket() as probe:
+                    probe.settimeout(1)
+                    assert probe.connect_ex((address, port)) != 0
+    probe = "fetch('http://127.0.0.1:8317/readyz').then(async r=>console.log(r.status,(await r.json()).ready))"
+    end = time.monotonic() + 60
+    while True:
+        assert child.poll() is None and time.monotonic() < end
+        result = subprocess.run(["docker", "exec", members["gateway"]["Id"], "node", "-e", probe],
+                                capture_output=True, timeout=5)
+        if result.returncode == 0 and result.stdout.strip() == b"200 true":
+            break
+        time.sleep(0.5)
+    config = trace_checks.call(engine["Id"], "configuration::get", {"id": "gateway", "raw": True})
+    assert config["id"] == "gateway" and config["value"]["listen"] == "127.0.0.1:8317"
+    # Docker's userland proxy can accept a TCP connection and immediately reset it.
+    connection = http.client.HTTPConnection("127.0.0.1", 18317, timeout=2)
+    try:
+        connection.request("GET", "/readyz")
+        connection.getresponse()
+    except (ConnectionError, http.client.RemoteDisconnected):
+        pass
+    else:
+        raise AssertionError("Default listener answered outside the task")
+    finally:
+        connection.close()
+    assert not snapshot(token)["available"]
+    print("Private readiness passed. Default Gateway and both managers unreachable from host.")
+    value = {**config["value"], "listen": "0.0.0.0:8317"}
+    trace_checks.call(engine["Id"], "configuration::set", {"id": "gateway", "value": value, "flush": True})
+    assert trace_checks.call(engine["Id"], "configuration::get", {"id": "gateway", "raw": True})["value"] == value
+    assert wait_front(child, token)["available"]
+    print("Verified loopback publication after explicit configuration on the pool engine")
+
+
+def front_loss(reader, child, task, project, token):
+    initial = reader._read()
+    members = observe.processes(project)
+    run("docker", "kill", members["gateway"]["Id"])
+    history = wait_front(child, token, phase="retired")
+    assert history["firstAlarm"] == "evidence_lost" and not history["available"]
+    active = observe.processes(project)
+    assert set(active) == set(observe.IDENTITIES)
+    assert all(row["Id"] == members[role]["Id"] and row["State"]["Running"] for role, row in active.items())
+    assert int((task / "ready").read_text()) == token and child.poll() is None
+    assert trace_checks.call(active["engine"]["Id"], "pools::status", {}) == {"protocol": 1, "ready": True}
+    current = reader._read()
+    for key in ("runSequence", "launchOrdinal", "launches", "recovered", "generation"):
+        assert current[key] == initial[key]
+    print("Gateway loss alarmed and detached with the same healthy writer and no launch")
+
+
+def stop_phases(host, candidate, tasks, supervise):
+    for phase in ("before-create", "created", "started", "checking"):
+        task = tasks / phase
+        with supervise(host, candidate.directory, task, "--sampling-inputs",
+                       supervised_front=True, stop_phase=phase) as (child, log):
+            assert child.wait(timeout=450) == 0 and "Sending TERM at " + phase in log.read_text()
+            project = log.read_text().splitlines()[0].split()[-1]
+            assert not observe.containers(project)
+            state = json.loads(HISTORY.read_bytes())
+            assert state["history"][-1]["phase"] == "retired" and not state["available"]
+            assert not run("docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + project)
+            print("TERM at", phase, "retired the installed project and socket volumes")
+
+
+def stalled(project, child, token):
+    assert wait_front(child, token)["available"]
+    gateway = observe.processes(project)["gateway"]
+    init = gateway["State"]["Pid"]
+    worker, = map(int, Path(f"/proc/{init}/task/{init}/children").read_text().split())
+    fd = os.pidfd_open(worker)
+    try:
+        assert (Path(f"/proc/{worker}/exe").readlink().name == "node"
+                and gateway["HostConfig"]["Init"] is True)
+        signal.pidfd_send_signal(fd, signal.SIGSTOP)
+        start = time.monotonic()
+        child.terminate()
+        assert child.wait(timeout=270) == 0
+        assert time.monotonic() - start >= 5
+        state = snapshot(token)
+        assert any(entry["reason"] == "gateway_killed" for entry in state["history"])
+        assert state["history"][-1]["phase"] == "retired" and not observe.containers(project)
+        print("Gateway unable to handle TERM was killed and removed")
+    finally:
+        try:
+            signal.pidfd_send_signal(fd, signal.SIGCONT)
+        except ProcessLookupError:
+            pass
+        os.close(fd)
+
+
+def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, rollback, check):
+    import inside_calls
+    import inside_replacements
+
+    release, images = candidate.directory, candidate.images
+    reader = host_observer.HostObserver(release)
+    def start(task, **options):
+        return supervise(host, release, task, "--sampling-inputs", supervised_front=True, **options)
+
+    def serve(task, project, token):
+        assert wait_front(child, token)["available"]
+        return inside_calls.exercise(host, cluster, project, images, task, panels=True)
+
+    task = tasks / "unprovisioned"
+    with start(task, previous=previous) as (child, log):
+        project, token = wait_ready(child, task, log, supervised_front=True)
+        private_only(project, child, token)
+        front_loss(reader, child, task, project, token)
+    task = tasks / "replacements"
+    with start(task) as (child, log):
+        project, token = wait_ready(child, task, log, supervised_front=True)
+        active, project, token = inside_replacements.exercise(child, reader, cluster, task, project, token, serve)
+        assert int((active / "ready").read_text()) == token
+    assert not observe.containers(project)
+    stop_phases(host, candidate, tasks, supervise)
+    task = tasks / "stalled"
+    with start(task) as (child, log):
+        project, token = wait_ready(child, task, log, supervised_front=True)
+        stalled(project, child, token)
+    failures = []
+    with gateway.observe_case(failures, "silent HTTP and upgrade on TERM"):
+        task = tasks / "silent"
+        with start(task) as (child, log):
+            project, token = wait_ready(child, task, log, supervised_front=True)
+            assert wait_front(child, token)["available"]
+            inside_calls.silent(host, cluster, project, images, task, child)
+    original = rollback()
+    task = tasks / "rollback"
+    with supervise(host, original.directory, task, "--sampling-inputs") as (child, log):
+        project, rolled = wait_ready(child, task, log)
+        assert rolled > token
+        observe.verify(project, original.images, task, 1, host / "engine", True)
+        check(project, original.images, directory_only=True)
+        print("Earlier six-service archive served after rollback")
+    task = tasks / "blocked"
+    with inside_replacements.refuse(host), start(task, expected_result=1, diagnose=False) as (child, log):
+        project, token = wait_ready(child, task, log, supervised_front=True)
+        inside_replacements.blocked(child, reader, cluster, task, project, token, serve)
+    # Only this disposable runner owns these stopped containers. Leave host control blocked.
+    members = observe.processes(project)
+    assert set(members) == {*observe.IDENTITIES, "gateway"}
+    assert all(row["State"]["Status"] == "exited" for row in members.values())
+    run("docker", "rm", *(row["Id"] for row in members.values()))
+    for suffix in ("managed-socket", "inbound", "outbound"):
+        run("docker", "volume", "rm", project + "_" + suffix)
+    assert not failures
+
+
+def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
+    ca = work / "ca"
+    node_trust(host, ca)
+    one, two = json.loads((work / "approved.json").read_bytes())
+    original = install(work, host, one, 1, 1)
+    candidate = install(work, host, two, 2, 2)
+    assert gateway.declared(candidate.directory, two, 2)
+    (host / "limits.json").write_text(json.dumps(
+        {name: {"cpus": 2, "memoryMiB": 2048} for name in original.images}))
+
+    def rollback():
+        old = install(work, host, one, 1, 3)
+        assert old.images == original.images
+        return old
+
+    with database.provision(host, original.directory, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
+        fixtures.prepare(host, ca)
+        task = tasks / "initial"
+        with supervise(host, original.directory, task, "--snapshot-only") as (child, log):
+            project, _ = wait_ready(child, task, log)
+            writer = observe.verify(project, original.images, task, 1, host / "engine", False)
+            sampling.bootstrap(host, original.directory, project, task, writer)
+            check(project, original.images, directory_only=True)
+        scenarios(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback, check)

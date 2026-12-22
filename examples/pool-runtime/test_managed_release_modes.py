@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 from managed.tests.release_linux import check
 import gateway
 import installation
+import inside
 import watch_stop
 
 
@@ -47,7 +48,7 @@ class GraceChecked(Exception):
 class ReleaseModes(unittest.TestCase):
     def test_installed_releases_reach_each_mode(self):
         modes = {"--host": [1, 2, 1], "--host-restarts": [1, 2, 1],
-                 "--host-gateway": [1, 2, 1], "--grace": [2]}
+                 "--host-gateway": [1, 2, 1], "--host-supervised-front": [1, 2, 1], "--grace": [2]}
         for code in (81, 82):
             modes[f"--host-watch-before-{code}"] = [1]
             modes[f"--host-watch-after-{code}"] = [2]
@@ -116,6 +117,13 @@ class ReleaseModes(unittest.TestCase):
         stack.enter_context(patch.object(gateway, "gateway_cases"))
         stub(gateway, "sample")
 
+        def scenarios(root, paths, candidate, previous, cluster, supervise, wait_ready, rollback, check_routes):
+            self.assertEqual((root, paths, previous), (host, tasks, approvals[0]))
+            self.assertEqual((candidate.directory, candidate.images), (host / "unpacked-2", images(2)))
+            self.assertEqual(rollback().directory, host / "unpacked-3")
+
+        supervised = stub(inside, "scenarios", side_effect=scenarios)
+
         def ready(child, task, log):
             token = next(tokens)
             task.mkdir()
@@ -141,6 +149,9 @@ class ReleaseModes(unittest.TestCase):
             revision, = revisions
             self.assertEqual(watch.call_args.args[1:4], (host / "unpacked-1", images(revision), revision))
             self.assertEqual(watch.call_args.args[-1], int(mode[-2:]))
+        elif mode == "--host-supervised-front":
+            supervised.assert_called_once()
+            self.assertEqual(launches.call_args.args[1], host / "unpacked-1")
         elif mode == "--host-gateway":
             self.assertEqual([call.args[1] for call in launches.call_args_list],
                              [host / f"unpacked-{step}" for step in (1, 2, 3)])
