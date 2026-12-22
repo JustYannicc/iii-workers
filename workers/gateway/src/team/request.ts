@@ -131,11 +131,23 @@ export interface Inference {
   readonly body: (canonical: string) => Uint8Array;
 }
 
+export type UnsupportedOperation =
+  | "prepare_unsupported"
+  | "compaction_unsupported";
+
+const invalidGeneration = (value: typeof Schema.JsonObject.Type) =>
+  (value.generate !== undefined && value.generate !== true) ||
+  value.prompt !== undefined ||
+  value.store === true ||
+  value.background === true ||
+  forbidden(value) ||
+  !clientTools(value.tools);
+
 export const parseInference = (
   path: Operation,
   bytes: Buffer,
   websocket: boolean,
-  onPrepare?: () => void
+  onUnsupported?: (code: UnsupportedOperation) => void
 ): Inference | undefined => {
   try {
     const value = decode(
@@ -146,18 +158,15 @@ export const parseInference = (
     }
     // The proxy cannot preserve a preparation. Never rebuild it as a generation.
     if (value.generate === false) {
-      onPrepare?.();
+      onUnsupported?.("prepare_unsupported");
       return undefined;
     }
-    if (
-      !name(value.model) ||
-      (value.generate !== undefined && value.generate !== true) ||
-      value.prompt !== undefined ||
-      value.store === true ||
-      value.background === true ||
-      forbidden(value) ||
-      !clientTools(value.tools)
-    ) {
+    if (!name(value.model) || invalidGeneration(value)) {
+      return undefined;
+    }
+    // Removing a summary-only request's compaction field would start a generation.
+    if (value.compaction !== undefined && value.compaction !== null) {
+      onUnsupported?.("compaction_unsupported");
       return undefined;
     }
     // Re-encode once from the parsed object. A duplicate or differently escaped
