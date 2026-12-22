@@ -18,7 +18,11 @@ import {
 import { recover } from "../src/check.ts";
 import { inputChanged, request } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
-import { renameAccountLive, requestLive } from "../src/functions.ts";
+import {
+  removeAccountLive,
+  renameAccountLive,
+  requestLive,
+} from "../src/functions.ts";
 import { removeInputLive, setInputLive } from "../src/input-functions.ts";
 import { afterAnswer, fillInputs, inputSecret } from "../src/inputs.ts";
 import { listServicesLive } from "../src/services.ts";
@@ -409,6 +413,36 @@ test("a new value given while the one used once was on its way is kept", async (
   assert.equal(
     made.secrets.get(inputSecret("tasks", "main", "code")),
     "the-second-code-0123"
+  );
+});
+
+test("an account removed and connected again under its name meanwhile keeps the value it was given", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* connectedAgain() {
+      yield* give("code", "the-first-code-01234");
+      const before = yield* record;
+      yield* codeSent(
+        Effect.gen(function* again() {
+          yield* removeAccountLive.handler({
+            account: "main",
+            service: "tasks",
+          });
+          yield* connect(provider, "main", tasks);
+          // The same value on purpose: only the account's id says it is not the one sent.
+          yield* give("code", "the-first-code-01234");
+        })
+      );
+      return { after: yield* record, before };
+    })
+  );
+  // Another account, told apart by its id alone: the name and the person are the same.
+  assert.notEqual(seen.after.account_id, seen.before.account_id);
+  assert.deepEqual(seen.after.identity, seen.before.identity);
+  assert.deepEqual(seen.after.inputs, ["tasks:code"]);
+  assert.equal(
+    made.secrets.get(inputSecret("tasks", "main", "code")),
+    "the-first-code-01234"
   );
 });
 
