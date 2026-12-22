@@ -97,7 +97,10 @@ test("a stalled WebSocket handshake expires on the connect deadline", async (con
   const answer = gate.raw(handshake("/v1/responses"));
   await waiting;
   vi.advanceTimersByTime(2000);
-  assert.match(await answer, /^HTTP\/1\.1 503 /u);
+  const result = await answer;
+  assert.match(result, /^HTTP\/1\.1 502 /u);
+  assert.doesNotMatch(result, /retry-after/iu);
+  assert.match(result, /x-should-retry: false/iu);
   assert.equal(gate.attempts, 1);
 });
 

@@ -5,7 +5,7 @@ import type { Duplex } from "node:stream";
 import { passOn } from "../relay-headers.ts";
 import { bodyLimit } from "../request-body.ts";
 import { framingOf } from "../upstream-request.ts";
-import { open, refuse, send, unavailable } from "./exchange.ts";
+import { open, refuse, send, unavailable, unconfirmed } from "./exchange.ts";
 import type { Target } from "./exchange.ts";
 import type { Connection } from "./transport.ts";
 
@@ -108,12 +108,9 @@ export const models = async (
     if (stop.signal.aborted) {
       return;
     }
-    // A fresh socket starts at zero. Even a buffered write leaves the
-    // outcome of a POST uncertain until the worker answers.
-    const uncertain =
-      req.method === "POST" &&
-      stream !== undefined &&
-      stream.bytesWritten !== 0;
+    // A fresh socket starts at zero. Even discovery and an upgrade can
+    // spend a key validation before the worker sends headers.
+    const uncertain = stream !== undefined && stream.bytesWritten !== 0;
     finish();
     if (committed) {
       downstream.destroy();
@@ -124,6 +121,11 @@ export const models = async (
       } else {
         refuse(client.res, 503, unavailable);
       }
+    } else if (uncertain) {
+      client.report(502);
+      client.socket.end(
+        `HTTP/1.1 502 Bad Gateway\r\nX-Should-Retry: false\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(unconfirmed)}\r\n\r\n${unconfirmed}`
+      );
     } else {
       client.report(503);
       client.socket.end(
