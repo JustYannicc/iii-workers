@@ -1049,9 +1049,11 @@ Both send their request to `api_url` with a plain client and no `traceparent` (`
 
 ### Stop retrying a subscription's usage limit through a gateway
 
-Status: **pr** to iii-hq/workers (`provider-anthropic`, `provider-openai`), once the answer's shape on each API surface is confirmed.
+Status: **filed** [iii-hq/workers#2442](https://github.com/iii-hq/workers/pull/2442), merged as `9a1742f64`.
 
-`provider-anthropic` and `provider-openai` treat every 429 as retryable (`provider-anthropic/src/errors.rs:17`, `provider-openai/src/errors.rs:17`), while the router skips its retries only for `usage_limit` (`llm-router/README.md:104-111`), which `provider-claude-code` and `provider-openai-codex` already detect (`limits.rs:43-86`, `errors.rs:56-58`). Pointed at a gateway that pools subscription accounts, a used-up account's 429 is retried as if it were a burst. What arrives is the vendor's own usage-limit answer: Anthropic's 429 with `anthropic-ratelimit-unified-status: rejected` and its reset, or OpenAI's `usage_limit_reached`; CLIProxyAPI, once every account is cooling down, answers 429 itself with `Retry-After` to the earliest reset, the same Anthropic headers, and `error.code: "model_cooldown"` (`sdk/cliproxy/auth/selector.go`). The change recognises the vendors' own signals, which hold whether or not a gateway is in between, and reports `usage_limit` with the reset; a gateway's own code is not something to match on. Before writing it, confirm on a current CLIProxyAPI how its answer reads on the Anthropic Messages and OpenAI Responses surfaces.
+`provider-anthropic` and `provider-openai` reported a used-up plan's 429 as a plain `rate_limited`, which the router retries unless it carries `usage_limit`. Pointed at a gateway that forwards a subscription account's answer, a used-up plan was retried as if it were a burst. Both now report `usage_limit`, with the reset when the answer gives one, on the vendors' own signals: Anthropic's 429 with `anthropic-ratelimit-unified-status: rejected`, and OpenAI's 429 of type `usage_limit_reached`. Every other 429 is classified as before.
+
+A gateway has to let those signals through. CLIProxyAPI (read at v8.1.20) forwards OpenAI's error body unchanged, but Anthropic's headers only with `passthrough-headers: true`, which is off by default. Its own `model_cooldown` answer is still retried on the OpenAI surfaces. On the Anthropic surface a cooldown of Claude accounts can carry the same `rejected` headers, so with `passthrough-headers: true` it is reported as `usage_limit`, and without it, it is retried.
 
 ### A server for `auth::get_token`, and its contract written down
 
