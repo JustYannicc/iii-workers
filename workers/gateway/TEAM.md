@@ -104,6 +104,10 @@ A plain vault read has five seconds in total, including admission and secret loo
 
 When Access cannot verify a key at the start of a managed inference request or after the body arrives, the caller gets HTTP 503 (`unavailable`) with `Retry-After: 1`. Keep the key and try again after a second. A rejected key still gets HTTP 401 without a retry hint. The WebSocket handshake follows the same rule.
 
+Team Gateway refuses a top-level `generate: false` before reserving quota or contacting a provider. A POST to `/v1/responses`, `/v1/chat/completions` or `/v1/messages` returns HTTP 400 with `error.code` set to `prepare_unsupported`. A WebSocket `response.create` gets one `error` event with status 400 and the same code. The socket stays open. To generate, skip the warmup and send a separate turn with the full input. Shared accounts cannot continue from a `previous_response_id`.
+
+Omit `generate` or set it to `true` for ordinary generation. A non-boolean value gives `invalid_request`. If the top-level `generate` key appears more than once, the last value wins.
+
 With database pause tolerance enabled, an open stream holds output while its periodic key check is pending. If Access is unavailable, the writer waits for a new confirmed heartbeat and repeats only that read, once. A rejection, a second outage or expiry of the writer’s freshness window closes the stream without releasing held output. The writer never replays a model request to check a key.
 
 If the writer can still run when it loses the lease or reaches its freshness deadline, it aborts the upstream request and closes the client stream without a terminal event. The takeover test verifies that both sockets close before the database lease expires. The next writer can then acquire the lease, recover the unsettled turn and swap the account.

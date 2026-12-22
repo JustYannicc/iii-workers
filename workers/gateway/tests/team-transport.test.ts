@@ -332,6 +332,7 @@ test("only the last top-level generate controls a team request", async () => {
         parameters: {
           type: "object",
           properties: { generate: { type: "boolean" } },
+          examples: [{ generate: false }],
         },
       },
     ];
@@ -431,19 +432,22 @@ test("WebSocket upgrade authenticates, then rechecks each create and revokes an 
   }
 });
 
-test("HTTP authorization is rechecked after reading the body", async () => {
-  const d = await listen(true);
-  try {
-    await checkStatus(401, `${d.http}/v1/responses`, {
-      method: "POST",
-      headers: d.headers,
-      body: JSON.stringify({ model: "alias" }),
-    });
-    assert.deepEqual(d.seen, []);
-  } finally {
-    d.close();
+test.each([{ model: "alias" }, { model: "alias", generate: false }])(
+  "HTTP authorization is rechecked after reading the body (%j)",
+  async (body) => {
+    const d = await listen(true);
+    try {
+      await checkStatus(401, `${d.http}/v1/responses`, {
+        method: "POST",
+        headers: d.headers,
+        body: JSON.stringify(body),
+      });
+      assert.deepEqual(d.seen, []);
+    } finally {
+      d.close();
+    }
   }
-});
+);
 
 test.each([
   JSON.stringify({ type: "response.completed" }),

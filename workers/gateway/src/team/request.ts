@@ -134,15 +134,24 @@ export interface Inference {
 export const parseInference = (
   path: Operation,
   bytes: Buffer,
-  websocket: boolean
+  websocket: boolean,
+  onPrepare?: () => void
 ): Inference | undefined => {
   try {
     const value = decode(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes)
     );
+    if (websocket && value.type !== "response.create") {
+      return undefined;
+    }
+    // The proxy cannot preserve a preparation. Never rebuild it as a generation.
+    if (value.generate === false) {
+      onPrepare?.();
+      return undefined;
+    }
     if (
       !name(value.model) ||
-      (websocket && value.type !== "response.create") ||
+      (value.generate !== undefined && value.generate !== true) ||
       value.prompt !== undefined ||
       value.store === true ||
       value.background === true ||
