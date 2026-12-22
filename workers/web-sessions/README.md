@@ -192,7 +192,7 @@ A service worker registers its site on every start, and may change its pages, en
 
 ## Signed out
 
-`guest: true` on `run` or `json`, without `account`, acts as a visitor: the public part of a site that refuses non-browser clients. The visitor has a session of its own (its cookies are kept between calls, and dropped when the site is described with other hosts), never needs a person to sign in, and a 401 is an answer rather than a failure. `headers` on `json` adds what the site's pages send that is not the person's credential, such as a visitor's token; a header the site's description derives is refused there.
+`guest: true` on `run` or `json`, without `account`, acts as a visitor: the public part of a site that refuses non-browser clients. The visitor has a session of its own (its cookies are kept between calls, and dropped when the site is described with other hosts), never needs a person to sign in, and a 401 is an answer rather than a failure. When a session cannot be saved after a read or a `json` call that worked, the answer still comes back and the failed save is logged. `headers` on `json` adds what the site's pages send that is not the person's credential, such as a visitor's token; a header the site's description derives is refused there.
 
 ## Finding the endpoints
 
@@ -332,7 +332,7 @@ When a tab opens, `accounts::sign-in` also returns a random `sign_in_id`. Accoun
 | What | Where |
 | --- | --- |
 | Sessions (cookies, localStorage and sessionStorage of the site's origins, and the hosts it was signed in on) | A secret Connect owns, `connect.web.<site>.<account>`, encrypted at rest with Connect and this worker as its consumers; see [Who keeps the sessions](#who-keeps-the-sessions) |
-| A visitor's session (a site's signed-out cookies, nobody's account) | iii's `secrets` worker, `web-sessions.<site>._guest`, encrypted at rest with this worker as its consumer |
+| A visitor's session (a site's signed-out cookies, nobody's account) | iii's `secrets` worker, `web-sessions.<site>._guest`, encrypted at rest with this worker as its consumer, written by compare-and-set |
 | Each site's description and owner, and which account each vault login signs in | iii's `secrets` worker, `web-sessions-sites.<site>` and `web-sessions-logins.<digest>`, encrypted at rest with this worker as its consumer, written by compare-and-set; never in `state`. Any worker can still rewrite them (see [Whom it trusts](#whom-it-trusts)) |
 | Accounts with their state and the references to their vault login, and each account's next turn | iii's `state` worker, scopes `web-sessions.accounts` and `web-sessions.pace`. No secret |
 

@@ -679,6 +679,42 @@ test("a two-step sign-in form (user first, password next) signs in from the vaul
   );
 });
 
+test("an account's calls and reads that worked answer though its session cannot be saved", async () => {
+  fresh();
+  const writes = { failing: false };
+  const h = harness({ vault, writes });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn();
+      writes.failing = true;
+      const cart = yield* call(json, {
+        method: "GET",
+        path: "/api/cart",
+        site: "stand-in",
+      });
+      const page = yield* call(run, {
+        intent: "read",
+        site: "stand-in",
+        steps: cartSteps,
+      });
+      return { items: page.results.items, status: cart.status };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.status, 200);
+  assert.deepEqual(result.success.items, [
+    { name: "Milk", price: "1.60" },
+    { name: "Bread", price: "3.20" },
+  ]);
+  const unsaved = h.events.filter((event) =>
+    JSON.stringify(event).includes("the session was not saved after the call")
+  );
+  assert.deepEqual(
+    unsaved.map((event) => event.action),
+    [json.id, run.id]
+  );
+});
+
 test("signed out, as a visitor: no account, a visitor's session of its own, 401 is an answer", async () => {
   fresh();
   const h = harness({ vault });

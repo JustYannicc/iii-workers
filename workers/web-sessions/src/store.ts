@@ -9,6 +9,7 @@ import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import manifest from "../package.json" with { type: "json" };
 import { Cookie } from "./browser-contracts.ts";
+import { compareAndSet } from "./registry.ts";
 
 export class StoreFailed extends Schema.TaggedError<StoreFailed>()(
   "StoreFailed",
@@ -85,16 +86,6 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()(
 export const sessionName = (site: string, account: string): string =>
   `${manifest.name}.${site}.${account}`;
 
-const secretSet = defineFunction({
-  description: "Store a secret.",
-  id: "secrets::set",
-  input: Schema.Struct({
-    consumers: Schema.Array(Schema.String),
-    name: Schema.String,
-    value: Schema.String,
-  }),
-  output: Schema.Struct({}),
-});
 export const secretDelete = defineFunction({
   description: "Delete a secret.",
   id: "secrets::delete",
@@ -105,7 +96,23 @@ export const secretDelete = defineFunction({
 const failed = (operation: string) => (failure: { readonly message: string }) =>
   new StoreFailed({ operation, reason: failure.message });
 
-/** Sessions in iii's secrets worker under this worker's own name, as the only consumer: a visitor's. */
+/** The text a secret of this worker's own holds, or none when there is no such secret. */
+const heldAt = (name: string, operation: string) =>
+  resolveSecret(`secret://${name}`).pipe(
+    Effect.map((value) => Option.some(Redacted.value(value))),
+    Effect.catchIf(
+      (failure) => failure.code === "SECRET_NOT_FOUND",
+      () => Effect.succeed(Option.none<string>())
+    ),
+    Effect.mapError(failed(operation))
+  );
+
+/**
+ * Sessions in iii's secrets worker under this worker's own name, as the only consumer: a
+ * visitor's. Written by compare-and-set, which a worker may do to a secret of its own; a secrets
+ * worker can keep `secrets::set` for its managers, and this worker is not one. What is swapped is
+ * what the secret holds as it is written; a call's read, merge and write share the session's lock.
+ */
 export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
   Layer.effect(
     Sessions,
@@ -113,18 +120,12 @@ export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
       const provide = Effect.provideContext(yield* Effect.context<IIIWorker>());
       return Sessions.of({
         read: (site, account) =>
-          resolveSecret(`secret://${sessionName(site, account)}`).pipe(
-            Effect.map(Option.some),
-            Effect.catchIf(
-              (failure) => failure.code === "SECRET_NOT_FOUND",
-              () => Effect.succeed(Option.none<Redacted.Redacted>())
-            ),
-            Effect.mapError(failed("read a session")),
+          heldAt(sessionName(site, account), "read a session").pipe(
             Effect.flatMap(
               Option.match({
                 onNone: () => Effect.succeed(Option.none<Saved>()),
                 onSome: (value) =>
-                  Schema.decodeEffect(SavedJson)(Redacted.value(value)).pipe(
+                  Schema.decodeEffect(SavedJson)(value).pipe(
                     Effect.map(Option.some),
                     // A value that no longer decodes is as good as none: sign in again.
                     Effect.orElseSucceed(() => Option.none<Saved>())
@@ -134,25 +135,40 @@ export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
             provide
           ),
         remove: (site, account) =>
-          call(secretDelete, { name: sessionName(site, account) }).pipe(
-            Effect.map((out) => out.deleted),
-            Effect.mapError(failed("forget a session")),
-            provide
-          ),
+          Effect.gen(function* forget() {
+            const operation = "forget a session";
+            const name = sessionName(site, account);
+            // Asked only for one that is there: a worker may be refused a secret that is not.
+            const held = yield* heldAt(name, operation);
+            if (Option.isNone(held)) {
+              return false;
+            }
+            const { deleted } = yield* call(secretDelete, { name }).pipe(
+              Effect.mapError(failed(operation))
+            );
+            return deleted;
+          }).pipe(provide),
         write: (site, account, saved) =>
-          Schema.encodeEffect(SavedJson)(saved).pipe(
-            Effect.orDie,
-            Effect.flatMap((value) =>
-              call(secretSet, {
-                consumers: [manifest.name],
-                name: sessionName(site, account),
-                value,
-              })
-            ),
-            Effect.asVoid,
-            Effect.mapError(failed("save a session")),
-            provide
-          ),
+          Effect.gen(function* save() {
+            const operation = "save a session";
+            const name = sessionName(site, account);
+            const held = yield* heldAt(name, operation);
+            const value = yield* Schema.encodeEffect(SavedJson)(saved).pipe(
+              Effect.orDie
+            );
+            const { swapped } = yield* call(compareAndSet, {
+              consumers: [manifest.name],
+              expected: Option.getOrNull(held),
+              name,
+              value,
+            }).pipe(Effect.mapError(failed(operation)));
+            if (!swapped) {
+              return yield* new StoreFailed({
+                operation,
+                reason: "the session changed meanwhile; nothing was saved",
+              });
+            }
+          }).pipe(provide),
       });
     })
   );
