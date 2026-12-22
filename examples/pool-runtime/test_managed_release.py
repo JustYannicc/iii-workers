@@ -307,7 +307,8 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
         fixture = test_managed_task.TaskFiles()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
-        additions = fixture.prepare()
+        with patch("os.fchown"), patch("os.chown"):
+            additions = docker_task.prepare(fixture.inputs, fixture.task, "example", 90000, backend="onepassword")
         images = {name: RUNTIME for name in NAMES}
         fixture.base.write_text(json.dumps(render(self.engine, images)))
         fixture.driver.host["POOLS_IMAGE"] = images["pools"]

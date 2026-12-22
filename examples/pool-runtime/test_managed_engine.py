@@ -140,6 +140,25 @@ class ManagedEngine(unittest.TestCase):
         self.assertIn("vault: 'example-vault'", compose)
         self.assertTrue((self.context / "project/workers/onepassword/dist/core_bg.wasm").is_file())
 
+    def test_failure_mode_bindings_are_scoped_to_the_selected_children(self):
+        for backend, vault in (("keeper", None), ("onepassword", "test")):
+            compose = engine_release._compose(backend, vault)
+            self.assertIn("    environment:\n      III_EFFECT_FAILURE_WIRE_MODE: ${POOL_EVENTS_FAILURE_MODE}\n"
+                          "      EVENTS_MODE: admin-only", compose)
+            if backend == "onepassword":
+                self.assertIn("    environment:\n      III_EFFECT_FAILURE_WIRE_MODE: ${POOL_ONEPASSWORD_FAILURE_MODE}\n"
+                              "      OP_SERVICE_ACCOUNT_TOKEN_FILE:", compose)
+            else:
+                self.assertNotIn("POOL_ONEPASSWORD_FAILURE_MODE", compose)
+            self.assertEqual(compose.count("III_EFFECT_FAILURE_WIRE_MODE:"), 1 + (backend == "onepassword"))
+
+    def test_swapped_child_binding_refuses_the_image_before_staging(self):
+        compose = engine_release._compose("onepassword", "test")
+        wrong = compose.replace("POOL_EVENTS_FAILURE_MODE", "POOL_ONEPASSWORD_FAILURE_MODE")
+        with patch.object(engine_release, "_compose", return_value=wrong), self.assertRaisesRegex(ValueError, "Events"):
+            self.stage("onepassword", "test")
+        self.assertFalse(self.context.exists())
+
     def test_invalid_onepassword_label_fails_before_context_creation(self):
         with self.assertRaisesRegex(ValueError, "public vault label"):
             self.stage("onepassword", "not/a/label")
