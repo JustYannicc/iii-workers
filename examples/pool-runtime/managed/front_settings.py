@@ -10,10 +10,10 @@ from managed.front_store import encode, require, validate
 
 @contextmanager
 def stopped():
-    with host_control.locked() as (_, record):
+    with host_control.locked() as (directory, record):
         require(record and record["state"] == "stopped")
         host_control.require_empty_host()
-        yield
+        yield directory, record
 
 
 def confirm(root, excluded, image, gateway, value, ident):
@@ -27,9 +27,9 @@ def confirm(root, excluded, image, gateway, value, ident):
 
 @contextmanager
 def checked(root, excluded, image, gateway, value):
-    with stopped():
+    with stopped() as control:
         store.verify(root, excluded, image, gateway, value)
-        with front_engine.engine(root / "config", image) as ident:
+        with front_engine.engine(control, root / "config", image) as ident:
             confirm(root, excluded, image, gateway, value, ident)
             yield ident
             confirm(root, excluded, image, gateway, value, ident)
@@ -39,7 +39,7 @@ def provision(root, excluded, image, gateway, value, *, previous=None):
     """Require a new empty store, or a verified prior approval for an explicit update."""
     validate(value)
     require(re.fullmatch(store.PIN, image) and re.fullmatch(store.PIN, gateway))
-    with stopped():
+    with stopped() as control:
         directory = store.directory(root, excluded)
         front_engine.isolated(root)
         if previous is None:
@@ -47,7 +47,7 @@ def provision(root, excluded, image, gateway, value, *, previous=None):
             store_id = secrets.token_hex(16)
         else:
             receipt = store.verify(root, excluded, image, gateway, previous)
-            with front_engine.engine(directory, image) as ident:
+            with front_engine.engine(control, directory, image) as ident:
                 confirm(root, excluded, image, gateway, previous, ident)
             store.backup(root, receipt)
             store_id = receipt["store"]
@@ -55,16 +55,17 @@ def provision(root, excluded, image, gateway, value, *, previous=None):
         # An interrupted operation stays visibly incomplete, even before the first write.
         pending = root / "maintenance"
         store.save(pending, encode({"store": store_id, "value": store.digest(encode(value))}))
-        with front_engine.engine(directory, image, writable=True) as ident:
+        with front_engine.engine(control, directory, image, writable=True) as ident:
             front_engine.call(ident, "register", name="Gateway", description="Managed Gateway settings",
                               schema={"type": "object", "const": value}, initial_value=value)
             front_engine.call(ident, "set", value=value, flush=True)
             require(encode(front_engine.raw(ident)) == encode(value))
 
+        store.finish_writes(directory)
         evidence = store.snapshot(root, excluded, image, gateway, value)
         store.sync(directory / store.ENTRY)
         store.sync(directory)
-        with front_engine.engine(directory, image) as ident:
+        with front_engine.engine(control, directory, image) as ident:
             require(encode(front_engine.raw(ident)) == encode(value))
         require(evidence == store.snapshot(root, excluded, image, gateway, value))
         store.seal(root, evidence, store_id)

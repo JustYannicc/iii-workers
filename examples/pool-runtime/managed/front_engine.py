@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import time
@@ -46,7 +47,8 @@ def inventory():
 
 
 def isolated(root, own=None):
-    host_control.require_empty_host()
+    if own is None:
+        host_control.require_empty_host()
     ids = inventory()
     if own:
         require(own in ids)
@@ -56,6 +58,8 @@ def isolated(root, own=None):
         result = docker("container", "inspect", "--format", fields, ident)
         actual, labels, mounts = json.loads("[" + result + "]")
         require(actual == ident and LABEL not in (labels or {}))
+        project = (labels or {}).get("com.docker.compose.project", "")
+        require(not host_control.PROJECT.fullmatch(project))
         for mount in mounts:
             if mount["Type"] == "tmpfs":
                 continue
@@ -139,11 +143,18 @@ def wait_manager(ident):
 
 
 @contextmanager
-def engine(store, image, *, writable=False):
+def engine(control, store, image, *, writable=False):
     require(re.fullmatch(PIN, image))
     isolated(store.parent)
     bind = f"type=bind,source={store},target={TARGET},bind-propagation=rprivate"
+    # Reserve the host before Docker can accept even a delayed create. An
+    # abandoned engine also has a project label the previous launcher checks.
+    directory, stopped = control
+    require(stopped["state"] == "stopped" and host_control.read(directory) == stopped)
+    project = "managed-" + secrets.token_hex(12)
+    host_control.write(directory, {**stopped, "state": "blocked", "project": project})
     ident = docker("create", "--pull=never", "--restart=no", "--network=none", "--read-only",
+                   "--label", "com.docker.compose.project=" + project,
                    "--user", USER, "--label", LABEL + "=offline", "--log-driver=none",
                    "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
                    "--tmpfs", HOME + ":" + TMPFS, "--mount", bind if writable else bind + ",readonly",
@@ -163,3 +174,4 @@ def engine(store, image, *, writable=False):
         require(docker("inspect", "--format", "{{.State.Running}}", ident) == "false")
         require(docker("rm", ident, timeout=10) == ident and ident not in inventory())
         isolated(store.parent)
+        host_control.write(directory, stopped)

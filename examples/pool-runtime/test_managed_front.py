@@ -1,11 +1,12 @@
 """Exercise approval and readback failures without Docker or a Gateway."""
 from contextlib import nullcontext
+import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from managed import front_engine as engine, front_settings as settings, front_store as store
+from managed import front_engine as engine, front_settings as settings, front_store as store, host_control
 
 IMAGE = "example.invalid/front@sha256:" + "1" * 64
 GATEWAY = "example.invalid/gateway@sha256:" + "2" * 64
@@ -14,6 +15,29 @@ VALUE = {**store.FIXED, "requestSeconds": 15, "connectSeconds": 10,
 
 
 class FrontSettings(unittest.TestCase):
+    def test_uncertain_docker_operation_leaves_the_host_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(host_control, "ADMIN", os.geteuid()), \
+             patch.object(host_control, "ROOT", Path(tmp).resolve() / "control"), \
+             patch.object(host_control, "require_empty_host"), patch.object(engine, "isolated"), \
+             patch.object(engine, "inspect_engine"), patch.object(engine, "wait_manager"):
+            with host_control.running("managed-" + "a" * 24) as run:
+                run.stopped()
+            for failure in ("create", "rm"):
+                def docker(command, *args, **kwargs):
+                    if command == failure:
+                        raise TimeoutError
+                    return {"create": "a" * 64, "inspect": "false"}.get(command, "")
+                with self.subTest(failure=failure), patch.object(engine, "docker", side_effect=docker), \
+                     self.assertRaises(TimeoutError), settings.stopped() as control, \
+                     engine.engine(control, Path(tmp) / "config", IMAGE, writable=True):
+                    pass
+                with self.assertRaises(host_control.Refused), host_control.running("managed-" + "b" * 24):
+                    self.fail("an uncertain maintenance engine must block an ordinary start")
+                with host_control.locked() as (_, record):
+                    self.assertEqual(record["state"], "blocked")
+                    self.assertEqual(record["runSequence"], 1)
+                host_control.acknowledge(record["project"])
+
     def test_complete_explicit_value_only(self):
         for invalid in (None, {}, [], {"listen": "0.0.0.0:8317"}, {**VALUE, "unknown": 1}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
@@ -45,6 +69,21 @@ class FrontSettings(unittest.TestCase):
                     engine.inspect_store({"Mounts": [{**mount, key: value}]}, directory, writable)
             with self.assertRaises(ValueError):
                 engine.inspect_store({"Mounts": [mount, mount]}, directory, writable)
+
+    def test_only_the_new_engine_entry_leaves_the_stopped_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            automatic = directory / "iii-observability.yaml"
+            automatic.touch()
+            (directory / store.ENTRY).touch()
+            (directory / "other.yaml").touch()
+            with patch.object(store, "read", side_effect=ValueError()), self.assertRaises(ValueError):
+                store.finish_writes(directory)
+            self.assertTrue(automatic.exists())
+            with patch.object(store, "read") as read:
+                store.finish_writes(directory)
+                read.assert_called_once_with(automatic, store.OWNER)
+            self.assertEqual(set(directory.iterdir()), {directory / store.ENTRY, directory / "other.yaml"})
 
     def test_no_receipt_after_partial_write_or_bad_cold_read(self):
         for failure in ("write", "raw", "cold", "removed"):

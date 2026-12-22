@@ -54,6 +54,7 @@ def exercise(host, tasks, release_root, image, gateway):
     print("Cold provisioning the isolated settings engine with no Gateway")
     settings.provision(*args, FIRST)
     entry = directory / store.ENTRY
+    assert os.listdir(directory) == [store.ENTRY]
     original = entry.read_bytes()
     receipt = store.verify(*args, FIRST)
     with settings.checked(*args, FIRST) as ident:
