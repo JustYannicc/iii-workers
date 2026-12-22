@@ -184,6 +184,12 @@ const makeLayer = (
   intercept: Intercept | undefined
 ) => {
   const { readersOf } = world;
+  const cannotSay = Effect.fail(
+    new TokenStoreFailed({
+      operation: "list who may read the secrets",
+      reason: "down",
+    })
+  );
   const store = Layer.succeed(TokenStore, {
     changes: Stream.fromPubSub(changes),
     read: (name) =>
@@ -223,18 +229,25 @@ const makeLayer = (
       }),
     // As iii's secrets worker keeps them: readers set when a secret is written, gone with it.
     readersOf: (name) =>
-      Effect.sync(() =>
-        secrets.has(name)
-          ? Option.some(readersOf.get(name) ?? [])
-          : Option.none<readonly string[]>()
+      Effect.suspend(() =>
+        world.readsDown
+          ? cannotSay
+          : Effect.succeed(
+              secrets.has(name)
+                ? Option.some(readersOf.get(name) ?? [])
+                : Option.none<readonly string[]>()
+            )
       ),
     // A secret a test put in the store without readers is connect's alone, unless it is open.
     soleReader: (name) =>
-      Effect.sync(
-        () =>
-          secrets.has(name) &&
-          !world.openSecrets.has(name) &&
-          (readersOf.get(name) ?? []).length === 0
+      Effect.suspend(() =>
+        world.readsDown
+          ? cannotSay
+          : Effect.succeed(
+              secrets.has(name) &&
+                !world.openSecrets.has(name) &&
+                (readersOf.get(name) ?? []).length === 0
+            )
       ),
     readersUnder: (prefix) =>
       Effect.suspend(() =>

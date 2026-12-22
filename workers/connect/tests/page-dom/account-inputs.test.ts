@@ -164,6 +164,33 @@ test("an open page asks once a request was refused, saying what was tried; Not n
   );
 });
 
+/** The account asked for its password by a request that does `doing`. */
+const wanted = (doing: string): Account => ({
+  ...ada,
+  inputs_asked: [{ doing, input: "notes:password" }],
+});
+
+test("what is typed stays when another refused request changes why it is asked", async () => {
+  const { change, container, text } = await page(mail(), wanted("add a user"));
+  const field = () => container.querySelector("input[type=password]");
+  const before = field();
+  assert.ok(before instanceof HTMLInputElement);
+  before.value = "half-typed";
+  await change(wanted("change a user"));
+  assert.match(text(), /Something tried to change a user/u);
+  assert.equal(field(), before, "the same field is there");
+  assert.equal(before.value, "half-typed");
+});
+
+test("a sheet a key account's menu opened stays when the account starts needing its key", async () => {
+  const { change, choose } = await page(mail(), ada);
+  await choose("Extra files and passwords…");
+  const sheet = dialog();
+  assert.ok(sheet);
+  await change({ ...ada, status: "needs_sign_in" });
+  assert.equal(dialog(), sheet);
+});
+
 test("an input the service cannot work without is asked for at once, until it is given", async () => {
   const needed = mail([{ ...password, needed: "always" }]);
   const { change, text } = await page(needed, ada);

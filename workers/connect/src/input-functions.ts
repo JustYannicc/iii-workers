@@ -1,12 +1,14 @@
 // Giving, replacing and removing one of an account's inputs: the person's acts on the Connections
 // page, which only connect and its page may call. Connect keeps the text or the file's bytes itself,
 // under a name it derives and the page never shows.
-import { Effect, Redacted } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
   findAccount,
   findService,
+  modifyAccount,
+  sameAccount,
   suiteOf,
   updateAccount,
 } from "./accounts.ts";
@@ -23,6 +25,7 @@ import {
 } from "./inputs.ts";
 import { nameOf, say } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
+import { changingAccount } from "./web-links.ts";
 
 // The secret store's own message is iii's secrets worker's text, so only the fact is said.
 const unavailable = (service: Service) => () =>
@@ -54,6 +57,8 @@ const resolveInput = Effect.fnUntraced(function* resolveInput(input: {
   return { declared, record, service };
 });
 
+// Neither runs while the account is renamed or removed (changingAccount): a value given then would
+// be left under the old name, or with no account.
 export const setInputLive = implement(setInput, (input) =>
   Effect.gen(function* setInputHandler() {
     const { declared, record, service } = yield* resolveInput(input);
@@ -78,9 +83,14 @@ export const setInputLive = implement(setInput, (input) =>
     // Written for connect alone (no other reader), replacing whatever was kept.
     const name = inputSecret(service.id, record.account, declared.name);
     const store = yield* TokenStore;
-    const before = yield* store
-      .read(name)
-      .pipe(Effect.mapError(unavailable(service)));
+    // One kept for other workers only cannot be read, so it goes before the new one is written.
+    const before = yield* Effect.gen(function* kept() {
+      if ((yield* store.access(name)) !== "forbidden") {
+        return yield* store.read(name);
+      }
+      yield* store.remove(name);
+      return Option.none<Redacted.Redacted>();
+    }).pipe(Effect.mapError(unavailable(service)));
     const written = yield* store
       .write(name, Redacted.make(value), before)
       .pipe(Effect.mapError(unavailable(service)));
@@ -90,16 +100,26 @@ export const setInputLive = implement(setInput, (input) =>
         say("input-functions.not-kept")
       );
     }
-    yield* updateAccount(record, (current) =>
-      withInput(current, givenKey(service.id, declared.name))
+    const recorded = yield* modifyAccount(record, (current) =>
+      sameAccount(current, record)
+        ? Option.some(withInput(current, givenKey(service.id, declared.name)))
+        : Option.none()
     );
+    if (Option.isNone(recorded)) {
+      // Not on the account, so nothing would ever use it or delete it.
+      yield* store.remove(name).pipe(Effect.mapError(unavailable(service)));
+      return yield* serviceUnavailable(
+        service.id,
+        say("input-functions.not-kept")
+      );
+    }
     yield* tellInput(record, service.id, declared.name, "given");
     return {
       account: record.account,
       input: declared.name,
       service: service.id,
     };
-  })
+  }).pipe(changingAccount(input.service))
 );
 
 export const removeInputLive = implement(removeInput, (input) =>
@@ -126,7 +146,7 @@ export const removeInputLive = implement(removeInput, (input) =>
       input: input.input,
       service: service.id,
     };
-  })
+  }).pipe(changingAccount(input.service))
 );
 
 /** connect::inputs::on-changed: what it is raised with is what observers see. */

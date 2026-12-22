@@ -1071,12 +1071,16 @@ const INPUT_FIELDS = ["inputs", "inputs_asked"] as const;
 
 /**
  * A record made anew for an account already there (signed in again for more services, its key
- * replaced), with the inputs the account had: a sign-in says nothing of them, and their secrets stay.
+ * replaced, its sign-in recovered), with the inputs the account has as it is stored now: none of
+ * these says anything of them, their secrets stay, and one may have been given meanwhile.
  */
 export const keepingInputs = (
   record: AccountRecord,
   stored: Pick<AccountRecord, "inputs" | "inputs_asked">
-): AccountRecord => ({ ...Struct.pick(stored, INPUT_FIELDS), ...record });
+): AccountRecord => ({
+  ...Struct.omit(record, INPUT_FIELDS),
+  ...Struct.pick(stored, INPUT_FIELDS),
+});
 
 /**
  * A sign-in's record that is no renewal (one that may make the account or turn more on), written

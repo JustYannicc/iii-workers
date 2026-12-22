@@ -15,11 +15,11 @@ import type { ReactNode, SubmitEvent } from "react";
 import { useOneSend } from "./one-send.ts";
 import { PANE_CHECK_MS, PaneContext } from "./pane-visible.ts";
 import {
-  IDLE_BLANK_MS,
   SECRET_INPUT_CLASS,
   takeSecret,
   useSecretField,
 } from "./secret-field.ts";
+import { idleFor } from "./sheets.tsx";
 import type { InputRow } from "./suites.ts";
 
 /** What the input form hands the page: a text as typed, or a file's bytes in base64. */
@@ -83,8 +83,8 @@ export const InputForm = ({
   const [holding, setHolding] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const readRef = useRef<FileRead | null>(null);
-  const { clearedRef, fieldRef } = useSecretField(IDLE_BLANK_MS);
   const pane = useContext(PaneContext);
+  const { clearedRef, fieldRef } = useSecretField(idleFor(pane));
   const { busy, inFlight, send } = useOneSend();
   const id = useId();
   // Hidden, or gone: what was typed or chosen is let go and a read in flight hands nothing on.

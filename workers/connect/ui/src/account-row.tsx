@@ -98,18 +98,20 @@ const AccountActions = ({
         />
       )}
       <AccountSignIn row={row} suite={suite} onStart={onStart} />
-      {replaceKey ? (
+      {/* A key suite's menu stays inside its key sheet whether or not Replace key is offered now, so
+          a sheet the menu opened is not lost when the account's state changes. */}
+      {suite.keyHere === undefined ? (
+        menu()
+      ) : (
         <KeyAdder
           account={row.account}
-          button={menu}
+          button={(handleOpen) => menu(replaceKey ? handleOpen : undefined)}
           give={give}
           label="replace"
           problem={problem}
           suite={suite}
           title={title}
         />
-      ) : (
-        menu()
       )}
     </div>
   );

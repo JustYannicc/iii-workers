@@ -43,61 +43,58 @@ const whyAsked = (input: InputRow): string => {
     : `Something tried to ${input.asked.doing} and was stopped. It needs this from you.`;
 };
 
-/** The inputs wanted now, those of one refused request under one sentence. */
-const askedTogether = (row: AccountRow) => {
-  const groups = new Map<string, InputRow[]>();
-  for (const input of row.inputs.filter(wantedNow)) {
-    const why = whyAsked(input);
-    groups.set(why, [...(groups.get(why) ?? []), input]);
-  }
-  return [...groups];
-};
-
-/** What the row asks for now, each with why and its field; nothing on a finished account. */
+/**
+ * What the row asks for now, each with why and its field; nothing on a finished account. A form is
+ * keyed by its input alone, so what is typed stays when another refused request changes the why.
+ */
 export const AskedInputs = ({ row, suite, give }: Props) => {
   const { title } = accountTitle(row);
-  return askedTogether(row).map(([why, inputs]) => {
-    const asked = inputs.filter((input) => input.asked !== undefined);
-    return (
-      <section
-        aria-label={why}
-        className="flex flex-col gap-3 rounded-lg border p-3"
-        key={why}
-      >
-        <div>
-          <p className="text-sm font-medium text-pretty">{why}</p>
-          {asked.length > 0 && (
-            <p className={QUIET}>
-              Once you&rsquo;ve given it, ask for it again.
-            </p>
-          )}
-        </div>
-        {inputs.map((input) => (
-          <OneInput
-            give={give}
-            input={input}
+  const wanted = row.inputs.filter(wantedNow);
+  if (wanted.length === 0) {
+    return null;
+  }
+  const asked = wanted.filter((input) => input.asked !== undefined);
+  return (
+    <section
+      aria-label={`Needed from you for ${title}`}
+      className="flex flex-col gap-3 rounded-lg border p-3"
+    >
+      {wanted.map((input, index) => {
+        const why = whyAsked(input);
+        const before = wanted[index - 1];
+        // Said once over the inputs of one refused request.
+        const isSaid = before !== undefined && whyAsked(before) === why;
+        return (
+          <div
+            className="flex flex-col gap-3"
             key={`${input.service}:${input.name}`}
-            row={row}
-            suite={suite}
-          />
-        ))}
-        {asked.length > 0 && (
-          <div>
-            <Button
-              aria-label={`Not now: stop asking ${title} for this`}
-              onClick={() => {
-                give.putAwayInputs(suite, row, asked);
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              Not now
-            </Button>
+          >
+            {!isSaid && (
+              <p className="text-sm font-medium text-pretty">{why}</p>
+            )}
+            <OneInput give={give} input={input} row={row} suite={suite} />
           </div>
-        )}
-      </section>
-    );
-  });
+        );
+      })}
+      {asked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            aria-label={`Not now: stop asking ${title} for this`}
+            onClick={() => {
+              give.putAwayInputs(suite, row, asked);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            Not now
+          </Button>
+          <p className={QUIET}>
+            Once you&rsquo;ve given it, ask again for what was stopped.
+          </p>
+        </div>
+      )}
+    </section>
+  );
 };
 
 /** Every input the account's services may ask for, given or not, in a sheet the menu opens. */
@@ -129,7 +126,11 @@ export const ExtraInputs = ({
   };
   return (
     <FormFrame
-      description="Each is only for what it says. Everything else works without it."
+      description={
+        row.inputs.some((input) => input.always === true)
+          ? "Each is only for what it says."
+          : "Each is only for what it says. Everything else works without it."
+      }
       onOpenChange={onOpenChange}
       open={open}
       title={`${EXTRAS} for ${title}`}

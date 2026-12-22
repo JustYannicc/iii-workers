@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit, Layer, Option, Schema } from "effect";
 import { call, implement, serve } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -14,14 +15,16 @@ import {
   services,
   storedAccount,
 } from "../src/accounts.ts";
+import { recover } from "../src/check.ts";
 import { inputChanged, request } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { removeInputLive, setInputLive } from "../src/input-functions.ts";
 import { fillInputs, inputSecret } from "../src/inputs.ts";
 import { listServicesLive } from "../src/services.ts";
+import { tokenName } from "../src/token-store.ts";
 import { OldAccountRecord, OldService } from "./fixtures/stored-333cef97.ts";
-import { connect, makeWorld } from "./harness.ts";
+import { connect, inScope, makeWorld } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -65,9 +68,29 @@ const tasks: OAuthService = {
 const CERTIFICATE = { $input: "certificate" };
 const PASSWORD = { $input: "password" };
 
+/** What another writer does between two of connect's own steps. */
+interface Meanwhile {
+  run: (() => void) | undefined;
+}
+
 const world = () => {
   const told: (typeof inputChanged.input.Type)[] = [];
-  const made = makeWorld({});
+  /** Runs once, as the next change of a stored account reaches the state worker. */
+  const meanwhile: Meanwhile = { run: undefined };
+  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+    Effect.suspend(() => {
+      const { run: first } = meanwhile;
+      if (
+        first !== undefined &&
+        functionId === stateSwap.id &&
+        inScope("connect.accounts")(payload)
+      ) {
+        meanwhile.run = undefined;
+        first();
+      }
+      return proceed;
+    })
+  );
   const live = serve(
     requestLive,
     implement(inputChanged, (event) =>
@@ -90,7 +113,7 @@ const world = () => {
     assert.ok(Exit.isSuccess(exit), String(exit));
     return exit.value;
   };
-  return { made, run, told };
+  return { made, meanwhile, run, told };
 };
 
 const send = (body: typeof request.input.Type.body) =>
@@ -179,7 +202,7 @@ test("an input given is asked for no longer, and the request then carries it", a
 });
 
 test("an input given while the request was on its way is not asked for", async () => {
-  const { run } = world();
+  const { run, told } = world();
   const seen = await run(
     Effect.gen(function* meanwhile() {
       const before = yield* record;
@@ -193,6 +216,109 @@ test("an input given while the request was on its way is not asked for", async (
   );
   assert.equal(seen.refusal._tag, "RequestRefused");
   assert.equal(seen.left, undefined);
+  assert.deepEqual(
+    told.map(({ input, status }) => [input, status]),
+    [["certificate", "given"]]
+  );
+});
+
+test("of two inputs a request lacks, one given meanwhile is neither asked for nor said to be", async () => {
+  const { run, told } = world();
+  const seen = await run(
+    Effect.gen(function* oneMeanwhile() {
+      const before = yield* record;
+      yield* give("certificate", "the-certificate-0123456789");
+      yield* fillInputs(tasks, before, {
+        body: { certificate: CERTIFICATE, password: PASSWORD },
+        path: "/api/body",
+      }).pipe(Effect.flip);
+      return yield* asked;
+    })
+  );
+  assert.deepEqual(seen, [{ input: "tasks:password" }]);
+  assert.deepEqual(
+    told.map(({ input, status }) => [input, status]),
+    [
+      ["certificate", "given"],
+      ["password", "asked"],
+    ]
+  );
+});
+
+test("an account made again under the name is not asked for what the one before it lacked", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* madeAgain() {
+      const before = yield* record;
+      made.changeAccount("tasks", "main", (stored) => ({
+        ...stored,
+        account_id: "another-account",
+      }));
+      yield* fillInputs(tasks, before, {
+        body: { certificate: CERTIFICATE },
+        path: "/api/body",
+      }).pipe(Effect.flip);
+      return yield* asked;
+    })
+  );
+  assert.equal(seen, undefined);
+});
+
+test("a value given as its account goes is refused and not left in the store", async () => {
+  const { made, run, told } = world();
+  const name = inputSecret("tasks", "main", "certificate");
+  const exit = await run(
+    Effect.gen(function* removedMeanwhile() {
+      made.afterWrite = (written) => {
+        if (written === name) {
+          made.changeAccount("tasks", "main", (): undefined => undefined);
+        }
+      };
+      return yield* give("certificate", "the-certificate-0123456789").pipe(
+        Effect.exit
+      );
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.equal(made.secrets.has(name), false);
+  assert.deepEqual(told, []);
+});
+
+test("an input kept for another worker only is replaced when the person gives it again", async () => {
+  const { made, run } = world();
+  const name = inputSecret("tasks", "main", "certificate");
+  await run(
+    Effect.gen(function* takenAway() {
+      yield* give("certificate", "the-first-0123456789");
+      made.forbidden.add(name);
+      made.afterRemove = () => {
+        made.forbidden.delete(name);
+      };
+      yield* give("certificate", "the-second-0123456789");
+    })
+  );
+  assert.equal(made.secrets.get(name), "the-second-0123456789");
+  assert.deepEqual(made.readersOf.get(name), []);
+});
+
+test("an input given while the account's stored sign-in is tried stays given", async () => {
+  const { made, meanwhile, run } = world();
+  const change = (next: Partial<AccountRecord>) => {
+    made.changeAccount("tasks", "main", (stored) => ({ ...stored, ...next }));
+  };
+  const seen = await run(
+    Effect.gen(function* recovering() {
+      change({ status: "needs_sign_in" });
+      meanwhile.run = () => {
+        change({ inputs: ["tasks:password"] });
+      };
+      yield* recover(tokenName("tasks", "main"), Effect.void);
+      return yield* record;
+    })
+  );
+  assert.equal(meanwhile.run, undefined, "it was given in between");
+  assert.equal(seen.status, "connected");
+  assert.deepEqual(seen.inputs, ["tasks:password"]);
 });
 
 test("not now stops asking and deletes nothing that is given", async () => {
@@ -227,8 +353,10 @@ test("a secret store that does not answer is no reason to ask the person again",
   const seen = await run(
     Effect.gen(function* silent() {
       yield* give("certificate", "the-certificate-0123456789");
-      made.refuseReads.add(inputSecret("tasks", "main", "certificate"));
+      // Away altogether, its answers on who may read a secret included.
+      made.readsDown = true;
       const refusal = yield* send({ certificate: CERTIFICATE });
+      made.readsDown = false;
       return { left: yield* asked, refusal };
     })
   );

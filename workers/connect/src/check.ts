@@ -8,6 +8,7 @@ import {
   createAccount,
   keyOf,
   membersOf,
+  keepingInputs,
   modifyAccount,
   now,
   onOf,
@@ -343,7 +344,7 @@ const attempt = Effect.fnUntraced(function* attempt(
           yield* modifyAccount(record, (stored) =>
             stored.status === "needs_sign_in" &&
             stored.account_id === known.account_id
-              ? Option.some(record)
+              ? Option.some(keepingInputs(record, stored))
               : Option.none()
           )
         );
