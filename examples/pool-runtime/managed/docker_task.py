@@ -11,7 +11,7 @@ import time
 
 from managed import supervision
 from managed.check_layout import BindLayoutError, LayoutError
-from managed.host_schema import FAILURE_CAUSES, SERVICES
+from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES
 from managed.task_files import (
     MANAGER, WORKERS, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError, WatchFailureModeError,
     check_plan, prepare,
@@ -453,6 +453,11 @@ class DockerTask:
                 self.report_writer_exit(result, ident)
             stopped = result == b"exited 0 false"
             state = self.verified_exit(result)
+            if name == "proxy" and state is not None and not state[1]:
+                cause = PROXY_EXITS.get(state[0])
+                observer = getattr(self, "observer", None)
+                if cause and observer:
+                    observer.record("proxy_exit", cause, "inspect", "proxy", exitCode=state[0])
             if not stopped and state is None:
                 self.stop_failure("stop_unverified", name)
             elif not stopped and name != "pools":
