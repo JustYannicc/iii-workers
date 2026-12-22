@@ -110,12 +110,10 @@ export interface AccountRow {
   readonly switchNeeds?: readonly string[];
   /**
    * The names of what this account can turn on before the server can use them with it: the default
-   * account's while it has on no service whose copy follows it (copyNeedsOf), or one whose own copy
+   * account's while it has on no service whose copy follows it (followsNothing), or one whose own copy
    * waits on the person's Allow while its service is off (allowOf).
    */
   readonly copyNeeds?: readonly string[];
-  /** The names of its services with a copy of its own that the person has allowed. */
-  readonly ownAllowed?: readonly string[];
   /** A service whose copy waits on a key kept there that this page cannot replace for it. */
   readonly copyBlocked?: string;
   /** Every service whose copy for this account waits on a key connect did not write. */
@@ -271,20 +269,19 @@ export interface OAuthApp {
 export interface Follower {
   readonly id: string;
   readonly name: string;
-  /** Whether it can be connected now: not one that waits for something the row cannot give. */
-  readonly canConnect: boolean;
+  /** The account whose credential connect keeps there now; none while it keeps nothing. */
+  readonly keptFor?: string;
   /** Another key is kept under its name, so no switch writes it or takes it away. */
-  readonly taken: boolean;
-  /**
-   * For a copy kept only on the person's Allow: whether the default account has it now
-   * (`allowed`), or it still waits for that account. A switch ends the Allow at once.
-   */
-  readonly onAllow?: "allowed" | "waits";
+  readonly taken?: true;
+  /** Kept only on the person's Allow, which a switch ends at once. */
+  readonly onAllow?: true;
 }
 
 export interface SuiteRow {
   /** Its services whose copy has one name that follows the default account. */
   readonly followsDefault?: readonly Follower[];
+  /** Whether a copy of the row is kept only on the person's Allow. */
+  readonly asksAllow?: true;
   readonly providerTab?: true;
   readonly clients?: readonly OAuthApp[];
   /** Separate sign-ins on this row, each keeping its own accounts and actions. */
@@ -649,7 +646,8 @@ const blockedRow = (
 /** Whether a sign-in of this account at a service would meet a key kept under its copy's name. */
 const isBlockedFor = (row: AccountRow, member: ServiceEntry): boolean =>
   row.keptAt?.includes(member.id) === true ||
-  member.declared?.kept_unreadable === true;
+  (member.declared?.kept_unreadable === true &&
+    (member.declared.copy_account ?? row.account) === row.account);
 
 /**
  * Where an account to be signed in again here goes: to a service it has on that no other key
@@ -696,26 +694,20 @@ const freeAgain = (
     : { ...row, again };
 };
 
-/** The services with a copy of this account's own that the person has allowed for it. */
-const ownAllowedOf = (
-  members: readonly ServiceEntry[],
-  account: Account | undefined,
-  label: string
-): readonly string[] =>
-  members.flatMap(({ declared, id, name }) =>
-    declared?.on_allow === true &&
-    declared.one_copy !== true &&
-    (declared.copy_account ?? label) === label &&
-    account?.services.includes(id) === true &&
-    declared.not_allowed_accounts?.includes(label) !== true
-      ? [name]
-      : []
-  );
+/** Whether a service the account has on keeps a copy that is the account's own. */
+const keepsOwn = (
+  { declared, id }: ServiceEntry,
+  account: Account | undefined
+): boolean =>
+  declared !== undefined &&
+  account?.services.includes(id) === true &&
+  declared.readers !== "no_copy" &&
+  (declared.copy_account ?? account.account) === account.account;
 
 /**
  * The Allow a copy of this account waits for. The Allow page takes only a service the account has
  * on, so one that is off, which `members` has only as the first, is turned on before it: named
- * here for a copy of its own, and with the others for one that follows the default (copyNeedsOf).
+ * here for a copy of its own, and with the others for one that follows the default (followsNothing).
  */
 const allowOf = (
   members: readonly ServiceEntry[],
@@ -730,18 +722,13 @@ const allowOf = (
     return review === undefined ? [] : [{ isOn, member, review }];
   });
   // One left off while another copy of the account is kept is off on purpose.
-  const keepsOne = members.some(
-    (member) =>
-      account?.services.includes(member.id) === true &&
-      member.declared?.readers !== "no_copy"
-  );
+  const keepsOne = members.some((member) => keepsOwn(member, account));
   return {
     needs: keepsOne
       ? undefined
       : waits.find(
           ({ isOn, member }) => !isOn && member.declared?.one_copy !== true
         )?.member.name,
-    ownAllowed: ownAllowedOf(members, account, label),
     review: waits.find(({ isOn }) => isOn)?.review,
   };
 };
@@ -794,10 +781,7 @@ const waitingRow = (
   if (namedIn("sign_in_again_accounts") !== undefined) {
     return { ...row, again: againAt(row, account, members), signInAgain: true };
   }
-  const { needs, ownAllowed, review } = allowOf(on, account, row.account);
-  if (ownAllowed.length > 0) {
-    row.ownAllowed = ownAllowed;
-  }
+  const { needs, review } = allowOf(on, account, row.account);
   if (needs !== undefined) {
     row.copyNeeds = [needs];
   }
@@ -842,70 +826,77 @@ const waitingRow = (
   return withUnknown(blockedRow(row, members, waiting, byKey, isOn));
 };
 
-/** How a service's copy follows the suite's default account, which is `account` now. */
-const followerOf = (
-  member: ServiceEntry,
-  account: string | undefined
-): Follower => {
-  const { declared, id, name } = member;
-  const follower: Follower = {
-    canConnect: canConnect(member),
-    id,
-    name,
-    taken:
-      declared?.kept_elsewhere === true || declared?.kept_unreadable === true,
-  };
-  if (declared?.on_allow !== true) {
-    return follower;
+/** How a service's copy follows the suite's default account. */
+const followerOf = ({ declared, id, name }: ServiceEntry): Follower => {
+  const follower: Mutable<Follower> = { id, name };
+  if (declared?.kept_elsewhere === true || declared?.kept_unreadable === true) {
+    follower.taken = true;
+  } else if (declared?.kept_for !== undefined) {
+    follower.keptFor = declared.kept_for;
   }
-  const waits =
-    account === undefined ||
-    declared.not_allowed_accounts?.includes(account) === true;
-  return { ...follower, onAllow: waits ? "waits" : "allowed" };
+  if (declared?.on_allow === true) {
+    follower.onAllow = true;
+  }
+  return follower;
 };
 
 /**
- * What the default account has to turn on before any copy can follow it: set only while it has none
- * of those services on, and another account has one, or the row is drawn from one. A copy that
- * ended with a switch, or went with a removed account, leaves nothing kept that would say so.
+ * Whether the default account has nothing on that a copy follows, so that the server has nothing
+ * of the row to use. Not said while a copy of the account's own is in use, unless another account
+ * has one of those services on: then it was left behind by a switch, not left off.
  */
-const copyNeedsOf = (
+const followsNothing = (
   follows: readonly ServiceEntry[],
-  drawn: ServiceEntry,
+  own: readonly ServiceEntry[],
   peers: readonly Account[]
-): readonly string[] | undefined => {
+): boolean => {
   const chosen = peers.find((peer) => peer.default);
-  const isOn = (member: ServiceEntry, account: Account) =>
-    account.services.includes(member.id);
-  if (
-    chosen === undefined ||
-    follows.some((member) => isOn(member, chosen)) ||
-    !follows.some(
-      (member) => member === drawn || peers.some((peer) => isOn(member, peer))
-    )
-  ) {
-    return undefined;
+  const hasOne = (account: Account, of: readonly ServiceEntry[]) =>
+    of.some((member) => account.services.includes(member.id));
+  if (chosen === undefined || hasOne(chosen, follows)) {
+    return false;
   }
-  return follows.flatMap((member) => (canConnect(member) ? [member.name] : []));
+  return (
+    peers.some((peer) => hasOne(peer, follows)) ||
+    !own.some((member) => keepsOwn(member, chosen))
+  );
 };
 
-/** What a suite whose copies follow its default account shows of them. */
+/** What a declared suite whose copies follow its default account shows of them. */
 const followingOf = (
   accounts: readonly AccountRow[],
-  follows: readonly ServiceEntry[],
+  own: readonly ServiceEntry[],
   drawn: ServiceEntry,
   peers: readonly Account[]
-): Pick<SuiteRow, "accounts" | "followsDefault"> => {
-  const chosen = peers.find((peer) => peer.default)?.account;
-  const copyNeeds = copyNeedsOf(follows, drawn, peers);
+): Partial<Pick<SuiteRow, "accounts" | "followsDefault">> => {
+  const follows = own.filter((member) => member.declared?.one_copy === true);
+  if (follows.length === 0) {
+    return {};
+  }
+  const followsDefault = follows.map(followerOf);
+  if (drawn.declared === undefined || !followsNothing(follows, own, peers)) {
+    return { followsDefault };
+  }
+  // A pasted key goes to the row's own worker, and a name connect may not read takes nothing.
+  const free = follows.filter(
+    (member) => member.declared?.kept_unreadable !== true
+  );
+  const copyNeeds = free.flatMap((member) =>
+    canConnect(member) &&
+    (drawn.takes !== "key" || member.owner === drawn.owner)
+      ? [member.name]
+      : []
+  );
+  const [stuck] = follows;
+  const waits =
+    free.length === 0 && stuck !== undefined
+      ? { copyBlocked: stuck.name }
+      : { copyNeeds };
   return {
-    accounts:
-      copyNeeds === undefined
-        ? accounts
-        : accounts.map((account) =>
-            account.isDefault ? { ...account, copyNeeds } : account
-          ),
-    followsDefault: follows.map((member) => followerOf(member, chosen)),
+    accounts: accounts.map((account) =>
+      account.isDefault ? { ...account, ...waits } : account
+    ),
+    followsDefault,
   };
 };
 
@@ -956,11 +947,9 @@ export const signInsOf = (
         })),
         takes: first.takes,
       };
-      const follows = own.filter(
-        (member) => member.declared?.one_copy === true
-      );
-      if (follows.length > 0) {
-        Object.assign(row, followingOf(row.accounts, follows, first, peers));
+      Object.assign(row, followingOf(row.accounts, own, first, peers));
+      if (own.some((member) => member.declared?.on_allow === true)) {
+        row.asksAllow = true;
       }
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({

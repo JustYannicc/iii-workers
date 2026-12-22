@@ -233,7 +233,7 @@ const choose = (name: string) =>
   setDefaultAccountLive.handler({ account: name, service: github.id });
 
 const ENDS =
-  "GitHub stops working on this server at once. It starts again when you press Review and Allow for this account. Switching back needs a new Allow too.";
+  "GitHub stops working on this server at once, until you review and allow it for this account. Switching back needs a new Allow too.";
 
 test("switching GitHub to another account says it stops, and the row waits until that one is allowed", async () => {
   const world = makeWorld({ allow_logins: [LOGIN], public_address: SERVE });

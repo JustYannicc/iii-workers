@@ -246,7 +246,12 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
 test("Make active says first which service the server loses, and switches only after the yes", async () => {
   const choose = "connect::accounts::set-default";
   const choice = { service: "tasks", account: "work" };
-  const notes = { ...service, id: "tasks-notes", name: "Notes" };
+  const notes = {
+    ...service,
+    declared: { ...service.declared, kept_for: "home" },
+    id: "tasks-notes",
+    name: "Notes",
+  };
   const { accounts } = listed("home");
   const host = await drawPage(
     new Map<string, unknown>([
@@ -275,7 +280,7 @@ test("Make active says first which service the server loses, and switches only a
   assert.ok(dialog instanceof HTMLElement);
   assert.match(
     dialog.textContent ?? "",
-    /Notes stops working on this server at once\. To use Notes with this account, paste its key again\./u
+    /Notes stops working on this server at once\. It isn't turned on for this account\./u
   );
   assert.deepEqual(choices(), []);
   const yes = dialog.querySelector("button");

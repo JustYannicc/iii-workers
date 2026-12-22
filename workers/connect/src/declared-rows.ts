@@ -14,7 +14,7 @@ import {
   keptAccess,
   keptElsewhere,
 } from "./declared-copies.ts";
-import { nameFor } from "./declared-copy-records.ts";
+import { copies, nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
 import { permissionFor } from "./declared-permission.ts";
@@ -207,7 +207,6 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
     const again: string[] = [];
     const review: string[] = [];
     const unchecked: string[] = [];
-    const notAllowed: string[] = [];
     for (const record of yield* accountsFor(service, handover)) {
       const key = deliveryKey(service.id, record.account, perAccount);
       const name = nameFor(handover, record.account);
@@ -216,9 +215,6 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
           Effect.succeed("unavailable" as const)
         )
       );
-      if (handover.onAllow === true && permission === undefined) {
-        notAllowed.push(record.account);
-      }
       if (permission === "unavailable") {
         unchecked.push(record.account);
       } else if (permission !== undefined) {
@@ -231,7 +227,7 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
         review.push(record.account);
       }
     }
-    return { again, notAllowed, review, unchecked, waiting };
+    return { again, review, unchecked, waiting };
   }
 );
 
@@ -258,16 +254,20 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const { blocked, unknown, unreadable } = perAccount
       ? { blocked: false, unknown: false, unreadable: false }
       : yield* oneName(service.id, handover.secret);
-    const { again, notAllowed, review, unchecked, waiting } =
+    const { again, review, unchecked, waiting } =
       kind === "key"
         ? yield* accountStates(service, handover, blocked)
-        : { again: [], notAllowed: [], review: [], unchecked: [], waiting: [] };
+        : { again: [], review: [], unchecked: [], waiting: [] };
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
     const row: DeclaredShown = { kind, owner, readers, ...logo };
     if (kind === "key" && !perAccount) {
       if (handover.account === undefined) {
         row.one_copy = true;
+        const copy = Option.getOrUndefined(yield* copies.get(service.id));
+        if (copy !== undefined) {
+          row.kept_for = copy.account;
+        }
         const unmarked = yield* unmarkedBeside(suiteOf(service));
         if (unmarked.length > 0) {
           row.sign_in_before_switch_accounts = unmarked;
@@ -278,9 +278,6 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     }
     if (handover.onAllow === true) {
       row.on_allow = true;
-      if (notAllowed.length > 0) {
-        row.not_allowed_accounts = notAllowed;
-      }
     }
     Object.assign(row, oneNameShown({ blocked, unknown, unreadable }));
     if (waiting.length > 0) {

@@ -245,170 +245,85 @@ const has = (row: AccountRow, id: string): boolean =>
 const waitsForSignIn = (row: AccountRow): boolean =>
   row.needsPerson || row.signInAgain === true || row.signInFirst === true;
 
-/** What a switch to an account does to the copies that follow the default, and what can undo it. */
-interface Switch {
-  /** Stops at once: a copy kept on an Allow, and one of a service that is off while others move. */
-  readonly now: readonly Follower[];
-  /** Stops only once another copy has moved to the account. */
-  readonly later: readonly Follower[];
-  /** Of those, the ones kept only on the person's Allow. */
-  readonly ended: readonly Follower[];
-  /** Whether this page can make a service of it work for the account, its Allow aside. */
-  readonly canStart: (follower: Follower) => boolean;
-}
-
-/** Whether this page can turn a service on for an account, or has it on already. */
-const canTurnOn = (
-  suite: SuiteRow,
-  row: AccountRow,
-  { canConnect, id }: Follower
-): boolean => {
-  if (has(row, id)) {
-    return true;
-  }
-  return suite.takes === "key"
-    ? canConnect && canReconnect(suite, row)
-    : row.turnOn.some((each) => each.service === id);
-};
-
-const switchTo = (suite: SuiteRow, row: AccountRow): Switch => {
-  const before = suite.accounts.find((each) => each.isDefault);
-  const follows = (suite.followsDefault ?? []).filter(({ taken }) => !taken);
-  const ended = follows.filter(
-    ({ id, onAllow }) =>
-      onAllow === "allowed" && before !== undefined && has(before, id)
-  );
-  // While the default before it waits, the copies may still be any other account's.
-  const holders = before?.deliveryPending === true ? suite.accounts : [before];
-  const off = follows.filter(
-    ({ id, onAllow }) =>
-      onAllow === undefined &&
-      !has(row, id) &&
-      holders.some((each) => each !== undefined && has(each, id))
-  );
-  const waits = waitsForSignIn(row);
-  const byKey = suite.takes === "key";
-  // Turning one of them on is a sign-in here itself, and so is a pasted key.
-  const signsIn =
-    canReconnect(suite, row) ||
-    (!byKey &&
-      [...ended, ...off].some(
-        (each) => !has(row, each.id) && canTurnOn(suite, row, each)
-      ));
-  const canStart = (each: Follower) =>
-    canTurnOn(suite, row, each) && (!waits || signsIn);
-  // Nothing moves to an account that waits for a sign-in it cannot have here.
-  if (waits && !signsIn) {
-    return { canStart, ended, later: [], now: ended };
-  }
-  const moves = follows.some(
-    ({ id, onAllow }) => onAllow === undefined && has(row, id)
-  );
-  if (moves && !waits) {
-    return { canStart, ended, later: [], now: [...ended, ...off] };
-  }
-  const allows = follows.some(
-    (each) =>
-      each.onAllow !== undefined &&
-      (has(row, each.id) || (ended.includes(each) && canStart(each)))
-  );
-  // The paste that has to come first turns on every service that takes the key.
-  const pastes =
-    byKey &&
-    (waits || ended.some((each) => !has(row, each.id) && canStart(each)));
-  const later =
-    moves || allows ? off.filter((each) => !(pastes && canStart(each))) : [];
-  return { canStart, ended, later, now: ended };
-};
-
 const named = (followers: readonly Follower[]): string =>
   LISTED.format(followers.map(({ name }) => name));
 
-/**
- * What starts the services again for `row`: every sign-in or paste before any Allow, since an
- * Allow ends when the account's key, or what its sign-in may do, changes.
- */
-const startLines = (
-  suite: SuiteRow,
-  row: AccountRow,
-  ended: readonly Follower[],
-  lost: readonly Follower[],
-  these: readonly Follower[]
-): readonly string[] => {
-  if (these.length === 0) {
-    return [];
-  }
-  const several = these.length > 1;
-  const off = these.filter(({ id }) => !has(row, id));
-  const connects = off.length > 0 || waitsForSignIn(row);
-  const toAllow = these.filter((each) => ended.includes(each));
-  if (!connects) {
-    // Named again where another one cannot start.
-    const pronoun = several ? "They" : "It";
-    const who = these.length === lost.length ? pronoun : named(these);
-    return [
-      several
-        ? `${who} start again when you press Review and Allow for each of them on this account.`
-        : `${who} starts again when you press Review and Allow for this account.`,
-    ];
-  }
-  const turnOn =
-    off.length === these.length
-      ? `turn ${several ? "them" : "it"} on`
-      : `turn on ${named(off)}`;
-  const signIn = off.length > 0 ? turnOn : "reconnect it";
-  const first = suite.takes === "key" ? "paste its key again" : signIn;
-  const allow =
-    toAllow.length > 1
-      ? ", then press Review and Allow for each service it asks about"
-      : ", then press Review and Allow";
-  const ends = row.ownAllowed ?? [];
-  return [
-    `To use ${named(these)} with this account, ${first}${toAllow.length === 0 ? "" : allow}.`,
-    ...(ends.length === 0
-      ? []
-      : [
-          `That can end the Allow this account has for ${LISTED.format(ends)}, which its row then asks for again.`,
-        ]),
-  ];
+const stops = (followers: readonly Follower[]): string =>
+  `${named(followers)} ${followers.length === 1 ? "stops" : "stop"} working on this server`;
+
+const areOff = (followers: readonly Follower[]): string =>
+  followers.length === 1 ? "It isn't turned on" : "They aren't turned on";
+
+/** Each sentence with whether it is said. */
+const saying = (
+  ...sentences: readonly (readonly [boolean, string])[]
+): string | undefined => {
+  const said = sentences.flatMap(([holds, sentence]) =>
+    holds ? [sentence] : []
+  );
+  return said.length === 0 ? undefined : said.join(" ");
 };
 
-/** What this server loses, and when, once an account becomes the default; none when nothing. */
+/**
+ * What this server loses once an account becomes the default, when, and what each needs before it
+ * can be used with it; none when nothing. It says what is so, and promises no way back: the
+ * account's row offers what it can once it is the default.
+ */
 export const lostBySwitch = (
   suite: SuiteRow,
   row: AccountRow
 ): string | undefined => {
-  const { canStart, ended, later, now } = switchTo(suite, row);
-  const lost = [...now, ...later];
-  if (lost.length === 0) {
-    return undefined;
-  }
-  const stuck = lost.filter((each) => !canStart(each));
-  return [
-    ...(now.length === 0
-      ? []
-      : [
-          `${named(now)} ${now.length === 1 ? "stops" : "stop"} working on this server at once.`,
-        ]),
-    ...(later.length === 0
-      ? []
-      : [
-          `${named(later)} ${later.length === 1 ? "stops" : "stop"} working on this server once another service has switched to this account.`,
-        ]),
-    ...startLines(suite, row, ended, lost, lost.filter(canStart)),
-    ...(stuck.length === 0
-      ? []
-      : [
-          `This page can't start ${named(stuck)} for this account right now. To use ${stuck.length === 1 ? "it" : "them"} again, switch back.`,
-        ]),
-    ...(ended.length === 0
-      ? []
-      : [
-          ended.length === 1
-            ? "Switching back needs a new Allow too."
-            : "Switching back needs a new Allow for each of them too.",
-        ]),
-  ].join(" ");
+  const follows = (suite.followsDefault ?? []).filter(
+    ({ taken }) => taken !== true
+  );
+  const isOn = ({ id }: Follower) => has(row, id);
+  const isOff = (each: Follower) => !isOn(each);
+  // Only a copy kept for another account can be lost.
+  const held = follows.filter(
+    ({ keptFor }) => keptFor !== undefined && keptFor !== row.account
+  );
+  const ended = held.filter(({ onAllow }) => onAllow === true);
+  const off = held.filter((each) => each.onAllow !== true && isOff(each));
+  // Once one copy has moved to the account, those of services it has off are taken back: at once
+  // where one can move now, else once another is signed in, turned on or allowed.
+  const waits = waitsForSignIn(row);
+  const movesNow =
+    !waits && follows.some((each) => each.onAllow !== true && isOn(each));
+  const later = !movesNow && follows.length > 1 ? off : [];
+  const now = movesNow ? off : [];
+  const toAllow = ended.filter(isOn);
+  const toTurnOn = ended.filter(isOff);
+  const lost = [...ended, ...now, ...later];
+  const before = suite.accounts.find((each) => each.isDefault);
+  return saying(
+    [
+      toAllow.length > 0,
+      `${stops(toAllow)} at once, until you review and allow ${toAllow.length === 1 ? "it" : "each of them"} for this account.`,
+    ],
+    [
+      toTurnOn.length > 0,
+      `${stops(toTurnOn)} at once. ${areOff(toTurnOn)} for this account, and ${toTurnOn.length === 1 ? "needs" : "each needs"} your Allow after that.`,
+    ],
+    [now.length > 0, `${stops(now)} at once. ${areOff(now)} for this account.`],
+    [
+      later.length > 0,
+      `${stops(later)} once another service has switched to this account, unless ${later.length === 1 ? "it is" : "they are"} turned on for it by then.`,
+    ],
+    [
+      lost.length > 0 &&
+        suite.asksAllow === true &&
+        (waits || lost.some(isOff)),
+      "Sign in, turn services on or paste a key before you allow anything: each of these can end an Allow already given.",
+    ],
+    [
+      ended.length > 0,
+      `Switching back needs a new Allow${ended.length === 1 ? "" : " for each of them"} too.`,
+    ],
+    [
+      lost.length > 0 && before !== undefined && waitsForSignIn(before),
+      "The account that is active now needs a sign-in, so switching back alone doesn't bring anything back.",
+    ]
+  );
 };
 
 /** Why an account is not in use yet, and what happens next. */

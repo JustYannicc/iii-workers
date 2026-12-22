@@ -1,7 +1,7 @@
 // What the page says before an account is made active, against what happens: every pair of copies a
 // sign-in or a key can keep, whatever the chosen account has on or waits for, through the real
-// handlers. Afterwards it does what was said, in the order it was said, each step once, and only
-// where the account's row offers it.
+// handlers. Afterwards it does what the account's row offers, in the order that was said and in the
+// other one, or removes the account before it, or switches back: nothing stops that was not said to.
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
@@ -13,10 +13,14 @@ import { syncDeclared } from "../src/declared-copies.ts";
 import { copies } from "../src/declared-copy-records.ts";
 import { registerDeclared } from "../src/declared.ts";
 import { deliverPageLive } from "../src/deliver-page.ts";
-import { listAccountsLive, setDefaultAccountLive } from "../src/functions.ts";
+import {
+  listAccountsLive,
+  removeAccountLive,
+  setDefaultAccountLive,
+} from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive } from "../src/services.ts";
-import { lostBySwitch } from "../ui/src/declared.ts";
+import { declaredAccountLine, lostBySwitch } from "../ui/src/declared.ts";
 import { needsAttention, reconnectPlace, suiteLook } from "../ui/src/look.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { AccountRow, SuiteRow } from "../ui/src/suites.ts";
@@ -136,6 +140,9 @@ const kept = copies.list.pipe(
   )
 );
 
+const chooses = (account: string) =>
+  setDefaultAccountLive.handler({ account, service: "slack" });
+
 const namesIn = (said: string | undefined): readonly Copied[] =>
   NAMES.filter((name) => said?.includes(name) === true);
 
@@ -143,44 +150,39 @@ const namesIn = (said: string | undefined): readonly Copied[] =>
 const readSaid = (said: string) => {
   const rest = new Set(said === "" ? [] : said.split(/(?<=\.) /u));
   const take = (pattern: RegExp): string => {
-    const found = [...rest].find((each) => pattern.test(each)) ?? "";
-    rest.delete(found);
-    return found;
+    const found = [...rest].filter((each) => pattern.test(each));
+    for (const each of found) {
+      rest.delete(each);
+    }
+    return found.join(" ");
   };
-  const now = namesIn(take(/ working on this server at once\.$/u));
-  const later = namesIn(take(/ once another service has switched/u));
-  const again = take(/^(?:It starts|They start) again when you press Review/u);
-  const steps = take(/^To use .* with this account, /u);
-  const ends = namesIn(take(/^That can end the Allow/u));
-  const stuck = namesIn(take(/^This page can't start /u));
-  const also = take(/^To use (?:it|them) again, switch back\.$/u);
+  const allow = take(/ at once, until you review and allow /u);
+  const now = take(/ working on this server at once\.$/u);
+  const later = take(/ once another service has switched to this account, /u);
+  const off = take(/^(?:It isn't|They aren't) turned on for this account/u);
+  const first = take(/^Sign in, turn services on or paste a key before /u);
   const back = take(/^Switching back needs a new Allow/u);
+  const expired = take(/^The account that is active now needs a sign-in/u);
   assert.deepEqual([...rest], [], said);
-  assert.equal(stuck.length > 0, also !== "", said);
-  const [use = "", todo = ""] = steps.split(" with this account, ");
+  assert.equal(now !== "", off !== "", said);
   return {
-    allows: again !== "" || todo.includes("Review and Allow"),
     back: back !== "",
-    ends,
-    later,
-    now,
-    pastes: todo.startsWith("paste its key again"),
-    reconnects: todo.startsWith("reconnect it"),
-    stuck,
-    turnsOn: namesIn(
-      /^turn (?:it|them) on/u.test(todo)
-        ? use
-        : /^turn on (?<names>[^,.]*)/u.exec(todo)?.groups?.names
-    ),
-    use: steps === "" ? now.filter(() => again !== "") : namesIn(use),
+    expired: expired !== "",
+    first: first !== "",
+    later: namesIn(later),
+    now: NAMES.filter((name) => namesIn(`${allow} ${now}`).includes(name)),
   };
 };
+
+/** What the person does after the switch. */
+const NEXT = ["sign in, then allow", "allow first", "remove", "back"] as const;
 
 interface State {
   readonly alpha: Kind;
   readonly beta: Kind;
   readonly on: readonly Copied[];
   readonly takes: Takes;
+  readonly next: (typeof NEXT)[number];
   readonly waits: (typeof WAITS)[number];
 }
 
@@ -192,7 +194,10 @@ const statesOf = (
     alphas.flatMap((alpha) =>
       betas.flatMap((beta) =>
         ON.flatMap((on) =>
-          WAITS.map((waits) => ({ alpha, beta, on, takes, waits }))
+          [
+            ...WAITS.map((waits) => ({ next: NEXT[0], waits })),
+            ...NEXT.slice(1).map((next) => ({ next, waits: WAITS[0] })),
+          ].map((each) => ({ alpha, beta, on, takes, ...each }))
         )
       )
     )
@@ -208,8 +213,8 @@ const STATES = [
 ];
 
 test.each(STATES)(
-  "$takes: Alpha $alpha, Beta $beta, the chosen account has $on on and waits for $waits",
-  async ({ alpha, beta, on, takes, waits }) => {
+  "$takes: Alpha $alpha, Beta $beta, the chosen account has $on on and waits for $waits; $next",
+  async ({ alpha, beta, on, takes, next, waits }) => {
     const kinds = { Alpha: alpha, Beta: beta, Gamma: "none" as const };
     const byKey = takes === "key";
     const oauth = (name: Name) => oauthOf(name, takes === "sign_in by scope");
@@ -306,74 +311,132 @@ test.each(STATES)(
           text
         );
 
-        /** The badge never says Connected while no copy that follows is the chosen account's. */
-        const honest = Effect.gen(function* honest() {
-          const now = yield* shown;
-          const copied = yield* kept;
-          if (!follows.some((name) => copied.includes(`${name} of ${work}`))) {
-            assert.notEqual(suiteLook(now).status, "connected", text);
-            assert.ok(needsAttention(now), text);
+        const allows = follows.some((name) => kinds[name] === "on_allow");
+        const ownBeta = `Beta of ${work}`;
+        /** Nothing is gone that was not said to go, now or once another has switched. */
+        const nothingUnsaid = Effect.gen(function* nothingUnsaid() {
+          const now = yield* kept;
+          const gone = lostFrom(now);
+          assert.ok(
+            gone.every((name) => [...said.now, ...said.later].includes(name)),
+            `${gone.join(",")}: ${text}`
+          );
+          // An Allow already given ends only where that was said, when the switch loses anything.
+          if (text !== "" && beta === "own" && before.includes(ownBeta)) {
+            assert.ok(now.includes(ownBeta) || said.first, text);
           }
           return now;
         });
-
-        yield* setDefaultAccountLive.handler({
-          account: work,
-          service: "slack",
+        /** The badge never says Connected while the server has nothing of the chosen account. */
+        const honest = Effect.gen(function* honest() {
+          const now = yield* shown;
+          const copied = yield* nothingUnsaid;
+          const left = now.accounts.length === 1 && copied.includes(ownBeta);
+          if (
+            !left &&
+            !follows.some((name) => copied.includes(`${name} of ${work}`))
+          ) {
+            assert.notEqual(suiteLook(now).status, "connected", text);
+            assert.ok(needsAttention(now), text);
+            assert.ok(
+              accountIn(now, work).needsPerson ||
+                declaredAccountLine(now, accountIn(now, work)) !== undefined,
+              text
+            );
+          }
+          return now;
         });
+        yield* chooses(work);
         // What ends at once is exactly what was said to.
         assert.deepEqual(lostFrom(yield* kept), said.now, text);
-        const chosen = accountIn(yield* honest, work);
-        const place = reconnectPlace(yield* shown, chosen);
-
-        // Then what was said to do, in that order, each only as the row offers it.
-        if (said.pastes) {
-          assert.ok(place.byKey || place.replaceKey, text);
-          yield* connects(work, "Alpha");
-        }
-        if (said.reconnects) {
-          assert.equal(place.onRow, true, text);
-          const at = ALL.find(
-            (name) => IDS[name] === chosen.again?.input.service
-          );
-          assert.ok(at !== undefined);
-          yield* connects(work, at);
-        }
-        for (const name of said.turnsOn) {
-          assert.ok(
-            accountIn(yield* honest, work).turnOn.some(
-              (each) => each.name === name
-            ),
-            text
-          );
-          yield* connects(work, name);
-        }
-        yield* honest;
-        for (const name of said.stuck) {
-          const now = accountIn(yield* shown, work);
-          assert.ok(!now.turnOn.some((each) => each.name === name), text);
-        }
-        const allowed = yield* allowsAll(work);
-        if (said.now.length > 0 && !said.allows) {
-          assert.equal(allowed, 0, text);
-        }
         yield* honest;
 
-        // Everything it said comes back is in use now, and nothing was lost that it did not say.
+        /** What the row offers that signs in: Reconnect, Turn on, or one paste. */
+        const signsIn = Effect.gen(function* signsInAll() {
+          const now = yield* shown;
+          const chosen = accountIn(now, work);
+          const place = reconnectPlace(now, chosen);
+          if (byKey) {
+            const missing = follows.some(
+              (name) => chosen.services?.includes(IDS[name]) !== true
+            );
+            if (place.byKey || (missing && place.replaceKey)) {
+              yield* connects(work, "Alpha");
+            }
+          } else if (place.onRow) {
+            const at = ALL.find(
+              (name) => IDS[name] === chosen.again?.input.service
+            );
+            assert.ok(at !== undefined);
+            yield* connects(work, at);
+          }
+          yield* honest;
+          // What was to stop later has, as soon as another copy is the account's.
+          if (!byKey) {
+            const copied = yield* kept;
+            const moved = follows.some((name) =>
+              copied.includes(`${name} of ${work}`)
+            );
+            for (const name of said.later) {
+              assert.equal(lostFrom(copied).includes(name), moved, text);
+            }
+          }
+          for (const { name } of accountIn(yield* shown, work).turnOn) {
+            const at = follows.find((each) => each === name);
+            if (at !== undefined && kinds[at] !== "unreadable") {
+              yield* connects(work, at);
+              yield* honest;
+            }
+          }
+        });
+
+        if (next === "remove") {
+          yield* removeAccountLive.handler({ account: home, service: "slack" });
+          const now = yield* shown;
+          const copied = yield* kept;
+          if (!copied.some((each) => each.endsWith(` of ${work}`))) {
+            assert.notEqual(suiteLook(now).status, "connected", text);
+            assert.ok(needsAttention(now), text);
+          }
+          return;
+        }
+        if (next === "back") {
+          yield* chooses(home);
+          yield* syncDeclared();
+          const now = yield* kept;
+          for (const name of said.now) {
+            assert.equal(
+              now.includes(`${name} of ${home}`),
+              kinds[name] !== "on_allow",
+              text
+            );
+          }
+          yield* allowsAll(home);
+          assert.deepEqual(lostFrom(yield* kept), [], text);
+          return;
+        }
+        if (next === "allow first") {
+          yield* allowsAll(work);
+          yield* honest;
+        }
+        yield* signsIn;
+        const again = yield* allowsAll(work);
+        if (next === "allow first" && !allows && beta !== "own") {
+          assert.equal(again, 0, text);
+        }
+        yield* honest;
+
+        // Whatever the row could do is done: every copy is the account's, but for a key's row
+        // whose own name connect may not read, which offers nothing.
         const after = yield* kept;
-        for (const name of said.use) {
-          assert.ok(after.includes(`${name} of ${work}`), `${name}: ${text}`);
-        }
-        const lost = lostFrom(after);
-        assert.ok(
-          lost.every((name) => said.stuck.includes(name)),
-          `${lost.join(",")}: ${text}`
-        );
-        // The account's own copy is there as before, allowed again when it was said to end.
-        if (before.includes(`Beta of ${work}`) && beta === "own") {
-          assert.ok(after.includes(`Beta of ${work}`), text);
-          if (allowed > said.use.length) {
-            assert.deepEqual(said.ends, ["Beta"], text);
+        const stuck = byKey && alpha === "unreadable";
+        for (const name of follows) {
+          if (!stuck || on.includes(name)) {
+            assert.ok(
+              after.includes(`${name} of ${work}`) ||
+                (stuck && waits !== "nothing"),
+              `${name}: ${text}`
+            );
           }
         }
       }).pipe(
