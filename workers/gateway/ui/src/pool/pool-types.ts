@@ -27,7 +27,7 @@ export interface Provider {
 }
 
 export interface PoolView {
-  readonly accountsCurrent?: boolean;
+  readonly accountRead?: "current" | "refreshing" | "failed";
   readonly accounts: readonly Account[];
   readonly providers: readonly Provider[];
   readonly speeds?: AccountList["speeds"];

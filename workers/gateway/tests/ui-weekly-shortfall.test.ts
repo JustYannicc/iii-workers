@@ -29,9 +29,12 @@ const spent = (index: number, window: LimitWindow = weekly): Account => ({
   modelLimits: {},
 });
 
-const row = (accounts: readonly Account[], accountsCurrent = true) => {
+const row = (
+  accounts: readonly Account[],
+  accountRead: "current" | "failed" | "refreshing" = "current"
+) => {
   const [first] = enoughRows(
-    { accounts, accountsCurrent, providers: [] },
+    { accounts, accountRead, providers: [] },
     undefined,
     undefined,
     SAMPLE_NOW,
@@ -150,7 +153,16 @@ test("mixed, unknown or possibly shared allowances cannot give a count", () => {
     row([first, { ...other, plan: "plus" }]).verdict?.text ?? "",
     /Plans differ/u
   );
-  assert.deepEqual(row([first], false).shortfall, { reason: "incomplete" });
+});
+
+test("a pending or failed read withholds the estimate without claiming the weekly reading is incomplete", () => {
+  const first = spent(0);
+  for (const reason of ["refreshing", "failed"] as const) {
+    assert.deepEqual(row([first], reason).shortfall, { reason });
+  }
+  const invalid = row([spent(0, { ...weekly, limitReached: false })]);
+  assert.deepEqual(invalid.shortfall, { reason: "incomplete" });
+  assert.match(invalid.verdict?.text ?? "", /No complete weekly reading/u);
 });
 
 test("only numeric exhaustion of the common week counts", () => {
