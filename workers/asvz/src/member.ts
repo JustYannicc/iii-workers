@@ -69,6 +69,16 @@ export const asMember = (account: string | undefined, request: Request) =>
     Effect.flatMap((answer) => signedOut(account, answer))
   );
 
+const Fields = Schema.Record(Schema.String, Schema.Json);
+
+// ASVZ's app reads the profile bare, not wrapped in `data` as it reads a lesson.
+export const readProfile = (account: string | undefined) =>
+  asMember(account, {
+    method: "GET",
+    path: "/MemberPerson",
+    site: "schalter",
+  }).pipe(Effect.flatMap(accepted(Fields)));
+
 const MyEnrollmentAnswer = Schema.Struct({ data: RawEnrolment });
 
 /** The member's enrolment in a lesson, or null when ASVZ has none (its app reads 404 so). */
@@ -357,23 +367,22 @@ export const enrolLive = implement(enrol, (input) =>
     const log = yield* EvlogLogger;
     log.set({ lesson: { id: lesson_id } });
     const proof = yield* requirePersonApproval(enrol);
+    const intent = yield* approvedEnrolment(proof, account, "POST", lesson_id);
+    const member = intent.request.account;
+    const before = yield* mine(member, lesson_id);
+    // A member read may renew the session. Check the lesson after that wait.
     const lesson = yield* unchanged(input);
     yield* enrollable(lesson, yield* Clock.currentTimeMillis);
-    const before = yield* mine(account, lesson_id);
     if (before?.state_code === ENROLLED) {
       log.set({ enrolment: { already: true } });
       return { already: true, enrolment: withLesson(before, lesson) };
     }
-    const tried = yield* attempt(
-      account,
-      lesson_id,
-      yield* approvedEnrolment(proof, account, "POST", lesson_id)
-    );
+    const tried = yield* attempt(member, lesson_id, intent);
     // Whatever the answer said, the place is read back: an attempt whose answer was lost may
     // have got it.
     const after = yield* verdict(
       tried,
-      yield* Effect.result(mine(account, lesson_id)),
+      yield* Effect.result(mine(member, lesson_id)),
       lesson_id
     );
     log.set({ enrolment: { state: after?.state ?? "enrolled" } });
@@ -393,10 +402,18 @@ export const withdrawLive = implement(withdraw, (input) =>
     const log = yield* EvlogLogger;
     log.set({ lesson: { id: lesson_id } });
     const proof = yield* requirePersonApproval(withdraw);
+    const intent = yield* approvedEnrolment(
+      proof,
+      account,
+      "DELETE",
+      lesson_id
+    );
+    // Check the account bound to the approval. Only this GET may renew and retry.
+    yield* readProfile(intent.request.account);
     yield* unchanged(input);
     const answer = yield* signedInApproved(
       enrolmentRequest("DELETE", lesson_id),
-      yield* approvedEnrolment(proof, account, "DELETE", lesson_id)
+      intent
     ).pipe(Effect.flatMap((sent) => signedOut(account, sent)));
     if (unsure(answer.status)) {
       // From in front of ASVZ: the withdrawal may or may not have happened.

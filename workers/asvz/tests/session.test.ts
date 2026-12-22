@@ -404,7 +404,10 @@ const silent = async <A, E>(made: Effect.Effect<A, E, IIIWorker>) => {
           send: () => Effect.succeed({ body: lesson(), status: 200 }),
         }),
         Layer.succeed(Session, {
-          send: () => Effect.never,
+          send: (_account, request) =>
+            request.path === "/MemberPerson"
+              ? Effect.succeed({ body: {}, status: 200 })
+              : Effect.never,
           sendApproved: () => Effect.never,
         }),
         paceLayer(1)
@@ -458,10 +461,11 @@ test("a write with no account named goes as web-sessions' only ASVZ account, and
   ]);
   assert.ok(one.result._tag === "Success", JSON.stringify(one.result));
   assert.deepEqual(
-    one.calls
-      .filter((sent) => sent.method === "DELETE")
-      .map((sent) => sent.account),
-    ["personal"]
+    one.calls.map((sent) => [sent.method, sent.path, sent.account]),
+    [
+      ["GET", "/tn-api/api/MemberPerson", "personal"],
+      ["DELETE", "/tn-api/api/Lessons/800001/Enrollment", "personal"],
+    ]
   );
   assert.ok(
     none.result._tag === "Failure" &&
@@ -567,5 +571,51 @@ test("an offline exit asks the member to turn the same device back on", async ()
   assert.equal(
     result.failure.reason,
     "Route “home” is unavailable: its exit node is offline. Turn that device on and try again."
+  );
+});
+
+test("an approved withdrawal waits for a slow member read and sends the DELETE once", async () => {
+  const ready = Deferred.makeUnsafe<true>();
+  const { calls, gate, run } = worker({
+    answer: (sent) =>
+      sent.method === "GET"
+        ? Deferred.await(ready).pipe(Effect.andThen(member(sent)))
+        : ok({}),
+    testClock: true,
+  });
+  gate.allow(withdraw, WITHDRAWAL, SESSION);
+  const result = await run(
+    Effect.gen(function* waitForRead() {
+      const task = yield* Effect.forkChild(
+        Effect.result(call(withdraw, WITHDRAWAL, fromAgent))
+      );
+      yield* waitFor(
+        "the first member call",
+        TestClock.adjust(10).pipe(Effect.map(() => calls.length > 0))
+      );
+      yield* TestClock.adjust("65 seconds");
+      const before = calls.map((c) => c.method);
+      yield* Deferred.succeed(ready, true);
+      yield* waitFor(
+        "the withdrawal",
+        TestClock.adjust(10).pipe(
+          Effect.map(() => task.pollUnsafe() !== undefined)
+        )
+      );
+      return { before, outcome: yield* Fiber.join(task) };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, ["GET"]);
+  assert.ok(
+    result.success.outcome._tag === "Success",
+    JSON.stringify(result.success.outcome)
+  );
+  assert.deepEqual(
+    calls.map((c) => [c.account, c.method, c.approved !== undefined]),
+    [
+      ["personal", "GET", false],
+      ["personal", "DELETE", true],
+    ]
   );
 });

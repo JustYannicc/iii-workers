@@ -87,10 +87,10 @@ test("nothing that would spend money is sent: paid courses, membership renewal, 
     courseLesson._tag === "Failure" &&
       courseLesson.failure instanceof NotEnrollable
   );
-  // Only the course lesson's own page was read; nothing was posted or put.
+  // The session check and the lesson read are the only requests.
   assert.deepEqual(
     sent.map(({ method, path }) => `${method} ${path}`),
-    ["GET /Lessons/800001"]
+    ["GET /Lessons/800001/MyEnrollment", "GET /Lessons/800001"]
   );
 });
 
