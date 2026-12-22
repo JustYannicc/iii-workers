@@ -8,10 +8,11 @@ import { test } from "vitest";
 import { runway } from "../src/contracts.ts";
 import { runwayLive } from "../src/functions.ts";
 import { ProjectInput } from "../src/report.ts";
+import { estimateBurn } from "../src/runway.ts";
 import { minute, route, start } from "./claude-data.ts";
 
 const simulate = async (input: typeof runway.json.input.Type) =>
-  Effect.runPromise(
+  await Effect.runPromise(
     call(runway, input).pipe(
       Effect.provide(
         serve(runwayLive).pipe(Layer.provideMerge(testLayer({ name: "watch" })))
@@ -83,6 +84,41 @@ test.each([
     });
     const result = await simulate(input);
     assert.equal(result.state, state);
+  }
+);
+
+test.each([
+  { tokens: 0, state: "exhausted" },
+  { tokens: 1, state: "healthy" },
+])(
+  "a request refill cannot mask a weekly token balance of $tokens",
+  async ({ tokens, state }) => {
+    const slot = subscription("a", tokens, 99, 0);
+    const history = Array.from({ length: 61 }, (_, index) => {
+      const at = start + index * minute;
+      const requestReset = start + (index < 30 ? 30 : 90) * minute;
+      const week = 7 * 24 * 60 * minute;
+      const windows = slot.windows.map((w) => ({
+        ...w,
+        observedAt: at,
+        periodMs: w.kind === "quota" ? week : 60 * minute,
+        resetAt: w.kind === "quota" ? start + week : requestReset,
+      }));
+      return { at, routes: [{ ...slot, observedAt: at, windows }] };
+    });
+    const now = start + 60 * minute;
+    const input = Schema.decodeUnknownSync(runway.json.input)({
+      history,
+      now,
+      provider: "example",
+    });
+    const burn = estimateBurn(input.provider, input.history, now);
+    assert.equal(burn.learning, false);
+    assert.ok((burn.byUnit.requests?.perMinute ?? 0) > 0);
+    assert.equal(burn.byUnit.tokens?.perMinute, 0);
+    const result = await simulate(input);
+    assert.equal(result.state, state);
+    assert.equal(result.exhaustionAt, tokens === 0 ? now : null);
   }
 );
 
