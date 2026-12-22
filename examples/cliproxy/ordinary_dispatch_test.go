@@ -164,6 +164,13 @@ func ordinaryPost(t *testing.T, f *lab, account string) int {
 // has already completed a later observation of the variant. "active" is the
 // control: the later reading replaces the cache.
 func TestOrdinaryAdmissionAfterLaterObservation(t *testing.T) {
+	// The executor's usage manager starts a lasting goroutine on its first
+	// served request. Start it outside the bubbles.
+	warm, p := ordinaryPool(t, false, "one")
+	warm.slots["one"].probe(t.Context())
+	if ordinaryPost(t, warm, "one") != 200 || p.posts.Load() != 1 {
+		t.Fatal("warm-up request was not served")
+	}
 	for _, source := range []string{"active", "rotation", "passive", "passive-shared"} {
 		for _, variant := range []string{"healthy", "lower", "zero", "new-zero", "new-positive"} {
 			t.Run(source+"/"+variant, func(t *testing.T) {
