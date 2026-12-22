@@ -121,7 +121,7 @@ test("mixed billing, missing templates, shared weeks and unverifiable inputs giv
     { healthy: 0 },
     { weeklyLimits: [100], weeklyByAccount: new Map([["b", [100]]]) },
     { weeklyCapacityPerAccount: 0 },
-    { blockedWorkUnquantified: true },
+    { blockedWorkUnquantified: true, stale: true },
   ]) {
     assert.equal(minimum(input(100, changes)), undefined);
   }

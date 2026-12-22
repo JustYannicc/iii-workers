@@ -95,31 +95,42 @@ const extraAccounts = (
     : 0;
 };
 
-const supply = (provider: ProjectionProvider, account: string) => {
-  if (provider.weeklyLimits) {
-    const limits = provider.weeklyByAccount?.get(account);
-    if (
-      !limits ||
-      limits.length === 0 ||
-      !limits.every(positive) ||
-      !provider.weeklyLimits.length ||
-      !provider.weeklyLimits.every(positive)
-    ) {
-      return;
-    }
-    return {
-      current: Rational.sumAll(provider.weeklyLimits.map(amount)),
-      template: Rational.sumAll(limits.map(amount)),
-    };
+// The dial can bound the existing supply without a template to buy more.
+export const weeklySupply = (provider: ProjectionProvider) => {
+  const limits = provider.weeklyLimits;
+  if (limits) {
+    return limits.length && limits.every(positive)
+      ? Rational.sumAll(limits.map(amount))
+      : undefined;
   }
   const limit = provider.weeklyCapacityPerAccount;
   if (limit === null || !positive(limit)) {
     return;
   }
-  return {
-    current: Rational.multiply(amount(limit), amount(provider.healthy)),
-    template: amount(limit),
-  };
+  return Rational.multiply(
+    amount(limit),
+    amount(provider.sharedCapacity ? 1 : provider.healthy)
+  );
+};
+
+const supply = (provider: ProjectionProvider, account: string) => {
+  const current = weeklySupply(provider);
+  if (!current) {
+    return;
+  }
+  if (provider.weeklyLimits) {
+    const limits = provider.weeklyByAccount?.get(account);
+    if (
+      limits === undefined ||
+      limits.length === 0 ||
+      !limits.every(positive)
+    ) {
+      return;
+    }
+    return { current, template: Rational.sumAll(limits.map(amount)) };
+  }
+  const limit = provider.weeklyCapacityPerAccount;
+  return limit === null ? undefined : { current, template: amount(limit) };
 };
 
 // The verified Claude layout gives each eligible slot the same counter.

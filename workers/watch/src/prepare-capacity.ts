@@ -121,13 +121,28 @@ export const prepareCapacity = (
     }
     const verified = (plan: ProjectionProvider, replay: ProjectionReplay) => {
       checks.set(provider.provider, replay);
-      const minimum =
-        minima &&
-        (aggregate.currentEnrolled ?? 0) >= 3 &&
-        enoughEnrolled(roster, start, cutoff)
-          ? minimumTemplate(inventoryNow, provider.provider, template, named)
-          : undefined;
-      return minimum ? { ...plan, minimumTemplate: minimum } : plan;
+      if (
+        (!minima && !plan.blockedWorkUnquantified) ||
+        (aggregate.currentEnrolled ?? 0) < 3 ||
+        !enoughEnrolled(roster, start, cutoff)
+      ) {
+        return plan;
+      }
+      const minimum = minimumTemplate(
+        inventoryNow,
+        provider.provider,
+        template,
+        named
+      );
+      return {
+        ...plan,
+        ...(minimum && { minimumTemplate: minimum }),
+        ...(plan.blockedWorkUnquantified &&
+          (named || provider.provider !== "claude") &&
+          inventoryNow.routes.every(
+            (r) => r.provider !== provider.provider || r.billing === "quota"
+          ) && { verifiedEnrollment: true as const }),
+      };
     };
     if (named) {
       const plan = claudePlan(provider, {

@@ -49,6 +49,9 @@ const status = (row: Estimate) => {
   if (row.additionalAtZero > 0) {
     return "Not enough";
   }
+  if (row.upperBound) {
+    return "Weekly spare quota";
+  }
   if (row.relation === "at") {
     return "At reserve";
   }
@@ -83,11 +86,23 @@ const reading = (row: Estimate): Dial => {
   const reserve = row.reservePercent;
   const counts =
     row.subscriptions === undefined ? {} : { accounts: row.subscriptions };
+  if (row.upperBound && row.additionalAtZero > 0) {
+    return {
+      ...counts,
+      percent: 0,
+      reserve,
+      additionalAtZero: row.additionalAtZero,
+      atLeast: true,
+      tone: "short",
+    };
+  }
+  const bound = row.upperBound ? { atMost: true } : {};
   if (row.speed !== undefined) {
     const percent = Math.max(0, 100 - (100 - row.sparePercent) * row.speed);
     const covered = percent <= reserve ? "warn" : "good";
     return {
       ...counts,
+      ...bound,
       percent,
       reserve,
       tone: percent === 0 ? "short" : covered,
@@ -96,11 +111,20 @@ const reading = (row: Estimate): Dial => {
   const covered = row.relation === "above" ? "good" : "warn";
   return {
     ...counts,
+    ...bound,
     percent: row.sparePercent,
     reserve,
     additionalAtZero: row.additionalAtZero,
     tone: row.additionalAtZero > 0 ? "short" : covered,
   };
+};
+
+const reserveNeed = (row: Estimate) => {
+  if (row.additional === 0) {
+    return row.upperBound ? "Unknown" : "No extra accounts";
+  }
+  const count = plural(row.additional, "more account", "more accounts");
+  return row.upperBound ? `At least ${count}` : count;
 };
 
 const emptyDetail = (row: Estimate): GaugeDetail => {
@@ -126,6 +150,34 @@ const speedDetail = (unavailable: boolean | undefined) =>
         label: "Live speed",
         value: "Hidden for fewer than three enrolled people",
       };
+
+const describePace = (row: Estimate, dial: Dial, details: GaugeDetail[]) => {
+  if (row.upperBound) {
+    details.unshift({
+      label: "Weekly limit",
+      value:
+        "Some requests were refused, so spare quota may be lower. Growth is excluded. The dial may jump when those weeks drop out and growth returns.",
+    });
+  }
+  if (row.speed !== undefined) {
+    const qualifier = row.upperBound ? "At most " : "";
+    details.unshift(
+      { label: "Projected spare", value: `${qualifier}${row.sparePercent}%` },
+      {
+        label: "If this keeps up",
+        value: `${qualifier}${dial.percent}% spare`,
+      },
+      {
+        label: "Pace",
+        value:
+          "Last five minutes compared with the same time in previous weeks",
+      }
+    );
+  }
+  if (!row.upperBound && row.speed !== undefined && dial.percent === 0) {
+    details.push(emptyDetail(row));
+  }
+};
 
 export const ProviderGauge = ({
   row,
@@ -180,27 +232,11 @@ export const ProviderGauge = ({
   const details: GaugeDetail[] = [
     {
       label: "To refill the reserve",
-      value:
-        row.additional === 0
-          ? "No extra accounts"
-          : plural(row.additional, "more account", "more accounts"),
+      value: reserveNeed(row),
     },
     { label: "Reserve", value: `${row.reservePercent}%`, change: "watch" },
   ];
-  if (row.speed !== undefined) {
-    details.unshift(
-      { label: "Projected spare", value: `${row.sparePercent}%` },
-      { label: "If this keeps up", value: `${dial.percent}% spare` },
-      {
-        label: "Pace",
-        value:
-          "Last five minutes compared with the same time in previous weeks",
-      }
-    );
-  }
-  if (row.speed !== undefined && dial.percent === 0) {
-    details.push(emptyDetail(row));
-  }
+  describePace(row, dial, details);
   if (projectedAt !== undefined) {
     const minutes = Math.max(0, Math.floor((now - projectedAt) / 60_000));
     details.push({
