@@ -577,7 +577,7 @@ const peakShortfall = (
 
 // Only a complete independent placement can skip the original trial.
 // Restart on unsupported input or a miss to preserve every stop reason.
-const placement = (
+export const placement = (
   steps: readonly Step[],
   request: ProjectionReplayRequest,
   reference: string | undefined,
