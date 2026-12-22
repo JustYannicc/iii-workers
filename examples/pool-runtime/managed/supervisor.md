@@ -115,6 +115,19 @@ The supervisor creates `operator/` with mode 0700 under the host lock and replac
 - Read the first `failure` and any later `proxy_exit`, `writer_exit` and cleanup failures. `stage` names the operation in progress. `service` names the affected service when known. For `host_not_empty`, reconcile the remaining managed containers. For `host_state_unverified`, restore Docker access and verify cleanup. For `startup_timeout`, check the preceding failed prerequisite. For `symlink_parent`, supply physical absolute directories. For database, audit, scope or grant checks, verify the target and permissions before another start. Keep traffic closed on a lost generation or failed shutdown.
 - Release, runtime, origin, limits, engine layout and drain-budget checks can refuse before locking. Read the foreground refusal. These checks and lock contention leave any previous host history untouched.
 
+When a service exits, the supervisor prints `Managed service exit <service> <reason>` after Docker confirms the exit. Keep the foreground output with the host history. The history still records `service_exited` and the service name. An out-of-memory kill takes precedence (`oom`). An unexpected zero exit gives `unexpected_stop` and other unknown codes give `unclassified_exit`. Pools watchdog exits retain their own line. No service logs are needed.
+
+| Managed Access exit | Reason | Check before restarting |
+| --- | --- | --- |
+| 100 | `configuration_refused` | Private configuration, owner file, permissions and database transport |
+| 101 | `database_unavailable` | PostgreSQL connectivity, login and permission to read the lease |
+| 102 | `lease_refused` | Current writer and unexpired task owner. Never copy another owner's file. |
+| 103 | `directory_initialization_failed` | Directory schema, issuer, grants and writer continuity |
+| 104 or 105 | `api_port_in_use` or `scim_port_in_use` | Another process bound the Access API or SCIM port |
+| 106 | `listen_failed` | Loopback availability and listener configuration |
+
+A service that already exited nonzero also causes `Managed task did not stop cleanly`, even if every other service drained. Keep traffic closed, verify shutdown and reconcile the blocked host before starting with a fresh task directory.
+
 If the proxy fails before publishing its listener, look for a `proxy_exit` event in the same run. The supervisor records a group only after Docker confirms the proxy exited with that code and reports no out-of-memory kill. The event can follow a generic service failure during shutdown. It contains no slot, model, file contents or command output. If it is absent, check the failed stage and verify shutdown before drawing conclusions.
 
 | Exit | Cause | What to check |

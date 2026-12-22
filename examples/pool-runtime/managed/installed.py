@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from managed import launch
 from managed.trace_policy import InstalledPolicy, POLICY
-from managed.task_files import UID, bind, require
+from managed.task_files import RESERVATION, RESERVED_PORTS, UID, bind, require
 from supervise import unique_fields
 
 SERVICES = (*UID, "gateway")
@@ -104,6 +104,8 @@ def base(images, backend, root, origin, limits, *, supervised_front=False):
             if name not in ("proxy", "gateway"):
                 service["user"] = "10001:10001"
     services["engine"].update(
+        # Docker applies this before the first outbound connection in the namespace.
+        sysctls={RESERVATION: RESERVED_PORTS},
         volumes=engine_mounts(root, backend),
         # Compose locks its cache and materializes the pinned executables in the project.
         tmpfs=[path + ":uid=10001,gid=10001,mode=0700,nosuid,nodev,exec"

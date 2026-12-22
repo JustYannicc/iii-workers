@@ -4,7 +4,7 @@ import { readFileSync, statSync } from "node:fs";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { EvlogLogger, implement, layer, runMain, serve } from "iii-effect";
-import { lookup } from "iii-effect-adapters/generation";
+import { LeaseLost, lookup } from "iii-effect-adapters/generation";
 import { postgresTransport } from "iii-effect-adapters/postgres-transport";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
@@ -13,6 +13,7 @@ import { status } from "./contracts.ts";
 import { dailyHandler, offlineDaily } from "./daily.ts";
 import { DeniedError } from "./error.ts";
 import { listeners } from "./server.ts";
+import { reportStartup, StartupRefusalError } from "./startup.ts";
 import { SettingsSchema } from "./trust.ts";
 
 const worker = layer({
@@ -68,7 +69,10 @@ const readiness = <R>(probe: Effect.Effect<boolean, never, R>) =>
   );
 
 const startup = Effect.gen(function* start() {
-  const config = yield* Effect.try(configuration);
+  const config = yield* Effect.try({
+    try: configuration,
+    catch: () => new StartupRefusalError("configuration"),
+  });
   if (config === undefined) {
     return serve(readiness(Effect.succeed(false)), offlineDaily).pipe(
       Layer.provide(worker)
@@ -85,10 +89,21 @@ const startup = Effect.gen(function* start() {
       idle_in_transaction_session_timeout: "10000",
     },
   });
-  const database = Layer.effectContext(privateSql(Layer.build(driver)));
+  const database = Layer.effectContext(
+    privateSql(Layer.build(driver)).pipe(
+      Effect.mapError(() => new StartupRefusalError("database"))
+    )
+  );
   const services = Layer.unwrap(
     Effect.gen(function* bound() {
-      const token = yield* privateSql(lookup(pool, owner));
+      const token = yield* privateSql(lookup(pool, owner)).pipe(
+        Effect.mapError(
+          (error) =>
+            new StartupRefusalError(
+              error instanceof LeaseLost ? "lease" : "database"
+            )
+        )
+      );
       const { ready } = yield* listeners(
         token,
         settings,
@@ -102,8 +117,11 @@ const startup = Effect.gen(function* start() {
 });
 runMain(
   Layer.unwrap(startup).pipe(
-    Layer.catchCause(() =>
-      Layer.effectDiscard(Effect.fail(new DeniedError(503, "unavailable")))
-    )
+    Layer.catchCause((cause) => {
+      reportStartup(cause);
+      return Layer.effectDiscard(
+        Effect.fail(new DeniedError(503, "unavailable"))
+      );
+    })
   )
 );

@@ -314,6 +314,13 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
                 with self.assertRaises(ValueError):
                     installed.base(images, "onepassword", self.engine, "https://example.org" + suffix, sizes)
 
+    def test_only_the_network_owner_reserves_fixed_listeners(self):
+        plan = render(self.engine, {name: RUNTIME for name in NAMES})
+        self.assertEqual({name: service["sysctls"] for name, service in plan["services"].items()
+                          if "sysctls" in service}, {
+            "engine": {"net.ipv4.ip_local_reserved_ports": "8317,39869,39871-39872,39874"},
+        })
+
     def test_require_limits_and_private_restored_engine_inputs(self):
         images = {name: RUNTIME for name in NAMES}
         with self.assertRaises(ValueError):
@@ -343,6 +350,10 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
         for name in NAMES:
             self.assertEqual(config["services"][name]["image"], images[name])
         engine = config["services"]["engine"]
+        reserved = engine.pop("sysctls")
+        with self.assertRaises(ValueError):
+            check_plan(config, additions, fixture.task, "onepassword")
+        engine["sysctls"] = reserved
         key = next(m for m in engine["volumes"] if m["target"] == "/private/secrets.key")
         for options in (None, {}, {"propagation": "rprivate", "create_host_path": True}):
             key["bind"] = options

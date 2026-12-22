@@ -18,6 +18,9 @@ WORKERS = ("pools", "access", "watch", "ledger")
 UID = {"engine": 10001, "proxy": 10008, "pools": 10002,
        "access": 10001, "ledger": 10001, "watch": 10001}
 STATE = "/run/pool/state"
+# The two managers, Access API and SCIM, and optional Gateway share one namespace.
+RESERVED_PORTS = "8317,39869,39871-39872,39874"
+RESERVATION = "net.ipv4.ip_local_reserved_ports"
 MANAGER = "ws://127.0.0.1:39869"
 SOCKET_ENTRY = ["python3", "-IBS", "/opt/pool/run_socket.py"]
 NODE_ENTRY = ["node", "/opt/pool/worker/dist/index.js"]
@@ -243,6 +246,8 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             sampling_inputs(inputs, values["sampler.dsn"], task, writer, uid, env, volumes)
         if (sampling or snapshot_only) and role == "proxy":
             env["POOL_PROXY_SNAPSHOT"] = "1"
+        if role == "access":
+            env["ACCESS_MANAGED_EXITS"] = "1"
         if role == "ledger":
             env.update(LEDGER_MAINTENANCE="enabled", LEDGER_PRICING="offline")
         if role == "pools" and supervision is not None:
@@ -336,6 +341,8 @@ def check_plan(plan, additions, task, release_backend=None, *, supervised_front=
     check_storage(plan, task)
     services = plan["services"]
     require(set(services) == {*UID, "gateway"})
+    if release_backend is not None:
+        require(services["engine"].get("sysctls") == {RESERVATION: RESERVED_PORTS})
     check_pause_setting(services)
     for role, service in services.items():
         require(not any(service.get(field) for field in (
