@@ -39,6 +39,7 @@ import {
   afterClick,
   goesHere,
   inBrowserOf,
+  opensTab,
 } from "./here.ts";
 import { accountTitle, renameInput, unconfirmedAt } from "./look.ts";
 import type { Manage } from "./manage.tsx";
@@ -53,7 +54,7 @@ import type { ConsoleUi } from "./register.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
 import { catalogue } from "./service-list.ts";
 import { Services } from "./services.tsx";
-import { consoleOf, webSignInOf } from "./sign-in-tab.ts";
+import { consoleOf } from "./sign-in-tab.ts";
 import type { Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
@@ -275,6 +276,7 @@ const Body = ({
           )}
           undo={undo.find((entry) => entry.suite === suite.id)?.action}
           clickedHere={clickedHere[suite.id]}
+          code={wait?.code}
           fallen={fallen[suite.id] === true}
           give={give}
           manage={manage}
@@ -657,7 +659,7 @@ export const AccountsPage = ({
           host: window.location.hostname,
           open: () => window.open("", "_blank"),
         };
-      } else if (webSignInOf(suite, action) === undefined) {
+      } else if (opensTab(readiness, suite, action, way)) {
         given.browser = ui.openTab();
       }
       setClickedHere((earlier) =>

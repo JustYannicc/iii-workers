@@ -45,13 +45,14 @@ export const goesHere = (
   signInHereOf(action, readyHere(readiness, suite), way === "private") !==
     undefined;
 
-/** Whether this click opens a tab of the person's own: neither iii's browser nor its panel. */
+/** Whether this click opens a tab of the person's own: not iii's browser, its panel or a code here. */
 export const opensTab = (
   readiness: Readiness,
   suite: SuiteRow,
   action: Action,
   way: SignInWay = "here"
 ): boolean =>
+  suite.byCode !== true &&
   webSignInOf(suite, action) === undefined &&
   !goesHere(readiness, suite, action, way);
 
@@ -84,8 +85,9 @@ export const hereNotes = (
   fallen: boolean
 ): HereNotes => {
   const why = readiness.get(suite.id)?.why;
-  // Nothing where the row offers no sign-in at all.
+  // Nothing where the row offers no sign-in at all, or shows its code itself.
   const signsIn =
+    suite.byCode !== true &&
     suite.notYet === undefined &&
     suite.needsApp === undefined &&
     suite.cannotStart === undefined;

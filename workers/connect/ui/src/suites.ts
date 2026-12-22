@@ -374,6 +374,8 @@ export interface SuiteRow {
    * says Sign in with Amazon, and an account that needs it says Sign in again.
    */
   readonly signInWith?: string;
+  /** The person approves its sign-in with a code, which the row shows: no tab of connect's opens. */
+  readonly byCode?: true;
   /**
    * An account signed in elsewhere can be brought in here: the suite signs in with an OAuth app the
    * instance was given, the one an imported refresh token must have been issued to, and what its
@@ -830,6 +832,18 @@ const waitingRow = (
   return blockedRow(row, members, waiting, byKey, isOn);
 };
 
+/** How a sign-in that is not a consent page goes: another company's account, or a code to approve. */
+const deviceWayOf = (first: ServiceEntry): Partial<SuiteRow> => {
+  const way: Partial<Mutable<SuiteRow>> = {};
+  if (first.sign_in_with !== undefined) {
+    way.signInWith = first.sign_in_with;
+  }
+  if (first.sign_in_by_code === true) {
+    way.byCode = true;
+  }
+  return way;
+};
+
 /**
  * The suites to show, by name, each with its accounts: the default first, then by name. A web
  * suite that is not ready says why its sign-in cannot start now.
@@ -935,9 +949,7 @@ export const signInsOf = (
       if (first.read_by_owner !== undefined) {
         row.readBy = first.read_by_owner;
       }
-      if (first.sign_in_with !== undefined) {
-        row.signInWith = first.sign_in_with;
-      }
+      Object.assign(row, deviceWayOf(first));
       if (first.declared !== undefined) {
         row.declared = declaredRowOf(first.declared);
         const others = own.filter((member) => member !== first);

@@ -4,7 +4,11 @@ import { call, serve } from "iii-effect";
 import { onTestFinished } from "vitest";
 
 import { deviceState } from "../src/contracts.ts";
-import { deviceStartLive, deviceStateLive } from "../src/device-start.ts";
+import {
+  codeSignInLive,
+  deviceStartLive,
+  deviceStateLive,
+} from "../src/device-start.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { as } from "./amazon-world.ts";
 import { describeAws, startAwsStandIn } from "./aws-stand-in.ts";
@@ -37,7 +41,7 @@ export const setup = async (
   );
   const aws = describeAws(stand);
   const register = registerServiceLive.handler(aws).pipe(as(service));
-  const layer = serve(deviceStartLive, deviceStateLive).pipe(
+  const layer = serve(deviceStartLive, deviceStateLive, codeSignInLive).pipe(
     Layer.provideMerge(world.layer)
   );
   return { aws, events, layer, register, stand, world };

@@ -308,6 +308,10 @@
     "why": "Only the Connections page can confirm the provider and open a sign-in in the person's browser."
   },
   {
+    "glob": "connect::accounts::code-sign-in",
+    "why": "The person starts a sign-in by code on the Connections page, which shows them the code to approve; connect refuses every other caller."
+  },
+  {
     "glob": "connect::accounts::sign-in-here",
     "why": "Opening a service's consent page in a tab of iii's browser allowed back to connect's callback. The person does it on the page; connect refuses every other caller."
   },

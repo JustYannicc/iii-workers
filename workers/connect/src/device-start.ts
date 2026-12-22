@@ -1,5 +1,6 @@
-// An Identity Center service can put the same sign-in on its own page. Only the public
-// code and verification link leave the device flow, and only on the first call.
+// An Identity Center sign-in started from a page of iii's console: Connections, on the service's
+// row, or the page of the service's own worker. Only the public code and verification link leave
+// the device flow, and only on the first call.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -12,21 +13,20 @@ import {
 } from "./accounts.ts";
 import {
   AccountLabel,
+  codeSignIn,
   deviceStart,
   deviceState,
   isCenter,
   NameTaken,
 } from "./contracts.ts";
+import type { CenterService, Service } from "./contracts.ts";
 import { DeviceSignIns } from "./device-sign-in.ts";
 import { signInFailed } from "./failures.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { freeName, tidyName } from "./pages.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 
-const ownedCenter = Effect.fnUntraced(function* ownedCenter(id: string) {
-  const service = yield* findService(id);
-  (yield* EvlogLogger).set({ connect: { service: service.id } });
-  yield* ownerOnly(service.id);
+const centerOf = Effect.fnUntraced(function* centerOf(service: Service) {
   if (!isCenter(service)) {
     return yield* signInFailed(
       "not_set_up",
@@ -36,11 +36,18 @@ const ownedCenter = Effect.fnUntraced(function* ownedCenter(id: string) {
   return service;
 });
 
+const ownedCenter = Effect.fnUntraced(function* ownedCenter(id: string) {
+  const service = yield* findService(id);
+  (yield* EvlogLogger).set({ connect: { service: service.id } });
+  yield* ownerOnly(service.id);
+  return yield* centerOf(service);
+});
+
 const isLabel = Schema.is(AccountLabel);
 
-export const deviceStartLive = implement(deviceStart, (input) =>
+/** Starts it for whichever page asked: the service worker's own, or Connections. */
+const started = (service: CenterService, input: typeof codeSignIn.input.Type) =>
   Effect.gen(function* start() {
-    const service = yield* ownedCenter(input.service);
     const suite = suiteOf(service);
     const records = yield* accountsOf(suite);
     const suggested = freeName(records.map((record) => record.account));
@@ -90,6 +97,19 @@ export const deviceStartLive = implement(deviceStart, (input) =>
       expires_at: new Date(first.expiresAt).toISOString(),
       link: first.link,
     };
+  });
+
+export const deviceStartLive = implement(deviceStart, (input) =>
+  ownedCenter(input.service).pipe(
+    Effect.flatMap((service) => started(service, input))
+  )
+);
+
+export const codeSignInLive = implement(codeSignIn, (input) =>
+  Effect.gen(function* codeSignInHandler() {
+    const service = yield* findService(input.service);
+    (yield* EvlogLogger).set({ connect: { service: service.id } });
+    return yield* started(yield* centerOf(service), input);
   })
 );
 
