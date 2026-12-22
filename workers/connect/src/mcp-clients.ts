@@ -5,8 +5,9 @@
 // mcp-server, reads the digests to check a key; no function answers a key.
 import { createHash, randomBytes } from "node:crypto";
 
-import { Effect, Option, Redacted } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { Effect, Redacted } from "effect";
+import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { stateGet } from "iii-effect/state";
 
 import { now } from "./accounts.ts";
 import { AGENT_KEY_PATH } from "./agent-key-view.ts";
@@ -28,10 +29,23 @@ import { TokenStore } from "./token-store.ts";
 /** The worker that checks bearers, and the only one answered. */
 const DOOR = "mcp-server";
 
-/** Clients that may use everything the door offers. */
-const clients = collection("connect.mcp-clients", KeptMcpClient);
+/** Where the door's clients are kept: those that may use everything it offers, and those held to a list. */
+export const DOOR_SCOPES = {
+  all: "connect.mcp-clients",
+  bounded: "connect.mcp-clients-bounded",
+} as const;
+
+/** Clients that may use everything the door offers. One that names functions is left out. */
+const clients = collection(DOOR_SCOPES.all, KeptMcpClient);
 /** Clients held to a list. One that does not decode is left out, so its key opens nothing. */
-const bounded = collection("connect.mcp-clients-bounded", KeptBoundedMcpClient);
+const bounded = collection(DOOR_SCOPES.bounded, KeptBoundedMcpClient);
+
+/** Whether anything is stored under `id`, readable or not. A failed read fails the call. */
+const isStored = (scope: string, id: string) =>
+  call(stateGet, { key: id, scope }).pipe(
+    Effect.orDie,
+    Effect.map((value) => value !== null && value !== undefined)
+  );
 
 /** Where a client's key is kept in the secret store. */
 export const bearerName = (id: string) =>
@@ -99,7 +113,11 @@ const whereToCreate = (
 };
 
 /** A client as the page shows it: never its digest. */
-const rowOf = ({ id, label, made }: typeof KeptMcpClient.Type) =>
+const rowOf = ({
+  id,
+  label,
+  made,
+}: Pick<typeof KeptMcpClient.Type, "id" | "label" | "made">) =>
   made === undefined ? { id, label } : { id, label, made };
 
 export const mcpClientsShownLive = implement(mcpClientsShown, () =>
@@ -172,10 +190,11 @@ export const mcpClientsRevokeLive = implement(mcpClientsRevoke, (input) =>
     const log = yield* EvlogLogger;
     const store = yield* TokenStore;
     const known = yield* Effect.all([
-      clients.get(input.id),
-      bounded.get(input.id),
+      isStored(DOOR_SCOPES.all, input.id),
+      isStored(DOOR_SCOPES.bounded, input.id),
     ]);
-    if (known.every(Option.isNone)) {
+    // As stored, so a record that no longer decodes is still taken back, with its key.
+    if (!known.some(Boolean)) {
       return { revoked: false };
     }
     // The records first, so the door stops taking the bearer even if the store is slow to forget it.

@@ -156,6 +156,19 @@ test("leaves out records that are not the engine's, broken, scoped without suppo
         id: "twin-2",
         label: "Twin door",
       });
+      // And one held by a door client with a list.
+      yield* keep(scope, "twin-3", {
+        ...base,
+        digest: digestOf("9".repeat(64)),
+        id: "twin-3",
+        label: "Twin of a held one",
+      });
+      yield* keep("connect.mcp-clients-bounded", "twin-4", {
+        digest: digestOf("9".repeat(64)),
+        functions: ["swiss-open-data::holidays::list"],
+        id: "twin-4",
+        label: "Held door",
+      });
       const plain = yield* engineClientsListLive
         .handler({ supports_functions: true })
         .pipe(asWorker("client-auth"));

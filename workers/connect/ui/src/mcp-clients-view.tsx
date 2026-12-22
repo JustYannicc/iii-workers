@@ -24,6 +24,7 @@ import {
   addressLine,
   limitLine,
   madeLine,
+  NAMED_AT_ONCE,
   noKeyLine,
   revokeAfterAsking,
 } from "./agents.ts";
@@ -48,6 +49,31 @@ const CreateKey = ({ create }: { create: Shown["create"] | undefined }) => {
       Create key
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
+  );
+};
+
+/** What a key may use: everything, or its list, opened to the full when it is a long one. */
+const Limit = ({
+  functions,
+}: {
+  functions: Shown["clients"][number]["functions"];
+}) => {
+  const line = limitLine(functions);
+  const look = `${QUIET} [overflow-wrap:anywhere]`;
+  if (functions === undefined || functions.length <= NAMED_AT_ONCE) {
+    return <span className={look}>{line}</span>;
+  }
+  return (
+    <details className={look}>
+      <summary>{line}</summary>
+      <ul className="mt-1 flex flex-col">
+        {functions.map((id) => (
+          <li key={id}>
+            <code>{id}</code>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 };
 
@@ -117,15 +143,13 @@ export const McpClientsView = ({
               return (
                 <li className="flex items-center gap-3 p-3" key={client.id}>
                   <LogoTile logo={<Bot className="text-muted-foreground" />} />
-                  <span className="flex min-w-0 flex-1 flex-col">
+                  <div className="flex min-w-0 flex-1 flex-col">
                     <span className="text-sm font-medium [overflow-wrap:anywhere]">
                       {client.label}
                     </span>
-                    <span className={`${QUIET} [overflow-wrap:anywhere]`}>
-                      {limitLine(client.functions)}
-                    </span>
+                    <Limit functions={client.functions} />
                     {made !== null && <span className={QUIET}>{made}</span>}
-                  </span>
+                  </div>
                   <Button
                     aria-label={`Revoke ${client.label}`}
                     onClick={() => {

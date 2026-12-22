@@ -179,6 +179,56 @@ test("a kept list that cannot be read opens nothing", async () => {
   assert.deepEqual(exit.value, []);
 });
 
+test("a record that names functions among those without a limit opens nothing and is not shown as one", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* misplaced() {
+      yield* call(stateSet, {
+        key: "misplaced",
+        scope: "connect.mcp-clients",
+        value: {
+          digest: DIGEST,
+          functions: [HOLIDAYS],
+          id: "misplaced",
+          label: "Misplaced",
+        },
+      });
+      const { clients } = yield* mcpClientsShownLive.handler({});
+      return [
+        yield* doorAsks({}),
+        yield* doorAsks({ supports_functions: true }),
+        clients,
+      ];
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, [[], [], []]);
+});
+
+test("a record that no longer decodes is still taken back, with its key, from either store", async () => {
+  for (const scope of ["connect.mcp-clients", "connect.mcp-clients-bounded"]) {
+    const { made, run } = world();
+    made.secrets.set(bearerName("damaged"), Redacted.value(KEY));
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+    const exit = await run(
+      Effect.gen(function* damaged() {
+        yield* call(stateSet, {
+          key: "damaged",
+          scope,
+          value: { functions: [], id: "damaged" },
+        });
+        const { revoked } = yield* mcpClientsRevokeLive.handler({
+          id: "damaged",
+        });
+        return { left: yield* call(stateList, { scope }), revoked };
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.deepEqual(exit.value, { left: [], revoked: true });
+    assert.equal(made.secrets.has(bearerName("damaged")), false);
+  }
+});
+
 test("one key is one client across both kinds", async () => {
   const { run } = world();
   const exit = await run(

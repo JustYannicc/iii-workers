@@ -512,6 +512,42 @@ test.each(["browser:another-page", "another-worker", "connect", "harness"])(
   }
 );
 
+test("the longest list a key may have is read whole, and a longer form is refused as too long", async () => {
+  const longest = Array.from(
+    { length: 256 },
+    (_, n) => `a${"::b".repeat(41)}${String(n).padStart(4, "0")}`
+  );
+  assert.ok(longest.every(({ length }) => length === 128));
+  const { run } = world();
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* long() {
+        const fits = yield* post({
+          ...LAPTOP,
+          functions: longest.join("\r\n"),
+          limit: "only",
+        });
+        const over = yield* post({
+          ...LAPTOP,
+          functions: "x".repeat(98_304),
+          key: "0".repeat(64),
+          limit: "only",
+        });
+        return { fits, over, shown: yield* mcpClientsShownLive.handler({}) };
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { fits, over, shown } = exit.value;
+  assert.equal(fits.status_code, 200);
+  assert.deepEqual(
+    shown.clients.map(({ functions }) => functions),
+    [longest]
+  );
+  assert.equal(over.status_code, 413);
+  assert.match(over.body, /too long/u);
+});
+
 test("no function of connect makes a client of the door: only listing, showing and taking back are left", () => {
   const source = readFileSync(
     new URL("../src/contracts.ts", import.meta.url),

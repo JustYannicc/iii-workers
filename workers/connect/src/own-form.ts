@@ -9,7 +9,7 @@ import type { BodyStream } from "./contracts.ts";
 /** A length as a request says it: digits alone. */
 const DIGITS = /^\d{1,6}$/u;
 
-/** The longest form connect reads: its forms carry a handful of short fields. */
+/** The longest form connect reads unless a page says otherwise: its forms carry a handful of short fields. */
 const MOST_FORM = 16_384;
 
 interface Posted {
@@ -27,12 +27,16 @@ export const postedHere = ({ headers, method }: Posted, base: string) =>
  * A form's fields: the address's query, with a POST's urlencoded body over it. A body too long to
  * be connect's form, or unreadable, adds nothing.
  */
-export const formOf = (request: {
-  readonly headers: Readonly<Record<string, string>>;
-  readonly method?: string;
-  readonly query_params: Readonly<Record<string, string>>;
-  readonly request_body?: BodyStream;
-}) =>
+export const formOf = (
+  request: {
+    readonly headers: Readonly<Record<string, string>>;
+    readonly method?: string;
+    readonly query_params: Readonly<Record<string, string>>;
+    readonly request_body?: BodyStream;
+  },
+  /** The longest body read, for a page whose form carries more than a few short fields. */
+  most = MOST_FORM
+) =>
   Effect.gen(function* readForm() {
     const { query_params: query, request_body: body } = request;
     // Only a POST has a form to read, and only one that says its length, no longer than connect's
@@ -42,14 +46,14 @@ export const formOf = (request: {
     if (
       body === undefined ||
       request.method !== "POST" ||
-      !(announced <= MOST_FORM)
+      !(announced <= most)
     ) {
       return query;
     }
     const text = yield* Effect.tryPromise(async () => await body.text()).pipe(
       Effect.orElseSucceed(() => "")
     );
-    if (text.length > MOST_FORM) {
+    if (text.length > most) {
       return query;
     }
     return Object.fromEntries([
