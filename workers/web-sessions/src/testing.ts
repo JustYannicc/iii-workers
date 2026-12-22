@@ -25,7 +25,7 @@ import {
 } from "./account-functions.ts";
 import { LoopbackAllowed } from "./addresses.ts";
 import { downloadLive, jsonLive } from "./calls.ts";
-import { CONTRACT, register } from "./contracts.ts";
+import { registrationContract, register } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { discoverLive, discoveriesLive } from "./discovery.ts";
 import { registerLive, runLive } from "./functions.ts";
@@ -324,7 +324,10 @@ export const withWebSessions = async (
 
   try {
     const registered = await run(
-      call(register, { ...onThisMachine, contract: CONTRACT })
+      call(register, {
+        ...onThisMachine,
+        contract: registrationContract(onThisMachine),
+      })
     );
     if (Result.isFailure(registered)) {
       throw new Error(

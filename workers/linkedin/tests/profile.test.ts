@@ -1395,6 +1395,7 @@ test("registers LinkedIn with web-sessions at the pace in the settings, with its
   const [site] = h.registrations;
   assert.equal(site?.id, "linkedin");
   assert.equal(site?.pace_ms, 8000);
+  assert.equal(site?.contract, 3);
   assert.deepEqual(site?.origins, ["https://www.linkedin.com"]);
   assert.deepEqual(site?.endpoints, []);
   assert.ok((site?.trouble?.confirm_identity ?? []).length > 0);

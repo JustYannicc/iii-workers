@@ -4,10 +4,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+import { Schema } from "effect";
 import { parseHTML } from "linkedom";
 import { onTestFinished, test, vi } from "vitest";
 
-import { fetchJson, probe, read, storageWrite } from "../src/page-scripts.ts";
+import {
+  fetchJson,
+  hasCheckStorage,
+  removeCheckStorage,
+  probe,
+  read,
+  storageRead,
+  storageWrite,
+} from "../src/page-scripts.ts";
 
 const page = `<!doctype html><html><head><title>Account</title><script>window.boot = {"token":"hd-1234abcd"}</script><style>.x{}</style></head><body>
 <div data-user>Ada</div><script id="__NEXT_DATA__" type="application/json">{"token":"nd-1234abcd"}</script>
@@ -18,6 +27,7 @@ const page = `<!doctype html><html><head><title>Account</title><script>window.bo
 
 /** A storage area as a page script uses it. */
 interface StorageArea {
+  readonly removeItem: (key: string) => void;
   readonly getItem: (key: string) => string | null;
   readonly setItem: (key: string, value: string) => void;
 }
@@ -77,6 +87,9 @@ const runOn = async (
 /** A storage area as a page has it, kept in a map the test reads back. */
 const storageArea = (kept: Map<string, string>): StorageArea => ({
   getItem: (key) => kept.get(key) ?? null,
+  removeItem: (key) => {
+    kept.delete(key);
+  },
   setItem: (key: string, value: string) => {
     kept.set(key, value);
   },
@@ -116,6 +129,18 @@ test("a read aimed at a script, an SVG script included, gets it withheld", async
     })
   );
   assert.deepEqual(value, { data: "[withheld]", svg: "[withheld]" });
+});
+
+test("a storage read refuses a page that left the requested origin", async () => {
+  const result = await runOn(
+    page,
+    storageRead("local", "https://shop.example.com"),
+    {
+      location: { origin: "https://other.example.com" },
+      localStorage: storageArea(new Map()),
+    }
+  );
+  assert.equal(result, null);
 });
 
 /** What a storage write meant for the shop does on a page at `pageOrigin`. */
@@ -411,4 +436,79 @@ test("a request with no derived header runs the unchanged fetch script", () => {
     createHash("sha256").update(script).digest("hex"),
     "00ca9062f92e942689efd0b4ca40d75e7b191397e3d58e176a73dda56fcae467"
   );
+});
+
+for (const area of ["local", "session"] as const) {
+  test(`a refused ${area} key is cleared only in the app with no value returned`, async () => {
+    const local = new Map([
+      ["token", "local-value"],
+      ["other", "keep"],
+    ]);
+    const session = new Map([
+      ["token", "session-value"],
+      ["other", "keep"],
+    ]);
+    const globals = {
+      location,
+      localStorage: storageArea(local),
+      sessionStorage: storageArea(session),
+    };
+    const keys = [
+      {
+        area,
+        storage: "token",
+        origin: location.origin,
+        header: "authorization",
+      },
+    ];
+    const away = {
+      ...globals,
+      location: { origin: "https://other.example.com" },
+    };
+    assert.equal(await runOn(page, hasCheckStorage(keys), away), false);
+    assert.equal(await runOn(page, removeCheckStorage(keys), away), false);
+    assert.equal(await runOn(page, hasCheckStorage(keys), globals), true);
+    assert.equal(await runOn(page, removeCheckStorage(keys), globals), true);
+    assert.equal(await runOn(page, hasCheckStorage(keys), globals), false);
+    assert.equal(
+      local.get("token"),
+      area === "local" ? undefined : "local-value"
+    );
+    assert.equal(
+      session.get("token"),
+      area === "session" ? undefined : "session-value"
+    );
+    assert.equal(local.get("other"), "keep");
+    assert.equal(session.get("other"), "keep");
+  });
+}
+
+test("a refused check can clear only the header it sent, even across documents", async () => {
+  const entries = new Map([[bearer.storage, token]]);
+  const keys = [bearer];
+  const globals = { localStorage: storageArea(entries), location };
+  const result = await runOn(
+    page,
+    fetchJson("GET", `${shop}/me`, undefined, { checkAuth: keys }),
+    {
+      ...globals,
+      fetch: async () => {
+        entries.set(bearer.storage, "replacement");
+        return await Promise.resolve(Response.json({}, { status: 401 }));
+      },
+    }
+  );
+  const { checkDigest } = Schema.decodeUnknownSync(
+    Schema.Struct({ checkDigest: Schema.String })
+  )(result);
+  assert.match(checkDigest, /^[a-f0-9]{64}$/u);
+  const clear = removeCheckStorage(keys, checkDigest);
+  assert.ok(!JSON.stringify(result).includes(token) && !clear.includes(token));
+  assert.equal(await runOn(page, clear, globals), "changed");
+  assert.equal(entries.get(bearer.storage), "replacement");
+  entries.set(bearer.storage, token);
+  assert.equal(await runOn(page, clear, globals), true);
+  assert.equal(entries.has(bearer.storage), false);
+  // Dropped by the app itself: nothing replaced it, so the app is opened again.
+  assert.equal(await runOn(page, clear, globals), true);
 });

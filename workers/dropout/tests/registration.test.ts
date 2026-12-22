@@ -4,7 +4,11 @@ import { registerService } from "connect/contracts";
 import { Deferred, Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
-import { CONTRACT, register } from "web-sessions/contracts";
+import {
+  CONTRACT,
+  register,
+  registrationContract,
+} from "web-sessions/contracts";
 
 import manifest from "../package.json" with { type: "json" };
 import { application } from "../src/functions.ts";
@@ -46,7 +50,10 @@ test("starting the worker registers the matching service and site", async () => 
   assert.equal(service.name, "Dropout");
   assert.equal(service.connecting, undefined);
   assert.equal(service.vendor_site, "https://www.dropout.tv");
-  assert.deepEqual(site, { ...dropout.site, contract: CONTRACT });
+  assert.deepEqual(site, {
+    ...dropout.site,
+    contract: registrationContract(dropout.site),
+  });
   assert.deepEqual(service.auth, {
     site: site.id,
     type: "web_session",

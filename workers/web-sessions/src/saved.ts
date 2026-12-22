@@ -19,26 +19,32 @@ const applyChanges = <V>(
   stored: ReadonlyMap<string, V>,
   before: ReadonlyMap<string, V>,
   after: ReadonlyMap<string, V>,
-  same: (a: V, b: V) => boolean
+  same: (a: V, b: V) => boolean,
+  sameValue: (a: V, b: V) => boolean = same
 ): Map<string, V> => {
   const out = new Map(stored);
   // A key is changed only where the store still holds what this call started from: a newer
   // value someone else stored meanwhile (a renewal) wins over this call's older view.
-  const untouched = (key: string) => {
+  const untouched = (key: string, equal: typeof same) => {
     const was = before.get(key);
     const now = stored.get(key);
     return was === undefined
       ? now === undefined
-      : now !== undefined && same(was, now);
+      : now !== undefined && equal(was, now);
   };
   for (const [key, value] of after) {
     const was = before.get(key);
-    if ((was === undefined || !same(was, value)) && untouched(key)) {
+    if (was !== undefined && same(was, value)) {
+      continue;
+    }
+    // A new value outweighs another call's change to the old one's expiry or flags alone.
+    const rotated = was !== undefined && !sameValue(was, value);
+    if (untouched(key, rotated ? sameValue : same)) {
       out.set(key, value);
     }
   }
   for (const key of before.keys()) {
-    if (!after.has(key) && untouched(key)) {
+    if (!after.has(key) && untouched(key, sameValue)) {
       out.delete(key);
     }
   }
@@ -108,6 +114,12 @@ const mergedOnto = (stored: Saved, before: Saved, after: Saved): Saved => ({
       cookiesOf(stored),
       cookiesOf(before),
       cookiesOf(after),
+      (a, b) =>
+        a.value === b.value &&
+        a.expires === b.expires &&
+        a.secure === b.secure &&
+        a.http_only === b.http_only &&
+        a.same_site === b.same_site,
       (a, b) => a.value === b.value
     ).values(),
   ],

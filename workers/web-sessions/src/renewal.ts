@@ -3,9 +3,10 @@
 import { Cause, Deferred, Effect, Option } from "effect";
 
 import { refresh, renew } from "./accounts.ts";
-import { NeedsPerson } from "./contracts.ts";
+import { NeedsPerson, SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import type { Account } from "./records.ts";
+import { apiSignIn } from "./rules.ts";
 import { Sessions } from "./store.ts";
 import type { Saved } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
@@ -101,10 +102,24 @@ export const withRenewal = <A, E, R>(
   if (!revisit) {
     return first.pipe(Effect.catchIf(fromVault, viaVault));
   }
+  // Only a refusal of the repeated request contradicts a successful check.
+  // A sign-out seen by refresh itself still goes to the vault or the person.
+  const repeat = (checked: Saved) =>
+    work(checked).pipe(
+      Effect.mapError((failure) =>
+        isSignedOut(failure) && apiSignIn(site)?.signed_out !== undefined
+          ? new SiteUnavailable({
+              site: site.id,
+              reason:
+                "the site refused the request just after confirming the sign-in",
+            })
+          : failure
+      )
+    );
   return first.pipe(
     Effect.catchIf(isSignedOut, () =>
       shared(key("revisit"), refresh(site, rec, saved, turn)).pipe(
-        Effect.flatMap(work)
+        Effect.flatMap(repeat)
       )
     ),
     Effect.catchIf(fromVault, viaVault)

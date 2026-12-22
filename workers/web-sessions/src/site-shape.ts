@@ -128,6 +128,12 @@ export type Auth = typeof Auth.Type;
 
 export const Api = Schema.Struct({
   auth: Schema.optionalKey(Schema.Array(Auth)),
+  cookie_path: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "A safe GET path on this API origin where the browser can read its cookies after sign-in and checks. No query, fragment or wildcard.",
+    })
+  ),
   headers: Schema.optionalKey(
     // Any name decodes, so registration refuses a wrong one rather than dropping it unseen.
     Schema.Record(Schema.String, Schema.String).annotate({
@@ -144,18 +150,37 @@ export type Api = typeof Api.Type;
  * worker must follow; web-sessions refuses a description written for another one. 2 added
  * `require_egress`, which is now accepted and ignored: where traffic leaves is the person's setting.
  * 3 added `sign_in_at`, and `origin` on a run, so a web-sessions that would ignore both refuses
- * the description instead of running on the wrong origin.
+ * the description instead of running on the wrong origin. 4 adds cookie_path and signed_out.
  */
-export const CONTRACT = 3;
+export const CONTRACT = 4;
 
-/** The versions this web-sessions takes: 1 is 2 without `require_egress`, 2 is 3 without `sign_in_at`. */
-export const CONTRACTS: readonly number[] = [1, 2, CONTRACT];
+/** Older descriptions are accepted without the fields added after their version. */
+export const CONTRACTS: readonly number[] = [1, 2, 3, CONTRACT];
+
+/** The oldest worker that understands every field the site relies on. */
+export const leastContract = (site: Site) => {
+  if (
+    (site.apis ?? []).some((api) => api.cookie_path !== undefined) ||
+    ("endpoint" in site.signed_in && site.signed_in.signed_out !== undefined)
+  ) {
+    return 4;
+  }
+  if (site.sign_in_at !== undefined) {
+    return 3;
+  }
+  return site.require_egress === undefined ? 1 : 2;
+};
+
+// A call can name its origin even when nothing in the description requires contract 3.
+// An older worker would silently run it on the first origin.
+export const registrationContract = (site: Site) =>
+  Math.max(3, leastContract(site));
 
 export const Site = Schema.Struct({
   apis: Schema.optionalKey(
     Schema.Array(Api).annotate({
       description:
-        "Where the site's JSON API lives and what its pages send with each call: credentials derived from the session, fixed headers. An origin listed here takes JSON calls, never page loads",
+        "Where the site's JSON API lives and what its pages send with each call. Only cookie_path permits a visit to collect cookies on an API-only origin.",
     })
   ),
   contract: Schema.optionalKey(
@@ -225,6 +250,12 @@ export const Site = Schema.Struct({
     }),
     Schema.Struct({
       endpoint: Glob,
+      signed_out: Schema.optionalKey(
+        Css.annotate({
+          description:
+            "A visible login choice on a declared host during an API check. A second visit must confirm the match before the account is signed out.",
+        })
+      ),
       redirects: Schema.optionalKey(
         Schema.Struct({
           login: Schema.Array(Glob),

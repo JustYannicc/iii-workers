@@ -2,19 +2,17 @@
 import { Clock, Effect, Option, Redacted, Schedule } from "effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
-import { apiOf } from "./auth.ts";
+import { challenge, checkApp, renewalWindow } from "./app-check.ts";
 import type { Tab } from "./browser.ts";
 import type { Login, Site } from "./contracts.ts";
 import { providerOf, speaksFor } from "./origin.ts";
 import { Pace } from "./pace.ts";
-import { ownPage } from "./rules.ts";
+import { apiSignIn, ownPage } from "./rules.ts";
 import { checksFor, classify, needsPerson } from "./session.ts";
 import type { Turn } from "./steps.ts";
 import { totp } from "./totp.ts";
 
 // The site as a call sees it: its first origin is the call's own (origin.ts).
-const TOO_MANY_REQUESTS = 429;
-const SERVER_ERROR = 500;
 
 const home = (site: Site) => `${site.origins[0]}/`;
 // Registration refuses a description whose own paths leave the site; this is the second lock.
@@ -97,18 +95,34 @@ const checkPage = (tab: Tab, site: Site, account: string, endpoint: string) =>
     return true;
   });
 
-/** Too many requests, or the site failing (LinkedIn's 999 among them): not an answer about the account. */
-const refusedCheck = (status: number) =>
-  status === TOO_MANY_REQUESTS || (status >= SERVER_ERROR && status <= 999);
-
 /**
  * Whether the tab is signed in, by the site's own test: an element on a page, or an endpoint
  * checked by navigation or a direct 2xx fetch. Fails with NeedsPerson when the page asks for one.
  */
-export const isSignedIn = (tab: Tab, site: Site, account: string, turn: Turn) =>
+export const isSignedIn = (
+  tab: Tab,
+  site: Site,
+  account: string,
+  turn: Turn,
+  renewal = renewalWindow(site),
+  person = false
+) =>
   Effect.gen(function* probe() {
     const pace = yield* Pace;
     yield* pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs);
+    const take = pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs);
+    const api = apiSignIn(site);
+    if (api !== undefined) {
+      return yield* checkApp(
+        tab,
+        site,
+        account,
+        at(site, api.endpoint),
+        take,
+        renewal,
+        person
+      );
+    }
     yield* tab.go(
       "css" in site.signed_in ? at(site, site.signed_in.path) : home(site)
     );
@@ -128,51 +142,20 @@ export const isSignedIn = (tab: Tab, site: Site, account: string, turn: Turn) =>
       }
       return false;
     }
-    const what = classify(seen.matched);
-    // A payment waiting on the page is about one order: the account is signed in all the same.
-    if (
-      what !== "fine" &&
-      what !== "signed_out" &&
-      what !== "payment_confirmation"
-    ) {
-      return yield* needsPerson(site, account, what);
+    const why = challenge(seen);
+    if (why !== undefined) {
+      return yield* needsPerson(site, account, why);
     }
     if ("css" in site.signed_in) {
       return seen.matched.includes("signed_in");
     }
-    yield* pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs);
-    const { endpoint, redirects } = site.signed_in;
-    const target = at(site, endpoint);
-    // An HTML page can answer a JSON fetch differently. Ask for the document once instead.
-    // API checks still use a manual fetch and never follow a redirect.
-    if (redirects !== undefined || site.pages.includes(endpoint)) {
-      return yield* checkPage(tab, site, account, target);
-    }
-    const { origin } = new URL(target);
-    const checkAuth = (apiOf(site, origin)?.auth ?? []).flatMap((auth) =>
-      "storage" in auth && auth.origin === origin ? [auth] : []
+    yield* take;
+    return yield* checkPage(
+      tab,
+      site,
+      account,
+      at(site, site.signed_in.endpoint)
     );
-    const answer = yield* tab.fetch(
-      "GET",
-      target,
-      undefined,
-      checkAuth.length === 0 ? undefined : { checkAuth }
-    );
-    if (answer.redirected === true) {
-      return false;
-    }
-    if (answer.status >= 200 && answer.status < 300) {
-      return true;
-    }
-    // A site holding back or failing says nothing of the account: the person hears it refused.
-    if (refusedCheck(answer.status)) {
-      return yield* needsPerson(site, account, "check_refused", answer.status);
-    }
-    // No answer at all (the call did not go through): this server could not check.
-    if (answer.status === 0) {
-      return yield* needsPerson(site, account, "sign_in_unavailable");
-    }
-    return false;
   });
 
 /** Types into a field as a person would: click it, select what it holds, type. */
@@ -234,7 +217,8 @@ export const vaultSignIn = (
   site: Site,
   account: string,
   login: Login,
-  turn: Turn
+  turn: Turn,
+  renewal = renewalWindow(site)
 ) =>
   Effect.gen(function* signIn() {
     const form = site.sign_in;
@@ -351,7 +335,7 @@ export const vaultSignIn = (
         break;
       }
     }
-    const ok = yield* isSignedIn(tab, site, account, turn);
+    const ok = yield* isSignedIn(tab, site, account, turn, renewal);
     return yield* ok
       ? Effect.void
       : Effect.fail(needsPerson(site, account, "sign_in_failed"));

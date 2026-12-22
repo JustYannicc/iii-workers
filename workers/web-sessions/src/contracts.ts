@@ -14,7 +14,13 @@ import { AccountName, Guest } from "./fields.ts";
 import { Site, SiteId } from "./site-shape.ts";
 import { acts, Intent, Method, Path, Step } from "./step-shape.ts";
 
-export { CONTRACT, CONTRACTS, Site, SiteId } from "./site-shape.ts";
+export {
+  CONTRACT,
+  CONTRACTS,
+  registrationContract,
+  Site,
+  SiteId,
+} from "./site-shape.ts";
 export {
   acts,
   Field,

@@ -1,0 +1,300 @@
+// What a tab can give back to a saved session, one page at a time.
+import { Clock, Effect, Option, Schedule } from "effect";
+import { EvlogLogger } from "iii-effect";
+
+import type { RenewalWindow } from "./app-check.ts";
+import { fieldOf } from "./auth.ts";
+import type { Cookie, Probe, Tab } from "./browser.ts";
+import { SiteUnavailable } from "./contracts.ts";
+import type { Site, TooFast } from "./contracts.ts";
+import { familyOf, speaksFor } from "./origin.ts";
+import type { Pace } from "./pace.ts";
+import { apiSignIn, hostsOf } from "./rules.ts";
+import { cookieKey } from "./saved.ts";
+import type { Saved } from "./store.ts";
+
+const bare = (domain: string | undefined) => (domain ?? "").replace(/^\./u, "");
+const visibleOn = (host: string) => (c: Cookie) => {
+  const d = bare(c.domain);
+  return d === host || host.endsWith(`.${d}`);
+};
+/** Whether a cookie's path applies to a page's path, as a browser decides it. */
+const pathCovers = (cookiePath: string, pagePath: string) =>
+  pagePath === cookiePath ||
+  pagePath.startsWith(cookiePath.endsWith("/") ? cookiePath : `${cookiePath}/`);
+
+/** The addresses of the site's GET token endpoints: where path-scoped session cookies are sent. */
+const tokenPages = (site: Site): string[] =>
+  (site.apis ?? []).flatMap((api) =>
+    (api.auth ?? []).flatMap((auth) =>
+      "token" in auth &&
+      auth.token.method === "GET" &&
+      familyOf(site).includes(auth.token.origin ?? api.origin)
+        ? [new URL(auth.token.path, auth.token.origin ?? api.origin).href]
+        : []
+    )
+  );
+
+const readHere = (tab: Tab, saved: Saved, seen: Probe, cookiesOnly: boolean) =>
+  Effect.gen(function* snapshot() {
+    const { origin, path } = seen;
+    const visible = visibleOn(new URL(origin).hostname);
+    const sent = (c: Cookie) => visible(c) && pathCovers(c.path ?? "/", path);
+    // The list includes embedded frames. Keep only cookies sent to the page itself.
+    const current = (yield* tab.cookies).filter(sent);
+    const after = yield* tab.probe({});
+    if (after.origin !== origin || after.path !== path) {
+      return;
+    }
+    // Keep what this page cannot see, including cookies scoped to a deeper path.
+    const merged = new Map<string, Cookie>();
+    const kept = saved.cookies.filter((c) => !sent(c));
+    for (const c of [...kept, ...current]) {
+      merged.set(cookieKey(c), c);
+    }
+    const next = { ...saved, cookies: [...merged.values()] };
+    const count = current.length;
+    if (cookiesOnly) {
+      return { count, next };
+    }
+    const local = yield* tab.storage("local", origin);
+    const tabOnly = yield* tab.storage("session", origin);
+    if (local === undefined || tabOnly === undefined) {
+      return;
+    }
+    return {
+      count,
+      next: {
+        ...next,
+        session_storage: { ...saved.session_storage, [origin]: tabOnly },
+        storage: { ...saved.storage, [origin]: local },
+      },
+    };
+  });
+
+const cookiePages = (site: Site) => {
+  const family = familyOf(site);
+  return (site.apis ?? []).flatMap(({ origin, cookie_path: path }) =>
+    path === undefined ||
+    (site.origins.includes(origin) && !family.includes(origin))
+      ? []
+      : [{ url: new URL(path, origin), cookiesOnly: true }]
+  );
+};
+
+/** Only the origins of this sign-in, plus explicit cookie pages. Never visit an API by default. */
+const placesFor = (site: Site, here: string) => {
+  const family = familyOf(site);
+  const pages = [
+    ...family.filter((o) => o !== here).map((o) => `${o}/`),
+    ...tokenPages(site),
+  ];
+  return [
+    ...pages.map((url) => ({ url: new URL(url), cookiesOnly: false })),
+    ...cookiePages(site),
+  ];
+};
+
+// A login can redirect again between reading the two stores. First wait for it to
+// settle, then reopen home once per retry if it did not come back by itself.
+const readApp = (
+  tab: Tab,
+  saved: Saved,
+  site: Site,
+  take: Effect.Effect<void, TooFast, Pace>,
+  renewal: RenewalWindow
+) =>
+  Effect.gen(function* retrySnapshot() {
+    const [origin] = site.origins;
+    const api = apiSignIn(site);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt > 0) {
+        yield* take;
+        yield* renewal === undefined
+          ? tab.go(`${origin}/`)
+          : renewal.within(renewal.open(tab));
+      }
+      // A page may land on a shared origin (apex to www). Once a read starts,
+      // a move to another origin must wait for the next visit.
+      let landed = api === undefined ? undefined : origin;
+      const read = Effect.gen(function* app() {
+        const seen = yield* tab.probe({});
+        if (!speaksFor(site, seen.origin)) {
+          return;
+        }
+        landed ??= seen.origin;
+        if (seen.origin !== landed) {
+          return;
+        }
+        const page = yield* readHere(tab, saved, seen, false);
+        if (page === undefined) {
+          return;
+        }
+        if (
+          renewal !== undefined &&
+          !renewal.keys.every((key) => {
+            const store =
+              key.area === "session"
+                ? page.next.session_storage
+                : page.next.storage;
+            const value = fieldOf(
+              store?.[key.origin]?.[key.storage] ?? "",
+              key.field
+            );
+            return value !== undefined && value !== "";
+          })
+        ) {
+          return;
+        }
+        return { here: seen.origin, next: page.next };
+      });
+      const reading = read.pipe(
+        Effect.catchTag("BrowserFailed", () => Effect.void),
+        Effect.repeat({
+          schedule: Schedule.spaced(250),
+          times: 2,
+          while: (current) => current === undefined,
+        })
+      );
+      const snapshot = yield* renewal === undefined
+        ? reading
+        : renewal.within(reading);
+      if (snapshot !== undefined) {
+        return snapshot;
+      }
+    }
+    return yield* new SiteUnavailable({
+      reason: "the app moved before the sign-in could be saved",
+      site: site.id,
+    });
+  });
+
+const visitPage = (
+  tab: Tab,
+  site: Site,
+  saved: Saved,
+  url: URL,
+  cookiesOnly: boolean
+) =>
+  Effect.gen(function* visit() {
+    yield* tab.go(url.href);
+    const landed = yield* tab.probe({});
+    const allowed = cookiesOnly
+      ? landed.origin === url.origin
+      : familyOf(site).includes(landed.origin);
+    if (!allowed) {
+      return;
+    }
+    return yield* readHere(tab, saved, landed, cookiesOnly);
+  }).pipe(Effect.catchTag("BrowserFailed", () => Effect.void));
+
+// A run may end anywhere on the site. Wait for that origin to settle without navigating.
+const readInPlace = (tab: Tab, saved: Saved, first: Probe) => {
+  let seen: Probe | undefined = first;
+  return Effect.gen(function* snapshot() {
+    const page = seen ?? (yield* tab.probe({}));
+    seen = undefined;
+    if (page.origin !== first.origin) {
+      return;
+    }
+    return yield* readHere(tab, saved, page, false);
+  }).pipe(
+    Effect.catchTag("BrowserFailed", () => Effect.void),
+    Effect.repeat({
+      schedule: Schedule.spaced(250),
+      times: 2,
+      while: (current) => current === undefined,
+    })
+  );
+};
+
+// Separate store sign-ins share a saved session. Never seed this sign-in's cookie
+// pages with a previous person's login, even if both visits fail.
+const withoutOldLogins = (site: Site, saved: Saved) => {
+  if (saved.cookies.length === 0) {
+    return saved;
+  }
+  const hosts = cookiePages(site).map(({ url }) => visibleOn(url.hostname));
+  return {
+    ...saved,
+    cookies: saved.cookies.filter(
+      (cookie) => !hosts.some((visible) => visible(cookie))
+    ),
+  };
+};
+
+const noteCapture = (
+  unread: ReadonlySet<string>,
+  counts: readonly { host: string; count: number }[]
+) =>
+  Effect.gen(function* report() {
+    const log = yield* Effect.serviceOption(EvlogLogger);
+    if (Option.isSome(log)) {
+      if (counts.length > 0) {
+        log.value.set({ web: { cookie_counts: counts } });
+      }
+      if (unread.size > 0) {
+        log.value.set({ web: { unread_origins: [...unread] } });
+      }
+    }
+  });
+
+/** Save the current page. After sign-in and checks, also collect the other pages' cookies. */
+export const capture = (
+  tab: Tab,
+  saved: Saved,
+  site: Site,
+  mode: "run" | "check" | "sign-in" = "run",
+  take: Effect.Effect<void, TooFast, Pace> = Effect.void,
+  renewal?: RenewalWindow
+) =>
+  Effect.gen(function* read() {
+    const now = new Date(yield* Clock.currentTimeMillis).toISOString();
+    const unread = new Set<string>();
+    const counts: { host: string; count: number }[] = [];
+    let next = saved;
+    let here = site.origins[0] ?? "";
+    if (mode === "sign-in" || renewal !== undefined) {
+      const base = mode === "sign-in" ? withoutOldLogins(site, saved) : saved;
+      ({ here, next } = yield* readApp(tab, base, site, take, renewal));
+    } else {
+      const seen = yield* tab.probe({});
+      here = seen.origin;
+      if (site.origins.includes(here)) {
+        const snapshot = yield* readInPlace(tab, saved, seen);
+        if (snapshot === undefined) {
+          unread.add(here);
+          yield* noteCapture(unread, counts);
+          return saved;
+        }
+        ({ next } = snapshot);
+      } else if (mode === "check") {
+        return saved;
+      }
+    }
+    if (mode !== "run") {
+      for (const { url, cookiesOnly } of placesFor(site, here)) {
+        yield* take;
+        const visit = visitPage(tab, site, next, url, cookiesOnly);
+        const retry = cookiesOnly && mode === "sign-in";
+        const snapshot = yield* visit.pipe(
+          Effect.flatMap((first) =>
+            first === undefined && retry
+              ? take.pipe(Effect.andThen(visit))
+              : Effect.succeed(first)
+          )
+        );
+        if (snapshot === undefined) {
+          unread.add(url.origin);
+        } else {
+          ({ next } = snapshot);
+        }
+        if (cookiesOnly) {
+          counts.push({ count: snapshot?.count ?? 0, host: url.host });
+        }
+      }
+    }
+    yield* noteCapture(unread, counts);
+    // A session already bound keeps its hosts, whatever the description says later.
+    return { ...next, hosts: next.hosts ?? [...hostsOf(site)], saved_at: now };
+  });

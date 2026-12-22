@@ -30,10 +30,11 @@ import {
 import { atOrigin, firstOrigin, namedOrigin, signedInThere } from "./origin.ts";
 import { registerAs } from "./owners.ts";
 import { withRenewal } from "./renewal.ts";
-import { hostsOf, pathMatches, plainPath } from "./rules.ts";
+import { hostsKey, hostsOf, pathMatches, plainPath } from "./rules.ts";
 import { stepsRefusal } from "./run-rules.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
+import { leastContract } from "./site-shape.ts";
 import { spendingOf } from "./spent.ts";
 import { commitsAt } from "./step-shape.ts";
 import { runSteps } from "./steps.ts";
@@ -182,22 +183,10 @@ export const runLive = implement(run, (input) =>
   )
 );
 
-/** The least contract a description is written for, by the fields it names. */
-const leastContract = (site: typeof register.input.Type) => {
-  if (site.sign_in_at !== undefined) {
-    return 3;
-  }
-  return site.require_egress === undefined ? undefined : 2;
-};
-
 /** Whether this web-sessions takes a description written for its contract. */
 const speaks = (site: typeof register.input.Type) => {
-  const least = leastContract(site);
-  return least === undefined
-    ? site.contract === undefined || CONTRACTS.includes(site.contract)
-    : site.contract !== undefined &&
-        site.contract >= least &&
-        CONTRACTS.includes(site.contract);
+  const version = site.contract ?? 1;
+  return CONTRACTS.includes(version) && version >= leastContract(site);
 };
 
 /** What is wrong with a description's `sign_in_at`, empty when nothing: both sides are its origins. */
@@ -213,6 +202,28 @@ const signInAtRefusal = (site: typeof register.input.Type) => {
   return "";
 };
 
+const checkCookiePaths = (site: typeof register.input.Type) =>
+  Effect.gen(function* validate() {
+    for (const { cookie_path: path, origin } of site.apis ?? []) {
+      if (path === undefined) {
+        continue;
+      }
+      const url = URL.parse(path, origin);
+      if (
+        !plainPath(path) ||
+        /[?#*\s]/u.test(path) ||
+        url?.origin !== origin ||
+        url.pathname !== path
+      ) {
+        return yield* new NotAllowed({
+          reason:
+            "cookie_path must be a plain absolute path on the API origin without a query, fragment or wildcard",
+          site: site.id,
+        });
+      }
+    }
+  });
+
 export const registerLive = implement(register, (site) =>
   Effect.gen(function* handle() {
     const log = yield* EvlogLogger;
@@ -227,6 +238,7 @@ export const registerLive = implement(register, (site) =>
     if (signInAt !== "") {
       return yield* new NotAllowed({ reason: signInAt, site: site.id });
     }
+    yield* checkCookiePaths(site);
     // Every path the description names, its own sign-in and probe pages included, is a plain
     // path on the site: nothing it names may resolve to another host.
     const named = [
@@ -335,9 +347,7 @@ export const registerLive = implement(register, (site) =>
     yield* registerAs(site, (before) => {
       const moved = Option.exists(
         before,
-        (old) =>
-          JSON.stringify([...hostsOf(old.site)].toSorted()) !==
-          JSON.stringify([...hostsOf(site)].toSorted())
+        (old) => hostsKey(hostsOf(old.site)) !== hostsKey(hosts)
       );
       // The accounts are read from the same entry as the description, never from `state`.
       const accounts = Option.getOrUndefined(before)?.accounts ?? [];

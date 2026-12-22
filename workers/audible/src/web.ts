@@ -13,7 +13,7 @@
 import { defineService } from "connect/service";
 import { Effect, Layer, Schedule } from "effect";
 import { call } from "iii-effect";
-import { CONTRACT, register } from "web-sessions/contracts";
+import { registrationContract, register } from "web-sessions/contracts";
 import { defineSite, NotAllowed } from "web-sessions/site";
 import type { Site, Step } from "web-sessions/site";
 
@@ -152,7 +152,7 @@ let refused: string | undefined;
 /** The site's registration, retried until web-sessions answers; a refusal is kept, not only logged. */
 const registering = call(register, {
   ...website.site,
-  contract: CONTRACT,
+  contract: registrationContract(website.site),
 }).pipe(
   Effect.tap(() =>
     Effect.sync(() => {

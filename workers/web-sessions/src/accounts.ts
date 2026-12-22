@@ -10,6 +10,8 @@ import {
   turnOf,
   visitorsOwn,
 } from "./account-of.ts";
+import { renewalWindow } from "./app-check.ts";
+import type { RenewalWindow } from "./app-check.ts";
 import type { Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
@@ -33,11 +35,11 @@ const TAB_MS = 10 * 60_000;
  * Runs `use` in a private tab signed in as the account, and saves the session the tab ends with
  * when the work succeeded and the session changed. The tab is closed whatever happens.
  */
-export const asAccount = <A, E, R>(
+const inTab = <A, E, R>(
   site: Site,
   rec: Account,
   saved: Saved,
-  use: (tab: Tab) => Effect.Effect<A, E, R>,
+  use: (tab: Tab, renewal: RenewalWindow) => Effect.Effect<A, E, R>,
   checking = false
 ) =>
   Effect.scoped(
@@ -50,8 +52,9 @@ export const asAccount = <A, E, R>(
       });
       const take = pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs);
       yield* boundTo(site, rec.account, saved);
-      yield* restore(tab, saved, take, site.id);
-      const result = yield* Effect.exit(use(tab));
+      yield* restore(tab, saved, take, site);
+      const renewal = checking ? renewalWindow(site) : undefined;
+      const result = yield* Effect.exit(use(tab, renewal));
       // Saved whether the work succeeded or not (a site that rotated its token during the run has
       // spent the old one), except when it ended needing a person, after a write's commit too:
       // then the tab holds a signed-out or challenged session, which must not replace the one that
@@ -66,23 +69,62 @@ export const asAccount = <A, E, R>(
               Predicate.hasProperty(e, "needs") &&
               e.needs !== undefined)
         );
-      const after = ended
-        ? Option.none<Saved>()
-        : yield* capture(tab, saved, site, checking, take).pipe(
-            // Swallowed on purpose: the run's own result is returned below, failure included; a
-            // session that cannot be read back after it is simply not saved.
-            Effect.option
-          );
+      const failedCheck =
+        checking && (Exit.isFailure(result) || result.value === false);
+      let after = Option.none<Saved>();
+      if (!ended && !failedCheck) {
+        const read = capture(
+          tab,
+          saved,
+          site,
+          checking ? "check" : "run",
+          take,
+          renewal
+        );
+        // A renewed call must never retry with the session that was just refused.
+        const optional = read.pipe(
+          // Swallowed on purpose: a normal run returns its own result even when capture fails.
+          Effect.option
+        );
+        after =
+          renewal === undefined ? yield* optional : Option.some(yield* read);
+      }
+      let latest = saved;
       if (Option.isSome(after) && differs(saved, after.value)) {
         const written = checking
           ? saveIfCurrent(site, rec, saved, after.value, false)
           : saveChanges(site, rec.account, saved, after.value);
-        // Swallowed on purpose: after a failed run its failure is what the caller gets; a save that
-        // fails on top of it changes nothing it needs to know.
-        yield* Exit.isSuccess(result) ? written : Effect.ignore(written);
+        if (Exit.isSuccess(result)) {
+          latest = yield* written;
+        } else {
+          // Swallowed on purpose: a failed save must not hide the run's original failure.
+          yield* Effect.ignore(written);
+        }
       }
-      return yield* result;
+      return { saved: latest, value: yield* result };
     })
+  );
+
+export const asAccount = <A, E, R>(
+  site: Site,
+  rec: Account,
+  saved: Saved,
+  use: (tab: Tab) => Effect.Effect<A, E, R>
+) => inTab(site, rec, saved, use).pipe(Effect.map(({ value }) => value));
+
+/** Return the session the check actually saved, including any concurrent changes. */
+export const checkSession = (
+  site: Site,
+  rec: Account,
+  saved: Saved,
+  turn: Turn
+) =>
+  inTab(
+    site,
+    rec,
+    saved,
+    (tab, renewal) => isSignedIn(tab, site, rec.account, turn, renewal),
+    true
   );
 
 /** One lock per account around a session's read and write: one worker serves an engine's sessions. */
@@ -109,15 +151,17 @@ const persist = (
     const kept = yield* sessions.read(site.id, account);
     // A visitor's session for other hosts is not this call's: nothing of the one joins the other.
     const stored = account === GUEST ? visitorsOwn(site, kept) : kept;
+    const next = Option.match(stored, {
+      onNone: () => after,
+      onSome: (latest) => rebased(latest, before, after),
+    });
     yield* sessions.write(
       site.id,
       account,
-      Option.match(stored, {
-        onNone: () => after,
-        onSome: (latest) => rebased(latest, before, after),
-      }),
+      next,
       fresh && Option.isNone(stored) ? { fresh: true } : undefined
     );
+    return next;
   });
 
 /**
@@ -162,11 +206,12 @@ const saveIfCurrent = (
         reason: "The account changed during sign-in.",
       });
     }
-    yield* persist(site, rec.account, before, saved, signIn);
+    const next = yield* persist(site, rec.account, before, saved, signIn);
     if (signIn) {
       forgetTokens(site.id, rec.account);
       yield* markConnected(rec, { expected: current.value, finished });
     }
+    return next;
   }).pipe(withSessionLock(site.id, rec.account));
 
 export const finishSignIn = (
@@ -205,20 +250,21 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
           ttlMs: TAB_MS,
           visible: false,
         });
-        yield* vaultSignIn(tab, site, rec.account, login, turn);
+        const renewal = renewalWindow(site);
+        yield* vaultSignIn(tab, site, rec.account, login, turn, renewal);
         const pace = yield* Pace;
         const captured = yield* capture(
           tab,
           base,
           site,
-          true,
-          pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs)
+          "sign-in",
+          pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs),
+          renewal
         );
         return signedInHere(site, base, captured);
       })
     );
-    yield* finishSignIn(site, rec, before, saved);
-    return saved;
+    return yield* finishSignIn(site, rec, before, saved);
   }).pipe(
     Effect.catchTag("SecretUnavailable", () =>
       Effect.fail(needsPerson(site, rec.account, "sign_in_failed"))
@@ -233,14 +279,8 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
  */
 export const refresh = (site: Site, rec: Account, saved: Saved, turn: Turn) =>
   Effect.gen(function* revisit() {
-    const ok = yield* asAccount(
-      site,
-      rec,
-      saved,
-      (tab) => isSignedIn(tab, site, rec.account, turn),
-      true
-    );
-    if (!ok) {
+    const checked = yield* checkSession(site, rec, saved, turn);
+    if (!checked.value) {
       return yield* needsPerson(site, rec.account, "signed_out");
     }
     const sessions = yield* Sessions;

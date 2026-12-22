@@ -88,7 +88,7 @@ export const execute = defineFunction({
 });
 
 export const cookiesList = defineFunction({
-  description: "The cookies the current page can see.",
+  description: "Cookies for the current page and its frames.",
   id: "browser::cookies::list",
   input: SessionId,
   output: Schema.Struct({ cookies: Schema.Array(Cookie) }),

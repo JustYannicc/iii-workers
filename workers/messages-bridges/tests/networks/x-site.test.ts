@@ -6,7 +6,11 @@ import assert from "node:assert/strict";
 import { Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import { test, vi } from "vitest";
-import { CONTRACT, register } from "web-sessions/contracts";
+import {
+  CONTRACT,
+  register,
+  registrationContract,
+} from "web-sessions/contracts";
 
 import { Machine } from "../../src/machine.ts";
 import { sitesRegistered } from "../../src/sites.ts";
@@ -53,15 +57,15 @@ test("a worker that bridges X registers X's site with web-sessions as it starts,
       })
     )
   );
+  const expected = {
+    endpoints: [],
+    id: "messages-bridges-twitter",
+    name: "X",
+    origins: ["https://x.com"],
+    pages: ["/i/flow/**", "/home"],
+    signed_in: { css: '[data-testid="AppTabBar_Home_Link"]', path: "/home" },
+  };
   assert.deepEqual(given, [
-    {
-      contract: CONTRACT,
-      endpoints: [],
-      id: "messages-bridges-twitter",
-      name: "X",
-      origins: ["https://x.com"],
-      pages: ["/i/flow/**", "/home"],
-      signed_in: { css: '[data-testid="AppTabBar_Home_Link"]', path: "/home" },
-    },
+    { ...expected, contract: registrationContract(expected) },
   ]);
 });
