@@ -25,10 +25,19 @@ jobs:
           grep 'planningWarning' "$RUNNER_TEMP/red"
           grep 'AssertionError' "$RUNNER_TEMP/red"
           git restore workers/watch/src/alarms.ts
+      - name: Reproduce the alternating inventory and early expiry on the previous candidate
+        run: |
+          set -eu
+          git show a27d40daa542411974d76adfefad736e0c348952:workers/watch/src/planning-pressure.ts > workers/watch/src/planning-pressure.ts
+          if pnpm --filter watch test tests/planning-pressure.test.ts > "$RUNNER_TEMP/size-red" 2>&1; then exit 1; fi
+          grep 'alternating across the forecast boundary' "$RUNNER_TEMP/size-red"
+          grep 'pre-plan heartbeat keeps' "$RUNNER_TEMP/size-red"
+          grep 'AssertionError' "$RUNNER_TEMP/size-red"
+          git restore workers/watch/src/planning-pressure.ts
       - name: Verify the candidate and both heartbeat readers
         run: |
           set -eu
-          pnpm --filter watch test tests/alarms.test.ts tests/admitted-plan.test.ts tests/planning-pressure.test.ts tests/monitor-health.test.ts tests/capture-format.test.ts tests/sampling-mode.test.ts tests/failed-minute.test.ts
+          pnpm --filter watch test tests/alarms.test.ts tests/unmeasured.test.ts tests/admitted-plan.test.ts tests/planning-pressure.test.ts tests/monitor-health.test.ts tests/capture-format.test.ts tests/sampling-mode.test.ts tests/failed-minute.test.ts
           cd workers/watch
           node --input-type=module <<'JS'
           import { Effect } from 'effect';
