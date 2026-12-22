@@ -6,6 +6,7 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 import { answerCopy } from "./answer-copy.ts";
+import { present } from "./fields.ts";
 import { wasInterrupted } from "./personal-drain.ts";
 import { callerOf, passOn, pathOf } from "./relay-headers.ts";
 import type { StreamReading } from "./stream-output.ts";
@@ -72,7 +73,9 @@ export const relayHttp = (
       ...(proxyTrace === undefined ? {} : { proxyTrace }),
       ...(status === undefined ? {} : { status }),
       ...(reported ? { tokens } : {}),
-      ...(!reported && outcome === "interrupted" ? { usageUnknown: true } : {}),
+      ...present({
+        usageUnknown: !reported && outcome === "interrupted" ? true : undefined,
+      } as const),
     };
     // After the answer's last bytes have gone out, never before.
     setImmediate(() => {
