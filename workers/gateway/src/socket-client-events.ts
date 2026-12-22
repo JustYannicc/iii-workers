@@ -34,6 +34,8 @@ type Kind = "prepare" | "generate" | "control" | "ambiguous";
 interface ClientEvent {
   key: string | undefined;
   kind: Kind;
+  control?: "interrupt" | "steer" | "session" | "other";
+  late?: boolean;
 }
 
 const kindOf = (message: Message): Kind => {
@@ -46,6 +48,16 @@ const kindOf = (message: Message): Kind => {
     : "control";
 };
 
+const controlOf = (message: Message) => {
+  if (message.type === "response.interrupt") {
+    return "interrupt";
+  }
+  if (message.type === "response.steer") {
+    return "steer";
+  }
+  return message.type === "session.update" ? "session" : "other";
+};
+
 // Native responses often omit the client event ID. In that case only a
 // homogeneous set of pending requests identifies the kind of the next reply.
 // Never assign a mixed batch to responses by the order of completion.
@@ -54,9 +66,24 @@ export const clientEvents = () => {
   const active = new Set<ClientEvent>();
   // An accepted steer may start a generation before queued creates.
   let successor = false;
-  let controlPending = false;
-  const controlAnswered = () => {
-    controlPending = false;
+  const controlAnswered = (kind?: ClientEvent["control"]) => {
+    const index = pending.findIndex(
+      (item) => item.kind === "control" && (!kind || item.control === kind)
+    );
+    if (index === -1) {
+      return false;
+    }
+    pending.splice(index, 1);
+    return true;
+  };
+  // A late interrupt can get an immediate 400 or succeed silently. Once
+  // the next request gets a reply it cannot own any more refusals.
+  const expireLateInterrupts = () => {
+    for (let index = pending.length - 1; index >= 0; index -= 1) {
+      if (pending[index]?.late === true) {
+        pending.splice(index, 1);
+      }
+    }
   };
   const steered = () => {
     successor = true;
@@ -64,18 +91,9 @@ export const clientEvents = () => {
   let overflow = 0;
   let overflowPreparation = false;
 
-  const sent = (message: Message) => {
+  const sent = (message: Message, lateInterrupt: boolean) => {
     const key = keyOf(message.event_id);
     const kind = kindOf(message);
-    if (kind === "control") {
-      controlPending = true;
-    }
-    if (
-      message.type === "response.interrupt" ||
-      (kind === "control" && key === undefined)
-    ) {
-      return;
-    }
     if (pending.length >= MAX_CLIENT_EVENTS) {
       const old = pending.shift();
       if (old && old.kind !== "control") {
@@ -83,11 +101,20 @@ export const clientEvents = () => {
         overflowPreparation ||= old.kind !== "generate";
       }
     }
-    const entry = { key, kind };
+    const entry: ClientEvent = { key, kind };
+    if (kind === "control") {
+      entry.control = controlOf(message);
+      entry.late = lateInterrupt;
+    }
     if (key !== undefined) {
       for (const item of [...pending, ...active]) {
-        if (item.key === key) {
+        if (item.key !== key) {
+          continue;
+        }
+        if (item.kind !== "control") {
           item.kind = "ambiguous";
+        }
+        if (entry.kind !== "control") {
           entry.kind = "ambiguous";
         }
       }
@@ -140,13 +167,16 @@ export const clientEvents = () => {
     response: Message | undefined,
     prewarm: boolean
   ) => {
+    expireLateInterrupts();
     const key = keyOf(response?.event_id) ?? keyOf(event.client_event_id);
     if (key === undefined) {
       const kind = unnamed(prewarm);
       return { kind, explicit: false };
     }
-    const entry = pending.find((item) => item.key === key);
-    if (!entry || entry.kind === "control") {
+    const entry = pending.find(
+      (item) => item.key === key && item.kind !== "control"
+    );
+    if (!entry) {
       return;
     }
     pending.splice(pending.indexOf(entry), 1);
@@ -163,23 +193,20 @@ export const clientEvents = () => {
   const refused = (
     event: Message,
     error: Message | undefined,
-    status: number | undefined
+    idle: boolean
   ) => {
     const key = keyOf(error?.event_id) ?? keyOf(event.event_id);
     if (key === undefined) {
-      // A control refusal can arrive ahead of queued creates. Quota
-      // errors belong to inference, not an interrupt or a session update.
+      // Interrupts and session changes can be rejected before buffered
+      // creates. Only an idle, unopposed request can own an anonymous error.
+      const control =
+        event.status !== 429 && event.status !== 503 && controlAnswered();
       const requests = pending.filter((item) => item.kind !== "control");
       const [only] = requests;
-      if (
-        only &&
-        requests.length === 1 &&
-        overflow === 0 &&
-        (!controlPending || status === 429)
-      ) {
+      if (idle && !control && only && requests.length === 1 && overflow === 0) {
         pending.splice(pending.indexOf(only), 1);
+        expireLateInterrupts();
       }
-      controlAnswered();
       return false;
     }
     const index = pending.findIndex((item) => item.key === key);
@@ -187,8 +214,8 @@ export const clientEvents = () => {
       index === -1
         ? [...active].find((item) => item.key === key)
         : pending.splice(index, 1)[0];
-    if (entry?.kind === "control") {
-      controlAnswered();
+    if (entry && entry.kind !== "control") {
+      expireLateInterrupts();
     }
     return entry !== undefined && entry.kind !== "ambiguous";
   };

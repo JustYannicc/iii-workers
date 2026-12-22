@@ -141,7 +141,14 @@ export const socketTurns = (
     if (!message || identifier(message.type) === undefined) {
       return false;
     }
-    clients.sent(message);
+    const target =
+      message.type === "response.interrupt"
+        ? identifier(message.response_id)
+        : undefined;
+    clients.sent(
+      message,
+      target !== undefined && finished.lookup(fingerprint(target)) !== undefined
+    );
     return true;
   };
 
@@ -176,13 +183,14 @@ export const socketTurns = (
   };
 
   // A refusal identifies a client event, never the end of its response.
-  const refused = (event: Message) => {
+  const refused = (event: Message, namedResponse = false) => {
     const error = object(event.error) ?? object(object(event.response)?.error);
 
     const status = Schema.is(Schema.Int)(event.status)
       ? event.status
       : undefined;
-    const matched = clients.refused(event, error, status);
+    const matched =
+      !namedResponse && clients.refused(event, error, open.size === 0);
     socketError({
       instance,
       attribution: matched ? "client-event" : "unattributed",
@@ -191,7 +199,7 @@ export const socketTurns = (
   };
 
   const accepted = (event: Message) => {
-    clients.controlAnswered();
+    clients.controlAnswered("steer");
     const previous =
       identifier(object(event.steer)?.previous_response_id) ??
       identifier(event.previous_response_id);
@@ -209,10 +217,7 @@ export const socketTurns = (
     ending: Ending
   ) => {
     if (event.status === 429) {
-      refused(event);
-    }
-    if (ending.interrupted) {
-      clients.controlAnswered();
+      refused(event, true);
     }
     // Only a successful steer can precede an automatic generation. An
     // accepted steer on a response that subsequently failed expires with it.
@@ -246,11 +251,14 @@ export const socketTurns = (
       return;
     }
     if (event.type === "session.updated") {
-      clients.controlAnswered();
+      clients.controlAnswered("session");
       return;
     }
     const response = object(event.response);
     const ending = responseEnding(event);
+    if (ending?.interrupted === true) {
+      clients.controlAnswered("interrupt");
+    }
     const id = responseId(event, response);
     if (id === undefined) {
       if (ending?.failed === true) {
@@ -268,7 +276,7 @@ export const socketTurns = (
       id.startsWith("resp_prewarm_") || response?.generate === false;
     if (!current && !prewarm && unmatchedEnding(ending, event)) {
       if (event.status === 429) {
-        refused(event);
+        refused(event, true);
       }
       return;
     }
