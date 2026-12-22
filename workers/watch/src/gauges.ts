@@ -12,10 +12,11 @@ import { readSlot } from "./read-slot.ts";
 
 const unavailable = () => new GaugeFailure({ reason: "unavailable" });
 
-export const gaugesLive = (
+export const gaugesLive = <R = never>(
   read?: Effect.Effect<Gauges, WatchUnavailable | PlanTimeout>,
   deadline: Duration.Input = "20 seconds",
-  slot = readSlot()
+  slot = readSlot(),
+  live?: Effect.Effect<Gauges, GaugeFailure, R>
 ) =>
   implement(gauges, (input) =>
     Effect.gen(function* readGauges() {
@@ -26,7 +27,7 @@ export const gaugesLive = (
       if (!read) {
         return yield* unavailable();
       }
-      const view = yield* slot.page(
+      const ordinary = slot.page(
         read.pipe(
           Effect.timeoutOrElse({
             duration: deadline,
@@ -40,6 +41,15 @@ export const gaugesLive = (
         ),
         new GaugeFailure({ reason: "busy" })
       );
+      const view = yield* input.live === true && live
+        ? live.pipe(
+            Effect.timeoutOrElse({
+              duration: deadline,
+              orElse: () =>
+                Effect.fail(new GaugeFailure({ reason: "timeout" })),
+            })
+          )
+        : ordinary;
       log.set({ gauges: "ok" });
       return forGaugeReader(
         freshGauges(view, yield* Clock.currentTimeMillis),

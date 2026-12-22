@@ -11,12 +11,16 @@ import { afterAll, onTestFinished, test } from "vitest";
 
 import { aliases, initializeHistory } from "../src/aliases.ts";
 import { capture, captureUnavailable, readings } from "../src/collector.ts";
+import { liveGauges } from "../src/gauge-refresh.ts";
+import { gaugePlan } from "../src/gauge-reuse.ts";
 import { monitorPlan } from "../src/monitor-plan.ts";
 import type { MonitorRead } from "../src/monitor-plan.ts";
 import { setup } from "../src/monitor.ts";
+import type { Monitor } from "../src/monitor.ts";
 import { pageStatus } from "../src/page-status.ts";
-import { PlanTimeout } from "../src/planning-inputs.ts";
+import { planningEvidence, PlanTimeout } from "../src/planning-inputs.ts";
 import { plan, readGauges, readPageStatus } from "../src/queries.ts";
+import { readSlot } from "../src/read-slot.ts";
 import { replayPosition } from "../src/reading-order.ts";
 import { planningReadings, PlanTooLarge } from "../src/stored-reading.ts";
 import {
@@ -107,6 +111,19 @@ test("page boundaries preserve extra captures, exact values and verified tie ord
       FROM jsonb_array_elements(${JSON.stringify(rows)}::jsonb) AS row`;
       const result = yield* planningReadings(at(0), at(1));
       assert.equal(result.length, 257);
+      const budget = { rows: 240, bytes: 8 * 1024 * 1024 };
+      yield* planningReadings(at(0), at(0) + 119, budget);
+      yield* planningReadings(at(0) + 120, at(0) + 239, budget);
+      assert.equal(budget.rows, 0);
+      const over = yield* Effect.flip(
+        planningReadings(at(0) + 240, at(1), budget)
+      );
+      assert.ok(over instanceof PlanTooLarge && over.limit === "captures");
+      const bytes = { rows: 240, bytes: 1 };
+      const large = yield* Effect.flip(planningReadings(at(0), at(0), bytes));
+      assert.ok(
+        large instanceof PlanTooLarge && large.limit === "capture_bytes"
+      );
       assert.deepEqual(result, yield* readings(at(0), at(1)));
       for (const row of result) {
         assert.deepEqual(row.routes.map(replayPosition), [1, 0]);
@@ -464,6 +481,160 @@ test("a measured pool needs a positive enrollment before either capacity read ca
       yield* sql`DROP TABLE access_enrollment`;
       assert.ok(yield* Effect.isFailure(forecast));
       assert.ok(yield* Effect.isFailure(gauges));
+    })
+  );
+});
+
+const writeMinute = (i: number) => {
+  const route = modelRoute("a");
+  const observedAt = at(i);
+  return timed(
+    observedAt,
+    capture(
+      [
+        {
+          ...route,
+          observedAt,
+          windows: route.windows.map((window) => ({
+            ...window,
+            observedAt,
+            remaining: 80 - i,
+          })),
+        },
+      ],
+      { charges: [], streams: [] },
+      [measuredSlot],
+      "regular"
+    )
+  );
+};
+
+const seedProjection = (monitor: Monitor) =>
+  Effect.gen(function* seed() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* initializeLedger;
+    yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
+    yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
+    yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
+    yield* writeMinute(0);
+    yield* tick(monitor, fire(0));
+    const evidence = yield* planningEvidence(fire(0));
+    const { roster } = evidence;
+    if (roster.enrollment !== undefined) {
+      assert.fail("expected verified enrollment");
+    }
+    const seeded = gaugePlan(
+      {
+        providers: [
+          {
+            provider: "claude",
+            state: "ready",
+            weeks: 4,
+            speed: 3,
+            observedAt: at(0),
+            expiresAt: at(2),
+            sparePercent: 50,
+            reservePercent: 20,
+            relation: "above",
+            distancePoints: 30,
+            bound: "weekly",
+            window: "week",
+            bindingAt: null,
+            additional: 0,
+            additionalAtZero: 0,
+          },
+        ],
+      },
+      { ...evidence, roster },
+      evidence.history.at(-1)
+    );
+    assert.ok(seeded.stamp);
+    let replays = 0;
+    const read = yield* liveGauges(
+      Effect.sync(() => {
+        replays += 1;
+        return seeded;
+      }),
+      readSlot(),
+      monitor.token
+    );
+    yield* timed(fire(0), read);
+    yield* writeMinute(1);
+    return { refresh: timed(fire(1), read), replays: () => replays };
+  });
+
+test("a live read advances a stored observation without replay until enrollment changes", async () => {
+  const { run, monitor } = await fixture();
+  await run(
+    Effect.gen(function* liveReads() {
+      const sql = yield* SqlClient.SqlClient;
+      const { refresh, replays } = yield* seedProjection(monitor);
+      const fresh = yield* refresh;
+      assert.equal(replays(), 1);
+      assert.equal(fresh.providers[0]?.observedAt, at(1));
+      assert.equal(fresh.projectedAt, fire(0));
+      yield* sql`INSERT INTO access_enrollment VALUES ('example', ${at(1)}, 2)`;
+      yield* refresh;
+      assert.equal(replays(), 2);
+    })
+  );
+});
+
+const extraCaptures = (start: number, count: number) =>
+  Effect.gen(function* extras() {
+    const sql = yield* SqlClient.SqlClient;
+    const names = yield* aliases;
+    const rows = Array.from({ length: count }, (_, i) => {
+      const instant = start + i;
+      const payload = JSON.stringify({
+        at: instant,
+        regular: false,
+        routes: [],
+      });
+      return {
+        instant,
+        payload,
+        proof: names.order.seal(instant, payload, []),
+      };
+    });
+    yield* sql`INSERT INTO watch_readings(at_ms,payload,proof)
+      SELECT (row->>'instant')::bigint,row->>'payload',row->>'proof'
+      FROM jsonb_array_elements(${JSON.stringify(rows)}::jsonb) AS row`;
+  });
+
+test("over-budget or unverifiable comparison weeks leave the ordinary dial and drop old speed", async () => {
+  const { run, monitor } = await fixture();
+  await run(
+    Effect.gen(function* comparisonFailure() {
+      const sql = yield* SqlClient.SqlClient;
+      const { refresh, replays } = yield* seedProjection(monitor);
+      const past = at(1 - 7 * 1440);
+      yield* extraCaptures(past, 239);
+      const ordinary = yield* refresh;
+      assert.equal(ordinary.speedUnavailable, true);
+      assert.equal(ordinary.projectedAt, fire(0));
+      const [row] = ordinary.providers;
+      assert.ok(row && "sparePercent" in row);
+      assert.equal(row.sparePercent, 50);
+      assert.equal(row.observedAt, at(1));
+      assert.equal(row.speed, undefined);
+      yield* sql`DELETE FROM watch_readings WHERE at_ms > ${past} AND at_ms < ${at(0)}`;
+      assert.equal((yield* refresh).speedUnavailable, undefined);
+      yield* sql`UPDATE watch_readings SET proof='bad' WHERE at_ms=${past}`;
+      assert.deepEqual(yield* refresh, ordinary);
+      assert.equal(replays(), 1);
+    })
+  );
+});
+
+test("too many extra observations among the recent captures withhold every figure", async () => {
+  const { run, monitor } = await fixture();
+  await run(
+    Effect.gen(function* recentFailure() {
+      const { refresh, replays } = yield* seedProjection(monitor);
+      yield* extraCaptures(at(0) + 1, 239);
+      assert.equal((yield* Effect.flip(refresh)).reason, "unavailable");
+      assert.equal(replays(), 1);
     })
   );
 });

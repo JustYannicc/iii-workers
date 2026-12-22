@@ -116,7 +116,25 @@ const emptyDetail = (row: Estimate): GaugeDetail => {
   };
 };
 
-export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
+const speedDetail = (unavailable: boolean | undefined) =>
+  unavailable === true
+    ? { label: "Pace", value: "Live speed unavailable" }
+    : {
+        label: "Live speed",
+        value: "Hidden for fewer than three enrolled people",
+      };
+
+export const ProviderGauge = ({
+  row,
+  now,
+  projectedAt,
+  speedUnavailable,
+}: {
+  row: Row;
+  now: number;
+  projectedAt?: number | undefined;
+  speedUnavailable?: boolean | undefined;
+}) => {
   const name =
     row.provider === "google-ultra"
       ? "Google Ultra"
@@ -180,6 +198,13 @@ export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
   if (row.speed !== undefined && dial.percent === 0) {
     details.push(emptyDetail(row));
   }
+  if (projectedAt !== undefined) {
+    const minutes = Math.max(0, Math.floor((now - projectedAt) / 60_000));
+    details.push({
+      label: "Replay age",
+      value: minutes === 0 ? "Under a minute" : `${minutes} min`,
+    });
+  }
   if (binding !== null) {
     details.push({ label: "Limit", value: binding });
   }
@@ -189,10 +214,7 @@ export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
       label: "Read",
       value: `${time} · ${row.weeks} weeks of ${row.state === "limited" ? "limited " : ""}history`,
     },
-    {
-      label: "Live speed",
-      value: "Hidden for fewer than three enrolled people",
-    }
+    speedDetail(speedUnavailable)
   );
   return (
     <GaugeCard
@@ -249,7 +271,13 @@ export const GaugePanel = () => {
         ) : (
           <ul className="pool-gauge-list">
             {rows.map((row) => (
-              <ProviderGauge row={row} now={now} key={row.provider} />
+              <ProviderGauge
+                row={row}
+                now={now}
+                key={row.provider}
+                projectedAt={panel.value.projectedAt}
+                speedUnavailable={panel.value.speedUnavailable}
+              />
             ))}
           </ul>
         ))}

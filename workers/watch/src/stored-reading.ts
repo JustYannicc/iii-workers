@@ -106,7 +106,11 @@ export const planningWarning = (
 // Only inside the planner's repeatable-read snapshot. The primary key
 // orders extra observations as well as scheduled minutes. Reject an
 // oversized row in SQL before the driver allocates its text buffers.
-export const planningReadings = (from: number, through: number) =>
+export const planningReadings = (
+  from: number,
+  through: number,
+  budget?: { rows: number; bytes: number }
+) =>
   Effect.gen(function* readPages() {
     const sql = yield* SqlClient.SqlClient;
     const names = yield* aliases;
@@ -114,6 +118,9 @@ export const planningReadings = (from: number, through: number) =>
     const history: (typeof RecordedMinute.Type)[] = [];
     let accounts = 0;
     let windows = 0;
+    // Refresh reads share one budget across all periods. Bound each driver
+    // reply to 2 MiB even if every row is at the individual limit.
+    const size = budget ? 16 : pageSize;
     let next = from;
     while (next <= through) {
       const fits = sql`octet_length(payload)::bigint + octet_length(proof) <= ${captureBytes}`;
@@ -125,13 +132,25 @@ export const planningReadings = (from: number, through: number) =>
         SELECT at_ms, CASE WHEN ${fits} THEN payload END AS payload,
           CASE WHEN ${fits} THEN proof END AS proof
         FROM watch_readings WHERE at_ms >= ${next} AND at_ms <= ${through}
-        ORDER BY at_ms LIMIT ${pageSize}`;
-      if (history.length + rows.length > captures) {
+        ORDER BY at_ms LIMIT ${size}`;
+      if (budget) {
+        budget.rows -= rows.length;
+      }
+      if (
+        (budget && budget.rows < 0) ||
+        history.length + rows.length > captures
+      ) {
         return yield* new PlanTooLarge({ limit: "captures" });
       }
       for (const { at_ms, payload, proof } of rows) {
         if (payload === null || proof === null) {
           return yield* new PlanTooLarge({ limit: "capture_bytes" });
+        }
+        if (budget) {
+          budget.bytes -= Buffer.byteLength(payload) + Buffer.byteLength(proof);
+          if (budget.bytes < 0) {
+            return yield* new PlanTooLarge({ limit: "capture_bytes" });
+          }
         }
         const sample = yield* Effect.try({
           try: () => verifyReading(names, { at_ms, payload, proof }, layouts),
@@ -147,7 +166,7 @@ export const planningReadings = (from: number, through: number) =>
         history.push(sample);
         next = sample.at + 1;
       }
-      if (rows.length < pageSize) {
+      if (rows.length < size) {
         break;
       }
     }

@@ -1,0 +1,182 @@
+// Private to Watch. A stamp binds the expensive replay to its inventory
+// and policy. No route, account, roster or stamp goes to the dashboard.
+import { createHash } from "node:crypto";
+
+import { Schema } from "effect";
+import { GaugeView } from "health-contract/gauges";
+import type { Gauge, Gauges } from "health-contract/gauges";
+
+import { observation } from "./gauge-projection.ts";
+import { gaugeSpeed } from "./gauge-speed.ts";
+import { addLocalDays, weekStart } from "./history.ts";
+import type { EnrollmentTimeline } from "./history.ts";
+import { minute, quarter } from "./page-quarters.ts";
+import type { PolicyValues } from "./policy.ts";
+import { replayPosition } from "./reading-order.ts";
+import type { Reading } from "./readings.ts";
+
+const Stamp = Schema.Struct({
+  at: Schema.Int,
+  capture: Schema.Int,
+  until: Schema.Int,
+  terms: Schema.String,
+  inventory: Schema.String,
+});
+export const GaugePlanSchema = Schema.Struct({
+  view: GaugeView,
+  stamp: Schema.optionalKey(Stamp),
+});
+export type GaugePlan = typeof GaugePlanSchema.Type;
+
+interface Context {
+  readonly policy: PolicyValues;
+  readonly roster: EnrollmentTimeline & { readonly cutoff: number | null };
+  readonly now: number;
+}
+
+const digest = (value: readonly unknown[]) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+// The enrollment reader clips both ends at its query bounds. Keep the
+// same lower bound for a refresh and canonicalize the still-open ends.
+const terms = ({ roster, policy, now }: Context) =>
+  digest([
+    policy,
+    roster.since,
+    roster.cutoff,
+    roster.intervals.map((i) => [
+      i.team,
+      i.from,
+      i.to === now + 1 ? null : i.to,
+      i.enrolled,
+    ]),
+  ]);
+
+const inventory = (row: Reading) =>
+  digest([
+    row.unavailable,
+    row.unmeasured,
+    row.routes.map((entry) => {
+      const { observedAt: _time, streams: _busy, windows, ...route } = entry;
+      return [
+        route,
+        replayPosition(entry),
+        windows.map(
+          ({ observedAt: _at, remaining: _left, reserved: _held, ...window }) =>
+            window
+        ),
+      ];
+    }),
+  ]);
+
+export const gaugePlan = (
+  view: Gauges,
+  context: Context,
+  row: Reading | undefined
+): GaugePlan => {
+  if (
+    row?.regular !== true ||
+    !view.providers.some((r) => "sparePercent" in r)
+  ) {
+    return { view };
+  }
+  const { now: at, policy } = context;
+  const week = weekStart(at, policy.zone, policy.weekStartsOn);
+  const projected = new Set(
+    view.providers.flatMap((r) => ("sparePercent" in r ? [r.provider] : []))
+  );
+  const until = Math.min(
+    at + quarter,
+    addLocalDays(week, 7, policy.zone),
+    ...row.routes.flatMap((r) =>
+      projected.has(r.provider) ? r.windows.map((w) => w.resetAt ?? at) : []
+    )
+  );
+  if (until <= at) {
+    return { view };
+  }
+  return {
+    view: {
+      ...view,
+      projectedAt: at,
+      providers: view.providers.map((r) =>
+        "expiresAt" in r ? { ...r, expiresAt: Math.min(r.expiresAt, until) } : r
+      ),
+    },
+    stamp: {
+      at,
+      capture: row.at,
+      until,
+      terms: terms(context),
+      inventory: inventory(row),
+    },
+  };
+};
+
+const sameInventory = (stamp: typeof Stamp.Type, live: readonly Reading[]) => {
+  let last = stamp.capture;
+  let matched = false;
+  for (const row of live) {
+    if (row.at < stamp.capture) {
+      continue;
+    }
+    if (row.at - last >= 2 * minute || inventory(row) !== stamp.inventory) {
+      return false;
+    }
+    matched ||= row.at === stamp.capture;
+    last = row.at;
+  }
+  return matched;
+};
+
+export const reuseGauges = (
+  plan: GaugePlan,
+  context: Context,
+  live: readonly Reading[],
+  comparisons: readonly Reading[] | null = []
+): Gauges | undefined => {
+  const { stamp, view } = plan;
+  const { now, roster, policy } = context;
+  const latest = live.at(-1);
+  if (
+    !stamp ||
+    latest?.regular !== true ||
+    now < stamp.at ||
+    now >= stamp.until ||
+    latest.at < stamp.capture ||
+    terms(context) !== stamp.terms ||
+    !sameInventory(stamp, live)
+  ) {
+    return;
+  }
+  const speed =
+    comparisons === null
+      ? undefined
+      : gaugeSpeed([...comparisons, ...live], roster, policy.zone);
+  const providers: Gauge[] = [];
+  for (const row of view.providers) {
+    const reading = observation({ inventoryNow: latest, now }, row.provider);
+    if (!("sparePercent" in row)) {
+      // Never promote an unverified provider on a narrow read. In particular,
+      // do not give old counts or a historical refusal a fresh timestamp.
+      providers.push("state" in reading ? reading : row);
+      continue;
+    }
+    const { speed: _previous, ...base } = row;
+    if ("state" in reading) {
+      return;
+    }
+    const multiple = speed?.(row.provider);
+    providers.push({
+      ...base,
+      ...reading,
+      expiresAt: Math.min(reading.expiresAt, stamp.until),
+      ...(multiple !== undefined && { speed: multiple }),
+    });
+  }
+  return {
+    ...view,
+    providers,
+    ...(comparisons === null && { speedUnavailable: true as const }),
+  };
+};

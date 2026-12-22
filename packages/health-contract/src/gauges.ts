@@ -9,6 +9,7 @@ import {
 } from "./forecast-view.ts";
 
 const options = Schema.Struct({
+  live: Schema.optionalKey(Schema.Literal(true)),
   speed: Schema.optionalKey(Schema.Literal(true)),
   subscriptions: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -70,6 +71,8 @@ export const GaugeRow = Schema.Union([
 
 export const gaugeViewSchema = <Row extends Schema.Top>(row: Row) =>
   Schema.Struct({
+    projectedAt: Schema.optionalKey(count),
+    speedUnavailable: Schema.optionalKey(Schema.Literal(true)),
     enrollment: Schema.optionalKey(EnrollmentHold),
     learningSince: Schema.optionalKey(LearningSince),
     providers: Schema.Array(row),
@@ -90,7 +93,15 @@ export const forGaugeReader = (
   view: Gauges,
   input: typeof GaugeInput.Type
 ): Gauges => ({
-  ...view,
+  ...(view.enrollment !== undefined && { enrollment: view.enrollment }),
+  ...(view.learningSince !== undefined && {
+    learningSince: view.learningSince,
+  }),
+  ...(input.live === true &&
+    view.projectedAt !== undefined && { projectedAt: view.projectedAt }),
+  ...(input.live === true &&
+    input.speed === true &&
+    view.speedUnavailable === true && { speedUnavailable: true as const }),
   providers: view.providers.map((row) => {
     if (!("sparePercent" in row)) {
       return row;
@@ -98,7 +109,9 @@ export const forGaugeReader = (
     const { speed, subscriptions, ...ordinary } = row;
     return {
       ...ordinary,
-      ...(input.speed === true && speed !== undefined && { speed }),
+      ...(input.speed === true &&
+        view.speedUnavailable !== true &&
+        speed !== undefined && { speed }),
       ...(input.subscriptions === true &&
         subscriptions !== undefined && { subscriptions }),
     };
