@@ -31,15 +31,16 @@ const addressable = (r: Route, routes: readonly Route[]) =>
     (name) => resolve(routes, name, undefined, "quota") !== undefined
   );
 
-// A candidate for the minimum reservation, without a caller, grant or pin.
-// The writer still authorizes the actual spelling and checks input size.
-export const teamAvailability = (
-  config: Pick<TeamConfig, "reserve" | "inactiveAccounts" | "maxAgeMs">,
+type Settings = Pick<TeamConfig, "reserve" | "inactiveAccounts" | "maxAgeMs">;
+
+const observeAt = (
+  config: Settings,
   routes: readonly Route[],
   stored: State,
   blocked: ReadonlySet<string>,
-  now: number
-): TeamAvailability | undefined => {
+  now: number,
+  inventoryMs: number
+) => {
   const { maxAgeMs, reserve } = config;
   if (
     !inventoryValid(routes, now, maxAgeMs, new Set(config.inactiveAccounts))
@@ -62,7 +63,7 @@ export const teamAvailability = (
       !state.exclusions.some((m) => sameModel(m, r)) &&
       addressable(r, routes)
   );
-  const observations = eligible.map((r): TeamAvailability | undefined => {
+  return eligible.map((r): TeamAvailability | undefined => {
     if (!compatibleBudget(state, routes, r.provider, now)) {
       return undefined;
     }
@@ -70,7 +71,16 @@ export const teamAvailability = (
       return { reason: "blocked", until: sampleDeadline };
     }
     if (!r.connected || !r.healthy || !r.windows.length) {
-      return { reason: "no_reading", until: sampleDeadline };
+      // Both a 12 s usage timeout and the 20 s inventory cutoff can leave
+      // blanks. Only a faster inventory rules out both sidecar deadlines.
+      if (!(inventoryMs >= 0 && inventoryMs < 12_000) || r.windows.length) {
+        return undefined;
+      }
+      const until =
+        r.observedAt === 0
+          ? sampleDeadline
+          : Math.min(sampleDeadline, readingDeadline(r, maxAgeMs, now));
+      return until > now ? { reason: "no_reading", until } : undefined;
     }
     const until = Math.min(sampleDeadline, readingDeadline(r, maxAgeMs, now));
     if (until <= now || !currentReadings(r, state)) {
@@ -100,7 +110,40 @@ export const teamAvailability = (
       until,
     };
   });
-  return summarize(observations, sampleDeadline);
+};
+
+// Admission prunes at database time. A route must give the same answer
+// there and on the writer clock, including across a cooldown or reset.
+export const teamAvailability = (
+  config: Settings,
+  routes: readonly Route[],
+  stored: State,
+  blocked: ReadonlySet<string>,
+  now: number,
+  databaseTime = now,
+  inventoryMs = Number.POSITIVE_INFINITY
+): TeamAvailability | undefined => {
+  const observe = (time: number) =>
+    observeAt(config, routes, stored, blocked, time, inventoryMs);
+  const local = observe(now);
+  const database = databaseTime === now ? local : observe(databaseTime);
+  if (!local || !database) {
+    return;
+  }
+  // Pruning leaves model exclusions and inventory order unchanged.
+  const observations = local.map(
+    (item, index): TeamAvailability | undefined => {
+      const other = database[index];
+      if (!item || !other || item.reason !== other.reason) {
+        return undefined;
+      }
+      return {
+        reason: item.reason,
+        until: Math.min(item.until, now + (other.until - databaseTime)),
+      };
+    }
+  );
+  return summarize(observations, now + Math.min(120_000, config.maxAgeMs));
 };
 
 // One current candidate proves availability until its own deadline.

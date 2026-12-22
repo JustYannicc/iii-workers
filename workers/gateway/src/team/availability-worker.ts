@@ -19,7 +19,15 @@ interface Observation {
   readonly token: Generation;
   readonly hasGrants: boolean;
   readonly routes: readonly Route[];
+  readonly inventoryMs: number;
 }
+
+// Time the shared source, including the part before a scheduled reader joined.
+// Keep the timing private to this exact result, outside the routing contract.
+const durations = new WeakMap<readonly Route[], number>();
+export const recordInventoryTime = (routes: readonly Route[], ms: number) => {
+  durations.set(routes, ms);
+};
 
 // Like the quota sampler, keep all database work and synchronous decoding
 // away from the writer. The private port accepts one observation from it.
@@ -43,7 +51,8 @@ export const serveAvailability = (port: MessagePort) => {
         input.config,
         input.token,
         input.hasGrants,
-        input.routes
+        input.routes,
+        input.inventoryMs
       ).pipe(
         Effect.provide(session),
         privateSql,
@@ -195,6 +204,7 @@ export const assessInventory = (
               generation: token.generation,
             },
             hasGrants,
+            inventoryMs: durations.get(routes) ?? Number.POSITIVE_INFINITY,
             routes: routes.map(observationRoute),
           } satisfies Observation,
           []

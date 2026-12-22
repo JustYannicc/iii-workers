@@ -21,7 +21,8 @@ export const readAvailability = (
   > & { readonly keyId: string },
   token: Generation,
   hasGrants: boolean,
-  routes: readonly Route[]
+  routes: readonly Route[],
+  inventoryMs: number
 ) =>
   SqlClient.SqlClient.use((sql) =>
     sql
@@ -101,7 +102,9 @@ export const readAvailability = (
               routes,
               state,
               blocked,
-              Math.max(databaseTime, now)
+              now,
+              databaseTime,
+              inventoryMs
             );
             return sample ?? (yield* unknown);
           })

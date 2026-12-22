@@ -27,7 +27,7 @@ import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
 import { makeRouter, RoutingError, shareInventory } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
-import { assessInventory } from "./availability-worker.ts";
+import { assessInventory, recordInventoryTime } from "./availability-worker.ts";
 import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
 import { activeDispatches, inventoryDeadlineMs } from "./dispatch-attempt.ts";
@@ -162,7 +162,9 @@ export const managedInventory = (
               throw unavailable();
             }
             started = true;
+            const start = performance.now();
             const routes = await proxy.inventory(signal);
+            recordInventoryTime(routes, performance.now() - start);
             if (!matchesInventory(slots, routes, false)) {
               throw unavailable();
             }
