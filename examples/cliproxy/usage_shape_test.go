@@ -34,6 +34,8 @@ func TestClaudeUsageShape(t *testing.T) {
 		{"new positive", common + `,"limits":[{"kind":"future","percent":1}]`, 2, true, false, false},
 		{"new exhausted", common + `,"limits":[{"kind":"future","percent":100}]`, 0, true, true, true},
 		{"new scoped", common + `,"limits":[{"kind":"future","percent":100,"scope":{"model":{"display_name":"Fable"}}}]`, 2, true, false, true},
+		{"nested scoped", common + `,"limits":[{"kind":"future","scope":{"model":{"display_name":"Fable"}},"rate_limit":{"allowed":false}}]`, 2, true, false, true},
+		{"nested unscoped", common + `,"future":{"limits":[{"quota":{"limit_reached":true}}]}`, 0, true, true, true},
 		{"unidentified exhausted", common + `,"seven_day_overage_included":{"utilization":100}`, 0, true, true, true},
 		{"fable exhausted", common + `,"limits":[` + strings.Replace(fable, ":80", ":100", 1) + "]", 2, false, false, true},
 		{"fable malformed", common + `,"limits":[` + strings.Replace(fable, ":80", ":null", 1) + "]", 2, true, false, true},
