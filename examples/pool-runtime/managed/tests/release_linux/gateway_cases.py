@@ -193,10 +193,15 @@ def controls(host, wire, cluster, check):
         identity_refusal(wire, key, cluster, host / "engine/state")
     wait_ready(True)
     cli(host, wire.exchange_http, ["admin", "status", "a1"])
-    assert wire.exchange_http("/access/v1/tools", b"{}", headers(key))[0] in (400, 401, 403)
+    # The archive leaves POOL_TOOLS disabled. The writer still owns this
+    # route's empty 404 and the Gateway must preserve it byte for byte.
+    tools, _, empty = wire.exchange_http("/access/v1/tools", b"{}", headers(key))
+    print("Writer tools route status", tools)
+    assert tools == 404 and empty == b""
     # Check the live credential before rotation invalidates it.
     for path in ADMIN:
         status, _, body = wire.exchange_http(path, b"{}", headers(key))
+        print("Administrator route with member key", path, status)
         assert status in (401, 403) and body == b'{"error":"access_denied"}'
     assert wire.exchange_http("/access/v1/keys/rotate", b'{"kind":"short"}', headers(session))[0] == 200
     assert wire.exchange_http("/access/v1/logout", b"{}", headers(session))[0] == 200
