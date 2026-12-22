@@ -55,9 +55,8 @@ const panels = [
     source: liveLimits,
     input: {},
     answer: {
-      cadence: "live",
-      asOf: 1,
-      expiresAt: 60_000,
+      asOf: 900_000,
+      expiresAt: 1_800_000,
       reservePercent: 20,
       rows: [],
     },

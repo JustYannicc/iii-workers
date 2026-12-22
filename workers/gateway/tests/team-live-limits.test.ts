@@ -61,14 +61,12 @@ const row = {
   name: "Weekly",
   measured: 2,
   total: 3,
-  percent: 60,
-  nextReset: 3_600_000,
-  resetTogether: false,
+  cadence: "quarter",
+  upper: 60,
 };
 const report = {
   asOf: 900_000,
   expiresAt: 1_800_000,
-  cadence: "quarter",
   reservePercent: 20,
   rows: [row],
 };
@@ -101,6 +99,12 @@ test("the relay rejects individual, overprecise and conflicting balances", async
     { rows: [row, row] },
     ...[
       { percent: 68.12 },
+      { upper: 0 },
+      { upper: 67 },
+      { observedAt: 900_000 },
+      { validUntil: 960_000 },
+      { nextReset: 3_600_000 },
+      { resetTogether: false },
       { remaining: 1 },
       { resetAt: 123 },
       { measured: 4 },
