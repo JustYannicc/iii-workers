@@ -13,9 +13,11 @@ const readEvent = Schema.decodeUnknownOption(
           action: Schema.Literals([
             "gateway::turn",
             "gateway.preparation",
+            "gateway.response",
             "gateway.socket-error",
           ]),
           gateway: Schema.Struct({
+            response: Schema.optionalKey(Turn),
             turn: Schema.optionalKey(Turn),
             preparation: Schema.optionalKey(Turn),
             socketError: Schema.optionalKey(SocketError),
@@ -34,48 +36,51 @@ export const socketRecords = (privateId: string) => {
     [privateId, "30/4"],
     ["two", "12/7"],
     ["three", "19/8"],
-    ["four", "client-gone"],
     ["running", "3/1"],
     ["queued", "8/5"],
     ["after-http", "10/7"],
-    ["http", "socket client-gone"],
     ["r-recovered", "9/6"],
-    ["r-quota", "socket client-gone"],
     ["r1", "2/1"],
     ["r3", "13/2"],
-    ["r2", "socket client-gone"],
     ["after", "6/3"],
-    ["http-first", "socket client-gone"],
     ["A", "23/7"],
-    ["http-1", "socket client-gone"],
     ["http-2", "socket client-gone total 5"],
-    ["http-1", "socket upstream-failed"],
-    ["http-2", "socket upstream-failed total 5"],
     ["total-only", "client-gone total 30"],
     ["zero-only", "completed total 0"],
     ["collision", "13/4"],
-    ["collision-next", "0/0"],
     ["b", "12/3"],
     ["a", "23/7"],
-    ["native-zero", "0/0"],
-    ["native", "7/0"],
     ["next", "20/5"],
     ["left", "5/2"],
     ["right", "9/4"],
     ["unopened", "3/1"],
-    ["running", "11/2"],
+    ["before-warmup", "11/2"],
     ["after-warmup", "42/2"],
     ["active", "17/4"],
-    ["first", "completed"],
     ["automatic", "98/2"],
     ["explicit", "42/2"],
-    ["r-quota", "socket upstream-failed"],
+    ["measured-stop", "socket interrupted total 17"],
+  ] as const;
+  const responses = [
+    ["four", "client-gone"],
+    ["http", "socket client-gone"],
+    ["r-quota", "socket client-gone"],
+    ["r2", "socket client-gone"],
+    ["http-first", "socket client-gone"],
+    ["http-1", "socket client-gone"],
+    ["collision-next", "0/0"],
+    ["absent", "completed"],
+    ["first", "completed"],
+    ["quota-close", "socket upstream-failed"],
+    ["unknown-stop", "socket interrupted"],
   ] as const;
   const preparations = [
-    "linked",
-    "resp_prewarm_1",
-    "resp_prewarm_f79fdc80-01c7-4fb4-b58e-475ddf59331a",
-  ];
+    ["linked", "0/0"],
+    ["resp_prewarm_1", "0/0"],
+    ["resp_prewarm_f79fdc80-01c7-4fb4-b58e-475ddf59331a", "0/0"],
+    ["native-zero", "0/0"],
+    ["native", "7/0"],
+  ] as const;
   const errors = [
     "unattributed 400",
     "unattributed 400",
@@ -89,7 +94,8 @@ export const socketRecords = (privateId: string) => {
   ];
   const expected = [
     ...turns.map(([id, result]) => `turn ${key(id)} ${result}`),
-    ...preparations.map((id) => `preparation ${key(id)} 0/0`),
+    ...preparations.map(([id, result]) => `preparation ${key(id)} ${result}`),
+    ...responses.map(([id, result]) => `response ${key(id)} ${result}`),
     ...errors.map((error) => `error ${error}`),
     "handshake 429 upstream-failed",
   ];
@@ -97,7 +103,7 @@ export const socketRecords = (privateId: string) => {
     // The box can occur only on a recorded turn, handshake or preparation.
     assert.equal(
       logs.join("\n").split(box).length - 1,
-      turns.length + 1 + preparations.length
+      turns.length + 1 + preparations.length + responses.length
     );
     const events = logs.flatMap((line) => Option.toArray(readEvent(line)));
     const actual = events.map(({ body: { action, gateway } }) => {
@@ -107,7 +113,9 @@ export const socketRecords = (privateId: string) => {
         return `error ${error.attribution} ${error.status}`;
       }
       const preparation = action === "gateway.preparation";
-      const facts = preparation ? gateway.preparation : gateway.turn;
+      const facts = gateway.preparation ?? gateway.response ?? gateway.turn;
+      const prefix =
+        action === "gateway::turn" ? "turn" : action.slice("gateway.".length);
       assert.ok(facts);
       assert.equal(facts.transport, "websocket");
       assert.equal(facts.websocket, true);
@@ -121,12 +129,18 @@ export const socketRecords = (privateId: string) => {
       assert.equal(facts.status, 101);
       const explicit =
         facts.responseKey === key("a") || facts.responseKey === key("linked");
-      const expectedAttribution = preparation ? "prewarm" : "unknown";
+      assert.equal(facts.usageUnknown, facts.tokens ? undefined : true);
+      const expectedAttribution =
+        new Map([
+          [key("native"), "preparation"],
+          [key("native-zero"), "preparation"],
+          [key("collision-next"), "ambiguous"],
+        ]).get(facts.responseKey) ?? (preparation ? "prewarm" : "unknown");
       assert.equal(
         facts.requestAttribution,
         explicit ? "client-event" : expectedAttribution
       );
-      const prefix = preparation ? "preparation" : "turn";
+
       const closed = facts.closedBy === "socket" ? "socket " : "";
       if (facts.tokens === undefined || facts.tokens.total !== undefined) {
         assert.equal(facts.model, undefined);

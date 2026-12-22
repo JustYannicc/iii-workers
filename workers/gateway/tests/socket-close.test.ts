@@ -76,7 +76,7 @@ test("total_tokens alone is usage even when zero or interrupted", async (ctx) =>
   assert.deepEqual(errors, []);
 });
 
-test("a nonempty usage object counts even without a recognized counter and never leaks its contents", async (ctx) => {
+test("missing or unrecognized counters stay unknown and never leak arbitrary usage fields", async (ctx) => {
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(
@@ -89,8 +89,13 @@ test("a nonempty usage object counts even without a recognized counter and never
     client,
     '{"type":"response.completed","response":{"id":"detail","usage":{"output_tokens_details":{"reasoning_tokens":6},"private":"do not log"}}}'
   );
-  assert.equal(facts.length, 1);
-  assert.equal(facts[0]?.responseKey, key("detail"));
+  assert.deepEqual(
+    facts.map((f) => [f.responseKey, f.usageUnknown, f.tokens]),
+    [
+      [key("empty"), true, undefined],
+      [key("detail"), true, undefined],
+    ]
+  );
   assert.equal(facts[0]?.requestAttribution, "unknown");
   assert.ok(!JSON.stringify(facts).includes("do not log"));
 });
@@ -111,7 +116,7 @@ test("two outstanding frames whose IDs trim to the same value never mark either 
       "completed",
       { input: 0, output: 0, cacheRead: 0 },
       undefined,
-      "unknown",
+      "ambiguous",
     ],
   ]);
   assert.deepEqual(preparations, []);

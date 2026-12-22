@@ -21,8 +21,9 @@ import { test, vi } from "vitest";
 import type { TestContext } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 
-import { bind } from "../src/door-listener.ts";
+import { bindUnix, listenUnix } from "../src/door-listener.ts";
 import { frontDoorWith } from "../src/front-door.ts";
+import { DOOR_LIMITS } from "../src/model-routes.ts";
 import { conversation, turnLive } from "../src/turns.ts";
 import { doorBeside, freePort, listenOn } from "./door-fixture.ts";
 
@@ -181,8 +182,90 @@ test("binding a Unix socket preserves owner access before chmod and restores the
     process.umask(mask);
   });
   const ready = once(server, "listening");
-  await bind(server, socket, "unix");
+  await bindUnix(server, socket);
   await ready;
   assert.equal(process.umask(0o027), 0o027);
   assert.equal(lstatSync(socket).mode % 0o1000, 0o600);
 });
+
+test("listenUnix applies the front door limits, serves requests and refuses CONNECT", async (ctx) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "gw-"));
+  const socket = path.join(dir, "door");
+  ctx.onTestFinished(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let attached: ReturnType<typeof createServer> | undefined;
+  await Effect.runPromise(
+    Effect.gen(function* scopedUnix() {
+      yield* listenUnix(socket, DOOR_LIMITS, 100, (server) => {
+        attached = server;
+        server.on("request", (_req, res) => {
+          res.end("ok");
+        });
+      });
+      yield* Effect.promise(async () => {
+        assert.ok(attached);
+        assert.ok("connectionsCheckingInterval" in attached);
+        assert.equal(attached.headersTimeout, DOOR_LIMITS.headersMs);
+        assert.equal(attached.requestTimeout, DOOR_LIMITS.requestMs);
+        assert.equal(
+          attached.connectionsCheckingInterval,
+          DOOR_LIMITS.checkEveryMs
+        );
+        assert.equal(attached.maxConnections, DOOR_LIMITS.maxConnections);
+        assert.equal(lstatSync(socket).mode % 0o1000, 0o660);
+        const answer = await exchange(
+          socket,
+          "GET /v1/models HTTP/1.1\r\nHost: door\r\nConnection: close\r\n\r\n"
+        );
+        assert.match(answer, /^HTTP\/1\.1 200 /u);
+        const tunnel = await exchange(
+          socket,
+          "CONNECT proxy.example:443 HTTP/1.1\r\nHost: proxy.example:443\r\n\r\n"
+        );
+        assert.match(tunnel, /^HTTP\/1\.1 404 /u);
+      });
+    }).pipe(Effect.scoped)
+  );
+  assert.equal(existsSync(socket), false);
+});
+
+test.for(["dot segments", "symlink"])(
+  "listenUnix refuses managed socket path aliases (%s) before touching a stale socket",
+  async (kind, ctx) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "gw-"));
+    const alias = path.join(dir, "alias");
+    const socket = path.join(dir, "door");
+    symlinkSync(dir, alias, "dir");
+    ctx.onTestFinished(() => {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    const stale = createServer();
+    stale.listen(`${socket}.old`);
+    await once(stale, "listening");
+    renameSync(`${socket}.old`, socket);
+    stale.close();
+    await once(stale, "close");
+    const original = lstatSync(socket);
+
+    const managed =
+      kind === "dot segments"
+        ? `${dir}/unused/../door`
+        : path.join(alias, "door");
+    vi.stubEnv("GATEWAY_MANAGED_SOCKET", managed);
+    let attached = false;
+    await Effect.runPromise(
+      Effect.gen(function* rejectManagedPath() {
+        yield* listenUnix(socket, DOOR_LIMITS, 100, () => {
+          attached = true;
+        });
+        yield* Effect.sync(() => {
+          assert.equal(attached, false);
+          assert.equal(lstatSync(socket).ino, original.ino);
+        });
+      }).pipe(Effect.scoped)
+    );
+  }
+);

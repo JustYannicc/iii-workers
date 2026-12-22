@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Tracer } from "effect";
+import { Effect, Layer, Schema, Tracer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer, waitFor } from "iii-effect";
 import { test } from "vitest";
 
-import { turn } from "../src/turn-contract.ts";
+import { Turn, turn } from "../src/turn-contract.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
 import { conversation, turnLive } from "../src/turns.ts";
 
@@ -155,6 +155,7 @@ test("raw model upgrades retain their own event but add no socket duration to co
         ...socket,
         path: "/v1/responses",
         responseKey: "0".repeat(32),
+        tokens: { total: 7 },
         durationMs: 31,
         requestAttribution: "unknown",
       });
@@ -168,8 +169,13 @@ test("raw model upgrades retain their own event but add no socket duration to co
     events.filter((event) => event.action === "gateway::turn").length,
     2
   );
-  assert.partialDeepStrictEqual(
-    events.find((event) => event.action === "conversation"),
-    { usage: { durationMs: 31, turns: 1, failed: 0 } }
+  assert.deepEqual(
+    events.find((event) => event.action === "conversation")?.usage,
+    { durationMs: 31, turns: 1, failed: 0, total: 7 }
   );
+});
+
+test("a stored record from before transport labels remains readable", () => {
+  const { transport: _transport, ...legacy } = facts();
+  assert.deepEqual(Schema.decodeUnknownSync(Turn)(legacy), legacy);
 });

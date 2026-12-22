@@ -150,7 +150,7 @@ const run = async () => {
   await recoverOnSocket(peers);
   client.close();
   await once(peer, "close", { signal });
-  // These source fixtures reuse IDs. Response identity is local to a socket.
+  // Replay the same two response IDs across a reconnect to check deduplication.
   const replay = async (sequence: typeof silentInterrupt) => {
     const pair = await connectPeer();
     await sequence(pair);
@@ -183,12 +183,22 @@ const run = async () => {
     once(open(canaries.refused), "open", { signal }),
     /Unexpected server response: 429/u
   );
+  // Leave two active responses for the shutdown deadline, one with a
+  // provider total and one without any token counts.
+  const stopping = await connectPeer();
+  await relay(stopping.upstream, stopping.client, created("unknown-stop"));
+  await relay(
+    stopping.upstream,
+    stopping.client,
+    '{"type":"response.in_progress","response":{"id":"measured-stop","usage":{"total_tokens":17}}}'
+  );
   const records = await poll(
     () => {
       const lines = engine.read("logs");
       return lines.filter((line) =>
         line.includes('"iii.function":"gateway::turn"')
-      ).length === expected.turnCount
+      ).length ===
+        expected.turnCount - 1
         ? lines
         : undefined;
     },
@@ -196,7 +206,12 @@ const run = async () => {
     Date.now() + 10_000
   );
   assert.ok(records, "Expected every turn record before stopping");
-  await gateway.stop();
+  assert.deepEqual(await gateway.stop(), {
+    code: 0,
+    sentTerm: true,
+    signal: null,
+    forced: false,
+  });
 
   const spans = await poll(
     () => {
@@ -217,7 +232,7 @@ const run = async () => {
   checkCanaries("worker", gateway.output(), canaries);
   expected.verify(logs, box);
   process.stdout.write(
-    `WebSocket acceptance passed. ${expected.turnCount} turn records, three preparations and nine separate socket errors. No private data in spans.\n`
+    `WebSocket acceptance passed. ${expected.turnCount} turn records, five preparations, eleven uncounted responses and nine separate socket errors. No private data in spans.\n`
   );
 };
 

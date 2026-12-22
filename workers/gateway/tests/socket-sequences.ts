@@ -59,7 +59,7 @@ export const twoInterrupts = async ({ client, upstream }: Peers) => {
 // The response to the following generate:false uses the proxy's own ID.
 export const rejectedBeforeWarmup = async ({ client, upstream }: Peers) => {
   await relay(client, upstream, create);
-  await relay(upstream, client, created("running"));
+  await relay(upstream, client, created("before-warmup"));
   await relay(
     client,
     upstream,
@@ -71,7 +71,7 @@ export const rejectedBeforeWarmup = async ({ client, upstream }: Peers) => {
     client,
     '{"type":"error","status":409,"error":{"type":"invalid_request_error","code":"previous_response_not_found","param":"previous_response_id","message":"Previous response is not available on this websocket; resend the full conversation input without previous_response_id","event_id":"reject"}}'
   );
-  await relay(upstream, client, ending("running", 11, 2));
+  await relay(upstream, client, ending("before-warmup", 11, 2));
   const id = "resp_prewarm_f79fdc80-01c7-4fb4-b58e-475ddf59331a";
   await relay(upstream, client, created(id));
   await relay(upstream, client, ending(id, 0, 0));
@@ -151,7 +151,7 @@ export const subscriptionLimit = async ({ client, upstream }: Peers) => {
   await relay(
     upstream,
     client,
-    '{"type":"response.created","response":{"id":"r-quota"}}'
+    '{"type":"response.created","response":{"id":"quota-close"}}'
   );
   await relay(
     upstream,

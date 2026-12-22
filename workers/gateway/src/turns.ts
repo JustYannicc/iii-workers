@@ -16,6 +16,12 @@ export const recordPreparation = (facts: TurnFacts) =>
     })
   );
 
+// Keep the outcome visible without adding unmeasured or ambiguous responses to usage.
+export const recordUncounted = (facts: TurnFacts) =>
+  Effect.void.pipe(
+    withLogger("gateway.response", { fields: { gateway: { response: facts } } })
+  );
+
 // Socket errors without a response have no turn or conversation usage.
 export const recordSocketError = (facts: SocketErrorFacts) =>
   Effect.void.pipe(
@@ -39,7 +45,7 @@ const annotateEstimate = (facts: TurnFacts) =>
   });
 
 const conversationTokens = (facts: TurnFacts) => {
-  if (facts.outcome === "interrupted") {
+  if (facts.outcome === "interrupted" || facts.responseKey !== undefined) {
     return facts.tokens ?? {};
   }
   return {

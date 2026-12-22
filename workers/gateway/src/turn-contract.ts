@@ -57,9 +57,15 @@ export const Turn = Schema.Struct({
     })
   ),
   requestAttribution: Schema.optionalKey(
-    Schema.Literals(["prewarm", "client-event", "unknown"]).annotate({
+    Schema.Literals([
+      "prewarm",
+      "client-event",
+      "preparation",
+      "ambiguous",
+      "unknown",
+    ]).annotate({
       description:
-        "How the proxy response was linked to a request. Unknown responses still count as turns.",
+        "How the proxy response was linked to a request. Ambiguous preparation or generation is recorded separately.",
     })
   ),
   responseKey: Schema.optionalKey(
@@ -106,7 +112,7 @@ export const Turn = Schema.Struct({
         "The cap includes an estimated or unbounded charge. See estimateReason and the charged amounts.",
     })
   ),
-  transport: Schema.Literals(["websocket", "http"]),
+  transport: Schema.optionalKey(Schema.Literals(["websocket", "http"])),
   websocket: Schema.Boolean,
 });
 export type TurnFacts = typeof Turn.Type;

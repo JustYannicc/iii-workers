@@ -93,7 +93,7 @@ test("a queued refusal names a client event and the proxy identifies its own pre
   const { open, facts, errors, preparations } = await sockets(ctx);
   await rejectedBeforeWarmup(await open());
   assert.deepEqual(records(facts), [
-    completed("running", 11, 2),
+    completed("before-warmup", 11, 2),
     completed("after-warmup", 42, 2),
   ]);
   assert.deepEqual(records(preparations), [
@@ -147,7 +147,7 @@ test("subscription sharing sends an unattributed 429 then closes the open respon
   assert.deepEqual(errors, [
     { instance: "main", attribution: "unattributed", status: 429 },
   ]);
-  assert.deepEqual(records(facts), [failed("r-quota")]);
+  assert.deepEqual(records(facts), [failed("quota-close")]);
   assert.equal(facts[0]?.closedBy, "socket");
 });
 
@@ -184,7 +184,9 @@ test("unnamed requests and unmatched generate:false never transfer preparation t
   const closed = once(upstream, "close");
   client.close();
   await closed;
-  assert.deepEqual(records(facts), [completed("unlinked", 0, 0)]);
+  assert.deepEqual(records(facts), [
+    [key("unlinked"), "completed", 0, 0, "test-model", "ambiguous"],
+  ]);
   assert.deepEqual(preparations, []);
 });
 
@@ -204,7 +206,7 @@ test("errors naming an open response leave other IDs alone and duplicate endings
   assert.deepEqual(errors, []);
 });
 
-test("close preserves partial usage per open response while normal completion uses only terminal facts", async (ctx) => {
+test("close and completion retain partial usage per response", async (ctx) => {
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   const progress = async (id: string) => {
@@ -229,7 +231,7 @@ test("close preserves partial usage per open response while normal completion us
   client.close();
   await closed;
   assert.deepEqual(records(facts), [
-    completed("b"),
+    [key("b"), "completed", 7, undefined, undefined, "unknown"],
     ...["a", "c"].map((id) => [
       key(id),
       "client-gone",

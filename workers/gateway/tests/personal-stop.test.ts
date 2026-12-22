@@ -27,7 +27,7 @@ test("shutdown records the cut streams and socket with only the usage received",
   const events = await withDoor(
     memoryState(),
     async (port) => {
-      const client = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`);
+      const client = new WebSocket(`ws://127.0.0.1:${port}/v1/models`);
       await once(client, "open");
       await Promise.all(
         ["observed", "unknown", "capped"].map(async (route) => {
