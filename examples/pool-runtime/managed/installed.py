@@ -232,8 +232,8 @@ def main():
     with checking("release_invalid"):
         backend = manifest["backend"]
         require(manifest["engineTracePolicy"] == POLICY)
-        supervised_front = (args.action in ("start", "upgrade")
-                            and profile_enabled(args.profile, manifest))
+    with checking("supervised-front requires managedGateway=true in the verified release"):
+        supervised_front = profile_enabled(args.profile, manifest)
     previous = (partial(legacy_archive, args.previous_archive, args.previous_sha256)
                 if args.action == "upgrade" else None)
     try:

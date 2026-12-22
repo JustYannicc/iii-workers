@@ -161,7 +161,7 @@ class ManagedGatewayPlanTests(unittest.TestCase):
                 patch.object(installed, "base") as base, \
                 patch.object(installed.launch, "main") as launch, \
                 patch.object(sys, "argv", ["installed.py", "start", *common]):
-            with self.assertRaises(installed.InvalidStart):
+            with self.assertRaisesRegex(installed.InvalidStart, "supervised-front requires managedGateway=true"):
                 installed.main()
             base.assert_not_called()
             launch.assert_not_called()
