@@ -191,6 +191,11 @@ export const relayHttp = (
       passOn(answer.rawHeaders)
     );
     res.flushHeaders();
+    res.on("drain", () => {
+      if (!finished) {
+        touch();
+      }
+    });
     // The proxy may finish with bytes still queued for a slow caller.
     res.once("finish", () => {
       finish("completed");
