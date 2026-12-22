@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 
 import type { Answer, Sent } from "connect/testing";
-import { Effect } from "effect";
-import { call, waitFor } from "iii-effect";
+import { Effect, Layer } from "effect";
+import { call, memoryState, testLayer, waitFor } from "iii-effect";
+import { withJournalScopes } from "iii-effect-workflow/testing";
 import { test } from "vitest";
 
 import {
@@ -15,6 +16,8 @@ import {
   ScheduleNotFound,
 } from "../src/contracts.ts";
 import type { Scheduled } from "../src/contracts.ts";
+import { rowsIn, scheduleJournal } from "../src/rows.ts";
+import { Scheduled as ScheduledRow } from "../src/scheduled-contracts.ts";
 import { gmail, ok, refused } from "./harness.ts";
 
 const soon = (ms: number) => new Date(Date.now() + ms).toISOString();
@@ -232,6 +235,30 @@ test("a time without its offset, a draft that is gone, and an unknown id are ref
 });
 
 const SCOPE = "gmail.scheduled";
+
+test("scheduled row calls share the claim for the worker lifetime", async () => {
+  const state = withJournalScopes(memoryState());
+  let claims = 0;
+  const rows = rowsIn(SCOPE, ScheduledRow);
+  const worker = testLayer({
+    name: "gmail",
+    state: (id, payload) => {
+      if (id === "state::claim-namespace") {
+        claims += 1;
+      }
+      return state(id, payload);
+    },
+  });
+  await Effect.runPromise(
+    rows
+      .get("absent")
+      .pipe(
+        Effect.andThen(rows.list({ open: () => true })),
+        Effect.provide(scheduleJournal.pipe(Layer.provide(worker)))
+      )
+  );
+  assert.equal(claims, 1);
+});
 
 /** Change a row under the worker's feet, as another process or an earlier run would have. */
 const edit = (

@@ -1,7 +1,7 @@
 // A durable swap persists its own scope. Claim the existing scopes in place so
 // public journals and journals from either state release keep the same rows.
 import { Effect, Schedule, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call, CallFailed, defineFunction } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { stateGet, stateList, stateSwap, stateTake } from "iii-effect/state";
 
@@ -112,16 +112,30 @@ export const stateAccess = (options: StateJournalOptions) =>
           Effect.map(({ answer }) => answer.filter((value) => value !== null))
         ),
       remove: (slot: Slot) =>
-        owned
-          ? get(slot).pipe(
-              // Keep the same precondition across retries. A replacement that
-              // arrived after a lost reply belongs to a later wake.
-              Effect.flatMap((expected) =>
-                write({ ...slot, expected, value: null })
-              ),
-              Effect.asVoid
-            )
-          : send(stateTake, slot).pipe(Effect.asVoid),
+        Effect.gen(function* removeRecord() {
+          if (!owned) {
+            yield* send(stateTake, slot);
+            return;
+          }
+          for (let round = 0; round < 16; round += 1) {
+            const expected = yield* get(slot);
+            const { answer, retried } = yield* write({
+              ...slot,
+              expected,
+              value: null,
+            });
+            // A first miss lost a race before deletion. After a lost reply
+            // the delete may have landed and the replacement is a later wake.
+            if (answer.swapped || retried) {
+              return;
+            }
+          }
+          return yield* new CallFailed({
+            code: "delete_conflict",
+            functionId: owned.swap.id,
+            message: "The journal record kept changing during deletion",
+          });
+        }),
       write,
     };
   });

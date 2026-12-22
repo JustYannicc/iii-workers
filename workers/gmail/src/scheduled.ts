@@ -15,6 +15,7 @@ import type { IIIWorker } from "iii-effect";
 
 import { sendDraft } from "./compose-contracts.ts";
 import { draftThere, newDraft } from "./drafts.ts";
+import type { ScheduleJournal } from "./rows.ts";
 import {
   newId,
   passing,
@@ -58,7 +59,7 @@ const sendNow = (payload: {
   Effect.gen(function* send(): Effect.fn.Return<
     Outcome,
     CallFailed,
-    IIIWorker
+    IIIWorker | ScheduleJournal
   > {
     for (let attempt = 1; ; attempt += 1) {
       // Count the try on the row first, and only while it is still being sent: a row dismissed

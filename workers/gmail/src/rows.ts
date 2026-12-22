@@ -4,8 +4,9 @@
 import { randomBytes } from "node:crypto";
 
 import { ServiceUnavailable } from "connect/contracts";
-import { Effect, Option, Schedule, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { CallFailed } from "iii-effect";
+import type { Journal } from "iii-effect-workflow/journal";
 import { makeStateJournal } from "iii-effect-workflow/journal";
 
 import manifest from "../package.json" with { type: "json" };
@@ -30,26 +31,35 @@ export interface Row {
   readonly status: string;
 }
 
+// The workflow reads these rows to decide whether to act. Saving its clock
+// does not save them. Share one journal and its claims for the worker's lifetime.
+export class ScheduleJournal extends Context.Service<
+  ScheduleJournal,
+  Journal
+>()("gmail/ScheduleJournal") {}
+
+export const scheduleJournal = Layer.effect(
+  ScheduleJournal,
+  makeStateJournal({
+    base: "gmail",
+    flush: true,
+    retryFor: "5 seconds",
+    timeout: "10 seconds",
+    worker: manifest.name,
+  })
+);
+
 /** The rows of one state scope, decoded with `schema`; rows that do not decode are skipped. */
 export const rowsIn = <A extends Row>(
   scope: string,
   schema: Schema.Codec<A, unknown>
 ) => {
   const decode = Schema.decodeUnknownOption(schema);
-  // The workflow reads this row to decide whether to act. Saving its clock or
-  // activity does not save this scope, so commit the row before continuing.
-  const journal = makeStateJournal({
-    base: scope,
-    flush: true,
-    retryFor: "5 seconds",
-    timeout: "10 seconds",
-    worker: manifest.name,
-  });
   const raw = { codec: Schema.toCodecJson(Schema.Unknown) };
   const slot = (key: string) => ({ key, scope });
   return {
     get: (id: string) =>
-      journal.pipe(
+      ScheduleJournal.pipe(
         Effect.flatMap((store) => store.get(raw, slot(id))),
         Effect.map(Option.flatMap(decode))
       ),
@@ -58,7 +68,7 @@ export const rowsIn = <A extends Row>(
       open: (row: A) => boolean;
       all?: boolean | undefined;
     }) =>
-      journal.pipe(
+      ScheduleJournal.pipe(
         Effect.flatMap((store) => store.list(raw, scope)),
         Effect.mapError(unavailable),
         Effect.map((values) =>
@@ -77,7 +87,7 @@ export const rowsIn = <A extends Row>(
       ),
     put: (row: A) =>
       Effect.gen(function* putRow() {
-        const store = yield* journal;
+        const store = yield* ScheduleJournal;
         if (Option.isSome(yield* store.create(raw, slot(row.id), row))) {
           return yield* new CallFailed({
             code: "row_exists",
@@ -87,7 +97,7 @@ export const rowsIn = <A extends Row>(
         }
       }),
     remove: (id: string) =>
-      journal.pipe(Effect.flatMap((store) => store.remove(slot(id)))),
+      ScheduleJournal.pipe(Effect.flatMap((store) => store.remove(slot(id)))),
     /**
      * Move a row on by compare-and-set: `decide` sees the row as it is stored and answers the
      * next row, or undefined to leave it. The comparison is against the stored value itself, not
@@ -96,7 +106,7 @@ export const rowsIn = <A extends Row>(
      */
     move: (id: string, decide: (row: A) => A | undefined) =>
       Effect.gen(function* move() {
-        const store = yield* journal;
+        const store = yield* ScheduleJournal;
         for (let round = 0; round < MOST_ROUNDS; round += 1) {
           const stored = Option.getOrUndefined(yield* store.get(raw, slot(id)));
           const row = decode(stored);
