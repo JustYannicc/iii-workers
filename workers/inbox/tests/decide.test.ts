@@ -119,23 +119,89 @@ test("an Allow on a second page of a call that already ran does not say that not
   assert.deepEqual(gate.released, ["c_1"]);
 });
 
-test("a Deny on an older page of a call that ran and then asked for a folder does not say it did not run", async () => {
+test("an older page decides nothing about a call that ran and now asks for a folder, and shows that question", async () => {
   const { answer, gate, open } = await world();
   const oldest = await open();
   const older = await open();
   const newer = await open();
-  gate.followUp = [{ ...folderRequest, pending_at: 2000 }];
+  const now = { ...folderRequest, pending_at: 2000 };
+  gate.followUp = [now];
   const allowed = await answer(tokenOf(newer.html), "allow");
   assert.match(allowed.html, /needs another answer/u);
-  // Nor does an Allow there, which the gate does not take for the folder.
-  const third = tokenOf(older.html);
-  const allowedLate = await answer(tokenOf(oldest.html), "allow");
-  assert.match(allowedLate.html, /it may have run/u);
-  const denied = await answer(third, "deny");
-  assert.match(denied.html, /part of it may already have run/u);
-  assert.ok(!/did not run|Nothing ran/iu.test(denied.html));
+  for (const [page, decision] of [
+    [oldest, "allow"],
+    [older, "deny"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate, answered in order.
+    const late = await answer(tokenOf(page.html), decision);
+    assert.match(late.html, /that answer decided nothing/u);
+    assert.match(late.html, /now also asks for access to \/srv\/other/u);
+    // A second tap is told the same, and still decides nothing.
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const again = await answer(tokenOf(page.html), decision);
+    assert.equal(again.html, late.html);
+  }
+  assert.deepEqual(gate.told, ["allow"]);
   assert.deepEqual(gate.released, ["c_1"]);
+  assert.deepEqual(gate.calls, [now]);
+  // The page it led to is good for the new question.
+  const late = await answer(tokenOf(older.html), "deny");
+  await answer(tokenOf(late.html), "deny");
+  assert.deepEqual(gate.told, ["allow", "deny"]);
   assert.deepEqual(gate.calls, []);
+});
+
+test("a link opened later says that the call now asks for a folder, and only then", async () => {
+  const { gate, open } = await world();
+  const before = await open();
+  assert.ok(!before.html.includes("now also asks"));
+  gate.calls = [{ ...folderRequest, pending_at: 2000 }];
+  const after = await open();
+  assert.match(after.html, /now also asks for access to \/srv\/other/u);
+  assert.ok(!after.html.includes("decided nothing"));
+});
+
+test("any difference from what was shown stops both answers", async () => {
+  const others: readonly HeldCall[] = [
+    { ...held, pending_at: 2000 },
+    { ...held, arguments: { text: "Hello", to: "#everyone" } },
+    { ...held, function_id: "chat::delete" },
+    { ...held, namespace: "elsewhere" },
+    { ...restarted },
+  ];
+  await Promise.all(
+    others.flatMap((other) =>
+      ["allow", "deny"].map(async (decision) => {
+        const { answer, gate, open } = await world();
+        const shown = await open();
+        gate.calls = [other];
+        const late = await answer(tokenOf(shown.html), decision);
+        assert.match(late.html, /that answer decided nothing/u);
+        assert.deepEqual(gate.told, []);
+      })
+    )
+  );
+  const folder = { ...folderRequest, pending_at: 2000 };
+  const { answer, gate, open } = await world(folder);
+  const shown = await open();
+  gate.calls = [{ ...folder, access_request: { requested_root: "/" } }];
+  const late = await answer(tokenOf(shown.html), "deny");
+  assert.match(late.html, /that answer decided nothing/u);
+  assert.deepEqual(gate.told, []);
+});
+
+test("an answer is not sent while the call cannot be read again, and the page says so", async () => {
+  const { answer, gate, open } = await world();
+  const shown = await open();
+  gate.down = true;
+  const late = await answer(tokenOf(shown.html), "deny");
+  assert.equal(late.status, 503);
+  assert.match(late.html, /This answer was not sent/u);
+  gate.down = false;
+  assert.deepEqual(gate.told, []);
+  const fresh = await open();
+  await answer(tokenOf(fresh.html), "deny");
+  assert.deepEqual(gate.told, ["deny"]);
 });
 
 test("a folder on the record of a function call takes Allow away and hides no value", async () => {
@@ -228,7 +294,8 @@ test("a call that changed after it was shown does not run", async () => {
     { ...held, arguments: { text: "Something else", to: "#team" } },
   ];
   const changed = await answer(tokenOf(shown.html), "allow");
-  assert.match(changed.html, /ran nothing/u);
+  assert.match(changed.html, /that answer decided nothing/u);
+  assert.match(changed.html, /Something else/u);
   assert.deepEqual(gate.released, []);
 });
 

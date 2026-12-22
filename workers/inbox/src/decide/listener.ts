@@ -8,10 +8,17 @@ import { withLogger } from "evlog/effect";
 import { EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { decide, decisionOn, heldCalls, heldNamed } from "./gate.ts";
+import {
+  decide,
+  decisionOn,
+  heldCalls,
+  heldNamed,
+  isSameRequest,
+} from "./gate.ts";
+import type { HeldCall } from "./gate.ts";
 import * as pages from "./page.ts";
 import type { Page } from "./page.ts";
-import { DECIDE_PATH } from "./place.ts";
+import { DECIDE_PATH, heldId } from "./place.ts";
 import type { Place } from "./place.ts";
 import { formOf, isPerson, ownAddresses, postedHere } from "./request.ts";
 import { shownOf } from "./shown.ts";
@@ -26,23 +33,60 @@ const send = (response: ServerResponse, { html, status }: Page) => {
   }
 };
 
-const show = (id: string, place: Place, tickets: Tickets) =>
-  Effect.gen(function* showHeld() {
-    const held = yield* heldNamed(place.key, id);
-    if (Option.isNone(held)) {
-      return pages.gone;
-    }
-    const shown = shownOf(held.value);
+/** A page of one held call, with a token of its own for the one answer to exactly this. */
+const present = (
+  held: HeldCall,
+  tickets: Tickets,
+  why: "changed" | "opened" = "opened"
+) =>
+  Effect.gen(function* presentHeld() {
+    const shown = shownOf(held);
     const mayAllow = shown.blocked.length === 0;
     const token = tickets.issue(
-      { held: held.value, mayAllow },
+      { held, mayAllow },
       yield* Clock.currentTimeMillis
     );
     (yield* EvlogLogger).set({
-      decide: { blocked: shown.blocked, function: held.value.function_id },
+      decide: { blocked: shown.blocked, function: held.function_id, why },
     });
-    return pages.heldPage(held.value, shown, token);
+    return pages.heldPage(held, shown, token, why);
   });
+
+const show = (id: string, place: Place, tickets: Tickets) =>
+  Effect.gen(function* showHeld() {
+    const held = yield* heldNamed(place.key, id);
+    return Option.isNone(held)
+      ? pages.gone
+      : yield* present(held.value, tickets);
+  });
+
+/**
+ * Sends an answer only while the call asks exactly what the page showed. The gate itself holds an
+ * Allow to that; a Deny it would take for whatever waits now.
+ */
+const settle = (
+  held: HeldCall,
+  decision: "allow" | "deny",
+  place: Place,
+  tickets: Tickets
+) =>
+  Effect.gen(function* settleShown() {
+    const id = heldId(held.session_id, held.function_call_id);
+    const now = yield* heldNamed(place.key, id);
+    if (Option.isSome(now) && !isSameRequest(held, now.value)) {
+      return yield* present(now.value, tickets, "changed");
+    }
+    const outcome = yield* decide(place.key, decisionOn(held, decision)).pipe(
+      Effect.catchCause(() => Effect.succeed("unknown" as const))
+    );
+    (yield* EvlogLogger).set({
+      decide: { decision, function: held.function_id, outcome },
+    });
+    return pages.outcomePage(decision, outcome);
+  }).pipe(
+    // Only the reading above can fail, so nothing was sent.
+    Effect.catchCause(() => Effect.succeed(pages.notSent))
+  );
 
 const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
   Effect.gen(function* takeAnswer() {
@@ -70,14 +114,7 @@ const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
     // Nothing between the check above and this line gives way to another post.
     const answered = Deferred.makeUnsafe<Page>();
     showing.answered = answered;
-    const outcome = yield* decide(
-      place.key,
-      decisionOn(showing.held, decision)
-    ).pipe(Effect.catchCause(() => Effect.succeed("unknown" as const)));
-    (yield* EvlogLogger).set({
-      decide: { decision, function: showing.held.function_id, outcome },
-    });
-    const told = pages.outcomePage(decision, outcome);
+    const told = yield* settle(showing.held, decision, place, tickets);
     yield* Deferred.succeed(answered, told);
     return told;
   });

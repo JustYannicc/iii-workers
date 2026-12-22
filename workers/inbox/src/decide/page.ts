@@ -88,6 +88,14 @@ export const unavailable = page(
     "Try again in a moment. If you answered before, this page can't say what became of it."
   )
 );
+/** An answer that was not sent, since the call could not be read again right before. */
+export const notSent = page(
+  503,
+  "This answer was not sent",
+  paragraph(
+    "The approval gate can't be read right now. If it was allowed before, it may have run. Open the link again in a moment."
+  )
+);
 export const missing = page(404, "No such page", "");
 
 const WHY: Record<Blocked, string> = {
@@ -132,8 +140,33 @@ const contents = (held: HeldCall, { lines }: Shown) => {
 const details = (held: HeldCall, shown: Shown) =>
   `<dl>${entry("Asked by", held.asked_by === undefined ? undefined : said(held.asked_by))}${entry("Account", held.account === undefined ? "Not stated" : said(held.account))}${entry("Function", visible(held.function_id))}${entry("Runs in", place(held))}</dl>${contents(held, shown)}`;
 
+/** What may differ from the message that led here, or from the page that was open. */
+const news = (held: HeldCall, reached: "changed" | "opened") => {
+  const folder = held.access_request;
+  const lines = [
+    ...(reached === "changed"
+      ? [
+          "What waits here is no longer what your page showed, so that answer decided nothing. Below is what it asks now. If it was allowed before, it may have run.",
+        ]
+      : []),
+    ...(held.kind === "filesystem_access" && folder !== undefined
+      ? [
+          `This call now also asks for access to ${visible(folder.requested_root)}. If you already answered about the call itself, this is a new question.`,
+        ]
+      : []),
+  ];
+  return lines.length === 0
+    ? ""
+    : `<div class="note">${lines.map(paragraph).join("")}</div>`;
+};
+
 /** One held call, with Allow only when all of it is on the page. */
-export const heldPage = (held: HeldCall, shown: Shown, token: string): Page => {
+export const heldPage = (
+  held: HeldCall,
+  shown: Shown,
+  token: string,
+  reached: "changed" | "opened" = "opened"
+): Page => {
   if (shown.blocked.includes("started")) {
     return page(
       200,
@@ -153,7 +186,7 @@ export const heldPage = (held: HeldCall, shown: Shown, token: string): Page => {
   return page(
     200,
     titleOf(held),
-    `${details(held, shown)}${blocked}<form method="post" action="${DECIDE_PATH}"><input type="hidden" name="token" value="${escape(token)}"><button name="decision" value="deny">Deny</button>${allow}</form>`
+    `${news(held, reached)}${details(held, shown)}${blocked}<form method="post" action="${DECIDE_PATH}"><input type="hidden" name="token" value="${escape(token)}"><button name="decision" value="deny">Deny</button>${allow}</form>`
   );
 };
 
