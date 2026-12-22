@@ -239,7 +239,7 @@ test("changing the default protects an existing account's binding through the fu
   const setup = button(container, "Add another client");
   assert.ok(setup.closest("[hidden]") !== null, "the setup is folded");
   await click(container, "Sign-in setup for Google");
-  assert.equal(setup.closest("[hidden]"), null, "a click unfolds it");
+  assert.ok(setup.closest("[hidden]") === null, "a click unfolds it");
   await add(container, "Add another client", "Home");
   await click(container, "Edit Home");
   const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');

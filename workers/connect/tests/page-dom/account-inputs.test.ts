@@ -178,7 +178,8 @@ test("what is typed stays when another refused request changes why it is asked",
   before.value = "half-typed";
   await change(wanted("change a user"));
   assert.match(text(), /Something tried to change a user/u);
-  assert.equal(field(), before, "the same field is there");
+  // Compared as a boolean: a failed comparison of two nodes prints the whole page.
+  assert.ok(field() === before, "the same field is there");
   assert.equal(before.value, "half-typed");
 });
 
@@ -188,7 +189,7 @@ test("a sheet a key account's menu opened stays when the account starts needing 
   const sheet = dialog();
   assert.ok(sheet);
   await change({ ...ada, status: "needs_sign_in" });
-  assert.equal(dialog(), sheet);
+  assert.ok(dialog() === sheet, "the same sheet is open");
 });
 
 test("an input the service cannot work without is asked for at once, until it is given", async () => {
