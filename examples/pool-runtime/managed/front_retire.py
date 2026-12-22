@@ -1,9 +1,9 @@
 """Retire one front without spending Watch's or the writer's shutdown allowance."""
-from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 import time
 
 from managed.front_peer import require
+from managed.front_serial import Serial
 
 DRAIN = 5
 GATEWAY_END = DRAIN + 5
@@ -21,7 +21,7 @@ def drain(ops, ident, started, exited, forced):
 def stop_gateway(ops, ident, deadline, history):
     exited, forced = Event(), Event()
     started = time.monotonic()
-    with ThreadPoolExecutor(max_workers=1) as watchdog:
+    with Serial() as watchdog:
         alarm = watchdog.submit(drain, ops, ident, started, exited, forced)
         try:
             ops.term(ident, min(started + DRAIN, deadline))
@@ -55,7 +55,7 @@ def retire(ops, members, channel, decided, record, *, uncertain=False, quiesce=N
         # Never wait for ACK CLOSE before TERM. A dead channel cannot
         # confirm the fence and is never reopened for another try.
         confirmed = channel is None
-        with ThreadPoolExecutor(max_workers=1) as closer:
+        with Serial() as closer:
             closing = None
             if channel:
                 try:

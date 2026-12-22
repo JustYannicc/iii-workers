@@ -1,5 +1,4 @@
 """One front per admitted writer. No production launcher selects this driver."""
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import re
 from threading import Event, Lock, Thread
@@ -9,6 +8,7 @@ import time
 from managed.front_control import handshake_end
 from managed.front_history import History
 from managed.front_peer import require
+from managed.front_serial import Serial
 from managed.front_retire import FINAL_END, retire
 from managed.front_work import Operations, Withdrawn
 
@@ -30,6 +30,7 @@ class Front:
     """
 
     def __init__(self, launch, ops, stopping, *, history=None):
+        self.decisions = None
         self.stopping = stopping
         self.launch = launch
         self.ops = ops
@@ -49,20 +50,20 @@ class Front:
         self.pause_at = None
         self.restored = True
         self.epoch = 0
-        self.worker = Thread(target=self._run, name="managed-front")
+        self.worker = Thread(target=self._run, name="managed-front", daemon=True)
         self.reason = "start_failed"
 
     def start(self):
         self.worker.start()
 
-    def pause(self):
+    def pause(self, decided=None):
         with self.mutex:
             if self.withdrawn is None:
                 self.available = False
                 self.epoch += 1
                 self.restored = False
                 if self.pause_at is None:
-                    self.pause_at = time.monotonic()
+                    self.pause_at = time.monotonic() if decided is None else decided
         self.wake.set()
 
     def resume(self, generation):
@@ -74,9 +75,13 @@ class Front:
         self.wake.set()
 
     def withdraw(self):
+        self._cancel()
+
+    def _cancel(self):
         with self.mutex:
             if self.withdrawn is None:
-                self.withdrawn = time.monotonic()
+                decided = self.decisions.withdrawn if self.decisions else None
+                self.withdrawn = time.monotonic() if decided is None else decided
             self.available = False
         self.cancelled.set()
         self.wake.set()
@@ -87,6 +92,11 @@ class Front:
         require(not self.worker.is_alive() and self.released)
 
     def active(self, deadline):
+        if self.decisions:
+            if self.decisions.failed or self.decisions.expired():
+                raise ValueError
+            if self.decisions.withdrawn is not None:
+                raise Withdrawn
         if self.withdrawn is not None or self.stopping.is_set():
             raise Withdrawn
         if time.monotonic() >= deadline:
@@ -157,7 +167,8 @@ class Front:
 
     def _permitted(self, epoch):
         return (self.withdrawn is None and not self.stopping.is_set() and self.epoch == epoch and self.restored
-                and self.pause_at is None and not self.history.failed)
+                and self.pause_at is None and not self.history.failed
+                and (self.decisions is None or self.decisions.permitted()))
 
     def _grant(self, epoch, deadline):
         # Under the short decision lock. current() reads only the local
@@ -237,7 +248,20 @@ class Front:
             self.wake.wait(0.01)
 
     def _run(self):
-        with ThreadPoolExecutor(max_workers=1) as self.publications, Operations(self) as self.work:
+        try:
+            self._drive()
+        except Exception:
+            # A worker thread may fail to start before the first publication.
+            self.released = False
+            if not self.history.number:
+                try:
+                    self.history.record("blocked", "start_failed")
+                except Exception:
+                    pass
+            print("Gateway front unavailable. Check front startup.", file=sys.stderr, flush=True)
+
+    def _drive(self):
+        with Serial() as self.publications, Operations(self) as self.work:
             failure = None
             try:
                 self._connect()
@@ -249,7 +273,7 @@ class Front:
             except Exception:
                 failure = self.reason
             finally:
-                self.withdraw()
+                self._cancel()
                 self._record("withdrawing", failure)
                 self.released = retire(self.ops, self.members, self.channel, self.withdrawn,
                                        self._record, uncertain=self.uncertain, quiesce=self.work.quiesce)

@@ -1,19 +1,20 @@
 """Keep blocking inspections and startup calls off the control and core threads."""
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import wait
 import time
 
 from managed.front_peer import require
+from managed.front_serial import Serial
 
 
 class Withdrawn(Exception):
     pass
 
 
-class Operations(ThreadPoolExecutor):
+class Operations(Serial):
     """One outstanding operation. No queued retry or concurrent create."""
 
     def __init__(self, front):
-        super().__init__(max_workers=1)
+        super().__init__()
         self.front = front
         self.pending = None
         self.connecting = False
