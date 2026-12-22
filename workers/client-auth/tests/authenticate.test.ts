@@ -14,13 +14,17 @@ const lender = (digest: string, id = "t3-lender") => ({
   id,
 });
 
-const upgrade = (headers: Record<string, string>, endpoint = "/") =>
+const upgrade = (
+  headers: Record<string, string>,
+  endpoint = "/",
+  pins = true
+) =>
   call(authenticate, {
     endpoint,
     headers,
     ip_address: "127.0.0.1",
     query_params: {},
-    registration_namespace: true,
+    registration_namespace: pins,
   });
 
 test("admits a listed key from the proxy with exactly its functions, pinned to its id and key", async () => {
@@ -38,13 +42,23 @@ test("admits a listed key from the proxy with exactly its functions, pinned to i
       "client-auth::self",
     ],
     context: { client: "t3-lender" },
-    forbidden_functions: [],
-    function_registration_prefix: `c.t3-lender.${generationOf(key.digest)}`,
+    forbidden_functions: [
+      "engine::baggage::get",
+      "engine::baggage::get_all",
+      "engine::baggage::set",
+      "engine::channels::create",
+      "engine::log::debug",
+      "engine::log::error",
+      "engine::log::info",
+      "engine::log::trace",
+      "engine::log::warn",
+    ],
     namespaces: { default: [] },
+    registration_namespace: `c.t3-lender.${generationOf(key.digest)}`,
   });
 });
 
-test("a new key for the same client gets a new prefix", async () => {
+test("a new key for the same client gets a new namespace", async () => {
   const first = newKey();
   const second = newKey();
   const a = await run(
@@ -57,8 +71,8 @@ test("a new key for the same client gets a new prefix", async () => {
   );
   assert.ok(a.result._tag === "Success" && b.result._tag === "Success");
   assert.notEqual(
-    a.result.success.function_registration_prefix,
-    b.result.success.function_registration_prefix
+    a.result.success.registration_namespace,
+    b.result.success.registration_namespace
   );
 });
 
@@ -97,6 +111,21 @@ test("refuses every way in that is not a listed key on / from the proxy, all ali
         listed(),
         upgrade({ authorization: key.bearer, origin: "http://127.0.0.1:3000" }),
       ],
+    ],
+    [
+      "a browser page whose header is not in lower case",
+      [
+        listed(),
+        upgrade({ Origin: "http://127.0.0.1", authorization: key.bearer }),
+      ],
+    ],
+    [
+      "a proxy that holds no session to a namespace",
+      [listed(), upgrade({ authorization: key.bearer }, "/", false)],
+    ],
+    [
+      "a caller the engine does not name",
+      [listed(), upgrade({ authorization: key.bearer }), { caller: "" }],
     ],
     ["telemetry", [listed(), upgrade({ authorization: key.bearer }, "/otel")]],
     [
@@ -154,6 +183,10 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
       fixture([{ ...lender(key.digest), functions: ["secrets::lend::*"] }]),
     ],
     [
+      "two records with one id",
+      fixture([lender(key.digest), lender(newKey().digest)]),
+    ],
+    [
       "two records with one digest",
       fixture([lender(key.digest), lender(key.digest, "other")]),
     ],
@@ -173,6 +206,10 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
   for (const [index, { result }] of results.entries()) {
     refusedPlainly(result, cases[index]?.[0] ?? "case");
   }
+});
+
+test("nobody may observe authenticate, whose input holds the bearer", () => {
+  assert.equal(authenticate.observable, false);
 });
 
 test("refuses when connect does not answer", async () => {

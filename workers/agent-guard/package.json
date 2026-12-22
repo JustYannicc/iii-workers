@@ -5,7 +5,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./default-deny.json": "./src/default-deny.json",
+    "./globs": "./src/globs.ts"
   },
   "scripts": {
     "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",

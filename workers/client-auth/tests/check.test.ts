@@ -21,15 +21,13 @@ const signedIn = (digest: string, functions = ["secrets::lend::ask"]) => {
   return state;
 };
 
-const ask = (functionId = "secrets::lend::ask", asker = SERVER_CONNECTION) =>
-  call(check, {
-    _caller_worker_id: asker,
-    function_id: functionId,
-    worker_id: CLIENT_CONNECTION,
-  });
+/** The secrets worker asking whether the client's connection may call this function now. */
+const ask = (functionId = "secrets::lend::ask") =>
+  call(check, { function_id: functionId, worker_id: CLIENT_CONNECTION });
+const SECRETS = { caller: "secrets" };
 
 test("answers the client id for a function it holds now", async () => {
-  const { result } = await run(signedIn(newKey().digest), ask());
+  const { result } = await run(signedIn(newKey().digest), ask(), SECRETS);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { client: "t3-lender" });
 });
@@ -56,7 +54,7 @@ test("refuses at once once the client is removed, narrowed or given a new key", 
     ["new key", rekeyed],
   ] as const;
   const results = await Promise.all(
-    cases.map(async ([, state]) => await run(state, ask()))
+    cases.map(async ([, state]) => await run(state, ask(), SECRETS))
   );
   for (const [index, { result }] of results.entries()) {
     const why = cases[index]?.[0] ?? "case";
@@ -67,45 +65,76 @@ test("refuses at once once the client is removed, narrowed or given a new key", 
 
 test("refuses a function the client was not given, and any asker that is itself a client", async () => {
   const state = signedIn(newKey().digest);
-  const offList = await run(state, ask("secrets::lend::get"));
+  const offList = await run(state, ask("secrets::lend::get"), SECRETS);
   assert.ok(offList.result._tag === "Failure");
-  const fromClient = await run(
-    state,
-    ask("secrets::lend::ask", CLIENT_CONNECTION)
+  const askers = [
+    state.workers.get(CLIENT_CONNECTION),
+    "rbac-proxy:anything",
+    "",
+  ];
+  const results = await Promise.all(
+    askers.map(async (caller) => await run(state, ask(), { caller }))
   );
-  assert.ok(fromClient.result._tag === "Failure");
-  const unknownAsker = await run(state, ask("secrets::lend::ask", "gone"));
-  assert.ok(unknownAsker.result._tag === "Failure");
+  for (const [index, { result }] of results.entries()) {
+    assert.ok(result._tag === "Failure", askers[index]);
+    assert.equal(result.failure._tag, "NotAllowed", askers[index]);
+  }
+});
+
+test("refuses a name that joins one client's id with another's key", async () => {
+  const mine = newKey();
+  const theirs = newKey();
+  const state = signedIn(mine.digest);
+  state.clients.push({
+    digest: theirs.digest,
+    functions: ["secrets::lend::ask"],
+    id: "other",
+  });
+  state.workers.set(
+    CLIENT_CONNECTION,
+    `rbac-proxy:c.other.${generationOf(mine.digest)}::t3`
+  );
+  const { result } = await run(state, ask(), SECRETS);
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "NotAllowed");
+});
+
+test("refuses a pinned name that does not start the connection's own", async () => {
+  const { digest } = newKey();
+  const state = signedIn(digest);
+  state.workers.set(
+    CLIENT_CONNECTION,
+    `x-rbac-proxy:c.t3-lender.${generationOf(digest)}::t3`
+  );
+  const { result } = await run(state, ask(), SECRETS);
+  assert.ok(result._tag === "Failure");
 });
 
 test("refuses a connection that is not a signed-in client's", async () => {
   const state = signedIn(newKey().digest);
   state.workers.set(CLIENT_CONNECTION, "t3");
-  const { result } = await run(state, ask());
+  const { result } = await run(state, ask(), SECRETS);
   assert.ok(result._tag === "Failure");
   state.workers.set(
     CLIENT_CONNECTION,
     "rbac-proxy:c.t3-lenderx.000000000000::t3"
   );
-  const lookalike = await run(state, ask());
+  const lookalike = await run(state, ask(), SECRETS);
   assert.ok(lookalike.result._tag === "Failure");
 });
 
-test("self answers a signed-in client its own grant, and nobody else", async () => {
+test("self answers a signed-in client its own grant by the name the engine gives it, and nobody else", async () => {
   const state = signedIn(newKey().digest);
-  const own = await run(
-    state,
-    call(self, { _caller_worker_id: CLIENT_CONNECTION })
-  );
+  const name = state.workers.get(CLIENT_CONNECTION);
+  // A client that declared no process id is on no listing of the engine's.
+  state.workers.clear();
+  const own = await run(state, call(self, {}), { caller: name });
   assert.ok(own.result._tag === "Success");
   assert.deepEqual(own.result.success, {
     client: "t3-lender",
     functions: ["secrets::lend::ask", "client-auth::self"],
   });
-  const other = await run(
-    state,
-    call(self, { _caller_worker_id: SERVER_CONNECTION })
-  );
+  const other = await run(state, call(self, {}), SECRETS);
   assert.ok(other.result._tag === "Failure");
 });
 

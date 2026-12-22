@@ -133,8 +133,12 @@ export const matching = (
   return found;
 };
 
-/** The prefix rbac-proxy puts on every connection of this client and key. */
-export const prefixOf = (client: Pick<Client, "generation" | "id">) =>
+/**
+ * The namespace every connection of this client and key is held to, which rbac-proxy also puts in
+ * its name. A namespace rather than a prefix: only under one does the proxy drop a registration it
+ * cannot rewrite, which would otherwise reach the engine with a name of the client's choosing.
+ */
+export const namespaceOf = (client: Pick<Client, "generation" | "id">) =>
   `c.${client.id}.${client.generation}`;
 
 /** The client id and key generation a worker name says, when it is a signed-in client's. */

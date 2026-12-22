@@ -15,17 +15,6 @@ export class NotAllowed extends Schema.TaggedError<NotAllowed>()(
   {}
 ) {}
 
-// The engine writes the calling connection's id into every object payload, over whatever the
-// caller sent, so a caller cannot claim another's id.
-const stamped = {
-  _caller_worker_id: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Stamped by the engine: the calling connection's id. Whatever a caller sends here is overwritten.",
-    })
-  ),
-};
-
 const FunctionIds = Schema.Array(Schema.String);
 
 export const authenticate = defineFunction({
@@ -46,17 +35,23 @@ export const authenticate = defineFunction({
     query_params: Schema.optionalKey(
       Schema.Record(Schema.String, Schema.Array(Schema.String))
     ),
-    registration_namespace: Schema.optionalKey(Schema.Boolean),
-    ...stamped,
+    registration_namespace: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "The proxy holds a session to the namespace the answer names; without it, nobody is admitted.",
+      })
+    ),
   }),
   internal: true,
+  // The input carries the bearer: the engine refuses every observer of it.
+  observable: false,
   output: Schema.Struct({
     allow_function_registration: Schema.Boolean,
     allowed_functions: FunctionIds,
     context: Schema.Struct({ client: Schema.String }),
     forbidden_functions: FunctionIds,
-    function_registration_prefix: Schema.String,
     namespaces: Schema.Record(Schema.String, FunctionIds),
+    registration_namespace: Schema.String,
   }),
   readOnly: true,
 });
@@ -66,7 +61,7 @@ export const self = defineFunction({
     "The calling client's own grant: its id and the functions it may call. Answers a client signed in through rbac-proxy only.",
   error: Schema.Union([NotAllowed, CallFailed]),
   id: "client-auth::self",
-  input: Schema.Struct({ ...stamped }),
+  input: Schema.Struct({}),
   output: Schema.Struct({
     client: Schema.String,
     functions: FunctionIds,
@@ -85,9 +80,8 @@ export const check = defineFunction({
     }),
     worker_id: Schema.String.annotate({
       description:
-        "The `_caller_worker_id` the engine stamped on that call's payload.",
+        "The `_caller_worker_id` the engine stamped on that call's payload. A connection that declared no process id is never found.",
     }),
-    ...stamped,
   }),
   internal: true,
   output: Schema.Struct({

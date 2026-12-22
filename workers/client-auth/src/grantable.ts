@@ -1,13 +1,23 @@
 // What a client may ever be given. Two parts: the deployment's list of grantable functions, a file
 // the machine provides (never a setting, which any caller of configuration::set could widen), and
 // a floor in code that no file and no record can lift.
+import defaultDeny from "agent-guard/default-deny.json" with { type: "json" };
+import { matchesGlob } from "agent-guard/globs";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 /**
- * Never grantable, whatever the file says: the engine and its workers' plumbing, settings and
- * state, shells, everything that holds or hands out a credential, and the door itself. A lender's
- * `secrets::lend::*` is the one part of `secrets::` a deployment may list.
+ * What no agent may call by default, no client may be given either: `pnpm check:worker` keeps every
+ * function that hands out a credential or administers something on agent-guard's list. A lender's
+ * `secrets::lend::*` is the one part of `secrets::` a deployment may list, so NEVER says that one.
+ */
+const AGENTS_NEVER = defaultDeny
+  .map((entry) => entry.glob)
+  .filter((glob) => glob !== "secrets::*");
+
+/**
+ * Never a client's, said here whatever becomes of the agents' list: the engine and its plumbing,
+ * settings and state, a shell, the credential stores, approvals and the door itself.
  */
 const NEVER = [
   /^engine::/u,
@@ -22,6 +32,7 @@ const NEVER = [
   /^connect::/u,
   /^onepassword::/u,
   /^agent-guard::/u,
+  /^approval::/u,
   /^approval-gate::/u,
   /^secrets::(?!lend::)/u,
   /::on-config-change$/u,
@@ -32,7 +43,25 @@ const NEVER = [
 export const ALWAYS = ["client-auth::self"] as const;
 
 export const neverGrantable = (id: string) =>
-  NEVER.some((pattern) => pattern.test(id));
+  NEVER.some((pattern) => pattern.test(id)) ||
+  AGENTS_NEVER.some((glob) => matchesGlob(glob, id, "default"));
+
+/**
+ * What rbac-proxy lets every session call unless it is told not to, but for
+ * `engine::workers::register`, which a connection needs. A client's log line would stand in the
+ * engine's logs beside the workers' own, and nothing a client is given takes a channel or baggage.
+ */
+export const FORBIDDEN = [
+  "engine::baggage::get",
+  "engine::baggage::get_all",
+  "engine::baggage::set",
+  "engine::channels::create",
+  "engine::log::debug",
+  "engine::log::error",
+  "engine::log::info",
+  "engine::log::trace",
+  "engine::log::warn",
+] as const;
 
 const FunctionIds = Schema.fromJsonString(Schema.Array(Schema.String));
 
