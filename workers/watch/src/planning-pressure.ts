@@ -165,7 +165,11 @@ export const planningPressure = () => {
   const warning = (now: number) => {
     const parts = [];
     if (trigger) {
-      const recent = Math.floor(now / minute) - trigger.at < history;
+      // The pre-plan heartbeat still describes the last completed minute.
+      // Keep the trigger through the third opportunity to confirm recovery.
+      const at = Math.floor(now / minute);
+      const through = samples.at(-1)?.at === at ? at : at - 1;
+      const recent = through - trigger.at < history;
       parts.push(timingNote(recent ? trigger.seconds : "unconfirmed"));
     } else if (oversized) {
       parts.push(sizeNote);
