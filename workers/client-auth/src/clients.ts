@@ -14,7 +14,7 @@ const BEARER = /^Bearer (?<key>[0-9a-f]{64})$/u;
 /** The generation's length in hex: enough to tell one key of a client from the next. */
 const GENERATION_HEX = 12;
 
-/** The name every connection of a client carries: `rbac-proxy:c.<id>.<generation>::<declared>`. */
+/** The name a client's connection has once it declares one: `rbac-proxy:c.<id>.<generation>::<it>`. */
 const PINNED =
   /^rbac-proxy:c\.(?<id>[a-z0-9][a-z0-9-]{0,63})\.(?<generation>[0-9a-f]{12})::/u;
 
@@ -135,8 +135,9 @@ export const matching = (
 
 /**
  * The namespace every connection of this client and key is held to, which rbac-proxy also puts in
- * its name. A namespace rather than a prefix: only under one does the proxy drop a registration it
- * cannot rewrite, which would otherwise reach the engine with a name of the client's choosing.
+ * the name it declares. A namespace rather than a prefix: only under one does the proxy drop a
+ * registration it cannot rewrite, which would otherwise reach the engine with a name of the
+ * client's choosing.
  */
 export const namespaceOf = (client: Pick<Client, "generation" | "id">) =>
   `c.${client.id}.${client.generation}`;

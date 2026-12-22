@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
+import { workersList } from "../src/callees.ts";
 import { generationOf } from "../src/clients.ts";
 import { check, self, status } from "../src/contracts.ts";
-import { fixture, newKey, run } from "./support.ts";
+import { fixture, newKey, run, runSilent } from "./support.ts";
 
 const CLIENT_CONNECTION = "conn-client";
 const SERVER_CONNECTION = "conn-secrets";
@@ -25,6 +26,18 @@ const signedIn = (digest: string, functions = ["secrets::lend::ask"]) => {
 const ask = (functionId = "secrets::lend::ask") =>
   call(check, { function_id: functionId, worker_id: CLIENT_CONNECTION });
 const SECRETS = { caller: "secrets" };
+
+test("check fails once the engine has not answered for five seconds", async () => {
+  const { result, waited } = await runSilent(
+    signedIn(newKey().digest),
+    workersList.id,
+    ask(),
+    "secrets"
+  );
+  assert.ok(waited);
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "CallFailed");
+});
 
 test("answers the client id for a function it holds now", async () => {
   const { result } = await run(signedIn(newKey().digest), ask(), SECRETS);
@@ -121,6 +134,17 @@ test("refuses a connection that is not a signed-in client's", async () => {
   );
   const lookalike = await run(state, ask(), SECRETS);
   assert.ok(lookalike.result._tag === "Failure");
+});
+
+test("self and check refuse a connection that declared no name", async () => {
+  const state = signedIn(newKey().digest);
+  const own = await run(state, call(self, {}), { caller: "" });
+  assert.ok(own.result._tag === "Failure");
+  assert.equal(own.result.failure._tag, "NotAllowed");
+  state.workers.set(CLIENT_CONNECTION, "");
+  const { result } = await run(state, ask(), SECRETS);
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "NotAllowed");
 });
 
 test("self answers a signed-in client its own grant by the name the engine gives it, and nobody else", async () => {

@@ -17,13 +17,14 @@ const AGENTS_NEVER = defaultDeny
 
 /**
  * Never a client's, said here whatever becomes of the agents' list: the engine and its plumbing,
- * settings and state, a shell, the credential stores, approvals and the door itself.
+ * settings, state and streams, a shell, the credential stores, approvals and the door itself.
  */
 const NEVER = [
   /^engine::/u,
   /^compose::/u,
   /^configuration::/u,
   /^state::/u,
+  /^stream::/u,
   /^shell::/u,
   /^harness::/u,
   /^iii::/u,

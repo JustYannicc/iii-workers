@@ -62,6 +62,8 @@ export const self = defineFunction({
   error: Schema.Union([NotAllowed, CallFailed]),
   id: "client-auth::self",
   input: Schema.Struct({}),
+  // Every client holds this one, and a client may observe what it holds: another's answer included.
+  observable: false,
   output: Schema.Struct({
     client: Schema.String,
     functions: FunctionIds,
