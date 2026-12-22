@@ -19,7 +19,7 @@ import {
 import type { Services, Verify } from "./dispatch-attempt.ts";
 import type { Inference } from "./request.ts";
 import { confirmFresh, StaleOwnerError } from "./stream-guard.ts";
-import type { DoorOptions, Output } from "./transport.ts";
+import type { DoorOptions, Output, Refusal } from "./transport.ts";
 import { arm, close, phase, watched } from "./unresolved.ts";
 import type { Phase } from "./unresolved.ts";
 import {
@@ -264,6 +264,7 @@ const dispatch = (
         )
       );
       let result = yield* attempt(ticket);
+      let throttle: Refusal | undefined;
       if (
         result.outcome.kind === "rejected" &&
         !output.signal.aborted &&
@@ -383,14 +384,10 @@ const dispatch = (
             : routingFailure(retried.failure);
         }
         ticket = retried.success;
-        const throttle = result.failure;
-        result = yield* attempt(ticket).pipe(
-          Effect.map((next) =>
-            next.failure?.code === "inventory_unavailable" && throttle
-              ? { ...next, failure: throttle }
-              : next
-          )
-        );
+        // Keep the first throttle for the caller. Settle the new ticket
+        // according to what actually happened on this attempt.
+        throttle = result.failure;
+        result = yield* attempt(ticket);
       }
       const inventoryFailure = result.failure?.code === "inventory_unavailable";
       const withoutUsage = () =>
@@ -410,9 +407,12 @@ const dispatch = (
             )
           : withoutUsage()
       ).pipe(Effect.mapError(unavailable));
-      return inventoryFailure && services.stopped()
-        ? routingFailure(unavailable())
-        : result.failure;
+      if (inventoryFailure) {
+        return services.stopped()
+          ? routingFailure(unavailable())
+          : (throttle ?? result.failure);
+      }
+      return result.failure;
     })
   ).pipe(
     Effect.match({ onFailure: routingFailure, onSuccess: (value) => value })
