@@ -16,13 +16,15 @@ import { configured } from "./team-world.ts";
 const dashboard = (windows: number, tiers?: readonly ForecastTier[]) => {
   const slot = readSlot();
   const reads: number[][] = [];
+  const modes: (string | undefined)[] = [];
   const tier = forecastTier(windows, tiers);
   const size = Effect.succeed(tier);
   const watch = forecastLive(
-    ({ teamSizes, admittedThrough }) =>
+    ({ teamSizes, admittedThrough, minimumMode }) =>
       Effect.sync(() => {
         assert.equal(admittedThrough, tier?.windows ?? null);
         reads.push([...teamSizes]);
+        modes.push(minimumMode);
         return { asOf: null, enrolled: null, stages: [] };
       }),
     undefined,
@@ -35,12 +37,17 @@ const dashboard = (windows: number, tiers?: readonly ForecastTier[]) => {
       testLayer({ name: "gateway", caller: { worker: "browser:console-1" } })
     )
   );
-  const ask = (teamSizes: readonly number[], singleAddition = false) =>
+  const ask = (
+    teamSizes: readonly number[],
+    singleAddition = false,
+    minimumAccounts = false
+  ) =>
     call(teamForecast, {
       teamSizes,
+      ...(minimumAccounts && { minimumAccounts: true as const }),
       ...(singleAddition && { singleAddition: true as const }),
     }).pipe(Effect.provide(layer));
-  return { ask, reads, slot };
+  return { ask, reads, slot, modes };
 };
 
 for (const [windows, prior, single] of [
@@ -60,6 +67,46 @@ for (const [windows, prior, single] of [
     assert.ok(refusal instanceof ForecastAdditionLimit);
     assert.equal(refusal.maxAdded, single);
     assert.deepEqual(reads, [[], [single]]);
+  });
+
+  test(`at ${windows} windows the page can ask beyond the exact range without extending replay`, async () => {
+    const { ask, modes, slot } = dashboard(windows);
+    const answers = await Effect.runPromise(
+      Effect.all([
+        ask([]),
+        ask([], true),
+        ask([], true, true),
+        ask([single], true, true),
+        ask([single + 1], true, true),
+        ask([1000], true, true),
+      ])
+    );
+    assert.deepEqual(modes, [
+      undefined,
+      undefined,
+      "exhausted",
+      "exhausted",
+      "only",
+      "only",
+    ]);
+    assert.deepEqual(
+      answers.map((a) => a.maxAdded),
+      [prior, single, single, single, single, single]
+    );
+    assert.deepEqual(
+      answers.map((a) => a.maxWithMinimum),
+      [undefined, undefined, 1000, 1000, 1000, 1000]
+    );
+    const refused = await Effect.runPromise(
+      Effect.flip(ask([1, prior], true, true))
+    );
+    assert.ok(refused instanceof ForecastAdditionLimit);
+    assert.equal(refused.maxAdded, prior);
+    const busy = await Effect.runPromise(
+      slot.monitor(Effect.flip(ask([1000], true, true)))
+    );
+    assert.equal(busy._tag, "ForecastRetry");
+    assert.equal(modes.length, 6);
   });
 
   test(`at ${windows} windows old clients and cumulative requests keep the old wire limit`, async () => {

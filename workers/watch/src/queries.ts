@@ -203,7 +203,8 @@ const prepare = (
     const prepared = prepareCapacity(
       { now, policy, roster, counters, history },
       teamSizes,
-      gauge
+      gauge,
+      input.minimumMode !== undefined
     );
     if (prepared.request.enrolled === null) {
       return { enrollment: "unobserved" } as const;
@@ -256,7 +257,7 @@ const buildPlan = (
     }
     const { request, verify } = result;
     const { providers } = request;
-    const projection = projectCapacity(request, verify);
+    const projection = projectCapacity(request, verify, input.minimumMode);
     const breaches = new Set<string>();
     if (view !== "forecast") {
       for (const { provider } of providers) {

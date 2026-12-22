@@ -1,7 +1,11 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Safe to import into a page. These schemas carry no engine function identifiers.
 import * as Schema from "effect/Schema";
-import { EnrollmentHold, LearningSince } from "health-contract/forecast-view";
+import {
+  EnrollmentHold,
+  LearningSince,
+  MinimumFields,
+} from "health-contract/forecast-view";
 import { PlanningStatusView } from "health-contract/planning-status";
 import type { StatusView as sharedView } from "health-contract/view";
 import { Incident } from "health-contract/view";
@@ -76,6 +80,7 @@ export const ProjectInput = Schema.Struct({
 export type ProjectInput = typeof ProjectInput.Type;
 
 const Plan = Schema.Struct({
+  ...MinimumFields,
   ...inventory,
   additional: amount,
   baseline: amount,

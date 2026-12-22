@@ -1,4 +1,9 @@
-import { limit, refusal, valueAt } from "./claude-inventory.ts";
+import {
+  limit,
+  refusal,
+  valueAt,
+  week as weeklyPeriod,
+} from "./claude-inventory.ts";
 import type { Counter, Frame, Refusal, Slot } from "./claude-inventory.ts";
 import type { EpochRange } from "./history.ts";
 import type { ProjectionPeak } from "./projection.ts";
@@ -55,6 +60,7 @@ const weekUsage = (range: EpochRange, enrolledAt: (at: number) => number) => {
         const at = end - counter.period;
         peaks.push({
           window: key,
+          weekly: counter.period === weeklyPeriod,
           at,
           cycleEnd: end,
           models: slot.models,

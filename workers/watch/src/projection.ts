@@ -3,6 +3,8 @@ import { BigDecimal, Rational } from "effect";
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import type { Refusal } from "./claude-inventory.ts";
 import type { Projection } from "./report.ts";
+import { weeklyMinimum } from "./weekly-minimum.ts";
+import type { MinimumTemplate } from "./weekly-minimum.ts";
 import { supply } from "./window-capacity.ts";
 import type { FixedLimits } from "./window-capacity.ts";
 
@@ -18,6 +20,7 @@ export interface ProjectionInput {
 }
 
 export interface ProjectionProvider {
+  readonly minimumTemplate?: MinimumTemplate;
   readonly unavailableReason?: Refusal["reason"];
   readonly provider: string;
   /** Weekly demand is project spend in USD micros, independent of key count. */
@@ -90,6 +93,7 @@ const peakAccounts = (
 };
 
 export interface ProjectionPeak extends WindowScope {
+  readonly weekly?: boolean;
   readonly cycleEnd?: number;
   /** Stable identifier for the limiting quota window. */
   readonly window: string;
@@ -151,6 +155,10 @@ interface Forecast {
 }
 
 interface ProviderPlan {
+  readonly minimum?: {
+    readonly exactNotComputed: true;
+    readonly minimumAccounts?: number;
+  };
   readonly provider: ProjectionProvider;
   readonly forecast: Forecast;
   readonly quality: "learning" | "ready" | "review";
@@ -550,7 +558,7 @@ const projectionStage = (
       : null;
   let increment: Rational.Rational | null = plans.length ? zero : null;
   const providers = plans.map(
-    ({ provider, forecast, quality, reason, required }) => {
+    ({ provider, forecast, quality, reason, required, minimum }) => {
       const previous =
         prior?.providers.find((item) => item.provider === provider.provider)
           ?.required ?? provider.paid;
@@ -596,6 +604,7 @@ const projectionStage = (
         increment = null;
       }
       return {
+        ...minimum,
         additional,
         baseline: forecast.baseline,
         bindingAt: forecast.bindingAt,
@@ -854,7 +863,8 @@ const projectedPeaks = (
 const forecastFor = (
   provider: ProjectionProvider,
   headcount: number,
-  reserve: number
+  reserve: number,
+  minimumOnly = false
 ): Forecast => {
   const periods = completedPeriods(provider);
   const reason = learningReason(provider);
@@ -871,6 +881,18 @@ const forecastFor = (
     };
   }
   const trend = growthRate(provider.periods);
+  if (minimumOnly) {
+    return {
+      trend,
+      learningReason: reason,
+      baseline: null,
+      demand: null,
+      peaks: [],
+      weeklyGap: null,
+      peakGap: null,
+      bindingAt: null,
+    };
+  }
   let totalBurn = 0;
   let totalPersonWeeks = 0;
   for (const period of periods) {
@@ -969,9 +991,10 @@ const makeProviderPlan = (
   reserve: number,
   prior: number,
   remainingAccounts: number,
-  replay: ProjectionReplay
+  replay: ProjectionReplay,
+  minimumOnly = false
 ): ProviderPlanningResult => {
-  const forecast = forecastFor(provider, headcount, reserve);
+  const forecast = forecastFor(provider, headcount, reserve, minimumOnly);
   if (!Number.isFinite(reserve) || reserve < 0 || reserve >= 1) {
     return {
       plan: {
@@ -1005,6 +1028,19 @@ const makeProviderPlan = (
         forecast,
         quality: "review",
         reason: "Restore disconnected accounts before sizing more capacity",
+        required: null,
+        replay: null,
+      },
+      exhausted: false,
+    };
+  }
+  if (minimumOnly) {
+    return {
+      plan: {
+        provider,
+        forecast,
+        quality: "review",
+        reason: null,
         required: null,
         replay: null,
       },
@@ -1133,11 +1169,12 @@ export const currentCapacity = (
 
 /**
  * Converts complete aggregate weeks into an enrollment-adjusted expansion plan.
- * A replay is required before the function reports an account count.
+ * Only a successful replay supplies a required account count.
  */
 export const projectCapacity = (
   input: ProjectionInput,
-  replay: ProjectionReplay
+  replay: ProjectionReplay,
+  minimumMode?: "only" | "exhausted"
 ): Projection => {
   const additionsUsed = new Map<string, number>();
   const priorRequirement = new Map<string, number>();
@@ -1171,7 +1208,8 @@ export const projectCapacity = (
         input.reserve,
         prior,
         Math.max(0, MAX_ADDITIONAL_ACCOUNTS - used),
-        replay
+        replay,
+        minimumMode === "only"
       );
       const { plan } = planned;
       if (planned.exhausted) {
@@ -1182,7 +1220,34 @@ export const projectCapacity = (
         additionsUsed.set(provider.provider, Math.max(used, delta));
         priorRequirement.set(provider.provider, plan.required);
       }
-      plans.push(plan);
+      // A blocked replay can have the same reason text as exhaustion.
+      // Later stages can inherit an empty budget without reaching the cap.
+      const exhaustedHere = planned.exhausted && prior === provider.paid + used;
+      if (
+        minimumMode === "only" ||
+        (minimumMode === "exhausted" && exhaustedHere)
+      ) {
+        const minimumAccounts =
+          input.enrolled >= 3 &&
+          plan.quality === "review" &&
+          plan.forecast.learningReason === null
+            ? weeklyMinimum(
+                provider,
+                plan.forecast.trend.projectedRate,
+                headcount,
+                input.reserve
+              )
+            : undefined;
+        plans.push({
+          ...plan,
+          minimum: {
+            exactNotComputed: true,
+            ...(minimumAccounts !== undefined && { minimumAccounts }),
+          },
+        });
+      } else {
+        plans.push(plan);
+      }
     }
 
     rows.push(

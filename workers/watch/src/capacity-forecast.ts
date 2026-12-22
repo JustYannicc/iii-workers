@@ -39,6 +39,7 @@ const DEADLINE: Duration.Input = "20 seconds";
 
 export interface ForecastRequest {
   readonly teamSizes: readonly number[];
+  readonly minimumMode?: "only" | "exhausted";
   // Window cutoff for the admitted tier. Null is above the last tier.
   readonly admittedThrough?: number | null;
 }
@@ -58,7 +59,7 @@ class UnknownReason extends Schema.TaggedError<UnknownReason>()(
 ) {}
 
 // Field by field, so nothing the planner adds later reaches the page.
-export const published = (projection: Projection) =>
+export const published = (projection: Projection, minima = false) =>
   Effect.gen(function* publish() {
     const stages: Forecast["stages"][number][] = [];
     for (const stage of projection.stages) {
@@ -68,6 +69,13 @@ export const published = (projection: Projection) =>
           return yield* new UnknownReason();
         }
         providers.push({
+          ...(minima &&
+            plan.exactNotComputed && {
+              exactNotComputed: true as const,
+              ...(plan.minimumAccounts !== undefined && {
+                minimumAccounts: plan.minimumAccounts,
+              }),
+            }),
           provider: plan.provider,
           paid: plan.paid,
           healthy: plan.healthy,
@@ -126,7 +134,11 @@ export const forecastLive = <R = never, Size = never>(
   slot = readSlot(),
   size?: Effect.Effect<ForecastTier | undefined, WatchUnavailable, Size>
 ) => {
-  const once = (teamSizes: readonly number[], singleAddition = false) =>
+  const once = (
+    teamSizes: readonly number[],
+    singleAddition = false,
+    minima = false
+  ) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
         return yield* unavailable();
@@ -138,10 +150,11 @@ export const forecastLive = <R = never, Size = never>(
         singleAddition && teamSizes.length <= 1
           ? tier?.single
           : tier?.cumulative;
-      if (
+      const above =
         maxAdded !== undefined &&
-        teamSizes.reduce((total, added) => total + added, 0) > maxAdded
-      ) {
+        teamSizes.reduce((total, added) => total + added, 0) > maxAdded;
+      const allowMinimum = minima && teamSizes.length <= 1;
+      if (above && !allowMinimum) {
         return yield* new ForecastAdditionLimit({
           maxAdded,
           message: "The addition exceeds this pool's forecast limit",
@@ -152,18 +165,28 @@ export const forecastLive = <R = never, Size = never>(
         Effect.suspend(() =>
           read({
             teamSizes,
+            ...(minima && {
+              minimumMode: above ? ("only" as const) : ("exhausted" as const),
+            }),
             ...(size && { admittedThrough: tier?.windows ?? null }),
           })
-        ).pipe(Effect.flatMap(published), Effect.mapError(unavailable)),
+        ).pipe(
+          Effect.flatMap((row) => published(row, minima)),
+          Effect.mapError(unavailable)
+        ),
         new ForecastBusy({
           message: "A capacity forecast is already being read",
         })
       );
       return size
-        ? ({ ...answer, maxAdded: maximum } satisfies Forecast)
+        ? ({
+            ...answer,
+            maxAdded: maximum,
+            ...(allowMinimum && { maxWithMinimum: maxStageSize }),
+          } satisfies Forecast)
         : answer;
     });
-  return implement(forecast, ({ teamSizes, singleAddition }) =>
+  return implement(forecast, ({ teamSizes, singleAddition, minimumAccounts }) =>
     Effect.gen(function* readForPage() {
       const allowed = yield* callerIs((worker) => worker === "gateway");
       if (!allowed) {
@@ -171,7 +194,7 @@ export const forecastLive = <R = never, Size = never>(
           message: "watch::forecast answers the gateway only",
         });
       }
-      return yield* once(teamSizes, singleAddition).pipe(
+      return yield* once(teamSizes, singleAddition, minimumAccounts).pipe(
         Effect.timeoutOrElse({
           duration: deadline,
           orElse: () => Effect.fail(unavailable()),

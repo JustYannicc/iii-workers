@@ -50,6 +50,7 @@ const ThreadData = Schema.Union([
     database: Schema.String,
     stopping: Schema.optionalKey(StopFlag),
     teamSizes: Schema.Array(Schema.Int),
+    minimumMode: Schema.optionalKey(Schema.Literals(["only", "exhausted"])),
     admittedThrough: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   }),
   Schema.Struct({
@@ -102,10 +103,13 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
       }
       return yield* readProject({
         teamSizes: data.teamSizes,
+        ...(data.minimumMode && { minimumMode: data.minimumMode }),
         ...(data.admittedThrough !== undefined && {
           admittedThrough: data.admittedThrough,
         }),
-      }).pipe(Effect.flatMap(published));
+      }).pipe(
+        Effect.flatMap((row) => published(row, data.minimumMode !== undefined))
+      );
     }).pipe(
       Effect.provide(
         planningDatabase(Redacted.make(data.database), data.stopping)
@@ -257,12 +261,13 @@ export const monitorThread =
 
 export const threadRead =
   (database: Redacted.Redacted, spawn: SpawnForecast): ReadForecast<never> =>
-  ({ teamSizes, admittedThrough }) =>
+  ({ teamSizes, admittedThrough, minimumMode }) =>
     readOnThread(
       {
         role: ROLE,
         database: Redacted.value(database),
         teamSizes: [...teamSizes],
+        ...(minimumMode && { minimumMode }),
         ...(admittedThrough !== undefined && { admittedThrough }),
       },
       spawn,
