@@ -8,7 +8,10 @@ import { drainGrantAttempt } from "watch/grants";
 import { digest } from "../src/routing/store.ts";
 import type { State } from "../src/routing/store.ts";
 import { readAvailability } from "../src/team/availability-read.ts";
-import { assessInventory } from "../src/team/availability-worker.ts";
+import {
+  assessInventory,
+  withinObservationBudget,
+} from "../src/team/availability-worker.ts";
 import { idleProbe } from "../src/team/idle-probe.ts";
 import { teamAvailability } from "../src/team/team-availability.ts";
 import { WriterSignals } from "../src/team/writer-signals.ts";
@@ -236,5 +239,34 @@ test("a result still waiting on thread teardown is discarded and the thread is s
     Effect.isFailure(assessInventory(entry, config, token, false)([route]))
   );
   assert.equal(failed, true);
-  assert.ok(performance.now() - start >= 800);
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed >= 800 && elapsed < 1500, String(elapsed));
+});
+
+test("observation limits reject oversized input before structured cloning", () => {
+  assert.ok(withinObservationBudget([route]));
+  assert.ok(!withinObservationBudget(Array.from({ length: 513 }, () => route)));
+  assert.ok(
+    !withinObservationBudget([
+      { ...route, aliases: Array.from({ length: 4097 }, () => "a") },
+    ])
+  );
+  assert.ok(
+    !withinObservationBudget([{ ...route, model: "a".repeat(256 * 1024) }])
+  );
+});
+
+test("a unique alias cannot bypass an ambiguous canonical spelling", () => {
+  const other = { ...route, model: "other", aliases: [route.model] };
+  const sample = teamAvailability(
+    config,
+    [{ ...route, aliases: ["unique"] }, other],
+    {
+      ...empty,
+      exclusions: [other],
+    },
+    new Set(),
+    now
+  );
+  assert.equal(sample?.reason, "no_route");
 });
