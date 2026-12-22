@@ -124,26 +124,25 @@ class Front:
         self._record(role + "_start", durable=True)
         self.active(self.startup)
         started = time.monotonic()
+        end = handshake_end(started, self.startup) if role == "gateway" else min(started + 60, self.startup)
         self.uncertain = True
         self.members[role] = Member(ident, True)
-        self.work.read(self.ops.start, role, ident, self.startup, starting=True)
+        self.work.read(self.ops.start, role, ident, end, starting=True)
         self.uncertain = False
-        self.active(self.startup)
-        require(self.work.read(self.ops.inspect, self.members.copy(), self.startup) is True)
-        return started
+        self.active(end)
+        require(self.work.read(self.ops.inspect, self.members.copy(), end) is True)
+        return end
 
     def _connect(self):
         self.active(self.startup)
         self._record("core_ready")
         require(self.work.read(self.ops.inspect, {}, self.startup) is True)
-        self._create("settings")
+        end = self._create("settings")
         self._record("settings_read")
-        end = min(self.startup, time.monotonic() + 60)
         self.active(end)
         require(self.work.read(self.ops.settings, self.members["settings"].ident, end) is True)
         self.active(end)
-        started = self._create("gateway")
-        end = handshake_end(started, self.startup)
+        end = self._create("gateway")
         self.active(end)
         self._record("hello")
         self.channel = self.work.read(self.ops.connect, self.members["gateway"].ident, self.launch, end,
@@ -179,26 +178,25 @@ class Front:
             channel.send("PAUSE", paused)
             self._record("pausing")
         else:
-            self._record("paused")
+            self._record("deferred")
 
     def _serve(self):
         channel = self.channel
         pending = None
         next_check = self.began
         first = True
-        previous = "ready"
+        acknowledged = 0
         while True:
             self.wake.clear()
             self.active(self.startup if first else float("inf"))
             self.reason = "control_lost"
             self._veto()
             phase = channel.poll()
-            if phase == "paused" and previous != "paused":
-                self._record("paused")
+            if channel.received_at is not None and channel.sequence > acknowledged:
+                acknowledged = channel.sequence
+                event = "paused" if phase == "paused" else ("open_ack" if acknowledged == 1 else "resume_ack")
+                self._record(event, observed=channel.received_at)
                 next_check = 0
-            if phase == "permitted" and previous != "permitted":
-                next_check = 0
-            previous = phase
             self.reason = "evidence_lost"
             if pending is not None:
                 future, epoch, checked_phase, deadline = pending
@@ -226,14 +224,16 @@ class Front:
                     else:
                         next_check = 0
             if (pending is None and channel.phase in ("ready", "paused", "permitted")
-                    and self.restored and self.pause_at is None and time.monotonic() >= next_check):
-                epoch = self.epoch
-                deadline = time.monotonic() + 2
-                if first:
-                    deadline = min(deadline, self.startup)
-                future = self.work.begin(self.ops.probe, self.members.copy(), self.launch,
-                                       channel.phase == "permitted", deadline)
-                pending = future, epoch, channel.phase, deadline
+                    and time.monotonic() >= next_check):
+                with self.mutex:
+                    epoch = self.epoch
+                    if self._permitted(epoch):
+                        deadline = time.monotonic() + 2
+                        if first:
+                            deadline = min(deadline, self.startup)
+                        future = self.work.begin(self.ops.probe, self.members.copy(), self.launch,
+                                                 channel.phase == "permitted", deadline)
+                        pending = future, epoch, channel.phase, deadline
             self.wake.wait(0.01)
 
     def _run(self):
