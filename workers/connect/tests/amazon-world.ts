@@ -81,10 +81,11 @@ export const setUp = async (
   const stand = await startAmazonStandIn();
   inStandInMode(stand);
   const world = makeWorld({ ...options, amazon: () => stand.url }, intercept);
-  const opened = open({
-    ...world,
+  // Reopening this world must read grant expiries on the same time scale.
+  Object.assign(world, {
     layer: world.layer.pipe(Layer.provideMerge(TestClock.layer())),
   });
+  const opened = open(world);
   onTestFinished(async () => {
     await opened.close();
     await stand.close();
@@ -99,12 +100,12 @@ export const settled = (id: string) =>
     const clock = yield* TestClock.testClockWith(Effect.succeed);
     let state: AmazonState | undefined = yield* signIns.state(id);
     while (state?._tag === "Waiting") {
-      // Advance only the stand-in's poll interval. While HTTP is in flight,
-      // leave the request and code deadlines alone.
+      // Polls back off up to 16 times the stand-in interval, still below the
+      // 30-second HTTP timeout. Leave that and the code deadline alone.
       const { sleeps, timestamp } = clock.stateUnsafe();
-      const interval = POLL_SECONDS * 1000;
-      yield* sleeps[0]?.[0] === timestamp + interval
-        ? clock.adjust(interval)
+      const next = sleeps[0]?.[0];
+      yield* next !== undefined && next - timestamp <= 16 * POLL_SECONDS * 1000
+        ? clock.adjust(next - timestamp)
         : Effect.yieldNow;
       state = yield* signIns.state(id);
     }
