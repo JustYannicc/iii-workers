@@ -26,7 +26,7 @@ export class TooManyPages extends Schema.TaggedError<TooManyPages>()(
   { asked: Schema.Int, most: Schema.Int }
 ) {
   override get message() {
-    return `One call may ask for at most ${this.most} pages (the pagesMost setting); this asks for ${this.asked}. Ask for fewer.`;
+    return `One call may ask for at most ${this.most} pages (the pagesMost setting); this asks for ${this.asked}. Ask for fewer results, or split the pages into calls of at most ${this.most}.`;
   }
 }
 
