@@ -20,6 +20,7 @@ import {
   namedBy,
   modifyAccount,
   now,
+  readStoredAccount,
   services,
   storedAccount,
   suiteOf,
@@ -86,9 +87,20 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
     attempt: string = crypto.randomUUID()
   ) {
     const suite = suiteOf(service);
-    const kept = yield* storedAccount({ account, service: suite });
-    if (Option.isSome(kept)) {
-      return { created: false, kept, why: say("said.nothing") };
+    const held = yield* readStoredAccount(suite, account);
+    if (held._tag === "present") {
+      return {
+        created: false,
+        kept: Option.some(held.value),
+        why: say("said.nothing"),
+      };
+    }
+    if (held._tag === "unreadable") {
+      return {
+        created: false,
+        kept: Option.none<AccountRecord>(),
+        why: say("web-session-custody.unreadable"),
+      };
     }
     const members = webMembers(yield* services.list, site);
     const at = yield* now;

@@ -1090,6 +1090,10 @@ export const storedAccount = (record: {
   readonly account: string;
 }) => accounts.get(keyOf(record.service, record.account));
 
+/** Only an absent account leaves its name free for session cleanup. */
+export const readStoredAccount = (service: string, account: string) =>
+  accounts.read(keyOf(service, account));
+
 /** Removes an account only while it is still one `still` accepts: whether it was removed. */
 export const takeAccountIf = (
   record: { readonly service: string; readonly account: string },
