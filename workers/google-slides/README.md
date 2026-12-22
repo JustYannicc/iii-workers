@@ -40,7 +40,7 @@ Changed in iii while the worker runs (the package README of `iii-effect`, "Setti
 
 ### Connect an account
 
-Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Slides API** in its Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. Every service starts ticked in the list that opens. If Google Slides is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google.
+Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Slides API** in its Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has the services to ask for ticked. If Google Slides is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-slides","account":"work"}'   # the link to open

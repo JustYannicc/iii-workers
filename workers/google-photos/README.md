@@ -54,7 +54,7 @@ Pause automated Photos calls before upgrading. Update Connect to a version that 
 
 ### Connect an account
 
-Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Photos Picker API** and the **Photos Library API** in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. Every service starts ticked in the list that opens. If Google Photos is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google. **Google Photos Library** is a service of its own in the same list.
+Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Photos Picker API** and the **Photos Library API** in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has the services to ask for ticked. If Google Photos is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google. **Google Photos Library** is a service of its own in the same list.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-photos","account":"personal"}'           # the Picker

@@ -740,25 +740,26 @@ const signInEndings = consoleRuntime.atom((get) =>
 
 /**
  * Connect no longer knows a sign-in for several services: it ran out, or finished long enough ago.
- * The account says which. Nothing is said while it cannot be read, or once another took its place.
+ * The account says which. False while it cannot be read, or once another took its place: then
+ * nothing is said here.
  */
 const forgotten = ({ read, write }: Reach, wait: Waiting) =>
   Effect.gen(function* told() {
     const { suite, name } = wait;
     const asked = read(askedLast).get(suite)?.input;
     if (asked === undefined) {
-      return;
+      return false;
     }
     const connected = yield* cameOn(asked, wait.account).pipe(Effect.option);
     if (
       Option.isNone(connected) ||
       !read(currentWaits).waiting.includes(wait)
     ) {
-      return;
+      return false;
     }
     if (connected.value) {
       write(askedLast, withoutAsked(read(askedLast), suite));
-      return;
+      return true;
     }
     // A provider that refuses on its own page sends nobody back: it only runs out.
     write(askedLast, markRefused(read(askedLast), suite));
@@ -768,6 +769,7 @@ const forgotten = ({ read, write }: Reach, wait: Waiting) =>
       write(hereFallback, { ...read(hereFallback), [suite]: true });
     }
     write(announcement, nextAnnouncement(read(announcement), message));
+    return true;
   });
 
 // One read at a time for this exact wait. Changing the list keeps other rows' polls
@@ -1052,7 +1054,7 @@ const expireAfter = (
     }
     // It may have finished while this page slept: then the account has what it asked for.
     if (registry.get(askedLast).has(suite.id)) {
-      yield* forgotten(
+      const told = yield* forgotten(
         {
           read: (atom) => registry.get(atom),
           write: (atom, value) => {
@@ -1061,12 +1063,17 @@ const expireAfter = (
         },
         wait
       );
-      if (registry.get(waitState).waiting.includes(wait)) {
-        registry.set(waitState, { suite: suite.id, type: "stop" });
-        registry.refresh(snapshot);
+      if (!registry.get(waitState).waiting.includes(wait)) {
+        return;
       }
-      return;
+      registry.refresh(snapshot);
+      if (told) {
+        registry.set(waitState, { suite: suite.id, type: "stop" });
+        return;
+      }
     }
+    // Its time is up, whether or not the account could be read.
+    registry.set(askedLast, markRefused(registry.get(askedLast), suite.id));
     registry.set(waitState, { suite: suite.id, type: "stop" });
     registry.set(problems, {
       ...registry.get(problems),

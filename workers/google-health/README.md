@@ -75,7 +75,7 @@ Whoever runs the engine uses the suite's one Google OAuth app ([connect's README
 
 Most Google Health scopes are restricted ([Google Health API, "App verification"](https://developers.google.com/health/app-verification)). Google says an app it has not verified shows a warning at consent, which a person passes through **Advanced**, and "will be limited to 100 new users until it is verified" ([Google Cloud Help, "Unverified apps"](https://support.google.com/cloud/answer/7454865)). How that cap counts the people of one suite app that also serves Gmail, Drive and the rest is not established here; whoever runs the engine reads Google's page and decides whether to have the app verified.
 
-Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has every service ticked, Google Health's additional ones included: untick what the account should not hand over. **Choose services** in the account's menu adds one later.
+Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has Google Health and its additional services ticked: untick what the account should not hand over. **Choose services** in the account's menu adds one later.
 
 A Google account that has never set up Google Health (or the Fitbit app on it) has no health data: every function fails with `HealthNotSetUp` and the link where the person sets it up.
 

@@ -167,7 +167,7 @@ export const withheldLine = (
   // The menu entry is there only while something can be turned on.
   return row.turnOn.length === 0
     ? off
-    : `${off} To add ${them}, open Choose services in this account's menu and tick every box on ${suite.name}'s page. You can also leave ${them} out there.`;
+    : `${off} To add ${them}, tick ${them} under Choose services in this account's menu, then tick every box on ${suite.name}'s page. You can also leave ${them} out there.`;
 };
 
 /** What may keep services that are on from working, each limit said once. */

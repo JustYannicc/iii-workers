@@ -65,7 +65,7 @@ const waiting: Status = { service: "gmail", state: "waiting" };
 const page = (
   status: Status,
   lastsMs = 600_000,
-  accounts: readonly Account[] = []
+  accounts: readonly Account[] | "unreadable" = []
 ) => {
   const other = answers([]);
   let started = 0;
@@ -77,6 +77,9 @@ const page = (
         return input.attempt === "attempt-1" ? status : waiting;
       }
       case "connect::accounts::list": {
+        if (accounts === "unreadable") {
+          throw new Error("the engine is not back yet");
+        }
         return listing === undefined
           ? { accounts }
           : listing.then(() => ({ accounts }));
@@ -108,6 +111,7 @@ const page = (
   });
   registry.mount(shown);
   registry.mount(askedLast);
+  registry.mount(waitState);
   return {
     /** Holds every read of the accounts until the promise it is given is done. */
     hold: (until: Promise<string>) => {
@@ -219,6 +223,21 @@ test("one that finished while the page slept past its end is not called run out"
   });
   assert.equal(last(), undefined);
   assert.equal(problem(), undefined);
+});
+
+test("one that ran out while the accounts cannot be read is still said to have", async () => {
+  const { fallback, last, problem, start, waits } = page(
+    waiting,
+    0,
+    "unreadable"
+  );
+  await start(several);
+  await vi.waitFor(() => {
+    assert.match(problem() ?? "", /expired/u);
+  });
+  assert.deepEqual(waits(), []);
+  assert.equal(fallback(), true);
+  assert.equal(last()?.refused, true);
 });
 
 test("the same sign-in in a new tab instead asks again where it goes", () => {
