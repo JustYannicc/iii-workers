@@ -4,12 +4,11 @@ import manifest from "../package.json" with { type: "json" };
 
 export const storefront = "https://watch.dropout.tv";
 export const login = "/login";
+export const browse = "/browse";
 export const myList = "/my_list";
 export const watching = "/continue-watching";
 export const listSlug = "/my-list";
 
-// My List redirects visitors to Browse. Require a visible collection heading
-// on a page without a signed-out marker, even if a hidden account menu remains.
 const loginTargets = [
   login,
   "login",
@@ -31,7 +30,9 @@ const guest = [
   `a:is(${loginSelector("href")})`,
   `form:is(${loginSelector("action")})`,
 ].join(", ");
-const member = `body:not(.logged-out):not(:has(${guest})) .collection-title`;
+// Every storefront page says on its body whether the session is signed in. Browse opens for both,
+// so the answer never depends on what a viewer has saved or watched.
+const member = "body:is(.logged-in):not(.logged-out)";
 // A local storefront for integration tests. The override can never name another public host.
 const local = URL.parse(process.env.DROPOUT_SITE_ORIGIN ?? "");
 const origin =
@@ -47,7 +48,7 @@ export const dropout = defineSite({
   id: manifest.name,
   name: "Dropout",
   origins: [origin],
-  pages: [login, "/browse", myList, watching],
+  pages: [login, browse, myList, watching],
   sign_in: {
     next: "#signin-email-submit",
     password: "#signin-password-input",
@@ -55,7 +56,7 @@ export const dropout = defineSite({
     submit: "#signin-password-submit",
     username: "#signin-email-input",
   },
-  signed_in: { css: member, path: myList },
+  signed_in: { css: member, path: browse },
 });
 
 const viewer = ".user-dropdown .user-profile-name:not(.user-profiles-list *)";
