@@ -1,5 +1,9 @@
 import { writerConditions, writerFaults } from "gateway/managed";
-import type { WriterCondition, WriterFault } from "gateway/managed";
+import type {
+  TeamAvailability,
+  WriterCondition,
+  WriterFault,
+} from "gateway/managed";
 
 import { signalPublisher } from "./signal-publisher.ts";
 
@@ -156,9 +160,45 @@ export const writerSignals = (
     };
   };
 
+  let observation = 0;
+  let sample: { value: TeamAvailability; current: () => boolean } | undefined;
+  const publication = () => {
+    const writer = snapshot();
+    if (!writer) {
+      return;
+    }
+    const row = rows.get("scheduled_inventory_available");
+    if (
+      !sample ||
+      row?.current !== true ||
+      firstFault ||
+      stopRequested ||
+      !sample.current() ||
+      !clocksAgree(writer.checkedAt) ||
+      sample.value.until <= writer.checkedAt
+    ) {
+      sample = undefined;
+      return { writer };
+    }
+    return {
+      writer,
+      availability: JSON.stringify({
+        version: 1,
+        runSequence,
+        launchOrdinal,
+        generation,
+        startedAt,
+        sequence: writer.sequence,
+        checkedAt: writer.checkedAt,
+        observedAt: row.observedAt,
+        reason: sample.value.reason,
+        until: sample.value.until,
+      }),
+    };
+  };
   const publisher = signalPublisher(
     file,
-    snapshot,
+    publication,
     () => sequence,
     () => {
       sequence = increment(sequence);
@@ -199,10 +239,31 @@ export const writerSignals = (
       changed();
       return true;
     },
+    ...(file !== undefined &&
+      runSequence !== null && {
+        beginAvailability: (current: () => boolean) => {
+          const id = observation;
+          return (value: TeamAvailability) => {
+            if (
+              id === observation &&
+              !closePromise &&
+              generation !== null &&
+              current()
+            ) {
+              sample = { value, current };
+              changed();
+            }
+          };
+        },
+      }),
     record(code: WriterCondition) {
       const row = rows.get(code);
       if (closePromise || row === undefined) {
         return;
+      }
+      if (code.startsWith("scheduled_inventory_")) {
+        observation = increment(observation);
+        sample = undefined;
       }
       const at = time();
       row.observedAt = at;

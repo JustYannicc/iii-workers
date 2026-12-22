@@ -72,7 +72,10 @@ const StateSchema = Schema.Struct({
 export type State = typeof StateSchema.Type;
 export type Hold = typeof HoldSchema.Type;
 
-export const digest = ({ key, pool }: RouterOptions, ...parts: string[]) =>
+export const digest = (
+  { key, pool }: Pick<RouterOptions, "key" | "pool">,
+  ...parts: string[]
+) =>
   createHmac("sha256", Redacted.value(key))
     .update(JSON.stringify([pool, ...parts]))
     .digest("hex");

@@ -12,6 +12,7 @@ export {
   WriterSignals,
 } from "./writer-signals.ts";
 export type {
+  TeamAvailability,
   WriterCondition,
   WriterFault,
   WriterRecorder,

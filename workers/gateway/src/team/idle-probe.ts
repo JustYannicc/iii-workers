@@ -3,6 +3,7 @@ import { constUndefined } from "effect/Function";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { TeamAvailability } from "./writer-signals.ts";
 import { WriterSignals } from "./writer-signals.ts";
 
 const minute = 60_000;
@@ -22,13 +23,15 @@ export const ScheduledProbe = Context.Reference<(() => boolean) | null>(
 // A scheduled subscriber can join a request that is still checking its lease.
 export const inventorySkipped = Symbol("inventorySkipped");
 
-interface Inventory {
-  readonly read: Effect.Effect<unknown, unknown>;
+interface Inventory<A> {
+  readonly read: Effect.Effect<A, unknown>;
+  readonly assess?: (routes: A) => Effect.Effect<TeamAvailability, unknown>;
+  readonly pauses?: () => number | undefined;
 }
 
-export const idleProbe = (
+export const idleProbe = <A>(
   runtime: Pick<StartedPoolRuntime, "run" | "fresh" | "isStopped">,
-  inventory: Inventory,
+  inventory: Inventory<A>,
   stopping: () => boolean,
   ledger: { readonly healthy: boolean },
   loggers: (typeof References.CurrentLoggers)["Service"]
@@ -43,8 +46,10 @@ export const idleProbe = (
       yield* Effect.sleep(100);
     }
     let previous: boolean | undefined;
+    let assessing = false;
     const tick = Effect.gen(function* checkInventory() {
-      const ok = yield* runtime
+      const pauses = inventory.pauses?.();
+      const result = yield* runtime
         .run(
           Effect.suspend(() =>
             current()
@@ -52,8 +57,8 @@ export const idleProbe = (
                   Effect.provideService(ScheduledProbe, current),
                   Effect.match({
                     onFailure: (error) =>
-                      error === inventorySkipped ? undefined : false,
-                    onSuccess: () => true,
+                      error === inventorySkipped ? undefined : (false as const),
+                    onSuccess: (routes) => ({ routes }),
                   })
                 )
               : Effect.fail("stopped")
@@ -63,14 +68,46 @@ export const idleProbe = (
       if (stopped()) {
         return;
       }
-      if (ok === undefined) {
+      if (result === undefined) {
         // A refused start or failed lease check never reached the proxy.
         signals?.record("scheduled_inventory_skipped");
         return;
       }
+      const ok = result !== false;
       signals?.record(
         ok ? "scheduled_inventory_available" : "scheduled_inventory_unavailable"
       );
+      const { assess } = inventory;
+      if (
+        result !== false &&
+        assess &&
+        !assessing &&
+        signals?.beginAvailability
+      ) {
+        const valid = () => current() && pauses === inventory.pauses?.();
+        if (valid()) {
+          const publish = signals.beginAvailability(valid);
+          assessing = true;
+          // Keep observation outside runtime.run and off the shared read.
+          // A slow cancellation cannot pile up more observer connections.
+          yield* Effect.forkChild(
+            Effect.suspend(() => assess(result.routes)).pipe(
+              Effect.timeout(1000),
+              Effect.tap((sample) =>
+                Effect.sync(() => {
+                  publish(sample);
+                })
+              ),
+              Effect.catchCause(() => Effect.void),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  assessing = false;
+                })
+              )
+            )
+          );
+        }
+      }
       if (ok !== previous) {
         previous = ok;
         yield* (

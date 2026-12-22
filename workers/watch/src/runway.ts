@@ -1,4 +1,5 @@
 import { nextBoundary } from "./calendar.ts";
+import { claudeAlternatives } from "./claude-weeks.ts";
 import { sharedFixedProject } from "./fixed-project.ts";
 import { projectBudget } from "./metered-budget.ts";
 import { coversMetered } from "./metered-coverage.ts";
@@ -627,6 +628,54 @@ const marked = <T extends object>(
   return { ...status, withdrawn };
 };
 
+// A flat zero has no projected demand. It still prevents a turn, even
+// during the first hour. Keep a measured forecast's earlier diagnosis.
+const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
+  const available = routes.filter(
+    (r) => r.connected && r.healthy && r.streams < r.maxStreams
+  );
+  if (
+    !available.length ||
+    !available.every(
+      (r) =>
+        r.billing === "quota" &&
+        r.windows.every(verified) &&
+        r.windows.some((w) => w.kind === "quota" && w.remaining === 0)
+    )
+  ) {
+    return false;
+  }
+  for (const group of Map.groupBy(available, (r) => r.account).values()) {
+    if (claudeAlternatives(group, at, now).length) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const measuredStatus = (
+  status: Omit<typeof ProviderStatus.Type, "state">,
+  simulation:
+    | Pick<
+        typeof ProviderStatus.Type,
+        "deficit" | "exhaustionAt" | "nextResetAt" | "unit"
+      >
+    | undefined,
+  now: number
+): typeof ProviderStatus.Type => {
+  if (!simulation) {
+    return { ...status, state: "learning" };
+  }
+  if (simulation.exhaustionAt === null) {
+    return { ...status, ...simulation, state: "healthy" };
+  }
+  return {
+    ...status,
+    ...simulation,
+    state: simulation.exhaustionAt <= now + minute ? "exhausted" : "low",
+  };
+};
+
 export const forecast = (
   provider: string,
   history: readonly Reading[],
@@ -698,15 +747,12 @@ export const forecast = (
     checked ??
     fixedBudget(provider, ordered, now) ??
     simulate(routes, estimateBurn(provider, history, now), now);
-  if (!simulation) {
-    return { ...status, state: "learning" };
+  if (
+    last &&
+    (!simulation || simulation.exhaustionAt === null) &&
+    noQuota(routes, last.at, now)
+  ) {
+    return { ...status, state: "exhausted", exhaustionAt: now };
   }
-  if (simulation.exhaustionAt === null) {
-    return { ...status, ...simulation, state: "healthy" };
-  }
-  return {
-    ...status,
-    ...simulation,
-    state: simulation.exhaustionAt <= now + minute ? "exhausted" : "low",
-  };
+  return measuredStatus(status, simulation, now);
 };

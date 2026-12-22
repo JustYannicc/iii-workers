@@ -27,6 +27,7 @@ import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
 import { makeRouter, RoutingError, shareInventory } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
+import { assessInventory } from "./availability-read.ts";
 import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
 import { activeDispatches, inventoryDeadlineMs } from "./dispatch-attempt.ts";
@@ -378,6 +379,8 @@ export const recover = (
       proxy,
       inventory: {
         read: inventory.read,
+        assess: assessInventory(config, token, grants.feed !== undefined),
+        pauses: proxy.completedPauses,
         lastSuccessAt: inventory.lastSuccessAt,
       },
       router,

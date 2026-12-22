@@ -299,6 +299,48 @@ def describe_snapshot(snapshot: dict[str, Any], *, now_ms: int) -> dict[str, Any
     }
 
 
+def _team_availability(directory, uid, snapshot, report, now):
+    # A reader between the two renames must never join different publications.
+    evidence = report["inventoryEvidence"]
+    age = evidence["ageMs"]
+    unknown = {"verdict": "Unknown", "reason": "unverified", "ageMs": age}
+    deadline = snapshot["freshnessDeadlineAt"]
+    if (report["status"] != "fresh_snapshot" or report["taskStopRequested"]
+            or snapshot["stopRequested"] or snapshot["firstFault"] is not None
+            or (deadline is not None and deadline <= now)
+            or snapshot["runSequence"] is None or snapshot["generation"] is None):
+        return unknown
+    if evidence["state"] != "available":
+        return {**unknown, "reason": evidence["state"]}
+    if age is None or age >= INVENTORY_MAX_AGE_MS:
+        return {**unknown, "reason": "stale"}
+    try:
+        data = _read_private(directory, "operator.json.availability", uid)
+        item = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant)
+    except (OSError, ValueError, RecursionError):
+        return unknown
+    binding = ("version", "runSequence", "launchOrdinal", "generation",
+               "startedAt", "sequence", "checkedAt")
+    if (type(item) is not dict or item.keys() != {*binding, "observedAt", "until", "reason"}
+            or any(type(item[k]) is not int or item[k] != snapshot[k] for k in binding)
+            or not _safe_integer(item["observedAt"]) or item["observedAt"] != now - age
+            or not _safe_integer(item["until"]) or type(item["reason"]) is not str):
+        return unknown
+    if item["until"] <= now:
+        return {**unknown, "reason": "stale"}
+    reason = item["reason"]
+    if reason == "candidate":
+        verdict = "Team account observed"
+    elif reason in ("no_reading", "no_route", "blocked", "limits"):
+        verdict = "No usable team account observed"
+    elif reason == "restricted":
+        verdict = "Unknown"
+    else:
+        return unknown
+    return {"verdict": verdict, "reason": reason, "ageMs": age}
+
+
 def check_writer(
     health_directory, *, expected_uid: int = WRITER_UID, now_ms: int
 ) -> tuple[dict[str, Any], int]:
@@ -318,6 +360,8 @@ def check_writer(
     result["taskStopRequested"] = marker is not None and (
         snapshot["runSequence"] is None or marker["runSequence"] >= snapshot["runSequence"]
     )
+    result["teamAvailability"] = _team_availability(
+        health_directory, expected_uid, snapshot, result, now_ms)
     return result, (0 if result["status"] == "fresh_snapshot" else 1)
 
 

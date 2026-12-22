@@ -118,12 +118,13 @@ export const arrange = (
       options,
       grants.feed
     );
+    const key = Redacted.make(randomUUID());
     const router = makeRouter({
       ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
       grantExclusions,
       ...options,
       check: check(token),
-      key: Redacted.make(randomUUID()),
+      key,
       inventory: Effect.succeed([route]),
       maxQueue: 4,
       maxWaitMs: 1000,
@@ -144,6 +145,8 @@ export const arrange = (
     );
     return {
       sql,
+      key,
+      route,
       pool,
       token,
       principal,

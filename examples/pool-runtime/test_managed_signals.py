@@ -75,6 +75,54 @@ class ManagedSignals(unittest.TestCase):
             now_ms=now_ms,
         )
 
+    def test_availability_joins_only_the_same_live_observation(self):
+        writer = sample()
+        self.write(writer)
+        companion = self.health / "operator.json.availability"
+        fields = ("version", "runSequence", "launchOrdinal", "generation",
+                  "startedAt", "sequence", "checkedAt")
+        evidence = {key: writer[key] for key in fields}
+        evidence.update(observedAt=NOW - 1000, until=NOW + 10_000, reason="limits")
+
+        def read():
+            report, code = self.check()
+            self.assertEqual(code, 0)
+            self.assertEqual(report["inventoryEvidence"]["state"], "available")
+            return report["teamAvailability"]
+
+        # A previous writer has no companion.
+        self.assertEqual(read()["verdict"], "Unknown")
+        companion.write_bytes(b'{"version":')
+        companion.chmod(0o600)
+        self.assertEqual(read()["verdict"], "Unknown")
+        for key, value in [
+            *((key, evidence[key] + 1) for key in fields),
+            ("runSequence", True), ("observedAt", NOW), ("until", NOW),
+            ("reason", "private"), ("extra", "private"),
+        ]:
+            companion.write_text(json.dumps({**evidence, key: value}))
+            self.assertEqual(read()["verdict"], "Unknown", key)
+            self.assertNotIn("private", json.dumps(read()))
+        companion.write_text(json.dumps(evidence))
+        self.assertEqual(read(), {"verdict": "No usable team account observed",
+                                  "ageMs": 1000, "reason": "limits"})
+        # The original, closed version-one payload is still independently readable.
+        self.assertEqual(json.loads(signals.read_private_snapshot(
+            self.health, expected_uid=os.geteuid())), writer)
+        for reason in ("blocked", "no_reading", "no_route", "restricted", "candidate"):
+            companion.write_text(json.dumps(dict(evidence, reason=reason)))
+            self.assertEqual(read()["reason"], reason)
+        self.assertEqual(read()["verdict"], "Team account observed")
+        self.assertEqual(self.check(now_ms=NOW + 10_000)[0]["teamAvailability"]["verdict"], "Unknown")
+        self.assertEqual(self.check(now_ms=NOW + 30_001)[0]["teamAvailability"]["verdict"], "Unknown")
+        for change in (dict(stopRequested=True), dict(freshnessDeadlineAt=NOW),
+                       dict(firstFault=dict(code="lease_lost", at=NOW))):
+            self.write(sample(**change))
+            self.assertEqual(read()["verdict"], "Unknown")
+        self.write(writer)
+        companion.chmod(0o644)
+        self.assertEqual(read()["verdict"], "Unknown")
+
     def test_missing_or_invalid_deadline_does_not_supply_a_restart_cause(self):
         self.write(sample())
         value, code = self.check()
