@@ -208,7 +208,9 @@ export const fakeBrowser = (
     readonly afterFetch?: (tab: Tab) => Promise<void>;
     readonly beforeStorage?: (area: string, url: URL) => string | undefined;
     /** A browser can take time to open the next tab after sign-in has started. */
-    readonly beforeOpen?: (number: number) => Effect.Effect<void>;
+    readonly beforeOpen?: (
+      number: number
+    ) => Effect.Effect<void, BrowserFailed>;
     /** Called after each read, with how many reads the tab has made: what the page does on its own. */
     readonly onRead?: ((reads: number, page: LivePage) => void) | undefined;
   } = {}
@@ -554,15 +556,16 @@ export const fakeBrowser = (
           };
         }),
       go: (target) => run("go", async () => await load("GET", target)),
-      handoff: (instructions) =>
+      handoff: (instructions, timeoutMs) =>
         Effect.gen(function* handingOff() {
           // Continue pressed from outside the tab (confirm) ends the wait as the banner does.
           const pressed = yield* Deferred.make<boolean>();
           waitingContinue = pressed;
-          return yield* Effect.raceFirst(
+          return yield* Effect.raceAllFirst([
             Effect.promise(async () => await state.person(tab, instructions)),
-            Deferred.await(pressed)
-          );
+            Deferred.await(pressed),
+            Effect.sleep(timeoutMs).pipe(Effect.as(false)),
+          ]);
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {

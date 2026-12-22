@@ -51,6 +51,7 @@ const reconnect = "Reconnect in progress. Reference ";
 const explanations = [
   ["account_not_found", "Connect could not find this account."],
   ["check_refused", "The account could not be verified."],
+  ["not_confirmed", "The sign-in could not be confirmed."],
   ["sign_in_incomplete", "Sign-in did not finish."],
   ["sign_in_unavailable", "Sign-in is unavailable."],
 ] as const;

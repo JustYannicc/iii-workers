@@ -8,6 +8,10 @@
 // forget finds the secret there or treats the account as gone, so an account the person removed
 // in Connect stays removed, even with a run in flight. A visitor's session is nobody's account
 // and stays in web-sessions' own store.
+//
+// A sign-in the site's check could not confirm lives in the same secret under a key of its own,
+// `unconfirmed`, beside the session's keys. A web-sessions that does not know the key reads the
+// session as before, and reads no session at all where only an unconfirmed sign-in is kept.
 import { webClaim } from "connect/contracts";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { call } from "iii-effect";
@@ -17,12 +21,66 @@ import { resolveSecret } from "iii-effect-adapters/secrets";
 import { GUEST } from "./account-of.ts";
 import { webSession } from "./connect-contracts.ts";
 import { compareAndSet } from "./registry.ts";
-import { engineSessions, Saved, Sessions, StoreFailed } from "./store.ts";
+import {
+  engineSessions,
+  Saved,
+  Sessions,
+  StoreFailed,
+  Unconfirmed,
+} from "./store.ts";
 
 const SavedJson = Schema.fromJsonString(Saved);
+const KeptJson = Schema.fromJsonString(
+  Schema.Struct({ unconfirmed: Unconfirmed })
+);
+const BothJson = Schema.fromJsonString(
+  Schema.Struct({
+    ...Saved.fields,
+    unconfirmed: Schema.optionalKey(Unconfirmed),
+  })
+);
 
 /** Connect's empty session: the account exists, nobody signed it in yet. */
 export const EMPTY = "{}";
+
+// A value that no longer decodes is as good as none: sign in again.
+const sessionIn = Schema.decodeOption(SavedJson);
+
+const unconfirmedIn = (raw: string) =>
+  Schema.decodeOption(KeptJson)(raw).pipe(
+    Option.map(({ unconfirmed }) => unconfirmed)
+  );
+
+/** The secret's text for an account's session, its unconfirmed sign-in, both or neither. */
+const textOf = (
+  session: Option.Option<Saved>,
+  unconfirmed: Option.Option<Unconfirmed>
+) => {
+  if (Option.isSome(session)) {
+    return Schema.encodeSync(BothJson)(
+      Option.isSome(unconfirmed)
+        ? { ...session.value, unconfirmed: unconfirmed.value }
+        : session.value
+    );
+  }
+  return Option.isSome(unconfirmed)
+    ? Schema.encodeSync(KeptJson)({ unconfirmed: unconfirmed.value })
+    : EMPTY;
+};
+
+/**
+ * `ours`, a session from before Connect kept them, put in the place Connect keeps now: none when
+ * that place holds a session already.
+ */
+export const movedInto = (theirs: string, ours: string) => {
+  if (theirs === EMPTY) {
+    return Option.some(ours);
+  }
+  const kept = unconfirmedIn(theirs);
+  return Option.isSome(kept) && Option.isNone(sessionIn(theirs))
+    ? Option.some(textOf(sessionIn(ours), kept))
+    : Option.none<string>();
+};
 
 /** The name of the secret Connect keeps an account's session in, as its contract states it. */
 export const connectName = (site: string, account: string) =>
@@ -105,6 +163,44 @@ const swap = (
     return swapped;
   });
 
+/** What an account's secret holds, or none when it is gone; never a visitor's. */
+const rawOf = (site: string, account: string, operation: string) =>
+  rawAt(connectName(site, account), operation);
+
+/** Replaces the secret with what `next` makes of it, unless it changed meanwhile. */
+const rewrite = (
+  site: string,
+  account: string,
+  operation: string,
+  fresh: boolean,
+  textFrom: (raw: string) => string
+) =>
+  Effect.gen(function* rewriting() {
+    // Only a sign-in's first save may bring the account's place into being.
+    const place = fresh ? yield* placeOf(site, account, operation) : undefined;
+    const raw = yield* rawOf(site, account, operation);
+    if (Option.isNone(raw)) {
+      return yield* failed(
+        operation,
+        "the account was removed in Connect; nothing was saved"
+      );
+    }
+    const swapped = yield* swap(
+      site,
+      account,
+      raw.value,
+      textFrom(raw.value),
+      operation,
+      place
+    );
+    return yield* swapped
+      ? Effect.void
+      : failed(
+          operation,
+          "the session changed or was removed meanwhile; nothing was saved"
+        );
+  });
+
 /** Sessions in Connect's secrets; a visitor's in web-sessions' own. */
 export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
   Layer.effect(
@@ -148,30 +244,49 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
         read: (site, account) =>
           account === GUEST
             ? own.read(site, account)
-            : Effect.gen(function* read() {
-                const raw = yield* rawAt(
-                  connectName(site, account),
-                  "read a session"
-                );
-                if (Option.isNone(raw) || raw.value === EMPTY) {
-                  return Option.none<Saved>();
+            : rawOf(site, account, "read a session").pipe(
+                Effect.map(Option.flatMap(sessionIn)),
+                provide
+              ),
+        readUnconfirmed: (site, account) =>
+          account === GUEST
+            ? own.readUnconfirmed(site, account)
+            : rawOf(site, account, "read a kept sign-in").pipe(
+                Effect.map(Option.flatMap(unconfirmedIn)),
+                provide
+              ),
+        dropUnconfirmed: (site, account) =>
+          account === GUEST
+            ? own.dropUnconfirmed(site, account)
+            : Effect.gen(function* drop() {
+                const operation = "drop a kept sign-in";
+                const raw = yield* rawOf(site, account, operation);
+                if (Option.isNone(raw.pipe(Option.flatMap(unconfirmedIn)))) {
+                  return false;
                 }
-                // A value that no longer decodes is as good as none: sign in again.
-                return yield* Schema.decodeEffect(SavedJson)(raw.value).pipe(
-                  Effect.map(Option.some),
-                  Effect.orElseSucceed(() => Option.none<Saved>())
+                yield* rewrite(site, account, operation, false, (current) =>
+                  textOf(sessionIn(current), Option.none())
                 );
+                return true;
               }).pipe(provide),
+        writeUnconfirmed: (site, account, unconfirmed, options) =>
+          account === GUEST
+            ? own.writeUnconfirmed(site, account, unconfirmed)
+            : rewrite(
+                site,
+                account,
+                "keep a sign-in",
+                options?.fresh === true,
+                (current) =>
+                  textOf(sessionIn(current), Option.some(unconfirmed))
+              ).pipe(provide),
         remove: (site, account) =>
           account === GUEST
             ? own.remove(site, account)
             : Effect.gen(function* forget() {
                 yield* leftover(site, account);
                 // Connect removes the secret before it calls forget: nothing is brought back.
-                const raw = yield* rawAt(
-                  connectName(site, account),
-                  "forget a session"
-                );
+                const raw = yield* rawOf(site, account, "forget a session");
                 if (Option.isNone(raw) || raw.value === EMPTY) {
                   return false;
                 }
@@ -187,39 +302,23 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
           account === GUEST
             ? own.write(site, account, saved)
             : Effect.gen(function* write() {
-                const operation = "save a session";
-                // Only a sign-in's first save may bring the account's place into being.
-                const place =
-                  options?.fresh === true
-                    ? yield* placeOf(site, account, operation)
-                    : undefined;
-                if (place !== undefined) {
-                  yield* leftover(site, account);
-                }
-                const raw = yield* rawAt(connectName(site, account), operation);
-                if (Option.isNone(raw)) {
-                  return yield* failed(
-                    operation,
-                    "the account was removed in Connect; nothing was saved"
-                  );
-                }
-                const value = yield* Schema.encodeEffect(SavedJson)(saved).pipe(
-                  Effect.orDie
-                );
-                const swapped = yield* swap(
+                const fresh = options?.fresh === true;
+                yield* rewrite(
                   site,
                   account,
-                  raw.value,
-                  value,
-                  operation,
-                  place
+                  "save a session",
+                  fresh,
+                  (current) =>
+                    textOf(
+                      Option.some(saved),
+                      options?.signedIn === true
+                        ? Option.none()
+                        : unconfirmedIn(current)
+                    )
                 );
-                return yield* swapped
-                  ? Effect.void
-                  : failed(
-                      operation,
-                      "the session changed or was removed meanwhile; nothing was saved"
-                    );
+                if (fresh) {
+                  yield* leftover(site, account);
+                }
               }).pipe(provide),
       });
     })

@@ -21,6 +21,7 @@ import { describeStandIn } from "./stand-in/site.ts";
 const who = { site: "stand-in", account: "personal" };
 const site = describeStandIn("https://shop.example.com");
 const member = '<main data-user="personal">Account</main>';
+const visitor = 'Visitor <form><input id="pw" type="password"></form>';
 const list = call(listAccounts, {});
 const connected = {
   ...who,
@@ -55,7 +56,7 @@ for (const confirmed of [true, false]) {
         const row = yield* findAccount(who.site, who.account);
         assert.ok(row._tag === "Some");
         assert.equal(row.value.attempt, started.sign_in_id);
-        response = "Visitor";
+        response = visitor;
         finish.resolve(confirmed);
         const after = yield* until(
           "the retry result",
@@ -93,7 +94,7 @@ for (const confirmed of [true, false]) {
 test("after restart a pending reconnect has no Continue and a real check can still sign it out", async () => {
   const h = harness({
     browser: fakeBrowser({
-      send: async () => await Promise.resolve(new Response("Visitor")),
+      send: async () => await Promise.resolve(new Response(visitor)),
     }),
   });
   h.kept.set("stand-in/personal", {
@@ -128,7 +129,7 @@ test("after restart a pending reconnect has no Continue and a real check can sti
 
 test("a failed second reconnect cannot replace the first tab's result", async () => {
   const browser = fakeBrowser({
-    send: async () => await Promise.resolve(new Response("Visitor")),
+    send: async () => await Promise.resolve(new Response(visitor)),
   });
   const first = Promise.withResolvers<boolean>();
   const waiting = Promise.withResolvers<true>();
@@ -171,7 +172,7 @@ test("a failed second reconnect cannot replace the first tab's result", async ()
 test("an unavailable check after a failed retry leaves the last verified status alone", async () => {
   const reads = { failing: false };
   const browser = fakeBrowser({
-    send: async () => await Promise.resolve(new Response("Visitor")),
+    send: async () => await Promise.resolve(new Response(visitor)),
   });
   browser.person = async () => await Promise.resolve(false);
   const h = harness({ browser, reads });

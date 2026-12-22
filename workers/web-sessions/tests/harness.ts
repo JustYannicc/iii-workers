@@ -47,6 +47,7 @@ import { memorySessions, Sessions, StoreFailed } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { fakeSecrets } from "../src/testing/secrets.ts";
+import { discardLive } from "../src/unconfirmed-functions.ts";
 
 /** The hourly keep-alive's sweep, run now: for tests only, as the cron worker would run it. */
 export const sweepNow = defineFunction({
@@ -89,7 +90,7 @@ const failingWrites = (
       const kept = yield* Sessions;
       return Sessions.of({
         ...kept,
-        write: (site, account, saved) =>
+        write: (site, account, saved, options) =>
           writes.failing
             ? (writes.landing === true
                 ? kept.write(site, account, saved)
@@ -104,7 +105,7 @@ const failingWrites = (
                   )
                 )
               )
-            : kept.write(site, account, saved),
+            : kept.write(site, account, saved, options),
       });
     })
   ).pipe(Layer.provide(sessions));
@@ -121,14 +122,16 @@ const failingReads = (
       return Sessions.of({
         ...kept,
         read: (site, account) =>
-          reads.failing
-            ? Effect.fail(
-                new StoreFailed({
-                  operation: "read",
-                  reason: "the store did not answer",
-                })
-              )
-            : kept.read(site, account),
+          Effect.suspend(() =>
+            reads.failing
+              ? Effect.fail(
+                  new StoreFailed({
+                    operation: "read",
+                    reason: "the store did not answer",
+                  })
+                )
+              : kept.read(site, account)
+          ),
       });
     })
   ).pipe(Layer.provide(sessions));
@@ -224,6 +227,7 @@ export const harness = (
     continueSignInLive,
     checkLive,
     forgetLive,
+    discardLive,
     changedLive,
     discoverLive,
     discoveriesLive,
@@ -297,6 +301,7 @@ export const harness = (
     change: held.change,
     events,
     kept: sessions.kept,
+    unconfirmed: sessions.unconfirmed,
     vault,
     run,
     worker,

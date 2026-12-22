@@ -3,7 +3,7 @@ import { Clock, Effect, Option, Schedule } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import type { RenewalWindow } from "./app-check.ts";
-import { fieldOf } from "./auth.ts";
+import { holdsKey } from "./auth.ts";
 import type { Cookie, Probe, Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site, TooFast } from "./contracts.ts";
@@ -35,7 +35,12 @@ const tokenPages = (site: Site): string[] =>
     )
   );
 
-const readHere = (tab: Tab, saved: Saved, seen: Probe, cookiesOnly: boolean) =>
+export const readHere = (
+  tab: Tab,
+  saved: Saved,
+  seen: Probe,
+  cookiesOnly: boolean
+) =>
   Effect.gen(function* snapshot() {
     const { origin, path } = seen;
     const visible = visibleOn(new URL(origin).hostname);
@@ -132,17 +137,7 @@ const readApp = (
         }
         if (
           renewal !== undefined &&
-          !renewal.keys.every((key) => {
-            const store =
-              key.area === "session"
-                ? page.next.session_storage
-                : page.next.storage;
-            const value = fieldOf(
-              store?.[key.origin]?.[key.storage] ?? "",
-              key.field
-            );
-            return value !== undefined && value !== "";
-          })
+          !renewal.keys.every((key) => holdsKey(page.next, key))
         ) {
           return;
         }
@@ -223,7 +218,8 @@ const withoutOldLogins = (site: Site, saved: Saved) => {
   };
 };
 
-const noteCapture = (
+/** Which places could not be read, and how many cookies each gave: names of hosts and counts. */
+export const noteCapture = (
   unread: ReadonlySet<string>,
   counts: readonly { host: string; count: number }[]
 ) =>
@@ -239,6 +235,42 @@ const noteCapture = (
     }
   });
 
+/** Every other place of this sign-in, one paced visit each, added onto `saved`. */
+export const visitOthers = (
+  tab: Tab,
+  site: Site,
+  saved: Saved,
+  here: string,
+  mode: "check" | "sign-in",
+  take: Effect.Effect<void, TooFast, Pace>
+) =>
+  Effect.gen(function* others() {
+    const unread = new Set<string>();
+    const counts: { host: string; count: number }[] = [];
+    let next = saved;
+    for (const { url, cookiesOnly } of placesFor(site, here)) {
+      yield* take;
+      const visit = visitPage(tab, site, next, url, cookiesOnly);
+      const retry = cookiesOnly && mode === "sign-in";
+      const snapshot = yield* visit.pipe(
+        Effect.flatMap((first) =>
+          first === undefined && retry
+            ? take.pipe(Effect.andThen(visit))
+            : Effect.succeed(first)
+        )
+      );
+      if (snapshot === undefined) {
+        unread.add(url.origin);
+      } else {
+        ({ next } = snapshot);
+      }
+      if (cookiesOnly) {
+        counts.push({ count: snapshot?.count ?? 0, host: url.host });
+      }
+    }
+    return { counts, next, unread };
+  });
+
 /** Save the current page. After sign-in and checks, also collect the other pages' cookies. */
 export const capture = (
   tab: Tab,
@@ -250,8 +282,6 @@ export const capture = (
 ) =>
   Effect.gen(function* read() {
     const now = new Date(yield* Clock.currentTimeMillis).toISOString();
-    const unread = new Set<string>();
-    const counts: { host: string; count: number }[] = [];
     let next = saved;
     let here = site.origins[0] ?? "";
     if (mode === "sign-in" || renewal !== undefined) {
@@ -263,8 +293,7 @@ export const capture = (
       if (site.origins.includes(here)) {
         const snapshot = yield* readInPlace(tab, saved, seen);
         if (snapshot === undefined) {
-          unread.add(here);
-          yield* noteCapture(unread, counts);
+          yield* noteCapture(new Set([here]), []);
           return saved;
         }
         ({ next } = snapshot);
@@ -273,28 +302,10 @@ export const capture = (
       }
     }
     if (mode !== "run") {
-      for (const { url, cookiesOnly } of placesFor(site, here)) {
-        yield* take;
-        const visit = visitPage(tab, site, next, url, cookiesOnly);
-        const retry = cookiesOnly && mode === "sign-in";
-        const snapshot = yield* visit.pipe(
-          Effect.flatMap((first) =>
-            first === undefined && retry
-              ? take.pipe(Effect.andThen(visit))
-              : Effect.succeed(first)
-          )
-        );
-        if (snapshot === undefined) {
-          unread.add(url.origin);
-        } else {
-          ({ next } = snapshot);
-        }
-        if (cookiesOnly) {
-          counts.push({ count: snapshot?.count ?? 0, host: url.host });
-        }
-      }
+      const others = yield* visitOthers(tab, site, next, here, mode, take);
+      ({ next } = others);
+      yield* noteCapture(others.unread, others.counts);
     }
-    yield* noteCapture(unread, counts);
     // A session already bound keeps its hosts, whatever the description says later.
     return { ...next, hosts: next.hosts ?? [...hostsOf(site)], saved_at: now };
   });

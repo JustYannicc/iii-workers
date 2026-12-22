@@ -16,6 +16,7 @@ export const Why = Schema.Literals([
   "sign_in_incomplete",
   "check_refused",
   "sign_in_unavailable",
+  "not_confirmed",
   "payment_confirmation",
 ]);
 export type Why = typeof Why.Type;
@@ -195,6 +196,7 @@ export const MaybeDoneCause = Schema.Literals([
   "NeedsPerson sign_in_incomplete",
   "NeedsPerson check_refused",
   "NeedsPerson sign_in_unavailable",
+  "NeedsPerson not_confirmed",
   "NotAllowed",
   "NotAsAgreed",
   "PageChanged",

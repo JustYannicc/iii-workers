@@ -40,6 +40,16 @@ export const fieldOf = (
   return typeof current === "string" ? current : undefined;
 };
 
+/** Whether a session holds a value for a header the site's pages take from their storage. */
+export const holdsKey = (
+  saved: Saved,
+  key: Extract<Auth, { storage: string }>
+): boolean => {
+  const store = key.area === "session" ? saved.session_storage : saved.storage;
+  const value = fieldOf(store?.[key.origin]?.[key.storage] ?? "", key.field);
+  return value !== undefined && value !== "";
+};
+
 /** Google's SAPISIDHASH: SHA-1 of "<seconds> <SAPISID> <origin>", sent with the seconds. */
 export const sapisidhash = (
   sapisid: string,

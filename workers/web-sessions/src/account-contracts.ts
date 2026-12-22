@@ -252,8 +252,30 @@ export const continueSignIn = defineFunction({
   id: "web-sessions::accounts::continue",
   input: Schema.Struct({ account: AccountName, site: SiteId }),
   output: Schema.Struct({
+    checking: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "True when nothing waited for Continue because the sign-in is still going on, such as while the site is asked whether it worked. Keep waiting for its result.",
+      })
+    ),
     continued: Schema.Boolean.annotate({
       description: "False when no sign-in of that account was waiting",
+    }),
+  }),
+});
+
+export const discard = defineFunction({
+  // Drops the person's own unfinished sign-in; it reaches nobody else.
+  onBehalf: "nobody_else",
+  description:
+    "Discards the sign-in kept for an account because the site's check could not confirm it. The account's own session, where it has one, stays: the site is opened to see whether it still works. For an account manager's page only.",
+  error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),
+  guard: { facts: ({ account }) => ({ account, effect: "write" }) },
+  id: "web-sessions::accounts::discard",
+  input: Schema.Struct({ account: AccountName, site: SiteId }),
+  output: Schema.Struct({
+    discarded: Schema.Boolean.annotate({
+      description: "False when no such sign-in was kept",
     }),
   }),
 });

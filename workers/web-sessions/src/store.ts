@@ -47,6 +47,23 @@ export type Saved = typeof Saved.Type;
 
 const SavedJson = Schema.fromJsonString(Saved);
 
+/**
+ * A sign-in a person finished that the site's own check could not confirm. Kept beside the
+ * account's session, never in its place, and opened by nothing but another check.
+ */
+export const Unconfirmed = Schema.Struct({
+  /** Tells this one from a newer one that replaced it during a check. */
+  id: Schema.String,
+  kept_at: Schema.String,
+  checked_at: Schema.String,
+  /** What the site's description said of the check when it last ran, as a digest. */
+  checked_by: Schema.String,
+  /** The origin the person signed in for. */
+  origin: Schema.String,
+  session: Saved,
+});
+export type Unconfirmed = typeof Unconfirmed.Type;
+
 export interface SessionsShape {
   /** A keeper shares a waiting account with Connect. Local stores have no waiting row. */
   readonly claim?: (
@@ -61,14 +78,32 @@ export interface SessionsShape {
   /**
    * Stores a session. `fresh` is a sign-in's first save, which may create the account's place
    * (for an account Connect keeps); any other save finds it there or fails, so a removed account
-   * stays so.
+   * stays so. An unconfirmed sign-in kept beside it stays, unless `signedIn` says that a sign-in
+   * just connected the account.
    */
   readonly write: (
     site: string,
     account: string,
     saved: Saved,
+    options?: { readonly fresh?: boolean; readonly signedIn?: boolean }
+  ) => Effect.Effect<void, StoreFailed>;
+  /** The account's unconfirmed sign-in. `read` never answers it. */
+  readonly readUnconfirmed: (
+    site: string,
+    account: string
+  ) => Effect.Effect<Option.Option<Unconfirmed>, StoreFailed>;
+  /** Keeps an unconfirmed sign-in and leaves the account's session alone. `fresh` as for `write`. */
+  readonly writeUnconfirmed: (
+    site: string,
+    account: string,
+    unconfirmed: Unconfirmed,
     options?: { readonly fresh?: boolean }
   ) => Effect.Effect<void, StoreFailed>;
+  /** Drops the unconfirmed sign-in alone; whether there was one. */
+  readonly dropUnconfirmed: (
+    site: string,
+    account: string
+  ) => Effect.Effect<boolean, StoreFailed>;
   readonly remove: (
     site: string,
     account: string
@@ -96,6 +131,19 @@ export const secretDelete = defineFunction({
 const failed = (operation: string) => (failure: { readonly message: string }) =>
   new StoreFailed({ operation, reason: failure.message });
 
+/** Nobody signs a visitor in, so its store keeps no unconfirmed sign-in. */
+const noUnconfirmed = {
+  dropUnconfirmed: () => Effect.succeed(false),
+  readUnconfirmed: () => Effect.succeed(Option.none<Unconfirmed>()),
+  writeUnconfirmed: () =>
+    Effect.fail(
+      new StoreFailed({
+        operation: "keep a sign-in",
+        reason: "a visitor has no sign-in to keep",
+      })
+    ),
+} satisfies Partial<Sessions["Service"]>;
+
 /** The text a secret of this worker's own holds, or none when there is no such secret. */
 const heldAt = (name: string, operation: string) =>
   resolveSecret(`secret://${name}`).pipe(
@@ -119,6 +167,7 @@ export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
     Effect.gen(function* engine() {
       const provide = Effect.provideContext(yield* Effect.context<IIIWorker>());
       return Sessions.of({
+        ...noUnconfirmed,
         read: (site, account) =>
           heldAt(sessionName(site, account), "read a session").pipe(
             Effect.flatMap(
@@ -176,22 +225,43 @@ export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
 /** Sessions in memory, for tests. */
 export const memorySessions = (
   initial: Readonly<Record<string, Saved>> = {}
-): Layer.Layer<Sessions> & { readonly kept: Map<string, Saved> } => {
+): Layer.Layer<Sessions> & {
+  readonly kept: Map<string, Saved>;
+  readonly unconfirmed: Map<string, Unconfirmed>;
+} => {
   const kept = new Map(Object.entries(initial));
+  const unconfirmed = new Map<string, Unconfirmed>();
   const layer = Layer.succeed(
     Sessions,
     Sessions.of({
+      dropUnconfirmed: (site, account) =>
+        Effect.sync(() => unconfirmed.delete(`${site}/${account}`)),
       read: (site, account) =>
         Effect.sync(() =>
           Option.fromUndefinedOr(kept.get(`${site}/${account}`))
         ),
+      readUnconfirmed: (site, account) =>
+        Effect.sync(() =>
+          Option.fromUndefinedOr(unconfirmed.get(`${site}/${account}`))
+        ),
       remove: (site, account) =>
-        Effect.sync(() => kept.delete(`${site}/${account}`)),
-      write: (site, account, saved) =>
+        Effect.sync(() => {
+          const key = `${site}/${account}`;
+          const had = unconfirmed.delete(key);
+          return kept.delete(key) || had;
+        }),
+      write: (site, account, saved, options) =>
         Effect.sync(() => {
           kept.set(`${site}/${account}`, saved);
+          if (options?.signedIn === true) {
+            unconfirmed.delete(`${site}/${account}`);
+          }
+        }),
+      writeUnconfirmed: (site, account, value) =>
+        Effect.sync(() => {
+          unconfirmed.set(`${site}/${account}`, value);
         }),
     })
   );
-  return Object.assign(layer, { kept });
+  return Object.assign(layer, { kept, unconfirmed });
 };

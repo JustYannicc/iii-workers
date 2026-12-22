@@ -204,7 +204,7 @@ test("without a selector a person's retry still waits for the app to return", as
 
 test("without a selector a person's check still consumes the return budget", async () => {
   const r = await exercise("slow", true);
-  assert.equal(r.account?.why, "sign_in_unavailable");
+  assert.equal(r.account?.why, "not_confirmed");
   assert.equal(r.saved, undefined);
   assert.deepEqual(r.checks, [rejected]);
 });

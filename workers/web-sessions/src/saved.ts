@@ -147,6 +147,26 @@ const mergedOnto = (stored: Saved, before: Saved, after: Saved): Saved => ({
   ),
 });
 
+/** A session without the cookies a browser would send to any of these hosts. */
+export const withoutCookiesFor = (
+  saved: Saved,
+  hosts: readonly string[]
+): Saved => ({
+  ...saved,
+  cookies: saved.cookies.filter((cookie) => {
+    const domain = bare(cookie.domain);
+    return !hosts.some((h) => h === domain || h.endsWith(`.${domain}`));
+  }),
+});
+
+/** Two sessions as one: what `own` holds wins. */
+export const addedOnto = (base: Saved, own: Saved): Saved => ({
+  ...own,
+  cookies: [...new Map([...cookiesOf(base), ...cookiesOf(own)]).values()],
+  session_storage: { ...base.session_storage, ...own.session_storage },
+  storage: { ...base.storage, ...own.storage },
+});
+
 /** Whether two saved sessions differ in what the site would see. */
 export const differs = (a: Saved, b: Saved): boolean =>
   JSON.stringify({ c: a.cookies, s: a.storage, t: a.session_storage }) !==

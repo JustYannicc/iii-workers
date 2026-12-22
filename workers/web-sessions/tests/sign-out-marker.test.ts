@@ -99,7 +99,12 @@ const trip = async (
       return Response.json({});
     },
   });
-  browser.person = async () => await Promise.resolve(true);
+  let presses = 0;
+  // Pressed once. Asked again, the person gives up.
+  browser.person = async () => {
+    presses += 1;
+    return await Promise.resolve(presses === 1);
+  };
   const h = harness({ browser, settings: { pace_ms: pace }, testClock: true });
   const result = await h.run(
     Effect.gen(function* verify() {
@@ -183,9 +188,9 @@ test("an inconclusive keep-alive counts as unavailable", async () => {
   });
 });
 
-test("a timeout finishing a person's sign-in leaves nothing saved", async () => {
+test("a timeout finishing a person's sign-in connects nothing", async () => {
   const result = await trip(["waiting", "waiting"], "person");
-  assert.equal(result.account?.why, "sign_in_unavailable");
+  assert.equal(result.account?.why, "sign_in_incomplete");
   assert.equal(result.stored, undefined);
 });
 

@@ -3,7 +3,7 @@
 // move of the sessions web-sessions kept under its own name.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
@@ -13,11 +13,11 @@ import {
   UnknownService,
   webSession,
 } from "../src/connect-contracts.ts";
-import { connectSessions, EMPTY } from "../src/connect-store.ts";
+import { connectSessions, EMPTY, movedInto } from "../src/connect-store.ts";
 import { movedToConnect } from "../src/move-sessions.ts";
 import { saveAccount } from "../src/records.ts";
 import { Sessions } from "../src/store.ts";
-import type { Saved } from "../src/store.ts";
+import type { Saved, Unconfirmed } from "../src/store.ts";
 import { fakeSecrets } from "../src/testing/secrets.ts";
 
 const session: Saved = {
@@ -308,5 +308,145 @@ test("the move puts each kept session into Connect's and deletes its own copy th
   assert.ok(
     !vault.has("web-sessions.shop.old") && !vault.has("connect.web.shop.old"),
     "an account Connect does not keep is no account: its copy goes, and nothing is made for it"
+  );
+});
+
+const waiting: Unconfirmed = {
+  checked_at: session.saved_at,
+  checked_by: "digest",
+  id: "one",
+  kept_at: session.saved_at,
+  origin: "https://shop.example.com",
+  session: { ...session, cookies: [{ name: "sid", value: "s-2" }] },
+};
+const name = "connect.web.shop.personal";
+
+/** The session part of the value as a web-sessions from before kept sign-ins decodes it. */
+const previous = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      cookies: Schema.Array(
+        Schema.Struct({ name: Schema.String, value: Schema.String })
+      ),
+      hosts: Schema.optionalKey(Schema.Array(Schema.String)),
+      saved_at: Schema.String,
+      signed_in_on: Schema.optionalKey(Schema.Array(Schema.String)),
+      session_storage: Schema.optionalKey(
+        Schema.Record(
+          Schema.String,
+          Schema.Record(Schema.String, Schema.String)
+        )
+      ),
+      storage: Schema.Record(
+        Schema.String,
+        Schema.Record(Schema.String, Schema.String)
+      ),
+    })
+  )
+);
+
+test("a kept sign-in is no session, to this web-sessions or an older one", async () => {
+  const vault = new Map<string, string>();
+  const { layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      yield* sessions.writeUnconfirmed("shop", "personal", waiting, {
+        fresh: true,
+      });
+      return {
+        kept: yield* sessions.readUnconfirmed("shop", "personal"),
+        read: yield* sessions.read("shop", "personal"),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(Option.getOrUndefined(result.success.kept), waiting);
+  assert.ok(Option.isNone(result.success.read));
+  assert.ok(Option.isNone(previous(vault.get(name))));
+});
+
+test("a session's writes carry the kept sign-in along, and a sign-in that connects drops it", async () => {
+  const vault = new Map([[name, JSON.stringify(session)]]);
+  const { layer } = engine(vault);
+  const later = { ...session, saved_at: "later" };
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      const left = sessions.readUnconfirmed("shop", "personal");
+      yield* sessions.writeUnconfirmed("shop", "personal", waiting);
+      const beside = yield* sessions.read("shop", "personal");
+      assert.deepEqual(
+        Option.getOrUndefined(previous(vault.get(name))),
+        session
+      );
+      yield* sessions.write("shop", "personal", later);
+      const carried = yield* left;
+      yield* sessions.write("shop", "personal", session, { signedIn: true });
+      return { beside, carried, dropped: yield* left };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(Option.getOrUndefined(result.success.beside), session);
+  assert.deepEqual(Option.getOrUndefined(result.success.carried), waiting);
+  assert.ok(Option.isNone(result.success.dropped));
+  assert.equal(vault.get(name), JSON.stringify(session));
+});
+
+test("dropping a kept sign-in leaves the session, and removing the account leaves neither", async () => {
+  const vault = new Map([[name, JSON.stringify(session)]]);
+  const { layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      yield* sessions.writeUnconfirmed("shop", "personal", waiting);
+      const dropped = yield* sessions.dropUnconfirmed("shop", "personal");
+      const again = yield* sessions.dropUnconfirmed("shop", "personal");
+      const after = vault.get(name);
+      yield* sessions.writeUnconfirmed("shop", "personal", waiting);
+      yield* sessions.remove("shop", "personal");
+      return { after, again, dropped };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    after: JSON.stringify(session),
+    again: false,
+    dropped: true,
+  });
+  assert.equal(vault.get(name), EMPTY);
+});
+
+test("a sign-in kept for an account removed in Connect saves nothing", async () => {
+  const vault = new Map<string, string>();
+  const { layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      return yield* Effect.flip(
+        sessions.writeUnconfirmed("shop", "work", waiting, { fresh: true })
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.code, "account_not_found");
+  assert.equal(vault.size, 0);
+});
+
+test("the move puts an old session beside a kept sign-in", () => {
+  const moved = movedInto(
+    JSON.stringify({ unconfirmed: waiting }),
+    JSON.stringify(session)
+  );
+  assert.deepEqual(JSON.parse(Option.getOrThrow(moved)), {
+    ...session,
+    unconfirmed: waiting,
+  });
+  assert.ok(
+    Option.isNone(movedInto(JSON.stringify(session), JSON.stringify(session)))
   );
 });

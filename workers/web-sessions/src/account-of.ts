@@ -22,11 +22,12 @@ import {
 import type { Account, SignInFinished } from "./records.ts";
 import { hostsKey, hostsOf } from "./rules.ts";
 import { empty } from "./saved.ts";
-import { checkStatus, needsPerson } from "./session.ts";
+import { checkStatus, FIX, needsPerson } from "./session.ts";
 import type { Settings } from "./settings.ts";
 import type { Turn } from "./steps.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
+import { saysKept } from "./unconfirmed.ts";
 
 export const turnOf = (site: Site, s: Settings): Turn => ({
   gapMs: Math.max(s.pace_ms, site.pace_ms ?? 0),
@@ -184,14 +185,19 @@ export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
         if (Option.isNone(current)) {
           return;
         }
+        // A call that had acted never tries a kept sign-in; the account still says it has one.
+        const kept = yield* saysKept(site, rec.account, failure.why);
+        const { fix, why } = kept
+          ? { fix: FIX.not_confirmed, why: "not_confirmed" as const }
+          : failure;
         yield* saveAccount(
           {
             ...withoutReason(current.value),
             ...checkStatus(failure.check_status),
             checked_at: yield* now,
-            fix: failure.fix,
+            fix,
             state: "needs_person",
-            why: failure.why,
+            why,
           },
           current
         );

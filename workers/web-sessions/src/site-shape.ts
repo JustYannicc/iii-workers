@@ -245,7 +245,17 @@ export const Site = Schema.Struct({
     })
   ),
   signed_in: Schema.Union([
-    Schema.Struct({ css: Css, path: Glob }).annotate({
+    Schema.Struct({
+      css: Css,
+      path: Glob,
+      // No contract bump: a web-sessions that ignores it only keeps more sign-ins to check again.
+      signed_out: Schema.optionalKey(
+        Css.annotate({
+          description:
+            "An element the site shows only to a visitor. When a person's sign-in is checked and it shows, they are signed out; without it or a sign-in form, the sign-in is kept as not confirmed.",
+        })
+      ),
+    }).annotate({
       description: "Signed in when this element appears on this page",
     }),
     Schema.Struct({

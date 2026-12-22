@@ -22,6 +22,7 @@ test("MaybeDone accepts its producer values and rejects a free-form cause", () =
     "NeedsPerson sign_in_incomplete",
     "NeedsPerson check_refused",
     "NeedsPerson sign_in_unavailable",
+    "NeedsPerson not_confirmed",
     "NotAllowed",
     "NotAsAgreed",
     "PageChanged",
