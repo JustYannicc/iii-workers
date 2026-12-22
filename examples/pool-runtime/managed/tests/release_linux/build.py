@@ -16,6 +16,7 @@ sys.path.insert(0, str(MANAGED.parent))
 import fixtures
 import offline_stock
 from managed import engine_release, release
+from managed.failure_modes import child_modes
 
 REGISTRY = "127.0.0.1:5057"
 PREFIX = REGISTRY + "/proof"
@@ -75,7 +76,8 @@ def stock(work, backend, source):
     home = work / "home"
     home.mkdir()
     run(work / "iii", "--no-update-check", "compose", "build", "--frozen", cwd=project,
-        env={"PATH": os.defpath, "HOME": str(home), "III_TELEMETRY_ENABLED": "false"}, timeout=180)
+        env={"PATH": os.defpath, "HOME": str(home), "III_TELEMETRY_ENABLED": "false",
+             **child_modes(backend)}, timeout=180)
     for digest, name, version in offline_stock.locked_packages(lock.read_bytes()):
         target = offline_stock.TARGET
         download(f"https://api.workers.iii.dev/download/{name}/{version}/{target}",
@@ -117,7 +119,7 @@ def stop_registry(ident):
 
 
 @contextmanager
-def local_images(work, pins):
+def local_images(work, pins, *, offline_backend=False):
     assert not run("docker", "ps", "-aq"), "expected a fresh disposable daemon"
     ident = run("docker", "run", "--rm", "-d", "-p", REGISTRY + ":5000", DISTRIBUTION)
     try:
@@ -130,7 +132,7 @@ def local_images(work, pins):
         try:
             run("docker", "buildx", "inspect", "--bootstrap")
             run("curl", "-fsS", "http://" + REGISTRY + "/v2/")
-            build(work, pins)
+            build(work, pins, offline_backend=offline_backend)
         finally:
             run("docker", "buildx", "rm", "proof")
         yield
@@ -226,7 +228,7 @@ def export_source(work, number, pin):
     return source
 
 
-def build(work, pins):
+def build(work, pins, *, offline_backend):
     backend = fixtures.build(work)
     approved = []
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -245,6 +247,9 @@ def build(work, pins):
             go.result()
             result = assemble(work, number, backend, base.result(), source, proxy_dir)
             approved.append({**result, "commit": pin})
+            if offline_backend:
+                import offline_backend_check
+                offline_backend_check.exercise(work, source, number, result["runtime"])
     one, two = approved
     assert one["runtime"] != two["runtime"] and one["stage"] != two["stage"]
     (work / "approved.json").write_text(json.dumps(approved))

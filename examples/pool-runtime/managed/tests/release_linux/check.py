@@ -361,7 +361,7 @@ def main():
             run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1",
                 "-subj", "/CN=DisposableCA", "-keyout", ca / "ca.key", "-out", ca / "ca.crt")
             print("Native Linux ARM64", run("docker", "compose", "version", "--short"))
-            with build.local_images(work, pins):
+            with build.local_images(work, pins, offline_backend=host_mode == "--host-restarts"):
                 subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",
                                 sys.executable, "-IBSu", HERE / "check.py", host_mode, work], check=True)
                 if sys.argv[1] in ("--build-with-grace", "--build-with-restarts"):
