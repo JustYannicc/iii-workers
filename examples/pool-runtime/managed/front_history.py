@@ -10,7 +10,7 @@ from managed.front_peer import require
 PHASES = frozenset({
     "core_ready", "settings_create", "settings_start", "settings_read",
     "gateway_create", "gateway_start", "hello", "checking", "opening", "serving",
-    "pausing", "paused", "resuming", "withdrawing", "fenced", "gateway_exit",
+    "open_ack", "resume_ack", "deferred", "pausing", "paused", "resuming", "withdrawing", "fenced", "gateway_exit",
     "gateway_removed", "settings_exit", "settings_removed", "retired", "blocked",
 })
 ALARMS = frozenset({

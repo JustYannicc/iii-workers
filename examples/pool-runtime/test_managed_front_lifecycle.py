@@ -20,6 +20,7 @@ class Operations:
 
     def __init__(self, test):
         self.events = []
+        self.deadlines = {}
         self.snapshots = []
         self.cancelled = Event()
         self.connected = Event()
@@ -59,6 +60,8 @@ class Operations:
         for role, member in members.items():
             if member.ident != IDS[role]:
                 raise ValueError
+        if "gateway" in members and members["gateway"].started:
+            self.deadlines["inspect"] = deadline
         return self.event("inspect " + " ".join(members))
 
     def create(self, role, launch, deadline):
@@ -66,12 +69,14 @@ class Operations:
         return IDS[role]
 
     def start(self, role, ident, deadline):
+        self.deadlines[role] = deadline
         self.event("start " + role)
 
     def settings(self, ident, deadline):
         return self.event("check store")
 
     def connect(self, ident, launch, deadline):
+        self.deadlines["connect"] = deadline
         self.event("connect")
         peer = Mock(stream=self.stream)
         peer.close.side_effect = self.stream.close
@@ -134,6 +139,9 @@ class Lifecycle(unittest.TestCase):
         self.assertFalse(front.available)
         ops.command(b"CLOSE 4\n")
         front.join()
+        self.assertEqual(ops.deadlines["gateway"], ops.deadlines["inspect"])
+        self.assertEqual(ops.deadlines["gateway"], ops.deadlines["connect"])
+        self.assertLessEqual(ops.deadlines["gateway"], time.monotonic() + 10)
         self.assertEqual(ops.events, [
             "inspect ", "create settings", "inspect settings", "start settings", "inspect settings",
             "check store", "create gateway", "inspect settings gateway", "start gateway",
@@ -141,7 +149,13 @@ class Lifecycle(unittest.TestCase):
             "TERM", "exit gateway", "remove gateway", "detached", "stop settings", "exit settings",
             "remove settings", "released",
         ])
-        self.assertEqual(ops.snapshots[-1]["history"][-1]["phase"], "retired")
+        phases = [event["phase"] for event in ops.snapshots[-1]["history"]]
+        self.assertEqual(phases[-1], "retired")
+        self.assertLess(phases.index("open_ack"), phases.index("serving"))
+        self.assertLess(phases.index("paused"), phases.index("resume_ack"))
+        self.assertLess(phases.index("resume_ack"), phases.index("serving", phases.index("paused")))
+        self.assertTrue(all(not event["available"] for event in ops.snapshots
+                            if event["history"][-1]["phase"].endswith("_ack")))
         self.assertIsNone(ops.snapshots[-1]["firstAlarm"])
         self.assertNotIn(IDS["gateway"], json.dumps(ops.snapshots))
 
@@ -157,13 +171,37 @@ class Lifecycle(unittest.TestCase):
                 ops.front.worker.join(4)
                 ops.front.join()
                 if stop == "before":
-                    self.assertEqual(ops.events, ["released"])
+                    self.assertEqual(ops.deadlines["gateway"], ops.deadlines["inspect"])
+        self.assertEqual(ops.deadlines["gateway"], ops.deadlines["connect"])
+        self.assertLessEqual(ops.deadlines["gateway"], time.monotonic() + 10)
+        self.assertEqual(ops.events, ["released"])
                 else:
                     later = ops.events[ops.events.index(stop) + 1:]
                     self.assertFalse(any(event.startswith(("start", "create", "connect")) for event in later))
                 for role in IDS:
                     self.assertEqual("create " + role in ops.events, "remove " + role in ops.events)
                 self.assertFalse(ops.front.available)
+
+    def test_withdrawal_at_ack_records_receipt_without_route_probe(self):
+        ops = Operations(self)
+        def intercept(name):
+            if name == "probe":
+                channel = ops.front.channel
+                poll = channel.poll
+                def withdraw_on_ack():
+                    phase = poll()
+                    if phase == "permitted":
+                        ops.front.withdraw()
+                    return phase
+                channel.poll = withdraw_on_ack
+        ops.on_event = intercept
+        ops.front.start()
+        ops.command(b"OPEN 1\n")
+        ops.command(b"CLOSE 2\n")
+        ops.front.join()
+        self.assertNotIn("route", ops.events)
+        self.assertFalse(ops.front.available)
+        self.assertIn("open_ack", [event["phase"] for event in ops.front.history.events])
 
     def test_stop_during_permission_verification_never_sends_open(self):
         ops = Operations(self)
