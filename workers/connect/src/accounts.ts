@@ -1302,18 +1302,24 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
   promoteOldest?: boolean
 ) {
   yield* accounts.remove(keyOf(record.service, record.account));
-  if (Option.contains(yield* chosenDefault(record.service), record.account)) {
-    if (promoteOldest === true) {
-      const [oldest] = (yield* accountsOf(record.service)).toSorted((a, b) =>
-        a.connected_at.localeCompare(b.connected_at)
-      );
-      if (oldest !== undefined) {
-        yield* setDefault(record.service, oldest.account);
-        return;
-      }
-    }
-    yield* defaults.remove(record.service);
+  const [oldest] =
+    promoteOldest === true
+      ? (yield* accountsOf(record.service)).toSorted((a, b) =>
+          a.connected_at.localeCompare(b.connected_at)
+        )
+      : [];
+  // Only while it is still the default: another the person chose meanwhile stays.
+  const wasDefault = (chosen: { readonly account: string }) =>
+    chosen.account === record.account;
+  if (oldest === undefined) {
+    yield* defaults.takeIf(record.service, wasDefault);
+    return;
   }
+  yield* defaults.modify(record.service, (chosen) =>
+    wasDefault(chosen)
+      ? Option.some({ ...chosen, account: oldest.account })
+      : Option.none()
+  );
 });
 
 /**

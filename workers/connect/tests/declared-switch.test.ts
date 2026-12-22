@@ -1,0 +1,317 @@
+import assert from "node:assert/strict";
+
+import { Deferred, Effect, Exit, Fiber } from "effect";
+import { stateGet, stateSet } from "iii-effect/state";
+import { onTestFinished, test } from "vitest";
+
+import { syncDeclared } from "../src/declared-copies.ts";
+import { copies } from "../src/declared-copy-records.ts";
+import { registerDeclared } from "../src/declared.ts";
+import {
+  checkAccountsLive,
+  listAccountsLive,
+  removeAccountLive,
+  setDefaultAccountLive,
+} from "../src/functions.ts";
+import { tokenName } from "../src/token-store.ts";
+import {
+  accessOf,
+  FIXED,
+  readOf,
+  reviewFixture,
+  under,
+  world,
+} from "./declared-review-world.ts";
+import { inScope, makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+const { operatorApp, signInOnPage, slack } = reviewFixture(provider);
+const team = {
+  description: slack,
+  owner: "slack",
+  store_as: { readers: ["slack"], secret: FIXED },
+};
+const choose = (account: string) =>
+  setDefaultAccountLive.handler({ service: "slack", account });
+const remove = (account: string) =>
+  removeAccountLive.handler({ service: "slack", account });
+const signIn = (account: string, id = account) =>
+  Effect.gen(function* signsIn() {
+    provider.person = { id, email: `${id}@example.com` };
+    yield* signInOnPage(account);
+  });
+const setup = Effect.gen(function* setup() {
+  yield* operatorApp;
+  yield* registerDeclared;
+  yield* signIn("work");
+  yield* signIn("home");
+});
+const status = Effect.gen(function* status() {
+  const { accounts } = yield* listAccountsLive.handler({});
+  return {
+    active: accounts.filter((a) => a.delivers).map((a) => a.account),
+    pending: accounts.filter((a) => a.delivery_pending).map((a) => a.account),
+  };
+});
+
+type Intercepted = Parameters<NonNullable<Parameters<typeof makeWorld>[1]>>[0];
+
+/** The first state call `at` accepts waits, once armed, until the test lets it go on. */
+const pausedWorld = (at: (call: Intercepted) => boolean) => {
+  const reached = Effect.runSync(Deferred.make<true>());
+  const resume = Effect.runSync(Deferred.make<true>());
+  const pause = { armed: false };
+  const made = makeWorld({}, (call, proceed) => {
+    if (!pause.armed || !at(call)) {
+      return proceed;
+    }
+    pause.armed = false;
+    return Deferred.succeed(reached, true).pipe(
+      Effect.andThen(Deferred.await(resume)),
+      Effect.andThen(proceed)
+    );
+  });
+  const { close, run } = open(made);
+  onTestFinished(close);
+  return { made, pause, reached, resume, run };
+};
+
+test("a switch that was slow to fetch its credential writes nothing over a newer confirmed choice", async () => {
+  let chosen = false;
+  // Its credential is fetched after the default is stored, and before the copies are written.
+  const { made, pause, reached, resume, run } = pausedWorld(
+    ({ functionId, payload }) => {
+      if (functionId === stateSet.id && inScope("connect.defaults")(payload)) {
+        chosen = true;
+      }
+      return (
+        chosen &&
+        functionId === stateGet.id &&
+        inScope("connect.accounts")(payload)
+      );
+    }
+  );
+  const result = await run(
+    Effect.gen(function* overtaken() {
+      yield* setup;
+      yield* signIn("extra");
+      chosen = false;
+      pause.armed = true;
+      const earlier = yield* Effect.forkChild(choose("home"));
+      yield* Deferred.await(reached);
+      yield* choose("extra");
+      assert.deepEqual(yield* status, { active: ["extra"], pending: [] });
+      yield* Deferred.succeed(resume, true);
+      yield* Fiber.join(earlier);
+      assert.deepEqual(yield* status, { active: ["extra"], pending: [] });
+      assert.equal(made.secrets.get(FIXED), accessOf(made, "extra"));
+    }).pipe(under(readOf(team)))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("a newer choice made while a switch is writing its copy is written after it", async () => {
+  const { made, pause, reached, resume, run } = pausedWorld(
+    ({ functionId, payload }) =>
+      functionId === stateGet.id && inScope("connect.declared-copies")(payload)
+  );
+  const result = await run(
+    Effect.gen(function* queued() {
+      yield* setup;
+      yield* signIn("extra");
+      pause.armed = true;
+      const earlier = yield* Effect.forkChild(choose("home"));
+      yield* Deferred.await(reached);
+      const newer = yield* Effect.forkChild(choose("extra"));
+      yield* Deferred.succeed(resume, true);
+      yield* Fiber.join(earlier);
+      yield* Fiber.join(newer);
+      assert.deepEqual(yield* status, { active: ["extra"], pending: [] });
+      assert.equal(made.secrets.get(FIXED), accessOf(made, "extra"));
+    }).pipe(under(readOf(team)))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test.each(["retry", "remove"])(
+  "an unreadable write remains traceable for %s",
+  async (action) => {
+    const { made, run } = world();
+    const result = await run(
+      Effect.gen(function* readBack() {
+        yield* setup;
+        made.afterWrite = (name) => {
+          if (name === FIXED) {
+            made.refuseReads.add(name);
+          }
+        };
+        yield* choose("home");
+        made.afterWrite = undefined;
+        assert.deepEqual(yield* status, { active: [], pending: ["home"] });
+        made.refuseReads.delete(FIXED);
+        if (action === "retry") {
+          yield* checkAccountsLive.handler({});
+          assert.deepEqual(yield* status, { active: ["home"], pending: [] });
+        }
+        yield* remove("work");
+        yield* remove("home");
+        assert.equal(made.secrets.has(FIXED), false);
+      }).pipe(under(readOf(team)))
+    );
+    assert.ok(Exit.isSuccess(result), String(result));
+  }
+);
+
+test("reusing a label cannot make the previous sign-in's copy active", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* reuse() {
+      yield* setup;
+      made.refuseRemoves.add(FIXED);
+      made.afterWrite = (name) => {
+        if (name === tokenName("slack", "work")) {
+          made.failNextWrite = true;
+        }
+      };
+      yield* remove("work");
+      made.afterWrite = undefined;
+      yield* signIn("work", "different");
+      made.failNextWrite = true;
+      yield* choose("work");
+      assert.deepEqual(yield* status, { active: [], pending: ["work"] });
+      made.refuseRemoves.delete(FIXED);
+      yield* syncDeclared();
+      assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+      assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+    }).pipe(under(readOf(team)))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+const FILES = "SLACK_FILES_COPY";
+const SUITE = { id: "slack", name: "Slack" };
+const files = {
+  ...slack,
+  id: "slack-files",
+  name: "Slack files",
+  suite: SUITE,
+};
+const both = readOf(
+  { ...team, description: { ...slack, suite: SUITE } },
+  {
+    ...team,
+    description: files,
+    store_as: { readers: ["slack"], secret: FILES },
+  }
+);
+/** Both services turned on for `account`, its copies written while it is the default. */
+const signInToBoth = (account: string) =>
+  Effect.gen(function* turnOn() {
+    provider.person = { email: `${account}@example.com`, id: account };
+    yield* signInOnPage(account, { ...slack, suite: SUITE });
+    yield* signInOnPage(account, files);
+    yield* syncDeclared();
+  });
+
+test.each([
+  ["first", FIXED],
+  ["second", FILES],
+])(
+  "when the %s copy of a suite cannot be written, no other account's stays beside the chosen one's",
+  async (_which, failing) => {
+    const { made, run } = world();
+    const result = await run(
+      Effect.gen(function* moveBoth() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        yield* signInToBoth("work");
+        yield* signInToBoth("home");
+        const work = accessOf(made, "work");
+        assert.equal(made.secrets.get(FIXED), work);
+        assert.equal(made.secrets.get(FILES), work);
+        made.refuseWrites.add(failing);
+        yield* choose("home");
+        const home = accessOf(made, "home");
+        const kept = [FIXED, FILES].flatMap(
+          (name) => made.secrets.get(name) ?? []
+        );
+        assert.deepEqual(kept, [home]);
+        assert.equal(made.secrets.has(failing), false);
+        assert.deepEqual(yield* status, { active: [], pending: ["home"] });
+        made.refuseWrites.delete(failing);
+        yield* checkAccountsLive.handler({});
+        assert.deepEqual(yield* status, { active: ["home"], pending: [] });
+        assert.equal(made.secrets.get(FIXED), home);
+        assert.equal(made.secrets.get(FILES), home);
+      }).pipe(under(both))
+    );
+    assert.ok(Exit.isSuccess(result), String(result));
+  }
+);
+
+test("while no copy of a suite can be written, all keep the account they had", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* neither() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInToBoth("work");
+      yield* signInToBoth("home");
+      made.refuseWrites.add(FIXED).add(FILES);
+      yield* choose("home");
+      const work = accessOf(made, "work");
+      assert.equal(made.secrets.get(FIXED), work);
+      assert.equal(made.secrets.get(FILES), work);
+      assert.deepEqual(yield* status, { active: [], pending: ["home"] });
+    }).pipe(under(both))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("a service the chosen account has not turned on keeps no other account's copy, and leaves it active", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* oneOff() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInToBoth("work");
+      provider.person = { email: "home@example.com", id: "home" };
+      yield* signInOnPage("home", { ...slack, suite: SUITE });
+      yield* choose("home");
+      assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
+      assert.equal(made.secrets.has(FILES), false);
+      assert.deepEqual(yield* status, { active: ["home"], pending: [] });
+    }).pipe(under(both))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("a write connect stopped in the middle of is still its own to replace or delete", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* stopped() {
+      yield* setup;
+      // The store took home's credential, and connect stopped before it could say so.
+      const [before] = yield* copies.list;
+      assert.ok(before !== undefined);
+      made.afterWrite = (name) => {
+        if (name === FIXED) {
+          made.refuseReads.add(name);
+        }
+      };
+      yield* choose("home");
+      made.afterWrite = undefined;
+      made.refuseReads.delete(FIXED);
+      const [during] = yield* copies.list;
+      assert.equal(during?.account, "work");
+      assert.equal(during.writing?.account, "home");
+      yield* choose("work");
+      assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+      assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+      const [after] = yield* copies.list;
+      assert.equal(after?.writing, undefined);
+    }).pipe(under(readOf(team)))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});

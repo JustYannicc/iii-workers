@@ -8,7 +8,7 @@ import { Effect, Option } from "effect";
 
 import { suiteName, suiteOf, unnamedIdentity } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { accountsFor, writeReviewed } from "./declared-copies.ts";
+import { accountsFor, moveSiblings, writeReviewed } from "./declared-copies.ts";
 import { nameFor } from "./declared-copy-records.ts";
 import { onAllowFor, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
@@ -161,6 +161,7 @@ export const confirmOnAllow = Effect.fn("connect.confirmOnAllow")(
     }
     const put = yield* writeReviewed(service, handover, record, shown);
     if (put === "written" || put === "same") {
+      yield* moveSiblings(suiteOf(service));
       yield* Effect.logInfo(`declared copy allowed: ${service.id}`);
       return Option.none<string>();
     }

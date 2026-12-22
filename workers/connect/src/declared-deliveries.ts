@@ -156,9 +156,10 @@ const keptFrom = (stored: Copy, copy: Copy): Copy => {
     (left) => !sameName(left.secret, copy.secret)
   );
   const withLeaving: Copy = leaving.length === 0 ? copy : { ...copy, leaving };
-  return stored.allowed === undefined
-    ? withLeaving
-    : { ...withLeaving, allowed: stored.allowed };
+  const { allowed, writing } = stored;
+  const withAllowed: Copy =
+    allowed === undefined ? withLeaving : { ...withLeaving, allowed };
+  return writing === undefined ? withAllowed : { ...withAllowed, writing };
 };
 
 /** The deliveries handed over: each becomes the entry's copy as it stands, and nothing is written. */
@@ -178,7 +179,7 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
       const allowed = yield* allowOf(delivery);
       // Its readers as the secret grants them now, the allowed worker's: a declaration that names
       // fewer has it written again with only those at the next check.
-      const copy = {
+      const kept: Copy = {
         account: delivery.account,
         at: delivery.confirmed_at,
         key,
@@ -187,6 +188,13 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
         service: id,
         written: delivery.written,
       };
+      const copy: Copy =
+        allowed === undefined
+          ? kept
+          : {
+              ...kept,
+              holder: { account_id: allowed.account_id, grant: allowed.grant },
+            };
       // An allow is granted only with a record the hand-over makes. Over a record already there
       // (a hand-over repeated because the delivery's removal failed, or a copy kept before), that
       // record's allow and every name it remembers leaving stay exactly as they are, an allow

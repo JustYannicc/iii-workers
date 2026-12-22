@@ -3,6 +3,7 @@
 // declaration (declared-deliveries.ts).
 import { Schema } from "effect";
 
+import type { AccountRecord } from "./accounts.ts";
 import { credentialOf } from "./credential-parts.ts";
 import type { CredentialParts } from "./credential-parts.ts";
 import type { Handover } from "./declared-entries.ts";
@@ -23,19 +24,41 @@ export const Review = Schema.Struct({
 });
 export type Reviewed = typeof Review.Type & { readonly scopes: string };
 
-/** A copy connect wrote: where, for whom, and a fingerprint of what it wrote. */
+/** One value connect wrote: where, for whom, and a fingerprint of it. */
+const Value = Schema.Struct({
+  /** The account whose credential it is; empty for a one_time key, which has none. */
+  account: Schema.String,
+  /**
+   * Which account and which of its credentials that was: a name can be given to someone else
+   * later. A record written before connect kept this says nothing of it.
+   */
+  holder: Schema.optionalKey(
+    Schema.Struct({
+      account_id: Schema.optionalKey(Schema.String),
+      grant: Schema.String,
+    })
+  ),
+  secret: Schema.String,
+  readers: Schema.Array(Schema.String),
+  written: Schema.String,
+  /** When connect last wrote it. */
+  at: Schema.String,
+});
+export type Written = typeof Value.Type;
+
+/** A copy connect wrote, by the last value it read back. */
 export const CopySchema = Schema.Struct({
   /** The service's id, and the account's after a colon when it is one per account. */
   key: Schema.String,
   service: Schema.String,
-  /** The account whose credential it is; empty for a one_time key, which has none. */
-  account: Schema.String,
-  secret: Schema.String,
-  readers: Schema.Array(Schema.String),
-  written: Schema.String,
+  ...Value.fields,
   reviewed: Schema.optionalKey(Review),
-  /** When connect last wrote it. */
-  at: Schema.String,
+  /**
+   * A value recorded before it is written, and until it is read back. While it is here the store
+   * may hold it or the value above: either is connect's to replace or delete. The first write of
+   * a copy has no value above it yet, and names this one in both places.
+   */
+  writing: Schema.optionalKey(Value),
   /** Written by an earlier connect: one copy left under a name moved away from. Read, never written. */
   left: Schema.optionalKey(Left),
   /**
@@ -88,6 +111,40 @@ export const allowCovers = (
   allowed.grant === grantOf(record) &&
   allowed.secret === name &&
   readers.every((reader) => reader === allowed.reader);
+
+/** Whose credential a value is, kept with it: never the credential itself. */
+export const holderOf = (
+  record: AccountRecord
+): NonNullable<Copy["holder"]> => {
+  const grant = grantOf(record);
+  return record.account_id === undefined
+    ? { grant }
+    : { account_id: record.account_id, grant };
+};
+
+/** What of an account's record tells it from another that had its name. */
+type Known = Pick<AccountRecord, "account" | "account_id" | "connected_at">;
+
+/**
+ * Whether a value was written for this very account, not for another that had its name. A value
+ * recorded without an account id is this account's when it was written since the account was made.
+ */
+export const isFor = (
+  value: Pick<Written, "account" | "at" | "holder">,
+  record: Known
+) =>
+  value.account === record.account &&
+  (value.holder?.account_id === undefined
+    ? value.at >= record.connected_at
+    : value.holder.account_id === record.account_id);
+
+/** Whether a value is of the sign-in or key this account holds now. */
+export const holdsFor = (
+  value: Pick<Written, "account" | "at" | "holder">,
+  record: CredentialParts & Known
+) =>
+  isFor(value, record) &&
+  (value.holder === undefined || value.holder.grant === grantOf(record));
 
 /** Every copy left under a name the declaration moved away from, in either form. */
 export const leftOf = (copy: Copy): readonly Leftover[] => [
