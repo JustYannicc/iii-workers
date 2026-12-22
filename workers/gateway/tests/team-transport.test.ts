@@ -204,6 +204,165 @@ test("team routes authenticate before discovery and dispatch and rebuild the pro
   }
 });
 
+const prepareError = {
+  code: "prepare_unsupported",
+  message: "Team requests do not support generate: false.",
+};
+
+test.each([
+  { path: "/v1/responses", fields: { input: "hello", stream: false } },
+  { path: "/v1/responses", fields: { input: "hello", stream: true } },
+  {
+    path: "/v1/chat/completions",
+    fields: { messages: [{ role: "user", content: "hello" }] },
+  },
+  {
+    path: "/v1/messages",
+    fields: { messages: [{ role: "user", content: "hello" }], max_tokens: 32 },
+  },
+])(
+  "team POST $path refuses preparation before dispatch ($fields)",
+  async ({ path, fields }) => {
+    const d = await listen();
+    try {
+      const url = d.http + path;
+      const body = JSON.stringify({
+        model: "alias",
+        ...fields,
+        prompt_cache_key: randomUUID(),
+        generate: false,
+      });
+      await checkStatus(401, url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      });
+      const response = await fetch(url, {
+        method: "POST",
+        headers: d.headers,
+        body,
+      });
+      assert.equal(response.status, 400);
+      assert.equal(response.headers.get("retry-after"), null);
+      assert.deepEqual(await response.json(), { error: prepareError });
+      assert.deepEqual(d.seen, []);
+    } finally {
+      d.close();
+    }
+  }
+);
+
+test("a WebSocket preparation gets one error and the next full turn can run", async () => {
+  const d = await listen();
+  try {
+    const ws = new WebSocket(d.ws, { headers: d.headers });
+    const frames = inbox(ws);
+    await once(ws, "open");
+    const turn = { type: "response.create", model: "alias" };
+    const error = JSON.stringify({
+      type: "error",
+      status: 400,
+      error: prepareError,
+    });
+    ws.send(
+      '{"type":"response.create","model":"alias","input":[],"gen\\u0065rate":false}'
+    );
+    assert.equal(await frames.next(), error);
+    ws.send(JSON.stringify({ ...turn, input: "hello", generate: false }));
+    assert.equal(await frames.next(), error);
+    assert.deepEqual(d.seen, []);
+    ws.send(JSON.stringify({ ...turn, input: "hello" }));
+    assert.equal(await frames.next(), '{"type":"response.created"}');
+    assert.equal(await frames.next(), '{"type":"response.completed"}');
+    assert.deepEqual(d.seen, [
+      '{"input":"hello","store":false,"stream":true,"model":"canonical"}',
+    ]);
+    d.revoke();
+    ws.send(JSON.stringify({ ...turn, generate: false }));
+    await once(ws, "close");
+    assert.equal(frames.pending(), 0);
+    assert.equal(d.seen.length, 1);
+  } finally {
+    d.close();
+  }
+});
+
+test("a non-boolean generate is malformed and never dispatched", async () => {
+  const d = await listen();
+  try {
+    await Promise.all(
+      ["false", 0, null, {}, []].map(async (generate) => {
+        const response = await fetch(`${d.http}/v1/responses`, {
+          method: "POST",
+          headers: d.headers,
+          body: JSON.stringify({ model: "alias", generate }),
+        });
+        assert.equal(response.status, 400);
+        assert.deepEqual(await response.json(), {
+          error: { code: "invalid_request", message: "invalid_request" },
+        });
+      })
+    );
+    assert.deepEqual(d.seen, []);
+  } finally {
+    d.close();
+  }
+});
+
+test("only the last top-level generate controls a team request", async () => {
+  const d = await listen();
+  try {
+    const post = async (body: string) =>
+      await fetch(`${d.http}/v1/responses`, {
+        method: "POST",
+        headers: d.headers,
+        body,
+      });
+    const input = [
+      {
+        type: "function_call_output",
+        call_id: "a",
+        output: '{"generate":false}',
+      },
+    ];
+    const tools = [
+      {
+        type: "function",
+        name: "run",
+        parameters: {
+          type: "object",
+          properties: { generate: { type: "boolean" } },
+        },
+      },
+    ];
+    const body = JSON.stringify({ model: "alias", input, tools });
+    const prefix = body.slice(0, -1);
+    const refused = await post(`${prefix},"generate":true,"generate":false}`);
+    assert.equal(refused.status, 400);
+    assert.deepEqual(await refused.json(), { error: prepareError });
+    assert.deepEqual(d.seen, []);
+    const sent = await Promise.all(
+      [
+        body,
+        `${prefix},"generate":true}`,
+        `${prefix},"generate":false,"generate":true}`,
+      ].map(post)
+    );
+    for (const response of sent) {
+      assert.equal(response.status, 200);
+    }
+    const expected = JSON.stringify({
+      input,
+      tools,
+      store: false,
+      model: "canonical",
+    });
+    assert.deepEqual(d.seen, [expected, expected, expected]);
+  } finally {
+    d.close();
+  }
+});
+
 test("rejects shared provider references, hosted tools, and unrecognized routes", async () => {
   const d = await listen();
   try {
