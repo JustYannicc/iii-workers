@@ -159,7 +159,7 @@ The 18 planned and 6 not-possible functions are listed above. Places and Routes 
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | Report it |
 | `NeedsAnotherRoute` | A planned function: the Platform API does not offer it | Tell the person; do it in Google Maps meanwhile |
 | `NotPossible` | It happens on the person's phone; no route reaches it | Its `reason` says what to use instead |
-| `TooManyTrips` | A matrix of more trips than `matrixTripsMost` allows, or by transit of more than 100. Nothing was sent or charged | Ask for fewer places |
+| `TooManyTrips` | A matrix of more trips than `matrixTripsMost` allows, or by transit of more than 100. Nothing was sent or charged | Split it, or ask for fewer places |
 | `CannotCombine` | A fuel-efficient route asked for on foot, by bike or transit, or with stops | Drop the stops, or ask by car |
 
 ## Permissions
