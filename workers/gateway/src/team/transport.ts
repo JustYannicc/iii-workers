@@ -14,7 +14,7 @@ import { framingOf } from "../upstream-request.ts";
 import { responsesEndings } from "./answer.ts";
 import { inferenceKey, toolUpload } from "./identity.ts";
 import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
-import type { Inference } from "./request.ts";
+import type { Inference, Operation } from "./request.ts";
 import { monitor, StaleOwnerError } from "./stream-guard.ts";
 import type { StreamAuthority } from "./stream-guard.ts";
 import { verifierUnavailable } from "./verification.ts";
@@ -23,6 +23,7 @@ export interface Refusal {
   readonly status: 400 | 401 | 403 | 404 | 429 | 502 | 503;
   readonly code:
     | "invalid_request"
+    | "prepare_unsupported"
     | "unauthorized"
     | "forbidden"
     | "rate_limited"
@@ -36,6 +37,10 @@ export interface Refusal {
 
 const unauthorized: Refusal = { status: 401, code: "unauthorized" };
 const invalid: Refusal = { status: 400, code: "invalid_request" };
+const prepareUnsupported: Refusal = {
+  status: 400,
+  code: "prepare_unsupported",
+};
 const unavailable: Refusal = { status: 503, code: "unavailable" };
 
 export type Output = {
@@ -94,8 +99,31 @@ const success = Schema.decodeUnknownOption(
 const isSuccess = (event: string) => Option.isSome(success(event));
 const upstreamFailed: Refusal = { status: 502, code: "upstream_failed" };
 
-const refusalBody = ({ code }: Refusal) =>
-  JSON.stringify({ error: { code, message: code } });
+const refusalError = ({ code }: Refusal) => ({
+  code,
+  message:
+    code === "prepare_unsupported"
+      ? "Team requests do not support generate: false."
+      : code,
+});
+
+const refusalBody = (failure: Refusal) =>
+  JSON.stringify({ error: refusalError(failure) });
+
+const refusalEvent = (failure: Refusal) =>
+  JSON.stringify({
+    type: "error",
+    status: failure.status,
+    error: refusalError(failure),
+  });
+
+const parseTurn = (path: Operation, data: Buffer, websocket: boolean) => {
+  let refusal: Refusal | undefined;
+  const request = parseInference(path, data, websocket, () => {
+    refusal = prepareUnsupported;
+  });
+  return request ?? refusal;
+};
 
 const reject = (res: ServerResponse, failure: Refusal) => {
   if (res.headersSent || res.destroyed) {
@@ -214,7 +242,7 @@ const inference = async (
   }
   const watcher = monitor(auth, stop);
   const body = await readBody(req);
-  const request = body && parseInference(path, body, false);
+  const request = body && parseTurn(path, body, false);
   if (!request || signal.aborted) {
     await watcher.beforeRefusal();
     reject(res, invalid);
@@ -231,6 +259,10 @@ const inference = async (
         ? identityUnavailable
         : unauthorized
     );
+    return;
+  }
+  if ("status" in request) {
+    reject(res, request);
     return;
   }
   let failure: Refusal | undefined;
@@ -330,9 +362,12 @@ const websocket = (
   };
   // Returns the events that end the turn, held until it has settled.
   const turn = async (data: Buffer): Promise<readonly string[]> => {
-    const request = parseInference("/v1/responses", data, true);
+    const request = parseTurn("/v1/responses", data, true);
     if (!request) {
       return [refusalBody(invalid)];
+    }
+    if ("status" in request) {
+      return [refusalEvent(request)];
     }
     await watcher.recheck();
     signal.throwIfAborted();
@@ -390,15 +425,8 @@ const websocket = (
     // A turn left without an ending ends with one error. A malformed answer
     // ends with the generic one, whatever dispatch refused.
     if (endedAt < 0) {
-      const { status, code } = malformed
-        ? upstreamFailed
-        : (failure ?? upstreamFailed);
       hold(
-        JSON.stringify({
-          type: "error",
-          status,
-          error: { code, message: code },
-        })
+        refusalEvent(malformed ? upstreamFailed : (failure ?? upstreamFailed))
       );
     }
     return held;
