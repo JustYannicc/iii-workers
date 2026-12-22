@@ -141,7 +141,7 @@ export const enrich = (expected: CaptureRecord, value: CaptureRecord) =>
 
 // Transcription progress does not change the text being titled. A completed
 // transcript, another title lease or a different source still invalidates it.
-export const finishTitle = (reserved: CaptureRecord, value: CaptureRecord) =>
+export const updateTitle = (reserved: CaptureRecord, value: CaptureRecord) =>
   Effect.gen(function* publishTitle() {
     if (yield* enrich(reserved, value)) {
       return true;

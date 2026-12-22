@@ -35,6 +35,9 @@ const pane = async (
   const item = recording ? { ...note, audio: "wav" } : note;
   const host = fakeConsole((id, input) => {
     if (id === list.id) {
+      if (progress?.offline === true) {
+        throw new Error("history offline");
+      }
       return [
         { ...note, id: "first", title: "Bag" },
         progress?.finished === true ? { ...item, title: "Train" } : item,
@@ -166,4 +169,18 @@ test("an offline poll keeps the note and the next result refreshes history on Ba
   assert.match(page.textContent, /Take the train/u);
   await click(page.querySelector("button"));
   assert.ok(page.querySelector('button[aria-label="Open capture: Train"]'));
+});
+
+test("Back keeps the last rows and restores focus if history cannot refresh", async () => {
+  const progress = { offline: false, finished: false };
+  const page = await pane(true, "waiting", progress);
+  await click(opener(page));
+  progress.offline = true;
+  await click(page.querySelector("button"));
+  assert.match(page.textContent, /Showing the last update/u);
+  assert.ok(document.activeElement === opener(page));
+  progress.offline = false;
+  await click(page.querySelector(".capture-history-error button"));
+  assert.doesNotMatch(page.textContent, /Showing the last update/u);
+  assert.equal(opener(page).dataset.captureId, note.id);
 });

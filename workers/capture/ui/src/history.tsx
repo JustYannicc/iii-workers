@@ -1,4 +1,5 @@
 import { Button } from "console-blocks/ui/button";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
 import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
@@ -72,10 +73,9 @@ export const History = ({ empty }: { readonly empty: ReactElement | null }) => {
     }
   }, [selectedId]);
 
+  const rows = Option.getOrUndefined(AsyncResult.value(history));
   if (selectedId) {
-    const preview = AsyncResult.isSuccess(history)
-      ? history.value.find((item) => item.id === selectedId)
-      : undefined;
+    const preview = rows?.find((item) => item.id === selectedId);
     if (preview) {
       return (
         <CaptureDetail
@@ -93,44 +93,51 @@ export const History = ({ empty }: { readonly empty: ReactElement | null }) => {
     }
   }
 
-  if (AsyncResult.isFailure(history)) {
-    const error = failureOf(history);
+  const warning = AsyncResult.isFailure(history) ? (
+    <div className="capture-history-error" role="alert">
+      <p>
+        {rows
+          ? "Couldn’t refresh recent captures. Showing the last update."
+          : "Could not load recent captures."}{" "}
+        {failureOf(history)?.message}
+      </p>
+      <Button onClick={refresh} type="button" variant="outline">
+        Try again
+      </Button>
+    </div>
+  ) : null;
+  if (!rows) {
     return (
-      <div className="capture-history-error" role="alert">
-        <p>Could not load recent captures. {error?.message}</p>
-        <Button onClick={refresh} type="button" variant="outline">
-          Try again
-        </Button>
-      </div>
+      warning ?? (
+        <output aria-busy="true" className="capture-history-loading">
+          Loading recent captures…
+        </output>
+      )
     );
   }
-  if (!AsyncResult.isSuccess(history)) {
-    return (
-      <output aria-busy="true" className="capture-history-loading">
-        Loading recent captures…
-      </output>
-    );
-  }
-  if (history.value.length === 0) {
-    return empty;
+  if (rows.length === 0) {
+    return warning ?? empty;
   }
 
   return (
-    <ol
-      aria-label="Recent captures"
-      className="capture-history-list"
-      ref={list}
-    >
-      {history.value.map((item) => (
-        <HistoryRow
-          item={item}
-          key={item.id}
-          onOpen={() => {
-            opener.current = item.id;
-            setSelectedId(item.id);
-          }}
-        />
-      ))}
-    </ol>
+    <>
+      {warning}
+      <ol
+        aria-label="Recent captures"
+        className="capture-history-list"
+        ref={list}
+      >
+        {rows.map((item) => (
+          <HistoryRow
+            item={item}
+            key={item.id}
+            onOpen={() => {
+              opener.current = item.id;
+              setSelectedId(item.id);
+            }}
+          />
+        ))}
+      </ol>
+    </>
   );
 };
