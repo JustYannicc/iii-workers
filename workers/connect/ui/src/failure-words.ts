@@ -813,6 +813,11 @@ const ATTEMPT = new Map<string, string>([
     "connecting.not-yet",
     "This service cannot be connected yet. Check the sign-in tab to see why.",
   ],
+  // A code sign-in that could not start (device-sign-in.ts).
+  [
+    "check.offline",
+    "This server couldn't reach the network, so the {{suite}} sign-in did not start. Try again once it is online.",
+  ],
   [
     "sign-in.declined",
     "Access to {{suite}} was declined. Try again to allow access.",

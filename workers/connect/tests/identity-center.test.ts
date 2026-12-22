@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Option, Redacted, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { onTestFinished, test } from "vitest";
 
 import { deleteAccount, services, storedAccount } from "../src/accounts.ts";
@@ -15,6 +16,7 @@ import { DISCARDED, Grant } from "../src/grant.ts";
 import { listLimitsLive } from "../src/limits.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
+import { attemptWords } from "../ui/src/failure-words.ts";
 import { narrowedAtTokenWrite, removedAtTokenWrite } from "./account-races.ts";
 import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { CLIENT_SECRET, KEYS, startAwsStandIn } from "./aws-stand-in.ts";
@@ -710,6 +712,38 @@ test("only a signed API request for JSON reads a token refusal in a 200", async 
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(stand.last.verified, true);
   assert.deepEqual(exit.value, [401, 200, 200, 200]);
+});
+
+/** Every request as a machine without a network answers it. */
+const offline: typeof fetch = async () => {
+  await Promise.resolve();
+  throw new TypeError("fetch failed", {
+    cause: Object.assign(new Error("no route"), { code: "ENETUNREACH" }),
+  });
+};
+
+test("a start on a server without a network ends its attempt in words the row has", async () => {
+  const { aws, run } = await setUp();
+  const result = await run(
+    Effect.gen(function* withoutNetwork() {
+      yield* services.set(aws.id, aws);
+      const { attempt } = yield* posted({
+        account: "work",
+        region: REGION,
+        service: aws.id,
+        site: PORTAL_HOST,
+      });
+      const answer = yield* expectEnded(attempt, aws.id, {
+        key: "check.offline",
+      });
+      assert.ok(answer.state === "failed");
+      assert.match(
+        attemptWords(answer.reason.key, "AWS"),
+        /couldn't reach the network, so the AWS sign-in did not start/u
+      );
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, offline))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
 });
 
 test("the original link learns that the portal was refused before a device was issued", async () => {
