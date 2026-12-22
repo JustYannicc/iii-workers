@@ -123,7 +123,7 @@ Keep every pinned slot in the draft. Pools measures `codex`, `claude` and `gemin
 
 This Gateway build serves personal traffic only and hides the team panels. Verify the stored readings directly as described below. The panel instructions apply to a Gateway with team support enabled.
 
-For a managed pool, [stop and upgrade the whole set together](../../examples/pool-runtime/managed/release.md#5-rehearse-replacement-and-rollback). Enable mixed inventory sampling only with compatible Gateway and Watch versions. An older Gateway rejects a Health response containing `unmeasured` with `UnexpectedTeamAnswer`. The panel shows “Couldn't read the pool's health.” and **Try again**. Routing and sampling continue.
+For a managed pool, [stop and upgrade the whole set together](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/release.md#5-rehearse-replacement-and-rollback). Enable mixed inventory sampling only with compatible Gateway and Watch versions. An older Gateway rejects a Health response containing `unmeasured` with `UnexpectedTeamAnswer`. The panel shows “Couldn't read the pool's health.” and **Try again**. Routing and sampling continue.
 
 For a separate Gateway rollback to a reader that rejects `unmeasured`, unset `POOLS_EXPECTED_INVENTORY_FILE`, restart Pools and wait at least 120 seconds after the last successful mixed reading. With sampling stopped and clocks synchronized, check the most recent regular timestamp in the private database. The query below should return no rows before rollback. It includes future timestamps. Keep the stored history intact.
 
