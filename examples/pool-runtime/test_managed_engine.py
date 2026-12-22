@@ -159,6 +159,10 @@ class ManagedEngine(unittest.TestCase):
             self.stage("onepassword", "test")
         self.assertFalse(self.context.exists())
 
+    def test_backend_cannot_take_the_recorder_identity(self):
+        with self.assertRaises(ValueError):
+            engine_release._compose("events-recorder", None)
+
     def test_invalid_onepassword_label_fails_before_context_creation(self):
         with self.assertRaisesRegex(ValueError, "public vault label"):
             self.stage("onepassword", "not/a/label")

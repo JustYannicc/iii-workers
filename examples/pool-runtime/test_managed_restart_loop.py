@@ -63,6 +63,8 @@ class Loop(Fixture):
         self.calls.append(driver.task)
         if driver.staged is None:
             driver.stage()
+        if self.driver.release_backend == "onepassword":
+            self.assertEqual(driver.staged["engine"]["environment"]["POOL_ONEPASSWORD_FAILURE_MODE"], "redacted")
         driver.run_files.prepared(driver, {"name": driver.project, "services": driver.staged})
         driver.created = True
         if driver.recovery:
@@ -94,6 +96,7 @@ class Loop(Fixture):
         self.assertFalse(any(self.root.glob("*/pools.dsn")))
 
     def test_reachable_then_schema_refusal_is_one_charged_launch(self):
+        self.driver.release_backend = "onepassword"
         self.execute()
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(self.control_run.launches, 1)

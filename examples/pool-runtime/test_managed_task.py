@@ -142,6 +142,12 @@ class TaskFiles(unittest.TestCase):
                              "redacted" if backend == "onepassword" else None)
             self.assert_workers_redacted(services)
 
+    def test_engine_wide_mode_and_unselected_backend_input_are_refused(self):
+        for key in ("POOL_ONEPASSWORD_FAILURE_MODE", "III_EFFECT_FAILURE_WIRE_MODE"):
+            services = {"engine": {"environment": {"POOL_EVENTS_FAILURE_MODE": "redacted", key: "redacted"}}}
+            with self.subTest(key=key), self.assertRaises(files.FailureModeError):
+                files.check_children(services, "keeper")
+
     def test_bad_child_mode_in_either_environment_names_the_worker_before_setup(self):
         original = self.prepare()
         self.driver.release_backend = "onepassword"

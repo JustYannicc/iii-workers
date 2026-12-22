@@ -192,7 +192,7 @@ def main():
         return launch.main(["--base", str(path), "--inputs", str(args.inputs), "--task", str(args.task),
                             "--pool", args.pool, "--drain-ms", str(args.drain_ms),
                             *(["--snapshot-only"] if args.snapshot_only else []),
-                            *(["--sampling-inputs"] if args.sampling_inputs else [])])
+                            *(["--sampling-inputs"] if args.sampling_inputs else [])], backend=backend)
 
 
 if __name__ == "__main__":
