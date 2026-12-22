@@ -73,18 +73,24 @@ test("a measured decline keeps its forecast when the next minute includes a refi
   );
 });
 
-test.each([99, 100])(
-  "an occupied peer reserving %i units cannot change a measured refill",
-  (reserved) => {
+test.each([
+  { maxStreams: 1, reserved: 99 },
+  { maxStreams: 1, reserved: 100 },
+  { maxStreams: 2, reserved: 99 },
+  { maxStreams: 2, reserved: 100 },
+])(
+  "a peer reserving $reserved units with one of $maxStreams streams occupied cannot change a measured refill",
+  ({ maxStreams, reserved }) => {
     const now = start + 60 * minute;
     const history = decliningBeforeRefill(now).map(({ at, routes }) => {
       const peer = route(at, [9900, 1000], "b", "claude-sonnet-4-6");
-      const busy = {
+      const other = {
         ...peer,
-        streams: peer.maxStreams,
+        streams: 1,
+        maxStreams,
         windows: peer.windows.map((w) => ({ ...w, reserved })),
       };
-      return { at, regular: true, routes: [...routes, busy] };
+      return { at, regular: true, routes: [...routes, other] };
     });
     const result = forecast("claude", history, now);
     assert.equal(result.state, "healthy");
