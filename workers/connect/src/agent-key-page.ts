@@ -72,8 +72,7 @@ type NotAdded = Extract<
 const notAdded = (why: NotAdded, keeper: Keeper, login: string) =>
   Effect.gen(function* whyNotAdded() {
     if (why === "unclear") {
-      return keyPages.answer(
-        500,
+      return keyPages.mayWork(
         "The server lost track of this key, so it may or may not work. Look for it on the Coding agents page, revoke it there if it is listed, then reload this page."
       );
     }

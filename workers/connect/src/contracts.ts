@@ -1938,7 +1938,7 @@ export const listServices = defineFunction({
         reason: Schema.String,
       }).annotate({
         description:
-          "Why connect's pages cannot trust who is asking now, when they cannot: http_exposed, the http worker answers at this machine's own addresses as well as on loopback; self_fetch, iii's web worker can fetch this engine's own address while deliveries are on; self_fetch_unknown, connect could not tell. Nothing is handed to another worker while any of them holds.",
+          "Why connect's pages cannot trust who is asking now, when they cannot: http_exposed, the http worker answers at this machine's own addresses as well as on loopback; self_fetch, iii's web worker can fetch this engine's own address while deliveries are on or somebody may make a coding agent's key; self_fetch_unknown, connect could not tell. Nothing is handed to another worker and no coding agent's key is made while any of them holds.",
       })
     ),
   }),
