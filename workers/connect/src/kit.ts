@@ -278,10 +278,14 @@ export const defineService = (service: Service) => {
   const asNamed = Effect.fnUntraced(function* asNamed(
     input: AccountCall,
     account: string | undefined,
-    answer: "json" | "base64"
+    answer: "json" | "base64",
+    reportLimits?: true
   ) {
     const log = yield* EvlogLogger;
+    const reporting =
+      reportLimits === true ? { report_limits: true as const } : {};
     const sent = {
+      ...reporting,
       ...(account === undefined ? {} : { account }),
       ...(answer === "json" ? {} : { answer }),
       ...(input.accept === undefined ? {} : { accept: input.accept }),
@@ -350,12 +354,13 @@ export const defineService = (service: Service) => {
   // One request through connect; a non-2xx answer is `ServiceRefused`.
   const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
     input: AccountCall,
-    answer: "json" | "base64"
+    answer: "json" | "base64",
+    reportLimits?: true
   ) {
     const { account } = input;
     const response = yield* Predicate.isObject(account)
       ? exactly(input, account, answer)
-      : asNamed(input, account, answer);
+      : asNamed(input, account, answer, reportLimits);
     if (response.status < 200 || response.status >= 300) {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
@@ -487,6 +492,14 @@ export const defineService = (service: Service) => {
       ),
     download,
     send,
+    /** Save observations from this response under its connection, even when the default changes. */
+    sendForLimits: (input: ServiceCall) =>
+      exchange(input, "json", true).pipe(
+        Effect.map((response) => ({
+          body: response.body,
+          scope: "limit_scope" in response ? response.limit_scope : undefined,
+        }))
+      ),
     sendWithHeaders,
     service,
   };

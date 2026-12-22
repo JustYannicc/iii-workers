@@ -38,6 +38,7 @@ import { fromSaid } from "./failures.ts";
 import { PENDING_SETTLES_AFTER_MS } from "./grant.ts";
 import { withNamedPlaceholder } from "./identity-repair.ts";
 import { markIfOrphaned } from "./keep-renewal.ts";
+import { beginObservation } from "./limits.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import {
   kindSaid,
@@ -94,7 +95,7 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
         )
       : sendAs(
           service,
-          record,
+          yield* beginObservation(record),
           asked,
           undefined,
           [],

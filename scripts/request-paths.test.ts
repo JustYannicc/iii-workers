@@ -42,6 +42,21 @@ test("a template of constants and placeholders, with its values in params, holds
   );
 });
 
+test("requests that report limits follow the same path rules", () => {
+  assert.equal(
+    judged(
+      'service.sendForLimits({ method: "GET", path: "/teams/" + input.id })'
+    ).length,
+    1
+  );
+  assert.deepEqual(
+    judged(
+      'service.sendForLimits({ method: "GET", path: "/teams/{id}", params: { id: input.id } })'
+    ),
+    []
+  );
+});
+
 test("a value put in a path by a template, or by +, holds one", () => {
   const [found] = judged(
     `service.send({ method: "GET", path: \`\${ME}/notes/\${input.id}\` })`

@@ -83,6 +83,12 @@ import {
   secretsEntries,
 } from "./keeper.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
+import {
+  forgetKeyLimits,
+  listLimitsLive,
+  limitsChangedLive,
+  limitUpdates,
+} from "./limits.ts";
 import { mcpAccountsListLive } from "./mcp-account-rows.ts";
 import {
   mcpAccountsAddLive,
@@ -239,6 +245,8 @@ const functions = serve(
   removeServiceLive,
   listServicesLive,
   listConnectionsLive,
+  listLimitsLive,
+  limitsChangedLive,
   listAccountsLive,
   signInLive,
   signInTabLive,
@@ -416,6 +424,7 @@ const recovery = Layer.effectDiscard(
   Effect.gen(function* recovery() {
     const store = yield* TokenStore;
     yield* store.changes.pipe(
+      Stream.tap(forgetKeyLimits),
       Stream.runForEach((name) =>
         Effect.all([recover(name), recoverKeys(name), declaredChanged(name)], {
           discard: true,
@@ -452,6 +461,7 @@ const services = amazonSignInsLive.pipe(
     Layer.mergeAll(
       engineTokenStore,
       announce,
+      limitUpdates,
       publicUrl,
       operatorLayer(),
       stepSignInsLayer,

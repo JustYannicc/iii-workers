@@ -5,6 +5,7 @@ import { isRegion } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
 import { deviceLink, isUserCode, leftOut, refusedLink } from "./aws-link.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
+import type { RateLimitObserver } from "./limits.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
@@ -142,6 +143,7 @@ export interface IdentityCenterCalls {
     readonly token: Redacted.Redacted;
     readonly accountId: string;
     readonly role: string;
+    readonly onRateLimit?: RateLimitObserver;
   }) => Effect.Effect<RoleAnswer, OAuthUnavailable>;
   /** The portal's Logout: the token stops working at AWS. */
   readonly logout: (input: {
@@ -231,12 +233,20 @@ export const identityCenterLayer = (
       /** One exchange: its status and text, or why there was none. Redirects are not followed. */
       // Its addresses may carry what the service listed (an account, a role): Effect's own span,
       // which records them, is off.
-      const exchange = (request: HttpClientRequest.HttpClientRequest) =>
+      const exchange = (
+        request: HttpClientRequest.HttpClientRequest,
+        onRateLimit?: RateLimitObserver
+      ) =>
         traceWithoutUrl(
           request.method,
           undefined,
           client.execute(request)
         ).pipe(
+          Effect.tap((response) =>
+            response.status === TOO_MANY && onRateLimit !== undefined
+              ? onRateLimit(response.headers["retry-after"])
+              : Effect.void
+          ),
           Effect.flatMap((response) =>
             response.text.pipe(
               Effect.map((text) => ({ status: response.status, text }))
@@ -344,7 +354,8 @@ export const identityCenterLayer = (
                 "x-amz-sso_bearer_token",
                 Redacted.value(input.token)
               )
-            )
+            ),
+            input.onRateLimit
           );
           if (status >= SERVER_ERROR || status === TOO_MANY) {
             return yield* oauthUnavailable(

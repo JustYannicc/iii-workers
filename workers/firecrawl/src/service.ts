@@ -16,6 +16,7 @@ export const service = defineService({
   },
   // Where a person gets the key, for connect's Connections page.
   connecting: {
+    plans_url: "https://www.firecrawl.dev/pricing",
     key_from: {
       how: "In Firecrawl's dashboard, API Keys; copy the key that starts with fc-.",
       url: "https://www.firecrawl.dev/app/api-keys",

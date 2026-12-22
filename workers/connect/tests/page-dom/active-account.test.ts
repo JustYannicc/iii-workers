@@ -111,6 +111,7 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
   const choice = { service: "tasks", account: "work" };
   const answers = new Map<string, unknown>([
     [list, listed("home")],
+    ["connect::limits", { accounts: [] }],
     [choose, choice],
     ["connect::services::list", { services: [service] }],
     ["connect::clients::list", { clients: [] }],
@@ -149,6 +150,10 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
     (item) => item.textContent === "Make active"
   );
   assert.ok(activate instanceof HTMLElement);
+  assert.match(
+    activate.closest('[role="menu"]')?.textContent ?? "",
+    /Limit unknown/u
+  );
   await act(async () => {
     activate.click();
     await Promise.resolve();

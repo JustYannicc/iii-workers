@@ -133,6 +133,16 @@ Only `web::fetch` contacts the site. Connect requires a public HTTPS host name o
 
 Run `image-resize` for icons to appear. It re-encodes each image as a PNG within 64 × 64 pixels and 32 KiB. Connect saves that PNG, its source page and a registration ID in the `connect.site-icons` state scope, keyed by service id. A failed refresh leaves the last good icon for that page and registration in place. Removing a service or replacing a suite member invalidates its icon even if deleting the PNG fails. A service registered again after removal gets a new registration ID. Without an icon the page shows initials. The app guard allows Connect and console pages to call `connect::site-icons::list`. It refuses agents and other workers.
 
+## Limits on Connections
+
+The account row shows HTTP 429 refusals from service requests, identity checks, discovery lists and AWS role requests. Connect reads the retry time from the headers even if it has to discard the body. Recording a refusal leaves the sign-in unchanged.
+
+A Retry-After delay or HTTP date in the next 31 days keeps the warning visible until that time, shown in the browser's time zone. A newer valid retry replaces it. A missing, past, immediate or more distant retry leaves any existing deadline in place. Without a deadline, the warning clears after a successful service request or one day.
+
+If a service hasn't reported a limit, the account menu says so and the row stays quiet. The limits display reads cached observations through `connect::limits`. It does not ask the vendor, retrieve a credential or spend a credit. A restart, replacement key or eviction can leave the reading unknown. When the store reports a change to a linked key, Connect drops its readings and ignores replies to requests started before the change. A change outside Connect that the store does not announce can leave an old reading visible. The private `connect::limits::on-changed` event tells an open page to refresh after a refusal and carries no request data.
+
+A service worker named for its service can use `sendForLimits` on a request it already makes. Save only the decoded numbers and times under the returned opaque scope. Answer `limitsContract(worker)` from that cache for Connect alone. A missing scope is normal with older versions of Connect. Set `connecting.plans_url` to a public HTTPS page comparing plans.
+
 ## Functions
 
 | Function | For |

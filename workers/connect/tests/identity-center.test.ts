@@ -12,6 +12,7 @@ import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
+import { listLimitsLive } from "../src/limits.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import { narrowedAtTokenWrite, removedAtTokenWrite } from "./account-races.ts";
@@ -412,6 +413,47 @@ test("the headers a signed request sent are the declared ones, lowercased", asyn
   assert.equal(stand.last.headers["mcp-session-id"], "s1");
   assert.equal(stand.last.verified, true);
 });
+
+test.each(["portal", "origin"])(
+  "a signed request reports the %s retry time without changing its failure",
+  async (where) => {
+    const { aws, run, stand } = await setUp();
+    const portal = where === "portal";
+    const exit = await run(
+      Effect.gen(function* rateLimited() {
+        yield* signIn(aws);
+        const reply = yield* requestLive
+          .handler({
+            method: "GET",
+            path: "/throttled",
+            service: "aws",
+            sign: {
+              account_id: "123456789012",
+              origin: "mcp",
+              role: portal ? "Throttled" : "ReadOnly",
+              wait_seconds: 5,
+            },
+          })
+          .pipe(Effect.exit);
+        if (portal) {
+          assert.equal(failure(reply)._tag, "ServiceUnavailable");
+        } else {
+          assert.ok(Exit.isSuccess(reply));
+          assert.equal(reply.value.status, 429);
+        }
+        return yield* listLimitsLive.handler({});
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const [entry] = exit.value.accounts;
+    assert.ok(entry?.refused_at !== undefined);
+    assert.equal(entry.account, "work");
+    assert.equal(entry.service, "aws");
+    assert.equal(entry.retry_at, entry.refused_at + 90_000);
+    assert.equal(stand.roleAsks.length, 1);
+    assert.equal(stand.last.verified, !portal);
+  }
+);
 
 test("a role the portal refuses is a 403 answer, and an undeclared header is refused before anything goes", async () => {
   const { aws, run, stand } = await setUp();

@@ -15,6 +15,7 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { requestRefused } from "./failures.ts";
+import { observeAnswer } from "./limits.ts";
 import { shownTemplate } from "./path-template.ts";
 import { wrongDoor } from "./secret-answers.ts";
 import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
@@ -87,6 +88,7 @@ export const requestExactLive = implement(requestExact, (input) =>
     if (response.status >= 300 && response.status < 400) {
       return yield* refuse("redirect");
     }
+    yield* observeAnswer(record, service.id, response, false);
     log.set({ connect: { status: response.status } });
     return {
       body: response.body,

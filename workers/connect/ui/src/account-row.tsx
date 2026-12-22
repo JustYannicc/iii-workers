@@ -12,6 +12,7 @@ import { AccountLabels, AccountServices } from "./account-services.tsx";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
 import { declaredAccountLine } from "./declared.ts";
+import { AccountLimits } from "./limits.tsx";
 import { QUIET, accountLook, accountTitle, reconnectPlace } from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
@@ -164,6 +165,7 @@ export const AccountItem = ({
         )}
         <AccountLabels row={row} suite={suite} />
         <AccountServices row={row} suite={suite} />
+        <AccountLimits row={row} suite={suite} />
         {row.details.length > 0 && (
           <p className={QUIET}>
             {row.details

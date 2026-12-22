@@ -4,7 +4,7 @@
 // one page as text is the reader's (reader::read), not this worker's.
 import { Id } from "connect/service";
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect/contract";
+import { defineFunction, limitsContract } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 
@@ -326,3 +326,5 @@ export const getCredits = defineFunction({
   }),
   readOnly: true,
 });
+
+export const limits = limitsContract("firecrawl");

@@ -17,6 +17,8 @@ import { onTestFinished, test } from "vitest";
 import { findAccount } from "../src/accounts.ts";
 import { sendAs, whoIs } from "../src/api.ts";
 import { checkAccount } from "../src/check.ts";
+import { requestExactLive } from "../src/exact-account.ts";
+import { listLimitsLive } from "../src/limits.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -226,6 +228,68 @@ test("a direct identity 401 renews once, but a redirect on the second check ends
     checks,
     provider.headers.slice(-2).map((headers) => headers.authorization)
   );
+});
+
+const limited = () =>
+  Response.json({}, { status: 429, headers: { "Retry-After": "90" } });
+
+test.each(["scheduled", "confirmation"])(
+  "a rate refusal on a %s identity check keeps the account and reports the retry",
+  async (kind) => {
+    const { close, run } = open(makeWorld());
+    onTestFinished(close);
+    const exit = await run(
+      Effect.gen(function* limitedCheck() {
+        yield* connect(provider, "main", service);
+        if (kind === "scheduled") {
+          const record = yield* findAccount("tasks", "main");
+          assert.equal(
+            yield* checkAccount(service, record).pipe(answering(limited)),
+            "unreachable"
+          );
+        } else {
+          assert.deepEqual(yield* request.pipe(answering(limited)), unchanged);
+        }
+        assert.equal((yield* findAccount("tasks", "main")).status, "connected");
+        return yield* listLimitsLive.handler({});
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const [entry] = exit.value.accounts;
+    assert.ok(entry?.refused_at !== undefined);
+    assert.equal(entry.retry_at, entry.refused_at + 90_000);
+  }
+);
+
+test("an exact request records a rate refusal without returning an account or cache label", async () => {
+  const { close, run } = open(makeWorld());
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* exactLimit() {
+      yield* connect(provider, "main", service);
+      const { account_id } = yield* findAccount("tasks", "main");
+      assert.ok(account_id !== undefined);
+      const answer = yield* requestExactLive
+        .handler({
+          service: service.id,
+          path: "/api/me",
+          account: {
+            account_id,
+            follow_redirects: false,
+            host: address("/api/me").host,
+          },
+        })
+        .pipe(answering(limited));
+      assert.equal(answer.status, 429);
+      assert.equal("account" in answer, false);
+      assert.equal("limit_scope" in answer, false);
+      return yield* listLimitsLive.handler({});
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [entry] = exit.value.accounts;
+  assert.ok(entry?.refused_at !== undefined);
+  assert.equal(entry.retry_at, entry.refused_at + 90_000);
 });
 
 const forbidden = () => Response.json({ error: "denied" }, { status: 403 });
