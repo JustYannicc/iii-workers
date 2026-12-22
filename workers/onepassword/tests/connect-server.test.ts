@@ -16,6 +16,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { constVoid } from "effect/Function";
 import type { WideEvent } from "evlog";
 import type { IIIWorker } from "iii-effect";
 import { call, defineFunction, serve, testLayer } from "iii-effect";
@@ -388,6 +389,42 @@ test("an item whose caller is cut off is discarded, and said when the worker sto
   saysLeft(event);
 });
 
+test("an item whose caller is cut off while it is being made is removed", async () => {
+  const server = await started();
+  const said = cleanUp();
+  const arrived = Promise.withResolvers<undefined>();
+  const answer = Promise.withResolvers<undefined>();
+  server.state.beforeAnswer = async ({ method }) => {
+    if (method === "POST") {
+      arrived.resolve(undefined);
+      await answer.promise;
+    }
+  };
+  const event = ok(
+    await using(
+      server.host,
+      (store) =>
+        Effect.gen(function* cutOffDuringPost() {
+          const creating = yield* Effect.forkChild(store.create(secret("A")));
+          yield* Effect.promise(async () => {
+            await arrived.promise;
+          });
+          // Asked to stop before the server has answered, so before the item's id is known.
+          const stopping = yield* Effect.forkChild(Fiber.interrupt(creating), {
+            startImmediately: true,
+          });
+          answer.resolve(undefined);
+          yield* Fiber.join(stopping);
+          return yield* said.ended;
+        }),
+      { log: said.layer }
+    )
+  );
+  assert.equal(event.outcome, "success");
+  assert.equal(server.items.size, 1);
+  assert.ok([...server.items.values()].every(({ deleted }) => deleted));
+});
+
 test("an item whose caller is cut off is removed though it reads back", async () => {
   const server = await started({ behind: 1_000_000 });
   const said = cleanUp();
@@ -509,6 +546,21 @@ test("a create whose turn comes too late is not sent, so it leaves nothing", asy
     "other",
   ]);
   assert.equal(server.arrived.length, 1);
+});
+
+test("a put whose caller took too long to look up is not sent", async () => {
+  const server = await started();
+  const passes = passingTime();
+  const { answer } = await worker(
+    { OP_CONNECT_HOST: server.host, OP_CONNECT_TOKEN: TOKEN },
+    call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE }),
+    () => {
+      passes(TIMES.create - TIMES.least + 1);
+    }
+  );
+  assert.ok("error" in answer);
+  assert.equal(answer.error.code, "ONEPASSWORD_UNAVAILABLE");
+  assert.equal(server.items.size, 0);
 });
 
 test("a put whose vault lookup took too long is not sent", async () => {
@@ -712,7 +764,8 @@ test("only an origin over https, or over http to this machine, is an address", (
 /** The worker's own functions over the store its environment chooses. */
 const worker = async <A, E>(
   values: Readonly<Record<string, string>>,
-  effect: Effect.Effect<A, E, IIIWorker>
+  effect: Effect.Effect<A, E, IIIWorker>,
+  onCallerLookup: () => void = constVoid
 ) => {
   const events: WideEvent[] = [];
   const layer = serve(putLive, getLive, itemsLive, removeLive, statusLive).pipe(
@@ -728,6 +781,7 @@ const worker = async <A, E>(
         caller: { worker: "iii-cli:call" },
         intercept: ({ functionId }, proceed) => {
           if (functionId === "engine::workers::list") {
+            onCallerLookup();
             return Effect.succeed({
               workers: [{ id: SECRETS, name: "secrets", namespace: "default" }],
             });

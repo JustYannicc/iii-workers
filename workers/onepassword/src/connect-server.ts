@@ -139,7 +139,7 @@ interface Server {
 
 /** One wide event of its own: the create it follows has answered by then. */
 const cleanUpEvent = asUnit("onepassword::secrets::put#clean-up", {
-  secret: { op: "clean-up" },
+  backend: { op: "clean-up" },
 });
 const leftBehind = Effect.logWarning(
   "an item was made but its create was refused or cut short, and it could not be confirmed as removed: onepassword::items lists it if it is still there"

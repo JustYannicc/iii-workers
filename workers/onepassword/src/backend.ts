@@ -158,7 +158,7 @@ const answer = <A, R>(
 ) =>
   Effect.gen(function* backendCall() {
     const log = yield* EvlogLogger;
-    log.set({ secret: { op } });
+    log.set({ backend: { op } });
     const callers = yield* Callers;
     const caller = yield* callers
       .nameOf(callerId)
@@ -172,7 +172,7 @@ const answer = <A, R>(
       Effect.gen(function* refuse() {
         const reply = yield* refusal(problem);
         const log = yield* EvlogLogger;
-        log.set({ secret: { code: reply.error.code } });
+        log.set({ backend: { code: reply.error.code } });
         return reply;
       })
     )
@@ -199,7 +199,7 @@ export const putLive = implement(put, (input) =>
             vaultId: vault.id,
           })
           .pipe(Effect.mapError(refusedBy("vault_not_found")));
-        log.set({ secret: { created: true } });
+        log.set({ backend: { created: true } });
         const reference = referenceTo(vault.id, item);
         if (probeNames.has(input.name)) {
           probeItems.add(reference);
@@ -224,7 +224,7 @@ export const getLive = implement(get, (input) =>
         onSome: Effect.succeed,
       });
       const log = yield* EvlogLogger;
-      log.set({ secret: { read: true } });
+      log.set({ backend: { read: true } });
       return { value: Redacted.value(value) };
     })
   )
@@ -260,7 +260,7 @@ export const removeLive = implement(remove, (input) =>
             Effect.mapError(refusedBy("secret_not_found"))
           )
         : false;
-      log.set({ secret: { deleted } });
+      log.set({ backend: { deleted } });
       if (probeNames.has(input.name) && deleted) {
         probeItems.delete(input.reference.trim());
       }
