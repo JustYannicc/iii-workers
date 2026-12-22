@@ -375,6 +375,10 @@ test("a call asking for more pages than the setting allows sends nothing, and on
         result._tag === "Failure" && result.failure instanceof TooManyPages,
         over
       );
+      if (result._tag === "Failure" && result.failure instanceof TooManyPages) {
+        assert.equal(result.failure.most, 3);
+        assert.match(result.failure.how, /split the pages/u);
+      }
     }
     assert.equal(sent.length, over ? 0 : 2);
   }
