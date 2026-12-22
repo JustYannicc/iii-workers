@@ -114,6 +114,9 @@ export const responseId = (event: Message, response: Message | undefined) =>
   identifier(event.response_id) ??
   identifier(object(event.error)?.response_id);
 
+export const isPreparation = (id: string, response: Message | undefined) =>
+  id.startsWith("resp_prewarm_") || response?.generate === false;
+
 // The proxy can echo an unrelated interruption target on HTTP fallback.
 // An unmeasured rejection cannot reserve that ID or consume a queued create.
 export const unmatchedEnding = (ending: Ending | undefined, event: Message) =>

@@ -35,7 +35,8 @@ interface ClientEvent {
   key: string | undefined;
   kind: Kind;
   control?: "interrupt" | "steer" | "session" | "other";
-  late?: boolean;
+  target?: string;
+  fallback?: string;
 }
 
 const kindOf = (message: Message): Kind => {
@@ -61,13 +62,24 @@ const controlOf = (message: Message) => {
 // Native responses often omit the client event ID. In that case only a
 // homogeneous set of pending requests identifies the kind of the next reply.
 // Never assign a mixed batch to responses by the order of completion.
-export const clientEvents = () => {
+export const clientEvents = (finished: (key: string) => boolean) => {
+  // After an HTTP interrupt the original ID can still report usage,
+  // but is no longer a candidate for an anonymous refusal.
+  const live = new Set<string>();
+  const observed = (key: string) => {
+    live.add(key);
+  };
+  const ended = (key: string) => {
+    live.delete(key);
+  };
   const pending: ClientEvent[] = [];
   const active = new Set<ClientEvent>();
   // An accepted steer may start a generation before queued creates.
   let successor = false;
   const controlAnswered = (kind?: ClientEvent["control"]) => {
-    const index = pending.findIndex(
+    // HTTP fallback grants the first interrupt and refuses a competing
+    // one immediately, before echoing the first target.
+    const index = pending.findLastIndex(
       (item) => item.kind === "control" && (!kind || item.control === kind)
     );
     if (index === -1) {
@@ -76,11 +88,22 @@ export const clientEvents = () => {
     pending.splice(index, 1);
     return true;
   };
+  const interrupted = (key: string, unmatched: boolean) => {
+    const index = pending.findIndex((item) => item.target === key);
+    if (index === -1) {
+      return;
+    }
+    const [control] = pending.splice(index, 1);
+    if (unmatched && control?.fallback !== undefined) {
+      live.delete(control.fallback);
+    }
+  };
   // A late interrupt can get an immediate 400 or succeed silently. Once
   // the next request gets a reply it cannot own any more refusals.
   const expireLateInterrupts = () => {
     for (let index = pending.length - 1; index >= 0; index -= 1) {
-      if (pending[index]?.late === true) {
+      const target = pending[index]?.target;
+      if (target !== undefined && finished(target)) {
         pending.splice(index, 1);
       }
     }
@@ -91,7 +114,7 @@ export const clientEvents = () => {
   let overflow = 0;
   let overflowPreparation = false;
 
-  const sent = (message: Message, lateInterrupt: boolean) => {
+  const sent = (message: Message, target: string | undefined) => {
     const key = keyOf(message.event_id);
     const kind = kindOf(message);
     if (pending.length >= MAX_CLIENT_EVENTS) {
@@ -104,7 +127,13 @@ export const clientEvents = () => {
     const entry: ClientEvent = { key, kind };
     if (kind === "control") {
       entry.control = controlOf(message);
-      entry.late = lateInterrupt;
+      if (target !== undefined) {
+        entry.target = target;
+        const sole = live.size === 1 ? live.values().next().value : undefined;
+        if (sole !== undefined && sole !== target) {
+          entry.fallback = sole;
+        }
+      }
     }
     if (key !== undefined) {
       for (const item of [...pending, ...active]) {
@@ -190,11 +219,7 @@ export const clientEvents = () => {
     };
   };
 
-  const refused = (
-    event: Message,
-    error: Message | undefined,
-    idle: boolean
-  ) => {
+  const refused = (event: Message, error: Message | undefined) => {
     const key = keyOf(error?.event_id) ?? keyOf(event.event_id);
     if (key === undefined) {
       // Interrupts and session changes can be rejected before buffered
@@ -203,7 +228,13 @@ export const clientEvents = () => {
         event.status !== 429 && event.status !== 503 && controlAnswered();
       const requests = pending.filter((item) => item.kind !== "control");
       const [only] = requests;
-      if (idle && !control && only && requests.length === 1 && overflow === 0) {
+      if (
+        live.size === 0 &&
+        !control &&
+        only &&
+        requests.length === 1 &&
+        overflow === 0
+      ) {
         pending.splice(pending.indexOf(only), 1);
         expireLateInterrupts();
       }
@@ -227,5 +258,15 @@ export const clientEvents = () => {
       overflowPreparation = true;
     }
   };
-  return { sent, link, refused, restorePreparation, steered, controlAnswered };
+  return {
+    sent,
+    link,
+    refused,
+    restorePreparation,
+    steered,
+    controlAnswered,
+    interrupted,
+    observed,
+    ended,
+  };
 };

@@ -12,6 +12,7 @@ import {
   read,
   identifier,
   responseId,
+  isPreparation,
   unmatchedEnding,
   object,
   responseEnding,
@@ -88,7 +89,7 @@ export const socketTurns = (
   // Only the proxy opens a response. A measured replay can fill in a missing reading once.
   const open = new Map<string, ResponseRecord>();
   const finished = history(instance);
-  const clients = clientEvents();
+  const clients = clientEvents((key) => finished.lookup(key) !== undefined);
 
   const finish = (
     responseKey: string,
@@ -97,6 +98,7 @@ export const socketTurns = (
     ending?: Ending
   ) => {
     open.delete(responseKey);
+    clients.ended(responseKey);
     current.release?.();
     const tokens = combineUsage(current.tokens, ending?.tokens);
     // An automatic successor after steering can arrive before the client's
@@ -147,7 +149,7 @@ export const socketTurns = (
         : undefined;
     clients.sent(
       message,
-      target !== undefined && finished.lookup(fingerprint(target)) !== undefined
+      target === undefined ? undefined : fingerprint(target)
     );
     return true;
   };
@@ -189,8 +191,7 @@ export const socketTurns = (
     const status = Schema.is(Schema.Int)(event.status)
       ? event.status
       : undefined;
-    const matched =
-      !namedResponse && clients.refused(event, error, open.size === 0);
+    const matched = !namedResponse && clients.refused(event, error);
     socketError({
       instance,
       attribution: matched ? "client-event" : "unattributed",
@@ -256,9 +257,6 @@ export const socketTurns = (
     }
     const response = object(event.response);
     const ending = responseEnding(event);
-    if (ending?.interrupted === true) {
-      clients.controlAnswered("interrupt");
-    }
     const id = responseId(event, response);
     if (id === undefined) {
       if (ending?.failed === true) {
@@ -269,11 +267,13 @@ export const socketTurns = (
     const key = fingerprint(id);
     const known = finished.lookup(key);
     const current = open.get(key);
+    if (ending?.interrupted === true) {
+      clients.interrupted(key, !current && !ending.tokens);
+    }
     if (duplicate(known, current, event)) {
       return;
     }
-    const prewarm =
-      id.startsWith("resp_prewarm_") || response?.generate === false;
+    const prewarm = isPreparation(id, response);
     if (!current && !prewarm && unmatchedEnding(ending, event)) {
       if (event.status === 429) {
         refused(event, true);
@@ -291,6 +291,7 @@ export const socketTurns = (
       end(key, opened, event, ending);
       return;
     }
+    clients.observed(key);
     const usage = responseUsage(event);
     if (usage) {
       opened.tokens = combineUsage(opened.tokens, usage);
