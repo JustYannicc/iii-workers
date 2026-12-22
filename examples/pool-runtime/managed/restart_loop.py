@@ -34,7 +34,7 @@ def successor(driver, run, stopping, recovery):
     ordinal = run.launch_ordinal + 1
     task = files.sibling(ordinal)
     child = DockerTask(driver.base, driver.inputs, task, driver.pool, driver.drain_ms,
-                       driver.sampling, driver.snapshot_only)
+                       driver.sampling, driver.snapshot_only, release_backend=driver.release_backend)
     child.run_files = files
     child.observer = driver.observer
     child.probe_stop = stopping
