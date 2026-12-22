@@ -11,6 +11,7 @@ import { checkAll, retryChecks } from "../src/check.ts";
 import { checksFinished } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
+import { keeperStatusLive } from "../src/keeper.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { say, sayingOf } from "../src/said.ts";
 import { TokenStore } from "../src/token-store.ts";
@@ -79,42 +80,71 @@ test("a missed daily check keeps the last result and retries after one minute, t
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
-test("a successful read wakes the running worker and tells the open page once", async () => {
-  const finished = Effect.runSync(Deferred.make<undefined>());
-  let notices = 0;
-  const { world, run } = setup(({ functionId }, proceed) => {
-    if (functionId !== checksFinished.id) {
-      return proceed;
-    }
-    notices += 1;
-    return Deferred.succeed(finished, undefined).pipe(Effect.as({}));
-  });
-  const exit = await run(
-    Effect.gen(function* resumed() {
-      yield* linked;
-      yield* Effect.forkScoped(retryMissedChecks, { startImmediately: true });
-      world.readsDown = true;
-      assert.deepEqual((yield* checkAll(true)).unreachable, [
-        "search:reader-example-com",
-      ]);
-      const calls = provider.apiCalls.length;
-      world.readsDown = false;
-      const store = yield* TokenStore;
-      world.secrets.set("OTHER", "synthetic");
-      yield* store.read("OTHER");
-      yield* store.read("ANOTHER");
-      yield* Deferred.await(finished);
-      const [row] = (yield* listAccountsLive.handler({})).accounts;
-      assert.ok(row);
-      assert.equal(row.check_pending, undefined);
-      assert.equal(row.last_error, undefined);
-      assert.equal(provider.apiCalls.length - calls, 1);
-      assert.equal(notices, 1);
-      assert.equal(world.events.length, 1, "no second sign-in announcement");
-    }).pipe(Effect.scoped)
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-});
+test.each(["a successful read", "a fresh vault check"])(
+  "%s wakes the running worker and tells the open page once",
+  async (signal) => {
+    const finished = Effect.runSync(Deferred.make<undefined>());
+    let notices = 0;
+    const { world, run } = setup(({ functionId }, proceed) => {
+      if (functionId === "configuration::list") {
+        return Effect.succeed({ configurations: [{ id: "secrets" }] });
+      }
+      if (functionId === "configuration::get") {
+        return Effect.succeed({
+          id: "secrets",
+          value: { backend: { provider: "worker", worker: "onepassword" } },
+        });
+      }
+      if (functionId === "secrets::list") {
+        return Effect.succeed({ secrets: [] });
+      }
+      if (functionId === "onepassword::status") {
+        return Effect.succeed({
+          reason: "ok",
+          reachable: true,
+          token: true,
+          vault: true,
+        });
+      }
+      if (functionId !== checksFinished.id) {
+        return proceed;
+      }
+      notices += 1;
+      return Deferred.succeed(finished, undefined).pipe(Effect.as({}));
+    });
+    const exit = await run(
+      Effect.gen(function* resumed() {
+        yield* linked;
+        yield* Effect.forkScoped(retryMissedChecks, { startImmediately: true });
+        world.readsDown = true;
+        assert.deepEqual((yield* checkAll(true)).unreachable, [
+          "search:reader-example-com",
+        ]);
+        const calls = provider.apiCalls.length;
+        world.readsDown = false;
+        if (signal === "a fresh vault check") {
+          const status = yield* keeperStatusLive.handler({ fresh: true });
+          assert.equal(status.keeper, "onepassword");
+          assert.equal(status.state, "working");
+        } else {
+          const store = yield* TokenStore;
+          world.secrets.set("OTHER", "synthetic");
+          yield* store.read("OTHER");
+          yield* store.read("OTHER");
+        }
+        yield* Deferred.await(finished);
+        const [row] = (yield* listAccountsLive.handler({})).accounts;
+        assert.ok(row);
+        assert.equal(row.check_pending, undefined);
+        assert.equal(row.last_error, undefined);
+        assert.equal(provider.apiCalls.length - calls, 1);
+        assert.equal(notices, 1);
+        assert.equal(world.events.length, 1, "no second sign-in announcement");
+      }).pipe(Effect.scoped)
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  }
+);
 
 test("a restart and recovery together clear an older store error only once", async () => {
   const { world, run } = setup();
