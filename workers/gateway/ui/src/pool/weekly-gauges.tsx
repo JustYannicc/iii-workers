@@ -51,7 +51,7 @@ const reading = (share: number) => {
   if (percent === 0) {
     return {
       dial: { percent, reserve, tone: "short" },
-      status: "Empty",
+      status: "Weekly limit used up",
     } as const;
   }
   if (Math.abs(percent - reserve) < Number.EPSILON * 100) {
@@ -93,10 +93,6 @@ export const WeeklyGauges = ({
       <div className="gateway-ui-section-head">
         <h2>Weekly quota remaining</h2>
       </div>
-      <p className="pool-caption">
-        Average weekly share left across serving accounts. The mark shows the
-        reserve.
-      </p>
       <ul className="pool-gauge-list">
         {view.providers.map(({ id }) => {
           const active = view.accounts.filter(
@@ -133,26 +129,45 @@ export const WeeklyGauges = ({
               <GaugeCard
                 key={id}
                 {...shared}
-                label="No complete weekly reading"
+                status="Reading unavailable"
+                details={[
+                  {
+                    label: "Weekly share left",
+                    value: "No complete weekly reading",
+                  },
+                ]}
               />
             );
           }
           const verdict = rows?.find((row) => row.lab === id)?.verdict;
           const warning =
             verdict?.tone === "warn" && weekly.share > 0 ? verdict : undefined;
+          const { dial, status } = reading(weekly.share);
+          const details = [
+            {
+              label: "Weekly share left",
+              value: "Average across serving accounts",
+            },
+            { label: "Reserve", value: `${reserve}% · ${status}` },
+          ];
+          if (warning) {
+            details.push({ label: warning.chip, value: warning.text });
+          }
+          if (weekly.readAt !== null) {
+            details.push({
+              label: "Oldest reading",
+              value: formatMoment(weekly.readAt),
+            });
+          }
           return (
             <GaugeCard
               key={id}
               {...shared}
-              {...reading(weekly.share)}
-              warning={warning?.chip}
-              label={`Weekly share left · ${reserve}% reserve`}
-            >
-              {warning && <div>{warning.text}</div>}
-              {weekly.readAt !== null && (
-                <div>Oldest reading {formatMoment(weekly.readAt)}</div>
-              )}
-            </GaugeCard>
+              dial={{ ...dial, accounts: weekly.of }}
+              status={warning?.chip ?? status}
+              statusTone={warning ? "warn" : dial.tone}
+              details={details}
+            />
           );
         })}
       </ul>

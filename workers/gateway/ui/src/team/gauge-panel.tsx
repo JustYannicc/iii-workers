@@ -97,45 +97,86 @@ export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
   const shared = { name, onOpen: openForecast, link: "View forecast" };
   const end = expires(row);
   if (end !== null && now >= end) {
-    return <GaugeCard {...shared} label="Reading expired" />;
+    return <GaugeCard {...shared} status="Reading expired" />;
   }
   if (row.observedAt !== null && row.observedAt > now) {
-    return <GaugeCard {...shared} label="Reading unavailable" />;
+    return <GaugeCard {...shared} status="Reading unavailable" />;
   }
   if (!("sparePercent" in row)) {
-    return <GaugeCard {...shared} label={missing(row)} />;
+    const label = missing(row);
+    if (row.state === "unavailable") {
+      return (
+        <GaugeCard
+          {...shared}
+          status="Reading unavailable"
+          details={[{ label: "Reason", value: label }]}
+        />
+      );
+    }
+    if (row.state === "learning") {
+      return (
+        <GaugeCard
+          {...shared}
+          status="Learning"
+          details={[{ label: "History", value: label }]}
+        />
+      );
+    }
+    return <GaugeCard {...shared} status={label} />;
   }
   if ((row.weeks === 4) !== (row.state === "ready")) {
-    return <GaugeCard {...shared} label="Reading unavailable" />;
+    return <GaugeCard {...shared} status="Reading unavailable" />;
   }
   const covered = row.relation === "above" ? "good" : "warn";
   const tone = row.additionalAtZero > 0 ? "short" : covered;
+  const binding = limit(row);
+  const details = [
+    {
+      label: "Projected spare",
+      value: `${row.sparePercent}% · ${relation(row)}`,
+    },
+    {
+      label: `With ${row.reservePercent}% reserve`,
+      value:
+        row.additional === 0
+          ? "No extra accounts"
+          : `${plural(row.additional, "more account", "more accounts")} needed`,
+    },
+    {
+      label: "Without reserve",
+      value:
+        row.additionalAtZero > 0
+          ? `${plural(row.additionalAtZero, "more account", "more accounts")} without reserve`
+          : "No extra accounts",
+    },
+    {
+      label: "History",
+      value: `${row.state === "limited" ? "Limited history · " : ""}${row.weeks} weeks`,
+    },
+  ];
+  if (binding !== null) {
+    details.push({ label: "Limit", value: binding });
+  }
+  details.push(
+    { label: "Read", value: formatMoment(row.observedAt) },
+    {
+      label: "Scale",
+      value:
+        "Past demand for current members. Each red tick adds one account, up to four. The mark shows the reserve.",
+    }
+  );
   return (
     <GaugeCard
       {...shared}
-      label={relation(row)}
       status={status(row)}
-      dial={{ percent: row.sparePercent, reserve: row.reservePercent, tone }}
-    >
-      <div>
-        {row.reservePercent}% reserve ·{" "}
-        {row.additional === 0
-          ? "No extra accounts"
-          : `${plural(row.additional, "more account", "more accounts")} needed`}
-      </div>
-      {row.additionalAtZero > 0 && (
-        <div>
-          {plural(row.additionalAtZero, "more account", "more accounts")}{" "}
-          without reserve
-        </div>
-      )}
-      <div>
-        {row.state === "limited" ? "Limited history · " : ""}
-        {row.weeks} weeks
-      </div>
-      <div>{limit(row)}</div>
-      <div>Read {formatMoment(row.observedAt)}</div>
-    </GaugeCard>
+      dial={{
+        percent: row.sparePercent,
+        reserve: row.reservePercent,
+        additionalAtZero: row.additionalAtZero,
+        tone,
+      }}
+      details={details}
+    />
   );
 };
 
@@ -178,18 +219,11 @@ export const GaugePanel = () => {
               : "No provider readings yet."}
           </p>
         ) : (
-          <>
-            <p className="pool-caption">
-              The needle shows how much quota past demand would leave for the
-              people enrolled now. The mark shows the reserve. Red means demand
-              exceeds capacity even without a reserve.
-            </p>
-            <ul className="pool-gauge-list">
-              {rows.map((row) => (
-                <ProviderGauge row={row} now={now} key={row.provider} />
-              ))}
-            </ul>
-          </>
+          <ul className="pool-gauge-list">
+            {rows.map((row) => (
+              <ProviderGauge row={row} now={now} key={row.provider} />
+            ))}
+          </ul>
         ))}
     </section>
   );

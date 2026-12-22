@@ -1,7 +1,8 @@
 [data-iii-ui="gateway"] .pool-gauge-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 154px), 1fr));
+  gap: 10px;
+  align-items: start;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -10,8 +11,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 16px;
+  gap: 4px;
+  padding: 12px 8px 6px;
   border: 1px solid var(--pool-border);
   border-radius: var(--radius-pool-lg);
   text-align: center;
@@ -24,15 +25,15 @@
 }
 [data-iii-ui="gateway"] .pool-gauge-face {
   width: min(100%, 152px);
-  margin-top: 6px;
+  margin: 2px 0;
 }
 [data-iii-ui="gateway"] .pool-gauge-face svg {
   display: block;
   width: 100%;
 }
-[data-iii-ui="gateway"] .pool-gauge-scale {
-  display: flex;
-  justify-content: space-between;
+[data-iii-ui="gateway"] .pool-gauge-tick {
+  stroke: var(--pool-fg);
+  stroke-width: 2;
 }
 [data-iii-ui="gateway"] .pool-gauge-track {
   stroke: var(--pool-border);
@@ -83,7 +84,33 @@
 [data-iii-ui="gateway"] .pool-gauge-status[data-tone="short"] {
   color: var(--pool-danger);
 }
-[data-iii-ui="gateway"] .pool-gauge .gateway-ui-link {
-  margin-top: auto;
-  padding-top: 6px;
+[data-iii-ui="gateway"] .pool-gauge-value[data-short="true"] {
+  font-size: 17px;
+  line-height: 24px;
+}
+[data-iii-ui="gateway"] .pool-gauge-details {
+  width: 100%;
+}
+[data-iii-ui="gateway"] .pool-gauge-details summary {
+  cursor: pointer;
+  padding: 6px;
+  color: var(--pool-fg);
+}
+[data-iii-ui="gateway"] .pool-gauge-details .gateway-ui-link {
+  margin: 8px 0;
+}
+[data-iii-ui="gateway"] .pool-gauge-details dl {
+  text-align: left;
+  margin: 0;
+}
+[data-iii-ui="gateway"] .pool-gauge-details dl > div {
+  padding: 6px 4px;
+  border-top: 1px solid var(--pool-border);
+}
+[data-iii-ui="gateway"] .pool-gauge-details dt {
+  color: var(--pool-fg);
+  font-weight: 600;
+}
+[data-iii-ui="gateway"] .pool-gauge-details dd {
+  margin: 0;
 }
