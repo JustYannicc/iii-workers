@@ -252,17 +252,23 @@ func (u *usageWindows) unfamiliar(raw json.RawMessage) {
 	u.notice()
 	var value any
 	if json.Unmarshal(raw, &value) == nil {
-		u.checkExtra(value)
+		u.checkExtra(value, "")
 	}
 }
 
-func (u *usageWindows) checkExtra(value any) {
+func (u *usageWindows) checkExtra(value any, inherited string) {
 	switch entry := value.(type) {
 	case []any:
 		for _, row := range entry {
-			u.checkExtra(row)
+			u.checkExtra(row, inherited)
 		}
 	case map[string]any:
+		if raw, ok := entry["scope"]; ok {
+			scope, _ := raw.(map[string]any)
+			model, _ := scope["model"].(map[string]any)
+			label, _ := model["display_name"].(string)
+			inherited = claudeModelScope(label)
+		}
 		// A future metadata field may use a different type. Only explicit
 		// evidence of exhaustion should disqualify the account.
 		percent, _ := entry["percent"].(float64)
@@ -270,10 +276,11 @@ func (u *usageWindows) checkExtra(value any) {
 		usedPercent, _ := entry["used_percent"].(float64)
 		remaining, hasRemaining := entry["remaining"].(float64)
 		if max(percent, used, usedPercent) >= 100 || entry["limit_reached"] == true || entry["exhausted"] == true || entry["allowed"] == false || hasRemaining && remaining <= 0 {
-			scope, _ := entry["scope"].(map[string]any)
-			model, _ := scope["model"].(map[string]any)
-			label, _ := model["display_name"].(string)
-			u.blocked.refuse(claudeModelScope(label))
+			u.blocked.refuse(inherited)
+			return
+		}
+		for _, child := range entry {
+			u.checkExtra(child, inherited)
 		}
 	}
 }
