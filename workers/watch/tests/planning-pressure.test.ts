@@ -98,3 +98,14 @@ test("qualified sizes stay quiet, fast oversized pools earn only their observed 
     "At this size, the pool’s history may stop fitting in Watch. Reduce accounts or quota windows."
   );
 });
+
+test("alternating across the forecast boundary cannot switch advice on and off", () => {
+  const { sample } = fixture();
+  for (const [i, windows] of [95, 94, 95, 94, 95, 94].entries()) {
+    assert.equal(sample(i, windows)(9000), size);
+  }
+  assert.equal(sample(6, 94)(9000, false), size);
+  assert.equal(sample(7, 94)(13_000), size);
+  assert.equal(sample(8, 94)(13_000), size);
+  assert.equal(sample(9, 94)(13_000), undefined);
+});
