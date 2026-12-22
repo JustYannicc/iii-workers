@@ -21,6 +21,7 @@ export const teamPanelsFor = (
   page: Mounted
 ): readonly (
   | "pool"
+  | "planning"
   | "gauges"
   | "health"
   | "weeks"
@@ -29,5 +30,14 @@ export const teamPanelsFor = (
   | "forecast"
 )[] =>
   page === "team"
-    ? ["pool", "gauges", "health", "weeks", "usage", "tools", "forecast"]
+    ? [
+        "pool",
+        "planning",
+        "gauges",
+        "health",
+        "weeks",
+        "usage",
+        "tools",
+        "forecast",
+      ]
     : [];
