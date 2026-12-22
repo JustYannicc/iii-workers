@@ -81,6 +81,7 @@ export type ProjectInput = typeof ProjectInput.Type;
 
 const Plan = Schema.Struct({
   ...MinimumFields,
+  limitingWeek: Schema.optionalKey(Schema.Literal("fable")),
   ...inventory,
   additional: amount,
   baseline: amount,

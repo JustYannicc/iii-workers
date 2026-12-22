@@ -76,6 +76,11 @@ export const published = (projection: Projection, minima = false) =>
                 minimumAccounts: plan.minimumAccounts,
               }),
             }),
+          ...(plan.provider === "claude" &&
+            plan.quality === "ready" &&
+            plan.limitingWeek === "fable" && {
+              limitingWeek: "fable" as const,
+            }),
           provider: plan.provider,
           paid: plan.paid,
           healthy: plan.healthy,

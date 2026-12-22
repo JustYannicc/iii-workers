@@ -65,6 +65,7 @@ export interface ProjectionWeek {
 }
 
 interface WindowScope {
+  readonly fableWeek?: true;
   readonly crossing?: string | undefined;
   readonly pool?: string | undefined;
   readonly shared?: boolean;
@@ -122,6 +123,7 @@ export interface ProjectionReplayRequest {
 }
 
 export interface ProjectionReplayResult {
+  readonly limitingWeek?: "fable";
   /** A larger inventory cannot repair this trial. */
   readonly blocked?: "shared" | "template" | "indivisible";
   readonly feasible: boolean;
@@ -144,6 +146,7 @@ export interface GrowthAssessment {
 }
 
 interface Forecast {
+  readonly limitingWeek?: "fable";
   readonly trend: ReturnType<typeof growthRate>;
   readonly baseline: number | null;
   readonly demand: number | null;
@@ -605,6 +608,7 @@ const projectionStage = (
       }
       return {
         ...minimum,
+        ...(forecast.limitingWeek && { limitingWeek: forecast.limitingWeek }),
         additional,
         baseline: forecast.baseline,
         bindingAt: forecast.bindingAt,
@@ -830,6 +834,7 @@ const projectedPeaks = (
       ]);
       const scaled: ProjectionReplayRequest["peaks"][number] = {
         window: peak.window,
+        ...(peak.fableWeek && { fableWeek: true as const }),
         shared,
         models: peak.models,
         pool: peak.pool,
@@ -990,6 +995,17 @@ const assessGrowth = (
   };
 };
 
+const initialForecast = (
+  forecast: Forecast,
+  initial: ProjectionReplayResult
+): Forecast => ({
+  ...forecast,
+  ...(initial.limitingWeek && { limitingWeek: initial.limitingWeek }),
+  weeklyGap: initial.weeklyGap,
+  peakGap: initial.peakGap,
+  bindingAt: initial.bindingAt,
+});
+
 const makeProviderPlan = (
   provider: ProjectionProvider,
   headcount: number,
@@ -1095,12 +1111,7 @@ const makeProviderPlan = (
     return {
       plan: {
         provider,
-        forecast: {
-          ...forecast,
-          weeklyGap: initial.weeklyGap,
-          peakGap: initial.peakGap,
-          bindingAt: initial.bindingAt,
-        },
+        forecast: initialForecast(forecast, initial),
         quality: "review",
         reason:
           sharedOnly || result.blocked === "shared"
@@ -1115,12 +1126,7 @@ const makeProviderPlan = (
   return {
     plan: {
       provider,
-      forecast: {
-        ...forecast,
-        weeklyGap: initial.weeklyGap,
-        peakGap: initial.peakGap,
-        bindingAt: initial.bindingAt,
-      },
+      forecast: initialForecast(forecast, initial),
       quality: "ready",
       reason: null,
       required: accountCount,

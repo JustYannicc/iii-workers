@@ -90,6 +90,33 @@ test("an operator declares topology independently of observation age and policy"
   );
 });
 
+test("the pinned Claude inventory counts Fable once even with several models", () => {
+  const claudeWindows = [
+    "five_hour",
+    "seven_day",
+    "seven_day_opus",
+    "seven_day_sonnet",
+    "seven_day_oauth_apps",
+    "seven_day_cowork",
+    "seven_day_fable",
+  ];
+  const models = ["claude-fable-5-2", "claude-sonnet-4-6"].map((model) => ({
+    model,
+    restricted: false,
+  }));
+  const entry = { ...account, provider: "claude", models, claudeWindows };
+  const parsed = decodeInventory({ ...value, accounts: [entry] });
+  assert.deepEqual(parsed.accounts, [entry]);
+  assert.throws(() =>
+    decodeInventory({
+      ...value,
+      accounts: [
+        { ...entry, claudeWindows: [...claudeWindows, "seven_day_fable"] },
+      ],
+    })
+  );
+});
+
 test("a changed restriction, account or window withholds the inventory", () => {
   const parsed = decodeInventory(value);
   const [first] = route.windows;

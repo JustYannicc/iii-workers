@@ -61,6 +61,9 @@ const weekUsage = (range: EpochRange, enrolledAt: (at: number) => number) => {
         peaks.push({
           window: key,
           weekly: counter.period === weeklyPeriod,
+          ...(counter.name === "seven_day_fable" && {
+            fableWeek: true as const,
+          }),
           at,
           cycleEnd: end,
           models: slot.models,

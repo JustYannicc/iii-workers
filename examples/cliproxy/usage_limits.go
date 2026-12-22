@@ -147,16 +147,6 @@ func (u *usageWindows) claude(data []byte) bool {
 	if raw := body["limits"]; raw != nil && !u.claudeLimits(raw) {
 		return false
 	}
-	// Keep the existing history layout until readers recognize this counter.
-	u.result = slices.DeleteFunc(u.result, func(w window) bool {
-		if w.Bucket != u.slot.Bucket+"-seven_day_fable" {
-			return false
-		}
-		if w.Remaining == 0 {
-			u.blocked.refuse("claude-fable")
-		}
-		return true
-	})
 	return common == 2
 }
 

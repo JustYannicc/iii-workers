@@ -80,6 +80,18 @@ const view: ForecastView = {
   ],
 };
 
+test("a Fable shortage names the limiting week without showing the measured gap", () => {
+  const [stage] = view.stages;
+  assert.ok(stage);
+  const row = provider("claude", "ready", 5, 2);
+  const model = forecastModel({
+    ...view,
+    stages: [{ ...stage, providers: [{ ...row, limitingWeek: "fable" }] }],
+  });
+  assert.match(model.rows[0]?.name ?? "", /Fable weekly limit/u);
+  assert.doesNotMatch(JSON.stringify(model), /13\.75|8765/u);
+});
+
 test("each provider's verdict for current enrolment uses the Enough section's chips", () => {
   assert.deepEqual(forecastVerdict(provider("codex", "ready", 3, 0)), {
     chip: "Covered",

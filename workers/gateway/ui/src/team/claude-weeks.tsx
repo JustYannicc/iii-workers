@@ -12,7 +12,15 @@ import type { DisplayFormat } from "../pool/moments.ts";
 import type { Panel } from "./fresh-read.ts";
 import { claudeWeeks } from "./panels-state.ts";
 
-const family = { opus: "Opus", sonnet: "Sonnet", both: "Opus and Sonnet" };
+const family = {
+  opus: "Opus",
+  sonnet: "Sonnet",
+  both: "Opus and Sonnet",
+  fable: "Fable",
+  opus_fable: "Opus and Fable",
+  sonnet_fable: "Sonnet and Fable",
+  all: "Opus, Sonnet and Fable",
+};
 const option: Record<WeekGroup["alternative"], string> = {
   opus: "Opus may still work as a last resort.",
   sonnet: "Sonnet may still work as a last resort.",

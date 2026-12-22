@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { ForecastReason } from "health-contract/forecast-view";
 import { GaugeView } from "health-contract/gauges";
 import { test } from "vitest";
 
+import { published } from "../src/capacity-forecast.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
 import { limit, refusal, session, week } from "../src/claude-inventory.ts";
 import { closingDebit } from "../src/claude-usage.ts";
@@ -15,7 +16,7 @@ import { projectCapacity } from "../src/projection.ts";
 import { minute, minutes, route, sample, start } from "./claude-data.ts";
 
 const now = start + 4 * week;
-const models = ["opus", "sonnet"];
+const models = ["claude-fable-5-2", "claude-sonnet-4-6"];
 // A hidden weekly debit in minute 10,080 is gone before sampling.
 // The uninterrupted five-hour counter still sees its own 320 points.
 const historyFor = (disabled?: string) => {
@@ -31,9 +32,10 @@ const historyFor = (disabled?: string) => {
       8 * (i % 300) + (inContinuingSession ? 320 : 0),
       spent,
       spent,
-      Math.floor(elapsed * 0.75),
+      Math.floor(elapsed / 4),
       Math.floor(elapsed / 3),
       0,
+      Math.floor(elapsed * 0.75),
     ];
     return sample(
       at,
@@ -80,7 +82,7 @@ const source: Evidence = {
   })),
 };
 
-test("four weeks of simultaneous family use size one account and debit the common week once", () => {
+test("four weeks with seven counters including Fable size one account and debit the common week once", () => {
   const prepared = prepareCapacity(source, [1], false);
   const [provider] = prepared.request.providers;
   assert.ok(provider);
@@ -100,6 +102,22 @@ test("four weeks of simultaneous family use size one account and debit the commo
   const [row] = view.providers;
   assert.ok(row?.state === "ready");
   assert.equal(row.sparePercent, 24);
+  assert.equal(row.window, "fable");
+  const tight = projectCapacity(
+    { ...prepared.request, reserve: 0.3 },
+    prepared.verify
+  );
+  const shortage = tight.stages[0]?.providers[0];
+  assert.equal(shortage?.required, 2);
+  assert.equal(shortage.weeklyGap, 0);
+  assert.equal(shortage.peakGap, 560);
+  assert.equal(shortage.limitingWeek, "fable");
+  const shown = Effect.runSync(published(tight)).stages[0]?.providers[0];
+  assert.equal(shown?.limitingWeek, "fable");
+  assert.equal(shown.peakGap, null);
+  assert.equal(shown.weeklyGap, null);
+  assert.equal(shown.bindingAt, null);
+  assert.equal(stages[1]?.providers[0]?.limitingWeek, undefined);
   assert.equal(row.additional, 0);
   assert.ok(!("accounts" in row));
 });
@@ -253,6 +271,8 @@ test.each(models)(
     const [gauge] = gaugeView(prepareCapacity(evidence, [], true)).providers;
     assert.ok(gauge?.state === "ready");
     assert.equal(gauge.sparePercent, 24);
+    // Ordinary selection still checks this counter when only Sonnet is healthy.
+    assert.equal(gauge.window, "fable");
   }
 );
 
@@ -286,7 +306,7 @@ test("a verified Claude family raises the rounded floor without exceeding exact 
     true
   );
   const lower = projectCapacity(request, verify, "only");
-  // Per person the common week rounds to 0.1 and Sonnet to 0.2.
+  // Per person the common week rounds to 0.1 and Fable to 0.2.
   assert.deepEqual(
     lower.stages.map((stage) => stage.providers[0]?.minimumAccounts),
     [undefined, 2, 5]

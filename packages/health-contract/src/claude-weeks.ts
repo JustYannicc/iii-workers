@@ -9,7 +9,15 @@ const time = Schema.Int.check(
 // as a persistent label for one account.
 const group = Schema.Struct({
   accounts,
-  blocked: Schema.Literals(["opus", "sonnet", "both"]),
+  blocked: Schema.Literals([
+    "opus",
+    "sonnet",
+    "both",
+    "fable",
+    "opus_fable",
+    "sonnet_fable",
+    "all",
+  ]),
   alternative: Schema.Literals([
     "opus",
     "sonnet",
@@ -24,7 +32,7 @@ const group = Schema.Struct({
 });
 const reset = Schema.Struct({
   accounts,
-  family: Schema.Literals(["opus", "sonnet"]),
+  family: Schema.Literals(["opus", "sonnet", "fable"]),
   at: Schema.NullOr(time),
 });
 export const ClaudeWeeksView = Schema.Struct({
@@ -46,17 +54,18 @@ export const ClaudeWeeksView = Schema.Struct({
     ) {
       return false;
     }
-    for (const family of ["opus", "sonnet"] as const) {
+    for (const family of ["opus", "sonnet", "fable"] as const) {
       const blocked = groups.filter(
-        (g) => g.blocked === family || g.blocked === "both"
+        (g) =>
+          g.blocked === "all" ||
+          (g.blocked === "both" && family !== "fable") ||
+          g.blocked.split("_").includes(family)
       );
       const times = resets.filter((r) => r.family === family);
       const reported = blocked.reduce((sum, g) => sum + g.accounts, 0);
       if (
         reported !== times.reduce((sum, r) => sum + r.accounts, 0) ||
-        blocked.some(
-          (g) => g.alternative === family || g.alternative === `${family}_other`
-        )
+        blocked.some((g) => g.alternative.split("_").includes(family))
       ) {
         return false;
       }

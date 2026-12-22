@@ -15,6 +15,7 @@ import { beforeEach, test, vi } from "vitest";
 
 import { aliases } from "../src/aliases.ts";
 import { predictWeek } from "../src/calibration.ts";
+import { weekReport } from "../src/claude-weeks-view.ts";
 import { capture, expire, initialize, readings } from "../src/collector.ts";
 import { initializeGate } from "../src/delivery-gate.ts";
 import { initialize as initializeIncidents } from "../src/incidents.ts";
@@ -643,5 +644,76 @@ test("a disconnected or unreadable slot keeps the time its capabilities were rea
         }
       })
     ).pipe(Effect.provide(live))
+  );
+});
+
+test("a regular capture keeps Fable's reset separately from the common week and conceals the bucket", async () => {
+  const db = databaseInMemory();
+  const live = sqlClient().pipe(
+    Layer.provide(
+      db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+    )
+  );
+  await Effect.runPromise(
+    Effect.gen(function* recordWeeks() {
+      yield* initialize;
+      const at = yield* Clock.currentTimeMillis;
+      const account = "private-canary";
+      const names = ["five_hour", "seven_day", "seven_day_fable"];
+      const windows = names.map((name, i) => ({
+        bucket: `${account}-${name}`,
+        cadence: "fixed" as const,
+        kind: "quota" as const,
+        limit: 10_000,
+        observedAt: at,
+        periodMs: i === 0 ? 18_000_000 : week,
+        remaining: i === 2 ? 0 : 9000,
+        resetAt: at + (i + 1) * 60 * minute,
+        shared: false,
+        unit: "basis_points" as const,
+      }));
+      yield* capture(
+        [
+          {
+            provider: "claude",
+            account,
+            windows,
+            observedAt: at,
+            aliases: [],
+            billing: "quota",
+            connected: true,
+            healthy: true,
+            maxStreams: 1,
+            model: "claude-sonnet-4-6",
+            restriction: null,
+          },
+        ],
+        { charges: [], streams: [] },
+        [{ provider: "claude", account, status: "connected" }],
+        "regular"
+      );
+      const [stored] = yield* readings(at, yield* Clock.currentTimeMillis);
+      assert.ok(stored);
+      assert.doesNotMatch(JSON.stringify(stored), /private-canary/u);
+      assert.deepEqual(
+        stored.routes[0]?.windows.map((w) => [
+          w.claudeWindow,
+          w.remaining,
+          w.resetAt,
+        ]),
+        windows.map((w, i) => [names[i], w.remaining, w.resetAt])
+      );
+      const report = weekReport(stored, stored.at);
+      assert.deepEqual(report?.groups, [
+        { accounts: 1, blocked: "fable", alternative: "sonnet" },
+      ]);
+      assert.deepEqual(report?.resets, [
+        {
+          accounts: 1,
+          family: "fable",
+          at: Math.ceil(at / minute) * minute + 180 * minute,
+        },
+      ]);
+    }).pipe(Effect.provide(live))
   );
 });

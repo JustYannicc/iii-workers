@@ -56,6 +56,9 @@ const status = (row: Estimate) => {
 };
 
 const limit = (row: Estimate) => {
+  if (row.window === "fable") {
+    return "Fable weekly limit";
+  }
   if (row.window === "week") {
     return "Weekly allowance";
   }

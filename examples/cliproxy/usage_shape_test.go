@@ -26,8 +26,8 @@ func TestClaudeUsageShape(t *testing.T) {
 		notice, all, fable bool
 	}{
 		{"legacy", six, 6, false, false, false},
-		{"new", common + `,"limits":[` + session + "," + weekly + "," + fable + "]", 2, false, false, false},
-		{"all", six + `,"limits":[` + fable + "]", 6, false, false, false},
+		{"new", common + `,"limits":[` + session + "," + weekly + "," + fable + "]", 3, false, false, false},
+		{"all", six + `,"limits":[` + fable + "]", 7, false, false, false},
 		{"without model", common + `,"limits":[` + session + "," + weekly + "]", 2, false, false, false},
 		{"null", common + `,"seven_day_opus":null,"limits":null,"extra_usage":null,"future":null`, 2, false, false, false},
 		{"metadata", common + `,"future":"private","stats":{"label":"private","remaining":"unknown"},"seven_day_omelette":{}`, 2, true, false, false},
@@ -37,10 +37,10 @@ func TestClaudeUsageShape(t *testing.T) {
 		{"nested scoped", common + `,"limits":[{"kind":"future","scope":{"model":{"display_name":"Fable"}},"rate_limit":{"allowed":false}}]`, 2, true, false, true},
 		{"nested unscoped", common + `,"future":{"limits":[{"quota":{"limit_reached":true}}]}`, 0, true, true, true},
 		{"unidentified exhausted", common + `,"seven_day_overage_included":{"utilization":100}`, 0, true, true, true},
-		{"fable exhausted", common + `,"limits":[` + strings.Replace(fable, ":80", ":100", 1) + "]", 2, false, false, true},
+		{"fable exhausted", common + `,"limits":[` + strings.Replace(fable, ":80", ":100", 1) + "]", 3, false, false, false},
 		{"fable malformed", common + `,"limits":[` + strings.Replace(fable, ":80", ":null", 1) + "]", 2, true, false, true},
 		{"fable missing reset", common + `,"limits":[` + strings.Replace(fable, "%[1]q", "null", 1) + "]", 2, true, false, true},
-		{"fable reset conflict", common + `,"limits":[` + fable + "," + strings.Replace(fable, "%[1]q", "%[2]q", 1) + "]", 2, true, false, true},
+		{"fable reset conflict", common + `,"limits":[` + fable + "," + strings.Replace(fable, "%[1]q", "%[2]q", 1) + "]", 3, true, false, true},
 		{"metadata with an unrelated type", common + `,"future":{"allowed":"not a status","remaining":"unknown"}`, 2, true, false, false},
 		{"malformed list", common + `,"limits":{}`, 0, false, false, false},
 		{"malformed entry", common + `,"limits":[null]`, 0, false, false, false},

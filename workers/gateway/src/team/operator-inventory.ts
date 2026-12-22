@@ -10,7 +10,7 @@ import type { OperatorInventory } from "./quota-expectations.ts";
 import { operatorInventory, windows } from "./quota-expectations.ts";
 import { inertRoute } from "./quota-sampling.ts";
 
-// 32 slots x 64 models x 3 KiB (including six windows), plus 2 MiB.
+// 32 slots x 64 models x 3 KiB (including seven windows), plus 2 MiB.
 export const proxyInventoryBytes = 8 * 1024 * 1024;
 export const inventoryBytes = 1024 * 1024;
 export const decodeInventory = Schema.decodeUnknownSync(operatorInventory, {

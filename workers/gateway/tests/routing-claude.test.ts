@@ -249,3 +249,18 @@ test("an exhausted seventh window only excludes Fable on a known private slot", 
   ]);
   assert.ok(reservationValid(r, hold, state, now, age));
 });
+
+test("ordinary Sonnet selection checks a positive Fable balance before any last resort", () => {
+  const r = exhausted(sonnet);
+  const withBalance = (remaining: number) => ({
+    ...r,
+    windows: r.windows.map((w) =>
+      w.bucket === "a-seven_day_fable" ? { ...w, remaining } : w
+    ),
+  });
+  refuse(admit([withBalance(99)]));
+  const { hold } = ok(admit([withBalance(9000)]));
+  assert.ok(buckets(hold.estimates).includes("a-seven_day_fable"));
+  const fallback = ok(admit([r]));
+  assert.ok(!buckets(fallback.hold.estimates).includes("a-seven_day_fable"));
+});

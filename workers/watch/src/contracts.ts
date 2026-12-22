@@ -32,6 +32,7 @@ export const ClaudeWindow = Schema.Literals([
   "seven_day_sonnet",
   "seven_day_oauth_apps",
   "seven_day_cowork",
+  "seven_day_fable",
 ]);
 export const recordedWindow = Schema.Struct({
   bucket: label,

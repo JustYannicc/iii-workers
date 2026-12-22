@@ -81,6 +81,7 @@ export const MinimumFields = {
  */
 export const ForecastProvider = Schema.Struct({
   ...MinimumFields,
+  limitingWeek: Schema.optionalKey(Schema.Literal("fable")),
   provider: Schema.String,
   paid: Schema.Int,
   healthy: Schema.Int,

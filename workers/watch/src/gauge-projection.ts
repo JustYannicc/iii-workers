@@ -42,6 +42,13 @@ const constraint = (binding: ProjectionReplayResult | undefined) => {
   if (binding.weeklyGap > 0) {
     return { bound: "weekly", window: "week", bindingAt: null } as const;
   }
+  if (binding.limitingWeek === "fable") {
+    return {
+      bound: "pre_reset",
+      window: "fable",
+      bindingAt: binding.bindingAt,
+    } as const;
+  }
   // Never send a raw window name. It can identify the underlying account.
   return {
     bound: "pre_reset",

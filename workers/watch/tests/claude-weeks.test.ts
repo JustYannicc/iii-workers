@@ -156,3 +156,30 @@ test.each(["browser:tab", "mcp-apps", "another", "", "gateway"])(
     assert.equal(claudeWeeks.observable, false);
   }
 );
+
+test.each([
+  [0, 0, "fable", "other", 1],
+  [empty, 0, "opus_fable", "sonnet", 2],
+  [0, empty, "sonnet_fable", "opus", 2],
+  [empty, empty, "all", "none", 3],
+] as const)(
+  "Fable exhaustion groups %i and %i as %s once per account",
+  (opusUsed, sonnetUsed, blocked, alternative, count) => {
+    const used = [0, 0, opusUsed, sonnetUsed, 0, 0, empty];
+    const routes = [opus, sonnet, "claude-fable-5-2"].map((m) =>
+      route(start, used, "a", m)
+    );
+    const report = weekReport(sample(start, routes), start);
+    assert.ok(Schema.is(ClaudeWeeksView)(report));
+    assert.deepEqual(report.groups, [{ accounts: 1, blocked, alternative }]);
+    assert.equal(report.resets.length, count);
+    assert.deepEqual(report.resets[0], {
+      accounts: 1,
+      family: "fable",
+      at: reset,
+    });
+    assert.ok(
+      !Schema.is(ClaudeWeeksView)({ ...report, resets: report.resets.slice(1) })
+    );
+  }
+);
