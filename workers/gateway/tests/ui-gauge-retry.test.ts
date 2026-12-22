@@ -155,3 +155,28 @@ test("the dashboard deadline also explains that the gauge can be retried", async
     "The capacity check took too long. Try again."
   );
 });
+
+test("an older gateway can reject the new fields and still show an ordinary estimate", async () => {
+  const host = fakeConsole((id, input) => {
+    if (Schema.is(Schema.Struct({ speed: Schema.Literal(true) }))(input)) {
+      throw typedFailure(id, {
+        _tag: "CallFailed",
+        code: "invalid_input",
+        functionId: id,
+        message: "Unknown fields",
+      });
+    }
+    return { providers: [] };
+  });
+  const registry = host.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(gauges.panel);
+  const result = await settle(registry);
+  assert.equal(result.kind, "shown");
+  assert.deepEqual(
+    host.calls.map(({ payload }) => payload),
+    [{ speed: true, subscriptions: true }, {}]
+  );
+});

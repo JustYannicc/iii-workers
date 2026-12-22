@@ -5,7 +5,7 @@ import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { bringIntoView } from "../focus.ts";
 import { providerName } from "../format.ts";
 import { GaugeCard } from "../pool/gauge.tsx";
-import type { GaugeDetail } from "../pool/gauge.tsx";
+import type { Dial, GaugeDetail } from "../pool/gauge.tsx";
 import { formatMoment } from "../pool/moments.ts";
 import { plural } from "../pool/summary-format.ts";
 import { enrollmentMessage, learningMessage } from "./forecast-words.ts";
@@ -79,6 +79,46 @@ const openForecast = (button: HTMLButtonElement) => {
   );
 };
 
+const reading = (row: Estimate): Dial => {
+  const reserve = row.reservePercent;
+  const counts =
+    row.subscriptions === undefined ? {} : { accounts: row.subscriptions };
+  if (row.speed !== undefined) {
+    const percent = Math.max(0, 100 - (100 - row.sparePercent) * row.speed);
+    const covered = percent <= reserve ? "warn" : "good";
+    return {
+      ...counts,
+      percent,
+      reserve,
+      tone: percent === 0 ? "short" : covered,
+    };
+  }
+  const covered = row.relation === "above" ? "good" : "warn";
+  return {
+    ...counts,
+    percent: row.sparePercent,
+    reserve,
+    additionalAtZero: row.additionalAtZero,
+    tone: row.additionalAtZero > 0 ? "short" : covered,
+  };
+};
+
+const emptyDetail = (row: Estimate): GaugeDetail => {
+  if (row.sparePercent > 0) {
+    return {
+      label: "Missing accounts",
+      value: "No ticks here. A burst alone is no reason to buy more accounts.",
+    };
+  }
+  return {
+    label: "Ordinary projection without reserve",
+    value:
+      row.additionalAtZero === 0
+        ? "No extra accounts"
+        : plural(row.additionalAtZero, "more account", "more accounts"),
+  };
+};
+
 export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
   const name =
     row.provider === "google-ultra"
@@ -117,8 +157,7 @@ export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
   if ((row.weeks === 4) !== (row.state === "ready")) {
     return <GaugeCard {...shared} status="Reading unavailable" />;
   }
-  const covered = row.relation === "above" ? "good" : "warn";
-  const tone = row.additionalAtZero > 0 ? "short" : covered;
+  const dial = reading(row);
   const binding = limit(row);
   const details: GaugeDetail[] = [
     {
@@ -130,24 +169,43 @@ export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
     },
     { label: "Reserve", value: `${row.reservePercent}%`, change: "watch" },
   ];
+  if (row.speed !== undefined) {
+    details.unshift(
+      { label: "Projected spare", value: `${row.sparePercent}%` },
+      { label: "If this keeps up", value: `${dial.percent}% spare` },
+      {
+        label: "Pace",
+        value:
+          "Last five minutes compared with the same time in previous weeks",
+      }
+    );
+  }
+  if (row.speed !== undefined && dial.percent === 0) {
+    details.push(emptyDetail(row));
+  }
   if (binding !== null) {
     details.push({ label: "Limit", value: binding });
   }
   const time = formatMoment(row.observedAt, undefined, { timeStyle: "short" });
-  details.push({
-    label: "Read",
-    value: `${time} · ${row.weeks} weeks of ${row.state === "limited" ? "limited " : ""}history`,
-  });
+  details.push(
+    {
+      label: "Read",
+      value: `${time} · ${row.weeks} weeks of ${row.state === "limited" ? "limited " : ""}history`,
+    },
+    {
+      label: "Live speed",
+      value: "Hidden for fewer than three enrolled people",
+    }
+  );
   return (
     <GaugeCard
       {...shared}
-      status={status(row)}
-      dial={{
-        percent: row.sparePercent,
-        reserve: row.reservePercent,
-        additionalAtZero: row.additionalAtZero,
-        tone,
-      }}
+      status={
+        row.speed === undefined
+          ? status(row)
+          : `${row.speed}×${row.speed === 10 ? " or more" : ""} faster than usual`
+      }
+      dial={dial}
       details={details}
     />
   );

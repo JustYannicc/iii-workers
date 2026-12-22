@@ -228,7 +228,7 @@ test("Models reads gauges once, expires the needle in place and only starts the 
   assert.ok(
     panel().querySelector('a[href="#/configuration/workers/watch/reserve"]')
   );
-  assert.equal(panel().querySelectorAll("dt").length, 4);
+  assert.equal(panel().querySelectorAll("dt").length, 5);
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
     document.dispatchEvent(new Event("visibilitychange"));
@@ -687,4 +687,71 @@ test("each red tick counts an account without reserve and the exact count outliv
         ?.textContent?.includes(`${count + 2} more accounts`) === true
     );
   }
+});
+
+test("a burst keeps an existing shortfall separate from its empty projection", async () => {
+  const { panel } = await mount(() => ({
+    providers: [
+      {
+        ...estimate,
+        sparePercent: 0,
+        relation: "below",
+        distancePoints: 20,
+        additional: 3,
+        additionalAtZero: 1,
+        speed: 3,
+      },
+    ],
+  }));
+  assert.equal(panel().querySelector(".pool-gauge-tick"), null);
+  assert.equal(
+    panel().querySelector(".pool-gauge-status")?.textContent,
+    "3× faster than usual"
+  );
+  const details = panel().querySelector("[popover]")?.textContent ?? "";
+  assert.match(details, /Ordinary projection without reserve1 more account/u);
+  assert.match(details, /To refill the reserve3 more accounts/u);
+  assert.doesNotMatch(details, /A burst alone/u);
+});
+
+test("a burst replaces the short line and leaves the ordinary projection in Details", async () => {
+  let burst = true;
+  const { panel, click, reads } = await mount(() => ({
+    providers: [72, 60, 37].map((sparePercent, i) => ({
+      ...estimate,
+      provider: String(i),
+      sparePercent,
+      subscriptions: 4,
+      distancePoints: sparePercent - 20,
+      ...(burst && { speed: 2 }),
+    })),
+  }));
+  const values = () =>
+    [...panel().querySelectorAll("meter")].map((m) => m.getAttribute("value"));
+  assert.deepEqual(values(), ["44", "20", "0"]);
+  const lines = [
+    ...panel().querySelectorAll<HTMLElement>(".pool-gauge-status"),
+  ];
+  assert.deepEqual(
+    lines.map((label) => label.dataset.tone),
+    ["good", "warn", "short"]
+  );
+  assert.ok(lines.every((line) => line.textContent === "2× faster than usual"));
+  assert.equal(panel().querySelector(".pool-gauge-tick"), null);
+  assert.equal(panel().querySelectorAll(".pool-gauge-gap").length, 9);
+  const details = panel().querySelectorAll("[popover]")[1]?.textContent ?? "";
+  assert.match(details, /If this keeps up20% spare/u);
+  assert.match(details, /Projected spare60%/u);
+  assert.match(details, /No extra accounts/u);
+  assert.match(details, /fewer than three/u);
+  assert.doesNotMatch(details, /No ticks/u);
+  assert.match(
+    panel().querySelectorAll("[popover]")[2]?.textContent ?? "",
+    /A burst alone is no reason to buy more accounts/u
+  );
+  burst = false;
+  await click("Refresh");
+  assert.deepEqual(values(), ["72", "60", "37"]);
+  assert.doesNotMatch(panel().textContent ?? "", /faster than usual/u);
+  assert.deepEqual(reads(), [teamGauges.id, teamGauges.id]);
 });
