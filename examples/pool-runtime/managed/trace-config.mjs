@@ -10,10 +10,20 @@ const floats = new Set([
   "memory_low_watermark_ratio",
   "threshold",
 ]);
+// Use the decimal forms shared by the installer and serde_yaml. In
+// particular, iii reads 00 as a string and unquoted 0b10 as an integer.
+const decimal = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/u;
+const count = /^(?:0|[1-9][0-9]*)$/u;
+const radix = /^[+-]?0(?:b[01]+|o[0-7]+|x[0-9a-fA-F]+)$/u;
 const entries = JSON.parse(readFileSync(0, "utf8"));
 const result = entries.map(([file, text]) => {
   const doc = parseDocument(text, { uniqueKeys: true, strict: true });
-  if (doc.errors.length || doc.warnings.length || !isMap(doc.contents)) {
+  if (
+    doc.errors.length ||
+    doc.warnings.length ||
+    doc.directives.yaml.version !== "1.2" ||
+    !isMap(doc.contents)
+  ) {
     throw new Error("Invalid engine configuration");
   }
   visit(doc, {
@@ -34,14 +44,15 @@ const result = entries.map(([file, text]) => {
       }
       // JSON.stringify would erase the distinction between 1000.0 and
       // 1000. The engine refuses the former in an integer field at boot.
-      if (
-        file === "iii-observability.yaml" &&
-        isScalar(pair.value) &&
-        typeof pair.value.value === "number" &&
-        !floats.has(pair.key.value) &&
-        !/^(?:0|[1-9][0-9]*)$/u.test(pair.value.source ?? "")
-      ) {
-        throw new Error("Expected an unsigned configuration integer");
+      if (file !== "iii-observability.yaml" || !isScalar(pair.value)) return;
+      const { source, type, value } = pair.value;
+      if (typeof value === "number") {
+        const syntax = floats.has(pair.key.value) ? decimal : count;
+        if (!syntax.test(source ?? "")) {
+          throw new Error("Invalid numeric spelling");
+        }
+      } else if (type === "PLAIN" && radix.test(source ?? "")) {
+        throw new Error("Quote numeric strings");
       }
     },
   });

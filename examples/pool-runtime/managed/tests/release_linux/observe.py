@@ -149,11 +149,14 @@ def verify_failure_formats(revision, overlay, active):
 def verify_tracking(engine):
     cli = ["docker", "exec", engine, "iii", "--no-update-check", "call"]
     endpoint = ["--engine", "ws://127.0.0.1:39869", "--no-follow"]
+    started_ms = time.time_ns() // 1_000_000
     assert json.loads(run(*cli, "pools::status", *endpoint)) == {"protocol": 1, "ready": True}
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         logs = json.loads(run(*cli, "engine::logs::list", "limit=1000", *endpoint))["logs"]
         for row in logs:
+            if int(row["timestamp_unix_nano"]) // 1_000_000 < started_ms:
+                continue
             attributes = row.get("attributes") or {}
             if attributes.get("iii.function") != "pools::status" or attributes.get("iii.worker") != "pools":
                 continue
