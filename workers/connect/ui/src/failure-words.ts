@@ -849,6 +849,10 @@ const ATTEMPT = new Map<string, string>([
     "{{suite}} did not grant the access needed. Try again and allow access.",
   ],
   [
+    "sign-in.would-turn-off",
+    "{{suite}} did not allow everything the services already on need, so nothing was changed. Try again and allow everything on its page.",
+  ],
+  [
     "sign-in.other-site",
     "This account is already connected at another address.",
   ],
@@ -859,6 +863,10 @@ const ATTEMPT = new Map<string, string>([
   [
     "sign-in.already-connected",
     "This {{suite}} account is already connected under another name.",
+  ],
+  [
+    "sign-in.account-changed",
+    "This account changed while you were signing in. Start again.",
   ],
   [
     "sign-in.renewal-lost",

@@ -43,7 +43,7 @@ const all = [
   youtube.service,
 ].map(({ service }) => service);
 
-test("every Google service starts ticked but Admin and the four of Google Cloud", () => {
+test("every Google service starts ticked but Admin, the directory, Google Cloud's and Google Health's", () => {
   const unticked = all.flatMap((service) => {
     const outside = sendsTo(service, true);
     const why = service.unticked_because;
@@ -55,6 +55,8 @@ test("every Google service starts ticked but Admin and the four of Google Cloud"
     "google-cloud-create",
     "google-cloud-enable",
     "google-cloud-services",
+    "google-contacts-directory",
+    ...health.SERVICES.map(({ service }) => service.id).toSorted(),
   ]);
 });
 

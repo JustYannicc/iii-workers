@@ -17,6 +17,10 @@ const open = (suite: SuiteRow, row?: AccountRow): readonly ServiceChoice[] =>
     ({ id }) => row?.choice?.on.includes(id) !== true
   );
 
+/** Whether a service starts ticked while the person has said nothing of it. */
+const byDefault = ({ sendsTo, untickedBecause }: ServiceChoice): boolean =>
+  sendsTo === undefined && untickedBecause === undefined;
+
 /** What the checklist has ticked when it opens, services already on aside. */
 export const startsTicked = (
   suite: SuiteRow,
@@ -25,10 +29,9 @@ export const startsTicked = (
   new Set(
     open(suite, row)
       .filter(
-        ({ id, sendsTo, untickedBecause }) =>
-          sendsTo === undefined &&
-          untickedBecause === undefined &&
-          row?.choice?.leftOut.includes(id) !== true
+        (service) =>
+          byDefault(service) &&
+          row?.choice?.leftOut.includes(service.id) !== true
       )
       .map(({ id }) => id)
   );
@@ -96,8 +99,10 @@ export const missingFrom = (
 };
 
 /**
- * What the account leaves out: everything left unticked, and what was left out before and is not
- * in the list now, such as a service whose worker is stopped.
+ * What the account leaves out: what the person unticked, or left unticked after leaving it out
+ * before or after the provider withheld it, and what was left out before and is not in the list
+ * now, such as a service whose worker is stopped. One that starts unticked and stayed so is no
+ * choice of theirs: it is ticked once its description no longer says why not.
  */
 export const leftOutOf = (
   suite: SuiteRow,
@@ -106,7 +111,15 @@ export const leftOutOf = (
 ): readonly string[] => {
   const listed = new Set((suite.choices ?? []).map(({ id }) => id));
   return [
-    ...open(suite, row).flatMap(({ id }) => (ticked.has(id) ? [] : [id])),
+    ...open(suite, row)
+      .filter(
+        (service) =>
+          !ticked.has(service.id) &&
+          (byDefault(service) ||
+            row?.choice?.leftOut.includes(service.id) === true ||
+            row?.choice?.withheld.includes(service.id) === true)
+      )
+      .map(({ id }) => id),
     ...(row?.choice?.leftOut ?? []).filter((id) => !listed.has(id)),
   ];
 };

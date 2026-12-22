@@ -25,11 +25,14 @@ const BASE_URL = "https://health.googleapis.com";
  */
 const KNOWN_LIMIT =
   "Google may refuse health data while the account also has other Google services on";
+/** Not ticked by itself while that limit stands. Both go together. */
+const UNTICKED = "Off by default";
 
 export const service = defineService(
   suites.google({
     base_url: BASE_URL,
     known_limit: KNOWN_LIMIT,
+    unticked_because: UNTICKED,
     about: "Read activity, sleep and body measurements",
     id: "google-health",
     name: "Google Health",
@@ -61,6 +64,7 @@ const optIn = (
       about,
       base_url: BASE_URL,
       known_limit: KNOWN_LIMIT,
+      unticked_because: UNTICKED,
       id,
       name,
       opt_in: true,

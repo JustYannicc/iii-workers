@@ -1,7 +1,7 @@
 // A sign-in from the click to the saved account: the link to the service's consent page, and what
 // happens when the service sends the browser back. A sign-in is to a suite: it asks for what
 // every service a person turns on needs, and turns on those the person granted.
-import { Clock, Context, Effect, Layer, Option } from "effect";
+import { Clock, Context, Effect, Layer, Option, Semaphore } from "effect";
 import type { HttpClient } from "effect/http";
 import * as oauth4webapi from "oauth4webapi";
 
@@ -111,10 +111,17 @@ const renewalGone = (attempt: Attempt, existing: AccountRecord | undefined) =>
     attempt.services.map((member) => member.id)
   );
 
+/** Whether a sign-in adds to an account whose own sign-in still works, and so stands without it. */
+const addsTo = (
+  attempt: Attempt,
+  existing: AccountRecord | undefined
+): existing is AccountRecord =>
+  !attempt.renew && existing?.status === "connected";
+
 /**
  * Why a sign-in can no longer finish for the account it started on, if it cannot: a renewal finds
- * its account gone or narrowed (renewalGone), or the account under the name is no longer the one
- * it started on (changedSince).
+ * its account gone or narrowed (renewalGone), the account under the name is no longer the one it
+ * started on (changedSince), or it has a service on that this sign-in did not ask for.
  */
 const lostSince = (
   attempt: Attempt,
@@ -125,11 +132,11 @@ const lostSince = (
   if (renewalGone(attempt, existing)) {
     return say("sign-in.renew-widens", { suite });
   }
-  // A renewal's grant replaces the account's: one that did not ask for a service the account has
-  // on now (another sign-in turned it on meanwhile) would leave it on without its scopes.
+  // The grant replaces the account's: one that did not ask for a service the account has on now
+  // (another sign-in turned it on meanwhile) would leave that service without its scopes.
   const asked = new Set(attempt.services.map(({ id }) => id));
   const beyond =
-    attempt.renew &&
+    (attempt.renew || addsTo(attempt, existing)) &&
     Object.keys(existing === undefined ? {} : onOf(existing)).some(
       (id) => registered.includes(id) && !asked.has(id)
     );
@@ -176,6 +183,13 @@ const union = (lists: readonly (readonly string[])[]): string[] => [
 /** Whether everything a service needs was granted. */
 const grants = (service: OAuthService, granted: readonly string[]) =>
   service.auth.scopes.every((scope) => granted.includes(scope));
+
+/** What a grant is enough for, of the services a sign-in asked for. */
+interface Turned {
+  readonly first: OAuthService;
+  readonly left: readonly OAuthService[];
+  readonly on: readonly OAuthService[];
+}
 
 /** Sign-ins in progress at once. Past this, starting another is refused until some run out. */
 const MOST_ATTEMPTS = 200;
@@ -465,72 +479,25 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         return begun;
       });
 
-      const complete = Effect.fnUntraced(function* complete(
+      // A suite's sign-ins are saved one at a time: what one checked of the account, such as the
+      // services it has on, is still so when it is written.
+      const saving = new Map<string, Semaphore.Semaphore>();
+      const savingOf = (suite: string) => {
+        const lock = saving.get(suite) ?? Semaphore.makeUnsafe(1);
+        saving.set(suite, lock);
+        return lock;
+      };
+
+      /** Checks a finished sign-in against the account as it is now, and saves it. */
+      const keep = Effect.fnUntraced(function* keep(
         attempt: Attempt,
-        state: string,
-        params: Readonly<Record<string, string>>
+        tokens: Tokens,
+        granted: readonly string[],
+        /** The services it turns on, the first of which said who signed in, and those it does not. */
+        { first, left, on }: Turned,
+        identity: Effect.Success<ReturnType<typeof whoSignedIn>>
       ) {
         const { account, service } = attempt;
-        const tokens = yield* oauth
-          .exchange({
-            clientId: attempt.clientId,
-            clientRef: attempt.clientRef,
-            params: callbackParams(params),
-            redirectUri: attempt.redirectUri,
-            service,
-            state,
-            verifier: attempt.verifier,
-          })
-          .pipe(
-            Effect.tapError((failure) =>
-              Effect.logWarning(`sign-in not finished: ${failure.reason}`)
-            ),
-            Effect.mapError((failure) => {
-              const suite = suiteNameOf(service);
-              if (failure._tag === "OAuthRejected") {
-                if (failure.code === "access_denied") {
-                  return signInFailed(
-                    "declined",
-                    say("sign-in.declined", { suite })
-                  );
-                }
-                if (failure.code === "redirect_uri_mismatch") {
-                  const error = signInFailed(
-                    "service",
-                    say("sign-in.redirect-mismatch", { suite })
-                  );
-                  mismatches.set(error, attempt.redirectUri);
-                  return error;
-                }
-              }
-              return signInFailed(
-                "service",
-                say("sign-in.not-completed", { suite })
-              );
-            })
-          );
-        // A person may grant less than was asked; a service turns on only with all it needs.
-        // What the answer says was granted is kept only where it was asked for.
-        const granted = Option.match(tokens.scopes, {
-          onNone: () => attempt.scopes,
-          onSome: (said) => askedOnly(said, attempt.scopes),
-        });
-        const on = attempt.services.filter((member) => grants(member, granted));
-        const left = attempt.services.filter((member) => !on.includes(member));
-        const withheld = left.map((member) => member.name);
-        const [first] = on;
-        if (first === undefined) {
-          return yield* signInFailed(
-            "declined",
-            say("sign-in.withheld", {
-              need: say(left.length === 1 ? "sign-in.needs" : "sign-in.need"),
-              services: namesOf(left),
-              suite: suiteNameOf(service),
-            })
-          );
-        }
-        const identity = yield* whoSignedIn(first, tokens, attempt.clientId);
-
         const suite = suiteOf(service);
         const others = yield* accountsOf(suite);
         const existing = others.find((record) => record.account === account);
@@ -564,6 +531,23 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           return yield* signInFailed(
             "already_connected",
             say("sign-in.already-connected", {
+              suite: suiteNameOf(service),
+            })
+          );
+        }
+
+        // Adding services never takes away one that is on: the account's own sign-in still works,
+        // so it stands, and this one, which would turn that service off, is not kept.
+        const wasOn = addsTo(attempt, existing) ? onOf(existing) : {};
+        const wouldGo = left.filter(({ id }) => Object.hasOwn(wasOn, id));
+        if (wouldGo.length > 0) {
+          return yield* signInFailed(
+            "declined",
+            say("sign-in.would-turn-off", {
+              need: say(
+                wouldGo.length === 1 ? "sign-in.needs" : "sign-in.need"
+              ),
+              services: namesOf(wouldGo),
               suite: suiteNameOf(service),
             })
           );
@@ -644,6 +628,83 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         if (others.length === 0) {
           yield* setDefault(suite, account);
         }
+        return { at: connectedNow, record };
+      });
+
+      const complete = Effect.fnUntraced(function* complete(
+        attempt: Attempt,
+        state: string,
+        params: Readonly<Record<string, string>>
+      ) {
+        const { service } = attempt;
+        const tokens = yield* oauth
+          .exchange({
+            clientId: attempt.clientId,
+            clientRef: attempt.clientRef,
+            params: callbackParams(params),
+            redirectUri: attempt.redirectUri,
+            service,
+            state,
+            verifier: attempt.verifier,
+          })
+          .pipe(
+            Effect.tapError((failure) =>
+              Effect.logWarning(`sign-in not finished: ${failure.reason}`)
+            ),
+            Effect.mapError((failure) => {
+              const suite = suiteNameOf(service);
+              if (failure._tag === "OAuthRejected") {
+                if (failure.code === "access_denied") {
+                  return signInFailed(
+                    "declined",
+                    say("sign-in.declined", { suite })
+                  );
+                }
+                if (failure.code === "redirect_uri_mismatch") {
+                  const error = signInFailed(
+                    "service",
+                    say("sign-in.redirect-mismatch", { suite })
+                  );
+                  mismatches.set(error, attempt.redirectUri);
+                  return error;
+                }
+              }
+              return signInFailed(
+                "service",
+                say("sign-in.not-completed", { suite })
+              );
+            })
+          );
+        // A person may grant less than was asked; a service turns on only with all it needs.
+        // What the answer says was granted is kept only where it was asked for.
+        const granted = Option.match(tokens.scopes, {
+          onNone: () => attempt.scopes,
+          onSome: (said) => askedOnly(said, attempt.scopes),
+        });
+        const on = attempt.services.filter((member) => grants(member, granted));
+        const left = attempt.services.filter((member) => !on.includes(member));
+        const withheld = left.map((member) => member.name);
+        const [first] = on;
+        if (first === undefined) {
+          return yield* signInFailed(
+            "declined",
+            say("sign-in.withheld", {
+              need: say(left.length === 1 ? "sign-in.needs" : "sign-in.need"),
+              services: namesOf(left),
+              suite: suiteNameOf(service),
+            })
+          );
+        }
+        const identity = yield* whoSignedIn(first, tokens, attempt.clientId);
+
+        const suite = suiteOf(service);
+        const { at, record } = yield* keep(
+          attempt,
+          tokens,
+          granted,
+          { first, left, on },
+          identity
+        ).pipe(Semaphore.withPermits(savingOf(suite), 1));
         // A declared service's copy, now: over a key kept elsewhere only with this attempt's
         // own consent. The sign-in stands whatever the copy comes to; the row says so.
         yield* copyPasted(service, record, attempt.replace).pipe(
@@ -656,7 +717,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         yield* announceConnected(
           suiteName(service),
           record,
-          connectedNow,
+          at,
           suite === service.id
             ? ""
             : ` for ${on.map((member) => member.name).join(", ")}`

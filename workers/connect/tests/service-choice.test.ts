@@ -1,22 +1,33 @@
 // The services of a suite one sign-in asks for are the person's choice: all of them at once, what
 // they left out kept on the account, and what the provider did not grant said and kept apart.
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 
-import { Effect, Exit, Schema } from "effect";
+import { Deferred, Effect, Exit, Redacted, Schema } from "effect";
 import { call } from "iii-effect";
-import { stateGet } from "iii-effect/state";
+import { stateGet, stateSwap } from "iii-effect/state";
 import { afterEach, onTestFinished, test } from "vitest";
 
-import { findAccount, onOf, publicAccount, services } from "../src/accounts.ts";
+import {
+  findAccount,
+  needsSignIn,
+  onOf,
+  publicAccount,
+  services,
+} from "../src/accounts.ts";
+import type { AccountRecord } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
+import { Credentials } from "../src/credentials.ts";
 import { leaveOutServicesLive, listAccountsLive } from "../src/functions.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
+import { say } from "../src/said.ts";
 import { choiceAfter, sendsTo as sentTo } from "../src/service-choice.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { AccountRecord as OldAccountRecord } from "./fixtures/stored-333cef97.ts";
 import { makeWorld, open } from "./harness.ts";
+import type { Intercept } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -51,8 +62,8 @@ const admin = member("admin", "Admin", {
 const ALL = [mail, files, photos, admin];
 const ids = ALL.map(({ id }) => id);
 
-const world = () => {
-  const { close, run } = open(makeWorld());
+const world = (intercept?: Intercept) => {
+  const { close, run } = open(makeWorld({}, intercept));
   onTestFinished(close);
   return async <A, E>(
     what: Effect.Effect<
@@ -98,6 +109,13 @@ const signIn = (input: Parameters<typeof signInTabLive.handler>[0]) =>
     const asked = new URL(started.url).searchParams.get("scope")?.split(" ");
     const done = yield* (yield* SignIns).finish(provider.consent(started.url));
     return { ...done, asked, review };
+  });
+
+/** The access token a request for Mail goes out with. */
+const tokenOf = (record: AccountRecord) =>
+  Effect.gen(function* read() {
+    const credentials = yield* Credentials;
+    return Redacted.value(yield* credentials.token(mail, record));
   });
 
 const account = (name = "main") =>
@@ -177,6 +195,179 @@ test("a service the provider does not grant stays off and is said, and the rest 
       assert.deepEqual(after.services, ["files", "mail", "photos"]);
       assert.deepEqual(after.left_out, ["admin"]);
       assert.equal(after.withheld, undefined);
+    })
+  );
+});
+
+test("adding services never takes away one that is on: a smaller grant saves nothing", async () => {
+  await world()(
+    Effect.gen(function* kept() {
+      yield* signIn({
+        left_out: ["admin", "photos"],
+        service: "mail",
+        services: ["mail"],
+      });
+      const before = yield* findAccount("office", "main");
+      const token = yield* tokenOf(before);
+
+      // Files is granted, and Mail, which was on, no longer is.
+      provider.withhold = ["mail.read"];
+      const adding = {
+        account: "main",
+        left_out: ["admin", "photos"],
+        service: "files",
+        services: ["files"],
+      };
+      const refused = yield* signIn(adding).pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.would-turn-off");
+      assert.match(refused.reason, /\bMail\b/u);
+      assert.doesNotMatch(refused.reason, /Files/u);
+      assert.deepEqual(yield* findAccount("office", "main"), before);
+      assert.equal(
+        yield* tokenOf(before),
+        token,
+        "its old sign-in still works"
+      );
+
+      // With everything granted, the same press adds it.
+      provider.withhold = [];
+      yield* signIn(adding);
+      assert.deepEqual((yield* account()).services, ["files", "mail"]);
+
+      // A new service that is not granted stays off alone, as before.
+      provider.withhold = ["photos.read"];
+      yield* signIn({
+        account: "main",
+        left_out: ["admin"],
+        service: "photos",
+        services: ["photos"],
+      });
+      const after = yield* account();
+      assert.deepEqual(after.services, ["files", "mail"]);
+      assert.deepEqual(after.withheld, ["photos"]);
+    })
+  );
+});
+
+test("an account that has to be signed in again takes what is granted: its old sign-in is gone", async () => {
+  await world()(
+    Effect.gen(function* dead() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      const record = yield* findAccount("office", "main");
+      yield* needsSignIn(record, "Office", say("credentials.removed"));
+      provider.withhold = ["mail.read"];
+      yield* signIn({ account: "main", service: "files", services: ["files"] });
+      const after = yield* account();
+      assert.equal(after.status, "connected");
+      assert.deepEqual(after.services, ["files"]);
+      assert.deepEqual(after.withheld, ["mail"]);
+    })
+  );
+});
+
+test("of two sign-ins that each add a service, the one finished last does not undo the other", async () => {
+  await world()(
+    Effect.gen(function* both() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(files, "main", []);
+      yield* signIn({
+        account: "main",
+        service: "photos",
+        services: ["photos"],
+      });
+      const before = yield* findAccount("office", "main");
+      const refused = yield* signIns
+        .finish(provider.consent(late))
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.account-changed");
+      assert.deepEqual(yield* findAccount("office", "main"), before);
+    })
+  );
+});
+
+test("two sign-ins that finish at once are saved one after the other, and neither undoes the other", async () => {
+  const second = Deferred.makeUnsafe<null>();
+  let armed = false;
+  // As the first is about to write the account, the second finishes: it gets as far as it can.
+  const intercept: Intercept = (asked, proceed) => {
+    if (
+      !armed ||
+      asked.functionId !== stateSwap.id ||
+      !JSON.stringify(asked.payload).includes('"scope":"connect.accounts"')
+    ) {
+      return proceed;
+    }
+    armed = false;
+    const calls = provider.apiCalls.length;
+    return Effect.gen(function* overlap() {
+      yield* Deferred.succeed(second, null);
+      let turns = 0;
+      while (provider.apiCalls.length === calls || turns < 50) {
+        yield* Effect.promise(async () => {
+          await setImmediate();
+        });
+        turns = provider.apiCalls.length === calls ? 0 : turns + 1;
+      }
+      return yield* proceed;
+    });
+  };
+  await world(intercept)(
+    Effect.gen(function* overlapping() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      const signIns = yield* SignIns;
+      const addFiles = yield* signIns.begin(files, "main", []);
+      const addPhotos = yield* signIns.begin(photos, "main", []);
+      armed = true;
+      const [first, last] = yield* Effect.all(
+        [
+          signIns.finish(provider.consent(addFiles)),
+          Deferred.await(second).pipe(
+            Effect.andThen(
+              Effect.suspend(() => signIns.finish(provider.consent(addPhotos)))
+            )
+          ),
+        ].map((finish) => Effect.result(finish)),
+        { concurrency: "unbounded" }
+      );
+      assert.equal(first?._tag, "Success");
+      assert.ok(
+        last?._tag === "Failure" && last.failure._tag === "SignInFailed"
+      );
+      assert.equal(last.failure.said?.id, "sign-in.account-changed");
+      const after = yield* account();
+      assert.deepEqual(after.services, ["files", "mail"]);
+      assert.equal(after.status, "connected");
+    })
+  );
+});
+
+test("a service that needs more by now is not lost by adding another, and Reconnect settles it", async () => {
+  await world()(
+    Effect.gen(function* grown() {
+      const adding = {
+        account: "main",
+        service: "photos",
+        services: ["photos"],
+      };
+      yield* signIn({ service: "mail", services: ["mail", "files"] });
+      const before = yield* findAccount("office", "main");
+      yield* services.set("mail", {
+        ...mail,
+        auth: { ...mail.auth, scopes: ["mail.read", "mail.more"] },
+      });
+      provider.withhold = ["mail.more"];
+      const refused = yield* signIn(adding).pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.would-turn-off");
+      assert.match(refused.reason, /everything Mail needs/u);
+      assert.deepEqual(yield* findAccount("office", "main"), before);
+
+      yield* signIn({ account: "main", again: true, service: "files" });
+      yield* signIn(adding);
+      assert.deepEqual((yield* account()).services, ["files", "photos"]);
     })
   );
 });

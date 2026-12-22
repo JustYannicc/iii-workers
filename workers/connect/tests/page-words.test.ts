@@ -348,6 +348,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "sign-in.renew-no-store",
       "sign-in.renewal-lost",
       "sign-in.withheld",
+      "sign-in.would-turn-off",
       "sign-in.wrong-person",
     ],
   ],

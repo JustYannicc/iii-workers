@@ -217,6 +217,47 @@ test("a service that says why starts unticked, is not missing, and can be ticked
   );
 });
 
+/** The suite with one account, Drive described with `more`. */
+const withDrive = (more: Partial<ServiceEntry>, choice: Partial<Account>) =>
+  google(
+    [account(choice)],
+    SERVICES.map((each) =>
+      each.id === "google-drive" ? { ...each, ...more } : each
+    )
+  );
+
+test("only what the person changed is left out: one that starts unticked is ticked once it no longer does", () => {
+  const reason = { unticked_because: "It may not work yet" };
+  const leftOut = (choice: Partial<Account>) => {
+    const suite = withDrive(reason, choice);
+    const row = rowOf(suite);
+    // Photos is unticked by the person, Drive stays as it started.
+    return leftOutOf(suite, new Set(["google-admin"]), row);
+  };
+  assert.deepEqual(leftOut({}), ["google-photos"]);
+  // Left out before, or withheld and then left unticked: the person's choice, so it is kept.
+  assert.deepEqual(leftOut({ left_out: ["google-drive"] }), [
+    "google-drive",
+    "google-photos",
+  ]);
+  assert.deepEqual(leftOut({ withheld: ["google-drive"] }), [
+    "google-drive",
+    "google-photos",
+  ]);
+
+  // Its reason is gone with a newer worker: ticked by itself, and offered on the row.
+  const later = withDrive({}, { left_out: leftOut({}) });
+  const row = rowOf(later);
+  assert.deepEqual(
+    [...startsTicked(later, row)],
+    ["google-admin", "google-drive"]
+  );
+  assert.deepEqual(
+    missingFrom(later, row).map(({ id }) => id),
+    ["google-admin", "google-drive"]
+  );
+});
+
 test("a sign-in that came to nothing keeps its ticks, for its own account and while none is on", () => {
   const asked = {
     account: "main",
