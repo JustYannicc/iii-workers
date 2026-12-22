@@ -63,6 +63,8 @@ def valid_settings(value):
                 "memory_max_spans", "logs_batch_size", "logs_flush_interval_ms"):
         if key in value:
             require(type(value[key]) is int and value[key] > 0)
+    require(value.get("logs_batch_size", 1) <= 10_000)
+    require(100 <= value.get("logs_flush_interval_ms", 100) <= 3_600_000)
     for key in ("live_spans", "logs_console_output"):
         if key in value:
             require(type(value[key]) is bool)
@@ -80,6 +82,9 @@ def valid_settings(value):
         else:
             require(key in ("memory_max_bytes", "max_disk_bytes", "pending_max_age_seconds",
                             "retention_seconds", "max_attribute_bytes") and type(item) is int and item >= 0)
+    # Smaller limits would silently revert to defaults in the pinned engine.
+    require(storage.get("max_disk_bytes", 64 << 20) >= 64 << 20)
+    require(storage.get("memory_max_bytes", 16 << 20) >= 16 << 20)
     for key in ("alerts", "collapse_spans"):
         require(type(value.get(key, [])) is list)
     for rule in value.get("collapse_spans", []):
@@ -93,7 +98,7 @@ def valid_settings(value):
         require(rule.get("operator", "greaterthan") in ("greaterthan", "greaterthanorequal", "lessthan",
                                                        "lessthanorequal", "equal", "notequal"))
         for duration in ("window_seconds", "cooldown_seconds"):
-            require(type(rule.get(duration, 1)) is int and rule.get(duration, 1) >= 0)
+            require(type(rule.get(duration, 1)) is int and rule.get(duration, 1) >= 1)
         action = rule.get("action", {"type": "log"})
         require(type(action) is dict and (action == {"type": "log"}
                 or (action.get("type") == "webhook" and action.keys() == {"type", "url"}

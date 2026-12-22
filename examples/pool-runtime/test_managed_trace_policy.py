@@ -202,6 +202,23 @@ class TracePolicy(unittest.TestCase):
                 upgrade.prepare(COLD, self.observer)
             self.assertEqual(self.file.read_bytes(), original)
 
+    def test_reject_out_of_schema_limits_before_writing(self):
+        alert = {"name": "check", "metric": "test", "threshold": 1}
+        limits = {"enabled": False, "max_disk_bytes": 64 << 20, "memory_max_bytes": 16 << 20}
+        policy.valid_settings(dict(policy.DEFAULTS, trace_storage=limits, logs_batch_size=10_000,
+                                   logs_flush_interval_ms=100, alerts=[alert]))
+        for invalid in ({"logs_batch_size": 10_001}, {"logs_flush_interval_ms": 99},
+                        {"logs_flush_interval_ms": 3_600_001}, {"alerts": [{**alert, "window_seconds": 0}]},
+                        {"alerts": [{**alert, "cooldown_seconds": 0}]},
+                        {"trace_storage": {**limits, "memory_max_bytes": (16 << 20) - 1}},
+                        {"trace_storage": {**limits, "max_disk_bytes": (64 << 20) - 1}}):
+            original = self.write(self.document(**invalid))
+            for previous in (None, lambda: True):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    policy.InstalledPolicy(self.root, previous).prepare(COLD, self.observer)
+                self.assertEqual(self.file.read_bytes(), original)
+        self.observer.record.assert_not_called()
+
     def test_invalid_boot_values_are_refused_before_iii_can_fall_back_to_defaults(self):
         for wrong in ({"collapse_spans": [{"name": "${UNSET_NAME}"}]},
                       {"alerts": [{"name": "check", "metric": "test", "threshold": 1,
