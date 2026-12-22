@@ -137,6 +137,23 @@ class TracePolicy(unittest.TestCase):
                 policy.InstalledPolicy(self.root, previous).prepare(COLD, self.observer)
             self.assertEqual(self.file.read_bytes(), raw)
 
+    def test_refuse_ambiguous_keys_and_metadata_items_before_boot_or_migration(self):
+        entry = self.document()
+        plain = json.dumps(entry)
+        metadata = json.dumps({**entry, "metadata": ["replace-me"]})
+        for raw in (plain.replace('"sampling_ratio":', '"sampling_ratio"\n  :'),
+                    plain.replace('"sampling_ratio":', '"sampling_ratio"' + " " * 1024 + ":"),
+                    json.dumps({**entry, "metadata": {"a" * 1024: True}}),
+                    metadata.replace('"replace-me"', "0b10"),
+                    metadata.replace('"replace-me"', "01"),
+                    metadata.replace('"replace-me"', "{0b10: true}")):
+            self.file.write_text(raw)
+            self.file.chmod(0o600)
+            for previous in (None, lambda: True):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    policy.InstalledPolicy(self.root, previous).prepare(COLD, self.observer)
+                self.assertEqual(self.file.read_text(), raw)
+
     def test_declared_upgrade_cold_start_and_replacement_cannot_migrate_drift(self):
         original = self.write(self.document(sampling_ratio=1))
         for previous, attempt in ((None, COLD), (lambda: False, COLD), (lambda: True, REPLACEMENT)):
