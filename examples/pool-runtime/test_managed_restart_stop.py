@@ -38,7 +38,7 @@ class Teardown(unittest.TestCase):
         if command == "ps":
             return "\n".join(self.members).encode()
         self.assertEqual(command, "inspect")
-        return b"\n".join(f"{ident} {self.states[name]} ".encode() + self.finished
+        return b"\n".join(f"{ident} {name} {self.states[name]} ".encode() + self.finished
                           for name, ident in self.driver.started.items())
 
     def test_confirmed_autonomous_exit_waits_inside_the_original_budget(self):
