@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
+import { PlanningStatusView } from "health-contract/planning-status";
 import { CallFailed, implement } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
@@ -291,4 +292,25 @@ test("an answer with a field the page may not show is refused, not trimmed", asy
   );
   const failure = await Effect.runPromise(Effect.flip(world.health()));
   assert.ok(failure instanceof UnexpectedTeamAnswer, String(failure));
+});
+
+test("Health rejects an otherwise valid answer carrying private planning advice", async () => {
+  const extended = defineFunction({
+    ...watchSpec,
+    output: Schema.Struct({
+      ...StatusView.fields,
+      planning: PlanningStatusView,
+    }),
+  });
+  const planning = {
+    expiresAt: Date.now() + 60_000,
+    timing: 21,
+    storage: false,
+  };
+  const world = await worldOf(
+    implement(extended, () => Effect.succeed({ ...tight, planning })),
+    configured
+  );
+  const failure = await Effect.runPromise(Effect.flip(world.health()));
+  assert.ok(failure instanceof UnexpectedTeamAnswer);
 });
