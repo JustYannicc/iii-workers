@@ -71,3 +71,39 @@ jobs:
       - name: Verify managed socket routes and refusals
         timeout-minutes: 11
         run: sudo -n /usr/bin/python3 -IBSu workers/gateway/tests/acceptance/managed/linux/check.py --allow-root-linux-proof
+
+  # Test the host minimum and the Python minor used by ubuntu-latest, even when the image changes.
+  python:
+    name: Managed Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check the managed runtime and Unix socket peers
+        run: |
+          set -euo pipefail
+          python3 -IBS -c 'import sys; print(sys.executable, sys.version)'
+          python3 -IBS -m unittest discover -s examples/pool-runtime -p test_helper_faults.py
+          LINUX_III=$(node --input-type=module -e '
+            import { prepareIii, iiiBin } from "./scripts/engine-iii.ts";
+            await prepareIii();
+            console.log(iiiBin());
+          ')
+          export LINUX_III
+          export LINUX_NODE="$PWD/node_modules/.bin/node"
+          python3 -IBSu examples/pool-runtime/managed/tests/check.py --pull
