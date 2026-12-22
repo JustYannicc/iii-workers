@@ -155,6 +155,25 @@ class TracePolicy(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.launch.prepare(COLD, self.observer)
 
+    def test_reject_incompatible_yaml_escapes_and_preserve_unicode_on_upgrade(self):
+        for invalid in (r"\ud83d\ude80", r"\U0000D800", "\x7f", "\x85", "\uffff"):
+            text = json.dumps(self.document(service_name="replace-me")).replace("replace-me", invalid)
+            self.file.write_text(text)
+            self.file.chmod(0o600)
+            with self.subTest(invalid=repr(invalid)), self.assertRaises(ValueError):
+                self.launch.prepare(COLD, self.observer)
+            self.assertEqual(self.file.read_text(), text)
+
+        name = "\U0001f680\x7f\u2028"
+        entry = self.document(service_name=name, sampling_ratio=1)
+        text = json.dumps(entry).replace(r"\ud83d\ude80", "\U0001f680")
+        self.file.write_text(text)
+        policy.InstalledPolicy(self.root, lambda: True).prepare(COLD, self.observer)
+        data = self.file.read_bytes()
+        self.assertIn(b"\\u007f\\u2028", data)
+        self.assertEqual(json.loads(data)["value"]["service_name"], name)
+        self.launch.prepare(COLD, self.observer)
+
     def test_wrong_types_and_unavailable_reads_do_not_prove_zero(self):
         config = self.document()
         storage = {"archive": "disabled", "completeness": "complete", "last_error": None, "known_dropped_spans": 0}

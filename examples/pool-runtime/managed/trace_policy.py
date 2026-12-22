@@ -4,6 +4,7 @@ from collections.abc import Callable
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
 import subprocess
@@ -16,6 +17,11 @@ POLICY = "off-v1"
 ENTRY = "iii-observability"
 FILE = ENTRY + ".yaml"
 MAX_FILE = 1 << 20
+# libyaml rejects raw controls and surrogate escapes. NEL and Unicode
+# separators also have different line folding rules across the two readers.
+UNSAFE_RAW = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\ufffe\uffff]")
+SURROGATE = re.compile(r"\\(?:u|U0000)[dD][89a-fA-F][0-9a-fA-F]{2}")
+
 KEEP = {
     "enabled": True, "exporter": "memory",
     "logs_enabled": True, "logs_exporter": "memory", "logs_sampling_ratio": 1.0,
@@ -140,7 +146,11 @@ def read_entries(directory, names):
             require(len(raw) == meta.st_size)
             remaining -= len(raw)
             require(remaining >= 0)
-            documents.append((name, raw.decode("utf-8")))
+            text = raw.decode("utf-8")
+            if name == FILE:
+                require(not UNSAFE_RAW.search(text))
+                require(not SURROGATE.search(text.replace("\\\\", "")))
+            documents.append((name, text))
     require(original is not None)
     command = HERE.parent / "commands/trace-config.mjs"
     if not command.exists() and (HERE / "trace-config.mjs").is_file():
@@ -153,7 +163,9 @@ def read_entries(directory, names):
 
 
 def publish(directory, entry, original=None):
-    data = (json.dumps(entry, allow_nan=False, ensure_ascii=False) + "\n").encode()
+    # Keep non-BMP characters as UTF-8, never JSON surrogate pairs.
+    text = json.dumps(entry, allow_nan=False, ensure_ascii=False) + "\n"
+    data = UNSAFE_RAW.sub(lambda match: f"\\u{ord(match[0]):04x}", text).encode()
     require(len(data) <= MAX_FILE)
     temp = ".observability-" + secrets.token_hex(12)
     fd = os.open(temp, os.O_WRONLY | os.O_EXCL | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=directory)
