@@ -72,8 +72,9 @@ const sidecar = (
   });
 
 const cases = [
-  // Access refuses the caller after a pause that ends inside the check.
-  { variant: "revoked", pauses: 1, checks: 2, sent: false },
+  // Access refuses the caller after a pause that ends inside the check. The
+  // recheck stops at Access, before a second dispatch check.
+  { variant: "revoked", pauses: 1, checks: 1, sent: false },
   { variant: "paused-healthy", pauses: 1, checks: 2, sent: true },
   // The recheck meets another completed pause: nothing is sent.
   { variant: "paused-twice", pauses: 2, checks: 2, sent: false },
