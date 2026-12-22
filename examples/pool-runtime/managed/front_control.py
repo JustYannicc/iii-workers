@@ -74,8 +74,6 @@ class Control:
             require(self.phase == ("ready" if verb == "OPEN" else "paused"))
             require(not self.expected and not self.buffer)
             require(callable(permitted))
-            if not permitted():
-                return False
             # Do not accept an ACK buffered before the command was issued.
             try:
                 self.stream.recv(1, socket.MSG_PEEK)
@@ -85,16 +83,22 @@ class Control:
                 raise Unverified("Unexpected Gateway input")
         if verb in ("PAUSE", "CLOSE"):
             self._drain(discard=True)
-        self.deadline = decided + BUDGET[verb]
-        self.sequence += 1
-        require(self.sequence <= MAX_SAFE_INTEGER)
-        command = f"{verb} {self.sequence}\n".encode("ascii")
-        self.phase = {"OPEN": "opening", "RESUME": "resuming", "PAUSE": "pausing", "CLOSE": "closing"}[verb]
-        self.received_at = None
-        self._current()
+        deadline = decided + BUDGET[verb]
+        sequence = self.sequence + 1
+        require(sequence <= MAX_SAFE_INTEGER)
+        command = f"{verb} {sequence}\n".encode("ascii")
+        # The host can veto while MSG_PEEK releases the GIL. Make the
+        # decision after the last read. An issued write can cross a veto.
+        if verb in ("OPEN", "RESUME") and not permitted():
+            return False
+        require(time.monotonic() < deadline)
         # No retry on partial or ambiguous writes. Closing the control
         # stream is itself a permanent veto, even if no ACK can be proved.
         require(self.stream.send(command) == len(command))
+        self.sequence = sequence
+        self.deadline = deadline
+        self.phase = {"OPEN": "opening", "RESUME": "resuming", "PAUSE": "pausing", "CLOSE": "closing"}[verb]
+        self.received_at = None
         self.expected.append(b"ACK " + command)
         self._current()
         return True

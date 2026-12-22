@@ -29,7 +29,7 @@ class Dispatch:
         self.pending = SimpleQueue()
         self.withdrawn = None
         self.failed = False
-        self.released = False
+        self.released_at = None
         self.latest = self.delivered = self.restored = None
         self.worker = Thread(target=self._run, args=(factory, driver, generation, stopping),
                              name="front-decisions", daemon=True)
@@ -98,7 +98,7 @@ class Dispatch:
         try:
             front.withdraw()
             front.join()
-            self.released = True
+            self.released_at = time.monotonic()
         except Exception:
             self.failed = True
 
@@ -106,5 +106,7 @@ class Dispatch:
         # The 25 seconds start at withdrawal, not at completion of core shutdown.
         if self.worker.ident is None or self.withdrawn is None:
             return False
-        self.worker.join(max(0, self.withdrawn + FINAL_END - time.monotonic()))
-        return not self.worker.is_alive() and self.released and not self.failed
+        deadline = self.withdrawn + FINAL_END
+        self.worker.join(max(0, deadline - time.monotonic()))
+        return (not self.worker.is_alive() and not self.failed
+                and self.released_at is not None and self.released_at < deadline)

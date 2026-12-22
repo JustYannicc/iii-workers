@@ -3,6 +3,7 @@ from contextlib import redirect_stderr
 from io import StringIO
 import json
 import os
+import socket
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -105,6 +106,22 @@ class Isolation(unittest.TestCase):
         finally:
             release.set()
             front.decisions.worker.join(2)
+
+    def test_late_join_is_not_success_even_if_the_core_takes_longer(self):
+        for elapsed in (24, 25):
+            with self.subTest(elapsed=elapsed), patch.object(front_dispatch, "time") as clock:
+                clock.monotonic.return_value = 100
+                front = Mock()
+                def complete():
+                    clock.monotonic.return_value = 100 + elapsed
+                front.join.side_effect = complete
+                driver = admitted()
+                decisions = Dispatch(lambda *_: front, driver, 7, driver.stopping)
+                decisions.withdraw()
+                decisions.worker.join(2)
+                self.assertFalse(decisions.worker.is_alive())
+                clock.monotonic.return_value = 200
+                self.assertEqual(decisions.finished(), elapsed < 25)
 
     def test_pause_faults_follow_suspension_and_cannot_hold_readmission(self):
         for fault in ("raise", "hang"):
@@ -216,6 +233,32 @@ class Isolation(unittest.TestCase):
         self.assertFalse(ops.front.available or decisions.permitted())
         self.assertTrue(decisions.failed)
         self.assertTrue(ops.front.released)
+
+    def test_withdrawal_during_final_socket_read_spends_no_permission(self):
+        for resume in (False, True):
+            with self.subTest(resume=resume):
+                ops = Operations(self)
+                stream = Mock(wraps=ops.stream)
+                def read(size, flags=0):
+                    if flags == socket.MSG_PEEK and (not resume or ops.paused.is_set()):
+                        ops.front.decisions.withdraw()
+                    return ops.stream.recv(size, flags)
+                stream.recv.side_effect = read
+                def intercept(name):
+                    if name == "probe":
+                        ops.front.channel.stream = stream
+                ops.on_event = intercept
+                decisions = Dispatch(lambda *_: ops.front, admitted(), 4, ops.stopping)
+                if resume:
+                    ops.command(b"OPEN 1\n")
+                    self.assertTrue(ops.serving.wait(4))
+                    decisions.pause()
+                    ops.command(b"PAUSE 2\n")
+                    self.assertTrue(ops.paused.wait(4))
+                    decisions.resume(4)
+                ops.command(b"CLOSE 3\n" if resume else b"CLOSE 1\n")
+                self.assertTrue(decisions.finished())
+                self.assertFalse(ops.front.available)
 
     def test_factory_and_start_failure_are_visible_in_private_history(self):
         for stage in ("factory", "start"):
