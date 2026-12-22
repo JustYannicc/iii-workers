@@ -1,6 +1,6 @@
 # inbox
 
-Ask a person a question from an automation. The Inbox page in the iii console puts it beside the questions and pending calls in the harness's Needs-you index. The person can answer questions there and open a call in its original conversation.
+Ask a person a question from an automation. The Inbox page in the iii console puts it beside the questions and pending calls in the harness's Needs-you index. The person can answer questions there and open a call in its original conversation. On a page of its own, off by default, they can read a held call whole and allow or deny it from a phone.
 
 ## Install
 
@@ -40,7 +40,7 @@ Set these environment variables on the worker at startup. Each takes a comma-sep
 | `INBOX_READERS` | List all questions, answers and session items with `scope: "all"`. The console page requests this scope. |
 | `INBOX_ANSWERERS` | Answer from an app connection that is also a reader. This grants access to ordinary questions across the whole queue. |
 
-Notifications use the destination configured for `notify::send`. Each message asks the person to open Inbox, without copying question text or call arguments to chat. A missing destination leaves delivery pending while the item is open. An uncertain send is never repeated.
+Notifications use the destination configured for `notify::send`. Each message says that something waits, without copying question text or call arguments to chat. For a held call it carries a link to the [decision page](#deciding-a-held-call) when that page is on. A missing destination leaves delivery pending while the item is open. An uncertain send is never repeated.
 
 ## Functions
 
@@ -57,15 +57,37 @@ Each minute a cron job records expirations and recovers pending events and notif
 
 ### Automation requests
 
-The intended upstream home for `inbox::raise` is a keyed `approval::request` in [approval-gate](https://github.com/iii-hq/workers/tree/main/approval-gate). Stock iii does not offer that function today. The worker name and `requestId` identify a question across attempts. Keep its title, body, choices and deadline stable. A flow can use its question key as `requestId`, keep the returned id and claim the outcome when it can resume. An answer can never release a call or replace an approval receipt.
+The intended upstream home for `inbox::raise` is a keyed `approval::request` in [approval-gate](https://github.com/iii-hq/workers/tree/main/approval-gate). Stock iii does not offer that function today. The worker name and `requestId` identify a question across attempts. Keep its title, body, choices and deadline stable. A flow can use its question key as `requestId`, keep the returned id and claim the outcome when it can resume. An answer to a question never releases a call or replaces an approval receipt: questions and held calls are kept apart, and nothing in Inbox but the [decision page](#deciding-a-held-call) decides a held call.
 
 ### Session items
 
 `harness::needs-you::list` supplies session items. Inbox answers ordinary model questions through `harness::ask::answer`. When `acp-client` opens a question or permission card, it appears through the same index. Open the original conversation for the card's controls. An expired question that still blocks the session stays in the waiting list with a chat link. If a detail lookup fails, other items remain available and the page warns that the list is incomplete. A failed relay stays visible there and in Inbox.
 
-For a pending call, use the session and call ID shown in Inbox to match the record in your configured approval client. On engines that restrict decisions to the command line, use the existing approval helper to retrieve the current request and check its namespace and arguments before deciding. The chat link provides context. Inbox shows a redacted excerpt, never releases or edits the call, and cannot supply the rule or reason omitted by the stock gate.
+For a pending call, use the session and call ID shown in Inbox to match the record in your configured approval client. On engines that restrict decisions to the command line, use the existing approval helper to retrieve the current request and check its namespace and arguments before deciding. The chat link provides context. The console page shows a redacted excerpt, never releases or edits the call, and cannot supply the rule or reason omitted by the stock gate.
 
 An MCP endpoint that refuses a call without parking a harness turn creates no pending item. A client that needs a decision must hand the action to a supported harness session and follow that session's result. Retrying the refused call or asking an Inbox question cannot create an approval.
+
+## Deciding a held call
+
+An agent's call that waits in approval-gate can be decided on a page Inbox serves itself: what it would do, who asks, the account, every value it would send, **Deny** and **Allow once**. It needs an approval-gate that knows one-call deciders (`--call-decider`), a private Tailscale Serve and these variables. A wrong value stops the start.
+
+| Variable | Value |
+| --- | --- |
+| `INBOX_DECIDE_LOGIN` | The one Tailscale login the page answers. Unset: the page is off. |
+| `INBOX_DECIDE_DEVICES` | The tailnet addresses of the devices that may decide, separated by commas: a phone, not a computer on which programs or agents run. Give a device's IPv4 and IPv6 address. |
+| `INBOX_DECIDE_SOCKET` | The Unix socket the page listens on, such as `inbox-decide/page.sock`. Its folder must belong to this worker's user and be closed to everyone else, and nobody but that user and root may be able to replace it or a folder above it. The worker makes the folder when it is missing, and does not start when any of this is not so. |
+| `INBOX_DECIDE_URL` | Its public origin, such as `https://host.example.org:8765`. Give it a port of its own: another page on the same origin could answer for the person. |
+| `INBOX_DECIDE_KEY_FILE` | An Ed25519 private key in PKCS#8 PEM, readable by this worker alone. Start the gate with `--call-decider inbox=<file>`, the file holding its public half as an OpenSSH line. |
+
+Hand the page a whole HTTPS port of Tailscale Serve, as root (up to Tailscale 1.104 also as an operator who may run `sudo tailscale`): `tailscale serve --bg --https=8765 unix:<absolute path of the socket>`. While such an entry exists, every other change to Serve needs the same rights. Never use Funnel.
+
+- **No function decides.** The page is not reached through the engine, so an agent, a worker or a page in the console has nothing to call. The gate takes a decision under this worker's name only with a signature by its key, over a challenge for exactly that call.
+- **Who gets in.** The page listens on a Unix socket that only this worker's user and root can open, and Tailscale runs as root: no other user of the machine can write the login headers itself. The login Tailscale Serve sets must be the person's, and the address one of `INBOX_DECIDE_DEVICES` and not this machine's: every program on a device has the login of its user, so an agent on their computer would have it too. A decision must be posted by the page itself, over its HTTPS origin, with the one-time token of that showing, within ten minutes. A second tap decides nothing more and is told what the first did.
+- **What an Allow covers.** One call, with exactly the values shown, once. If anything changed, the gate refuses and the person opens the link again.
+- **When there is no Allow.** The page says why and offers only **Deny** when a value is hidden or looks like a credential, the call is too long or too deep to show, a number cannot be shown exactly, the gate has no copy of the call that matches its record, the call asks for a folder, or something changed its record since it was asked. Characters that cannot be seen or that reorder text are written out, as `[U+202E]`, so what they hide can be read and allowed. Credentials inside a text are found by their usual shapes, which cannot catch every one.
+- **When the outcome is not known.** If no clear answer comes back, the page says that the call may have run, and nothing repeats it.
+
+**Limits.** Anyone holding the person's unlocked phone can allow a call, and so can any program on a listed device. So can a program on this machine that runs as root or as this worker's user, which can read the key. A check of the person on their device, such as a passkey the gate verifies, would close all but root on the gate's own machine.
 
 ## Events
 

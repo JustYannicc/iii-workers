@@ -6,7 +6,7 @@ description: >-
 
 # inbox
 
-Inbox saves automation questions and shows them beside the harness's questions and pending calls. A person answers in the console.
+Inbox saves automation questions and shows them beside the harness's questions and pending calls. A person answers in the console. Where Inbox's decision page is turned on, they can decide a held call there.
 
 ## When to Use
 
@@ -18,7 +18,7 @@ Inbox saves automation questions and shows them beside the harness's questions a
 - The default agent guard denies Inbox calls. Use the harness to ask from an agent turn. A worker needs a granted identity. Stop on forbidden.
 - Never answer for the person. Direct the person to their configured approval client with the session and call ID. Chat provides context. A refused MCP call with no pending item has no decision to collect.
 - Only a successful claim lets the asking worker act. After an uncertain claim, check the destination before doing anything. Reuse the item id as its idempotency key.
-- Inbox checks the deadline at acceptance. A winning answer can finish saving later. An answer is never approval to send or spend.
+- Inbox checks the deadline at acceptance. A winning answer can finish saving later. An answer is never approval to send or spend. No Inbox function decides a held call: the person decides in their approval client, or on Inbox's decision page where it is turned on.
 
 ## Functions
 

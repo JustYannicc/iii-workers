@@ -2118,6 +2118,9 @@ importers:
       notify:
         specifier: workspace:*
         version: link:../notify
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@iii-dev/console-ui':
         specifier: 0.5.0

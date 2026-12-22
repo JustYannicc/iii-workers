@@ -1,9 +1,11 @@
 import "iii-effect/private";
-import { Effect, Layer, Schedule } from "effect";
+import { Effect, Layer, Option, Schedule } from "effect";
 import { consolePage, layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { configuredAccess } from "./access.ts";
+import { decisionListener } from "./decide/listener.ts";
+import { PageOrigin, pagePlace } from "./decide/place.ts";
 import { inbox } from "./functions.ts";
 import { checkNamespace } from "./store.ts";
 
@@ -14,6 +16,21 @@ const worker = layer({
   version: manifest.version,
 });
 const page = consolePage(new URL("../ui/dist/", import.meta.url));
+// The page where held calls are decided is off until the environment says whom it answers.
+const decisions = Layer.unwrap(
+  pagePlace(process.env).pipe(
+    Effect.map((place) =>
+      (place === undefined
+        ? inbox
+        : Layer.merge(inbox, Layer.effectDiscard(decisionListener(place)))
+      ).pipe(
+        Layer.provide(
+          Layer.succeed(PageOrigin, Option.fromNullishOr(place?.origin))
+        )
+      )
+    )
+  )
+);
 const installed = Layer.unwrap(
   checkNamespace.pipe(
     Effect.retry({
@@ -21,7 +38,7 @@ const installed = Layer.unwrap(
       while: (error) => error.reason === "unavailable",
       schedule: Schedule.spaced("1 second"),
     }),
-    Effect.as(Layer.mergeAll(inbox, page))
+    Effect.as(Layer.mergeAll(decisions, page))
   )
 );
 runMain(installed.pipe(Layer.provide(configuredAccess), Layer.provide(worker)));

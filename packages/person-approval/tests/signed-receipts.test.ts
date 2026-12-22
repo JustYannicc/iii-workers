@@ -401,3 +401,88 @@ test("a receipt the gate signed verifies here, rebuilt from this package's own v
     false
   );
 });
+
+/** More than the card shows. */
+const long = { item: "x".repeat(5000), quantity: 2 };
+
+const placeLong = async (input = long) => {
+  const result = await Effect.runPromise(
+    Effect.result(call(order, input, fromSession)).pipe(
+      Effect.provide(
+        serve(orderLive, gate.consume, engineInfo(true)).pipe(
+          Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
+        )
+      )
+    )
+  );
+  return result._tag === "Failure" &&
+    Schema.is(NeedsPersonApproval)(result.failure)
+    ? result.failure.reason
+    : result._tag;
+};
+
+/** The person allowed `long` where the whole of it was shown. */
+const allowedWhole = (signing: Omit<Signing, "key"> = {}) => {
+  gate.clear();
+  placed.length = 0;
+  gate.readsShownWhole = true;
+  gate.signing = { key: gateKey.privateKey, ...signing };
+  gate.allowShownWhole(order, long, "s_1");
+};
+
+test("a call longer than the card runs once, when the person was shown it whole", async () => {
+  keyFile(pem(gateKey.publicKey));
+  allowedWhole();
+  assert.equal(await placeLong(), "Success");
+  assert.equal(await placeLong(), "allow_used");
+  assert.equal(placed.length, 1);
+  // One changed character at the end, past everything the card would show.
+  allowedWhole();
+  const changed = { ...long, item: `${"x".repeat(4999)}y` };
+  assert.equal(await placeLong(changed), "arguments_changed");
+  assert.deepEqual(placed, []);
+});
+
+test("a gate that does not know whether the call was shown whole approves no long call", async () => {
+  keyFile(pem(gateKey.publicKey));
+  allowedWhole();
+  gate.readsShownWhole = false;
+  assert.equal(await placeLong(), "not_shown_in_full");
+  assert.deepEqual(placed, []);
+});
+
+test("without the gate's key nobody's word that a long call was shown whole is taken, and the receipt stays", async () => {
+  Reflect.deleteProperty(process.env, RECEIPT_KEY_ENV);
+  allowedWhole();
+  assert.equal(await placeLong(), "not_shown_in_full");
+  assert.deepEqual(placed, []);
+  assert.deepEqual(gate.asked, []);
+  assert.equal(gate.size, 1);
+});
+
+test("that the call was shown whole is inside what the gate signs", async () => {
+  keyFile(pem(gateKey.publicKey));
+  allowedWhole();
+  assert.equal(await placeLong(), "Success");
+  // Said in the answer, and not in what was signed.
+  allowedWhole({ signs: ({ shown_whole: _left, ...signed }) => signed });
+  assert.equal(await placeLong(), "receipt_unsigned");
+  assert.deepEqual(placed, []);
+});
+
+test("a call the card shows whole is signed over the same text as before", () => {
+  const signed = {
+    arguments: { amount: 10, to: "a" },
+    consumed_at: 1_765_400_000_000,
+    function_id: "pay::send",
+    namespace: undefined,
+    nonce: "n0nce_fixture-0123456789",
+    session_id: "s_1",
+  };
+  assert.ok(!signedText(signed).includes("shown_whole"));
+  assert.ok(
+    signedText({ ...signed, shown_whole: true }).includes(
+      '"session_id":"s_1","shown_whole":true,"v":1'
+    )
+  );
+});
