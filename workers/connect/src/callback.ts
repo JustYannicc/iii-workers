@@ -3,6 +3,10 @@ import { Option } from "effect";
 /** The exact address sent at registration, authorization and token exchange. */
 export const callbackUri = (base: string) => `${base}/connect/callback`;
 
+/** The callback naming only an attempt: where a tab goes back to once its sign-in ended. */
+export const attemptUri = (base: string, attempt: string) =>
+  `${callbackUri(base)}?attempt=${encodeURIComponent(attempt)}`;
+
 /** On refusal keep only the code and what oauth4webapi validates before it (issuer, state
  * and whether the response is signed). Never read the provider's error description. */
 export const callbackParams = (params: Readonly<Record<string, string>>) => {

@@ -10,6 +10,7 @@ import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { PublicUrl } from "./accounts.ts";
+import { Attempts } from "./attempts.ts";
 import {
   McpAccountRefused,
   mcpAccountsAdd,
@@ -39,7 +40,6 @@ import {
 import {
   approve,
   guardAnswer,
-  loginStart,
   managedList,
   managedSnapshot,
   put,
@@ -57,6 +57,7 @@ import {
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelFits, nameCollides, serverName, stateOf } from "./mcp-names.ts";
 import { matchesSignIn, templateProblem } from "./mcp-oauth.ts";
+import { loginWithReturn } from "./mcp-way-back.ts";
 import { mayRedirect, originOf } from "./redirects.ts";
 import { mayStart } from "./start-service.ts";
 
@@ -65,19 +66,21 @@ const signInAddress = Effect.fn("connect.mcpSignInAddress")(
   function* signInAddress(
     service: McpService,
     server: string,
-    record: KeptMcpAccountRecord | undefined
+    record: KeptMcpAccountRecord | undefined,
+    input: typeof mcpAccountsAdd.input.Type
   ) {
-    const url = yield* loginStart(server);
+    const { attempt, url } = yield* loginWithReturn(service, server, input);
     const base = yield* (yield* PublicUrl).get;
     const allowed = [
       originOf(service.auth.url),
       ...(service.auth.sign_in_origins ?? []),
     ].filter((origin) => origin !== undefined);
     if (!mayRedirect(url, allowed, base) || !matchesSignIn(url, service.auth)) {
+      yield* (yield* Attempts).forget(attempt);
       return yield* refused("sign_in_unavailable");
     }
     yield* resumeAccount(record);
-    return url;
+    return { attempt, authorize_url: url };
   }
 );
 
@@ -134,17 +137,17 @@ const start = Effect.fn("connect.mcpStart")(function* start(
     yield* approve(server, prepared.fingerprint);
     log.set({ connect: { mcp_step: "approved" } });
   }
-  return yield* signInAddress(service, server, record);
+  return yield* signInAddress(service, server, record, input);
 });
 
 export const mcpAccountsAddLive = implement(mcpAccountsAdd, (input) =>
   start(input, true).pipe(
-    Effect.map((url) => ({ authorize_url: url, label: input.label }))
+    Effect.map((started) => ({ ...started, label: input.label }))
   )
 );
 
 export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
-  start(input, false).pipe(Effect.map((url) => ({ authorize_url: url })))
+  start(input, false)
 );
 
 /** A bad record is never treated as an interrupted add with no local record. */

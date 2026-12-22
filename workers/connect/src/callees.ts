@@ -28,7 +28,13 @@ export const mcpServersReconnect = defineFunction({
 export const mcpLoginStart = defineFunction({
   description: "Starts mcp-client's sign-in to one server.",
   id: "mcp-client::login::start",
-  input: LoginServer,
+  input: Schema.Union([
+    Schema.Struct({
+      return_to: Schema.optionalKey(Schema.String),
+      server: Schema.String,
+    }),
+    ManualServer,
+  ]),
   output: Schema.Struct({
     authorize_url: Schema.String,
     expires_at: Schema.Finite,

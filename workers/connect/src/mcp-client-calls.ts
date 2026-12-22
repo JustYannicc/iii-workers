@@ -155,9 +155,12 @@ export const approve = (server: string, fingerprint: string) =>
     )
   );
 
-/** mcp-client starts the entry's sign-in: the address the person opens. */
-export const loginStart = (server: string) =>
-  call(mcpLoginStart, { server }).pipe(
+/**
+ * mcp-client starts the entry's sign-in: the address the person opens. Its tab comes back to
+ * `returnTo` when mcp-client was told it may send one there; another client ignores it.
+ */
+export const loginStart = (server: string, returnTo: string) =>
+  call(mcpLoginStart, { return_to: returnTo, server }).pipe(
     Effect.map(({ authorize_url: url }) => url),
     Effect.mapError(() => refused("sign_in_unavailable"))
   );

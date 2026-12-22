@@ -85,7 +85,9 @@ import { vouched, withNext } from "./declared.ts";
 import {
   attemptWords,
   causeWords,
+  mcpSignInOver,
   signInLost,
+  signInUnread,
   GENERIC,
   inWords,
   NOT_CONNECTED,
@@ -105,7 +107,7 @@ import {
   vaultStatus,
 } from "./keeper.ts";
 import { EXTRAS } from "./look.ts";
-import { manualRefusal, refusalWords } from "./mcp-accounts.ts";
+import { finishedSignIn, manualRefusal, refusalWords } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import {
   accountsForPage,
@@ -748,6 +750,16 @@ const codeAsked = ({ code }: Waiting): SignInInput | undefined =>
     ? undefined
     : { ...code.asked, services: [code.asked.service] };
 
+/** Whether an MCP sign-in started here connected its account, found by its entry's full name. */
+const mcpFinished = ({ mcp }: Waiting) =>
+  call(mcpAccountsList, {}, READ).pipe(
+    Effect.map(({ services }) =>
+      services.some(({ accounts }) =>
+        accounts.some((account) => finishedSignIn(mcp, account))
+      )
+    )
+  );
+
 /** How ending a suite's attempt in iii's browser reads and writes atoms: a registry, or an atom's get. */
 interface Reach {
   readonly read: <A>(atom: Atom.Atom<A>) => A;
@@ -830,41 +842,51 @@ const signInEndings = consoleRuntime.atom((get) =>
 /**
  * Connect no longer knows a sign-in for several services, or one by code: it ran out, or finished
  * long enough ago.
- * The account says which. False while it cannot be read, or once another took its place: then
- * nothing is said here.
+ * The account says which. Once another took its place, nothing is said here.
  */
 const forgotten = ({ read, write }: Reach, wait: Waiting) =>
   Effect.gen(function* told() {
     const { suite, name } = wait;
+    const say = (message: string) => {
+      write(problems, { ...read(problems), [suite]: message });
+      write(announcement, nextAnnouncement(read(announcement), message));
+    };
+    if (wait.mcp !== undefined) {
+      const finished = yield* mcpFinished(wait).pipe(
+        // Swallowed on purpose: a list that does not answer cannot say that it finished.
+        Effect.orElseSucceed(() => false)
+      );
+      if (!finished && read(currentWaits).waiting.includes(wait)) {
+        say(mcpSignInOver(name));
+      }
+      return true;
+    }
     const asked = read(askedLast).get(suite)?.input ?? codeAsked(wait);
     if (asked === undefined) {
       return false;
     }
     const connected = yield* cameOn(asked, wait.account).pipe(Effect.option);
-    if (
-      Option.isNone(connected) ||
-      !read(currentWaits).waiting.includes(wait)
-    ) {
+    if (!read(currentWaits).waiting.includes(wait)) {
+      return false;
+    }
+    if (Option.isNone(connected)) {
+      say(signInUnread(name));
       return false;
     }
     if (connected.value) {
       write(askedLast, withoutAsked(read(askedLast), suite));
       // The account worked before this renewal too, so nothing tells whether it was approved.
       if (wait.code?.worked === true) {
-        const lost = signInLost(name);
-        write(problems, { ...read(problems), [suite]: lost });
-        write(announcement, nextAnnouncement(read(announcement), lost));
+        say(signInLost(name));
       }
       return true;
     }
     // A provider that refuses on its own page sends nobody back: it only runs out.
     write(askedLast, markRefused(read(askedLast), suite));
-    const message = attemptWords("sign-in.expired", name);
-    write(problems, { ...read(problems), [suite]: message });
+    say(attemptWords("sign-in.expired", name));
     if (read(hereTabs)[suite] !== undefined) {
       write(hereFallback, { ...read(hereFallback), [suite]: true });
     }
-    write(announcement, nextAnnouncement(read(announcement), message));
     return true;
   });
 
@@ -903,6 +925,9 @@ const followAttempt = Atom.family((attempt: string) =>
             },
             current
           );
+          if (current.mcp !== undefined) {
+            get.refresh(mcpAccountRows);
+          }
           get.refresh(snapshot);
           // Another sign-in may have started while the account was read: its wait is not this one's.
           if (
@@ -924,7 +949,7 @@ const followAttempt = Atom.family((attempt: string) =>
             answer.reason.key === "sign-in.redirect-mismatch" &&
             answer.redirect_uri !== undefined
               ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
-              : attemptWords(answer.reason.key, name);
+              : attemptWords(answer.reason.key, name, answer.account);
           get.set(problems, { ...get.once(problems), [suite]: message });
           if (get.once(hereTabs)[suite] !== undefined) {
             get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
@@ -939,7 +964,10 @@ const followAttempt = Atom.family((attempt: string) =>
           if (wait.registration !== undefined) {
             rememberConfirmation(wait.registration);
           }
-          const who = whoIn(get.once(snapshot), suite, answer.account);
+          const who =
+            wait.mcp === undefined
+              ? whoIn(get.once(snapshot), suite, answer.account)
+              : answer.account;
           get.refresh(snapshot);
           get.set(
             announcement,
@@ -948,6 +976,10 @@ const followAttempt = Atom.family((attempt: string) =>
               `${who === undefined ? name : `${name}: ${who}`} is connected.`
             )
           );
+        }
+        // Its accounts are mcp-client's, which no account event of connect's announces.
+        if (wait.mcp !== undefined) {
+          get.refresh(mcpAccountRows);
         }
         get.set(waitState, {
           type: answer.state === "done" ? "done" : "stop",
@@ -2362,6 +2394,24 @@ export interface McpAsked {
   readonly label: string;
 }
 
+/** Starting an MCP account's sign-in: also the console it is started in, where its tab returns. */
+export interface McpStart extends McpAsked {
+  readonly console?: string;
+}
+
+/** A new click on an MCP server's row takes away what its last sign-in said there. */
+const mcpClicked = Effect.fnUntraced(function* mcpClicked(service: string) {
+  const registry = yield* AtomRegistry;
+  const { [service]: _said, ...rest } = registry.get(problems);
+  registry.set(problems, rest);
+});
+
+/** A new sign-in on that row also replaces the one it was waiting for. */
+const mcpStarts = Effect.fnUntraced(function* mcpStarts(service: string) {
+  yield* mcpClicked(service);
+  (yield* AtomRegistry).set(waitState, { suite: service, type: "stop" });
+});
+
 /** One of the MCP accounts' calls, its refusal in the page's own words from connect's code. */
 const mcpCall = <A, E extends Failure, R>(
   write: Effect.Effect<A, E, R>,
@@ -2417,27 +2467,39 @@ export const manageMcpAccount = Atom.family((server: string) =>
 );
 
 /** Adds an MCP account (connect::mcp-accounts::add): the address where the person signs it in. */
-export const addMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
-  mcpCall(call(mcpAccountsAdd, asked, { timeout: WRITE_TIMEOUT })).pipe(
-    Effect.map(({ authorize_url: url }) => url)
+export const addMcpAccount = consoleRuntime.fn<McpStart>()((asked) =>
+  mcpStarts(asked.service).pipe(
+    Effect.andThen(
+      mcpCall(call(mcpAccountsAdd, asked, { timeout: WRITE_TIMEOUT }))
+    )
   )
 );
 
 /** Signs an MCP account in again: the address where the person does. */
-export const signInMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
-  mcpCall(call(mcpAccountsSignIn, asked, { timeout: WRITE_TIMEOUT })).pipe(
-    Effect.map(({ authorize_url: url }) => url)
+export const signInMcpAccount = consoleRuntime.fn<McpStart>()((asked) =>
+  mcpStarts(asked.service).pipe(
+    Effect.andThen(
+      mcpCall(call(mcpAccountsSignIn, asked, { timeout: WRITE_TIMEOUT }))
+    )
   )
 );
 
 /** Signs an MCP account out in mcp-client. */
 export const signOutMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
-  mcpCall(call(mcpAccountsSignOut, asked, { timeout: WRITE_TIMEOUT }))
+  mcpClicked(asked.service).pipe(
+    Effect.andThen(
+      mcpCall(call(mcpAccountsSignOut, asked, { timeout: WRITE_TIMEOUT }))
+    )
+  )
 );
 
 /** Removes an MCP account connect added. */
 export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
-  mcpCall(call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }))
+  mcpClicked(asked.service).pipe(
+    Effect.andThen(
+      mcpCall(call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }))
+    )
+  )
 );
 
 export const grantMcpAccess = consoleRuntime.fn<

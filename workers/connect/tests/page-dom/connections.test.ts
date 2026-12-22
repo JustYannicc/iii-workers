@@ -190,7 +190,7 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
   assert.match(list()?.textContent ?? "", /Exa/u);
   find("absent service");
   assert.match(container.textContent, /No matches/u);
-  await open("connect-accounts", "gateway");
+  await open("connect-accounts", { worker: "gateway" });
   assert.equal(search.value, "");
   assert.ok(
     document.activeElement?.querySelector(

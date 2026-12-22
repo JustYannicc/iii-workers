@@ -1,7 +1,8 @@
 // An MCP server whose accounts are mcp-client entries, as one service on the page: each account
 // by its label and state, with Sign in again, Sign out and Remove (asked once) for one added here,
 // nothing for one set up by hand in mcp-client; a label field to add one, whose sign-in opens in a
-// new tab; and why accounts can't be added now, when they can't. Only connect's own functions.
+// new tab and is waited for here, as is how it ended; and why accounts can't be added now, when they
+// can't. Only connect's own functions.
 import type { useConfirm } from "@iii-dev/console-ui";
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
@@ -17,10 +18,12 @@ import { useId, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 import { ServiceLogo } from "service-logos/react";
 
+import { serverName } from "../../src/mcp-names.ts";
 import { GENERIC, SaidHere } from "./failure-words.ts";
 import { QUIET } from "./look.ts";
 import {
   actsOn,
+  finishedSignIn,
   LABEL_RULE,
   labelOf,
   openInTab,
@@ -30,12 +33,16 @@ import {
 import type { McpAccountRow, McpRow, McpServiceShown } from "./mcp-accounts.ts";
 import { AgentAccess } from "./mcp-grants-view.tsx";
 import type { Opener } from "./sign-in-tab.ts";
+import type { McpStart } from "./state.ts";
 import {
   addMcpAccount,
   removeMcpAccount,
   signInMcpAccount,
   signOutMcpAccount,
+  waitState,
 } from "./state.ts";
+import type { Mutable } from "./suites.ts";
+import type { Waiting } from "./waiting.ts";
 
 /** What a click did, or why it did not, said under the form. */
 interface Said {
@@ -108,6 +115,51 @@ const AccountItem = ({
   </li>
 );
 
+/** The sign-in the row waits for, and how the last one ended when it did not connect. */
+const SignInState = ({
+  accounts,
+  onStopWaiting,
+  problem,
+  service,
+  wait,
+}: {
+  accounts: readonly McpAccountRow[];
+  onStopWaiting: () => void;
+  problem: string | undefined;
+  service: McpServiceShown;
+  wait: Waiting | undefined;
+}) => {
+  const waits =
+    wait !== undefined &&
+    !accounts.some((account) => finishedSignIn(wait.mcp, account));
+  return (
+    <>
+      {waits && (
+        <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1 basis-48">
+            {wait.account === undefined
+              ? "Finish the sign-in in its tab."
+              : `Finish signing in to ${wait.account} in the new tab.`}
+          </span>
+          <Button
+            aria-label={`Stop waiting for the ${service.name} sign-in`}
+            onClick={onStopWaiting}
+            size="sm"
+            variant="outline"
+          >
+            Stop waiting
+          </Button>
+        </div>
+      )}
+      {problem !== undefined && (
+        <p className="text-destructive text-sm" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+};
+
 /** How the page asks once before a removal: the console's confirm. */
 export type Confirm = ReturnType<typeof useConfirm>["confirm"];
 
@@ -117,12 +169,18 @@ export const McpAccountsCard = ({
   openTab,
   onStart,
   confirm,
+  problem,
+  wait,
 }: {
   service: McpServiceShown;
   row: McpRow | undefined;
   openTab: OpenTab;
   onStart?: () => () => void;
   confirm: Confirm;
+  /** How the last sign-in ended, when it did not connect. */
+  problem?: string | undefined;
+  /** The sign-in the row waits for. */
+  wait?: Waiting | undefined;
 }) => {
   const field = useId();
   const rule = useId();
@@ -134,6 +192,8 @@ export const McpAccountsCard = ({
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
+  const waits = useAtomSet(waitState);
+  const accounts = row?.accounts ?? [];
   const waiting =
     row === undefined
       ? "Can't check these accounts right now."
@@ -144,11 +204,12 @@ export const McpAccountsCard = ({
     row.mcp_client === "ready" &&
     row.guard === "ready";
   /** Runs one click, busy meanwhile, what it did or why not said under the form. */
-  const run = async (step: () => Promise<string>) => {
+  const run = async (step: () => Promise<string | null>) => {
     setBusy(true);
     setSaid(null);
     try {
-      setSaid({ failed: false, text: await step() });
+      const text = await step();
+      setSaid(text === null ? null : { failed: false, text });
     } catch (error) {
       // Only the page's own sentences: every refusal reaches here as one (state.ts).
       setSaid({
@@ -157,6 +218,42 @@ export const McpAccountsCard = ({
       });
     }
     setBusy(false);
+  };
+  /** Opens an account's sign-in in the tab of this click, then waits on the row for how it ends. */
+  const signInTo = async (label: string, tab: Opener, ask: typeof signIn) => {
+    let attempt: string | undefined;
+    await openInTab(
+      tab,
+      async () => {
+        const asked: Mutable<McpStart> = { label, service: service.id };
+        if (tab.console !== undefined) {
+          asked.console = tab.console;
+        }
+        const started = await ask(asked);
+        ({ attempt } = started);
+        return started.authorize_url;
+      },
+      onStart
+    );
+    if (attempt !== undefined) {
+      const server = serverName(service.id, label);
+      waits({
+        entry: {
+          account: label,
+          attempt,
+          mcp: {
+            connected: accounts.some(
+              (account) =>
+                account.server === server && account.state === "connected"
+            ),
+            server,
+          },
+          name: service.name,
+          suite: service.id,
+        },
+        type: "start",
+      });
+    }
   };
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -167,24 +264,16 @@ export const McpAccountsCard = ({
     }
     const tab = openTab();
     void run(async () => {
-      await openInTab(
-        tab,
-        async () => await add({ label, service: service.id }),
-        onStart
-      );
+      await signInTo(label, tab, add);
       setTyped("");
-      return `Added ${label}. Finish signing in to ${service.name} in the new tab.`;
+      return null;
     });
   };
   const signInAgain = (label: string) => {
     const tab = openTab();
     void run(async () => {
-      await openInTab(
-        tab,
-        async () => await signIn({ label, service: service.id }),
-        onStart
-      );
-      return `Sign in to ${label} in the new tab.`;
+      await signInTo(label, tab, signIn);
+      return null;
     });
   };
   const signOutOf = (label: string) => {
@@ -207,7 +296,6 @@ export const McpAccountsCard = ({
       });
     }
   };
-  const accounts = row?.accounts ?? [];
   return (
     <>
       <ConnectionRow
@@ -269,6 +357,15 @@ export const McpAccountsCard = ({
             ))}
           </ul>
         )}
+        <SignInState
+          accounts={accounts}
+          onStopWaiting={() => {
+            waits({ suite: service.id, type: "stop" });
+          }}
+          problem={problem}
+          service={service}
+          wait={wait}
+        />
         {service.notYet === undefined && (
           <form
             className="flex flex-wrap items-end gap-2"

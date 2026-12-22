@@ -61,12 +61,14 @@ export const targetRow = (
     return;
   }
   if (forService(context)) {
-    return rows.find((row) =>
-      row.suites.some((suite) =>
-        [suite, ...(suite.otherWays ?? [])].some((way) =>
-          way.services.some((service) => service.id === context.service)
+    return rows.find(
+      (row) =>
+        row.mcp.some((service) => service.id === context.service) ||
+        row.suites.some((suite) =>
+          [suite, ...(suite.otherWays ?? [])].some((way) =>
+            way.services.some((service) => service.id === context.service)
+          )
         )
-      )
     );
   }
   if (!forWorker(context)) {

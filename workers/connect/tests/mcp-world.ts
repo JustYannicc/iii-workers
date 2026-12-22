@@ -66,6 +66,8 @@ const running = (...names: readonly string[]) =>
  */
 export const mcpWorld = (
   options: {
+    /** The consoles whoever runs the engine listed. */
+    readonly consoles?: readonly string[];
     readonly entries?: readonly unknown[];
     readonly deny?: readonly string[];
     readonly intercept?: Intercept;
@@ -73,7 +75,7 @@ export const mcpWorld = (
 ) => {
   const standIn = mcpClientStandIn({ deny: [...(options.deny ?? [GLOB])] });
   const made = makeWorld(
-    { caller: { worker: "connect" } },
+    { caller: { worker: "connect" }, consoles: options.consoles ?? [] },
     (request, proceed) => {
       const send = standIn.intercept(request, proceed);
       return options.intercept?.(request, send) ?? send;

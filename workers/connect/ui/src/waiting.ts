@@ -22,12 +22,22 @@ export interface Waiting {
    * (connect::accounts::web-continue), with the account.
    */
   readonly inBrowser?: { readonly service: string };
+  /** For an MCP server's account, whose sign-in mcp-client runs: the service has no suite's row. */
+  readonly mcp?: McpWait;
   /** The site is being asked whether this sign-in worked: its result is on its way. */
   readonly checking?: true;
   /** A sign-in the person approves with a code. Only its attempt says that it failed. */
   readonly byCode?: true;
   /** That code, once connect has it: what the row shows until the sign-in ends. */
   readonly code?: SignInCode;
+}
+
+/** The account an MCP sign-in is for, when this page started it. */
+export interface McpWait {
+  /** Its entry's full name in mcp-client. */
+  readonly server?: string;
+  /** Whether it was connected at the click: the list then cannot tell that it finished. */
+  readonly connected?: boolean;
 }
 
 /** The code to check on the provider's page, and that page's address exactly as connect gave it. */

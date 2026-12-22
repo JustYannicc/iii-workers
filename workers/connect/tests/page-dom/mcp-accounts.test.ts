@@ -60,6 +60,8 @@ const ROW: McpRow = {
   service: "cloudflare",
 };
 
+const ATTEMPT = "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11";
+
 const SERVICE = { id: "cloudflare", logo: "cloudflare", name: "Cloudflare" };
 
 /** A tab as the browser opens it, recording where it was sent. */
@@ -338,6 +340,7 @@ test("Add checks the label first, then opens the sign-in in the tab opened in th
   const page = draw(ROW, (id) =>
     id === "connect::mcp-accounts::add"
       ? {
+          attempt: ATTEMPT,
           authorize_url:
             "https://mcp.example.com/authorize?server=cloudflare-home",
           label: "home",
@@ -359,7 +362,7 @@ test("Add checks the label first, then opens the sign-in in the tab opened in th
       "https://mcp.example.com/authorize?server=cloudflare-home",
     ]);
   });
-  assert.deepEqual(page.calls, [
+  assert.deepEqual(started(page.calls), [
     {
       functionId: "connect::mcp-accounts::add",
       payload: { label: "home", service: "cloudflare" },
@@ -367,12 +370,13 @@ test("Add checks the label first, then opens the sign-in in the tab opened in th
   ]);
   assert.equal(page.tab.tab.opener, null);
   await settled(() => {
-    assert.match(
-      page.container.textContent,
-      /Added home\. Finish signing in to Cloudflare in the new tab\./u
-    );
+    assert.equal(page.container.querySelector("input")?.value, "");
   });
 });
+
+/** What a click asked for: the reads of how its sign-in stands come after. */
+const started = (calls: ReturnType<typeof draw>["calls"]) =>
+  calls.filter(({ functionId }) => functionId !== "connect::accounts::attempt");
 
 /** The alert the card shows, once it does. */
 const alertOf = async (page: ReturnType<typeof draw>) => {
@@ -524,7 +528,7 @@ test.each([
       () => unavailable,
       (id) => {
         assert.equal(id, `connect::mcp-accounts::${action}`);
-        return { authorize_url: authorize, label: "home" };
+        return { attempt: ATTEMPT, authorize_url: authorize, label: "home" };
       }
     );
     tryStart(page, action);
@@ -579,6 +583,7 @@ test.each([
           page.tab.tab.close();
         }
         return {
+          attempt: ATTEMPT,
           authorize_url: problem === "invalid link" ? "invalid" : authorize,
           label: "home",
         };
@@ -606,6 +611,7 @@ test.each(["success", "invalid link"])(
   "a late Add result (%s) cannot clear a newer sign-in attempt for the same service",
   async (result) => {
     const add = Promise.withResolvers<{
+      attempt: string;
       authorize_url: string;
       label: string;
     }>();
@@ -624,6 +630,7 @@ test.each(["success", "invalid link"])(
       assert.ok(page.calls.some(({ functionId }) => functionId === signIn));
     });
     add.resolve({
+      attempt: ATTEMPT,
       authorize_url: result === "success" ? authorize : "invalid",
       label: "home",
     });
@@ -794,6 +801,7 @@ test("Sign out calls connect and says so", async () => {
 
 test("a provider link the browser cannot use closes the tab without navigating", async () => {
   const page = draw(ROW, () => ({
+    attempt: ATTEMPT,
     authorize_url: "http://mcp.example.com/authorize",
   }));
   page.press("Sign in again to work");
@@ -805,12 +813,12 @@ test("a provider link the browser cannot use closes the tab without navigating",
 test("Sign in again opens a tab for the selected account", async () => {
   const authorize_url =
     "https://mcp.example.com/authorize?server=cloudflare-work";
-  const page = draw(ROW, () => ({ authorize_url }));
+  const page = draw(ROW, () => ({ attempt: ATTEMPT, authorize_url }));
   page.press("Sign in again to work");
   await settled(() => {
     assert.deepEqual(page.tab.sent, [authorize_url]);
   });
-  assert.deepEqual(page.calls, [
+  assert.deepEqual(started(page.calls), [
     {
       functionId: "connect::mcp-accounts::sign-in-again",
       payload: { label: "work", service: "cloudflare" },
