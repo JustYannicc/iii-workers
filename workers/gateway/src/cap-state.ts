@@ -7,6 +7,7 @@ import type { CapSummary } from "./cap-contract.ts";
 import { turnPrices } from "./cap-prices.ts";
 import type { UsageBound } from "./cap-request.ts";
 import { keyOf, read, recover, unavailable, updateMarker } from "./cap-row.ts";
+import type { MarkerUpdate } from "./cap-row.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import { chargeOf, emptyTally, reached, splitSpend } from "./cap-tally.ts";
 import type { SavedCharge } from "./cap-tally.ts";
@@ -36,8 +37,7 @@ const today = (cap: KeyCap) =>
       return yield* Effect.fail(unavailable);
     }
     const current = row?.day === day ? row : undefined;
-    const pending =
-      current?.pending.filter((marker) => marker.expiresAt > now) ?? [];
+    const pending = current?.pending ?? [];
     return {
       day,
       now,
@@ -75,9 +75,32 @@ export const capSummary = (cap: KeyCap) =>
 interface Activity {
   readonly lock: Semaphore.Semaphore;
   day: string;
-  started: boolean;
-  readonly live: Map<string, number>;
+  readonly live: Set<string>;
 }
+
+// Called under the key's lock. If a turn is admitted, its reservation and
+// any recovered charges share one compare-and-set.
+const prepare = (cap: KeyCap, activity: Activity) =>
+  Effect.gen(function* prepareKey() {
+    const current = yield* today(cap);
+    const { day, missing, now, save } = current;
+    if (activity.day !== day) {
+      activity.live.clear();
+      activity.day = "";
+    } else if (missing) {
+      return yield* Effect.fail(unavailable);
+    }
+    if (!missing) {
+      activity.day = day;
+    }
+    const row = recover(current, activity.live);
+    if (row.pending.length !== activity.live.size) {
+      return yield* Effect.fail(unavailable);
+    }
+    const repair =
+      row.pending.length === current.pending.length ? Effect.void : save(row);
+    return { row, now, save, repair };
+  });
 
 export const makeCaps = Effect.gen(function* makeCaps() {
   const prices = yield* turnPrices;
@@ -86,30 +109,16 @@ export const makeCaps = Effect.gen(function* makeCaps() {
     const activity = active.get(key) ?? {
       lock: Semaphore.makeUnsafe(1),
       day: "",
-      started: false,
-      live: new Map<string, number>(),
+      live: new Set<string>(),
     };
     active.set(key, activity);
     return activity;
   };
 
-  // One personal Gateway owns the configured keys. Run only once per key
-  // in this process, under the admission lock, including hot configuration.
-  const start = (cap: KeyCap, activity: Activity) =>
-    Effect.gen(function* startKey() {
-      if (activity.started) {
-        return;
-      }
-      const day = usageDay(yield* Clock.currentTimeMillis, cap.timeZone);
-      if (yield* recover(keyOf(cap), day)) {
-        activity.day = day;
-      }
-      activity.started = true;
-    });
-
   const activate = (cap: KeyCap) => {
     const activity = activityFor(keyOf(cap));
-    return start(cap, activity).pipe(
+    return prepare(cap, activity).pipe(
+      Effect.flatMap(({ repair }) => repair),
       Semaphore.withPermit(activity.lock),
       Effect.catchCause(() =>
         Effect.logWarning("The gateway could not recover a daily cap.", {
@@ -123,52 +132,46 @@ export const makeCaps = Effect.gen(function* makeCaps() {
     const key = keyOf(cap);
     const activity = activityFor(key);
     return Effect.gen(function* admit() {
-      yield* start(cap, activity);
-      const { day, now, save, pending, tally, missing } = yield* today(cap);
-      if (activity.day !== day) {
-        activity.live.clear();
-        activity.day = "";
-      }
-      for (const [marker, deadline] of activity.live) {
-        if (deadline <= now) {
-          activity.live.delete(marker);
-        }
-      }
-      if (
-        (missing && activity.day === day) ||
-        pending.some((marker) => !activity.live.has(marker.id)) ||
-        pending.length !== activity.live.size
-      ) {
-        return yield* Effect.fail(unavailable);
-      }
-      if (!missing) {
-        activity.day = day;
-      }
+      const { row, now, save, repair } = yield* prepare(cap, activity);
+      const { day, tally, pending } = row;
       if (reached(cap, tally, pending.length)) {
+        yield* repair;
         yield* Effect.logInfo("A daily client cap was reached.", {
           label: cap.label,
         });
         return exhausted(day, cap.timeZone, now);
       }
 
-      // The extra time allows for a final catalogue request and state write.
+      // Keep the deadline for older readers. Age alone cannot settle a live turn.
       const { streamTotalMinutes } = yield* settings.get;
       const id = randomUUID();
       const expiresAt = now + (streamTotalMinutes + 3) * 60_000;
       yield* save({ day, tally, pending: [...pending, { id, expiresAt }] });
       activity.day = day;
-      activity.live.set(id, expiresAt);
+      activity.live.add(id);
 
-      const update = (action: SavedCharge | "commit" | "release") =>
+      const update = (action: MarkerUpdate) =>
         Effect.gen(function* write() {
           if (activity.day !== day) {
             return;
           }
           yield* updateMarker(key, day, id, action);
-          if (action === "commit" || action === "release") {
+          if (action === "release" || "commit" in action) {
             activity.live.delete(id);
           }
         }).pipe(Semaphore.withPermit(activity.lock));
+
+      const checkpoint = (charge: SavedCharge) =>
+        update({ save: charge }).pipe(
+          Effect.catchCause(() =>
+            Effect.logWarning(
+              "The gateway could not save a pending cap charge.",
+              {
+                label: cap.label,
+              }
+            )
+          )
+        );
 
       const finish = (
         facts?: TurnFacts,
@@ -187,14 +190,12 @@ export const makeCaps = Effect.gen(function* makeCaps() {
             bound,
             Effect.succeed(undefined)
           );
-          yield* update(chargeOf(provisional)).pipe(
-            // A state outage cannot take the provider's usage off the live event.
-            Effect.tapCause(() => Effect.sync(() => record?.(facts)))
-          );
+          yield* checkpoint(chargeOf(provisional));
           const turn = yield* readTurn(facts, bound, prices);
           record?.(turn.facts);
-          yield* update(chargeOf(turn));
-          yield* update("commit");
+          const charge = chargeOf(turn);
+          yield* checkpoint(charge);
+          yield* update({ commit: charge });
         }).pipe(
           Effect.catchCause(() => {
             activity.live.delete(id);
