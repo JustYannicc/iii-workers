@@ -28,8 +28,8 @@ import { resolveSecret } from "iii-effect-adapters/secrets";
 import manifest from "../package.json" with { type: "json" };
 import { secretsList } from "./callees.ts";
 import { storeChanged } from "./contracts.ts";
-import { tokenStoreFailed } from "./failures.ts";
-import { say } from "./said.ts";
+import { fromSaid, tokenStoreFailed } from "./failures.ts";
+import { say, sayingOf } from "./said.ts";
 import type { StoreOperation, TokenStoreFailed } from "./token-store-failed.ts";
 
 /** A stored name and who besides connect may read it. */
@@ -101,6 +101,9 @@ export class TokenStore extends Context.Service<TokenStore, TokenStoreShape>()(
   "connect/TokenStore"
 ) {}
 
+export const deniedRead = (failure: TokenStoreFailed) =>
+  sayingOf(fromSaid(failure)).id === "token-store.read-denied";
+
 const watchReads = Effect.fnUntraced(function* watchReads(
   store: Omit<TokenStoreShape, "resumed" | "answered">
 ) {
@@ -119,9 +122,11 @@ const watchReads = Effect.fnUntraced(function* watchReads(
     resumed: Queue.take(answers),
     read: (name) =>
       store.read(name).pipe(
-        Effect.tapError(() =>
+        Effect.tapError((failure) =>
           Effect.sync(() => {
-            silent = true;
+            if (!deniedRead(failure)) {
+              silent = true;
+            }
           })
         ),
         // An absent name can be answered from metadata while the backend is down.
@@ -266,7 +271,16 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
               (failure) => failure.code === "SECRET_NOT_FOUND",
               () => Effect.succeed(Option.none<Redacted.Redacted>())
             ),
-            Effect.mapError(failed("read a sign-in")),
+            Effect.mapError(({ code }) =>
+              code === "SECRET_FORBIDDEN" ||
+              code === "INVALID_REFERENCE" ||
+              code === "FORBIDDEN"
+                ? tokenStoreFailed(
+                    "read a sign-in",
+                    say("token-store.read-denied")
+                  )
+                : failed("read a sign-in")()
+            ),
             provide
           ),
         // secrets::get answers a secret's consumers, or null, without its value and without

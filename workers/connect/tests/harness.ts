@@ -39,11 +39,13 @@ import { credentialsLive } from "../src/credentials.ts";
 import { declaredAttemptsLive } from "../src/declared-attempts.ts";
 import { deviceSignInsLive } from "../src/device-sign-in.ts";
 import { discoveryLive } from "../src/discovered.ts";
+import { tokenStoreFailed } from "../src/failures.ts";
 import { identityCenterLayer } from "../src/identity-center.ts";
 import { oauthLive } from "../src/oauth.ts";
 import { Operator } from "../src/operator.ts";
 import { pinSignInsLive } from "../src/pin-sign-in.ts";
 import { refusalsLive } from "../src/refused-registrations.ts";
+import { say } from "../src/said.ts";
 import { SelfFetch } from "../src/self-fetch.ts";
 import { defaults, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
@@ -195,9 +197,12 @@ const makeLayer = (
     read: (name) =>
       Effect.suspend(() => {
         world.reads += 1;
-        return world.readsDown ||
-          world.refuseReads.has(name) ||
-          world.forbidden.has(name)
+        if (world.forbidden.has(name)) {
+          return Effect.fail(
+            tokenStoreFailed("read a sign-in", say("token-store.read-denied"))
+          );
+        }
+        return world.readsDown || world.refuseReads.has(name)
           ? Effect.fail(
               new TokenStoreFailed({
                 operation: "read a sign-in",
