@@ -166,6 +166,40 @@ test("a confirmed Claude fallback stays on this writer's private status events",
   });
 });
 
+test("only the private status event snapshots this writer's field refusals", async () => {
+  const holder = statusHolder();
+  const counts = holder.fieldRefusals;
+  assert.ok(counts);
+  counts.record("generate");
+  counts.record("n");
+  counts.record("n");
+  const { result, events, logs } = await run(holder, call(status, {}));
+  counts.record("compaction");
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    protocol: 1,
+    ready: false,
+    reason: "starting",
+  });
+  assert.deepEqual(events[0]?.pools, {
+    ready: false,
+    reason: "starting",
+    fieldRefusals: { generate: 1, n: 2 },
+  });
+  assert.doesNotMatch(JSON.stringify(logs), /fieldRefusals/u);
+  const later = await run(holder, call(status, {}));
+  assert.deepEqual(later.events[0]?.pools, {
+    ready: false,
+    reason: "starting",
+    fieldRefusals: { generate: 1, n: 2, compaction: 1 },
+  });
+  const replacement = await run(statusHolder(), call(status, {}));
+  assert.deepEqual(replacement.events[0]?.pools, {
+    ready: false,
+    reason: "starting",
+  });
+});
+
 test.each([false, true])(
   "the status event alone carries restartTracking=%s",
   async (restartTracking) => {

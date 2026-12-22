@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { Effect, Schema } from "effect";
 import type { WebSocket } from "ws";
 
+import { fieldRefusals } from "../src/team/request-fields.ts";
 import { teamDoor } from "../src/team/transport.ts";
 import type { DoorOptions, Refusal } from "../src/team/transport.ts";
 
@@ -49,6 +50,7 @@ export interface Settling {
 }
 export const listen = async (expireAfterAuth = false, settling?: Settling) => {
   const key = randomUUID();
+  const refusals = fieldRefusals();
   const seen: string[] = [];
   const turns: {
     path: string;
@@ -69,6 +71,7 @@ export const listen = async (expireAfterAuth = false, settling?: Settling) => {
     );
   };
   const door = teamDoor({
+    onFieldRefusal: refusals.record,
     access: route,
     authorize: async (received) => {
       assert.equal(received, key);
@@ -134,6 +137,7 @@ export const listen = async (expireAfterAuth = false, settling?: Settling) => {
   const host = `127.0.0.1:${port}`;
   return {
     ...door,
+    refusals,
     key,
     routed,
     seen,

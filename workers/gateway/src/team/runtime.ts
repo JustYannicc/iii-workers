@@ -23,6 +23,7 @@ import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { startService } from "./managed-service.ts";
 import type { PoolService } from "./managed-service.ts";
 import { serviceProbe } from "./readiness.ts";
+import { fieldRefusals } from "./request-fields.ts";
 import { toolGate } from "./tool-gate.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
@@ -104,10 +105,12 @@ export interface StatusHolder {
   draining: boolean;
   restartTracking?: boolean;
   claudeFallbackObserved?: true;
+  fieldRefusals?: ReturnType<typeof fieldRefusals>;
 }
 export const statusHolder = (): StatusHolder => ({
   probe: async () => await Promise.resolve("starting"),
   draining: false,
+  fieldRefusals: fieldRefusals(),
 });
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
@@ -303,7 +306,9 @@ export const runTeam = (
     });
     const wait = runtime.waitForConfirmation;
     const next = runtime.waitForNextConfirmation;
+    status.fieldRefusals = fieldRefusals();
     const failed = yield* open({
+      onFieldRefusal: status.fieldRefusals.record,
       access: control.access,
       console: control.console,
       authorize: authorization({
