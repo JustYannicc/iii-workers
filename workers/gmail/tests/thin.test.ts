@@ -176,12 +176,24 @@ test("an S/MIME key goes in from what the person gave connect, and never comes b
     })),
     [
       {
-        fills: [{ path: SMIME_PATH, pointers: ["/pkcs12"] }],
+        fills: [
+          {
+            doing: "add an S/MIME certificate to Gmail",
+            path: SMIME_PATH,
+            pointers: ["/pkcs12"],
+          },
+        ],
         name: "smime-pkcs12",
         once: true,
       },
       {
-        fills: [{ path: SMIME_PATH, pointers: ["/encryptedKeyPassword"] }],
+        fills: [
+          {
+            doing: "add an S/MIME certificate to Gmail",
+            path: SMIME_PATH,
+            pointers: ["/encryptedKeyPassword"],
+          },
+        ],
         name: "smime-key-password",
         once: true,
       },

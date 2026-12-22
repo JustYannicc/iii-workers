@@ -2,7 +2,8 @@
 // cannot be connected yet: a key's page (`connecting.key_from`), an OAuth app's registration
 // (`app_from`), an address (`site_from`), each plain field without a default (`fields_from`), or
 // `connecting.not_yet` with what it waits for. A row of the Connections page then never shows a
-// form a person cannot fill. The services from before the rule wait in
+// form a person cannot fill. And it says what each input its requests may carry is for, and what a
+// request that carries it does, since that is all the page can tell the person. The services from before the rule wait in
 // scripts/connection-sources-pending.json, which only shrinks: a service comes off it when it says.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -57,6 +58,15 @@ export const missingSources = (service: Service): string[] => {
   return missing;
 };
 
+/** What the page would have to say of a service's inputs that their description leaves out. */
+export const unsaidInputs = ({ api }: Service): string[] =>
+  (api.inputs ?? []).flatMap(({ fills, name, purpose }) => [
+    ...(purpose === undefined ? [`${name}'s purpose`] : []),
+    ...(fills.some(({ doing }) => doing === undefined)
+      ? [`${name}'s doing on each of fills`]
+      : []),
+  ]);
+
 const isService = (value: unknown): value is { readonly service: Service } =>
   isRecord(value) &&
   isRecord(value.service) &&
@@ -105,6 +115,12 @@ export const connectionSourceProblems = (
   for (const service of services) {
     const missing = missingSources(service);
     const listed = waiting.includes(service.id);
+    const unsaid = unsaidInputs(service);
+    if (unsaid.length > 0) {
+      problems.push(
+        `the service ${service.id} does not say what an input is for or what asks for it (${unsaid.join(", ")}). Fix: purpose on the input, one sentence saying who needs it, and doing on each of its fills, the words after "tried to", as workers/google-admin/src/service.ts has them`
+      );
+    }
     if (missing.length > 0 && !listed) {
       problems.push(
         `the service ${service.id} asks for what its description does not say where to get (${missing.join(", ")}). Fix: connecting.${missing[0]} with the https page and what to do there, or connecting.not_yet saying what it waits for`

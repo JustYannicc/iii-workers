@@ -236,6 +236,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "inputs.no-such-input",
       "inputs.not-given",
       "inputs.refused",
+      "inputs.store-silent",
     ],
   ],
   [

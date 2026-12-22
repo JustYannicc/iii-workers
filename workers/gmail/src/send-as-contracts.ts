@@ -103,7 +103,7 @@ export const getSmime = defineFunction({
 export const insertSmime = defineFunction({
   ...writes,
   description:
-    "Adds an S/MIME certificate with its private key to a send-as address, so Gmail can sign and decrypt with it. The .p12 file, and its password if it has one, are what the person gives on connect's Accounts page under the account; connect puts them in the upload and forgets them after it. Until they are given it fails with RequestRefused saying so.",
+    "Adds an S/MIME certificate with its private key to a send-as address, so Gmail can sign and decrypt with it. The .p12 file, and its password if it has one, are what the person gives on the Connections page under the account; connect puts them in the upload and forgets them after it. Until they are given it fails with RequestRefused saying so.",
   error: Failure,
   id: "gmail::send-as::smime::insert",
   input: Schema.Struct({

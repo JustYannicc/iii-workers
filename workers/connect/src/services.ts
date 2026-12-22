@@ -1,6 +1,6 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
-import { Effect, Option, Predicate, Schema } from "effect";
+import { Effect, Option, Predicate, Schema, Struct } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -450,9 +450,7 @@ const inputsOf = ({ api }: Service) =>
   api.inputs === undefined || api.inputs.length === 0
     ? {}
     : {
-        inputs: api.inputs.map(({ kind, label, name, once }) =>
-          once === true ? { kind, label, name, once } : { kind, label, name }
-        ),
+        inputs: api.inputs.map(Struct.omit(["fills", "max_bytes"])),
       };
 
 /** Field names that read as a credential. */

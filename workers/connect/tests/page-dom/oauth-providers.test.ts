@@ -235,6 +235,11 @@ test("changing the default protects an existing account's binding through the fu
   await act(async () => {
     await host.fire("connect::accounts::on-changed");
   });
+  // An account works, so how its app was set up is folded away.
+  const setup = button(container, "Add another client");
+  assert.ok(setup.closest("[hidden]") !== null, "the setup is folded");
+  await click(container, "Sign-in setup for Google");
+  assert.equal(setup.closest("[hidden]"), null, "a click unfolds it");
   await add(container, "Add another client", "Home");
   await click(container, "Edit Home");
   const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');

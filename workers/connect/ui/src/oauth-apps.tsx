@@ -1,11 +1,11 @@
 import { Button } from "console-blocks/ui/button";
 import { FieldError } from "console-blocks/ui/field";
-import { useContext, useState } from "react";
+import { useContext, useId, useState } from "react";
 
 import { appSend } from "./actions.ts";
 import type { Give } from "./actions.ts";
 import { AppForm } from "./app-needed.tsx";
-import { QUIET } from "./look.ts";
+import { done, QUIET } from "./look.ts";
 import { PaneContext } from "./pane-visible.ts";
 import { RedirectHistory, RedirectRow } from "./redirect-uris.tsx";
 import { FormFrame, idleFor, KIT_CONTROLS } from "./sheets.tsx";
@@ -227,7 +227,7 @@ const ClientManager = ({
   );
 };
 
-export const OAuthApps = (props: Props) => {
+const Clients = (props: Props) => {
   const { suite } = props;
   const first = suite.clients?.[0];
   const setup = suite.newApp ?? first?.redirects;
@@ -240,6 +240,52 @@ export const OAuthApps = (props: Props) => {
           </div>
         )}
       <RedirectRow suite={suite} Copy={KIT_CONTROLS.Copy} />
+    </>
+  );
+};
+
+/**
+ * A suite's OAuth clients and redirect addresses: open while there is something to set up or an
+ * account needs a sign-in, folded behind one line once every account works. Folded, they stay drawn
+ * and hidden, so a form open over the page is not lost when an account's state changes meanwhile.
+ */
+export const OAuthApps = (props: Props) => {
+  const { suite } = props;
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const hasSetup =
+    suite.clients?.[0] !== undefined ||
+    suite.givenApp !== undefined ||
+    suite.newApp !== undefined;
+  if (!hasSetup) {
+    return <RedirectRow suite={suite} Copy={KIT_CONTROLS.Copy} />;
+  }
+  const folds =
+    suite.needsApp === undefined &&
+    done(suite) &&
+    !suite.accounts.some((row) => row.needsPerson);
+  return (
+    <>
+      {folds && (
+        <div className="pb-2 @md:pl-13">
+          <Button
+            aria-controls={id}
+            aria-expanded={open}
+            aria-label={`Sign-in setup for ${suite.name}`}
+            className="text-muted-foreground -ml-2.5"
+            onClick={() => {
+              setOpen(!open);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            Sign-in setup
+          </Button>
+        </div>
+      )}
+      <div hidden={folds && !open} id={id}>
+        <Clients {...props} />
+      </div>
     </>
   );
 };

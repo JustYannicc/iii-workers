@@ -19,7 +19,7 @@ import {
   KeyButton,
   useKeySheet,
 } from "../../ui/src/key-sheet.tsx";
-import type { KeyButtonLabel } from "../../ui/src/key-sheet.tsx";
+import type { KeyAdderLabel } from "../../ui/src/key-sheet.tsx";
 import { nextStep, rowOffers } from "../../ui/src/next-step.ts";
 import { KeySheet } from "../../ui/src/sheets.tsx";
 import { SuiteLogo } from "../../ui/src/suite-logo.tsx";
@@ -88,7 +88,11 @@ const exitNode = row("home-exit-node", "Home exit node", {
  * undefined when it took it, else the refusal, set before the send settles as the page's atoms set
  * it.
  */
-const draw = (suite: SuiteRow, label: KeyButtonLabel, answer?: string) => {
+const draw = (
+  suite: SuiteRow,
+  label: Exclude<KeyAdderLabel, "another">,
+  answer?: string
+) => {
   const sent: KeyInput[] = [];
   const container = document.createElement("div");
   document.body.append(container);
@@ -96,19 +100,20 @@ const draw = (suite: SuiteRow, label: KeyButtonLabel, answer?: string) => {
   const Harness = () => {
     const [problem, setProblem] = useState<string | null>(null);
     const sheet = useKeySheet(suite, problem);
-    const button: Parameters<typeof KeyButton>[0] = {
-      label,
-      onClick: sheet.handleOpen,
-      suite,
-    };
-    const [first] = suite.accounts;
-    if (first !== undefined) {
-      button.account = first.account;
-    }
+    // Replace key is an entry of the account's menu; every other sheet has a button of its own.
+    const opener =
+      label === "replace"
+        ? createElement("button", { onClick: sheet.handleOpen }, "Replace key")
+        : createElement(KeyButton, {
+            account: suite.accounts[0]?.account,
+            label,
+            onClick: sheet.handleOpen,
+            suite,
+          });
     return createElement(
       Fragment,
       null,
-      createElement(KeyButton, button),
+      opener,
       createElement(KeySheet, {
         onLink: async (key: KeyInput) => {
           sent.push(key);
@@ -268,16 +273,11 @@ test("a row wears the logo its declaration names, and a declared id that starts 
 });
 
 /** A key's adder as the page draws it, with a page that records what it was asked to link. */
-const drawAdder = (
-  suite: SuiteRow,
-  label: KeyButtonLabel,
-  account?: string
-) => {
+const drawAdder = (suite: SuiteRow, label: KeyAdderLabel, account?: string) => {
   const linked: KeyInput[] = [];
   const give: Give = {
     // The consent connect gives once the person said replace, for that account's copy.
     consent: async () => await Promise.resolve("consent-for-one-copy-0001"),
-    field: undefined,
     forgetInput: () => {
       // Not used here.
     },
@@ -289,6 +289,7 @@ const drawAdder = (
       await Promise.resolve();
     },
     pending: () => false,
+    putAwayInputs: () => assert.fail("nothing is put away"),
     removeApp: () => assert.fail("no app on a key row"),
     saveApp: async () => {
       await Promise.resolve();
@@ -300,6 +301,8 @@ const drawAdder = (
   const props: Parameters<typeof KeyAdderView>[0] = {
     account,
     ask: async () => await Promise.resolve(true),
+    // An account's menu in the page: what opens the sheet of Replace key.
+    button: (open) => createElement("button", { onClick: open }, "Replace key"),
     give,
     label,
     problem: null,

@@ -144,7 +144,7 @@ export const getUser = defineFunction({
 export const createUser = defineFunction({
   ...writes,
   description:
-    "Creates a user in the Workspace the account administers, with a first password: the one the person gives on connect's Accounts page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so.",
+    "Creates a user in the Workspace the account administers, with a first password: the one the person gives on the Connections page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so.",
   error: Failure,
   id: "google-admin::users::create",
   input: Schema.Struct({
@@ -161,7 +161,7 @@ export const createUser = defineFunction({
 export const updateUser = defineFunction({
   ...writes,
   description:
-    "Changes a user: name, primary address, password, org unit, suspension, recovery details or custom fields. Fields left out stay as they are. A new password is the one the person gives on connect's Accounts page under the account, sent with set_password and forgotten after.",
+    "Changes a user: name, primary address, password, org unit, suspension, recovery details or custom fields. Fields left out stay as they are. A new password is the one the person gives on the Connections page under the account, sent with set_password and forgotten after.",
   error: Failure,
   id: "google-admin::users::update",
   input: Schema.Struct({
@@ -174,7 +174,7 @@ export const updateUser = defineFunction({
     set_password: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Give the user the password the person gave on connect's Accounts page; false unless given.",
+          "Give the user the password the person gave on the Connections page; false unless given.",
       })
     ),
     user: Key,

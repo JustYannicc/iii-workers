@@ -23,7 +23,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 
 ## Boundaries
 
-- An S/MIME certificate never goes in a call: the person gives the .p12 file, and its password if it has one, on connect's Accounts page under the account; `gmail::send-as::smime::insert` uploads them (`key_has_password` when there is one), and connect forgets them after. A `RequestRefused` saying one is not given: ask the person to give it there.
+- An S/MIME certificate never goes in a call: the person gives the .p12 file, and its password if it has one, on the Connections page under the account; `gmail::send-as::smime::insert` uploads them (`key_has_password` when there is one), and connect forgets them after. A `RequestRefused` saying one is not given: ask the person to give it there.
 - Mute, report phishing, templates, confidential mode, storage used, delegates, adding send-as or forwarding addresses, changing send-as addresses other than the account's own, turning forwarding on, display settings and permanent deletes refuse with `NotOffered`. Each already takes the input it will keep.
 - Scheduled sends and snoozes do not appear in Gmail's own Scheduled and Snoozed folders; list them here. Blocks appear under Gmail's filters.
 - `from` must be the account's own address or a verified send-as alias; `subject` on a reply starts a new conversation.

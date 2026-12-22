@@ -108,7 +108,6 @@ export const draw = async (
   const pages = new Map<string, PageRegistration>();
   setup({
     iii: host.iii,
-    components: {},
     pages: {
       register: (page) => {
         pages.set(page.id, page);

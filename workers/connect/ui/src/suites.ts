@@ -122,7 +122,7 @@ export interface AccountRow {
   readonly on: readonly string[];
   readonly again: Action | undefined;
   readonly turnOn: readonly TurnOn[];
-  /** The inputs its services ask of the person, and whether each is given. */
+  /** The inputs its services may ask of the person, and whether each is given or wanted now. */
   readonly inputs: readonly InputRow[];
   /**
    * For a declared service: a key connect did not write is kept where this account's copy goes,
@@ -156,7 +156,28 @@ export interface InputRow {
   /** Forgotten by connect after the first request that carried it succeeded. */
   readonly once: boolean;
   readonly given: boolean;
+  /** What it is for and who needs it, when its service says. */
+  readonly purpose?: string;
+  /** Its service cannot work without it: asked for from the start. */
+  readonly always?: true;
+  /**
+   * A request was refused for want of it and the person has not given it since; `doing` is what that
+   * request does ("create a user"), when its service says.
+   */
+  readonly asked?: { readonly doing?: string };
 }
+
+/** An input its service cannot work without, not given yet. */
+const lacking = (input: InputRow): boolean =>
+  input.always === true && !input.given;
+
+/** Whether an account cannot work until the person gives an input. */
+export const lacksInput = (row: AccountRow): boolean =>
+  row.inputs.some(lacking);
+
+/** An input the row asks for now: one a refused request wants, or one its service cannot do without. */
+export const wantedNow = (input: InputRow): boolean =>
+  input.asked !== undefined || lacking(input);
 
 /** Where a person gets something a sign-in asks for: an https page, what to do there, or both. */
 export interface GetItRow {
@@ -386,6 +407,34 @@ export const retryable = (
     ? retry
     : undefined;
 
+const inputRow = (
+  account: Account,
+  member: ServiceEntry,
+  input: NonNullable<ServiceEntry["inputs"]>[number]
+): InputRow => {
+  const key = `${member.id}:${input.name}`;
+  const row: Mutable<InputRow> = {
+    given: (account.inputs ?? []).includes(key),
+    kind: input.kind,
+    label: input.label,
+    name: input.name,
+    once: input.once === true,
+    service: member.id,
+    serviceName: member.name,
+  };
+  if (input.purpose !== undefined) {
+    row.purpose = input.purpose;
+  }
+  if (input.needed === "always") {
+    row.always = true;
+  }
+  const asked = account.inputs_asked?.find((each) => each.input === key);
+  if (asked !== undefined) {
+    row.asked = asked.doing === undefined ? {} : { doing: asked.doing };
+  }
+  return row;
+};
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[],
@@ -431,15 +480,7 @@ const accountRow = (
       value,
     })),
     inputs: on.flatMap((member) =>
-      (member.inputs ?? []).map((input) => ({
-        given: (account.inputs ?? []).includes(`${member.id}:${input.name}`),
-        kind: input.kind,
-        label: input.label,
-        name: input.name,
-        once: input.once === true,
-        service: member.id,
-        serviceName: member.name,
-      }))
+      (member.inputs ?? []).map((input) => inputRow(account, member, input))
     ),
   };
   if (waiting !== undefined) {

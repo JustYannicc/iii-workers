@@ -28,27 +28,42 @@ const google = suites.google({
 /** Where an S/MIME certificate is uploaded, as the request writes it. */
 export const SMIME_PATH =
   "/gmail/v1/users/me/settings/sendAs/{sendAsEmail}/smimeInfo";
+const ADDING_SMIME = "add an S/MIME certificate to Gmail";
 
 export const service = defineService({
   ...google,
   api: {
     ...google.api,
-    // What only the person holds: given once on connect's Accounts page, put in the request by
+    // What only the person holds: given once on the Connections page, put in the request by
     // connect, gone after the upload that carried it. No caller, and no function input, sees it.
     inputs: [
       {
         kind: "file",
-        label: "Your S/MIME certificate and private key (.p12)",
+        label: "Your S/MIME certificate (.p12 file)",
         name: "smime-pkcs12",
+        needed: "on_demand",
         once: true,
-        fills: [{ path: SMIME_PATH, pointers: ["/pkcs12"] }],
+        purpose:
+          "Only for signing and decrypting mail with a certificate, as some companies require.",
+        fills: [
+          { doing: ADDING_SMIME, path: SMIME_PATH, pointers: ["/pkcs12"] },
+        ],
       },
       {
         kind: "text",
-        label: "The password of that .p12 file, if it has one",
+        label: "The password of your S/MIME certificate file",
         name: "smime-key-password",
+        needed: "on_demand",
         once: true,
-        fills: [{ path: SMIME_PATH, pointers: ["/encryptedKeyPassword"] }],
+        purpose:
+          "Only if you add a certificate and its file is locked with a password.",
+        fills: [
+          {
+            doing: ADDING_SMIME,
+            path: SMIME_PATH,
+            pointers: ["/encryptedKeyPassword"],
+          },
+        ],
       },
     ],
   },

@@ -13,7 +13,6 @@ import { request } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { setInputLive } from "../src/input-functions.ts";
-import { inputSecret } from "../src/inputs.ts";
 import { connect, makeWorld } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -64,12 +63,10 @@ const sendAsTheSelfTestReads = async (
     Effect.gen(function* sendIt() {
       yield* services.set(tasks.id, tasks);
       yield* connect(provider, "main", tasks);
-      const name = inputSecret("tasks", "main", "password");
-      made.secrets.set(name, "the-persons-password-0123456789");
       yield* setInputLive.handler({
         account: "main",
         input: "password",
-        secret: `secret://${name}`,
+        text: "the-persons-password-0123456789",
         service: "tasks",
       });
       const before = provider.apiCalls.length;

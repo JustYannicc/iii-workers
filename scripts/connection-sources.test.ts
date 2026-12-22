@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import type { Service } from "../workers/connect/src/contracts.ts";
+import type {
+  Service,
+  ServiceInput,
+} from "../workers/connect/src/contracts.ts";
 import {
   connectionSourceProblems,
   missingSources,
@@ -86,4 +89,29 @@ test("a service without sources fails unless listed, and a listed one that says 
     connectionSourceProblems([], ["app"]).join("\n"),
     /no longer describes/u
   );
+});
+
+/** The app's service with one input, described as `input` says. */
+const asking = (
+  input: Pick<ServiceInput, "fills"> & Partial<ServiceInput>
+): Service => ({
+  ...app,
+  api: {
+    ...app.api,
+    inputs: [{ kind: "text", label: "A password", name: "password", ...input }],
+  },
+  connecting: { app_from: { url: "https://app.example.com/developers" } },
+});
+
+test("an input that does not say what it is for, or what a request that carries it does, fails", () => {
+  const fill = { path: "/users", pointers: ["/password"] };
+  assert.match(
+    connectionSourceProblems([asking({ fills: [fill] })], []).join("\n"),
+    /password's purpose, password's doing on each of fills/u
+  );
+  const said = asking({
+    fills: [{ ...fill, doing: "create a user" }],
+    purpose: "Only for administrators.",
+  });
+  assert.deepEqual(connectionSourceProblems([said], []), []);
 });

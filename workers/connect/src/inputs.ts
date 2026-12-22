@@ -1,14 +1,16 @@
 // A person's secrets a service's requests may carry (inputs), and those an answer hands back
 // (captures). A service declares each input, the paths it may go to and the exact places in each
-// body it fills (JSON pointers); the person gives it on the Accounts page, and connect keeps it for
+// body it fills (JSON pointers); the person gives it on the Connections page, and connect keeps it for
 // itself alone under a name it derives. A request names an input, {"$input": name}, never a
 // secret, and connect fills it in just before sending, only where the input says it goes: a marker
-// anywhere else, such as inside free-form data a caller passed, is refused unsent.
+// anywhere else, such as inside free-form data a caller passed, is refused unsent. A request refused
+// because an input is not given is kept on the account (inputs_asked), so the page asks for it then.
 import { Effect, Option, Redacted, Schema } from "effect";
+import { raise } from "iii-effect";
 
-import { accountsOf, updateAccount } from "./accounts.ts";
+import { accountsOf, modifyAccount, updateAccount } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { DEFAULT_INPUT_BYTES } from "./contracts.ts";
+import { DEFAULT_INPUT_BYTES, inputChanged } from "./contracts.ts";
 import type { Service, ServiceInput } from "./contracts.ts";
 import { requestRefused, tokenStoreFailed } from "./failures.ts";
 import {
@@ -31,6 +33,86 @@ export const keptUnder = (account: string, given: string) => {
   const at = given.indexOf(":");
   return inputSecret(given.slice(0, at), account, given.slice(at + 1));
 };
+
+/** Tells an open Connections page that an input was asked for, given or let go. Never fails. */
+export const tellInput = (
+  record: Pick<AccountRecord, "account">,
+  service: string,
+  input: string,
+  status: (typeof inputChanged.input.Type)["status"]
+) =>
+  raise(inputChanged, {
+    account: record.account,
+    input,
+    service,
+    status,
+  }).pipe(
+    Effect.catchTag("CallFailed", () =>
+      Effect.logWarning("nobody was told that an input changed")
+    ),
+    Effect.asVoid
+  );
+
+/** The account no longer asked for an input. */
+export const withoutAsked = (
+  { inputs_asked: asked = [], ...current }: AccountRecord,
+  input: string
+): AccountRecord => {
+  const left = asked.filter((each) => each.input !== input);
+  return left.length === 0 ? current : { ...current, inputs_asked: left };
+};
+
+/** The account with an input given, and so no longer asked for. */
+export const withInput = (
+  current: AccountRecord,
+  given: string
+): AccountRecord => ({
+  ...withoutAsked(current, given),
+  inputs: [...new Set([...(current.inputs ?? []), given])],
+});
+
+/**
+ * Keeps on the account what a refused request wanted of the person, by its declared path, and tells
+ * an open page. A request refused again for the same thing changes nothing.
+ */
+const askFor = Effect.fnUntraced(function* askFor(
+  service: Service,
+  record: AccountRecord,
+  names: readonly string[],
+  path: string
+) {
+  const written = yield* modifyAccount(record, (current) => {
+    const asked = current.inputs_asked ?? [];
+    // One the person gave after this request read the account is there now: not asked for.
+    const wanted = names.flatMap((name) => {
+      const input = givenKey(service.id, name);
+      const givenSince =
+        (current.inputs ?? []).includes(input) &&
+        !(record.inputs ?? []).includes(input);
+      return givenSince ? [] : [{ input, path }];
+    });
+    const isAsked = ({ input }: { readonly input: string }) =>
+      asked.some((each) => each.input === input && each.path === path);
+    return wanted.every(isAsked)
+      ? Option.none()
+      : Option.some({
+          ...current,
+          inputs_asked: [
+            ...asked.filter(
+              (each) => !wanted.some(({ input }) => input === each.input)
+            ),
+            ...wanted,
+          ],
+        });
+  });
+  if (Option.isSome(written)) {
+    yield* Effect.forEach(
+      names,
+      (name) => tellInput(record, service.id, name, "asked"),
+      { discard: true }
+    );
+  }
+});
 
 /** A JSON value, as a request's body and an answer are once parsed. */
 export type Json = typeof Schema.Json.Type;
@@ -156,7 +238,12 @@ export interface Filled<R> {
 const refuse = (service: Service, reason: Said) =>
   requestRefused(say("inputs.refused", { reason, service: nameOf(service) }));
 
-/** One input's value, or the refusal: declared, given, still connect's alone. */
+/** An input's value, or why the person has to give it. */
+type Held =
+  | { readonly _tag: "held"; readonly once: boolean; readonly text: string }
+  | { readonly _tag: "missing"; readonly name: string; readonly why: Said };
+
+/** One input's value, or why it is missing: not given, or no longer connect's alone. */
 const valueOf = Effect.fnUntraced(function* valueOf(
   service: Service,
   record: AccountRecord,
@@ -166,35 +253,39 @@ const valueOf = Effect.fnUntraced(function* valueOf(
   if (input === undefined) {
     return yield* refuse(service, say("inputs.no-such-input"));
   }
-  const absent = refuse(service, say("inputs.not-given"));
+  const missing = (why: Said): Held => ({ _tag: "missing", name, why });
   if (!(record.inputs ?? []).includes(givenKey(service.id, name))) {
-    return yield* absent;
+    return missing(say("inputs.not-given"));
   }
   const kept = inputSecret(service.id, record.account, name);
   if (yield* sharedBeyondConnect(kept)) {
-    return yield* refuse(service, say("inputs.no-longer-alone"));
+    return missing(say("inputs.no-longer-alone"));
   }
+  // A store that cannot say is no reason to ask the person for what they gave.
   const value = yield* (yield* TokenStore)
     .read(kept)
     .pipe(
-      Effect.catchTag("TokenStoreFailed", () => Effect.succeed(Option.none()))
+      Effect.catchTag("TokenStoreFailed", () =>
+        refuse(service, say("inputs.store-silent"))
+      )
     );
   if (Option.isNone(value)) {
-    return yield* absent;
+    return missing(say("inputs.not-given"));
   }
   const text = Redacted.value(value.value);
   const badFile = input.kind === "file" ? whyNotFile(input, text) : undefined;
   if (badFile !== undefined) {
     return yield* refuse(service, badFile);
   }
-  return { once: input.once === true, text };
+  const held: Held = { _tag: "held", once: input.once === true, text };
+  return held;
 });
 
 /**
  * Fills the inputs a request's body names, or refuses before anything is read or sent: an input
  * the service does not declare, a path that is not one of its templates, a marker standing where
  * its input does not fill, one the account has not given, or whose secret another worker may read
- * now.
+ * now. The last two are kept on the account, all of the request's at once, for the page to ask for.
  */
 export const fillInputs = Effect.fnUntraced(function* fillInputs<
   R extends {
@@ -225,12 +316,27 @@ export const fillInputs = Effect.fnUntraced(function* fillInputs<
   }
   const values = new Map<string, string>();
   const once: string[] = [];
+  const missing: Extract<Held, { readonly _tag: "missing" }>[] = [];
   for (const name of names) {
     const value = yield* valueOf(service, record, name);
+    if (value._tag === "missing") {
+      missing.push(value);
+      continue;
+    }
     values.set(name, value.text);
     if (value.once) {
       once.push(name);
     }
+  }
+  const [first] = missing;
+  if (first !== undefined) {
+    yield* askFor(
+      service,
+      record,
+      missing.map(({ name }) => name),
+      request.path
+    );
+    return yield* refuse(service, first.why);
   }
   return {
     once,
@@ -295,6 +401,7 @@ export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
         (each) => each !== givenKey(service.id, name)
       ),
     }));
+    yield* tellInput(record, service.id, name, "not_given");
   }
   const captures = (service.api.captures ?? []).filter(
     (capture) => capture.path === path
@@ -326,15 +433,10 @@ export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
       .pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
     // Recorded as given only once it is kept; the answer has it blanked either way.
     if (written) {
-      yield* updateAccount(record, (current) => ({
-        ...current,
-        inputs: [
-          ...new Set([
-            ...(current.inputs ?? []),
-            givenKey(service.id, capture.input),
-          ]),
-        ],
-      }));
+      yield* updateAccount(record, (current) =>
+        withInput(current, givenKey(service.id, capture.input))
+      );
+      yield* tellInput(record, service.id, capture.input, "given");
     }
     body = withField(body, field, marker(capture.input));
   }

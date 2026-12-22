@@ -104,17 +104,15 @@ const world = () => {
   return { events, made, run, spans };
 };
 
-/** Sign main in at the stand-in and give it the password, as the Accounts page does. */
-const ready = (made: ReturnType<typeof makeWorld>, password = PASSWORD) =>
+/** Sign main in at the stand-in and give it the password, as the Connections page does. */
+const ready = (password = PASSWORD) =>
   Effect.gen(function* setUp() {
     yield* services.set(tasks.id, tasks);
     yield* connect(provider, "main", tasks);
-    const name = inputSecret("tasks", "main", "password");
-    made.secrets.set(name, password);
     yield* setInputLive.handler({
       account: "main",
       input: "password",
-      secret: `secret://${name}`,
+      text: password,
       service: "tasks",
     });
   });
@@ -123,10 +121,10 @@ const send = (body: typeof request.input.Type.body, path = "/api/body") =>
   call(request, { body, method: "POST", path, service: "tasks" });
 
 test("a given input is filled in at its path, and is in neither the answer, the wide event nor a span", async () => {
-  const { events, made, run, spans } = world();
+  const { events, run, spans } = world();
   const exit = await run(
     Effect.gen(function* filled() {
-      yield* ready(made);
+      yield* ready();
       return yield* send({ password: { $input: "password" } });
     })
   );
@@ -146,10 +144,10 @@ test("a given input is filled in at its path, and is in neither the answer, the 
 });
 
 test("an undeclared input, a path outside its templates, or one not given is refused with no request", async () => {
-  const { made, run } = world();
+  const { run } = world();
   const exit = await run(
     Effect.gen(function* refused() {
-      yield* ready(made);
+      yield* ready();
       const before = provider.apiCalls.length;
       const undeclared = yield* send({ x: { $input: "nothing" } }).pipe(
         Effect.exit
@@ -183,7 +181,7 @@ test("a secret that gained another reader is refused with no request", async () 
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* shared() {
-      yield* ready(made);
+      yield* ready();
       made.readersOf.set(inputSecret("tasks", "main", "password"), ["gateway"]);
       const before = provider.apiCalls.length;
       const sent = yield* send({ password: { $input: "password" } }).pipe(
@@ -198,10 +196,10 @@ test("a secret that gained another reader is refused with no request", async () 
 });
 
 test("a request carrying an input follows no redirect: the redirect is the answer", async () => {
-  const { made, run } = world();
+  const { run } = world();
   const exit = await run(
     Effect.gen(function* hop() {
-      yield* ready(made);
+      yield* ready();
       const before = provider.apiCalls.length;
       const answer = yield* send(
         { password: { $input: "password" } },
@@ -220,12 +218,11 @@ test("a once input is forgotten after the request that carried it succeeds", asy
   const name = inputSecret("tasks", "main", "code");
   const exit = await run(
     Effect.gen(function* once() {
-      yield* ready(made);
-      made.secrets.set(name, "one-time-code-0123456789");
+      yield* ready();
       yield* setInputLive.handler({
         account: "main",
         input: "code",
-        secret: `secret://${name}`,
+        text: "one-time-code-0123456789",
         service: "tasks",
       });
       yield* send({ code: { $input: "code" } });
@@ -239,10 +236,10 @@ test("a once input is forgotten after the request that carried it succeeds", asy
 });
 
 test("an answer's declared secret is kept for connect alone and handed back as its marker", async () => {
-  const { made, run } = world();
+  const { run } = world();
   const exit = await run(
     Effect.gen(function* mint() {
-      yield* ready(made);
+      yield* ready();
       const answer = yield* call(request, {
         method: "POST",
         path: "/api/mint",
@@ -275,17 +272,20 @@ test("an answer's declared secret is kept for connect alone and handed back as i
   );
 });
 
-test("an input is given only as the page keeps it, and removed with its secret", async () => {
+test("an input is given as its kind says, kept for connect alone, and removed with its secret", async () => {
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* give() {
-      yield* ready(made);
-      made.secrets.set("SOMEONE_ELSES", "x");
-      const foreign = yield* setInputLive
+      yield* ready();
+      const kept = {
+        readers: made.readersOf.get(inputSecret("tasks", "main", "password")),
+        value: made.secrets.get(inputSecret("tasks", "main", "password")),
+      };
+      const file = yield* setInputLive
         .handler({
           account: "main",
+          file_base64: "eA==",
           input: "password",
-          secret: "secret://SOMEONE_ELSES",
           service: "tasks",
         })
         .pipe(Effect.exit);
@@ -298,11 +298,13 @@ test("an input is given only as the page keeps it, and removed with its secret",
         account: "main",
         service: "tasks",
       });
-      return { foreign, record };
+      return { file, kept, record };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(failure(exit.value.foreign)._tag, "InputRefused");
+  assert.equal(exit.value.kept.value, PASSWORD);
+  assert.deepEqual(exit.value.kept.readers ?? [], []);
+  assert.equal(failure(exit.value.file)._tag, "InputRefused");
   assert.ok(Option.isSome(exit.value.record));
   assert.deepEqual(exit.value.record.value.inputs, []);
   assert.equal(
@@ -362,10 +364,10 @@ test("an input's path is exactly one the service declares, and its pointers poin
 });
 
 test("a marker anywhere but where its input fills is refused unsent, the declared one beside it included", async () => {
-  const { made, run } = world();
+  const { run } = world();
   const exit = await run(
     Effect.gen(function* misplaced() {
-      yield* ready(made);
+      yield* ready();
       const before = provider.apiCalls.length;
       const bodies = [
         // Free-form data a caller passed, beside the marker the worker put where it goes.
@@ -398,10 +400,10 @@ test("a marker anywhere but where its input fills is refused unsent, the declare
 
 /** What came back from sending the password plainly and to the route that \u-escapes it. */
 const echoed = async (password: string) => {
-  const { made, run } = world();
+  const { run } = world();
   const exit = await run(
     Effect.gen(function* blanked() {
-      yield* ready(made, password);
+      yield* ready(password);
       const plain = yield* send({ password: { $input: "password" } });
       const escaped = yield* send(
         { password: { $input: "password" } },
@@ -446,12 +448,11 @@ test("a rename whose copy of an input fails keeps every input under the old name
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* rename() {
-      yield* ready(made);
-      made.secrets.set(inputSecret("tasks", "main", "code"), "code-0123456789");
+      yield* ready();
       yield* setInputLive.handler({
         account: "main",
         input: "code",
-        secret: `secret://${inputSecret("tasks", "main", "code")}`,
+        text: "code-0123456789",
         service: "tasks",
       });
       // The new name already holds something of its own, which the rename must leave as it was.
@@ -489,7 +490,7 @@ test("a capture that is not text, or an answer that is not JSON, is refused and 
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* odd() {
-      yield* ready(made);
+      yield* ready();
       return [yield* mint("/api/mint-object"), yield* mint("/api/mint-text")];
     })
   );
@@ -503,10 +504,10 @@ test("a capture that is not text, or an answer that is not JSON, is refused and 
 });
 
 test("an input recorded as given whose secret is gone comes off the account at start", async () => {
-  const { made, run } = world();
+  const { run } = world();
   const exit = await run(
     Effect.gen(function* stale() {
-      yield* ready(made);
+      yield* ready();
       const record = yield* storedAccount({
         account: "main",
         service: "tasks",
@@ -554,7 +555,7 @@ test("a capture is kept beside a number too large for a double, and the answer p
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* huge() {
-      yield* ready(made);
+      yield* ready();
       return yield* call(request, {
         method: "POST",
         path: "/api/mint-huge",

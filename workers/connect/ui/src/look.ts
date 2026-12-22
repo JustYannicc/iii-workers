@@ -13,11 +13,14 @@ import {
   waitsOnPage,
   waitsOnSignIn,
 } from "./declared.ts";
-import { knownWho } from "./suites.ts";
+import { knownWho, lacksInput, wantedNow } from "./suites.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
 
 /** Quiet text under a row: what it needs next, where a thing comes from. */
 export const QUIET = "text-muted-foreground text-sm text-pretty";
+
+/** What the inputs no function wants now are called, in an account's menu and over its sheet. */
+export const EXTRAS = "Extra files and passwords";
 
 /** A row's status, with the words shown in place of the status's own when it has them. */
 export interface Look {
@@ -123,6 +126,9 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
   if (row.needsPerson) {
     return row.siteBlocked === true ? NEEDS_ATTENTION : NEEDS_SIGN_IN;
   }
+  if (lacksInput(row)) {
+    return NEEDS_ATTENTION;
+  }
   if (!uncheckedHere(suite, row)) {
     return { status: "connected" };
   }
@@ -132,12 +138,13 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
 
 /**
  * An account that works and whose credential is in use: not one whose copy waits on another key,
- * or is not confirmed to hold it.
+ * or is not confirmed to hold it, nor one its service cannot use until the person gives an input.
  */
 const inUse = (row: AccountRow): boolean =>
   !row.needsPerson &&
   row.reviewUnknown !== true &&
   row.deliveryPending !== true &&
+  !lacksInput(row) &&
   !waitsOnPage(row);
 
 /**
@@ -172,7 +179,9 @@ export const suiteLook = (suite: SuiteRow): Look => {
     return KEY_UNCHECKED;
   }
   if (suite.accounts.length > 0) {
-    return suite.accounts.some((row) => row.siteBlocked === true)
+    return suite.accounts.some(
+      (row) => row.siteBlocked === true || (lacksInput(row) && !row.needsPerson)
+    )
       ? NEEDS_ATTENTION
       : NEEDS_SIGN_IN;
   }
@@ -188,8 +197,9 @@ export const suiteLook = (suite: SuiteRow): Look => {
 /**
  * Where an account's Reconnect is: on its row while it needs the person (a sign-in, or a key kept
  * elsewhere to replace), else in its menu; nowhere while a web sign-in cannot start. A key's
- * account is never offered a sign-in, which connect refuses for every key service: its row opens
- * the key form instead, Reconnect while it needs the person and Replace key while it works.
+ * account is never offered a sign-in, which connect refuses for every key service: it opens the
+ * key form instead, Reconnect on its row while it needs the person and Replace key in its menu
+ * while it works.
  */
 export interface ReconnectPlace {
   /** A sign-in's Reconnect on the row. */
@@ -198,7 +208,7 @@ export interface ReconnectPlace {
   readonly inMenu: boolean;
   /** A key's account that needs the person: Reconnect on its row is pasting its key again. */
   readonly byKey: boolean;
-  /** A key's account that works: Replace key on its row, the only way to change its key. */
+  /** A key's account that works: Replace key in its menu, the only way to change its key. */
   readonly replaceKey: boolean;
 }
 
@@ -220,8 +230,8 @@ export const reconnectPlace = (
 };
 
 /**
- * Whether a suite needs the person: an app to give, or an account to sign in again; a declared
- * row by where it stands (declaredStanding).
+ * Whether a suite needs the person: an app to give, an account to sign in again, or an input asked
+ * for now; a declared row by where it stands (declaredStanding).
  */
 export const needsAttention = (suite: SuiteRow): boolean => {
   const standing = declaredStanding(suite);
@@ -231,7 +241,10 @@ export const needsAttention = (suite: SuiteRow): boolean => {
   return (
     suite.notYet === undefined &&
     (suite.needsApp !== undefined ||
-      suite.accounts.some((row) => row.needsPerson || waitsOnPage(row)))
+      suite.accounts.some(
+        (row) =>
+          row.needsPerson || waitsOnPage(row) || row.inputs.some(wantedNow)
+      ))
   );
 };
 

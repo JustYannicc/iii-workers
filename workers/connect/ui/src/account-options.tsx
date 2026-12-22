@@ -12,7 +12,7 @@ import { useContext } from "react";
 
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
-import { accountAt } from "./look.ts";
+import { accountAt, EXTRAS } from "./look.ts";
 import type { Action, AccountRow, SuiteRow } from "./suites.ts";
 
 export const AccountOptions = ({
@@ -21,11 +21,13 @@ export const AccountOptions = ({
   makeDefault,
   ask,
   reconnect,
+  onReplaceKey,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   makeDefault: (suite: SuiteRow, row: AccountRow) => void;
-  ask: (which: "labels" | "remove") => void;
+  ask: (which: "extras" | "labels" | "remove") => void;
+  onReplaceKey?: (() => void) | undefined;
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
 }) => {
   const readiness = useContext(ReadinessContext);
@@ -66,6 +68,13 @@ export const AccountOptions = ({
               Reconnect in a private tab
             </DropdownMenuItem>
           )}
+        {onReplaceKey !== undefined && (
+          <DropdownMenuItem onClick={onReplaceKey}>
+            {suite.keyHere?.labels === undefined
+              ? "Replace key…"
+              : "Replace secret…"}
+          </DropdownMenuItem>
+        )}
         {!row.isDefault && (
           <DropdownMenuItem
             onClick={() => {
@@ -82,6 +91,15 @@ export const AccountOptions = ({
         >
           Labels…
         </DropdownMenuItem>
+        {row.inputs.length > 0 && (
+          <DropdownMenuItem
+            onClick={() => {
+              ask("extras");
+            }}
+          >
+            {EXTRAS}…
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={() => {

@@ -158,17 +158,17 @@ const RETAINED: readonly Pasted[] = [
     },
   },
   {
-    name: "an input's reference",
+    name: "an input's text",
     suite: "notes",
-    value: "secret://INPUT__NOTES__MAIN__TOKEN",
-    write: async (registry, secret) => {
+    value: "typed-input-token-7c1e",
+    write: async (registry, text) => {
       registry.set(giveInput, {
         account: "main",
         input: "token",
         label: "the token",
-        secret,
         service: "notes",
         suite: suite("notes"),
+        text,
         who: "ada@example.com",
       });
       await settled(registry, giveInput);

@@ -49,7 +49,7 @@ const CHANGES = [
   "connect::clients::remove",
   "connect::accounts::link",
   "connect::accounts::link-new-key",
-  "connect::inputs::set",
+  "connect::inputs::on-changed",
   "connect::inputs::remove",
 ];
 
@@ -734,11 +734,11 @@ test("a key linked again from a holder already taken asks for the key again and 
 });
 
 const FILE_BYTES = "LS0tLS1CRUdJTiBwYXN0ZWQgZmlsZS0tLS0t";
-const REFERENCE = "secret://INPUT__NOTES__MAIN__TOKEN";
+const TYPED = "typed-input-token-7c1e";
 
 const giveNotesInput = async (
   answer: Answer,
-  given: { readonly fileBase64: PastedOnce } | { readonly secret: PastedOnce }
+  given: { readonly fileBase64: PastedOnce } | { readonly text: PastedOnce }
 ) => {
   const { asked, console } = writes(answer);
   const registry = console.registry();
@@ -783,10 +783,10 @@ test("a file given for an input goes once to connect, and no atom holds its byte
   assertEmptied(registry, pasted, FILE_BYTES);
 });
 
-test("an input's reference goes once to connect, and no atom holds it afterwards", async () => {
-  const pasted = pastedOnce(REFERENCE);
+test("an input's text goes once to connect, and no atom holds it afterwards", async () => {
+  const pasted = pastedOnce(TYPED);
   const { asked, registry } = await giveNotesInput(inputKept, {
-    secret: pasted,
+    text: pasted,
   });
   assert.deepEqual(asked, [
     {
@@ -794,12 +794,12 @@ test("an input's reference goes once to connect, and no atom holds it afterwards
       payload: {
         account: "main",
         input: "token",
-        secret: REFERENCE,
         service: "notes",
+        text: TYPED,
       },
     },
   ]);
-  assertEmptied(registry, pasted, REFERENCE);
+  assertEmptied(registry, pasted, TYPED);
 });
 
 test("a file connect refuses for an input is held by no atom either", async () => {
@@ -819,8 +819,8 @@ test("a file connect refuses for an input is held by no atom either", async () =
   assertEmptied(registry, pasted, FILE_BYTES);
 });
 
-test("an input's reference connect refuses is held by no atom either", async () => {
-  const pasted = pastedOnce(REFERENCE);
+test("an input's text connect refuses is held by no atom either", async () => {
+  const pasted = pastedOnce(TYPED);
   const { asked, registry } = await giveNotesInput(
     () => {
       throw typedFailure("connect::inputs::set", {
@@ -829,11 +829,11 @@ test("an input's reference connect refuses is held by no atom either", async () 
         service: "notes",
       });
     },
-    { secret: pasted }
+    { text: pasted }
   );
   assert.equal(asked.length, 1);
   assert.ok(registry.get(problems).notes !== undefined);
-  assertEmptied(registry, pasted, REFERENCE);
+  assertEmptied(registry, pasted, TYPED);
 });
 
 const sendsNothing = () => {
@@ -848,9 +848,9 @@ test("an input given again from a holder already taken asks for it again and sen
   assert.deepEqual(filed.registry.get(problems), {
     notes: "Choose the token again.",
   });
-  const reference = pastedOnce(REFERENCE);
+  const reference = pastedOnce(TYPED);
   reference.value = undefined;
-  const referred = await giveNotesInput(sendsNothing, { secret: reference });
+  const referred = await giveNotesInput(sendsNothing, { text: reference });
   assert.deepEqual(referred.asked, []);
   assert.deepEqual(referred.registry.get(problems), {
     notes: "Give the token again.",

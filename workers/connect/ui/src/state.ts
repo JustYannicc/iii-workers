@@ -24,6 +24,7 @@ import {
   accountChanged,
   checkAccount,
   checkAccounts,
+  inputChanged,
   signInEnded,
   checkImport,
   importAccount,
@@ -93,6 +94,7 @@ import {
   reportsVault,
   vaultStatus,
 } from "./keeper.ts";
+import { EXTRAS } from "./look.ts";
 import { manualRefusal, refusalWords } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import {
@@ -169,7 +171,7 @@ export const CHANGES = [
   removeClient,
   linkKey,
   linkNewKey,
-  setInput,
+  inputChanged,
   removeInput,
 ] as const;
 
@@ -1648,9 +1650,8 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
 );
 
 /**
- * One of an account's inputs, given on the page: a text by the reference the secrets field made,
- * or a file's bytes. Either travels in a holder the call empties: the bytes are the secret itself,
- * and the reference says where it is kept.
+ * One of an account's inputs, given on the page: a text or a file's bytes. Either is the secret
+ * itself, so it travels in a holder the call empties.
  */
 export interface InputGiven {
   readonly suite: SuiteRow;
@@ -1660,14 +1661,14 @@ export interface InputGiven {
   readonly who: string;
   readonly input: string;
   readonly label: string;
-  readonly secret?: PastedOnce;
+  readonly text?: PastedOnce;
   readonly fileBase64?: PastedOnce;
 }
 
 /** Keeps one input of an account, or replaces it (connect::inputs::set). */
 export const giveInput = consoleRuntime.fn<InputGiven>()(
   whileConnected((given: InputGiven) => {
-    const { account, fileBase64, input, label, secret, service, suite, who } =
+    const { account, fileBase64, input, label, service, suite, text, who } =
       given;
     const base = { account, input, service };
     let value: typeof setInput.input.Type = base;
@@ -1681,20 +1682,28 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
         );
       }
       value = { ...base, file_base64: bytes };
-    } else if (secret !== undefined) {
-      const reference = takeOnce(secret);
-      if (reference === undefined) {
+    } else if (text !== undefined) {
+      const typed = takeOnce(text);
+      if (typed === undefined) {
         return forSuite(
           suite,
           Effect.fail(new SaidHere({ message: `Give ${label} again.` })),
           ""
         );
       }
-      value = { ...base, secret: reference };
+      value = { ...base, text: typed };
     }
+    // Nobody can observe inputs::set, since the value passes through it: the lists are read again
+    // here, whether or not connect's own event reaches the page.
     return forSuite(
       suite,
-      call(setInput, value, { timeout: WRITE_TIMEOUT }),
+      call(setInput, value, { timeout: WRITE_TIMEOUT }).pipe(
+        Effect.tap(() =>
+          Effect.gen(function* readAgain() {
+            (yield* AtomRegistry).refresh(snapshot);
+          })
+        )
+      ),
       `${label} is kept for ${personOf(suite, who)}.`
     );
   }),
@@ -1723,6 +1732,36 @@ export const forgetInput = consoleRuntime.fn<InputForgotten>()(
         { timeout: WRITE_TIMEOUT }
       ),
       `${label} is forgotten for ${personOf(suite, who)}.`
+    ),
+  { concurrent: true }
+);
+
+/** Inputs of an account the page stops asking for. */
+export interface InputsPutAway {
+  readonly suite: SuiteRow;
+  readonly account: string;
+  readonly inputs: readonly {
+    readonly service: string;
+    readonly input: string;
+  }[];
+}
+
+/** Stops asking for what a refused request wanted (connect::inputs::remove, asked_only). */
+export const putAwayInputs = consoleRuntime.fn<InputsPutAway>()(
+  ({ account, inputs, suite }) =>
+    forSuite(
+      suite,
+      Effect.all(
+        inputs.map(({ input, service }) =>
+          call(
+            removeInput,
+            { account, asked_only: true, input, service },
+            { timeout: WRITE_TIMEOUT }
+          )
+        ),
+        { discard: true }
+      ),
+      `Put away. It stays in the account's menu, under ${EXTRAS}.`
     ),
   { concurrent: true }
 );

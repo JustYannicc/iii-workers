@@ -1,7 +1,7 @@
 // What a suite's rows hand the page: a sign-in to open, and what the person gives on the page.
 // Nothing here calls the engine; page.tsx turns each into a call of state.ts.
 import type { AppInput } from "./app-needed.tsx";
-import type { InputValue, SecretField } from "./give.tsx";
+import type { InputValue } from "./give.tsx";
 import type { SignInWay } from "./here.ts";
 import type { KeyInput } from "./key-form.tsx";
 import { sendKey } from "./one-send.ts";
@@ -36,7 +36,6 @@ export const inputSend = (account: string, input: InputRow): string =>
 
 /** What the page does with what a suite still needs, given on the page. */
 export interface Give {
-  readonly field: SecretField;
   /** Whether a send keyed so (keySend, appSend, inputSend) is in flight on the page. */
   readonly pending: (key: string) => boolean;
   /** Each send settles when connect has answered, so the form that sent it can wait for it. */
@@ -64,5 +63,11 @@ export interface Give {
     suite: SuiteRow,
     row: AccountRow,
     input: InputRow
+  ) => void;
+  /** Stops asking for inputs a refused request wanted; what is given stays. */
+  readonly putAwayInputs: (
+    suite: SuiteRow,
+    row: AccountRow,
+    inputs: readonly InputRow[]
   ) => void;
 }

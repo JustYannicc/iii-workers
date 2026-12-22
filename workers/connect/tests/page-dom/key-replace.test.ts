@@ -54,7 +54,6 @@ const exaAccount = (account: string): Account => ({
 const give: Give = {
   // No consent is asked: an account's own key replaced here names no copy.
   consent: async () => await Promise.resolve<string | undefined>("unused"),
-  field: undefined,
   forgetInput: () => {
     // Not used here.
   },
@@ -65,6 +64,7 @@ const give: Give = {
     await Promise.resolve();
   },
   pending: () => false,
+  putAwayInputs: () => assert.fail("nothing is put away"),
   removeApp: () => assert.fail("no app on a key row"),
   saveApp: async () => {
     await Promise.resolve();
@@ -87,6 +87,9 @@ const openSheet = (
       createElement(KeyAdderView, {
         account: row.account,
         ask: async () => await Promise.resolve(true),
+        // An account's menu in the page (account-menu.test.ts): what opens Replace key's sheet.
+        button: (handleOpen: () => void) =>
+          createElement("button", { onClick: handleOpen }, "Replace key"),
         give,
         label,
         problem: null,
@@ -126,11 +129,9 @@ test("Replace key on each of two accounts names the account whose key it replace
   assert.ok(home && work, "both accounts are rows");
   const homeSaid = openSheet(suite, home);
   assert.match(homeSaid.sheet, /Replace the Exa key for home/u);
-  assert.equal(homeSaid.label, "Replace the key of home at Exa");
   const workSaid = openSheet(suite, work);
   assert.match(workSaid.sheet, /Replace the Exa key for work/u);
   assert.doesNotMatch(workSaid.sheet, /for home/u);
-  assert.equal(workSaid.label, "Replace the key of work at Exa");
 });
 
 test("Reconnect names the account whose key will change in each sheet", () => {
