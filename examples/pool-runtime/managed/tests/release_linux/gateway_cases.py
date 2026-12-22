@@ -125,16 +125,20 @@ def measured_turn(wire, key, fault, cluster, state, before):
         return reply.result(timeout=20)
 
 
-def models(wire, key, cluster, state):
-    (state / "serve-turns").touch(exist_ok=True)
-    data = TURN
+def identity_refusal(wire, key, cluster, state):
     before = quota(cluster, state)
-    status, fields, raw = wire.exchange_http(MODEL, data, headers(key), "identity")
+    status, fields, raw = wire.exchange_http(MODEL, TURN, headers(key), "identity")
+    print("Writer identity outage status", status, "Retry-After 1", dict(fields).get("retry-after") == "1")
     assert status == 503 and dict(fields).get("retry-after") == "1"
     assert json.loads(raw) == {"error": {"code": "unavailable", "message": "unavailable"}}
     assert quota(cluster, state) == before
     print("Complete writer 503 Retry-After 1 passed unchanged, no provider turn, hold or debit")
-    wait_ready(True)
+
+
+def models(wire, key, cluster, state):
+    (state / "serve-turns").touch(exist_ok=True)
+    data = TURN
+    before = quota(cluster, state)
     for fault in ("down", "lost", None):
         if fault == "down":
             code, public, body = wire.exchange_http(MODEL, data, headers(key), fault)
@@ -170,7 +174,7 @@ def models(wire, key, cluster, state):
         before = after
 
 
-def controls(host, wire, cluster):
+def controls(host, wire, cluster, check):
     start = wire.exchange_http(START, b"{}", headers())
     assert start[0] == 200
     device = json.loads(start[2])
@@ -181,8 +185,13 @@ def controls(host, wire, cluster):
     issued = wire.exchange_http(ISSUE, b'{"kind":"short","includeCredential":true}', headers(session))
     assert issued[0] == 200
     key = json.loads(issued[2])["key"]
-    models(wire, key, cluster, host / "engine/state")
-    discovery_and_upgrade(wire, key)
+    with check("model retry"):
+        models(wire, key, cluster, host / "engine/state")
+    with check("discovery and upgrade"):
+        discovery_and_upgrade(wire, key)
+    with check("writer identity outage"):
+        identity_refusal(wire, key, cluster, host / "engine/state")
+    wait_ready(True)
     cli(host, wire.exchange_http, ["admin", "status", "a1"])
     assert wire.exchange_http("/access/v1/tools", b"{}", headers(key))[0] in (400, 401, 403)
     # Check the live credential before rotation invalidates it.
