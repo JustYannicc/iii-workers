@@ -210,6 +210,22 @@ const samePrincipal = (
 const advertises = (route: Route, name: string) =>
   route.model === name || route.aliases.includes(name);
 
+// A fallback proof also binds the window names. If those disappear, only
+// the original spelling and restriction may receive an inventory refusal.
+// A changed binding never grants permission to send.
+const lostFallbackReading = (
+  options: RouterOptions,
+  hold: Hold,
+  route: Route,
+  requested: string,
+  state: State,
+  now: number
+) =>
+  hold.lastResort?.scope === authorizationDigest(options, route, requested) &&
+  unavailableReading(route, state, now, options.maxAgeMs, false, hold.id)
+    ? unreadable()
+    : refusal("model_unavailable");
+
 const partitionRoutes = (
   eligible: readonly Route[],
   blocked: readonly Slot[],
@@ -614,17 +630,26 @@ export const routerWithStore = (
               billing
             ).filter((r) => advertises(r, requestedModel));
             const route = candidates.find((r) => r.account === ticket.account);
-            if (
-              !route ||
-              hold.authorization !==
-                authorizationDigest(
-                  options,
-                  route,
-                  requestedModel,
-                  hold.lastResort !== undefined
-                )
-            ) {
+            if (!route) {
               return yield* refusal("model_unavailable");
+            }
+            if (
+              hold.authorization !==
+              authorizationDigest(
+                options,
+                route,
+                requestedModel,
+                hold.lastResort !== undefined
+              )
+            ) {
+              return yield* lostFallbackReading(
+                options,
+                hold,
+                route,
+                requestedModel,
+                state,
+                now
+              );
             }
             if (!compatibleBudget(state, routes, ticket.provider, now)) {
               return yield* refusal("capacity");

@@ -74,8 +74,10 @@ export interface Selection {
 const positive = (n: number | undefined): n is number =>
   n !== undefined && Number.isSafeInteger(n) && n > 0;
 
-const fresh = (at: number, { now, maxAgeMs }: Selection) =>
-  positive(at) && at <= now && now - at <= maxAgeMs;
+const fresh = (
+  at: number,
+  { now, maxAgeMs }: Pick<Selection, "now" | "maxAgeMs">
+) => positive(at) && at <= now && now - at <= maxAgeMs;
 
 /** An outstanding turn may cross a reset. A later provider reading reconciles settled usage. */
 export const spendable = (
@@ -103,22 +105,29 @@ export const spendable = (
   return Math.max(0, remaining);
 };
 
+/** A zero balance is a valid reading even though it cannot fund a turn. */
+export const validWindowReading = (
+  window: Window,
+  input: Pick<Selection, "now" | "maxAgeMs">
+) =>
+  window.bucket.length > 0 &&
+  positive(window.limit) &&
+  Number.isSafeInteger(window.remaining) &&
+  window.remaining >= 0 &&
+  window.remaining <= window.limit &&
+  fresh(window.observedAt, input) &&
+  positive(window.periodMs) &&
+  positive(window.resetAt) &&
+  window.resetAt > input.now &&
+  window.resetAt - window.observedAt <= window.periodMs;
+
 const rate = (provider: string, window: Window, input: Selection) => {
   const { estimate, now, snapshot } = input;
   const units = estimate[window.unit];
   if (
-    !(
-      window.bucket &&
-      positive(units) &&
-      positive(window.limit) &&
-      positive(window.remaining) &&
-      window.remaining <= window.limit &&
-      fresh(window.observedAt, input) &&
-      positive(window.periodMs) &&
-      positive(window.resetAt) &&
-      window.resetAt > now &&
-      window.resetAt - window.observedAt <= window.periodMs
-    )
+    !positive(units) ||
+    !positive(window.remaining) ||
+    !validWindowReading(window, input)
   ) {
     return 0;
   }

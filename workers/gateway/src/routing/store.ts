@@ -42,7 +42,11 @@ const HoldSchema = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
   qualified: Schema.optionalKey(Schema.Boolean),
   lastResort: Schema.optionalKey(
-    Schema.Struct({ previous: Schema.NullOr(Schema.String) })
+    Schema.Struct({
+      previous: Schema.NullOr(Schema.String),
+      // Only for diagnosing a missing reading. Never authorizes a send.
+      scope: Schema.optionalKey(Schema.String),
+    })
   ),
   estimates: Schema.Array(Schema.Struct(Amount)),
 });

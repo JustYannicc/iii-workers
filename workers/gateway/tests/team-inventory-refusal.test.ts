@@ -84,6 +84,15 @@ test.each(
   [
     [absent],
     [slow],
+    [
+      {
+        ...route,
+        windows: route.windows.map((w) => ({
+          ...w,
+          resetAt: w.observedAt + w.periodMs + 1000,
+        })),
+      },
+    ],
     [empty, { ...slow, account: "two" }],
     [{ ...route, observedAt: route.observedAt - 60_001 }],
   ].map((rows) => ({ rows }))
@@ -163,6 +172,16 @@ test.each([3, 4])(
       });
       assert.equal(retry.calls.filter((v) => v === "proxy").length, 1);
       assert.equal(await retry.holds(), 0);
+      const entries = database.main
+        .prepare("SELECT entry FROM deliveries ORDER BY rowid")
+        .all()
+        .map((row) => row.entry);
+      assert.deepEqual(
+        entries,
+        failAt === 3
+          ? ["reselecting", "throttled"]
+          : ["reselecting", "retried", "failed"]
+      );
     } finally {
       database.main.close();
     }

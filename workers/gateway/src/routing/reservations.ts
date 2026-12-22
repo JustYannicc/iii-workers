@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { select } from "pool-routing";
+import { select, validWindowReading } from "pool-routing";
 import type { Route, Selection, Snapshot } from "pool-routing";
 
 import { binding, expires, validMeter } from "./budgets.ts";
@@ -138,6 +138,15 @@ const currentReadings = (route: Route, state: State) => {
   });
 };
 
+const chooseRoute = (selection: Selection) => {
+  const ordinary = select(selection);
+  if (ordinary) {
+    return { route: ordinary, full: ordinary, fallback: false };
+  }
+  const candidate = lastResort(selection);
+  return candidate && { ...candidate, fallback: true };
+};
+
 // Only diagnose a refusal after normal and last-resort selection failed.
 // A cooldown or a full stream count independently rules the slot out.
 export const unavailableReading = (
@@ -167,7 +176,8 @@ export const unavailableReading = (
     !route.healthy ||
     !fresh(route.observedAt) ||
     !route.windows.some((w) => w.kind === "quota") ||
-    route.windows.some((w) => !fresh(w.observedAt) || w.resetAt <= now) ||
+    new Set(route.windows.map((w) => w.bucket)).size !== route.windows.length ||
+    route.windows.some((w) => !validWindowReading(w, { now, maxAgeMs })) ||
     !currentReadings(route, state)
   );
 };
@@ -199,15 +209,6 @@ const selectionFailure = (
     "capacity",
     delay(routes.length ? routes : excluded, view, now)
   );
-};
-
-const chooseRoute = (selection: Selection) => {
-  const ordinary = select(selection);
-  if (ordinary) {
-    return { route: ordinary, full: ordinary, fallback: false };
-  }
-  const candidate = lastResort(selection);
-  return candidate && { ...candidate, fallback: true };
 };
 
 export const reserve = (
@@ -295,7 +296,12 @@ export const reserve = (
     credential,
     team,
     pin,
-    ...(fallback && { lastResort: { previous } }),
+    ...(fallback && {
+      lastResort: {
+        previous,
+        scope: authorizationDigest(options, full, request.model),
+      },
+    }),
     authorization: authorizationDigest(options, full, request.model, fallback),
     qualified: request.provider !== undefined,
     estimates: route.windows.map((w) => ({

@@ -59,6 +59,15 @@ test("only the final checked reading supplies the fingerprint for an alias", asy
           Redacted.value(first)
         )
       );
+      update([
+        { ...r, connected: false, healthy: false, observedAt: 0, windows: [] },
+      ]);
+      assert.equal((yield* Effect.flip(verify)).inventory, "unreadable");
+      assert.equal(
+        (yield* Effect.flip(router.checkDispatch(ticket, principal, r.model)))
+          .reason,
+        "model_unavailable"
+      );
       for (const invalid of [
         [route(sonnet, "a", [2, 3])],
         [route(sonnet, "a", [2], 99)],
