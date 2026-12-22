@@ -37,7 +37,8 @@ test.each(handoverRoutes)(
     assert.match(query, /^HTTP\/1\.1 404 /u);
     assert.match(options, /^HTTP\/1\.1 404 /u);
     assert.match(oversize, /^HTTP\/1\.1 413 /u);
-    assert.ok(oversize.includes('{"error":"request_too_large"}'));
+    assert.match(oversize, /content-type: text\/plain/iu);
+    assert.doesNotMatch(oversize, /"error"/u);
     assert.match(badAuth, /^HTTP\/1\.1 400 /u);
     assert.equal(gate.attempts, 0);
   }
@@ -97,7 +98,10 @@ test("a refused peer and excess polls have distinct responses", async () => {
   );
   const slow = answers.filter((answer) => answer.status === 400);
   assert.equal(slow.length, 1);
-  assert.deepEqual(await slow[0]?.json(), { error: "slow_down" });
+  assert.deepEqual(await slow[0]?.json(), {
+    source: "gateway",
+    error: "slow_down",
+  });
   assert.ok(
     answers.every((answer) => answer.status === 400 || answer.status === 503)
   );
