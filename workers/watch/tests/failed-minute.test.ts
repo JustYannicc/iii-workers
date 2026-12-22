@@ -206,11 +206,18 @@ const recordInventory = (time: number, count: number) =>
   });
 
 test("a 68-window admission cannot project against a new 94-window snapshot", async () => {
-  const { run } = await fixture();
+  const { check, run } = await fixture();
   await run(planningTables);
   await run(recordInventory(at(0), 68));
-  const admittedMax = await run(timed(at(0), readForecastLimit));
+  // The first monitor tick persists the policy used by page reads.
+  await check(15_000);
+  const admittedAt = at(0) + 15_000;
+  const admittedMax = await run(timed(admittedAt, readForecastLimit));
   assert.equal(admittedMax, 20);
+  const original = await run(
+    timed(admittedAt, readProject({ teamSizes: [20], admittedMax }))
+  );
+  assert.equal(original.asOf, at(0));
   await run(recordInventory(at(1), 94));
   const current = await run(timed(at(1), readForecastLimit));
   assert.equal(current, 8);
