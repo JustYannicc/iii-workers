@@ -3,7 +3,13 @@
 // Which account a call means and whether it may run is account-of.ts.
 import { Cause, Effect, Exit, Option, Predicate, Semaphore } from "effect";
 
-import { markConnected, ownRecord, turnOf } from "./account-of.ts";
+import {
+  GUEST,
+  markConnected,
+  ownRecord,
+  turnOf,
+  visitorsOwn,
+} from "./account-of.ts";
 import type { Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
@@ -100,7 +106,9 @@ const persist = (
 ) =>
   Effect.gen(function* writeSession() {
     const sessions = yield* Sessions;
-    const stored = yield* sessions.read(site.id, account);
+    const kept = yield* sessions.read(site.id, account);
+    // A visitor's session for other hosts is not this call's: nothing of the one joins the other.
+    const stored = account === GUEST ? visitorsOwn(site, kept) : kept;
     yield* sessions.write(
       site.id,
       account,

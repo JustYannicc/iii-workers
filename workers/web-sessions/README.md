@@ -184,7 +184,7 @@ A service worker registers its site on every start, and may change its pages, en
 
 ## Signed out
 
-`guest: true` on `run` or `json`, without `account`, acts as a visitor: the public part of a site that refuses non-browser clients. The visitor has a session of its own (its cookies are kept between calls), never needs a person to sign in, and a 401 is an answer rather than a failure. `headers` on `json` adds what the site's pages send that is not the person's credential, such as a visitor's token; a header the site's description derives is refused there.
+`guest: true` on `run` or `json`, without `account`, acts as a visitor: the public part of a site that refuses non-browser clients. The visitor has a session of its own (its cookies are kept between calls, and dropped when the site is described with other hosts), never needs a person to sign in, and a 401 is an answer rather than a failure. `headers` on `json` adds what the site's pages send that is not the person's credential, such as a visitor's token; a header the site's description derives is refused there.
 
 ## Finding the endpoints
 

@@ -19,12 +19,13 @@ import {
   withoutReason,
 } from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
-import { optionalSaved } from "./saved.ts";
+import { hostsKey, hostsOf } from "./rules.ts";
+import { empty } from "./saved.ts";
 import { checkStatus, needsPerson } from "./session.ts";
 import type { Settings } from "./settings.ts";
 import type { Turn } from "./steps.ts";
 import { Sessions } from "./store.ts";
-import type { StoreFailed } from "./store.ts";
+import type { Saved, StoreFailed } from "./store.ts";
 
 export const turnOf = (site: Site, s: Settings): Turn => ({
   gapMs: Math.max(s.pace_ms, site.pace_ms ?? 0),
@@ -140,12 +141,33 @@ export const callerOf = (
       );
 };
 
-/** The session to start from: the account's (NeedsPerson without one), or the visitor's, empty at first. */
+/**
+ * A visitor's stored session while it is for exactly the hosts the site names. Any other one (from
+ * a description that named more or fewer hosts, or kept before its hosts were) is nobody's sign-in
+ * and nobody can renew it, so it is dropped, not sent: the visitor starts over.
+ */
+export const visitorsOwn = (site: Site, stored: Option.Option<Saved>) =>
+  stored.pipe(
+    Option.filter(
+      (saved) =>
+        saved.hosts !== undefined &&
+        hostsKey(saved.hosts) === hostsKey(hostsOf(site))
+    )
+  );
+
+/**
+ * The session to start from: the account's (NeedsPerson without one), or the visitor's, empty at
+ * first and for the hosts the site names now.
+ */
 export const sessionOf = (site: Site, rec: Account) =>
   rec.account === GUEST
     ? Effect.gen(function* visitor() {
         const sessions = yield* Sessions;
-        return optionalSaved(yield* sessions.read(site.id, GUEST));
+        const stored = yield* sessions.read(site.id, GUEST);
+        return Option.getOrElse(visitorsOwn(site, stored), (): Saved => ({
+          ...empty,
+          hosts: [...hostsOf(site)],
+        }));
       })
     : savedOf(site, rec);
 
