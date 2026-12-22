@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 import os
+import subprocess
 
 from build import PREFIX, run
 from managed import front_engine as engine, front_settings as settings, front_store as store, host_control, release
@@ -24,6 +25,38 @@ def build_image(work, source, runtime):
     return release.build(work, "front-settings", runtime, PREFIX, work / "front-metadata.json")
 
 
+def boot(image):
+    # No host binds, CLI payloads or approved values in this disposable image check.
+    # Run the actual entry point with a private scratch store. Emit only fixed categories.
+    run("docker", "pull", image)
+    ident = run("docker", "create", "--pull=never", "--network=none", "--read-only",
+                "--cap-drop=ALL", "--security-opt", "no-new-privileges:true", "--log-driver=none",
+                "--tmpfs", engine.HOME + ":" + engine.TMPFS, "--tmpfs", engine.TARGET + ":" + engine.TMPFS,
+                image)
+    try:
+        with subprocess.Popen(["docker", "start", "--attach", ident], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
+            try:
+                engine.wait_manager(ident)
+            finally:
+                try:
+                    run("docker", "stop", "--time", "5", ident, timeout=15)
+                    output, _ = child.communicate(timeout=10)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                if child.returncode:
+                    print("Isolated settings boot exited", child.returncode)
+                    for label in (b"permission denied", b"read-only file system", b"no such file", b"not found",
+                                  b"failed to parse", b"unsupported_config_workers", b"panicked", b"address already in use",
+                                  b"operation not permitted", b"failed to read", b"error while loading shared libraries"):
+                        if label in output.lower():
+                            print("Settings diagnostic", label.decode())
+    finally:
+        run("docker", "rm", ident, timeout=10)
+    print("Isolated settings manager answered with a private scratch store")
+
+
 @contextmanager
 def refused(*errors):
     try:
@@ -34,7 +67,6 @@ def refused(*errors):
 
 
 def exercise(host, tasks, release_root, image, gateway):
-    run("docker", "pull", image)
     root = host / "front"
     excluded = (host / "engine", host / "inputs", tasks, release_root)
     args = root, excluded, image, gateway
