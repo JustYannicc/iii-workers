@@ -3,6 +3,7 @@ import subprocess
 import sys
 
 from managed.host_schema import FAILURE_CAUSES
+from managed.restart_loop import execute
 from supervise import Shutdown
 
 
@@ -59,15 +60,7 @@ class Progress:
 
 def run_locked(run, driver, stopping, drain_ms, supervise):
     observer = driver.observer
-    try:
-        result = supervise(driver, stopping, drain_ms)
-    finally:
-        observer.record("stage", "cleaning_up", "cleanup")
-        try:
-            driver.cleanup()
-        except Exception:
-            observer.record("failure", "cleanup_failed", "cleanup")
-            sys.exit("Task cleanup failed. Check project containers and private volumes.")
+    result = execute(run, driver, stopping, drain_ms, supervise)
     if result == 0:
         try:
             run.stopped()

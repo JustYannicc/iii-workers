@@ -22,6 +22,16 @@ PRIVATE = "private-material.example"
 
 
 class HostSignals(unittest.TestCase):
+    def task_driver(self):
+        driver = Driver()
+        driver.inputs = self.root / "inputs"
+        driver.task = self.root / "task"
+        driver.base = self.root / "base"
+        driver.sampling = False
+        driver.startup_deadline = None
+        driver.death = driver.recovery = None
+        return driver
+
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
@@ -32,7 +42,7 @@ class HostSignals(unittest.TestCase):
         self.directory = control.ROOT / "operator"
         self.path = self.directory / "host.json"
         self.stopping = host_task.SupervisorShutdown()
-        self.driver = Driver()
+        self.driver = self.task_driver()
         self.driver.stopping = self.stopping
         self.driver.writer_exit = (0, False)
         self.driver.cleanup = lambda: None
@@ -155,18 +165,20 @@ class HostSignals(unittest.TestCase):
     def test_two_bounded_histories_preserve_counts_and_ordinal_on_refill(self):
         with control.running(PROJECT) as run:
             with host_signals.observing(run, self.driver, self.stopping) as observer:
-                run.launches = 3
-                run.attempt = supervision.Attempt(run.run_sequence, 3, str(uuid.uuid4()), 7)
+                for generation in (5, 6, 7):
+                    run.replace("managed-" + str(generation) * 24, str(uuid.uuid4()), generation)
+                    if generation < 7:
+                        run.recovered_once()
                 for i in range(90):
                     observer.restart("restart_waiting", "database_unavailable", "database",
                                      trigger="admission_unknown", probeCount=i, delayMs=30_000, remainingMs=5)
                     observer.record("stage", "checking", "database")
                 observer.restart("restart_starting", "admission_unknown", "engine",
                                  priorGeneration=7, expectedGeneration=8, remainingMs=90_000)
-                run.recovered = 3
+                run.recovered_once()
                 observer.restart("restart_recovered", "admission_unknown", "serving",
                                  priorGeneration=7, generation=8, elapsedMs=70)
-                run.launches = 0
+                run.refill()
                 observer.record("stage", "task_ready", "serving", generation=8)
                 observer.restart("restart_exhausted", "attempt_limit", "wait",
                                  lastProbeCause=None, elapsedMs=1)
@@ -332,7 +344,7 @@ class HostSignals(unittest.TestCase):
                 (PermissionError(PRIVATE), "permission denied"),
                 (OSError(errno.ELOOP, PRIVATE), "invalid path"),
                 (OSError(errno.ENOSPC, PRIVATE), "disk full"))):
-            driver = Driver()
+            driver = self.task_driver()
             stopping = host_task.SupervisorShutdown()
             driver.stopping = stopping
             driver.writer_exit = (0, False)
