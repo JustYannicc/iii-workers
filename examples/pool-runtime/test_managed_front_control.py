@@ -74,11 +74,10 @@ class Commands(unittest.TestCase):
         for first, second in product((True, False), repeat=2):
             pair = channel, client = self.channel()
             self.issue(pair, "OPEN")
-            if first:
-                client.sendall(b"ACK OPEN 1\n")
             self.issue(pair, "PAUSE")
-            if second:
-                client.sendall(b"ACK PAUSE 2\n")
+            replies = (b"ACK OPEN 1\n" if first else b"") + (b"ACK PAUSE 2\n" if second else b"")
+            if replies:
+                client.sendall(replies)
             self.issue(pair, "CLOSE")
             self.assertEqual(channel.poll(), "closing")
             self.assertIsNone(channel.received_at)
