@@ -430,10 +430,11 @@ export const AccountsPage = ({
   const problems = useAtomValue(suiteProblems);
   const leaving = usePanelReturn(rootRef, useAtomRefresh(webReadiness));
   const openingMcp = usePanelReturn(rootRef, useAtomRefresh(mcpAccountRows));
-  const sites = Option.getOrElse(
-    AsyncResult.value(useAtomValue(webReadiness)),
-    () => new Map()
-  );
+  const checkedSites = useAtomValue(webReadiness);
+  const sites: WebReadiness =
+    AsyncResult.isSuccess(checkedSites) && !checkedSites.waiting
+      ? checkedSites.value
+      : new Map();
   const pressContinue = useAtomSet(continueSignIn);
   const announcement = useAtomValue(said);
   const start = useAtomSet(startSignIn);
@@ -581,7 +582,7 @@ export const AccountsPage = ({
     (suite, action, way = "here") => {
       if (
         opening.includes(suite.id) ||
-        (suite.takes === "web" && sites.get(suite.id) !== null)
+        (suite.takes === "web" && suite.webOptions?.ready !== true)
       ) {
         return;
       }
@@ -612,7 +613,7 @@ export const AccountsPage = ({
       );
       start(given);
     },
-    [confirm, opening, panels, readiness, sites, start, ui]
+    [confirm, opening, panels, readiness, start, ui]
   );
 
   const onContinue = useCallback(
