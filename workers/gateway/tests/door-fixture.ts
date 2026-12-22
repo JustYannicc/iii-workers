@@ -35,7 +35,7 @@ export const freePort = async () => {
 
 /** What a front door layer needs to listen on `port` and relay to a stand-in on `proxyPort`. */
 export const doorBeside = (
-  port: number,
+  port: number | undefined,
   proxyPort: number,
   caps: readonly KeyCap[] = [],
   worker = testLayer()
@@ -63,7 +63,7 @@ export const doorBeside = (
           url: "https://management.example.com",
         },
       ],
-      listen: `127.0.0.1:${port}`,
+      listen: port === undefined ? "" : `127.0.0.1:${port}`,
       requestSeconds: 5,
       streamIdleSeconds: 60,
       streamTotalMinutes: 25,

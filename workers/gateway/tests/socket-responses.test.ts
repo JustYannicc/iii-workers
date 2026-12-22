@@ -190,7 +190,7 @@ test("unnamed requests and unmatched generate:false never transfer preparation t
   assert.deepEqual(preparations, []);
 });
 
-test("errors naming an open response leave other IDs alone and duplicate endings count once", async (ctx) => {
+test("a named error leaves other IDs alone and late reported usage counts once", async (ctx) => {
   const { open, facts, errors } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(upstream, client, created("a"));
@@ -201,8 +201,13 @@ test("errors naming an open response leave other IDs alone and duplicate endings
     '{"type":"error","response_id":"b","status":400,"error":{"message":"bad request"}}'
   );
   await relay(upstream, client, ending("b", 9, 9));
+  await relay(upstream, client, ending("b", 9, 9));
   await relay(upstream, client, ending("a", 3, 2));
-  assert.deepEqual(records(facts), [failed("b"), completed("a", 3, 2)]);
+  assert.deepEqual(records(facts), [
+    failed("b"),
+    completed("b", 9, 9),
+    completed("a", 3, 2),
+  ]);
   assert.deepEqual(errors, []);
 });
 

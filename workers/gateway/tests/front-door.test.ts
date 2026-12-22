@@ -159,6 +159,9 @@ test("the front door relays on its listen address, and shutting down does not wa
             '{"type":"response.completed","response":{"id":"resp_prewarm_test","model":"example"}}'
           );
           ws.once("message", () => {
+            ws.send(
+              '{"type":"error","status":429,"error":{"type":"rate_limit_error"}}'
+            );
             ws.send('{"type":"response.created","response":{"id":"example"}}');
             ws.send(
               '{"type":"response.completed","response":{"id":"example","model":"example","usage":{"total_tokens":3}}}'
@@ -265,9 +268,12 @@ test("the front door relays on its listen address, and shutting down does not wa
           );
           yield* waitFor(
             "the WebSocket turn's balancing nudge",
-            () => nudges.length > 0
+            () => nudges.length === 2
           );
-          assert.deepEqual(nudges, [["main", "turn"]]);
+          assert.deepEqual(nudges, [
+            ["main", "turn"],
+            ["main", "turn"],
+          ]);
           assert.equal(
             events.filter((event) => event.action === "gateway::turn").length,
             2

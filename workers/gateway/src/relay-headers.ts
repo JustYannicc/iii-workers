@@ -57,12 +57,7 @@ export const passOn = (
   extra: readonly string[] = []
 ) => {
   // Headers the Connection header names are hop-by-hop too.
-  const named = new Set([
-    ...HOP_BY_HOP,
-    ...FORWARDING,
-    PRIORITY_HEADER,
-    BOX_HEADER,
-  ]);
+  const named = new Set([...HOP_BY_HOP, ...FORWARDING, PRIORITY_HEADER]);
   for (let i = 0; i + 1 < raw.length; i += 2) {
     if ((raw[i] ?? "").toLowerCase() === "connection") {
       for (const token of (raw[i + 1] ?? "").split(",")) {

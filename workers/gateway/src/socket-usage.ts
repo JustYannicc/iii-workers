@@ -75,3 +75,18 @@ export const responseEnding = (event: Message) => {
     tokens: responseUsage(event),
   };
 };
+
+// Counters are cumulative. A breakdown supersedes a progress total and
+// a missing field cannot erase a counter the provider already supplied.
+type Snapshot = ReturnType<typeof responseUsage>;
+export const combineUsage = (previous: Snapshot, latest: Snapshot) => {
+  if (!previous || !latest) {
+    return latest ?? previous;
+  }
+  const combined = { ...previous, ...latest };
+  if (combined.input !== undefined && combined.output !== undefined) {
+    const { total: _total, ...breakdown } = combined;
+    return breakdown;
+  }
+  return combined;
+};

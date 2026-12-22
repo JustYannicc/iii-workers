@@ -27,7 +27,7 @@ import { DOOR_LIMITS } from "../src/model-routes.ts";
 import { conversation, turnLive } from "../src/turns.ts";
 import { doorBeside, freePort, listenOn } from "./door-fixture.ts";
 
-const fixture = async (ctx: TestContext) => {
+const fixture = async (ctx: TestContext, tcp = true) => {
   const dir = mkdtempSync(path.join(tmpdir(), "gw-"));
   const socket = path.join(dir, "door");
   vi.stubEnv("GATEWAY_UNIX_LISTEN", socket);
@@ -57,21 +57,23 @@ const fixture = async (ctx: TestContext) => {
   const port = await freePort();
   const worker = Layer.mergeAll(serve(turnLive), frontDoorWith(100)).pipe(
     Layer.provide(conversation.layer),
-    Layer.provide(doorBeside(port, proxyPort))
+    Layer.provide(doorBeside(tcp ? port : undefined, proxyPort))
   );
   const run = async (exercise: () => Promise<void>) => {
     await Effect.runPromise(
       Effect.gen(function* withDoor() {
         yield* Layer.build(worker);
-        yield* waitFor(
-          "TCP alongside the socket",
-          Effect.promise(async () => {
-            const response = await fetch(
-              `http://127.0.0.1:${port}/v1/models`
-            ).catch(() => {});
-            return response?.status === 200;
-          })
-        );
+        if (tcp) {
+          yield* waitFor(
+            "TCP alongside the socket",
+            Effect.promise(async () => {
+              const response = await fetch(
+                `http://127.0.0.1:${port}/v1/models`
+              ).catch(() => {});
+              return response?.status === 200;
+            })
+          );
+        }
         yield* Effect.promise(exercise);
       }).pipe(Effect.scoped)
     );
@@ -269,3 +271,16 @@ test.for(["dot segments", "symlink"])(
     );
   }
 );
+
+test("the Unix listener still serves when the TCP address is empty", async (ctx) => {
+  const { socket, seen, run } = await fixture(ctx, false);
+  await run(async () => {
+    const answer = await exchange(
+      socket,
+      "GET /v1/models HTTP/1.1\r\nHost: door\r\nConnection: close\r\n\r\n"
+    );
+    assert.match(answer, /^HTTP\/1\.1 200 /u);
+  });
+  assert.deepEqual(seen, ["/v1/models"]);
+  assert.equal(existsSync(socket), false);
+});
