@@ -95,6 +95,10 @@ const listener = (response?: Buffer) => {
 const local = (answer: { head: string; body: Buffer }, status: number) => {
   assert.ok(answer.head.startsWith(`HTTP/1.1 ${status} `), answer.head);
   assert.match(answer.head, /content-type: text\/plain/iu);
+  assert.doesNotMatch(answer.head, /retry-after/iu);
+  if (status === 502) {
+    assert.match(answer.head, /x-should-retry: false/iu);
+  }
   assert.doesNotMatch(answer.body.toString(), /[{}]/u);
 };
 
@@ -209,7 +213,7 @@ const checkLostReply = async (request: string, ending: string) => {
   const offline = listener();
   const refused = await offline.send(request);
   assert.match(refused.head, /^HTTP\/1\.1 503 /u);
-  assert.match(refused.head, /retry-after: 5/iu);
+  assert.doesNotMatch(refused.head, /retry-after/iu);
   assert.equal(offline.requests.length, 0);
 
   const lost = listener(Buffer.alloc(0));

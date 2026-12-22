@@ -41,7 +41,7 @@ test("upgrade refusals use the same route and readiness gates", async () => {
   assert.match(reserved, /^HTTP\/1\.1 404 /u);
   assert.match(control, /^HTTP\/1\.1 404 /u);
   assert.match(refused, /^HTTP\/1\.1 503 /u);
-  assert.match(refused, /Retry-After: 5/u);
+  assert.doesNotMatch(refused, /retry-after/iu);
   assert.ok(refused.endsWith('{"error":{"code":"managed_unavailable"}}'));
   assert.equal(gate.attempts, 0);
 });

@@ -184,6 +184,9 @@ const exchange = async (
   }
 };
 
+const readFailure = (target: Target) =>
+  target.cutoff?.aborted === true ? 503 : 400;
+
 export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
   const limits = accessLimits();
   return async (
@@ -215,6 +218,7 @@ export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
     });
     const signal = AbortSignal.any([
       stop.signal,
+      ...(target.cutoff ? [target.cutoff] : []),
       AbortSignal.timeout(route.deadlineMs),
     ]);
     const body = await read(
@@ -223,7 +227,7 @@ export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
       AbortSignal.any([signal, AbortSignal.timeout(5000)])
     ).catch(() => null);
     if (!body || body.length !== frame.size || !req.complete) {
-      refuse(res, 400);
+      refuse(res, readFailure(target));
       return;
     }
     const release = limits.acquire(peer);
@@ -234,6 +238,7 @@ export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
     let stream: Connection | undefined;
     try {
       stream = await open(target, signal);
+      signal.throwIfAborted();
       const answer = await exchange(stream, req, frame.headers, body, signal);
       if (
         route.bearer !== "none" &&

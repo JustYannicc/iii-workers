@@ -38,6 +38,7 @@ import {
   usageReadLive,
 } from "./handlers.ts";
 import { managedDoor } from "./managed/door.ts";
+import { managedShutdown } from "./managed/drain.ts";
 import { startup } from "./managed/transport.ts";
 import { ManagementKeys } from "./management.ts";
 import { poolModeLive } from "./pool-handlers.ts";
@@ -73,13 +74,16 @@ if (isMainThread) {
   const http = FetchHttpClient.layer;
 
   // The worker's name is the package name; the engine address comes from III_URL, else the local default.
-  const worker = layer({
+  const options = {
     connections: manifest.connections,
     description:
       "The model front door: relays model traffic to CLIProxyAPI and records each turn, reads its accounts with their limits, models and usage, and shows proposed shares of new conversations across accounts.",
     name: manifest.name,
     version: manifest.version,
-  });
+  };
+  const worker = layer(
+    config.page === "team" ? { ...options, ...managedShutdown } : options
+  );
 
   const page = consolePage(new URL("../ui/dist/", import.meta.url));
   const panels = [
@@ -94,10 +98,10 @@ if (isMainThread) {
   ] as const;
   const services =
     config.page === "team"
-      ? Layer.merge(serve(poolModeLive(config.page), ...panels), page).pipe(
-          Layer.provide(managedDoor(config)),
-          Layer.provide(managedPool)
-        )
+      ? managedDoor(
+          config,
+          Layer.merge(serve(poolModeLive(config.page), ...panels), page)
+        ).pipe(Layer.provide(managedPool))
       : Layer.mergeAll(
           destinationsCheckLayer,
           Layer.mergeAll(historyStartupLayer, frontDoorLayer).pipe(

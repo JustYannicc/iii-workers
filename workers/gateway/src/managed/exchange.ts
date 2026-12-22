@@ -11,6 +11,7 @@ export interface Limits {
 }
 
 export interface Target extends Limits {
+  readonly cutoff?: AbortSignal;
   readonly ready: () => Promise<boolean>;
   readonly connect: Connect;
 }
@@ -31,8 +32,8 @@ export const refuse = (
     res.destroy();
     return;
   }
-  if (status === 503) {
-    res.setHeader("retry-after", "5");
+  if (status === 502) {
+    res.setHeader("x-should-retry", "false");
   }
   const body =
     json ?? (status >= 500 ? unconfirmed : "Gateway refused the request.");

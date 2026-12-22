@@ -70,6 +70,7 @@ test("a failed status vetoes before connecting, a failed peer check never retrie
     ].map(async (path) => {
       const answer = await gate.get(path);
       assert.equal(answer.status, path === "/v1/models" ? 503 : 404);
+      assert.equal(answer.headers.has("retry-after"), false);
     })
   );
   assert.equal(gate.attempts, 0);
@@ -77,7 +78,7 @@ test("a failed status vetoes before connecting, a failed peer check never retrie
   gate.state.reachable = false;
   const failed = await gate.get("/v1/models");
   assert.equal(failed.status, 503);
-  assert.equal(failed.headers.get("retry-after"), "5");
+  assert.equal(failed.headers.has("retry-after"), false);
   assert.deepEqual(await failed.json(), {
     error: { code: "managed_unavailable" },
   });

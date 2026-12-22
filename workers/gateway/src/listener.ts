@@ -18,8 +18,12 @@ const splitListen = (listen: string) => {
   };
 };
 
+type Stop = (sockets: ReadonlySet<Duplex>, graceMs: number) => Promise<void>;
+type Attach = (server: Server, onStop: (stop: Stop) => void) => void;
+
 /** A listening front door and every socket it has open, upgraded ones included. */
 interface Door {
+  readonly stop: Stop | undefined;
   readonly listen: string;
   readonly server: Server;
   readonly sockets: Set<Duplex>;
@@ -53,12 +57,14 @@ export const listenForChanges = (
   limits: DoorLimits,
   shutdownGraceMs: number,
   configure: (next: Current) => void,
-  attach: (server: Server) => void,
+  attach: Attach,
   connectRefusal = NOT_A_MODEL_ROUTE
 ) =>
   Effect.gen(function* listener() {
     const runFork = Effect.runForkWith(yield* Effect.context());
     let door: Door | undefined;
+    // A moved listener may still have streams when the process stops.
+    const managed = new Set<Door>();
     /** A front door on `listen`, or undefined when it cannot listen there (logged). */
     const open = (listen: string) =>
       Effect.callback<Door | undefined>((resume) => {
@@ -82,7 +88,11 @@ export const listenForChanges = (
           headersTimeout: limits.headersMs,
           requestTimeout: limits.requestMs,
         });
-        attach(next);
+        let stop: Stop | undefined;
+        attach(next, (handler) => {
+          stop = handler;
+        });
+        const opened = { listen, server: next, sockets, stop };
         // A CONNECT asks for a tunnel to another host: never relayed.
         next.on("connect", (_req, socket: Duplex) => {
           refuseSocket(socket, "404 Not Found", connectRefusal);
@@ -104,12 +114,25 @@ export const listenForChanges = (
               );
             });
             runFork(Effect.logInfo(`the front door listens on ${listen}`));
-            resume(Effect.succeed({ listen, server: next, sockets }));
+            if (stop) {
+              managed.add(opened);
+              next.once("close", () => {
+                managed.delete(opened);
+              });
+            }
+            resume(Effect.succeed(opened));
           });
         } catch (error) {
           next.off("error", failed);
           failed(error instanceof Error ? error : new Error("Listen failed"));
+          return;
         }
+        // Scope closure can interrupt a managed bind before it yields a door.
+        return stop
+          ? Effect.sync(() => {
+              next.close();
+            })
+          : undefined;
       });
 
     // The first value is the current one, then every accepted change.
@@ -124,15 +147,35 @@ export const listenForChanges = (
         // The old one stops taking connections first, so the new one may take its port; what
         // is running on it finishes within its own limit, then is cut.
         if (old !== undefined) {
-          runFork(drain(old, next.streamTotalMinutes * 60_000));
+          const grace = next.streamTotalMinutes * 60_000;
+          const { stop } = old;
+          if (stop) {
+            const done = stop(old.sockets, grace);
+            runFork(
+              Effect.promise(async () => {
+                await done;
+              })
+            );
+          } else {
+            runFork(drain(old, grace));
+          }
         }
         if (next.listen !== "") {
           door = yield* open(next.listen);
         }
       });
 
-    yield* Effect.addFinalizer(() =>
-      door === undefined ? Effect.void : drain(door, shutdownGraceMs)
-    );
+    yield* Effect.addFinalizer(() => {
+      if (door && !door.stop) {
+        return drain(door, shutdownGraceMs);
+      }
+      return Effect.promise(async () => {
+        await Promise.all(
+          Array.from(managed, async (item) => {
+            await item.stop?.(item.sockets, shutdownGraceMs);
+          })
+        );
+      });
+    });
     yield* settings.changes.pipe(Stream.runForEach(follow), Effect.forkScoped);
   });
