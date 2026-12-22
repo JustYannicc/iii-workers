@@ -25,6 +25,7 @@ const run = async (options: {
   open?: boolean;
   includeEarlier?: boolean;
   missingClaim?: boolean;
+  dailyFailure?: DailyEnrollmentError["reason"];
   failure?: "missing" | "wrong" | "short" | "defect";
 }) => {
   const events: WideEvent[] = [];
@@ -37,8 +38,14 @@ const run = async (options: {
     },
   });
   const seen: EnrollmentWindow[] = [];
+  let detailReads = 0;
   const enrollment = implement(dailyEnrollment, ({ windows }) => {
     seen.push(...windows);
+    if (options.dailyFailure !== undefined) {
+      return Effect.fail(
+        new DailyEnrollmentError({ reason: options.dailyFailure })
+      );
+    }
     if (options.failure === "missing") {
       return Effect.fail(
         new DailyEnrollmentError({ reason: "incomplete_history" })
@@ -115,6 +122,13 @@ const run = async (options: {
       testLayer({
         name: "ledger",
         caller: { worker: options.caller ?? "gateway" },
+        intercept: ({ functionId }, proceed) => {
+          // Only Ledger serves a detail route here. Access's lookup will miss.
+          if (functionId === "access::failure-detail") {
+            detailReads += 1;
+          }
+          return proceed;
+        },
         onEvent: (event) => {
           events.push(event);
         },
@@ -122,6 +136,9 @@ const run = async (options: {
     )
   );
   vi.stubEnv("LEDGER_ZONE", "Europe/Paris");
+  if (options.dailyFailure !== undefined) {
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", "redacted");
+  }
   try {
     const result = await Effect.runPromise(
       TestClock.setTime(options.at ?? now).pipe(
@@ -136,7 +153,7 @@ const run = async (options: {
         Effect.withTracer(tracer)
       )
     );
-    return { result, seen, events, spans, reads, readTo };
+    return { result, seen, events, spans, reads, readTo, detailReads };
   } finally {
     vi.unstubAllEnvs();
   }
@@ -174,6 +191,23 @@ test.each(["missing", "wrong", "short"] as const)(
   "rejects %s enrollment",
   async (failure) => {
     const { result } = await run({ days: 1, failure });
+    assert.equal(result._tag, "Failure");
+    assert.ok(result.failure instanceof UsageUnavailable);
+    assert.equal(result.failure.reason, "unavailable");
+  }
+);
+
+test.each([
+  "invalid_range",
+  "range_too_long",
+  "incomplete_history",
+  "unavailable",
+] as const)(
+  "redacted Access %s with missing detail closes usage",
+  async (dailyFailure) => {
+    const { result, seen, detailReads } = await run({ days: 1, dailyFailure });
+    assert.equal(seen.length, 2);
+    assert.equal(detailReads, 1);
     assert.equal(result._tag, "Failure");
     assert.ok(result.failure instanceof UsageUnavailable);
     assert.equal(result.failure.reason, "unavailable");
