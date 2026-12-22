@@ -141,12 +141,26 @@ const inUse = (row: AccountRow): boolean =>
   !waitsOnPage(row);
 
 /**
+ * The suite's accounts in use. Where its copy follows the default account, that one alone says
+ * whether the server has a sign-in: another that still works gives it nothing.
+ */
+const accountsInUse = (suite: SuiteRow): readonly AccountRow[] => {
+  const chosen =
+    suite.followsDefault === undefined
+      ? undefined
+      : suite.accounts.find((row) => row.isDefault);
+  return chosen !== undefined && !inUse(chosen)
+    ? []
+    : suite.accounts.filter(inUse);
+};
+
+/**
  * Whether an account of the suite works now, as connect can vouch for it: a key nobody has checked
  * is not yet known to.
  */
 const works = (suite: SuiteRow): boolean =>
   vouched(suite) &&
-  suite.accounts.some((row) => inUse(row) && !uncheckedHere(suite, row));
+  accountsInUse(suite).some((row) => !uncheckedHere(suite, row));
 
 /**
  * A suite's status: Connected while any account works, even when new sign-ins wait for an app;
@@ -157,7 +171,7 @@ export const suiteLook = (suite: SuiteRow): Look => {
     return { label: "Not connectable yet", status: "disconnected" };
   }
   // A failed check on a declared row still says Needs sign-in, below.
-  const declared = declaredLook(suite, suite.accounts.filter(inUse));
+  const declared = declaredLook(suite, accountsInUse(suite));
   if (declared !== undefined) {
     return declared;
   }

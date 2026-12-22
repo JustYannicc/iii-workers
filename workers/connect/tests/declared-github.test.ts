@@ -13,11 +13,12 @@ import { Declared, judge } from "../src/declared-entries.ts";
 import { BegunOnPage } from "../src/declared-gate.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
 import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
-import { listAccountsLive } from "../src/functions.ts";
+import { listAccountsLive, setDefaultAccountLive } from "../src/functions.ts";
 import { setClientLive } from "../src/oauth-client-functions.ts";
 import { listClientsLive } from "../src/oauth-client-list.ts";
 import { listServicesLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { declaredStanding, lostBySwitch } from "../ui/src/declared.ts";
 import { suiteLook } from "../ui/src/look.ts";
 import { rowOffers } from "../ui/src/next-step.ts";
 import { suitesOf } from "../ui/src/suites.ts";
@@ -75,18 +76,18 @@ const row = Effect.gen(function* row() {
   return suite;
 });
 
-const signIn = Effect.gen(function* signIn() {
-  yield* setClientLive.handler({
-    client_id: "example-app",
-    service: github.id,
+const signInAs = (name: string) =>
+  Effect.gen(function* signsIn() {
+    const signIns = yield* SignIns;
+    const start = yield* signIns
+      .start(github, name, [], undefined, true)
+      .pipe(Effect.provideService(BegunOnPage, true));
+    yield* signIns.finish(provider.consent(start.url));
+    yield* syncDeclared();
   });
-  const signIns = yield* SignIns;
-  const start = yield* signIns
-    .start(github, "main", [], undefined, true)
-    .pipe(Effect.provideService(BegunOnPage, true));
-  yield* signIns.finish(provider.consent(start.url));
-  yield* syncDeclared();
-});
+const signIn = setClientLive
+  .handler({ client_id: "example-app", service: github.id })
+  .pipe(Effect.andThen(signInAs("main")));
 
 const serveOrigin = (network: string) =>
   `https://connect.${network}.ts.net:8443`;
@@ -203,3 +204,83 @@ test.each([
     assert.ok(Exit.isSuccess(result), String(result));
   }
 );
+
+/** The person's Review and Allow of one account, on Serve. */
+const allowOf = (name: string) =>
+  Effect.gen(function* allows() {
+    const page = yield* deliverPageLive.handler({
+      headers: { "tailscale-user-login": LOGIN },
+      query_params: { account: name, service: github.id },
+    });
+    const offer = /offer=(?<token>[\w-]+)/u.exec(page.body)?.groups?.token;
+    assert.ok(offer !== undefined, page.body);
+    const answered = yield* deliverAllowPageLive.handler({
+      headers: { origin: SERVE, "tailscale-user-login": LOGIN },
+      query_params: { offer },
+    });
+    assert.equal(answered.status_code, 200);
+  });
+
+/** What the page asks before `name` is made active. */
+const asked = (name: string) =>
+  Effect.gen(function* asks() {
+    const suite = yield* row;
+    const chosen = suite.accounts.find((each) => each.account === name);
+    assert.ok(chosen !== undefined);
+    return lostBySwitch(suite, chosen);
+  });
+const choose = (name: string) =>
+  setDefaultAccountLive.handler({ account: name, service: github.id });
+
+const ENDS =
+  "GitHub stops working on this server at once. It starts again when you press Review and Allow for this account. Switching back needs a new Allow too.";
+
+test("switching GitHub to another account says it stops, and the row waits until that one is allowed", async () => {
+  const world = makeWorld({ allow_logins: [LOGIN], public_address: SERVE });
+  const { run, close } = open(world);
+  onTestFinished(close);
+  const token = () => world.secrets.get("GH_TOKEN");
+  const inUse = Effect.gen(function* inUse() {
+    const suite = yield* row;
+    assert.equal(suiteLook(suite).status, "connected");
+    assert.equal(declaredStanding(suite), "done");
+    assert.ok(token() !== undefined);
+  });
+  const waits = Effect.gen(function* waits() {
+    const suite = yield* row;
+    assert.equal(token(), undefined);
+    assert.equal(suiteLook(suite).label, "Not in use yet");
+    assert.equal(declaredStanding(suite), "attention");
+  });
+  const result = await run(
+    Effect.gen(function* twoAccounts() {
+      yield* registerDeclared;
+      provider.person = { email: "example-login", id: "101" };
+      yield* signIn;
+      yield* allowOf("main");
+      const main = token();
+      provider.person = { email: "other-login", id: "202" };
+      yield* signInAs("second");
+      yield* inUse;
+      assert.equal(token(), main);
+
+      assert.equal(yield* asked("second"), ENDS);
+      yield* choose("second");
+      yield* waits;
+      // Nothing is running that switching back would stop.
+      assert.equal(yield* asked("main"), undefined);
+      yield* allowOf("second");
+      yield* inUse;
+      assert.notEqual(token(), main);
+
+      // Back again: the first Allow ended with the first switch.
+      assert.equal(yield* asked("main"), ENDS);
+      yield* choose("main");
+      yield* waits;
+      yield* allowOf("main");
+      yield* inUse;
+      assert.equal(token(), main);
+    }).pipe(declared(), Effect.provide(running))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});

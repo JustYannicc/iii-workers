@@ -263,6 +263,11 @@ export interface Follower {
   readonly name: string;
   /** Another key is kept under its name, so no switch writes it or takes it away. */
   readonly taken: boolean;
+  /**
+   * For a copy kept only on the person's Allow: whether the default account has it now
+   * (`allowed`), or it still waits for that account. A switch ends the Allow at once.
+   */
+  readonly onAllow?: "allowed" | "waits";
 }
 
 export interface SuiteRow {
@@ -732,6 +737,27 @@ const waitingRow = (
   return withUnknown(blockedRow(row, members, waiting, byKey, isOn));
 };
 
+/** How a service's copy follows the suite's default account, which is `account` now. */
+const followerOf = (
+  { declared, id, name }: ServiceEntry,
+  account: string | undefined
+): Follower => {
+  const follower: Follower = {
+    id,
+    name,
+    taken:
+      declared?.kept_elsewhere === true || declared?.kept_unreadable === true,
+  };
+  if (declared?.on_allow !== true) {
+    return follower;
+  }
+  const waits =
+    account === undefined ||
+    declared.sign_in_again_accounts?.includes(account) === true ||
+    declared.review_accounts?.some((each) => each.account === account) === true;
+  return { ...follower, onAllow: waits ? "waits" : "allowed" };
+};
+
 /**
  * The suites to show, by name, each with its accounts: the default first, then by name. A web
  * suite that is not ready says why its sign-in cannot start now.
@@ -783,13 +809,9 @@ export const signInsOf = (
         (member) => member.declared?.one_copy === true
       );
       if (follows.length > 0) {
-        row.followsDefault = follows.map(({ declared, id: service, name }) => ({
-          id: service,
-          name,
-          taken:
-            declared?.kept_elsewhere === true ||
-            declared?.kept_unreadable === true,
-        }));
+        row.followsDefault = follows.map((member) =>
+          followerOf(member, peers.find((peer) => peer.default)?.account)
+        );
       }
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({

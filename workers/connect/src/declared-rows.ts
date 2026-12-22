@@ -255,6 +255,9 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
         row.copy_account = handover.account;
       }
     }
+    if (handover.onAllow === true) {
+      row.on_allow = true;
+    }
     Object.assign(row, oneNameShown({ blocked, unknown, unreadable }));
     if (waiting.length > 0) {
       row.kept_elsewhere_accounts = waiting;

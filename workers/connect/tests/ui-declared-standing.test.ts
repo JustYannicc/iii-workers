@@ -1241,3 +1241,64 @@ test("a service is told from another of the same name", () => {
   assert.ok(suite !== undefined && work !== undefined);
   assert.match(lostBySwitch(suite, work) ?? "", /can't use Files any more/u);
 });
+
+test("a service kept only on the person's Allow is said to stop at once, with every step that starts it again", () => {
+  const allowed = { ...COPIED, on_allow: true } as const;
+  const back = "Switching back needs a new Allow too.";
+  // It stops though nothing can move: the account has it off, or waits for a sign-in.
+  assert.equal(
+    switching("sign_in", { Files: allowed }, ["notes"]),
+    `Files stops working on this server at once. It starts again when you turn it on for this account and press Review and Allow. ${back}`
+  );
+  assert.equal(
+    switching("sign_in", { Files: allowed, Mail: allowed }, ["files", "mail"], {
+      work: { status: "needs_sign_in" },
+    }),
+    `Files and Mail stop working on this server at once. They start again when you reconnect this account and press Review and Allow. ${back}`
+  );
+  // Beside one that only follows the default, each is said for what happens to it.
+  assert.equal(
+    switching("sign_in", { Files: allowed, Mail: COPIED }, ["files"]),
+    `Files stops working on this server at once. It starts again when you press Review and Allow for this account. ${back} Once this account is allowed, this server can't use Mail any more until you turn it on for this account.`
+  );
+  // Off for the account while the other one moves: said once.
+  assert.equal(
+    switching("sign_in", { Files: allowed, Mail: COPIED }, ["mail"]),
+    `Files stops working on this server at once. It starts again when you turn it on for this account and press Review and Allow. ${back}`
+  );
+  // Not allowed for the default account either, or never its own: nothing stops.
+  for (const waits of [
+    { review_accounts: [{ account: "home" }] },
+    { sign_in_again_accounts: ["home"] },
+    { kept_elsewhere: true as const },
+  ]) {
+    assert.equal(
+      switching("sign_in", { Files: { ...allowed, ...waits } }, ["files"]),
+      undefined
+    );
+  }
+});
+
+test("a service reads as connected only while the account its copy follows is in use", () => {
+  const { suite } = acme("sign_in", { Files: COPIED }, ["files"]);
+  const [home, work] = suite.accounts;
+  assert.ok(home?.isDefault === true && work !== undefined);
+  // The other account works, and gives the server nothing.
+  assert.equal(suiteLook(suite).label, "Not in use yet");
+  const { deliveryPending: _pending, ...settled } = home;
+  assert.equal(
+    suiteLook({ ...suite, accounts: [settled, work] }).status,
+    "connected"
+  );
+  assert.equal(
+    suiteLook({ ...suite, accounts: [{ ...settled, needsPerson: true }, work] })
+      .label,
+    "Needs sign-in"
+  );
+  // One that is only another account's sign-in changes nothing for the server.
+  assert.equal(
+    suiteLook({ ...suite, accounts: [settled, { ...work, needsPerson: true }] })
+      .status,
+    "connected"
+  );
+});

@@ -216,26 +216,76 @@ const LISTED = new Intl.ListFormat("en", { type: "conjunction" });
 const has = (row: AccountRow, id: string): boolean =>
   row.services?.includes(id) === true;
 
+/** Whether an account waits for a sign-in on this page before any copy is written from it. */
+const waitsForSignIn = (row: AccountRow): boolean =>
+  row.needsPerson || row.signInAgain === true;
+
 /**
- * What this server loses when an account becomes the default: the copies kept for services this
- * account has off, which are taken back once any copy has moved to it. While the default before it
- * waits, they may still be any other account's. None when all move, or when none can, since then
- * nothing changes yet.
+ * The copies kept only on the person's Allow that end at once when `row` becomes the default,
+ * with what starts each again for it.
  */
-export const lostBySwitch = (
+const endedBySwitch = (
   suite: SuiteRow,
-  row: AccountRow
-): string | undefined => {
+  row: AccountRow,
+  before: AccountRow | undefined
+): readonly string[] => {
+  const ended = (suite.followsDefault ?? []).filter(
+    ({ id, onAllow, taken }) =>
+      onAllow === "allowed" && !taken && before !== undefined && has(before, id)
+  );
+  const said = [true, false].flatMap((on) => {
+    const these = ended.filter(({ id }) => has(row, id) === on);
+    if (these.length === 0) {
+      return [];
+    }
+    const [stops, starts, them] =
+      these.length === 1
+        ? ["stops", "It starts", "it"]
+        : ["stop", "They start", "them"];
+    const turnOn =
+      suite.takes === "key"
+        ? "paste this account's key again"
+        : `turn ${them} on for this account`;
+    const first = [
+      ...(waitsForSignIn(row) ? ["reconnect this account"] : []),
+      ...(on ? [] : [turnOn]),
+    ];
+    const steps = [
+      ...first,
+      first.length === 0
+        ? "press Review and Allow for this account"
+        : "press Review and Allow",
+    ];
+    return [
+      `${LISTED.format(these.map(({ name }) => name))} ${stops} working on this server at once. ${starts} again when you ${LISTED.format(steps)}.`,
+    ];
+  });
+  return said.length === 0
+    ? []
+    : [...said, "Switching back needs a new Allow too."];
+};
+
+/**
+ * The copies kept for services this account has off, which are taken back once any copy has moved
+ * to it. While the default before it waits, they may still be any other account's. None when all
+ * move, or when none can, since then nothing changes yet.
+ */
+const takenBySwitch = (
+  suite: SuiteRow,
+  row: AccountRow,
+  before: AccountRow | undefined
+): readonly string[] => {
   const follows = (suite.followsDefault ?? []).filter(({ taken }) => !taken);
-  const before = suite.accounts.find((each) => each.isDefault);
   const holders = before?.deliveryPending === true ? suite.accounts : [before];
   const lost = follows.filter(
-    ({ id }) =>
+    ({ id, onAllow }) =>
+      onAllow === undefined &&
       !has(row, id) &&
       holders.some((each) => each !== undefined && has(each, id))
   );
-  if (lost.length === 0 || !follows.some(({ id }) => has(row, id))) {
-    return undefined;
+  const moves = follows.filter(({ id }) => has(row, id));
+  if (lost.length === 0 || moves.length === 0) {
+    return [];
   }
   const names = LISTED.format(lost.map(({ name }) => name));
   const them = lost.length === 1 ? "it" : "them";
@@ -243,10 +293,27 @@ export const lostBySwitch = (
     suite.takes === "key"
       ? `until you paste this account's key again to turn ${them} on`
       : `until you turn ${them} on for this account`;
-  // Nothing moves to an account that waits for a sign-in before it is reconnected.
-  return row.needsPerson || row.signInAgain === true
-    ? `Once this account is reconnected, this server can't use ${names} any more ${until}.`
-    : `This server can't use ${names} any more ${until}.`;
+  const cannot = `this server can't use ${names} any more ${until}.`;
+  // Nothing moves to an account before it is signed in, or before what it has on is allowed.
+  if (waitsForSignIn(row)) {
+    return [`Once this account is reconnected, ${cannot}`];
+  }
+  return moves.every(({ onAllow }) => onAllow !== undefined)
+    ? [`Once this account is allowed, ${cannot}`]
+    : [`T${cannot.slice(1)}`];
+};
+
+/** What this server loses, and when, once an account becomes the default; none when nothing. */
+export const lostBySwitch = (
+  suite: SuiteRow,
+  row: AccountRow
+): string | undefined => {
+  const before = suite.accounts.find((each) => each.isDefault);
+  const said = [
+    ...endedBySwitch(suite, row, before),
+    ...takenBySwitch(suite, row, before),
+  ];
+  return said.length === 0 ? undefined : said.join(" ");
 };
 
 /** Why an account is not in use yet, and what happens next. */
