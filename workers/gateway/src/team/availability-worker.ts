@@ -23,11 +23,18 @@ interface Observation {
   readonly inventoryMs: number;
 }
 
-// Time the shared source, including the part before a scheduled reader joined.
-// Keep the timing private to this exact result, outside the routing contract.
-const durations = new WeakMap<readonly Route[], number>();
-export const recordInventoryTime = (routes: readonly Route[], ms: number) => {
-  durations.set(routes, ms);
+// A scheduled reader can join a request after a pause has already ended.
+// Keep the source's starting counter and duration private to its result.
+const timings = new WeakMap<
+  readonly Route[],
+  { readonly ms: number; readonly pauses: number | undefined }
+>();
+export const recordInventoryTime = (
+  routes: readonly Route[],
+  ms: number,
+  pauses: number | undefined
+) => {
+  timings.set(routes, { ms, pauses });
 };
 
 // Like the quota sampler, keep all database work and synchronous decoding
@@ -154,8 +161,11 @@ export const assessInventory = (
   return (routes: readonly Route[]) =>
     Effect.callback<TeamAvailability, "unverified">((resume) => {
       const start = performance.now();
+      const timing = timings.get(routes);
       if (
         active ||
+        !timing ||
+        timing.pauses !== completedPauses(token) ||
         !withinObservationBudget(routes) ||
         config.inactiveAccounts.length > 512 ||
         config.inactiveAccounts.some((account) => account.length > 128) ||
@@ -196,7 +206,7 @@ export const assessInventory = (
               reserve,
               inactiveAccounts,
               maxAgeMs,
-              hasPauseCounter: completedPauses(token) !== undefined,
+              hasPauseCounter: timing.pauses !== undefined,
               keyId: `grants:v1:${digest({ pool, key: routing }, "key")}`,
             },
             database: Redacted.value(config.database),
@@ -206,7 +216,7 @@ export const assessInventory = (
               generation: token.generation,
             },
             hasGrants,
-            inventoryMs: durations.get(routes) ?? Number.POSITIVE_INFINITY,
+            inventoryMs: timing.ms,
             routes: routes.map(observationRoute),
           } satisfies Observation,
           []
