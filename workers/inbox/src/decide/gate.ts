@@ -153,6 +153,26 @@ export const decisionOn = (
     : { ...base, namespace: held.namespace };
 };
 
+/**
+ * Whether what waits now is exactly what a page showed: the same request with the same values. A call
+ * can come back under its link with another one, such as access to a folder.
+ */
+export const isSameRequest = (shown: HeldCall, now: HeldCall) => {
+  const asked = (held: HeldCall) => {
+    const { expected, namespace } = decisionOn(held, "deny");
+    const folder = held.access_request?.requested_root;
+    return JSON.stringify([
+      expected.pending_at,
+      expected.kind,
+      expected.arguments_digest ?? null,
+      held.function_id,
+      namespace ?? null,
+      folder ?? null,
+    ]);
+  };
+  return asked(shown) === asked(now);
+};
+
 // --- An OpenSSH signature (PROTOCOL.sshsig), as `ssh-keygen -Y sign -n approval` makes it.
 const NAMESPACE = "approval";
 const HASH = "sha512";
