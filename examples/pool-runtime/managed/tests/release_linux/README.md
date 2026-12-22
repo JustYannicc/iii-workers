@@ -36,6 +36,8 @@ Both modes require the later build to declare `automaticWriterRestart: true` in 
 
 Restart mode also boots a separate frozen engine image from each revision with the packed OnePassword worker and its verified WebAssembly module. Each runs without an external network, bootstrap file or token. Egress is inert. The harness lists the registrations owned by OnePassword, Events and its recorder and checks the declared formats. It never invokes the status or failure-detail functions in this image. This proves startup and format only. It exercises no vault operation or live account.
 
+The later build must also declare `managedSocketStatusProducer` as the integer `1`. The harness checks this declaration separately for each verified release and prints `not asserted` if the earlier build omits it. This checks the writer declaration alone. The Gateway stays stopped during this exercise.
+
 Compare the time from starting the installed supervisor to creation of its readiness file for the earlier sampling start, upgrade and rollback. The initial snapshot-only start has a different workload. Replacement times run from the old writer’s exit to the new readiness file, including the lease wait.
 
 An earlier build without restart support still runs setup, sampling and rollback. The harness prints `restart not asserted for <build>: not supported` for that build. In restart mode, the harness checks each build that declares restart support to verify that TERM leaves the correct stop marker and no extra launch.
