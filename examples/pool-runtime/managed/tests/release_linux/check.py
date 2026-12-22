@@ -32,7 +32,7 @@ from build import run
 from installation import install
 
 
-def wait_ready(child, task, log):
+def wait_ready(child, task, log, *, supervised_front=False):
     deadline = time.monotonic() + 400
     seen = set()
     project = None
@@ -49,7 +49,8 @@ def wait_ready(child, task, log):
             ready = task / "ready"
             if ready.is_file() and ready.stat().st_size:
                 token = int(ready.read_text())
-                if f"Managed pool ready at generation {token}. Gateway remains stopped." in lines:
+                detail = "Gateway supervised separately." if supervised_front else "Gateway remains stopped."
+                if f"Managed pool ready at generation {token}. {detail}" in lines:
                     assert "Private inputs, socket declarations and audit table verified." in lines
                     print("Supervisor ready at generation", token)
                     return project, token
@@ -58,13 +59,19 @@ def wait_ready(child, task, log):
 
 
 @contextmanager
-def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True, timing=None, previous=None):
+def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True, timing=None, previous=None,
+              supervised_front=False, stop_phase=None):
     log = host / (task.name + ".log")
     action = "upgrade" if previous else "start"
     command = [sys.executable, "-IBSu", "managed/installed.py", action, "--engine", host / "engine",
                "--limits", host / "limits.json", "--inputs",
                inputs if inputs is not None else host / "inputs", "--task", task,
                "--pool", "proof", "--origin", "https://console.example.org", mode]
+    if supervised_front:
+        command.extend(["--profile", "supervised-front"])
+    if stop_phase:
+        assert supervised_front and timing is None
+        command[2:3] = [HERE / "stop_front.py", stop_phase]
     if previous:
         command.extend(["--previous-archive", host / "copy-1.tar.gz", "--previous-sha256", previous["sha256"]])
     if timing is not None:
@@ -366,6 +373,7 @@ HOST_MODES = {
     "--build-with-grace": "--host",
     "--build-with-restarts": "--host-restarts",
     "--build-with-gateway": "--host-gateway",
+    "--build-supervised-front": "--host-supervised-front",
     **{f"--build-watch-{phase}-{code}": f"--host-watch-{phase}-{code}"
        for phase in ("before", "after") for code in (81, 82)},
 }
@@ -379,6 +387,9 @@ def exercise_host(mode, work, host, tasks):
         phase, code = mode.split("-")[-2:]
         watch_stop.exercise(work, host, tasks, install, node_trust,
                             supervise, wait_ready, phase, int(code))
+    elif mode == "--host-supervised-front":
+        import inside
+        inside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
     elif mode == "--host-gateway":
         import gateway
         gateway.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
