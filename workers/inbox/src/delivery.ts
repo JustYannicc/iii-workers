@@ -8,6 +8,7 @@ import { notify } from "notify/contracts";
 import { raised, settled } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { heldId, linkTo, PageOrigin } from "./decide/place.ts";
+import { settings } from "./settings.ts";
 import { mark, receipt } from "./store.ts";
 
 export const digest = (parts: readonly string[]) =>
@@ -39,8 +40,12 @@ export const noticeOf = (item: Item) =>
         };
   });
 
+/** What notify and messages fail with when nothing was sent for certain. */
+const NOTHING_SENT = new Set(["NowhereToTell", "TooFast"]);
+
 // Record the attempt before handing it to notify. A timeout or interruption may mean
-// delivery, so only a definite refusal before sending makes it eligible again.
+// delivery, so only a definite refusal before sending makes it eligible again: at the next
+// reconcile, once a minute, while the item is open.
 const tell = (item: Item, key: string, previous: string | undefined) =>
   Effect.gen(function* tellOnce() {
     if (previous !== undefined && previous !== "waiting") {
@@ -57,7 +62,7 @@ const tell = (item: Item, key: string, previous: string | undefined) =>
       return;
     }
     const retry =
-      result.failure._tag === "NowhereToTell" || neverLanded(result.failure);
+      NOTHING_SENT.has(result.failure._tag) || neverLanded(result.failure);
     if (retry) {
       yield* mark(key, "waiting", "unknown");
     }
@@ -98,6 +103,20 @@ const emit = (item: Item, event: typeof raised, seen: Seen) => {
 export const noticeKey = ({ id, kind, raisedAt }: Item) =>
   `notify/${digest(kind === "approval" ? [id, String(raisedAt)] : [id])}`;
 
+/**
+ * Whether a message is due for this item now. Only questions can be turned off: an item Inbox
+ * could not read the details of ("external") may be a held call. Until the stored choice has been
+ * read, a question waits for the next reconcile, or a restart would tell every open one.
+ */
+const isTold = ({ kind }: Item) =>
+  kind === "question" || kind === "agent"
+    ? Effect.gen(function* chosen() {
+        return (
+          (yield* settings.loaded) && (yield* settings.get).questionMessages
+        );
+      })
+    : Effect.succeed(true);
+
 export const deliver = (item: Item, seen: Seen) =>
   Effect.gen(function* deliverItem() {
     if (item.kind === "question") {
@@ -107,7 +126,7 @@ export const deliver = (item: Item, seen: Seen) =>
         return;
       }
     }
-    if (item.status === "open") {
+    if (item.status === "open" && (yield* isTold(item))) {
       const key = noticeKey(item);
       yield* tell(item, key, seen.get(key));
     }

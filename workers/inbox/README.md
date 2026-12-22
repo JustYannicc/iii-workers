@@ -40,7 +40,13 @@ Set these environment variables on the worker at startup. Each takes a comma-sep
 | `INBOX_READERS` | List all questions, answers and session items with `scope: "all"`. The console page requests this scope. |
 | `INBOX_ANSWERERS` | Answer from an app connection that is also a reader. This grants access to ordinary questions across the whole queue. |
 
-Notifications use the destination configured for `notify::send`. Each message says that something waits, without copying question text or call arguments to chat. For a held call it carries a link to the [decision page](#deciding-a-held-call) when that page is on. A missing destination leaves delivery pending while the item is open. An uncertain send is never repeated.
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `questionMessages` | `true` | Sends a message when an agent or an automation asks a question. Off: questions wait in Inbox without one. Turned on again, it sends one for each question still open. Requests for approval always send one. |
+
+Change it on the Inbox page's settings, or with `configuration::set` on the entry `inbox` (in Compose `default-inbox`).
+
+Notifications use the destination configured for `notify::send`. Each message says that something waits, without copying question text or call arguments to chat. For a held call it carries a link to the [decision page](#deciding-a-held-call) when that page is on. When nothing was sent for certain (no destination, or more messages than the pace allows), Inbox tries again about once a minute while the item is open. An uncertain send is never repeated.
 
 ## Functions
 

@@ -3,11 +3,12 @@ import { TestClock } from "effect/testing";
 import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { memoryState } from "iii-effect/state";
-import { notify, NowhereToTell } from "notify/contracts";
+import { Failure, notify, NowhereToTell } from "notify/contracts";
 
 import { Access } from "../src/access.ts";
 import { raised, refresh, settled } from "../src/contracts.ts";
 import { handlers } from "../src/functions.ts";
+import { settings } from "../src/settings.ts";
 import { needsYouList } from "../src/stock-contracts.ts";
 import type { NeedYouItem } from "../src/stock-contracts.ts";
 
@@ -32,6 +33,13 @@ export const reconcile = call(
   { metadata: { __test_observer: "inbox-needs-you" } }
 );
 export const browser = "browser:console";
+/** As messages answers it, through notify. */
+const tooFast = Schema.decodeUnknownSync(Failure)({
+  _tag: "TooFast",
+  account: "own",
+  network: "example",
+  retry_after_seconds: 9,
+});
 
 export const world = (items: readonly NeedYouItem[] = []) => {
   const state = memoryState();
@@ -42,6 +50,8 @@ export const world = (items: readonly NeedYouItem[] = []) => {
     lostEvent: false,
     beforeWrite: (): Effect.Effect<void> => Effect.void,
     nowhere: false,
+    questionMessages: true,
+    tooFast: false,
     lost: false,
     missed: false,
     after: (_id: string, _scope: string): Effect.Effect<void> => Effect.void,
@@ -51,6 +61,9 @@ export const world = (items: readonly NeedYouItem[] = []) => {
     implement(notify, ({ title }) => {
       if (mode.nowhere) {
         return Effect.fail(new NowhereToTell({ reason: "No chat" }));
+      }
+      if (mode.tooFast) {
+        return Effect.fail(tooFast);
       }
       notices.push(title);
       return Effect.succeed({ chat: "own", message: "one" });
@@ -73,6 +86,9 @@ export const world = (items: readonly NeedYouItem[] = []) => {
                     answerers: [browser],
                   })
                 : Layer.empty
+            ),
+            Layer.provide(
+              settings.of({ questionMessages: mode.questionMessages })
             ),
             Layer.provideMerge(
               testLayer({

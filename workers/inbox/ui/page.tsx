@@ -7,6 +7,7 @@ import { Page } from "./src/page.tsx";
 
 export default function setup(host: Host) {
   host.pages.register({
+    configurationId: "inbox",
     id: "inbox-queue",
     render: (props) => (
       <ConsolePage host={host}>

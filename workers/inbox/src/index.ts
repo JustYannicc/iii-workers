@@ -7,6 +7,7 @@ import { configuredAccess } from "./access.ts";
 import { decisionListener } from "./decide/listener.ts";
 import { PageOrigin, pagePlace } from "./decide/place.ts";
 import { inbox } from "./functions.ts";
+import { settings } from "./settings.ts";
 import { checkNamespace } from "./store.ts";
 
 const worker = layer({
@@ -41,4 +42,10 @@ const installed = Layer.unwrap(
     Effect.as(Layer.mergeAll(decisions, page))
   )
 );
-runMain(installed.pipe(Layer.provide(configuredAccess), Layer.provide(worker)));
+runMain(
+  installed.pipe(
+    Layer.provide(configuredAccess),
+    Layer.provide(settings.layer),
+    Layer.provide(worker)
+  )
+);
