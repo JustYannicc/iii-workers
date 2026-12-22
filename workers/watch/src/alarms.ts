@@ -13,6 +13,7 @@ export interface HealthSample {
   readonly checkedAt: number;
   readonly healthy: boolean;
   readonly mode?: InactiveSampling;
+  readonly planningWarning?: string | undefined;
 }
 
 interface Flags extends HealthSample {
@@ -32,6 +33,8 @@ export const heartbeat = (file: string, flags: Flags) =>
             checkedAt: flags.checkedAt,
             healthy: flags.healthy,
             deliveryFailed: flags.deliveryFailed,
+            ...(flags.planningWarning !== undefined &&
+              !flags.mode && { planningWarning: flags.planningWarning }),
             ...(flags.mode && { sampling: "not_configured", mode: flags.mode }),
           }),
           { flag: "wx", mode: 0o600 }

@@ -146,3 +146,23 @@ test("inventory and capacity alerts omit sample times and usage estimates", () =
     ["No recent provider inventory.", "Capacity needs attention."]
   );
 });
+
+test("the private heartbeat carries both planning notes within the reader limit", async () => {
+  const folder = await mkdtemp(filePath.join(tmpdir(), "watch-"));
+  try {
+    const path = filePath.join(folder, "health");
+    const flags = {
+      checkedAt: 1_800_000_000_000,
+      healthy: false,
+      deliveryFailed: true,
+      planningWarning:
+        "Planning this pool took 23 s of Watch’s 25 s budget on this machine. Gauges and forecasts may time out. Give Watch more CPU or reduce the number of accounts. At this size, the pool’s history may stop fitting in Watch. Reduce accounts or quota windows.",
+    };
+    await Effect.runPromise(heartbeat(path, flags));
+    const contents = await readFile(path);
+    assert.ok(contents.length < 1024);
+    assert.deepEqual(JSON.parse(contents.toString()), flags);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
