@@ -202,6 +202,28 @@ test("only a poll refused before forwarding gets the local backoff marker", asyn
   assert.equal(lost.requests.length, 1);
 });
 
+test("a lost model POST reply cannot invite a second turn", async () => {
+  const request = post("/v1/responses", "");
+  const offline = listener();
+  const refused = await offline.send(request);
+  assert.match(refused.head, /^HTTP\/1\.1 503 /u);
+  assert.match(refused.head, /retry-after: 5/iu);
+  assert.equal(offline.requests.length, 0);
+
+  const lost = listener(Buffer.alloc(0));
+  const answer = await lost.send(request);
+  assert.equal(lost.requests.length, 1);
+  assert.equal(lost.requests[0]?.endsWith("\r\n\r\n{}"), true);
+  assert.match(answer.head, /^HTTP\/1\.1 502 /u);
+  assert.doesNotMatch(answer.head, /retry-after/iu);
+  assert.match(answer.head, /x-should-retry: false/iu);
+  assert.match(answer.head, /content-type: text\/plain/iu);
+  assert.equal(
+    answer.body.toString(),
+    "Gateway could not confirm the outcome."
+  );
+});
+
 test("identity outages preserve 503, retry and body on HTTP and WebSocket without private headers", async () => {
   const body = Buffer.from(
     '{"error":{"code":"unavailable","message":"unavailable"}}'
@@ -211,10 +233,12 @@ test("identity outages preserve 503, retry and body on HTTP and WebSocket withou
     const answer = await gate.send(message);
     assert.match(answer.head, /^HTTP\/1\.1 503 /u);
     assert.match(answer.head, /retry-after: 1/iu);
+    assert.doesNotMatch(answer.head, /x-should-retry/iu);
     assert.deepEqual(answer.body, body);
     assert.equal(gate.requests.length, 1);
     assert.doesNotMatch(gate.requests.join("") + answer.head, /x-pool-/iu);
   };
+  await check(post("/v1/responses", ""));
   await check(
     `GET /v1/models HTTP/1.1\r\nHost: test\r\n${privateField}Connection: close\r\n\r\n`
   );
