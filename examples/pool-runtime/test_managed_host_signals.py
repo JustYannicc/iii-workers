@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from managed import host_control as control, host_schema, host_signals, host_store
 from managed import host_task, installed, launch, release, signals, supervision
+from managed.tests.release_linux.host_observer import HostObserver
 from test_managed_launch import Driver
 
 PROJECT = "managed-" + "b" * 24
@@ -152,6 +153,26 @@ class HostSignals(unittest.TestCase):
         for row in value["history"][-5:-2]:
             self.assertTrue(row["explanation"])
         self.assertEqual([row["cause"] for row in raw["history"][-2:]], ["cleanup_failed", "task_blocked"])
+
+    def test_failed_stop_reports_only_current_launch_codes(self):
+        reader = HostObserver(self.root)
+        value = {"runSequence": 3, "generation": 7, "launchOrdinal": 1, "publicationFailed": False,
+                 "history": [
+                     {"launchOrdinal": 0, "state": "failure", "stage": "drain", "cause": "service_exited"},
+                     {"launchOrdinal": 1, "state": "writer_exit", "exitCode": 137},
+                     {"launchOrdinal": 1, "state": "failure", "stage": "drain",
+                      "service": "watch", "cause": "stop_unverified", "extra": PRIVATE},
+                     {"launchOrdinal": 1, "state": "failure", "stage": "cleanup", "cause": "cleanup_failed"},
+                 ]}
+        unknown = "service=unknown cause=unknown writer_exit=unknown"
+        with patch.object(reader, "_read", return_value=value):
+            self.assertEqual(reader.stop_detail(3, 7), "service=watch cause=stop_unverified writer_exit=137")
+            self.assertEqual(reader.stop_detail(2, 7), unknown)
+            self.assertEqual(reader.stop_detail(3, 6), unknown)
+            value["history"][2].update(service=PRIVATE, cause=PRIVATE)
+            self.assertEqual(reader.stop_detail(3, 7), "service=unknown cause=unknown writer_exit=137")
+        with patch.object(reader, "_read", side_effect=AssertionError(PRIVATE)):
+            self.assertEqual(reader.stop_detail(3, 7), unknown)
 
     def test_unverified_docker_cleanup_never_publishes_clean_stop(self):
         with patch.object(control, "require_empty_host", side_effect=[None, control.Refused()]):

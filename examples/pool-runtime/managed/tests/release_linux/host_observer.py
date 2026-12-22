@@ -8,6 +8,8 @@ import subprocess
 from threading import Event
 import time
 
+from managed.host_schema import FAILURE_CAUSES, SERVICES
+
 OPERATOR = Path("/var/lib/managed-pool/operator")
 MAX_AGE_MS = 30_000
 
@@ -103,6 +105,27 @@ class HostObserver:
         if not (allow_terminal_history and value["status"] == "terminal_history"):
             require(age <= MAX_AGE_MS, "Host observer heartbeat is stale")
         return value
+
+    def stop_detail(self, run_sequence, generation):
+        """Report only known codes for the launch that received TERM."""
+        unknown = "service=unknown cause=unknown writer_exit=unknown"
+        try:
+            value = self._read(allow_terminal_history=True)
+            if (value["runSequence"] != run_sequence or value["generation"] != generation
+                    or value["publicationFailed"]):
+                return unknown
+            rows = [row for row in value["history"] if row["launchOrdinal"] == value["launchOrdinal"]]
+            failures = [row for row in rows if row["state"] == "failure"]
+            first = next((row for row in failures if row["stage"] == "drain"),
+                         failures[0] if failures else {})
+            service = first.get("service")
+            cause = first.get("cause")
+            code = next((row["exitCode"] for row in reversed(rows) if row["state"] == "writer_exit"), None)
+            return (f"service={service if service in SERVICES else 'unknown'} "
+                    f"cause={cause if cause in FAILURE_CAUSES else 'unknown'} "
+                    f"writer_exit={code if type(code) is int and 0 <= code <= 255 else 'unknown'}")
+        except (AssertionError, OSError, KeyError, TypeError, ValueError, RecursionError):
+            return unknown
 
     @contextmanager
     def continuous(self, code):
