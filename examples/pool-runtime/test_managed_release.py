@@ -128,6 +128,7 @@ class Release(unittest.TestCase):
         self.assertEqual(json.dumps(installed.read_json(directory / "release.json")["managedSocketStatusProducer"]), "1")
         self.assertEqual(installed.read_json(directory / "release.json")["engineTracePolicy"], "off-v1")
         self.assertTrue((directory / "managed/trace_policy.py").is_file())
+        self.assertTrue((directory / "managed/trace_admission.py").is_file())
         return installed.read_json(directory / "release.json")["images"]
 
     def test_installed_launcher_loads_its_own_serving_checks(self):
