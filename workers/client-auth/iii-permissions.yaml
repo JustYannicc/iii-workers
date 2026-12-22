@@ -1,0 +1,19 @@
+# Agent permissions for the client-auth worker. First match wins.
+#
+# client-auth decides who signs in through rbac-proxy and what they may call. Nothing of it is an
+# agent's: authenticate is the proxy's, check is for workers that serve clients, self answers a
+# signed-in client only, and status lists client ids. Agents are denied all four.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # rbac-proxy's auth function: it receives the upgrade's headers, a bearer among them.
+  - "!client-auth::authenticate"
+  # Asked by workers that serve signed-in clients.
+  - "!client-auth::check"
+  # Answers a client signed in through rbac-proxy, never an agent's session.
+  - "!client-auth::self"
+  # Lists clients refused and why; for the operator's checks.
+  - "!client-auth::status"

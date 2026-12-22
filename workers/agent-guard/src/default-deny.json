@@ -328,6 +328,10 @@
     "why": "The signed-in listener's clients: a bearer is made, and the digests and functions that let one in are listed."
   },
   {
+    "glob": "client-auth::*",
+    "why": "Who signs in through rbac-proxy and what they may call: the proxy's auth function receives bearers, and the checks are for workers serving signed-in clients, never an agent."
+  },
+  {
     "glob": "connect::accounts::sign-in",
     "why": "A sign-in link may name a site of the caller's choosing; a person starts a sign-in on the page."
   },

@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+
+import { call } from "iii-effect";
+import { test } from "vitest";
+
+import { generationOf } from "../src/clients.ts";
+import { authenticate, NotAllowed } from "../src/contracts.ts";
+import { fixture, newKey, PROXY, run } from "./support.ts";
+
+const lender = (digest: string, id = "t3-lender") => ({
+  digest,
+  functions: ["secrets::lend::ask", "secrets::lend::get"],
+  id,
+});
+
+const upgrade = (headers: Record<string, string>, endpoint = "/") =>
+  call(authenticate, {
+    endpoint,
+    headers,
+    ip_address: "127.0.0.1",
+    query_params: {},
+    registration_namespace: true,
+  });
+
+test("admits a listed key from the proxy with exactly its functions, pinned to its id and key", async () => {
+  const key = newKey();
+  const { result } = await run(
+    fixture([lender(key.digest)]),
+    upgrade({ authorization: key.bearer })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    allow_function_registration: false,
+    allowed_functions: [
+      "secrets::lend::ask",
+      "secrets::lend::get",
+      "client-auth::self",
+    ],
+    context: { client: "t3-lender" },
+    forbidden_functions: [],
+    function_registration_prefix: `c.t3-lender.${generationOf(key.digest)}`,
+    namespaces: { default: [] },
+  });
+});
+
+test("a new key for the same client gets a new prefix", async () => {
+  const first = newKey();
+  const second = newKey();
+  const a = await run(
+    fixture([lender(first.digest)]),
+    upgrade({ authorization: first.bearer })
+  );
+  const b = await run(
+    fixture([lender(second.digest)]),
+    upgrade({ authorization: second.bearer })
+  );
+  assert.ok(a.result._tag === "Success" && b.result._tag === "Success");
+  assert.notEqual(
+    a.result.success.function_registration_prefix,
+    b.result.success.function_registration_prefix
+  );
+});
+
+/** Every refusal must look the same to the caller: the same tag and nothing else. */
+const refusedPlainly = (
+  result: Awaited<ReturnType<typeof run>>["result"],
+  why: string
+) => {
+  assert.ok(result._tag === "Failure", `${why}: expected a refusal`);
+  assert.ok(result.failure instanceof NotAllowed, why);
+  assert.deepEqual(
+    Object.keys(result.failure).filter((key) => key !== "_tag"),
+    [],
+    why
+  );
+};
+
+test("refuses every way in that is not a listed key on / from the proxy, all alike", async () => {
+  const key = newKey();
+  const other = newKey();
+  const listed = () => fixture([lender(key.digest)]);
+  const cases: [string, Parameters<typeof run>][] = [
+    ["no header", [listed(), upgrade({})]],
+    ["an unknown key", [listed(), upgrade({ authorization: other.bearer })]],
+    [
+      "a key in capitals",
+      [listed(), upgrade({ authorization: `Bearer ${key.key.toUpperCase()}` })],
+    ],
+    [
+      "another scheme",
+      [listed(), upgrade({ authorization: `Basic ${key.key}` })],
+    ],
+    [
+      "a browser page",
+      [
+        listed(),
+        upgrade({ authorization: key.bearer, origin: "http://127.0.0.1:3000" }),
+      ],
+    ],
+    ["telemetry", [listed(), upgrade({ authorization: key.bearer }, "/otel")]],
+    [
+      "another caller than the proxy",
+      [
+        listed(),
+        upgrade({ authorization: key.bearer }),
+        { caller: "intruder" },
+      ],
+    ],
+    [
+      "no proxy configured",
+      [listed(), upgrade({ authorization: key.bearer }), { proxy: undefined }],
+    ],
+  ];
+  const results = await Promise.all(
+    cases.map(async ([, args]) => await run(...args))
+  );
+  for (const [index, { result }] of results.entries()) {
+    refusedPlainly(result, cases[index]?.[0] ?? "case");
+  }
+});
+
+test("a record whose digest is that of nothing never admits a request without a key", async () => {
+  const empty = createHash("sha256").update("", "ascii").digest("hex");
+  const { result } = await run(fixture([lender(empty)]), upgrade({}));
+  refusedPlainly(result, "empty digest");
+});
+
+test("refuses a key whose record asks above the ceiling, is scoped, malformed or shared", async () => {
+  const key = newKey();
+  const cases: [string, ReturnType<typeof fixture>][] = [
+    [
+      "above the ceiling",
+      fixture([
+        {
+          ...lender(key.digest),
+          functions: ["secrets::lend::ask", "mail::send"],
+        },
+      ]),
+    ],
+    [
+      "on the never-list though the file lists it",
+      fixture([{ ...lender(key.digest), functions: ["secrets::resolve"] }]),
+    ],
+    [
+      "scoped",
+      fixture([
+        { ...lender(key.digest), scope: [{ account: "a", service: "github" }] },
+      ]),
+    ],
+    ["no functions", fixture([{ ...lender(key.digest), functions: [] }])],
+    [
+      "a pattern",
+      fixture([{ ...lender(key.digest), functions: ["secrets::lend::*"] }]),
+    ],
+    [
+      "two records with one digest",
+      fixture([lender(key.digest), lender(key.digest, "other")]),
+    ],
+  ];
+  const results = await Promise.all(
+    cases.map(
+      async ([, state]) =>
+        await run(state, upgrade({ authorization: key.bearer }), {
+          grantable: [
+            "secrets::lend::ask",
+            "secrets::lend::get",
+            "secrets::resolve",
+          ],
+        })
+    )
+  );
+  for (const [index, { result }] of results.entries()) {
+    refusedPlainly(result, cases[index]?.[0] ?? "case");
+  }
+});
+
+test("refuses when connect does not answer", async () => {
+  const key = newKey();
+  const state = fixture([lender(key.digest)]);
+  state.connectAway = true;
+  const { result } = await run(state, upgrade({ authorization: key.bearer }));
+  refusedPlainly(result, "connect away");
+});
+
+test("neither the key nor its digest reaches a wide event, admitted or refused", async () => {
+  const key = newKey();
+  const admitted = await run(
+    fixture([lender(key.digest)]),
+    upgrade({ authorization: key.bearer })
+  );
+  const refused = await run(
+    fixture([lender(newKey().digest)]),
+    upgrade({ authorization: key.bearer })
+  );
+  for (const { events } of [admitted, refused]) {
+    assert.ok(events.length > 0);
+    const text = JSON.stringify(events);
+    assert.ok(!text.includes(key.key), "key on a wide event");
+    assert.ok(!text.includes(key.digest), "digest on a wide event");
+  }
+  assert.ok(JSON.stringify(admitted.events).includes("t3-lender"));
+});
+
+test("the proxy's own name is what decides, not anything the upgrade carries", async () => {
+  const key = newKey();
+  const { result } = await run(
+    fixture([lender(key.digest)]),
+    upgrade({ authorization: key.bearer, "x-iii-worker": PROXY }),
+    { caller: "rbac-proxy" }
+  );
+  refusedPlainly(result, "wrong proxy instance");
+});
