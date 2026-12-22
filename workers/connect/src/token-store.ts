@@ -38,11 +38,14 @@ export interface StoredReaders {
   readonly readers: readonly string[];
 }
 
-export interface TokenStoreShape {
+export interface TokenStoreShape extends StoreOperations {
   /** The first successful read after a failed read, coalesced while a round is running. */
   readonly resumed: Effect.Effect<void>;
   /** A fresh check of the configured store also confirms it is answering. */
   readonly answered: Effect.Effect<void>;
+}
+
+interface StoreOperations {
   /** The value stored under `name`, or none. */
   readonly read: (
     name: string
@@ -105,7 +108,7 @@ export const deniedRead = (failure: TokenStoreFailed) =>
   sayingOf(fromSaid(failure)).id === "token-store.read-denied";
 
 const watchReads = Effect.fnUntraced(function* watchReads(
-  store: Omit<TokenStoreShape, "resumed" | "answered">
+  store: StoreOperations
 ) {
   const answers = yield* Queue.dropping<undefined>(1);
   let silent = false;
@@ -135,9 +138,8 @@ const watchReads = Effect.fnUntraced(function* watchReads(
   });
 });
 
-export const tokenStoreLayer = (
-  store: Omit<TokenStoreShape, "resumed" | "answered">
-) => Layer.effect(TokenStore, watchReads(store));
+export const tokenStoreLayer = (store: StoreOperations) =>
+  Layer.effect(TokenStore, watchReads(store));
 
 const PREFIX = "connect.";
 // The only reader of each sign-in: this worker, by the name the engine knows it under.

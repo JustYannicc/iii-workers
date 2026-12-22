@@ -289,3 +289,48 @@ test("an unreachable first address alone does not make the server offline", () =
     false
   );
 });
+
+test.each(["blocked site", "disabled member"])(
+  "a %s leaves the account intact and stops repeated page updates",
+  async (reason) => {
+    const { world, run } = setup();
+    const exit = await run(
+      Effect.gen(function* blocked() {
+        const before = yield* linked;
+        world.readsDown = true;
+        yield* checkAll(true);
+        world.readsDown = false;
+        if (reason === "blocked site") {
+          yield* services.set(service.id, {
+            ...service,
+            api: { base_url: "https://{site}" },
+            site: {
+              example: "search.example.com",
+              kind: "host",
+              name: "Server",
+            },
+          });
+          world.changeAccount(service.id, before.account, (record) => ({
+            ...record,
+            site: "localhost",
+          }));
+        } else {
+          yield* services.remove(service.id);
+          yield* services.set("other", {
+            ...service,
+            id: "other",
+            suite: { id: service.id, name: service.name },
+          });
+        }
+        yield* TestClock.adjust("1 minute");
+        assert.equal((yield* retryChecks("timer")).needs_sign_in.length, 1);
+        yield* TestClock.adjust("1 minute");
+        assert.deepEqual((yield* retryChecks("timer")).needs_sign_in, []);
+        const after = yield* findAccount(service.id, before.account);
+        assert.equal(after.status, "connected");
+        assert.equal(after.check_retry, undefined);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  }
+);
