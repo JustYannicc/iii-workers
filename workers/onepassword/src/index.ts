@@ -6,11 +6,12 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { layer as onePassword } from "./access.ts";
+import { layer as onePassword, loginsLayer } from "./access.ts";
 import { getLive, putLive, removeLive, statusLive } from "./backend.ts";
 import { callerCheckLive } from "./caller-check.ts";
 import { callersLayer } from "./callers.ts";
 import { itemsLive } from "./inventory.ts";
+import { findLoginsLive, releaseLoginLive } from "./logins.ts";
 import { roundTripLive } from "./round-trip.ts";
 import { settings } from "./settings.ts";
 
@@ -18,7 +19,7 @@ import { settings } from "./settings.ts";
 const worker = layer({
   connections: manifest.connections,
   description:
-    "Keeps the values of iii's secrets worker as 1Password items, as its vault backend.",
+    "Keeps the values of iii's secrets worker as 1Password items, as its vault backend, and offers the person's website logins to iii's browser.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -31,12 +32,15 @@ runMain(
     removeLive,
     statusLive,
     callerCheckLive,
-    roundTripLive
+    roundTripLive,
+    findLoginsLive,
+    releaseLoginLive
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
         settings.layer,
         onePassword(manifest.version),
+        loginsLayer(manifest.version),
         callersLayer
       )
     ),

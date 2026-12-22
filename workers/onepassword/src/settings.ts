@@ -13,5 +13,10 @@ export const settings = defineSettings({
       description:
         "Changing vaults blocks access to existing items until you switch back.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+    logins_vault: Schema.String.annotate({
+      title: "Vault with your website logins",
+      description:
+        "Its logins can be suggested at sign-in forms in iii's browser. Leave empty to suggest none.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   }),
 });

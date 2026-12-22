@@ -160,6 +160,8 @@ const packages = new Map<string, readonly string[] | "anywhere">(
     "iii-effect": "anywhere",
     // Only the two read contracts. The socket adapter stays outside this worker.
     "iii-effect-adapters/egress-contracts": ["egress.ts"],
+    // The one-time code of a vault login: a pure function of its seed and the time.
+    "iii-effect-adapters/one-time-code": ["signing.ts"],
     "iii-effect-adapters/schedule": "anywhere",
     "iii-effect-adapters/secrets": "anywhere",
     // A json write's path template, filled as connect::request fills one: a pure function.

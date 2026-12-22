@@ -149,7 +149,7 @@ const run = async <A, E>(
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
-        settings.of({ vault: options.vault ?? "Secrets" }),
+        settings.of({ logins_vault: "", vault: options.vault ?? "Secrets" }),
         options.store
           ? Layer.succeed(OnePassword, options.store)
           : layerOver(

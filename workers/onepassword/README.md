@@ -2,6 +2,8 @@
 
 Keeps the values of iii's [`secrets`](https://github.com/iii-hq/workers/tree/main/secrets) worker in 1Password. With `secrets` set to use it as its backend, each new vault secret's value becomes one item in a 1Password vault, reached as a service account or through a [1Password Connect server](#through-a-connect-server); `secrets` keeps the record (name, consumers, fingerprint) and this worker's reference to the item. Only the worker named `secrets` in its own namespace may call the three storage functions.
 
+It can also offer a person's website logins, from a vault of their own, to a `browser` worker that has a sign-in picker: see [Website logins](#website-logins).
+
 ## Install
 
 ```sh
@@ -45,6 +47,7 @@ Entry `default-onepassword` in the default Compose namespace (`onepassword` when
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `vault` | empty | The vault new items go to, by name or id. Required. Items are read and deleted only in this vault: a reference into any other is refused, so changing it strands the items made before until it is changed back. The vault it names is remembered for 10 minutes, so a put does not list vaults each time |
+| `logins_vault` | empty | The vault with the person's website logins, by name or id. Empty: none are offered. Use another vault than `vault`: items this worker keeps for `secrets` are never offered, wherever they are |
 
 | Environment | What it is |
 | --- | --- |
@@ -52,6 +55,7 @@ Entry `default-onepassword` in the default Compose namespace (`onepassword` when
 | `OP_SERVICE_ACCOUNT_TOKEN_FILE` | A file holding the token on its first line, used when `OP_SERVICE_ACCOUNT_TOKEN` is unset or blank, and only while no other user may read or replace it: a regular file, not a symbolic link, owned by this user with mode 600, in a folder this user owns and no one else may write to (`status` says `token_file_exposed` otherwise). It is read again on every call, so a token put there after the worker started is used on the next call, and a replaced one makes the worker sign in again with it. A token 1Password refuses (revoked, expired) is not kept: the call fails with `BACKEND_AUTH_FAILED`, and the next one signs in again with whatever token is there by then |
 | `OP_CONNECT_HOST` | The address of a 1Password Connect server, such as `http://127.0.0.1:8080`. Set, every request goes through it and none as the service account ([Through a Connect server](#through-a-connect-server)). Unset or blank, the worker is a service account. Read once, at start |
 | `OP_CONNECT_TOKEN` | The Connect server's access token. Used only with `OP_CONNECT_HOST` |
+| `OP_LOGINS_TOKEN`, `OP_LOGINS_TOKEN_FILE` | The token used for `logins_vault` alone: a Connect token with `OP_CONNECT_HOST` set, a service account token without. Give it read access to that vault and nothing else. When both are unset the worker's other token is used, which then has to reach that vault as well. One that is set and cannot be used is an error, never replaced by the other token. The file has the same rules as `OP_CONNECT_TOKEN_FILE` |
 | `OP_CONNECT_TOKEN_FILE` | A file holding the Connect token on its first line, used when `OP_CONNECT_TOKEN` is unset or blank, under the same rules as `OP_SERVICE_ACCOUNT_TOKEN_FILE`: this user's own, mode 600, read again on every call |
 
 The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the environment says, so the SDK never copies a value into the engine's traces.
@@ -67,6 +71,8 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the
 | `onepassword::status` | Whether a usable token is there, a vault is configured, and that vault is reachable. The vault's answer is reused for 15 seconds, so polling it does not cost a 1Password request each time. It is remembered by a hash of the token and the `vault` setting, so a new token or setting is asked about at once, and forgotten when 1Password refuses the token on any call. `{"fresh": true}` asks 1Password again now, past both that answer and the vault remembered for 10 minutes, for one 1Password request, at most once every 30 seconds as a service account and every time through a Connect server. During a read cooldown both forms report `rate_limited` and a fresh call gives the time of the refusal in `checked_at` | `{token, vault, reachable, reason}`, `checked_at` with `fresh`, and `through: "connect_server"` with `OP_CONNECT_HOST` set |
 | `onepassword::caller-check` | Proves the `secrets` worker refuses a worker that is not one of its managers: asks `secrets::access` to share the reserved name `IIIVERIFY_CALLER_CHECK_PROBE`, which no secret has, and reports the answer. A `secrets` with caller checks refuses; a `secrets` without this check answers `SECRET_NOT_FOUND`. Nothing is written either way, and nothing is tried while that name exists | `{refused, code}` |
 | `onepassword::round-trip` | Proves the whole path end to end, as a worker of its own: creates a probe secret under a name of the run's own (`IIIVERIFY_ONEPASSWORD_ROUND_TRIP_` and a random part) with itself as its only reader, checks the record says this worker keeps it, reads it back, rotates it, reads it again, deletes it, and waits until every 1Password item made for it is gone. A run that fails part way deletes the probe it made before it answers, and touches no other secret: a probe an interrupted run left stays, under its own name, for a person to delete. Each run spends about six 1Password requests, so only `iii call` runs it (a caller the engine names `iii-cli:…`, as the CLI registers by default; anything else answers step `caller`, code `CALLER_REFUSED`), one run at a time (step `busy` while another runs). The name is a claim, as every worker name is: this keeps honest workers and agents from spending the account's requests, not a process that registers as the CLI. Never a value | `{ok, step, itemsLeft, code?}` |
+| `onepassword::logins::find` | The logins of `logins_vault` whose item names the site at `{origin}` | `{logins: [{id, title, username?, parts, sign_in_with?}]}`, never a password or a code |
+| `onepassword::logins::release` | The asked `parts` (`username`, `password`, `code`) of the login `id`, for the form at `{origin}`. The item is read again and must still name that site | `{username?, password?, code?}`; `code` is the current one, never its seed |
 
 The first three are the `secrets` worker's backend contract (see its README, "Worker backends"). They are registered `observable: false` and hidden from the engine's default listing. A failure is the reply `{"error": {"code", "message"}}`, with a fixed message that never quotes a value or what 1Password said:
 
@@ -86,7 +92,7 @@ The first three are the `secrets` worker's backend contract (see its README, "Wo
 
 ## Writes and limits
 
-[1Password limits service accounts](https://developer.1password.com/docs/service-accounts/rate-limits/) by reads and writes separately per token each hour, and by total requests per account each day. As a service account or through a Connect server, this worker allows up to four reads and one write in flight; through a Connect server, looking for a new item and removing one that did not show come on top. An ordinary read waits up to four seconds for a free slot. If other reads finish during that wait, it can wait up to eight seconds in total, the default backend timeout in `secrets`. When the wait expires it returns `ONEPASSWORD_UNAVAILABLE` without reaching the SDK. After a rate refusal, calls against that budget return `RATE_LIMITED` locally. A limit during sign-in or an explicit daily limit pauses both budgets. A write that needs a vault lookup or ownership check can still fail during a read limit. A failed cleanup can leave an unreferenced item.
+[1Password limits service accounts](https://developer.1password.com/docs/service-accounts/rate-limits/) by reads and writes separately per token each hour, and by total requests per account each day. As a service account or through a Connect server, this worker allows up to four reads and one write in flight for secrets, and up to four more reads for [website logins](#website-logins); through a Connect server, looking for a new item and removing one that did not show come on top. An ordinary read waits up to four seconds for a free slot. If other reads finish during that wait, it can wait up to eight seconds in total, the default backend timeout in `secrets`. When the wait expires it returns `ONEPASSWORD_UNAVAILABLE` without reaching the SDK. After a rate refusal, calls against that budget return `RATE_LIMITED` locally. A limit during sign-in or an explicit daily limit pauses both budgets. A write that needs a vault lookup or ownership check can still fail during a read limit. A failed cleanup can leave an unreferenced item.
 
 The SDK has no structured reset time. When its error includes the documented retry interval, the worker uses it, bounded to 30 seconds through 24 hours. A generic rate refusal pauses the affected operation for one minute, doubling on repeated limits up to one hour. The first new request after the wait checks for recovery. If the check fails locally or times out, the next request can check again without losing the accumulated backoff. A check still pending after one minute keeps its SDK slot, but another free slot may check for recovery. The worker never starts a second concurrent write. The worker never replays a rate-limited write or serves a saved secret value. Cooldowns live in this process and follow the current token across vault changes. Restarting the worker or replacing the token clears them. A call still waiting to use the previous token fails with `ONEPASSWORD_UNAVAILABLE`.
 
@@ -103,6 +109,29 @@ The SDK has no structured reset time. When its error includes the documented ret
 - **Deleted items.** The server still answers a deleted item for about as long. The worker treats one it deleted as gone at once. An item the server does not have counts as deleted only while the server shows the item's vault.
 - **No answer.** A request gets 2.5 seconds, and a read or a delete that got no answer is sent up to twice more in that time, since a server that has just started may reset its first connections.
 - **What `status` proves.** That the server answered and its token saw the vault, at most 15 seconds ago. The server answers from its copy, so `ok` does not prove that it reaches 1Password: a value changed there may be late, and a write may still fail.
+
+## Website logins
+
+A `browser` worker with a `login_provider` setting can suggest a login at a sign-in form and fill it when the person picks one; one without that setting never asks. It asks the worker the setting names, through `<worker>::logins::find` and `<worker>::logins::release`. This worker answers both from the Login items of one vault, and only when the `browser` worker of its own namespace asks. That is a check by name, with the same trust in worker names as the rest of this worker.
+
+1. In 1Password, make a vault for these logins and put in the ones iii may use. Neither a Connect server nor a service account can be given the built-in Personal, Private or Employee vault, or the default Shared vault.
+2. Give a token read access to that vault alone, as `OP_LOGINS_TOKEN_FILE`.
+3. Set `logins_vault` to the vault's name.
+
+**Which site a login is for.** The browser gives the origin it is showing, and the item's websites decide:
+
+- Only https, or http on this machine for an item saved for http there.
+- The same host and port as one of the item's websites. `www.example.com` and `example.com` are two hosts: give the item both when a site signs in on both.
+- As a service account, 1Password's own setting for each website applies: "anywhere on website" covers its other hosts too, by the [Public Suffix List](https://publicsuffix.org), and "never" keeps the item off that host, whatever its other websites say.
+- A Connect server does not report that setting, so every website is matched exactly, **and one set to "never" is still offered on its own site**. Leave such an item out of the vault.
+
+**Signed in with another account.** 1Password's "sign in with" link cannot be read through a Connect server or the SDK. For an item without a password, a line of its notes such as `Google, sam@example.com` or `Sign in with GitHub: @sam` is passed on as `sign_in_with`, to show as a reminder. Only the provider and an account written as an email address, an `@name` or words such as `this account` are passed on. The rest of a note never leaves this worker.
+
+Each look at a sign-in form lists the vault and opens the items that fit, at most 20. As a service account, those requests count against the same daily limit as the secrets; through a Connect server they are free. They wait in a queue of their own, so they never hold up a secret.
+
+A one-time code is made from the item's seed when it is asked for. Passkeys are not supported.
+
+A failure is a reply with a code, as above: `LOGINS_FORBIDDEN` (not the browser worker), `PAGE_NOT_SAFE` (not https), `LOGIN_NOT_FOR_PAGE`, `LOGIN_PART_MISSING`, or one of the vault and token codes.
 
 ## Items left behind
 
@@ -127,8 +156,10 @@ The call is internal and refuses observers. It requires the CLI's default regist
 
 ## Permissions
 
-Agents may call `onepassword::status`. They may not list items. The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::on-config-change` only re-reads the settings.
+Agents may call `onepassword::status`. They may not list items. The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::logins::*` are denied to them too, and refuse every caller but `browser`; `onepassword::on-config-change` only re-reads the settings.
 
 ## Observability
 
 Each backend call adds its operation (`put`, `get` or `delete`) and outcome to the wide event, under `backend`: the engine's logs would print a field named `secret` as `[REDACTED]`. A successful call records `created`, `read` or `deleted` as a boolean. A refusal records only a fixed error code alongside the operation, even when the caller is unknown. The worker leaves secret names, values, item references and SDK error messages and class names out of these fields. The usual iii invocation and caller metadata still applies.
+
+A call for website logins adds, under `logins`, its operation, a count or a refusal's code. It never adds a site, a title, a username or a value.

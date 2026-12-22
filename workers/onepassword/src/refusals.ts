@@ -43,6 +43,22 @@ export const PROBLEMS = {
     "ONEPASSWORD_NOT_SYNCED",
     "The new item was made but did not read back from the 1Password Connect server in time, so it is not used and is being removed.",
   ],
+  login_not_for_page: [
+    "LOGIN_NOT_FOR_PAGE",
+    "No login of the logins vault is at that id for that page.",
+  ],
+  login_part_missing: [
+    "LOGIN_PART_MISSING",
+    "That login does not hold what was asked for.",
+  ],
+  logins_forbidden: [
+    "LOGINS_FORBIDDEN",
+    "Only the browser worker may call this function.",
+  ],
+  page_not_safe: [
+    "PAGE_NOT_SAFE",
+    "A login is only offered on a page over https.",
+  ],
   permission_denied: [
     "PERMISSION_DENIED",
     "The service account may not do this in that vault.",

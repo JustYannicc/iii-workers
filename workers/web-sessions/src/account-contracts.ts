@@ -106,7 +106,7 @@ export const Login = Schema.Struct({
   one_time_code: Schema.optionalKey(
     SecretRef.annotate({
       description:
-        "The one-time-code seed (base32 TOTP secret), when the site asks for a code",
+        "The one-time-code seed (a base32 TOTP secret, or its otpauth://totp/ address), when the site asks for a code",
     })
   ),
   password: SecretRef,

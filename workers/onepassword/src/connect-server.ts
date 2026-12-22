@@ -15,6 +15,8 @@ import type { Reply, Request } from "./connect-http.ts";
 import { StoreFailed } from "./failures.ts";
 import type { FailureKind } from "./failures.ts";
 import { FIELD, NOTES } from "./item.ts";
+import { isSignInWith } from "./login-item.ts";
+import type { LoginField } from "./login-item.ts";
 import type { ItemStore, Port } from "./store.ts";
 import { storeSignedIn, tokenSource } from "./token.ts";
 
@@ -82,6 +84,69 @@ const Item = Schema.Struct({
   tags: Tags,
 });
 const Made = Schema.Struct({ id: Id });
+
+// A Login item. Connect's API says nothing of a website's autofill behaviour.
+const listedLogin = {
+  category: Schema.optionalKey(Schema.String),
+  id: Id,
+  state: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  tags: Tags,
+  title: Schema.optionalKey(Schema.String),
+  urls: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Array(Schema.Struct({ href: Schema.optionalKey(Schema.String) }))
+    )
+  ),
+};
+const LoginListing = Schema.Array(Schema.Struct(listedLogin));
+const SomeField = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
+  label: Schema.optionalKey(Schema.String),
+  purpose: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+  value: Schema.optionalKey(Schema.String),
+});
+const LoginItem = Schema.Struct({
+  ...listedLogin,
+  fields: Schema.optionalKey(Schema.NullOr(Schema.Array(SomeField))),
+});
+
+/** An active Login item: one archived or deleted has a state. */
+const isLogin = ({
+  category,
+  state,
+}: Pick<typeof LoginItem.Type, "category" | "state">) =>
+  category === "LOGIN" && (state ?? "") === "";
+
+const loginOverview = (item: (typeof LoginListing.Type)[number]) => ({
+  id: item.id,
+  tags: item.tags ?? [],
+  title: item.title ?? "",
+  websites: (item.urls ?? []).flatMap(({ href }) =>
+    href === undefined ? [] : [{ reach: "exact" as const, url: href }]
+  ),
+});
+
+const BY_PURPOSE = new Map<string, LoginField["kind"]>([
+  ["NOTES", "note"],
+  ["PASSWORD", "password"],
+  ["USERNAME", "username"],
+]);
+
+const kindOf = ({
+  label,
+  purpose,
+  type,
+}: typeof SomeField.Type): LoginField["kind"] | undefined => {
+  const byPurpose = BY_PURPOSE.get(purpose ?? "");
+  if (byPurpose !== undefined) {
+    return byPurpose;
+  }
+  if (type === "OTP") {
+    return "code";
+  }
+  return type !== "CONCEALED" && isSignInWith(label) ? "signInWith" : undefined;
+};
 
 const failed = (kind: FailureKind) => new StoreFailed({ kind });
 const unreachable = () => failed("connect_server_unreachable");
@@ -370,6 +435,28 @@ const operationsOn = (server: Server, token: string) => {
       return rows;
     });
 
+  const logins = (vaultId: string) =>
+    get(itemsPath(vaultId), LoginListing).pipe(
+      Effect.map((listed) => listed.filter(isLogin).map(loginOverview))
+    );
+
+  const openLogin = (vaultId: string, itemId: string) =>
+    Effect.gen(function* open() {
+      const item = yield* get(itemPath(vaultId, itemId), LoginItem);
+      if (!isLogin(item)) {
+        return yield* failed("not_found");
+      }
+      return {
+        ...loginOverview(item),
+        fields: (item.fields ?? []).flatMap((field) => {
+          const kind = kindOf(field);
+          return kind === undefined || field.value === undefined
+            ? []
+            : [{ kind, value: field.value }];
+        }),
+      };
+    });
+
   return {
     create,
     discard: (vaultId: string, itemId: string) =>
@@ -378,6 +465,8 @@ const operationsOn = (server: Server, token: string) => {
         leftBehind.pipe(cleanUpEvent)
       ),
     items,
+    logins,
+    openLogin,
     read: (vaultId: string, itemId: string) =>
       forItem(
         vaultId,
@@ -403,17 +492,24 @@ const operationsOn = (server: Server, token: string) => {
 /** What a header can carry. Any other token was never one of 1Password's. */
 const SENDABLE = /^[\u0021-\u007E]+$/u;
 
+/** The variables a Connect token comes from. */
+export const CONNECT_TOKEN = {
+  file: "OP_CONNECT_TOKEN_FILE",
+  token: "OP_CONNECT_TOKEN",
+};
+
 /** The store over the Connect server at `host`, signed in with the Connect token. */
-export const connectServerStore = (host: string, times: Times = TIMES) =>
+export const connectServerStore = (
+  host: string,
+  times: Times = TIMES,
+  from: typeof CONNECT_TOKEN = CONNECT_TOKEN
+) =>
   Effect.gen(function* openServer(): Effect.fn.Return<
     ItemStore,
     never,
     Scope.Scope
   > {
-    const source = yield* tokenSource({
-      file: "OP_CONNECT_TOKEN_FILE",
-      token: "OP_CONNECT_TOKEN",
-    });
+    const source = yield* tokenSource(from);
     const address = connectServerAddress(host);
     if (address === undefined) {
       return {
@@ -451,6 +547,9 @@ export const connectServerStore = (host: string, times: Times = TIMES) =>
           await run(on.discard(vaultId, itemId));
         },
         items: async (vaultId) => await run(on.items(vaultId)),
+        logins: async (vaultId) => await run(on.logins(vaultId)),
+        openLogin: async (vaultId, itemId) =>
+          await run(on.openLogin(vaultId, itemId)),
         read: async (vaultId, itemId) => await run(on.read(vaultId, itemId)),
         remove: async (vaultId, itemId) => {
           await run(on.remove(vaultId, itemId));

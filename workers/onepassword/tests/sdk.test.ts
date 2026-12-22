@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  AutofillBehavior,
   ItemCategory,
   ItemFieldType,
   ItemState,
@@ -63,9 +64,11 @@ const standIn = () => {
         await Promise.resolve();
       },
       list: async (vaultId, ...filters) => {
-        assert.deepEqual(filters, [
-          { type: "ByState", content: { active: true, archived: true } },
-        ]);
+        if (filters.length > 0) {
+          assert.deepEqual(filters, [
+            { type: "ByState", content: { active: true, archived: true } },
+          ]);
+        }
         return await Promise.resolve(
           [...items.values()].flatMap((item) =>
             item.vaultId === vaultId
@@ -200,4 +203,69 @@ test("the token comes from the environment, else the first line of an owner-only
   } finally {
     rmSync(folder, { force: true, recursive: true });
   }
+});
+
+const site = (url: string, autofillBehavior: AutofillBehavior) => ({
+  autofillBehavior,
+  label: "website",
+  url,
+});
+const field = (id: string, fieldType: ItemFieldType, value: string) => ({
+  fieldType,
+  id,
+  title: id === "s" ? "sign in with" : id,
+  value,
+});
+
+test("a website login keeps its own autofill setting, and only the fields of a sign-in", async () => {
+  const { items, port } = standIn();
+  const login: Item = {
+    category: ItemCategory.Login,
+    createdAt: new Date(0),
+    fields: [
+      field("username", ItemFieldType.Text, "sam"),
+      field("password", ItemFieldType.Concealed, "p"),
+      field("c", ItemFieldType.Totp, "GEZDGNBV"),
+      field("s", ItemFieldType.Text, "Google, sam"),
+      field("pin", ItemFieldType.Concealed, "1234"),
+    ],
+    files: [],
+    id: "l1",
+    notes: "n",
+    sections: [],
+    tags: [],
+    title: "Shop",
+    updatedAt: new Date(0),
+    vaultId: "v1",
+    version: 1,
+    websites: [
+      site("https://a.example.com", AutofillBehavior.AnywhereOnWebsite),
+      site("https://b.example.com", AutofillBehavior.ExactDomain),
+      site("https://c.example.com", AutofillBehavior.Never),
+    ],
+  };
+  items.set("l1", login);
+  items.set("s1", { ...login, category: ItemCategory.Password, id: "s1" });
+  const overview = {
+    id: "l1",
+    tags: [],
+    title: "Shop",
+    websites: [
+      { reach: "site", url: "https://a.example.com" },
+      { reach: "exact", url: "https://b.example.com" },
+      { reach: "never", url: "https://c.example.com" },
+    ],
+  };
+  assert.deepEqual(await port.logins?.("v1"), [overview]);
+  assert.deepEqual(await port.openLogin?.("v1", "l1"), {
+    ...overview,
+    fields: [
+      { kind: "username", value: "sam" },
+      { kind: "password", value: "p" },
+      { kind: "code", value: "GEZDGNBV" },
+      { kind: "signInWith", value: "Google, sam" },
+      { kind: "note", value: "n" },
+    ],
+  });
+  await assert.rejects(async () => await port.openLogin?.("v1", "s1"));
 });
