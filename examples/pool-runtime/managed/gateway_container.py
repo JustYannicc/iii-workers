@@ -1,4 +1,5 @@
 """Docker operations on the one Gateway created for this writer attempt."""
+from concurrent.futures import Future
 from enum import Enum
 from functools import partial
 import http.client
@@ -61,6 +62,7 @@ class GatewayContainer:
         self.change = None
         self.candidate = None
         self.starting = self.removing = self.uncertain = False
+        self.start_result: Future | None = None
         self.removed = Event()
         self.docker = partial(command, "docker", env=driver.host)
 
@@ -162,6 +164,8 @@ class GatewayContainer:
             self.change = object()
 
     def start(self, end):
+        if self.cancelled.is_set():
+            return
         self.starting = True
         self.docker("start", self.ident, timeout=min(5, end - time.monotonic()))
 
@@ -216,6 +220,14 @@ class GatewayContainer:
 
     def exited(self, role, ident, end):
         require(role == "gateway" and ident == self.ident)
+        # Keep the KILL watchdog armed until a late start can no longer
+        # follow an apparent exit. An ambiguous start blocks replacement.
+        if self.start_result is None:
+            return False
+        self.start_result.result(timeout=max(0, end - time.monotonic()))
+        if not self.starting:
+            # Cancelled on the worker before it issued a start.
+            return True
         self.docker("wait", ident, timeout=end - time.monotonic())
         row = self.docker("inspect", "--format", "{{.Id}} {{.RestartCount}} " + EXIT_STATE,
                           ident, timeout=end - time.monotonic())

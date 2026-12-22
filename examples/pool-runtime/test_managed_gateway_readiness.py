@@ -37,6 +37,15 @@ class Deadlines(unittest.TestCase):
         self.assertTrue(observed[-1]["available"])
         self.assertEqual(observed[-1]["firstAlarm"], "prolonged_unavailability")
 
+    def test_unknown_cannot_hide_an_ongoing_outage(self):
+        for now in range(2, 45):
+            reading = Reading.UNREADY if now % 2 == 0 else Reading.UNKNOWN
+            phase, alarm = self.health.update(reading, now, True)
+            self.assertEqual(phase, reading.value)
+            self.assertEqual(alarm, "prolonged_unavailability" if now == 32 else None)
+        self.assertEqual(self.health.update(Reading.READY, 45, True), ("serving", None))
+        self.assertIsNone(self.health.unready_since)
+
     def test_only_complete_reading_resets_unknown_deadline(self):
         self.assertEqual(self.health.update(Reading.UNKNOWN, 29, True), ("probe_unknown", None))
         self.assertEqual(self.health.update(Reading.UNREADY, 30, True), ("unavailable", None))

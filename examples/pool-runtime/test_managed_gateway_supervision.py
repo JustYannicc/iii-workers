@@ -139,6 +139,42 @@ class Supervision(unittest.TestCase):
         self.assertIsNone(self.driver.socket_monitor.gateway)
         self.assertTrue(self.ops.removed.is_set())
 
+    def test_withdrawal_does_not_wait_for_docker_start_reply(self):
+        running, reply, term, kill = Event(), Event(), Event(), Event()
+
+        def delayed(verb, *args, **kwargs):
+            if verb == "kill":
+                self.assertEqual(args[-1], self.ident)
+                if args[1] == "TERM":
+                    term.set()
+                else:
+                    self.assertEqual(args[1], "KILL")
+                    self.state = "exited"
+                    kill.set()
+                return self.ident.encode()
+            result = self.docker(verb, *args, **kwargs)
+            if verb == "start":
+                running.set()
+                self.assertTrue(reply.wait(4))
+            return result
+
+        self.ops.docker = delayed
+        with patch("managed.front_retire.DRAIN", 0.3):
+            self.front.start()
+            try:
+                self.assertTrue(running.wait(2))
+                self.front.withdraw()
+                self.assertTrue(term.wait(1))
+                self.assertTrue(kill.wait(2))
+                self.assertNotIn("wait", self.events)
+                self.assertNotIn("rm", self.events)
+            finally:
+                reply.set()
+            self.front.join()
+        self.assertEqual(self.events.count("start"), 1)
+        self.assertEqual(self.events.count("rm"), 1)
+        self.assertEqual(self.history[-1]["firstAlarm"], "gateway_killed")
+
     def test_lost_gateway_closes_once_and_preserves_the_alarm(self):
         self.front.start()
         self.assertTrue(self.serving.wait(3))
