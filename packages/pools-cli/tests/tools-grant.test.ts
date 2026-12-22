@@ -36,7 +36,7 @@ it.each([
       (date('now','-6 days','weekday 1'), 'jira', 'get_issue', 7, NULL)`);
       if (failure === "refused") {
         f.replies.push(
-          Response.json({ error: "access_denied" }, { status: 403 })
+          Response.json({ error: "access_denied" }, { status: 401 })
         );
       } else if (failure === "unavailable") {
         f.replies.push(
