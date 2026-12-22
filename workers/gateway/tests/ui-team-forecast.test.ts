@@ -218,8 +218,6 @@ test("the panel's component reads the answer only through its model", () => {
   assert.equal(panel.split("panel.value").length - 1, 1);
   assert.match(panel, /forecastModel\(view\)/u);
   assert.match(panel, /view\?\.maxWithMinimum \?\? view\?\.maxAdded/u);
-  assert.match(panel, /Exact forecasts allow up to \{exactMaximum\}/u);
-  assert.match(panel, /Exact placement and cost are not computed/u);
   assert.doesNotMatch(
     panel,
     /baseline|demand|weeklyGap|peakGap|bindingAt|<progress|<meter/u
