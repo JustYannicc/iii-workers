@@ -35,7 +35,7 @@ interface Stored {
   readonly turns: number;
 }
 
-// An ordinary sidecar stand-in with two healthy Claude subscriptions. Every
+// An ordinary sidecar stand-in starts with two healthy Claude subscriptions. Every
 // request other than the private reads counts as an inference. Once the
 // final check has started, account two has the larger balance, so a ranking
 // that ignored the session pin would leave account one. The stored state is read at each of the
@@ -43,6 +43,7 @@ interface Stored {
 const sidecar = (
   config: TeamConfig,
   checking: () => boolean,
+  lostReading: () => boolean,
   beforeInventory: (reply: () => void) => void
 ) =>
   Effect.gen(function* listen() {
@@ -62,6 +63,11 @@ const sidecar = (
     const reading = (account: string) => {
       const larger = checking() && account === "two";
       const row = route(sonnet, account, [], larger ? 10_000 : 9000);
+      // Only the reserved account loses its reading. The healthy peer must
+      // not trigger a new selection during the repeated check.
+      if (account === "one" && lostReading()) {
+        return { ...row, healthy: false, observedAt: 0, windows: [] };
+      }
       return {
         ...row,
         observedAt,
@@ -129,6 +135,7 @@ const cases = [
   // recheck stops at Access, before a second dispatch check.
   { variant: "revoked", pauses: 1, checks: 1, sent: false },
   { variant: "paused-healthy", pauses: 1, checks: 2, sent: true },
+  { variant: "lost-reading", pauses: 1, checks: 2, sent: false },
   // The recheck meets another completed pause: nothing is sent.
   { variant: "paused-twice", pauses: 2, checks: 2, sent: false },
   { variant: "no-pause", pauses: 0, checks: 1, sent: true },
@@ -166,6 +173,7 @@ test.each(cases)(
           const { calls, seen, probed } = yield* sidecar(
             config,
             () => held.checks() > 0,
+            () => variant === "lost-reading" && held.checks() === 2,
             (reply) => {
               if (held.remaining > 0) {
                 held.remaining -= 1;
@@ -256,8 +264,11 @@ test.each(cases)(
           const sql = yield* SqlClient.SqlClient;
           const [state] = yield* sql<{
             active: string;
+            pins: number;
             settled: number;
-          }>`SELECT body::jsonb->>'active' AS active, jsonb_array_length(body::jsonb->'settled') AS settled FROM gateway_route_state`;
+          }>`SELECT body::jsonb->>'active' AS active,
+            jsonb_array_length(body::jsonb->'pins') AS pins,
+            jsonb_array_length(body::jsonb->'settled') AS settled FROM gateway_route_state`;
           assert.equal(state?.active, "[]");
           if (want.sent) {
             assert.deepEqual(calls, ["one"]);
@@ -269,6 +280,21 @@ test.each(cases)(
             assert.deepEqual(calls, []);
             assert.notEqual(response.status, 200);
             assert.equal(state?.settled, 0);
+            assert.equal(state?.pins, 0);
+          }
+          if (variant === "lost-reading") {
+            const code = "inventory_unavailable";
+            assert.equal(response.status, 503);
+            assert.equal(
+              response.body,
+              JSON.stringify({ error: { code, message: code } })
+            );
+            const hint = response.headers.findIndex(
+              (name, index) =>
+                index % 2 === 0 && name.toLowerCase() === "retry-after"
+            );
+            assert.ok(hint !== -1);
+            assert.equal(response.headers[hint + 1], "5");
           }
           yield* Fiber.interrupt(active.service);
         }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(10_000))
