@@ -572,31 +572,45 @@ const declaredRowOf = (
   return row;
 };
 
+/** What an account's row has on: `isOn` as connect says, `has` with what a paste on it turns on. */
+interface TurnedOn {
+  readonly byKey: boolean;
+  readonly has: (member: ServiceEntry) => boolean;
+  readonly isOn: (member: ServiceEntry) => boolean;
+}
+
 /**
  * An account with the service whose copy no reconnect of its own can free, when there is one:
- * `waiting` has those that wait on a key kept there, and `has` says which the account has on.
+ * `waiting` has those that wait on a key kept there.
  */
 const blockedRow = (
   row: AccountRow,
   members: readonly ServiceEntry[],
   waiting: readonly ServiceEntry[],
-  has: (member: ServiceEntry) => boolean
+  { byKey, has, isOn }: TurnedOn
 ): AccountRow => {
-  // A name connect may not read that is for this account: the one it is declared for, or the
-  // default's while its switch is pending.
+  // Names connect may not read: one declared for this account, whose service it has on, and those
+  // a pending switch may wait for.
   const unreadable = members.filter(
-    (member) =>
-      member.declared?.kept_unreadable === true &&
-      (member.declared.copy_account === row.account ||
-        (member.declared.one_copy === true && row.deliveryPending === true))
+    (member) => member.declared?.kept_unreadable === true
   );
-  // A switch that waits for a service to be turned on needs only one whose name is free.
-  const stuck = new Set(unreadable.map((member) => member.name));
+  const own = unreadable.find(
+    (member) => member.declared?.copy_account === row.account && isOn(member)
+  );
+  const switching = unreadable.filter(
+    (member) =>
+      row.deliveryPending === true && member.declared?.one_copy === true
+  );
+  // A switch that waits for a service to be turned on needs only one whose name is free. A key
+  // turns on all that take it, the stuck one too.
+  const stuck = new Set(switching.map((member) => member.name));
   const needs = row.switchNeeds?.filter((name) => !stuck.has(name));
+  const allStuck = needs !== undefined && (byKey || needs.length === 0);
   const blocked =
     waiting[0] ??
-    unreadable.find(has) ??
-    (needs?.length === 0 ? unreadable[0] : undefined);
+    own ??
+    switching.find(has) ??
+    (allStuck ? switching[0] : undefined);
   const waits = needs === undefined ? row : { ...row, switchNeeds: needs };
   return blocked === undefined
     ? waits
@@ -649,10 +663,10 @@ const waitingRow = (
   const byKey = drawn?.takes === "key";
   // A copy is kept for a service the account has on. One that is off is turned on first, which a
   // key pasted for the service the row is drawn from does by itself.
+  const isOn = (member: ServiceEntry) =>
+    account === undefined || account.services.includes(member.id);
   const has = (member: ServiceEntry) =>
-    account === undefined ||
-    account.services.includes(member.id) ||
-    (byKey && member === drawn);
+    isOn(member) || (byKey && member === drawn);
   const waiting = kept.filter(has);
   // Reconnect replaces the key of the very service it blocks. A pasted key always goes to the
   // service the row is drawn from, which says whose it is, so it replaces only that one's.
@@ -669,7 +683,7 @@ const waitingRow = (
         : againOf(account, replaceable);
     return { ...row, again, keptElsewhere: true };
   }
-  return blockedRow(row, members, waiting, has);
+  return blockedRow(row, members, waiting, { byKey, has, isOn });
 };
 
 /**
