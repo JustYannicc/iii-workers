@@ -193,7 +193,14 @@ const cancelled = (
 
 const chargeTurn = (facts: TurnFacts, bound: UsageBound, entry: ModelQuote) => {
   // CLIProxyAPI may withhold headers throughout prefill and reasoning.
-  if (facts.outcome === "client-gone") {
+  // A listener cut uses the same charge as a caller disconnect. A stream
+  // that already reported an error has no cancellation reading and keeps
+  // the upstream failure bound.
+  if (
+    facts.outcome === "client-gone" ||
+    (facts.outcome === "interrupted" &&
+      (!facts.streamed || bound.streamedOutput !== undefined))
+  ) {
     return cancelled(facts, bound, entry);
   }
   if (facts.outcome !== "completed" || (facts.status ?? 0) >= 500) {

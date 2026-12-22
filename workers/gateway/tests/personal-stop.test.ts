@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
+import { connect } from "node:net";
+import type { Socket } from "node:net";
 import { gzipSync } from "node:zlib";
 
 import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
-import { memoryState } from "iii-effect";
+import { memoryState, testLayer } from "iii-effect";
 import { test } from "vitest";
 import { WebSocket } from "ws";
 
+import { capSummary } from "../src/cap-state.ts";
+import { personalDrain, wasInterrupted } from "../src/personal-drain.ts";
 import { Turn } from "../src/turn-contract.ts";
 import { identity, key, withDoor } from "./cap-door-fixture.ts";
+import { listenOn } from "./door-fixture.ts";
 
 const facts = Schema.decodeUnknownSync(
   Schema.Struct({ gateway: Schema.Struct({ turn: Turn }) })
@@ -129,4 +135,85 @@ test("a stuck price lookup cannot hold shutdown or swallow a completed turn", as
     outcome: "completed",
     tokens: { input: 11, output: 0 },
   });
+});
+
+test.each([
+  { error: false, tokens: 13, reason: "client_cancelled" },
+  { error: true, tokens: 512, reason: "usage_unreadable" },
+])(
+  "a cut keeps the cap charge separate from reported usage (prior error $error)",
+  async ({ error, tokens, reason }) => {
+    const state = memoryState();
+    const cap = { ...identity, tokens: 20 };
+    const events = await withDoor(
+      state,
+      async (port) => {
+        const response = await fetch(endpoint(port), {
+          method: "POST",
+          headers: { "x-api-key": key },
+          body: '{"model":"private-request-model","tools":[],"max_reasoning_tokens":3}',
+        });
+        assert.equal(response.status, 200);
+        response.text().catch(() => {});
+      },
+      [cap],
+      (req, res) => {
+        req.resume();
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        if (error) {
+          res.write('data: {"type":"response.failed"}\n\n');
+        }
+        res.write(
+          'data: {"usage":{"input_tokens":7}}\n\ndata: {"type":"response.output_text.delta","delta":"abc"}\n\n'
+        );
+      }
+    );
+    assert.equal(events.length, 1);
+    const { turn } = facts(events[0]).gateway;
+    assert.equal(turn.outcome, "interrupted");
+    assert.deepEqual(turn.tokens, { input: 7 });
+    assert.equal(turn.chargedOutput, undefined);
+    const summary = await Effect.runPromise(
+      capSummary(cap).pipe(Effect.provide(testLayer({ state })))
+    );
+    // Seven reported input tokens, three streamed bytes and the reasoning budget.
+    // A prior provider error still charges the full context and output bound.
+    assert.partialDeepStrictEqual(summary, {
+      pending: 0,
+      exhausted: error,
+      estimated: { requests: 1, tokens, byReason: { [reason]: 1 } },
+    });
+  }
+);
+
+test("shutdown shortens the grace of a moved listener and waits for socket close handlers", async () => {
+  const server = createServer((_req, res) => {
+    res.writeHead(200);
+    res.write("open");
+  });
+  const sockets = new Set<Socket>();
+  let interrupted = false;
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.once("close", () => {
+      sockets.delete(socket);
+      interrupted = wasInterrupted(socket);
+    });
+  });
+  const port = await listenOn(server);
+  const client = connect(port, "127.0.0.1");
+  try {
+    client.write("GET / HTTP/1.1\r\nHost: door\r\n\r\n");
+    await once(client, "data");
+    const stop = personalDrain(server);
+    const moved = stop(sockets, 60_000);
+    await stop(sockets, 20);
+    assert.ok(interrupted);
+    assert.equal(sockets.size, 0);
+    await moved;
+  } finally {
+    client.destroy();
+    server.closeAllConnections();
+    server.close();
+  }
 });
