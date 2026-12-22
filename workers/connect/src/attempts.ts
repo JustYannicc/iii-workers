@@ -32,6 +32,10 @@ interface Entry {
   console?: string;
   /** A page read how it ended. */
   seen?: true;
+  /** How often a page asked how it stands. */
+  asked?: number;
+  /** Started on its row, which shows its code: its tab goes back while it still waits too. */
+  row?: true;
   /** Connect's own page for how it ended, shown when no console is known to go back to. */
   page?: PageResponse;
   /** A sign-in mcp-client runs: the account, by its label and its entry's full name there. */
@@ -108,6 +112,8 @@ const progress = (id: string, entry: Entry): Progress => {
       entry.status = { service, state: "waiting" };
       entry.until = Number.POSITIVE_INFINITY;
       delete entry.timeout;
+      delete entry.seen;
+      delete entry.page;
     }),
     done: (account) => end({ account, service, state: "done" }),
     failed: (reason, redirectUri) => {
@@ -188,6 +194,7 @@ const make = () => {
   };
 
   const seen = (id: string) => entries.get(id)?.entry.seen === true;
+  const asked = (id: string) => entries.get(id)?.entry.asked ?? 0;
 
   return {
     start,
@@ -264,6 +271,15 @@ const make = () => {
           });
         })
       ),
+    /** A sign-in by code its row on Connections follows, and the listed console that row is in. */
+    onRow: (id: string, console: string | undefined) =>
+      Effect.sync(() => {
+        const entry = entries.get(id)?.entry;
+        if (entry !== undefined) {
+          entry.row = true;
+          cameFrom(id, console);
+        }
+      }),
     /** Keeps the first page made for a sign-in that ended; false for one no longer known. */
     keepPage: (id: string, page: PageResponse) =>
       Effect.sync(() => {
@@ -283,14 +299,18 @@ const make = () => {
           );
         })
       ),
-    /** Where a finished sign-in's tab goes: its console and service, when the console is known. */
+    /**
+     * Where the tab of a sign-in that finished goes, or of one its row follows: its console and
+     * service, when the console is known.
+     */
     backTo: (id = "") =>
       Clock.currentTimeMillis.pipe(
         Effect.map((at) =>
           Option.fromNullishOr(entries.get(id)).pipe(
             Option.filter(
               ({ entry }) =>
-                !expired(entry, at) && entry.status.state !== "waiting"
+                !expired(entry, at) &&
+                (entry.row === true || entry.status.state !== "waiting")
             ),
             Option.flatMap(({ entry, service }) =>
               Option.fromNullishOr(entry.console).pipe(
@@ -302,13 +322,15 @@ const make = () => {
       ),
     /**
      * Whether an open page has the result of a sign-in that ended: it read it already, or reads
-     * it as soon as `tell` says so. A page that was closed, or cannot ask, does not.
+     * it as soon as `tell` says so. A page that was closed, or cannot ask, does not. For one that
+     * still waits on its row, whether a page asks about it now.
      */
     followed: <E, R>(id: string, tell: Effect.Effect<unknown, E, R>) =>
       Effect.gen(function* followed() {
         if (seen(id)) {
           return true;
         }
+        const before = asked(id);
         const from = yield* Clock.currentTimeMillis;
         const told = yield* tell.pipe(
           Effect.timeout(ASKS_WITHIN_MS),
@@ -317,7 +339,7 @@ const make = () => {
         if (Option.isNone(told)) {
           return seen(id);
         }
-        while (!seen(id)) {
+        while (!seen(id) && asked(id) === before) {
           if ((yield* Clock.currentTimeMillis) - from >= ASKS_WITHIN_MS) {
             return false;
           }
@@ -419,6 +441,7 @@ const make = () => {
             entries.delete(id);
             return { service: "", state: "gone" };
           }
+          found.entry.asked = (found.entry.asked ?? 0) + 1;
           if (found.entry.status.state !== "waiting") {
             found.entry.seen = true;
           }

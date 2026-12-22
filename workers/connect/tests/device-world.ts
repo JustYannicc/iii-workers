@@ -3,12 +3,9 @@ import type { WideEvent } from "evlog";
 import { call, serve } from "iii-effect";
 import { onTestFinished } from "vitest";
 
+import { codeSignInLive } from "../src/code-sign-in.ts";
 import { deviceState } from "../src/contracts.ts";
-import {
-  codeSignInLive,
-  deviceStartLive,
-  deviceStateLive,
-} from "../src/device-start.ts";
+import { deviceStartLive, deviceStateLive } from "../src/device-start.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { as } from "./amazon-world.ts";
 import { describeAws, startAwsStandIn } from "./aws-stand-in.ts";

@@ -306,6 +306,7 @@ test("Reopen the sign-in takes the place of Continue and reopens only the accoun
   const { button, press } = draw(
     READY,
     createElement(SignInProgress, {
+      openTab: () => assert.fail("no tab"),
       here: false,
       retry: undefined,
       onContinue: () => assert.fail("already continued"),
@@ -328,6 +329,7 @@ test("a sign-in tab reports its own problems and the same row can retry or stop"
   const { container, press } = draw(
     READY,
     createElement(SignInProgress, {
+      openTab: () => assert.fail("no tab"),
       here: false,
       onContinue: undefined,
       onStart,

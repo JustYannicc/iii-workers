@@ -276,7 +276,8 @@ const Body = ({
           )}
           undo={undo.find((entry) => entry.suite === suite.id)?.action}
           clickedHere={clickedHere[suite.id]}
-          code={wait?.code}
+          code={wait?.byCode === true ? (wait.code ?? "starting") : undefined}
+          openTab={openTab}
           fallen={fallen[suite.id] === true}
           give={give}
           manage={manage}
@@ -663,6 +664,10 @@ export const AccountsPage = ({
         };
       } else if (opensTab(readiness, suite, action, way)) {
         given.browser = ui.openTab();
+      }
+      const { console } = ui.openTab();
+      if (suite.byCode === true && console !== undefined) {
+        given.console = console;
       }
       setClickedHere((earlier) =>
         afterClick(earlier, suite, here ? action : undefined)

@@ -543,6 +543,8 @@ export interface SignInStart {
   readonly action: Action;
   readonly browser?: Opener;
   readonly confirm?: ConfirmProvider;
+  /** For a sign-in by code: this console's address, where a tab the provider sends back goes. */
+  readonly console?: string;
   readonly panels?: Panels;
   /**
    * The person's choice for a sign-in that can open in iii's browser (canSignInHere): there, in
@@ -630,7 +632,11 @@ const signInInPanel = (
  * Starts a sign-in by code, whose code and provider's link the row then shows. An answer to a start
  * the person stopped waiting for changes and says nothing, even once a newer one waits.
  */
-const signInByCode = (suite: SuiteRow, input: SignInInput, wait: Waiting) =>
+const signInByCode = (
+  suite: SuiteRow,
+  input: typeof codeSignIn.input.Type,
+  wait: Waiting
+) =>
   Effect.gen(function* signInCode() {
     const registry = yield* AtomRegistry;
     yield* inWords(
@@ -643,7 +649,7 @@ const signInByCode = (suite: SuiteRow, input: SignInInput, wait: Waiting) =>
             notStarted(registry, suite, message);
           }
         },
-        onSuccess: ({ account, attempt, code, link }) => {
+        onSuccess: ({ account, attempt, code, link, use }) => {
           if (!registry.get(waitState).waiting.includes(wait)) {
             return;
           }
@@ -654,6 +660,7 @@ const signInByCode = (suite: SuiteRow, input: SignInInput, wait: Waiting) =>
               asked: input,
               code,
               link,
+              use,
               worked: suite.accounts.some(
                 (row) => row.account === input.account && !row.needsPerson
               ),
@@ -1245,7 +1252,7 @@ const expireAfter = (
  * while its sign-in opens does nothing; sign-ins of different suites run side by side.
  */
 export const startSignIn = consoleRuntime.fn<SignInStart>()(
-  ({ action: clicked, browser, confirm, inBrowser, panels, suite }) =>
+  ({ action: clicked, browser, confirm, console, inBrowser, panels, suite }) =>
     Effect.gen(function* signInClick() {
       const registry = yield* AtomRegistry;
       if (
@@ -1295,7 +1302,11 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       }
       registry.set(waitState, { entry, type: "start" });
       if (suite.byCode === true) {
-        yield* signInByCode(suite, clicked.input, entry);
+        yield* signInByCode(
+          suite,
+          console === undefined ? clicked.input : { ...clicked.input, console },
+          entry
+        );
         return;
       }
       const done = Effect.sync(() => {

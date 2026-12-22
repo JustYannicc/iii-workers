@@ -425,7 +425,7 @@ test("with no console listed, a sign-in connect does not know says that it is ov
     []
   );
   assert.equal(page.status_code, 200);
-  assert.match(page.body, /This sign-in is over/u);
+  assert.match(page.body, /You can close this tab/u);
 });
 
 test("an attempt still waiting is not shown as ended: its tab goes to Connections", async () => {

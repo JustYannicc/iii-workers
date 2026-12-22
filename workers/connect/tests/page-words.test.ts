@@ -27,10 +27,6 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
     "Amazon's own OAuth failures: on connect's sign-in pages, or in renewals for requests and checks.",
   ],
   [
-    "amazon-sign-in",
-    "Amazon sign-ins run only on connect's own /connect/start pages (amazon-route.ts).",
-  ],
-  [
     "amazon-sites",
     "Description checks at registration, or a request's store refused (connect::request).",
   ],
@@ -75,10 +71,6 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
   [
     "path-template",
     "Nested in api.path-refused, a request's path check, or in the workers' testing kit.",
-  ],
-  [
-    "pin-sign-in",
-    "Sign-ins by code run only on connect's own /connect/start pages (pin-route.ts).",
   ],
   [
     "report",

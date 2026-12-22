@@ -35,11 +35,12 @@ import {
   PrivateTab,
   SignInProgress,
 } from "./sign-in-buttons.tsx";
+import type { RowCode } from "./sign-in-buttons.tsx";
+import type { Opener } from "./sign-in-tab.ts";
 import { askedLast } from "./state.ts";
 import { SuiteLogo } from "./suite-logo.tsx";
 import { clientsAt } from "./suites.ts";
 import type { Action, SuiteRow } from "./suites.ts";
-import type { SignInCode } from "./waiting.ts";
 import { useWebChoices, WebChoices } from "./web-choices.tsx";
 
 /** Connects the key saved before, once: inert until connect has answered. */
@@ -322,6 +323,7 @@ const SuiteAccounts = ({
   asked,
   checking,
   code,
+  openTab,
   give,
   here,
   instead,
@@ -344,7 +346,8 @@ const SuiteAccounts = ({
   asked: AskedSignIn;
   offered: AskedSignIn;
   checking: boolean;
-  code: SignInCode | undefined;
+  code: RowCode;
+  openTab: () => Opener;
   give: Give;
   /** Whether the suite's last sign-in opened in iii's browser. */
   here: boolean;
@@ -375,6 +378,7 @@ const SuiteAccounts = ({
         <SignInProgress
           checking={checking}
           code={code}
+          openTab={openTab}
           retry={checking ? undefined : retry}
           undo={reopen}
           onStart={start}
@@ -452,6 +456,7 @@ export const SuiteView = ({
   problem,
   clickedHere,
   code,
+  openTab,
   fallen,
   give,
   manage,
@@ -471,7 +476,9 @@ export const SuiteView = ({
   /** The suite's last sign-in click that went to iii's browser, if its last one did. */
   clickedHere?: Action | undefined;
   /** For a sign-in waiting to be approved with a code: the code and the provider's page. */
-  code?: SignInCode | undefined;
+  code?: RowCode;
+  /** Opens a tab in the click, for the provider's page of that sign-in. */
+  openTab: () => Opener;
   /** Whether that sign-in was refused or ran out, so the row offers it in a new tab instead. */
   fallen: boolean;
   give: Give;
@@ -595,6 +602,7 @@ export const SuiteView = ({
         asked={asked}
         checking={checking}
         code={code}
+        openTab={openTab}
         give={give}
         here={clickedHere !== undefined}
         instead={instead}

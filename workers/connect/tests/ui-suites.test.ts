@@ -515,6 +515,7 @@ test("a sign-in by code goes on when a check finds the old one broken, and ends 
     asked: { account: "main", service: "aws" },
     code: "WXYZ-1234",
     link: "https://device.example.com/",
+    use: "check" as const,
     worked: true,
   };
   const shown = waits(started, {

@@ -9,6 +9,7 @@ import { useContext } from "react";
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
 import { accountTitle, reconnectPlace } from "./look.ts";
+import type { Opener } from "./sign-in-tab.ts";
 import type { AccountRow, Action, SuiteRow } from "./suites.ts";
 import type { SignInCode } from "./waiting.ts";
 
@@ -172,7 +173,8 @@ const waitingWords = (
   suite: SuiteRow,
   here: boolean,
   onContinue: (() => void) | undefined,
-  checking: boolean
+  checking: boolean,
+  starting: boolean
 ) => {
   if (checking) {
     return onContinue === undefined
@@ -183,27 +185,48 @@ const waitingWords = (
     return "Sign in through the Browser panel, then press Continue.";
   }
   if (suite.byCode === true) {
-    return `Getting a code from ${suite.name}.`;
+    return starting
+      ? `Getting a code from ${approverOf(suite)}.`
+      : `Waiting for ${approverOf(suite)} to confirm the sign-in.`;
   }
   return here
     ? "Finish in the Browser panel. This page updates when you are done."
     : "Finish in the sign-in tab. That tab shows any problem.";
 };
 
-/** The code to check at the provider, and the button to the provider's own page. */
+/** A row's sign-in by code: its code, or that it is on its way. None for one another page started. */
+export type RowCode = SignInCode | "starting" | undefined;
+
+/** What the person does with the code on the provider's page. */
+const USE: Record<SignInCode["use"], string> = {
+  check: "check that it shows this code and approve the sign-in.",
+  enter: "sign in there and enter this code.",
+  if_asked:
+    "sign in there and allow this connection. If it asks for a code, it is:",
+};
+
+/** Whose page approves a suite's sign-in by code: another company's, or its own. */
+const approverOf = (suite: SuiteRow) => suite.signInWith ?? suite.name;
+
+/**
+ * The code for the provider, and the button to the provider's own page. This page opens that tab
+ * itself, so one the provider sends back to connect can close itself again.
+ */
 const CodeToApprove = ({
-  code: { code, link },
+  code: { code, link, use },
+  openTab,
   suite,
 }: {
   code: SignInCode;
+  openTab: () => Opener;
   suite: SuiteRow;
 }) => {
-  const opens = `Open ${suite.name}'s page`;
+  const opens = `Open ${approverOf(suite)}'s page`;
   return (
     <>
       <span className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
         <span>
-          {opens}, check that it shows this code and approve the sign-in.
+          {opens}, {USE[use]}
         </span>
         <code className="text-lg font-semibold tracking-wider break-all">
           {code}
@@ -215,6 +238,16 @@ const CodeToApprove = ({
           <a
             aria-label={opens}
             href={link}
+            onClick={(event) => {
+              const tab = openTab().open("", "_blank");
+              // The browser refused: the link opens as any other.
+              if (tab === null) {
+                return;
+              }
+              event.preventDefault();
+              tab.opener = null;
+              tab.location.replace(link);
+            }}
             rel="noopener noreferrer"
             target="_blank"
           />
@@ -231,6 +264,7 @@ const CodeToApprove = ({
 export const SignInProgress = ({
   checking = false,
   code,
+  openTab,
   retry,
   undo,
   onStart,
@@ -242,7 +276,9 @@ export const SignInProgress = ({
   /** Whether the site is being asked if the sign-in worked: nothing here starts another. */
   checking?: boolean;
   /** What a sign-in by code shows in place of where to finish it. */
-  code?: SignInCode | undefined;
+  code?: RowCode;
+  /** Opens a tab in the click, for the provider's page of a sign-in by code. */
+  openTab: () => Opener;
   retry: Action | undefined;
   undo: Action | undefined;
   onStart: Start;
@@ -274,12 +310,12 @@ export const SignInProgress = ({
   }
   return (
     <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
-      {code === undefined ? (
+      {code === undefined || code === "starting" ? (
         <span className="min-w-0 flex-1 basis-48">
-          {waitingWords(suite, here, onContinue, checking)}
+          {waitingWords(suite, here, onContinue, checking, code === "starting")}
         </span>
       ) : (
-        <CodeToApprove code={code} suite={suite} />
+        <CodeToApprove code={code} openTab={openTab} suite={suite} />
       )}
       {onContinue !== undefined && (
         <Button

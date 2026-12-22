@@ -128,7 +128,7 @@ export const comeBack = Effect.fnUntraced(function* comeBack({
     const main = yield* mainConnections;
     return main === undefined
       ? pages.donePage(
-          "This sign-in is over",
+          "You can close this tab",
           "Connections shows whether the account is connected."
         )
       : pages.redirect(main);

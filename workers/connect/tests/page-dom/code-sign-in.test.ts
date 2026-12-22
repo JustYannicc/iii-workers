@@ -12,6 +12,7 @@ import { act } from "react";
 import { onTestFinished, test, vi } from "vitest";
 
 import { accountAttemptLive } from "../../src/attempts.ts";
+import { codeSignInLive } from "../../src/code-sign-in.ts";
 import {
   accountAttempt,
   codeSignIn,
@@ -20,7 +21,6 @@ import {
   SignInFailed,
   UnknownService,
 } from "../../src/contracts.ts";
-import { codeSignInLive } from "../../src/device-start.ts";
 import { listAccountsLive } from "../../src/functions.ts";
 import { listServicesLive, registerServiceLive } from "../../src/services.ts";
 import { as } from "../amazon-world.ts";
