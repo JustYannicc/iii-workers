@@ -1,5 +1,5 @@
 // Local counterpart of the Go proxy's SOCKS test listener. Accept only the
-// usage request and answer it here. No DNS lookup or outbound connection.
+// usage request and opt-in synthetic turns. No DNS lookup or outbound connection.
 import {
   appendFileSync,
   existsSync,
@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { createServer as httpsServer } from "node:https";
 import { createServer } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
 
 const state = "/run/pool/state";
 const host = "chatgpt.com";
@@ -33,8 +34,17 @@ export function serveUsage(port) {
         (slot === "a1" || slot === "a2") &&
         existsSync(`${state}/serve-turns`)
       ) {
-        request.on("end", () => {
+        request.on("end", async () => {
           appendFileSync(`${state}/turns`, "1");
+          // Hold a synthetic reply long enough to observe the committed reservation.
+          const deadline = Date.now() + 7000;
+          while (existsSync(`${state}/hold-reply`)) {
+            if (Date.now() >= deadline) {
+              response.writeHead(504).end();
+              return;
+            }
+            await delay(30);
+          }
           response.writeHead(200, { "content-type": "text/event-stream" });
           response.end(
             'data: {"type":"response.completed","response":{"id":"resp","model":"gpt-5","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}\n\n'

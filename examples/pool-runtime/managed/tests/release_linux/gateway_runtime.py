@@ -5,7 +5,7 @@ from pathlib import Path
 import socket
 import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 
 from build import run
 
@@ -46,26 +46,48 @@ def manager(host, images):
                 time.sleep(0.25)
         else:
             raise TimeoutError
-        with subprocess.Popen(["node", HERE / "gateway-reads.mjs", target], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as bridge:
-            try:
-                yield engine, target
-                assert bridge.poll() is None
-            finally:
-                bridge.terminate()
-                bridge.wait(timeout=10)
+        with ExitStack() as reads:
+            yield engine, target, reads
+
+
+@contextmanager
+def bridge(target):
+    with subprocess.Popen(["node", HERE / "gateway-reads.mjs", target], stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+        try:
+            yield
+            assert child.poll() is None
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+
+
+def without_status(engine, project):
+    # The installed supervisor owns its registry. Leave it alone. A second
+    # manager has settings, but no packaged way to reach pools::status.
+    listing = run("docker", "exec", engine, "iii", "--no-update-check", "call", "engine::functions::list",
+                  "include_internal=true", "prefix=pools::", "--engine", ENGINE, "--no-follow", timeout=10)
+    assert not any(row["function_id"] == "pools::status" for row in json.loads(listing)["functions"])
+    wait_ready(False)
+    time.sleep(11)
+    wait_ready(False, 2)
+    unavailable()
+    result = run("docker", "exec", engine_id(project), "iii", "--no-update-check", "call",
+                 "pools::status", "--engine", ENGINE, "--no-follow", timeout=10)
+    assert json.loads(result) == {"protocol": 1, "ready": True}
+    print("Pool ready. Separate manager without pools::status, Gateway live 200, ready false 503, "
+          "device start text 503 Retry-After 5 after 11 seconds with real socket mounted")
 
 
 def panels(engine):
-    for name in ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast"):
-        payload = {"usage": {"days": 7}, "forecast": {"teamSizes": []}}.get(name, {})
-        result = run("docker", "exec", engine, "iii", "--no-update-check", "call", "gateway::team::" + name,
-                     "--json", json.dumps(payload), "--engine", ENGINE, "--no-follow", timeout=20)
-        view = json.loads(result)
-        assert isinstance(view, dict) and view and "error" not in view
-        if name == "pool":
-            assert view == {"protocol": 1, "ready": True}
-        print("Gateway team read passed through fixed read bridge", name)
+    # These contracts accept only the app. A command-line call cannot stand
+    # in for a console read. Assert the actual registrations separately.
+    names = ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast")
+    listing = run("docker", "exec", engine, "iii", "--no-update-check", "call", "engine::functions::list",
+                  "include_internal=true", "prefix=gateway::team::", "--engine", ENGINE, "--no-follow", timeout=10)
+    owned = {row["function_id"] for row in json.loads(listing)["functions"] if row.get("worker_name") == "gateway"}
+    assert {"gateway::team::" + name for name in names} <= owned
+    print("Confirmed", len(names), "team panel registrations. Reads not exercised, require the console.")
 
 
 def response(reply):
@@ -155,7 +177,6 @@ def direct(images, project, engine, target):
         target.write_text(engine_id(project))
         wait_ready(True)
         print("Verified real peer, nonready status, lost reads past freshness limit and recovery")
-        panels(engine)
     with door(images["gateway"], project, peer=10010):
         wait_ready(False)
         # Give the first successful status poll time to arrive.
@@ -163,6 +184,9 @@ def direct(images, project, engine, target):
         wait_ready(False, 2)
         unavailable()
         print("Mismatched peer refused with a working status source")
+    with door(images["gateway"], project):
+        wait_ready(True)
+        panels(engine)
 
 
 def engine_id(project):

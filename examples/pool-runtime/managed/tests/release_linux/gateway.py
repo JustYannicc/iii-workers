@@ -110,7 +110,7 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
     with database.provision(host, original, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
         fixtures.prepare(host, ca)
-        with runtime.manager(host, images) as (engine, target):
+        with runtime.manager(host, images) as (engine, target, reads):
             empty = host / "empty"
             empty.mkdir()
             with runtime.door(images["gateway"], directory=empty):
@@ -125,7 +125,7 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                 check(project, first, directory_only=True)
                 if earlier:
                     target.write_text(runtime.engine_id(project))
-                    with runtime.door(first["gateway"], project):
+                    with runtime.bridge(target), runtime.door(first["gateway"], project):
                         runtime.wait_ready(True)
                         assert runtime.request("/access/v1/device/start", b"{}", gateway_cases.headers())[0] == 200
             upgrade = tasks / "upgrade"
@@ -133,11 +133,15 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                 project, token = wait_ready(child, upgrade, log)
                 assert token > previous
                 writer = observe.verify(project, images, upgrade, 2, host / "engine", True)
-                target.write_text(runtime.engine_id(project))
-                with observe_case(failures, "direct CLI"), runtime.door(images["gateway"], project):
+                with runtime.door(images["gateway"], project):
+                    runtime.without_status(engine, project)
+                    target.write_text(runtime.engine_id(project))
+                    reads.enter_context(runtime.bridge(target))
                     runtime.wait_ready(True)
-                    gateway_cases.direct_login(host)
-                sampling.observations(writer, "complete")
+                    print("Same packaged Gateway ready only after the harness supplied fresh status")
+                    with observe_case(failures, "direct CLI"):
+                        sampling.observations(writer, "complete")
+                        gateway_cases.direct_login(host, cluster)
                 sample(candidate, upgrade, now())
                 with observe_case(failures, "writer exchanges"), gateway_cases.instrumented(images, project) as wire:
                     gateway_cases.controls(host, wire, cluster)

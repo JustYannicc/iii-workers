@@ -4,6 +4,7 @@ import http.server
 import io
 import json
 import os
+import signal
 from pathlib import Path
 import socket
 import ssl
@@ -12,8 +13,9 @@ import subprocess
 import sys
 import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
+import observe
 from build import run
 from gateway_runtime import HERE, container, door, request, response, wait_ready
 
@@ -32,10 +34,38 @@ with socket.socket(socket.AF_UNIX) as s:
     s.settimeout(155)
     s.connect('/run/managed/worker.sock')
     assert struct.unpack('iII', s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1:] == (10002, 10004)
-    s.sendall(sys.stdin.buffer.read())
+    data = sys.stdin.buffer.read()
+    s.sendall(data)
     with s.makefile('rb') as src:
-        sys.stdout.buffer.write(src.read(262145))
+        if data.startswith(b'GET /v1/responses '):
+            # A successful upgrade stays open. Collect the head, send no turn.
+            for _ in range(100):
+                line = src.readline(8192)
+                assert line
+                sys.stdout.buffer.write(line)
+                if line == b'\\r\\n':
+                    break
+        else:
+            sys.stdout.buffer.write(src.read(262145))
 """
+
+
+@contextmanager
+def identity_outage(access):
+    # Hold only this task's disposable Access process past the five-second
+    # verification deadline. Keep the pause below the supervisor grace.
+    pid = access["State"]["Pid"]
+    assert pid > 1 and access["Config"]["Entrypoint"] == ["node", "/opt/pool/worker/dist/index.js"]
+    fd = os.pidfd_open(pid)
+    try:
+        assert int(run("docker", "inspect", "-f", "{{.State.Pid}}", access["Id"], timeout=3)) == pid
+        signal.pidfd_send_signal(fd, signal.SIGSTOP)
+        try:
+            yield
+        finally:
+            signal.pidfd_send_signal(fd, signal.SIGCONT)
+    finally:
+        os.close(fd)
 
 
 class Bytes:
@@ -48,7 +78,8 @@ class Bytes:
 
 class Witness:
     """One sequential synthetic exchange at a time, never log request or response data."""
-    def __init__(self, path, client):
+    def __init__(self, path, client, access):
+        self.access = access
         self.path = path
         self.client = client
         self.fault = None
@@ -65,7 +96,7 @@ class Witness:
             if not line:
                 return  # readiness peer check
             method, path, version = line.split()
-            assert method == b"POST" and version == b"HTTP/1.1"
+            assert method in (b"GET", b"POST") and version == b"HTTP/1.1"
             fields = []
             while True:
                 field = source.readline(8192)
@@ -73,8 +104,12 @@ class Witness:
                 fields.append(field)
                 if field == b"\r\n":
                     break
-            size = int(http.client.parse_headers(io.BytesIO(b"".join(fields)))["Content-Length"])
-            assert 0 < size <= 16384
+            parsed = http.client.parse_headers(io.BytesIO(b"".join(fields)))
+            size = int(parsed.get("Content-Length", "0"))
+            if method == b"GET":
+                assert size == 0 and path in (b"/v1/models", b"/v1/responses")
+            else:
+                assert 0 < size <= 16384
             data = source.read(size)
             assert len(data) == size
         self.written += 1
@@ -85,9 +120,11 @@ class Witness:
         if self.fault == "oversize":
             stream.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 16385\r\n\r\n")
             return
-        raw = subprocess.run(["docker", "exec", "-i", self.client, "python3", "-IBS", "-c", CLIENT],
-                             input=line + b"".join(fields) + data, capture_output=True,
-                             check=True, timeout=160).stdout
+        outage = self.fault == "identity"
+        with identity_outage(self.access) if outage else nullcontext():
+            raw = subprocess.run(["docker", "exec", "-i", self.client, "python3", "-IBS", "-c", CLIENT],
+                                 input=line + b"".join(fields) + data, capture_output=True,
+                                 check=True, timeout=9 if outage else 160).stdout
         assert 0 < len(raw) <= 262144
         reply = http.client.HTTPResponse(Bytes(raw))
         reply.begin()
@@ -109,7 +146,7 @@ class Witness:
                 self.error = error
                 return
 
-    def post(self, path, data, headers, fault=None):
+    def exchange_http(self, path, data, headers, fault=None):
         if self.error:
             raise self.error
         before = self.written
@@ -131,7 +168,7 @@ class Witness:
             assert len(self.completed) == previous
         else:
             assert len(self.completed) == previous + 1 and self.completed[-1][0] == path
-            if not fault:
+            if fault != "lost":
                 assert self.completed[-1][1] == result
         return result
 
@@ -149,7 +186,7 @@ def instrumented(images, project):
         with container("--network", "none", "--user", "10003:10004", "--entrypoint", "sleep",
                        "--mount", f"type=volume,source={project}_managed-socket,target=/run/managed,readonly",
                        image, "infinity") as client:
-            witness = Witness(path, client)
+            witness = Witness(path, client, observe.processes(project)["access"])
             worker = threading.Thread(target=witness.serve, args=(listener,), daemon=True)
             worker.start()
             try:
