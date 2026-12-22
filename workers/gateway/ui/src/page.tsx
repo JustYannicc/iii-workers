@@ -37,6 +37,7 @@ import { GaugePanel } from "./team/gauge-panel.tsx";
 import { HealthPanel } from "./team/health-panel.tsx";
 import { pageFor, teamPanelsFor } from "./team/mount.ts";
 import { OperatorPage } from "./team/page.tsx";
+import { PlanningPanel } from "./team/planning-status.tsx";
 import { PoolStatus } from "./team/pool-status.tsx";
 import { ToolsPanel } from "./team/tools-panel.tsx";
 import { UsagePanel } from "./team/usage-panel.tsx";
@@ -279,6 +280,7 @@ export const GatewayPage = (props: PageRenderProps) => {
           {page === "team" ? (
             <>
               {teamPanelsFor(page).includes("pool") && <PoolStatus />}
+              {teamPanelsFor(page).includes("planning") && <PlanningPanel />}
               {teamPanelsFor(page).includes("gauges") && <GaugePanel />}
               {teamPanelsFor(page).includes("health") && <HealthPanel />}
               {teamPanelsFor(page).includes("weeks") && <WeeksPanel />}
