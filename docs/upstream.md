@@ -199,9 +199,9 @@ With SDK tracing disabled, the Node SDK can lose the caller's trace ID or change
 
 ### Reject duplicate function IDs in an interface file
 
-Status: **filed** [iii-hq/iii#2836](https://github.com/iii-hq/iii/pull/2836), open against `feat/effects`.
+Status: **filed** [iii-hq/iii#2836](https://github.com/iii-hq/iii/pull/2836), closed in favor of iii-hq/iii#2850.
 
-When two entries in `interface.json` name the same function, their order decides which effects and schemas the SDK uses. The proposed Node, Go, Python and Rust readers warn once and register functions without metadata from the invalid file.
+[iii-hq/iii#2850](https://github.com/iii-hq/iii/pull/2850) merged into `feat/effects` as `9959699f6`. In that revision, a repeated function ID invalidates the entire `interface.json` file, even when the entries are identical. The Node, Go, Python and Rust SDKs warn once and ignore the file's effects and schemas. Compose also rejects the invalid file.
 
 ### Run the Node SDK in an Electron app
 
