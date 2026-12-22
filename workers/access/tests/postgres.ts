@@ -1,13 +1,14 @@
 // PostgreSQL in memory, as the gateway's tests run it. One connection
-// exercises the real PgClient, SQL and transactions. It cannot prove
-// cross-session lock timing, a lost connection or a lost commit reply.
+// exercises the real PgClient, SQL and transactions, not cross-session locks.
 import { Duplex } from "node:stream";
 
 import { PgClient } from "@effect/sql-pg";
 import { PGlite } from "@electric-sql/pglite";
 import { Effect, Layer } from "effect";
 
-const stream = (db: PGlite) => {
+type LoseReply = (response: Buffer) => boolean;
+
+const stream = (db: PGlite, loseReply: LoseReply) => {
   let startup = true;
   const wire = new Duplex({
     read() {
@@ -27,28 +28,38 @@ const stream = (db: PGlite) => {
         done();
         return;
       }
-      wire.push(Buffer.from(db.execProtocolRawSync(chunk)));
+      const response = Buffer.from(db.execProtocolRawSync(chunk));
+      // The database executed the statement. A replacement connection can
+      // inspect the result even if PgClient never saw CommandComplete.
+      if (loseReply(response)) {
+        wire.destroy(new Error("private driver detail"));
+      } else {
+        wire.push(response);
+      }
       done();
     },
   });
   return wire;
 };
 
-export const postgres = Layer.unwrap(
-  Effect.acquireRelease(
-    Effect.promise(async () => await PGlite.create()),
-    (db) =>
-      Effect.promise(async () => {
-        await db.close();
-      })
-  ).pipe(
-    Effect.map((db) =>
-      PgClient.layer({
-        stream: () => stream(db),
-        ssl: false,
-        minConnections: 1,
-        maxConnections: 1,
-      })
+export const postgresWithLoss = (loseReply: LoseReply) =>
+  Layer.unwrap(
+    Effect.acquireRelease(
+      Effect.promise(async () => await PGlite.create()),
+      (db) =>
+        Effect.promise(async () => {
+          await db.close();
+        })
+    ).pipe(
+      Effect.map((db) =>
+        PgClient.layer({
+          stream: () => stream(db, loseReply),
+          ssl: false,
+          minConnections: 1,
+          maxConnections: 1,
+        })
+      )
     )
-  )
-);
+  );
+
+export const postgres = postgresWithLoss(() => false);

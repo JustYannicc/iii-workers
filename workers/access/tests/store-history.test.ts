@@ -125,6 +125,19 @@ interface Fault {
 
 const faults: Fault[] = [
   {
+    name: "the database suppresses the update",
+    arrange: () =>
+      Effect.gen(function* suppress() {
+        yield* sqlStep(
+          "CREATE FUNCTION suppress() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$"
+        );
+        yield* sqlStep(
+          "CREATE TRIGGER suppress BEFORE UPDATE ON access_directory FOR EACH ROW EXECUTE FUNCTION suppress()"
+        );
+      }),
+    restore: sqlStep("DROP TRIGGER suppress ON access_directory"),
+  },
+  {
     name: "a later statement fails",
     arrange: () =>
       sqlStep(
@@ -166,9 +179,8 @@ for (const fault of faults) {
         return { before, failure, after, again };
       })
     );
-    // The caller's answer stays as it was: the outcome is not known.
-    assert.equal(outcome.failure.status, 500);
-    assert.equal(outcome.failure.code, "outcome_unknown");
+    assert.equal(outcome.failure.status, 503);
+    assert.equal(outcome.failure.code, "unavailable");
     assert.deepEqual(outcome.after, outcome.before);
     assert.deepEqual(outcome.again, outcome.before);
   });
