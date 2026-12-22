@@ -377,7 +377,10 @@ test("a call asking for more pages than the setting allows sends nothing, and on
       );
       if (result._tag === "Failure" && result.failure instanceof TooManyPages) {
         assert.equal(result.failure.most, 3);
-        assert.match(result.failure.how, /narrow the query/u);
+        assert.match(
+          result.failure.how,
+          /at most `most` results; to find others, change the query/u
+        );
         assert.match(result.failure.how, /split `urls`/u);
       }
     }

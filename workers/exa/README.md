@@ -81,7 +81,7 @@ Turning one link into text is `web::fetch`'s job, with the [reader](https://gith
 
 | Failure | Means | What helps |
 | --- | --- | --- |
-| `TooManyPages` | The call asks for more pages than `pagesMost` allows. Nothing was sent or spent | For a search, ask for fewer results or narrow the query. For pages to read, split `urls` into several calls. Or raise the setting |
+| `TooManyPages` | The call asks for more pages than `pagesMost` allows. Nothing was sent or spent | For a search, ask for fewer results, and change the query if they are not the right ones. For pages to read, split `urls` into several calls. Or raise the setting |
 | `AccountNotFound` | No Exa account exists under that name, or there is no default | Check the account name or add the account in Connections |
 | `SignInRequired` | Exa refused the key, or the key is unavailable | Check the reason on that account in Connections and replace the key there if needed |
 | `ServiceUnavailable` | Exa or connect could not be reached, or Exa took longer than connect waits (30 seconds), as a `deep` search can | Try again later, or a lighter search type |

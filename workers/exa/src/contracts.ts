@@ -27,7 +27,7 @@ export class TooManyPages extends Schema.TaggedError<TooManyPages>()(
     asked: Schema.Int,
     // A caller gets a failure's fields and not its message, so what to do is a field.
     how: Schema.tag(
-      "A search: ask for at most `most` results or narrow the query, since repeating it brings the same ones. Pages to read: split `urls` into calls of at most `most` each."
+      "A search: ask for at most `most` results; to find others, change the query, since repeating a search brings the same ones. Pages to read: split `urls` into calls of at most `most` each."
     ),
     most: Schema.Int,
   }
