@@ -145,3 +145,68 @@ test("Connections keeps a saved account on Connected through Stop waiting and ex
     assert.match(list()?.textContent ?? "", /Needs sign-in/u);
   });
 });
+
+test("Reopen keeps the explicit Reconnect choice when the account still needs sign-in", async () => {
+  const reply = answers([]);
+  const starts: unknown[] = [];
+  const row = service(site, "Network", "web");
+  const client = fakeConsole((id, payload) => {
+    switch (id) {
+      case "connect::mcp-accounts::list": {
+        return { services: [] };
+      }
+      case "connect::services::list": {
+        return { services: [{ ...row, accounts: ["home"] }] };
+      }
+      case "connect::accounts::list": {
+        return {
+          accounts: [
+            {
+              ...key,
+              connected_at: checked,
+              default: true,
+              identity: { id: "network:home", name: "home" },
+              labels: [],
+              named: true,
+              scopes: [],
+              services: [site],
+              sign_in_url: row.sign_in_url,
+              status: "needs_sign_in",
+            },
+          ],
+        };
+      }
+      case "connect::accounts::web-sign-in": {
+        starts.push(payload);
+        const tab = `try-${starts.length}`;
+        return { account: key.account, attempt: tab, tab, state: "signing_in" };
+      }
+      case "connect::accounts::attempt": {
+        return starts.length === 1
+          ? {
+              service: site,
+              state: "failed",
+              reason: {
+                key: "web-accounts.reason.signed-out",
+                text: "Signed out",
+              },
+            }
+          : { service: site, state: "waiting" };
+      }
+      default: {
+        return reply(id, payload);
+      }
+    }
+  });
+  const page = await mountConnections(client, { panels: true });
+  searchList(page.container).find("Network");
+  await page.press("Sign in again for home at Network");
+  const label = "Reopen the sign-in for home at Network";
+  await vi.waitFor(() => {
+    assert.equal(page.button(label).disabled, false);
+  });
+  await page.press(label);
+  const expected = { ...key, again: true };
+  assert.deepEqual(starts, [expected, expected]);
+  assert.equal(page.button("Continue the Network sign-in").disabled, false);
+});

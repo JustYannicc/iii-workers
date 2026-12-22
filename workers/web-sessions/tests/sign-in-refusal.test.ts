@@ -7,13 +7,15 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  changed,
   check,
   listAccounts,
   register,
   run,
   signIn,
 } from "../src/contracts.ts";
-import { saveAccount } from "../src/records.ts";
+import { newAttempt, saveAccount } from "../src/records.ts";
+import { beginSignIn, putBack } from "../src/sign-in-attempt.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness } from "./harness.ts";
 import { describeStandIn } from "./stand-in/site.ts";
@@ -89,4 +91,41 @@ test("a check recovers a sign-in an earlier worker left without an attempt", asy
   assert.equal(checked.state, "needs_person");
   assert.equal(checked.why, "never_signed_in");
   assert.equal(h.browser.opened.count, 0);
+});
+
+test("restoring a refused reconnect announces the saved state even when its tab finished first", async () => {
+  const changes: unknown[] = [];
+  const h = harness({
+    onCall: ({ functionId, payload }) => {
+      if (functionId === changed.id) {
+        changes.push(payload);
+      }
+    },
+  });
+  const saved = {
+    ...who,
+    state: "connected" as const,
+    checked_at: "2026-01-01T00:00:00Z",
+  };
+  const result = await h.run(
+    Effect.gen(function* refused() {
+      yield* call(register, site);
+      yield* saveAccount(saved);
+      const { attempt, finished } = newAttempt();
+      const { before, rec } = yield* beginSignIn(
+        site,
+        who.account,
+        true,
+        undefined,
+        attempt
+      );
+      // The detached tab can finish while the refused start awaits the store.
+      yield* finished;
+      yield* putBack(rec, before, undefined);
+      return yield* call(listAccounts, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.accounts, [saved]);
+  assert.deepEqual(changes, [saved, { ...saved, state: "signing_in" }, saved]);
 });
