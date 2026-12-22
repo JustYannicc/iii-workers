@@ -164,6 +164,15 @@ const sameOrigin = (actual: string, expected: string): boolean => {
   }
 };
 
+// Opening the app before its token is in place can send the tab straight to sign-in.
+// A missing or redirected robots.txt may leave the browser on an error page or another host.
+const storagePage = (tab: Tab, origin: string) =>
+  tab.go(`${origin}/robots.txt`).pipe(
+    Effect.andThen(tab.probe({})),
+    Effect.map((seen) => sameOrigin(seen.origin, origin)),
+    Effect.catchTag("BrowserFailed", () => Effect.succeed(false))
+  );
+
 /** Puts the saved session into a fresh tab: cookies first, then each origin's two stores. */
 export const restore = <E, R>(
   tab: Tab,
@@ -189,14 +198,17 @@ export const restore = <E, R>(
         continue;
       }
       yield* take;
-      yield* tab.go(`${origin}/`);
-      const landed = yield* tab.probe({});
-      if (!sameOrigin(landed.origin, origin)) {
-        return yield* new NotAllowed({
-          reason:
-            "restoring the session stopped: the page went to another origin",
-          site: site.id,
-        });
+      if (!(yield* storagePage(tab, origin))) {
+        yield* take;
+        yield* tab.go(`${origin}/`);
+        const landed = yield* tab.probe({});
+        if (!sameOrigin(landed.origin, origin)) {
+          return yield* new NotAllowed({
+            reason:
+              "restoring the session stopped: the page went to another origin",
+            site: site.id,
+          });
+        }
       }
       // The write checks the origin again in the page itself: a page that moved on after the check
       // above gets nothing.

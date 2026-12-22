@@ -477,6 +477,12 @@ export const runSteps = (
       tab,
       take: pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs),
     };
+    // A first DOM step needs the app. A JSON step only needs its origin.
+    const [start] = steps;
+    if (start !== undefined && start.do !== "go" && start.do !== "json") {
+      yield* stillOnSite(r);
+      yield* go(r, { do: "go", path: "/" });
+    }
     const [commit] = commitsAt(steps);
     const acting: Acting = { acted: false, steps: [] };
     // A preview without an approval stops the run before its committing step, after every

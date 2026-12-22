@@ -112,6 +112,8 @@ Upgrade web-sessions before starting a site worker that needs contract 4 because
 
 ## Steps
 
+The tab restores cookies first. For each origin with saved localStorage or sessionStorage, it opens `/robots.txt` so the app can start with its token already in place. If the page fails to load or leaves the origin, the tab takes another turn and tries `/`. Both the page check and the write itself must confirm the origin. Start a run with `go` to choose the page. A run that starts by interacting with a restored page without `go` opens the site's home under the same path and pace rules.
+
 | Step | Does |
 | --- | --- |
 | `{ do: "go", path }` | Loads a page of the site, at the account's pace |
