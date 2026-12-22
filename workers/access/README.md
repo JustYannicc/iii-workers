@@ -102,6 +102,10 @@ Call `verdict({ value: Redacted.make(key) }, signal)` on the verified request pa
 
 Access does not retry writes. A lost database acknowledgement can leave an operation committed. On HTTP 500 with `outcome_unknown`, check key metadata and the audit record before repeating a change. For SCIM, read the resource again first.
 
+For a SCIM edit or credential change, Access can report a refusal when the transaction body failed and rolled back or PostgreSQL explicitly rejected the commit. An acknowledged commit can preserve the original reply if only local cleanup failed. A timeout, cancellation or lost commit reply still leaves the caller without confirmation. A refused session write can still spend a device handle or administrator code. Start a fresh sign-in and never resubmit the code. Check the private audit for a possibly issued session. The key list excludes sessions.
+
+Only trust a refusal from the operation that made the decision. A generic HTTP 503 cannot establish what happened to a submitted write. The private client still treats an unexpected reply after sending a revocation or a tools claim as unconfirmed. Never replay a drained batch.
+
 This worker targets small directories. One locked PostgreSQL row serializes changes and verification. It stores directory data, random key digests and rate counters. The separate `access_audit` table records actor, action, target and time for directory changes, issuance, rotation, key listing, revocation and policy changes. Restrict both tables to trusted operators.
 
 Ledger calls `access::enrollment::daily` through the `dailyEnrollment` contract from `access/contracts`. Access uses its own PostgreSQL role. Ledger needs no table grants. The lower-level `enrollment({from,to})` query in `access/queries` returns raw change intervals without suppression. Keep it private.
