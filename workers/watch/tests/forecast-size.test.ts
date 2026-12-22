@@ -6,6 +6,7 @@ import { call, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { forecastLive } from "../src/capacity-forecast.ts";
+import type { ReadForecast } from "../src/capacity-forecast.ts";
 import { forecast } from "../src/contracts.ts";
 import { WatchUnavailable } from "../src/failure.ts";
 import { forecastLimit } from "../src/forecast-size.ts";
@@ -21,9 +22,10 @@ const fixture = (windows: number, caller = "gateway") => {
     }
     return forecastLimit(windows);
   });
-  const read = () =>
+  const read: ReadForecast<never> = ({ admittedMax }) =>
     Effect.sync(() => {
       work.reads += 1;
+      assert.equal(admittedMax, forecastLimit(windows) ?? 1000);
       return { asOf: null, enrolled: null, stages: [] };
     });
   const layer = serve(forecastLive(read, undefined, slot, size)).pipe(

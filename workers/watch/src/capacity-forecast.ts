@@ -36,9 +36,14 @@ export const EXACT_FIGURES = false;
 // Deadline for one read, inside the page's 25 seconds.
 const DEADLINE: Duration.Input = "20 seconds";
 
-export type ReadForecast<R> = (input: {
+export interface ForecastRequest {
   readonly teamSizes: readonly number[];
-}) => Effect.Effect<Projection, WatchUnavailable, R>;
+  readonly admittedMax?: number;
+}
+
+export type ReadForecast<R> = (
+  input: ForecastRequest
+) => Effect.Effect<Projection, WatchUnavailable, R>;
 
 const unavailable = () =>
   new ForecastUnavailable({ message: "Capacity forecast unavailable" });
@@ -140,17 +145,17 @@ export const forecastLive = <R = never, Size = never>(
           message: "The addition exceeds this pool's forecast limit",
         });
       }
+      const maximum = maxAdded ?? maxStageSize;
       const answer = yield* slot.page(
-        Effect.suspend(() => read({ teamSizes })).pipe(
-          Effect.flatMap(published),
-          Effect.mapError(unavailable)
-        ),
+        Effect.suspend(() =>
+          read({ teamSizes, ...(size && { admittedMax: maximum }) })
+        ).pipe(Effect.flatMap(published), Effect.mapError(unavailable)),
         new ForecastBusy({
           message: "A capacity forecast is already being read",
         })
       );
       return size
-        ? ({ ...answer, maxAdded: maxAdded ?? maxStageSize } satisfies Forecast)
+        ? ({ ...answer, maxAdded: maximum } satisfies Forecast)
         : answer;
     });
   return implement(forecast, ({ teamSizes }) =>

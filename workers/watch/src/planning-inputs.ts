@@ -1,9 +1,12 @@
 import { planningEnrollment } from "access/queries";
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { maxStageSize } from "health-contract/forecast-view";
 import { operations } from "ledger/queries";
 
 import { providersOf } from "./capture-format.ts";
+import { WatchUnavailable } from "./failure.ts";
+import { forecastLimitAt } from "./forecast-size.ts";
 import { quarter } from "./page-quarters.ts";
 import { readPolicy } from "./policy.ts";
 import { planningReadings, PlanTooLarge } from "./stored-reading.ts";
@@ -51,9 +54,19 @@ const readerDeadline = Effect.timeoutOrElse({
 
 // Must run as one repeatable-read transaction. No pages or estimates
 // from a previous read survive an error or a change of generation.
-export const planningEvidence = (cutoff?: number) =>
+export const planningEvidence = (cutoff?: number, admittedMax?: number) =>
   Effect.gen(function* readPlanningEvidence() {
     const now = cutoff ?? (yield* Clock.currentTimeMillis);
+    // Inventory can change while the page thread starts. Verify its tier
+    // inside this same snapshot before loading or replaying any history.
+    if (admittedMax !== undefined) {
+      const current = yield* forecastLimitAt(now);
+      if ((current ?? maxStageSize) !== admittedMax) {
+        return yield* new WatchUnavailable({
+          message: "Forecast limit changed",
+        });
+      }
+    }
     const to = Math.floor(now / quarter) * quarter;
     const from = to - horizon;
     yield* checkSizes(from, to, now);

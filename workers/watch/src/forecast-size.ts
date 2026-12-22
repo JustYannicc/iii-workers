@@ -38,31 +38,35 @@ export const forecastWindows = (sample: typeof RecordedMinute.Type) => {
 const unavailable = () =>
   new WatchUnavailable({ message: "Forecast size unavailable" });
 
-export const readForecastLimit = Effect.gen(function* latestSize() {
-  const now = yield* Clock.currentTimeMillis;
-  const sql = yield* SqlClient.SqlClient;
-  const names = yield* aliases;
-  const fits = sql`octet_length(payload)::bigint + octet_length(proof) <= ${captureBytes}`;
-  const [row] = yield* sql<{
-    at_ms: string;
-    payload: string | null;
-    proof: string | null;
-  }>`SELECT at_ms, CASE WHEN ${fits} THEN payload END AS payload,
+export const forecastLimitAt = (now: number) =>
+  Effect.gen(function* latestSize() {
+    const sql = yield* SqlClient.SqlClient;
+    const names = yield* aliases;
+    const fits = sql`octet_length(payload)::bigint + octet_length(proof) <= ${captureBytes}`;
+    const [row] = yield* sql<{
+      at_ms: string;
+      payload: string | null;
+      proof: string | null;
+    }>`SELECT at_ms, CASE WHEN ${fits} THEN payload END AS payload,
         CASE WHEN ${fits} THEN proof END AS proof
       FROM watch_readings WHERE at_ms <= ${now}
       ORDER BY at_ms DESC LIMIT 1`;
-  if (!row) {
-    return forecastLimit(0);
-  }
-  const { at_ms, payload, proof } = row;
-  if (payload === null || proof === null) {
-    return yield* unavailable();
-  }
-  return yield* Effect.try({
-    try: () =>
-      forecastLimit(
-        forecastWindows(verifyReading(names, { at_ms, payload, proof }))
-      ),
-    catch: unavailable,
-  });
-}).pipe(privateSql, Effect.mapError(unavailable));
+    if (!row) {
+      return forecastLimit(0);
+    }
+    const { at_ms, payload, proof } = row;
+    if (payload === null || proof === null) {
+      return yield* unavailable();
+    }
+    return yield* Effect.try({
+      try: () =>
+        forecastLimit(
+          forecastWindows(verifyReading(names, { at_ms, payload, proof }))
+        ),
+      catch: unavailable,
+    });
+  }).pipe(privateSql, Effect.mapError(unavailable));
+
+export const readForecastLimit = Clock.currentTimeMillis.pipe(
+  Effect.flatMap(forecastLimitAt)
+);

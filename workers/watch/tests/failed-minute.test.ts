@@ -8,8 +8,10 @@ import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
 import { initialize as initializeLedger } from "ledger/ingest";
 import { afterAll, onTestFinished, test } from "vitest";
 
-import { initializeHistory } from "../src/aliases.ts";
+import { aliases, initializeHistory } from "../src/aliases.ts";
+import { encodeCapture } from "../src/capture-layout.ts";
 import { capture, captureUnavailable, readings } from "../src/collector.ts";
+import { readForecastLimit } from "../src/forecast-size.ts";
 import { setup } from "../src/monitor.ts";
 import {
   plan,
@@ -17,6 +19,8 @@ import {
   readProject,
   readStatus,
 } from "../src/queries.ts";
+import { ranks } from "../src/reading-order.ts";
+import { route } from "./claude-data.ts";
 import {
   at,
   captureMinute,
@@ -175,17 +179,54 @@ test("an explicitly empty inventory is never a failed read or a measured success
   });
 });
 
+const planningTables = Effect.gen(function* planningTables() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* initializeLedger;
+  yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
+  yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
+  yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
+});
+
+const recordInventory = (time: number, count: number) =>
+  Effect.gen(function* record() {
+    const sql = yield* SqlClient.SqlClient;
+    const names = yield* aliases;
+    const routes = Array.from({ length: Math.ceil(count / 6) }, (_, i) =>
+      route(
+        time,
+        Array.from({ length: Math.min(6, count - i * 6) }, () => 0),
+        `account-${i}`,
+        "opus",
+        at(0)
+      )
+    );
+    const payload = encodeCapture({ at: time, regular: true, routes });
+    const proof = names.order.seal(time, payload, ranks(routes));
+    yield* sql`INSERT INTO watch_readings(at_ms,payload,proof) VALUES (${time},${payload},${proof})`;
+  });
+
+test("a 68-window admission cannot project against a new 94-window snapshot", async () => {
+  const { run } = await fixture();
+  await run(planningTables);
+  await run(recordInventory(at(0), 68));
+  const admittedMax = await run(timed(at(0), readForecastLimit));
+  assert.equal(admittedMax, 20);
+  await run(recordInventory(at(1), 94));
+  const current = await run(timed(at(1), readForecastLimit));
+  assert.equal(current, 8);
+  const failure = await run(
+    timed(at(1), Effect.flip(readProject({ teamSizes: [20], admittedMax })))
+  );
+  assert.equal(failure._tag, "WatchUnavailable");
+  const valid = await run(
+    timed(at(1), readProject({ teamSizes: [8], admittedMax: current }))
+  );
+  assert.equal(valid.asOf, at(1));
+});
+
 test("budget and reserve use the same capture as a delayed check, while the public projection keeps the failure", async () => {
   const { good, fail, check, run } = await fixture();
-  await run(
-    Effect.gen(function* planningTables() {
-      const sql = yield* SqlClient.SqlClient;
-      yield* initializeLedger;
-      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
-      yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
-      yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
-    })
-  );
+  await run(planningTables);
   await good(0);
   await fail(1);
   await check(75_000);
