@@ -106,7 +106,12 @@ The SDK has no structured reset time. When its error includes the documented ret
 
 ## Items left behind
 
-An item can stay in the vault with no secret pointing at it: `secrets` or this worker stopped abruptly while a new item was being made, or `secrets` gave up waiting for it. The worker is not told that its caller has gone, so it logs such a create as done. This can happen as a service account too. After a stop like that, run `iii call onepassword::items`: it lists every item of this worker's that no current secret references. Delete one in 1Password only once you know that no write is still under way ([Items](#items)).
+An item can stay in the vault with no secret pointing at it:
+
+- `secrets` or this worker stopped abruptly while a new item was being made, or `secrets` gave up waiting for it. The worker is not told that its caller has gone, so it logs such a create as done.
+- The item of a rotated or deleted secret could not be removed, for example during a rate limit.
+
+Both can happen as a service account and through a Connect server. `iii call onepassword::items` shows candidates: this worker's items in the configured vault that no current secret of this installation references. Being listed does not prove that an item is unused. Another installation or namespace that keeps its secrets in the same vault has its live items listed here too, and a write may still be under way. Find out what an item belongs to before you remove it. Items in a vault set earlier are not shown; [Items](#items) says what else can be missing.
 
 ## Items
 
