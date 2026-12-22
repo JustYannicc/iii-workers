@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Deferred, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import { accountAttemptLive, Attempts, attemptsLive } from "../src/attempts.ts";
@@ -10,8 +11,8 @@ import { deviceStart, deviceState, isCenter } from "../src/contracts.ts";
 import { startDeviceSignIn } from "../src/device-route.ts";
 import { nameOf, say } from "../src/said.ts";
 import { expectWaiting, posted } from "./attempt-checks.ts";
-import { begin, service, setup } from "./device-world.ts";
-import { PUBLIC_URL } from "./harness.ts";
+import { begin, service, settled, setup } from "./device-world.ts";
+import { inScope, PUBLIC_URL } from "./harness.ts";
 
 const deadline = 600_000;
 const resultWindow = 600_000;
@@ -110,4 +111,40 @@ test("a late first read counts from code expiry even when the code page lasts lo
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))))
   );
   assert.equal(stand.polls, 0);
+});
+
+test("an account approved in the code's last second is saved, however long the save takes past it", async () => {
+  const saving = Effect.runSync(Deferred.make<true>());
+  const release = Effect.runSync(Deferred.make<true>());
+  const { layer, register, stand } = await setup(
+    service,
+    10,
+    ({ functionId, payload }, proceed) =>
+      functionId === stateSwap.id && inScope("connect.accounts")(payload)
+        ? Deferred.succeed(saving, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(proceed)
+          )
+        : proceed
+  );
+  stand.intervalSeconds = 599;
+  stand.answer = "approve";
+  await Effect.runPromise(
+    Effect.gen(function* lastSecond() {
+      yield* register;
+      const { attempt } = yield* call(deviceStart, begin);
+      yield* TestClock.adjust(deadline - 1000);
+      yield* Deferred.await(saving);
+      // The code runs out while the account is being saved.
+      yield* TestClock.adjust(2000);
+      yield* expectWaiting(attempt, service);
+      const during = yield* call(deviceState, { attempt, service });
+      assert.equal(during.state, "waiting");
+      yield* Deferred.succeed(release, true);
+      const last = yield* settled(attempt);
+      assert.equal(last.state, "connected", JSON.stringify(last));
+      const page = yield* accountAttemptLive.handler({ attempt });
+      assert.equal(page.state, "done", JSON.stringify(page));
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))))
+  );
 });

@@ -9,13 +9,18 @@ import { registerServiceLive } from "../src/services.ts";
 import { as } from "./amazon-world.ts";
 import { describeAws, startAwsStandIn } from "./aws-stand-in.ts";
 import { makeWorld } from "./harness.ts";
+import type { Intercept } from "./harness.ts";
 
 export const service = "aws";
 export const site = "https://example.eu-west-1.portal.amazonaws.com";
 export const classic = "https://example.awsapps.com/start";
 export const begin = { service, site };
 
-export const setup = async (worker?: string, signInMinutes = 10) => {
+export const setup = async (
+  worker?: string,
+  signInMinutes = 10,
+  intercept?: Intercept
+) => {
   const stand = await startAwsStandIn();
   onTestFinished(stand.close);
   const events: WideEvent[] = [];
@@ -27,7 +32,8 @@ export const setup = async (worker?: string, signInMinutes = 10) => {
     },
   };
   const world = makeWorld(
-    worker === undefined ? options : { ...options, caller: { worker } }
+    worker === undefined ? options : { ...options, caller: { worker } },
+    intercept
   );
   const aws = describeAws(stand);
   const register = registerServiceLive.handler(aws).pipe(as(service));

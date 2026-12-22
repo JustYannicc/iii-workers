@@ -31,6 +31,8 @@ interface Entry {
 
 export interface Progress {
   readonly id: string;
+  /** The person approved in time: saving the account may now outlast the code. */
+  readonly approved: Effect.Effect<void>;
   readonly done: (account: string) => Effect.Effect<void>;
   readonly failed: (reason: Said, redirectUri?: string) => Effect.Effect<void>;
 }
@@ -84,6 +86,11 @@ const progress = (id: string, entry: Entry): Progress => {
     });
   return {
     id,
+    approved: Effect.gen(function* approved() {
+      if (entry.status.state === "waiting") {
+        entry.until = (yield* Clock.currentTimeMillis) + TEN_MINUTES;
+      }
+    }),
     done: (account) => end({ account, service, state: "done" }),
     failed: (reason, redirectUri) => {
       const status = failure(service, reason);
