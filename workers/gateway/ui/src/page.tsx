@@ -27,6 +27,7 @@ import { bringIntoView, useAnnouncer } from "./focus.ts";
 import type { Announce } from "./focus.ts";
 import { providerName, whenText } from "./format.ts";
 import { Freshness } from "./freshness.tsx";
+import { PersonalBars } from "./pool/live-bars.tsx";
 import { SummaryOverview } from "./pool/summary-view.tsx";
 import { visibleAccounts } from "./pool/visible-accounts.ts";
 import { AddAccount } from "./sign-in-panel.tsx";
@@ -43,6 +44,7 @@ import { PoolStatus } from "./team/pool-status.tsx";
 import { ToolsPanel } from "./team/tools-panel.tsx";
 import { UsagePanel } from "./team/usage-panel.tsx";
 import type { AccountList, BalanceExplain, SignInProvider } from "./types.ts";
+import { weeklyReservePercent } from "./verdict.ts";
 
 const readError = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
   AsyncResult.isFailure(result)
@@ -212,6 +214,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
             />
           )}
           <SummaryOverview
+            live={<PersonalBars reserve={weeklyReservePercent(view ?? {})} />}
             accountsCurrent={accountsCurrent}
             state={usage.state}
             controls={{ range, by, metric, onRange, onBy, onMetric }}

@@ -1,4 +1,5 @@
 import { uiClasses } from "@iii-dev/console-ui";
+import type { ReactNode } from "react";
 
 import { Button } from "./controls.tsx";
 import { EnoughAccounts } from "./enough-accounts-view.tsx";
@@ -23,6 +24,7 @@ const availableSummary = (summary: SummaryState["summary"] | undefined) =>
   summary?.ok === true ? summary.value : undefined;
 
 export const SummaryOverview = function SummaryOverview({
+  live,
   accountsCurrent,
   state,
   shownBy,
@@ -39,6 +41,7 @@ export const SummaryOverview = function SummaryOverview({
   readError,
   showIncidents,
 }: {
+  live?: ReactNode;
   accountsCurrent: boolean;
   state: SummaryState | undefined;
   shownBy: Breakdown;
@@ -105,6 +108,7 @@ export const SummaryOverview = function SummaryOverview({
           No history imported yet
         </output>
       )}
+      {live}
       {view && (
         <WeeklyGauges
           current={accountsCurrent}

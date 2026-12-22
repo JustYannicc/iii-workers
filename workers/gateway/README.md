@@ -199,6 +199,10 @@ On a team Gateway the overview reads `gateway::team::gauges {}` for [projected s
 
 ### Limits
 
+On the personal Models overview, **Left right now** shows each reported five-hour session, week and model week. Each segment is one subscription. Green is above the reserve, orange is at or below it, and a red outline means empty. A striped segment has no usable reading. A plain outline means the window reset and the next reading has yet to arrive. Readings at least an hour old are dimmed and show their age.
+
+The percentage averages the subscriptions with readings, counting each equally. A partial row shows how many it covers. Disabled and signed-out accounts are excluded. Hover, focus or tap a row for the earliest reset, the percentage points it would restore at current use, and a marker for the average share of time left. Simultaneous resets count together. The visible page rereads the proxy’s account list every minute. This never asks a provider for a fresh reading.
+
 `limits` is what the vendor said on the last answer the account gave, as the proxy recorded it (`quota.signals` in its account list), read into windows:
 
 | Field | Meaning |
