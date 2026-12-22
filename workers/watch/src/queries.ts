@@ -2,6 +2,7 @@ import { Clock, Effect, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { ForecastRequest } from "./capacity-forecast.ts";
 import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
@@ -141,7 +142,7 @@ export interface PlanningCutoff {
 }
 
 const prepare = (
-  input: ProjectInput,
+  input: ForecastRequest,
   view: View | "gauges",
   cutoffForTick?: PlanningCutoff
 ) =>
@@ -154,7 +155,9 @@ const prepare = (
       roster,
       counters,
       history: recorded,
-    } = yield* snapshot(planningEvidence(cutoffForTick?.through));
+    } = yield* snapshot(
+      planningEvidence(cutoffForTick?.through, input.admittedMax)
+    );
     // A failed regular capture hides the gauge even when the monitor
     // can still use the preceding minute. Extra samples only aid replay.
     const gauge = view === "gauges";
@@ -221,7 +224,7 @@ export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
 );
 
 const buildPlan = (
-  input: ProjectInput,
+  input: ForecastRequest,
   view: View | "forecast",
   cutoff?: PlanningCutoff
 ) =>
@@ -270,7 +273,7 @@ export const plan = (
   cutoff?: PlanningCutoff
 ) => buildPlan(input, view, cutoff);
 
-export const readProject = (input: ProjectInput) =>
+export const readProject = (input: ForecastRequest) =>
   buildPlan(input, "forecast").pipe(
     Effect.map((row) => row.projection),
     privateSql,
