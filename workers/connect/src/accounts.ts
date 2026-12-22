@@ -1275,6 +1275,42 @@ export const updateAccount = (
 export const forgetAccount = (record: AccountRecord) =>
   accounts.remove(keyOf(record.service, record.account));
 
+/** A suite's accounts, the one connected first at the front. */
+const oldestFirst = (service: string) =>
+  accountsOf(service).pipe(
+    Effect.map((records) =>
+      records.toSorted((a, b) => a.connected_at.localeCompare(b.connected_at))
+    )
+  );
+
+/**
+ * Stores the oldest account as the default of a suite that has none, or whose default is gone, so
+ * that adding another account changes nothing of which one its copies follow.
+ */
+export const settleDefault = Effect.fnUntraced(function* settleDefault(
+  service: string
+) {
+  const chosen = yield* chosenDefault(service);
+  const records = yield* oldestFirst(service);
+  const [oldest] = records;
+  if (
+    oldest === undefined ||
+    records.some(({ account }) => Option.contains(chosen, account))
+  ) {
+    return;
+  }
+  if (Option.isNone(chosen)) {
+    yield* defaults.create(service, { account: oldest.account, service });
+    return;
+  }
+  // Only over the default that was read: another the person chose meanwhile stays.
+  yield* defaults.modify(service, (stored) =>
+    stored.account === chosen.value
+      ? Option.some({ ...stored, account: oldest.account })
+      : Option.none()
+  );
+});
+
 /** Only suites with a copy that follows the default promote another account. */
 export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
   record: AccountRecord,
@@ -1282,11 +1318,7 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
 ) {
   yield* accounts.remove(keyOf(record.service, record.account));
   const [oldest] =
-    promoteOldest === true
-      ? (yield* accountsOf(record.service)).toSorted((a, b) =>
-          a.connected_at.localeCompare(b.connected_at)
-        )
-      : [];
+    promoteOldest === true ? yield* oldestFirst(record.service) : [];
   // Only while it is still the default: another the person chose meanwhile stays.
   const wasDefault = (chosen: { readonly account: string }) =>
     chosen.account === record.account;

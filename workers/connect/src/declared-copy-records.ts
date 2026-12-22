@@ -2,6 +2,7 @@
 // wrote, by its key. Shared by the copies (declared-copies.ts) and the deliveries handed to a
 // declaration (declared-deliveries.ts).
 import { Schema } from "effect";
+import type { Types } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import { credentialOf } from "./credential-parts.ts";
@@ -36,6 +37,8 @@ const Value = Schema.Struct({
     Schema.Struct({
       account_id: Schema.optionalKey(Schema.String),
       grant: Schema.String,
+      /** The renewal its token came from. A key has none. */
+      renewed_at: Schema.optionalKey(Schema.String),
     })
   ),
   secret: Schema.String,
@@ -112,39 +115,53 @@ export const allowCovers = (
   allowed.secret === name &&
   readers.every((reader) => reader === allowed.reader);
 
-/** Whose credential a value is, kept with it: never the credential itself. */
+/** Whose credential a value is, and from which renewal: never the credential itself. */
 export const holderOf = (
   record: AccountRecord
 ): NonNullable<Copy["holder"]> => {
-  const grant = grantOf(record);
-  return record.account_id === undefined
-    ? { grant }
-    : { account_id: record.account_id, grant };
+  const holder: Types.Mutable<NonNullable<Copy["holder"]>> = {
+    grant: grantOf(record),
+  };
+  if (record.account_id !== undefined) {
+    holder.account_id = record.account_id;
+  }
+  if (record.renewed_at !== undefined) {
+    holder.renewed_at = record.renewed_at;
+  }
+  return holder;
 };
+
+export const sameHolder = (a: Copy["holder"], b: Copy["holder"]) =>
+  a?.account_id === b?.account_id &&
+  a?.grant === b?.grant &&
+  a?.renewed_at === b?.renewed_at;
 
 /** What of an account's record tells it from another that had its name. */
 type Known = Pick<AccountRecord, "account" | "account_id" | "connected_at">;
 
 /**
- * Whether a value was written for this very account, not for another that had its name. A value
- * recorded without an account id is this account's when it was written since the account was made.
+ * Whether a value was written for this very account, whatever it is called now, and not for
+ * another that had its name. A value recorded without an account id is this account's when it was written since the account was made.
  */
 export const isFor = (
   value: Pick<Written, "account" | "at" | "holder">,
   record: Known
 ) =>
-  value.account === record.account &&
-  (value.holder?.account_id === undefined
-    ? value.at >= record.connected_at
-    : value.holder.account_id === record.account_id);
+  value.holder?.account_id === undefined
+    ? value.account === record.account && value.at >= record.connected_at
+    : value.holder.account_id === record.account_id;
 
-/** Whether a value is of the sign-in or key this account holds now. */
-export const holdsFor = (
-  value: Pick<Written, "account" | "at" | "holder">,
-  record: CredentialParts & Known
+/**
+ * Whether a copy's record is this account's, under the name it had then: a rename changes nothing
+ * a person decided about it.
+ */
+export const isOf = (
+  copy: Pick<Written, "account" | "holder">,
+  record: Pick<AccountRecord, "account" | "account_id">
 ) =>
-  isFor(value, record) &&
-  (value.holder === undefined || value.holder.grant === grantOf(record));
+  copy.holder?.account_id === undefined
+    ? copy.account === record.account
+    : copy.holder.account_id === record.account_id;
 
 /** Every copy left under a name the declaration moved away from, in either form. */
 export const leftOf = (copy: Copy): readonly Leftover[] => [

@@ -7,6 +7,7 @@ import type { Service } from "./contracts.ts";
 import {
   allowCovers,
   copies,
+  isOf,
   nameFor,
   sameReaders,
 } from "./declared-copy-records.ts";
@@ -45,7 +46,8 @@ export const permissionFor = Effect.fnUntraced(function* permissionFor(
   const name = nameFor(handover, record.account);
   if (!handover.onAllow) {
     // Older copies can still carry a previous account's decision.
-    return copy?.account === record.account &&
+    return copy !== undefined &&
+      isOf(copy, record) &&
       allowCovers(copy.allowed, record, name, handover.readers)
       ? ("declared" as const)
       : undefined;

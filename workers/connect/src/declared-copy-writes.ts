@@ -13,12 +13,19 @@ import {
   allowCovers,
   copies,
   holderOf,
+  isOf,
   leftOf,
   nameFor,
+  sameHolder,
   sameName,
   sameReaders,
 } from "./declared-copy-records.ts";
-import type { Copy, Reviewed, Written } from "./declared-copy-records.ts";
+import type {
+  Copy,
+  Leftover,
+  Reviewed,
+  Written,
+} from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { keep } from "./declared-leftovers.ts";
@@ -40,19 +47,26 @@ const valuesOf = (copy: Copy) => [
   ...leftOf(copy),
 ];
 
+/** The value of connect's the store has under `name`, when one of these is it. */
+const oursAt = Effect.fnUntraced(function* oursAt(
+  values: readonly Leftover[],
+  name: string
+) {
+  for (const value of values) {
+    if (sameName(value.secret, name)) {
+      const held = yield* holdsOurs(value);
+      if (Option.isSome(held)) {
+        return held;
+      }
+    }
+  }
+  return Option.none<Redacted.Redacted>();
+});
+
 /** Whether the secret under a copy's name is a value connect wrote for it. */
 export const holdsCopy = Effect.fn("connect.declared.holdsCopy")(
   function* holdsCopy(copy: Copy, name: string) {
-    for (const value of [copy, copy.writing]) {
-      if (
-        value !== undefined &&
-        sameName(value.secret, name) &&
-        Option.isSome(yield* holdsOurs(value))
-      ) {
-        return true;
-      }
-    }
-    return false;
+    return Option.isSome(yield* oursAt(valuesOf(copy), name));
   }
 );
 
@@ -92,7 +106,8 @@ const decisionFor = (
   }
   if (
     record !== undefined &&
-    before?.account === record.account &&
+    before !== undefined &&
+    isOf(before, record) &&
     before.allowed !== undefined &&
     allowCovers(before.allowed, record, name, handover.readers)
   ) {
@@ -113,8 +128,7 @@ const unchanged = (copy: Copy, next: Written, decision: Decision) =>
   copy.writing === undefined &&
   sameReaders(copy.readers, next.readers) &&
   copy.written === next.written &&
-  copy.holder?.account_id === next.holder?.account_id &&
-  copy.holder?.grant === next.holder?.grant &&
+  sameHolder(copy.holder, next.holder) &&
   copy.allowed === decision.allowed &&
   sameReview(copy, next.account, decision.reviewed);
 
@@ -213,22 +227,20 @@ export const put = Effect.fn("connect.declared.put")(function* put(
   const stored = Option.getOrUndefined(yield* copies.get(key));
   const before = stored === undefined ? undefined : yield* settled(stored);
   const declaredName = nameFor(handover, account);
+  const known = before === undefined ? [] : [before, ...leftOf(before)];
   // A name that differs only in case is the same name: kept as connect wrote it, never moved.
+  // One it moved away from and back to is still connect's while it holds what was left there.
   const secret =
-    before !== undefined && sameName(before.secret, declaredName)
-      ? before.secret
-      : declaredName;
+    known.find((each) => sameName(each.secret, declaredName))?.secret ??
+    declaredName;
   if ((yield* nameTaken(secret)) !== undefined) {
     return "name_taken";
   }
   // A copy the declaration moved to another name keeps its old one until the new one is written
   // and read back; one whose readers changed is written again where it is.
   const moved = before !== undefined && before.secret !== secret;
-  const old =
-    before === undefined
-      ? Option.none<Redacted.Redacted>()
-      : yield* holdsOurs(before);
-  const ours = moved ? Option.none<Redacted.Redacted>() : old;
+  const movedOurs = moved && Option.isSome(yield* holdsOurs(before));
+  const ours = yield* oursAt(known, secret);
   const next = yield* valueFor(record, secret, handover.readers, value);
   const decision = decisionFor(
     before,
@@ -260,7 +272,7 @@ export const put = Effect.fn("connect.declared.put")(function* put(
     yield* keep(
       { ...next, ...decision, ...copy },
       Option.fromUndefinedOr(before),
-      moved && Option.isSome(old)
+      movedOurs
     );
     yield* Effect.logInfo(`declared copy written: ${service.id}`);
   }

@@ -1,0 +1,655 @@
+// A fixed-name copy follows its suite's default account whatever happens meanwhile: a check or a
+// switch overtaken at any step, a renewal, a store that fails once, a declaration that moves the
+// copy and back, a default nobody stored. What the list calls Active is always the credential the
+// copy holds.
+import assert from "node:assert/strict";
+
+import { Deferred, Effect, Exit, Fiber, Redacted } from "effect";
+import { onTestFinished, test } from "vitest";
+
+import { findAccount, updateAccount } from "../src/accounts.ts";
+import { Credentials } from "../src/credentials.ts";
+import { syncDeclared } from "../src/declared-copies.ts";
+import { copies, grantOf } from "../src/declared-copy-records.ts";
+import { takeOverDeliveries } from "../src/declared-deliveries.ts";
+import type { Declarations } from "../src/declared-entries.ts";
+import { registerDeclared } from "../src/declared.ts";
+import {
+  listAccountsLive,
+  removeAccountLive,
+  renameAccountLive,
+  setDefaultAccountLive,
+} from "../src/functions.ts";
+import { linkNewKeyLive } from "../src/keys.ts";
+import {
+  accessOf,
+  allow,
+  FIXED,
+  readOf,
+  reviewFixture,
+  tailnetAddress,
+  under,
+  world,
+} from "./declared-review-world.ts";
+import { makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+const { onAllow, operatorApp, signInOnPage, slack } = reviewFixture(provider);
+const ADDRESS = tailnetAddress("connect", "example");
+type World = ReturnType<typeof makeWorld>;
+
+const keptAs = (secret: string, readers: readonly string[] = ["slack"]) => ({
+  description: slack,
+  owner: "slack",
+  store_as: { readers, secret },
+});
+const team = readOf(keptAs(FIXED));
+const UNREADABLE: Declarations = { ...readOf(), file: "unreadable" };
+
+const choose = (account: string) =>
+  setDefaultAccountLive.handler({ account, service: "slack" });
+const remove = (account: string) =>
+  removeAccountLive.handler({ account, service: "slack" });
+const signIn = (account: string, id = account, service = slack) =>
+  Effect.gen(function* signsIn() {
+    provider.person = { email: `${id}@example.com`, id };
+    yield* signInOnPage(account, service);
+  });
+const setup = Effect.gen(function* setsUp() {
+  yield* operatorApp;
+  yield* registerDeclared;
+  yield* signIn("work");
+  yield* signIn("home");
+});
+const status = Effect.gen(function* readStatus() {
+  const { accounts } = yield* listAccountsLive.handler({});
+  const named = (flag: "delivers" | "delivery_pending") =>
+    accounts.filter((row) => row[flag] === true).map((row) => row.account);
+  return { active: named("delivers"), pending: named("delivery_pending") };
+});
+/** The service refuses the token it gave last, so connect renews it. */
+const renew = (made: World, account: string) =>
+  Effect.gen(function* renews() {
+    yield* (yield* Credentials).token(
+      slack,
+      yield* findAccount("slack", account),
+      Redacted.make(accessOf(made, account) ?? "")
+    );
+  });
+/** The store takes the next value under `name`, and does not say what it holds until told to. */
+const unreadAfterWrite = (made: World, name: string) => {
+  made.afterWrite = (written) => {
+    if (written === name) {
+      made.refuseReads.add(name);
+    }
+  };
+};
+const readsAgain = (made: World, name: string) => {
+  made.afterWrite = undefined;
+  made.refuseReads.delete(name);
+};
+const passes = async <A, E>(exit: Promise<Exit.Exit<A, E>>) => {
+  const result = await exit;
+  assert.ok(Exit.isSuccess(result), String(result));
+  return result.value;
+};
+
+/** How long a change may take to finish in memory before it is taken to wait for the other. */
+const TURNS = 400;
+
+/**
+ * Runs `older`, held at its `at`th state call, while `newer` runs, then lets it finish: whether it
+ * got that far. A `newer` that has to wait for `older` finishes after it.
+ */
+const overtakenWorld = () => {
+  const held = {
+    at: 0,
+    calls: 0,
+    reached: Effect.runSync(Deferred.make<true>()),
+    resume: Effect.runSync(Deferred.make<true>()),
+  };
+  const made = makeWorld(
+    { allow_logins: ["op@example.com"], public_address: ADDRESS },
+    (_call, proceed) => {
+      if (held.at === 0) {
+        return proceed;
+      }
+      held.calls += 1;
+      if (held.calls !== held.at) {
+        return proceed;
+      }
+      held.at = 0;
+      const { reached, resume } = held;
+      return Deferred.succeed(reached, true).pipe(
+        Effect.andThen(Deferred.await(resume)),
+        Effect.andThen(proceed)
+      );
+    }
+  );
+  const { close, run } = open(made);
+  onTestFinished(close);
+  const overtake = <A, E, R, B, F, S>(
+    at: number,
+    older: Effect.Effect<A, E, R>,
+    newer: Effect.Effect<B, F, S>
+  ) =>
+    Effect.gen(function* overtakes() {
+      held.at = at;
+      held.calls = 0;
+      held.reached = yield* Deferred.make<true>();
+      held.resume = yield* Deferred.make<true>();
+      const first = yield* Effect.forkChild(older);
+      const reached = yield* Effect.raceFirst(
+        Deferred.await(held.reached),
+        Fiber.await(first).pipe(Effect.as(false))
+      );
+      held.at = 0;
+      if (reached) {
+        const second = yield* Effect.forkChild(newer);
+        for (
+          let turn = 0;
+          turn < TURNS && second.pollUnsafe() === undefined;
+          turn += 1
+        ) {
+          yield* Effect.yieldNow;
+        }
+        yield* Deferred.succeed(held.resume, true);
+        yield* Fiber.join(second);
+      }
+      yield* Fiber.join(first);
+      return reached;
+    });
+  return { made, overtake, run };
+};
+
+test("a check overtaken by a newer choice at any step leaves the newer one in place", async () => {
+  const { made, overtake, run } = overtakenWorld();
+  const steps = await passes(
+    run(
+      Effect.gen(function* everyStep() {
+        yield* setup;
+        let at = 1;
+        for (;;) {
+          yield* choose("work");
+          yield* renew(made, "work");
+          const reached = yield* overtake(at, syncDeclared(), choose("home"));
+          if (!reached) {
+            return at;
+          }
+          assert.equal(
+            made.secrets.get(FIXED),
+            accessOf(made, "home"),
+            `${at}`
+          );
+          assert.deepEqual(
+            yield* status,
+            { active: ["home"], pending: [] },
+            `${at}`
+          );
+          at += 1;
+        }
+      }).pipe(under(team))
+    )
+  );
+  assert.ok(steps > 10, `${steps} steps`);
+});
+
+test("a check overtaken by a renewal at any step never leaves an older token called Active", async () => {
+  const { made, overtake, run } = overtakenWorld();
+  const steps = await passes(
+    run(
+      Effect.gen(function* everyStep() {
+        yield* setup;
+        let at = 1;
+        for (;;) {
+          yield* renew(made, "work");
+          const reached = yield* overtake(
+            at,
+            syncDeclared(),
+            renew(made, "work")
+          );
+          if (!reached) {
+            return at;
+          }
+          const { active } = yield* status;
+          assert.ok(
+            active.length === 0 ||
+              made.secrets.get(FIXED) === accessOf(made, "work"),
+            `${at}`
+          );
+          yield* syncDeclared();
+          assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+          assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+          at += 1;
+        }
+      }).pipe(under(team))
+    )
+  );
+  assert.ok(steps > 10, `${steps} steps`);
+});
+
+test("a check overtaken by a switch away and back never restores what the person has to allow again", async () => {
+  const { made, overtake, run } = overtakenWorld();
+  const steps = await passes(
+    run(
+      Effect.gen(function* everyStep() {
+        yield* setup;
+        let at = 1;
+        for (;;) {
+          assert.equal((yield* allow("work")).status_code, 200);
+          assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+          yield* renew(made, "work");
+          const reached = yield* overtake(
+            at,
+            syncDeclared(),
+            choose("home").pipe(Effect.andThen(choose("work")))
+          );
+          if (!reached) {
+            return at;
+          }
+          assert.equal(made.secrets.has(FIXED), false, `${at}`);
+          at += 1;
+        }
+      }).pipe(under(readOf(onAllow(FIXED))))
+    )
+  );
+  assert.ok(steps > 10, `${steps} steps`);
+});
+
+test("a check overtaken by a switch the person allows at any step leaves the allowed copy in place", async () => {
+  const { made, overtake, run } = overtakenWorld();
+  const steps = await passes(
+    run(
+      Effect.gen(function* everyStep() {
+        yield* setup;
+        let at = 1;
+        for (;;) {
+          yield* choose("work");
+          assert.equal((yield* allow("work")).status_code, 200);
+          const reached = yield* overtake(
+            at,
+            syncDeclared(),
+            choose("home").pipe(Effect.andThen(allow("home")))
+          );
+          if (!reached) {
+            return at;
+          }
+          assert.equal(
+            made.secrets.get(FIXED),
+            accessOf(made, "home"),
+            `${at}`
+          );
+          at += 1;
+        }
+      }).pipe(under(readOf(onAllow(FIXED))))
+    )
+  );
+  assert.ok(steps > 10, `${steps} steps`);
+});
+
+test("a copy someone else wrote over is not Active", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* overwritten() {
+        yield* setup;
+        made.secrets.set(FIXED, "someone-elses");
+        assert.deepEqual(yield* status, { active: [], pending: ["work"] });
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("a value never read back goes with its entry", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* entryGone() {
+        yield* setup.pipe(under(team));
+        unreadAfterWrite(made, FIXED);
+        yield* choose("home").pipe(under(team));
+        readsAgain(made, FIXED);
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
+        yield* syncDeclared().pipe(under(readOf()));
+        assert.equal(made.secrets.has(FIXED), false);
+      })
+    )
+  );
+});
+
+test("a hand-over onto a copy keeps the value that was never read back", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* handedOver() {
+        yield* setup;
+        unreadAfterWrite(made, FIXED);
+        yield* choose("home");
+        readsAgain(made, FIXED);
+        const [before] = yield* copies.list;
+        assert.ok(before?.writing !== undefined);
+        yield* takeOverDeliveries(
+          "slack",
+          { readers: ["slack"], secret: FIXED },
+          [
+            {
+              account: "work",
+              confirmed_at: before.at,
+              bindings: [],
+              key: "slack:work",
+              secret: FIXED,
+              service: "slack",
+              suite: "slack",
+              worker: "slack",
+              written: before.written,
+            },
+          ]
+        );
+        const [after] = yield* copies.list;
+        assert.deepEqual(after?.writing, before.writing);
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("an account that needs its person is neither Active nor called a switch under way", async () => {
+  const { run } = world();
+  await passes(
+    run(
+      Effect.gen(function* signedOut() {
+        yield* setup;
+        assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+        yield* updateAccount(
+          yield* findAccount("slack", "work"),
+          (account) => ({
+            ...account,
+            status: "needs_sign_in",
+          })
+        );
+        assert.deepEqual(yield* status, { active: [], pending: [] });
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("a copy its account may no longer write is not Active, though it holds what connect wrote", async () => {
+  const { run } = world();
+  await passes(
+    run(
+      Effect.gen(function* unmarked() {
+        yield* setup;
+        yield* updateAccount(
+          yield* findAccount("slack", "work"),
+          ({ begun_on_page: _mark, ...account }) => account
+        );
+        assert.deepEqual(yield* status, { active: [], pending: ["work"] });
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("a token renewed while the copy cannot be read is pending until a check writes it", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* behind() {
+        yield* setup;
+        made.refuseReads.add(FIXED);
+        yield* renew(made, "work");
+        yield* syncDeclared();
+        made.refuseReads.delete(FIXED);
+        assert.deepEqual(yield* status, { active: [], pending: ["work"] });
+        yield* syncDeclared();
+        assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("a copy moved to another name and back before its write was read is kept current where it is", async () => {
+  const { made, run } = world();
+  const other = "SLACK_OTHER_COPY";
+  await passes(
+    run(
+      Effect.gen(function* thereAndBack() {
+        yield* setup.pipe(under(team));
+        unreadAfterWrite(made, other);
+        yield* registerDeclared.pipe(under(readOf(keptAs(other))));
+        readsAgain(made, other);
+        assert.ok(made.secrets.has(FIXED) && made.secrets.has(other));
+        yield* renew(made, "work");
+        yield* registerDeclared.pipe(under(team));
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+        assert.equal(made.secrets.has(other), false);
+        assert.deepEqual(yield* status.pipe(under(team)), {
+          active: ["work"],
+          pending: [],
+        });
+      })
+    )
+  );
+});
+
+test("adding an account to a suite with no stored default keeps the copy with the account it had", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* noDefault() {
+        yield* setup.pipe(under(team));
+        // While the file does not read, nothing says the suite has a copy, so nobody is promoted.
+        yield* remove("work").pipe(under(UNREADABLE));
+        yield* signIn("extra").pipe(under(team));
+        const { accounts } = yield* listAccountsLive
+          .handler({})
+          .pipe(under(team));
+        assert.equal(
+          accounts.find((row) => row.default === true)?.account,
+          "home"
+        );
+        yield* syncDeclared().pipe(under(team));
+        assert.deepEqual(yield* status.pipe(under(team)), {
+          active: ["home"],
+          pending: [],
+        });
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
+        // Removed the same way with two left: the check takes the oldest.
+        yield* signIn("late").pipe(under(team));
+        yield* remove("home").pipe(under(UNREADABLE));
+        yield* syncDeclared().pipe(under(team));
+        assert.deepEqual(yield* status.pipe(under(team)), {
+          active: ["extra"],
+          pending: [],
+        });
+      })
+    )
+  );
+});
+
+test("renaming an account keeps the Allow its copy was handed over with", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* renamed() {
+        yield* setup;
+        const record = yield* findAccount("slack", "work");
+        const [copy] = yield* copies.list;
+        assert.ok(copy !== undefined && record.account_id !== undefined);
+        yield* copies.set(copy.key, {
+          ...copy,
+          allowed: {
+            account_id: record.account_id,
+            grant: grantOf(record),
+            reader: "slack",
+            secret: FIXED,
+          },
+        });
+        yield* updateAccount(
+          record,
+          ({ begun_on_page: _mark, ...account }) => account
+        );
+        yield* renameAccountLive.handler({
+          account: "work",
+          service: "slack",
+          to: "office",
+        });
+        yield* renew(made, "office");
+        yield* syncDeclared();
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "office"));
+        assert.deepEqual(yield* status, { active: ["office"], pending: [] });
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("a removed account's copy goes though a new account has its name and cannot be written yet", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* sameName() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        yield* signIn("work");
+        made.refuseRemoves.add(FIXED);
+        made.refuseWrites.add(FIXED);
+        yield* remove("work");
+        yield* signIn("work", "somebody-else");
+        assert.ok(made.secrets.has(FIXED));
+        assert.deepEqual(yield* status, { active: [], pending: ["work"] });
+        made.refuseRemoves.delete(FIXED);
+        yield* syncDeclared();
+        assert.equal(made.secrets.has(FIXED), false);
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("a value never read back goes with the last account, though nothing more can be written", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* unreadThenGone() {
+        yield* setup;
+        unreadAfterWrite(made, FIXED);
+        yield* choose("home");
+        readsAgain(made, FIXED);
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
+        made.refuseWrites.add(FIXED);
+        yield* remove("home");
+        assert.equal(made.secrets.has(FIXED), false);
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("a reader the entry dropped loses the copy though the write that added it was never read back", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* dropped() {
+        yield* setup.pipe(under(readOf(keptAs(FIXED, []))));
+        unreadAfterWrite(made, FIXED);
+        yield* registerDeclared.pipe(under(team));
+        readsAgain(made, FIXED);
+        yield* updateAccount(
+          yield* findAccount("slack", "work"),
+          (account) => ({
+            ...account,
+            status: "needs_sign_in",
+          })
+        );
+        yield* registerDeclared.pipe(under(readOf(keptAs(FIXED, []))));
+        assert.equal(made.secrets.has(FIXED), false);
+      })
+    )
+  );
+});
+
+const give = (key: string) =>
+  linkNewKeyLive.handler({ key, service: "network-join" });
+
+test("a key given once and never read back is connect's own to give again", async () => {
+  const { made, run } = world();
+  const once = {
+    description: {
+      api: { base_url: "https://join.example.com" },
+      auth: { in: "header", name: "x-api-key", type: "api_key" },
+      connecting: { key_from: { url: "https://join.example.com/keys" } },
+      id: "network-join",
+      name: "Network join",
+    },
+    kind: "one_time",
+    owner: "connect",
+    store_as: { readers: [], secret: "NETWORK_JOIN_KEY_COPY" },
+  };
+  await passes(
+    run(
+      Effect.gen(function* twice() {
+        yield* registerDeclared;
+        unreadAfterWrite(made, "NETWORK_JOIN_KEY_COPY");
+        assert.ok(Exit.isFailure(yield* Effect.exit(give("first"))));
+        readsAgain(made, "NETWORK_JOIN_KEY_COPY");
+        yield* give("second");
+        assert.equal(made.secrets.get("NETWORK_JOIN_KEY_COPY"), "second");
+      }).pipe(under(readOf(once)))
+    )
+  );
+});
+
+const FILES = "SLACK_FILES_COPY";
+const suite = { id: "slack", name: "Slack" };
+const teamService = { ...slack, suite };
+const filesService = { ...teamService, id: "slack-files", name: "Slack files" };
+const both = readOf(
+  { ...keptAs(FIXED), description: teamService },
+  { ...keptAs(FILES), description: filesService }
+);
+const signInToBoth = (account: string) =>
+  Effect.gen(function* turnsOn() {
+    yield* signIn(account, account, teamService);
+    yield* signIn(account, account, filesService);
+    yield* syncDeclared();
+  });
+
+test("another account's copy goes when the first may have moved but could not be read back", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* halfRead() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        yield* signInToBoth("work");
+        yield* signInToBoth("home");
+        unreadAfterWrite(made, FIXED);
+        made.refuseWrites.add(FILES);
+        yield* choose("home");
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
+        assert.equal(made.secrets.has(FILES), false);
+        assert.deepEqual(yield* status, { active: [], pending: ["home"] });
+      }).pipe(under(both))
+    )
+  );
+});
+
+test("signing the chosen account in again moves every copy of its suite at once", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* again() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        yield* signInToBoth("work");
+        yield* signInToBoth("home");
+        made.refuseWrites.add(FIXED).add(FILES);
+        yield* choose("home");
+        assert.equal(made.secrets.get(FILES), accessOf(made, "work"));
+        made.refuseWrites.clear();
+        yield* signIn("home", "home", teamService);
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
+        assert.equal(made.secrets.get(FILES), accessOf(made, "home"));
+        assert.deepEqual(yield* status, { active: ["home"], pending: [] });
+      }).pipe(under(both))
+    )
+  );
+});
