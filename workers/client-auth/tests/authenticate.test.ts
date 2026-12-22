@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+import { engineClientsList } from "connect/contracts";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { generationOf } from "../src/clients.ts";
-import { authenticate, NotAllowed } from "../src/contracts.ts";
-import { fixture, newKey, PROXY, run } from "./support.ts";
+import { authenticate, NotAllowed, self } from "../src/contracts.ts";
+import { fixture, newKey, PROXY, run, runSilent } from "./support.ts";
 
 const lender = (digest: string, id = "t3-lender") => ({
   digest,
@@ -106,6 +107,14 @@ test("refuses every way in that is not a listed key on / from the proxy, all ali
       [listed(), upgrade({ authorization: `Basic ${key.key}` })],
     ],
     [
+      "text after the key",
+      [listed(), upgrade({ authorization: `${key.bearer} x` })],
+    ],
+    [
+      "text before the scheme",
+      [listed(), upgrade({ authorization: `x ${key.bearer}` })],
+    ],
+    [
       "a browser page",
       [
         listed(),
@@ -134,6 +143,14 @@ test("refuses every way in that is not a listed key on / from the proxy, all ali
         listed(),
         upgrade({ authorization: key.bearer }),
         { caller: "intruder" },
+      ],
+    ],
+    [
+      "an unnamed caller and no proxy configured",
+      [
+        listed(),
+        upgrade({ authorization: key.bearer }),
+        { caller: "", proxy: undefined },
       ],
     ],
     [
@@ -208,8 +225,21 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
   }
 });
 
-test("nobody may observe authenticate, whose input holds the bearer", () => {
+test("nobody may observe authenticate, whose input holds the bearer, or self, which every client holds", () => {
   assert.equal(authenticate.observable, false);
+  assert.equal(self.observable, false);
+});
+
+test("refuses once connect has not answered for five seconds", async () => {
+  const key = newKey();
+  const { result, waited } = await runSilent(
+    fixture([lender(key.digest)]),
+    engineClientsList.id,
+    upgrade({ authorization: key.bearer }),
+    PROXY
+  );
+  assert.ok(waited);
+  refusedPlainly(result, "connect silent");
 });
 
 test("refuses when connect does not answer", async () => {

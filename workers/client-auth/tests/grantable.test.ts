@@ -11,6 +11,7 @@ test("the floor holds back the engine, settings, shells, credentials and the doo
     "compose::add",
     "configuration::set",
     "state::get",
+    "stream::get",
     "shell::exec",
     "connect::request",
     "onepassword::items",

@@ -4,7 +4,8 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { engineClientsList } from "connect/contracts";
-import { Effect, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -42,6 +43,8 @@ export interface Fixture {
   clients: Listed[];
   /** connect answers nothing while this is set. */
   connectAway: boolean;
+  /** The lookup that says it was `asked` and never answers. */
+  silent?: { asked: Deferred.Deferred<true>; id: string };
   /** Connection id to the name the engine lists it under. */
   workers: Map<string, string>;
 }
@@ -53,13 +56,20 @@ export const fixture = (clients: Listed[] = []): Fixture => ({
 });
 
 const standIns = (state: Fixture) => {
+  /** Nothing to wait for, but for the silent lookup. */
+  const answering = (id: string) => {
+    const { silent } = state;
+    return silent?.id === id
+      ? Deferred.succeed(silent.asked, true).pipe(Effect.andThen(Effect.never))
+      : Effect.void;
+  };
   const clients = implement(engineClientsList, () =>
-    Effect.succeed({
+    Effect.as(answering(engineClientsList.id), {
       clients: state.clients.map((client) => ({ ...client })),
     })
   );
   const workers = implement(workersList, () =>
-    Effect.succeed({
+    Effect.as(answering(workersList.id), {
       workers: [...state.workers].map(([id, name]) => ({ id, name })),
     })
   );
@@ -73,16 +83,20 @@ export const run = async <A, E>(
     readonly caller?: string | undefined;
     readonly grantable?: readonly string[];
     readonly proxy?: string | undefined;
+    /**
+     * The clock client-auth and the call run on. Never the stand-ins: closing waits on a clock for
+     * a silent one, and a test's stands still by then.
+     */
+    readonly clock?: Layer.Layer<never>;
   } = {}
 ) => {
   const events: WideEvent[] = [];
   const caller = options.caller ?? PROXY;
-  const worker = serve(
+  const clientAuth = serve(
     authenticateLive,
     selfLive,
     checkLive,
-    statusLive,
-    ...standIns(state)
+    statusLive
   ).pipe(
     Layer.provide(
       Layer.succeed(Deployment, {
@@ -92,6 +106,9 @@ export const run = async <A, E>(
         proxy: "proxy" in options ? options.proxy : PROXY,
       })
     ),
+    Layer.provideMerge(options.clock ?? Layer.empty)
+  );
+  const worker = Layer.merge(clientAuth, serve(...standIns(state))).pipe(
     Layer.provideMerge(
       testLayer({
         caller: { worker: caller },
@@ -106,4 +123,28 @@ export const run = async <A, E>(
     Effect.result(effect).pipe(Effect.provide(worker))
   );
   return { events, result };
+};
+
+/** The call while the lookup `id` stays silent: whether it waited 4.999 s, and its end at 5 s. */
+export const runSilent = async <A, E>(
+  state: Fixture,
+  id: string,
+  effect: Effect.Effect<A, E, IIIWorker>,
+  caller: string
+) => {
+  const asked = Deferred.makeUnsafe<true>();
+  let waited = false;
+  const { result } = await run(
+    { ...state, silent: { asked, id } },
+    Effect.gen(function* timed() {
+      const calling = yield* Effect.forkChild(effect);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("4999 millis");
+      waited = calling.pollUnsafe() === undefined;
+      yield* TestClock.adjust("1 millis");
+      return yield* Fiber.join(calling);
+    }),
+    { caller, clock: TestClock.layer() }
+  );
+  return { result, waited };
 };
