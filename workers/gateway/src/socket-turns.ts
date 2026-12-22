@@ -5,8 +5,14 @@ import * as Schema from "effect/Schema";
 
 import { present } from "./fields.ts";
 import { callerOf, pathOf } from "./relay-headers.ts";
+import type { ResponseHistory } from "./response-history.ts";
 import { clientEvents } from "./socket-client-events.ts";
-import { object, responseEnding, responseUsage } from "./socket-usage.ts";
+import {
+  combineUsage,
+  object,
+  responseEnding,
+  responseUsage,
+} from "./socket-usage.ts";
 import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 
 type Message = typeof Schema.JsonObject.Type;
@@ -33,6 +39,14 @@ const responseId = (event: Message, response: Message | undefined) =>
   identifier(event.response_id) ??
   identifier(object(event.error)?.response_id);
 
+// The proxy can echo an unrelated interruption target on HTTP fallback.
+// An unmeasured rejection cannot reserve that ID or consume a queued create.
+const unmatchedEnding = (ending: Ending | undefined, event: Message) =>
+  ending !== undefined &&
+  !ending.tokens &&
+  event.type !== "response.completed" &&
+  event.type !== "response.done";
+
 const fingerprint = (id: string) =>
   createHash("sha256").update(id).digest("hex").slice(0, 32);
 
@@ -52,32 +66,6 @@ const outcomeOf = (ending: Ending) => {
 };
 
 export type RecordTurn = (facts: TurnFacts) => void;
-
-// Shared by the personal listeners across reconnects. Only fingerprints
-// survive a socket. Keep the active socket's own duplicate check as well.
-const RECENT_RESPONSES = 65_536;
-export const responseHistory = () => {
-  const recent = new Set<string>();
-  const claim = (instance: string, key: string) => {
-    const id = `${instance}:${key}`;
-    if (recent.has(id)) {
-      return false;
-    }
-    recent.add(id);
-    if (recent.size > RECENT_RESPONSES) {
-      const oldest = recent.values().next().value;
-      if (oldest !== undefined) {
-        recent.delete(oldest);
-      }
-    }
-    return true;
-  };
-  return {
-    claim,
-    seen: (instance: string, key: string) => recent.has(`${instance}:${key}`),
-  };
-};
-export type ResponseHistory = ReturnType<typeof responseHistory>;
 
 export const socketTurns = (
   req: IncomingMessage,
@@ -109,10 +97,9 @@ export const socketTurns = (
     });
   };
 
-  // Only the proxy opens a response. Keep finished keys until socket close
-  // so a repeated terminal or a late event cannot open it again.
+  // Only the proxy opens a response. A measured replay can fill in a missing reading once.
   const open = new Map<string, ResponseRecord>();
-  const finished = new Set<string>();
+  const finished = new Map<string, boolean>();
   const clients = clientEvents();
 
   const finish = (
@@ -123,14 +110,22 @@ export const socketTurns = (
   ) => {
     open.delete(responseKey);
     current.release?.();
-    finished.add(responseKey);
-    if (!history.claim(instance, responseKey)) {
+    const tokens = combineUsage(current.tokens, ending?.tokens);
+    // An automatic successor after steering can arrive before the client's
+    // queued warm-up. Positive output rules out an inferred preparation.
+    if (
+      current.requestAttribution === "preparation" &&
+      (tokens?.output ?? 0) > 0
+    ) {
+      clients.restorePreparation();
+      current.preparation = false;
+      current.requestAttribution = "unknown";
+    }
+    const final = current.preparation || tokens !== undefined;
+    finished.set(responseKey, final);
+    if (!history.claim(instance, responseKey, final)) {
       return;
     }
-    const tokens =
-      ending?.tokens || current.tokens
-        ? { ...current.tokens, ...ending?.tokens }
-        : undefined;
     const facts: TurnFacts = {
       ...socket,
       ...present({
@@ -177,9 +172,10 @@ export const socketTurns = (
     responseKey: string,
     prewarm: boolean,
     event: Message,
-    response: Message | undefined
+    response: Message | undefined,
+    replay: boolean
   ) => {
-    const link = clients.link(event, response, prewarm);
+    const link = replay ? undefined : clients.link(event, response, prewarm);
     const opened: ResponseRecord = {
       release: link?.release,
       started: performance.now(),
@@ -219,25 +215,20 @@ export const socketTurns = (
       return;
     }
     const key = fingerprint(id);
-    if (finished.has(key) || history.seen(instance, key)) {
+    const known = history.settled(instance, key) ?? finished.get(key);
+    if (known === true || (known === false && !ending?.tokens)) {
       return;
     }
     const current = open.get(key);
     const prewarm =
       id.startsWith("resp_prewarm_") || response?.generate === false;
-    // A proxy may echo an unrelated HTTP interruption target. Such an
-    // acknowledgement cannot consume the pending request or reserve its ID.
-    if (
-      ending &&
-      !current &&
-      !ending.tokens &&
-      !prewarm &&
-      event.type !== "response.completed" &&
-      event.type !== "response.done"
-    ) {
+    if (!current && !prewarm && unmatchedEnding(ending, event)) {
       return;
     }
-    const opened = current ?? begin(key, prewarm, event, response);
+    // A late measured terminal for an unmeasured response is independent
+    // of the new requests the client has sent in the meantime.
+    const opened =
+      current ?? begin(key, prewarm, event, response, known === false);
     if (prewarm) {
       opened.preparation = true;
       opened.requestAttribution = "prewarm";
@@ -248,7 +239,7 @@ export const socketTurns = (
     }
     const usage = responseUsage(event);
     if (usage) {
-      opened.tokens = { ...opened.tokens, ...usage };
+      opened.tokens = combineUsage(opened.tokens, usage);
     }
   };
 

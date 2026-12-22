@@ -28,9 +28,9 @@ import type { DoorLimits } from "./model-routes.ts";
 import { isWebSocketHandshake, relayUpgrade } from "./relay-upgrade.ts";
 import { relayHttp } from "./relay.ts";
 import type { Target } from "./relay.ts";
+import { responseHistory } from "./response-history.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings, Instance } from "./settings.ts";
-import { responseHistory } from "./socket-turns.ts";
 import { turn } from "./turn-contract.ts";
 import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 import { turnDrain } from "./turn-drain.ts";
@@ -117,9 +117,22 @@ export const frontDoorWith = (
         sendRecord(recordPreparation(facts));
       };
       const socketError = (facts: SocketErrorFacts) => {
+        if (balancer && facts.status === 429) {
+          runFork(balancer.nudge(facts.instance, "turn"));
+        }
         sendRecord(recordSocketError(facts));
       };
       const record = (facts: TurnFacts) => {
+        if (
+          balancer !== undefined &&
+          (facts.model !== undefined ||
+            facts.status === 429 ||
+            (facts.websocket &&
+              facts.status === 101 &&
+              facts.outcome === "completed"))
+        ) {
+          runFork(balancer.nudge(facts.instance, "turn"));
+        }
         if (
           facts.responseKey !== undefined &&
           (facts.usageUnknown || facts.requestAttribution === "ambiguous")
@@ -135,16 +148,6 @@ export const frontDoorWith = (
             )
           )
         );
-        if (
-          balancer !== undefined &&
-          (facts.model !== undefined ||
-            facts.status === 429 ||
-            (facts.websocket &&
-              facts.status === 101 &&
-              facts.outcome === "completed"))
-        ) {
-          runFork(balancer.nudge(facts.instance, "turn"));
-        }
       };
       const capped = yield* capDoor(record);
       const poolLimits = yield* limitsDoor(timing, capped.caps);

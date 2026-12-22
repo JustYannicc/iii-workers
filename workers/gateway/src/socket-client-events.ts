@@ -141,6 +141,11 @@ export const clientEvents = () => {
   const refused = (event: Message, error: Message | undefined) => {
     const key = keyOf(error?.event_id) ?? keyOf(event.event_id);
     if (key === undefined) {
+      // An anonymous refusal can settle a sole pending create. Leave
+      // competing requests alone when the proxy omitted its reference.
+      if (pending.length === 1 && pending[0]?.kind === "prepare") {
+        pending.shift();
+      }
       return false;
     }
     const index = pending.findIndex((item) => item.key === key);
@@ -150,5 +155,13 @@ export const clientEvents = () => {
         : pending.splice(index, 1)[0];
     return entry !== undefined && entry.kind !== "ambiguous";
   };
-  return { sent, link, refused };
+  const restorePreparation = () => {
+    if (pending.length < MAX_CLIENT_EVENTS) {
+      pending.unshift({ key: undefined, kind: "prepare" });
+    } else {
+      overflow += 1;
+      overflowPreparation = true;
+    }
+  };
+  return { sent, link, refused, restorePreparation };
 };

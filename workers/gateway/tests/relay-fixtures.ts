@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect";
 import { waitFor } from "iii-effect";
 
 import { relayHttp, relayUpgrade } from "../src/relay.ts";
-import { responseHistory } from "../src/socket-turns.ts";
+import { responseHistory } from "../src/response-history.ts";
 import type { SocketErrorFacts, TurnFacts } from "../src/turn-contract.ts";
 import { framingOf } from "../src/upstream-request.ts";
 
