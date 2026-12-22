@@ -1,4 +1,5 @@
 """Docker operations on the one Gateway created for this writer attempt."""
+from enum import Enum
 from functools import partial
 import http.client
 import json
@@ -22,14 +23,25 @@ PANELS = {"gateway::team::" + name for name in (
 ID = re.compile("[0-9a-f]{64}")
 
 
+class Reading(Enum):
+    READY = "serving"
+    UNREADY = "unavailable"
+    UNKNOWN = "probe_unknown"
+    UNCONFIGURED = "awaiting_configuration"
+
+
 def ready(deadline):
     client = http.client.HTTPConnection("127.0.0.1", 18317, timeout=min(1, deadline - time.monotonic()))
     try:
         client.request("GET", "/readyz")
         reply = client.getresponse()
-        return reply.status == 200 and json.loads(reply.read(128)) == {"ready": True}
-    except (http.client.HTTPException, OSError):
-        return False
+        body = json.loads(reply.read(128), object_pairs_hook=unique_fields)
+        if type(body) is dict and set(body) == {"ready"}:
+            if reply.status == 200 and body["ready"] is True:
+                return True
+            if reply.status == 503 and body["ready"] is False:
+                return False
+        raise ValueError("Incomplete readiness reply")
     finally:
         client.close()
 
@@ -45,7 +57,9 @@ class GatewayContainer:
         self.volume = driver.project + "_managed-socket"
         self.cancelled = Event()
         self.fault = Event()
-        self.ident = self.worker_id = None
+        self.ident = self.worker_id = self.process = None
+        self.change = None
+        self.candidate = None
         self.starting = self.removing = self.uncertain = False
         self.removed = Event()
         self.docker = partial(command, "docker", env=driver.host)
@@ -106,8 +120,14 @@ class GatewayContainer:
                 and host["CapDrop"] == ["ALL"] and host["LogConfig"]["Type"] == "none"
                 and set(host["SecurityOpt"]) & {"no-new-privileges", "no-new-privileges:true"}
                 and host["RestartPolicy"]["Name"] in ("", "no"))
+        if state == "running":
+            process = row["State"]["Pid"], row["State"]["StartedAt"]
+            require(type(process[0]) is int and process[0] > 0 and isinstance(process[1], str)
+                    and process[1] and self.process in (None, process))
+            self.process = process
         env = dict(item.split("=", 1) for item in config["Env"])
         require(self.plan["environment"].items() <= env.items())
+        require(len(row["Mounts"]) == 1)
         mount, = row["Mounts"]
         require(mount["Destination"] == "/run/managed" and mount["Type"] == "volume"
                 and mount["Name"] == self.volume and mount["RW"] is False)
@@ -115,15 +135,31 @@ class GatewayContainer:
 
     def registrations(self, end):
         rows = self.call(end, "engine::workers::list")["workers"]
-        return [row for row in rows if row["name"] == "gateway" and row["status"] == "connected"]
+        gateways = [row for row in rows if row["name"] == "gateway" and row["status"] == "connected"]
+        require(len(gateways) <= 1)
+        if (gateways and self.worker_id and gateways[0]["id"] != self.worker_id
+                and any(row.get("id") == self.worker_id for row in rows)):
+            self.rechecking(None)
+            return []
+        return gateways
 
     def accepts(self, rows):
         if not self.starting or self.removing or len(rows) != 1:
             return False
         row, = rows
         identity = row.get("id")
-        return (isinstance(identity, str) and bool(identity) and row.get("namespace") in (None, "default")
-                and self.worker_id in (None, identity))
+        return isinstance(identity, str) and bool(identity) and row.get("namespace") in (None, "default")
+
+    def observe(self, rows):
+        if rows and not self.accepts(rows):
+            self.fault.set()
+        elif self.worker_id and (not rows or rows[0]["id"] != self.worker_id):
+            self.rechecking(rows[0]["id"] if rows else None)
+
+    def rechecking(self, identity):
+        if identity is None or self.candidate != identity:
+            self.candidate = identity
+            self.change = object()
 
     def start(self, end):
         self.starting = True
@@ -132,22 +168,37 @@ class GatewayContainer:
     def probe(self, end):
         self.inspect("running", end)
         rows = self.registrations(end)
-        if not rows and self.worker_id is None:
-            return False
+        if not rows:
+            return Reading.UNKNOWN, None
         require(self.accepts(rows))
-        self.worker_id = rows[0]["id"]
+        candidate = rows[0]["id"]
+        if self.worker_id and candidate != self.worker_id:
+            self.rechecking(candidate)
         functions = self.call(end, "engine::functions::list", "include_internal=true",
                               "prefix=gateway::team::")["functions"]
-        if not PANELS <= {row["function_id"] for row in functions if row.get("worker_name") == "gateway"}:
-            return False
-        entry = self.call(end, "configuration::get", "id=gateway", "raw=true")
+        owned = {row["function_id"] for row in functions if row.get("worker_name") == "gateway"}
+        entry = self.call(end, "configuration::get", "--json", '{"id":"gateway","raw":true}')
         require(entry["id"] == "gateway")
         value = entry["value"]
-        require(not value.get("instances") and not value.get("caps"))
-        if value.get("listen", "127.0.0.1:8317") == "127.0.0.1:8317":
-            return False
-        require(value["listen"] == "0.0.0.0:8317")
-        return ready(end)
+        require(value["instances"] == [] and value["caps"] == [])
+        require(value["listen"] in ("127.0.0.1:8317", "0.0.0.0:8317"))
+        if not PANELS <= owned:
+            return Reading.UNKNOWN, None
+        if value["listen"] == "127.0.0.1:8317":
+            # Wait indefinitely only for a live, deliberately private listener.
+            check = "fetch('http://127.0.0.1:8317/livez').then(r=>process.exit(r.status===200?0:1))"
+            self.read(end, "exec", self.ident, "node", "-e", check)
+            reading = Reading.UNCONFIGURED
+        else:
+            reading = Reading.READY if ready(end) else Reading.UNREADY
+        if self.worker_id != candidate:
+            # Recheck the complete container identity around registration replay.
+            self.inspect("running", end)
+            confirmed = self.registrations(end)
+            if not confirmed or confirmed[0]["id"] != candidate:
+                return Reading.UNKNOWN, None
+            require(self.accepts(confirmed))
+        return reading, candidate
 
     def signal(self, ident, name, end):
         require(ident == self.ident)

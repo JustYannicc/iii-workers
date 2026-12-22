@@ -319,7 +319,6 @@ class DockerTask:
         return self.call(name + "::status")
 
     def workers(self):
-        expected_gateway = self.gateway.worker_id if self.gateway else None
         rows = self.call("engine::workers::list").get("workers")
         if not isinstance(rows, list):
             self.fail("service_state_unverified", "engine")
@@ -327,10 +326,7 @@ class DockerTask:
         connected = [row for row in rows if row["status"] == "connected"]
         if self.gateway is not None:
             registrations = [row for row in connected if row["name"] == "gateway"]
-            if registrations and not self.gateway.accepts(registrations):
-                self.gateway.fault.set()
-            elif not registrations and expected_gateway is not None:
-                self.gateway.fault.set()
+            self.gateway.observe(registrations)
         return {row["name"] for row in connected}
 
     def expected(self):

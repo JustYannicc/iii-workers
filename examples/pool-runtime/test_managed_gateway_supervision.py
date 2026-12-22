@@ -32,6 +32,7 @@ class Supervision(unittest.TestCase):
         self.driver.gateway = self.ops
         self.image = "sha256:" + "e" * 64
         self.state = None
+        self.registration = "original"
         self.fail = None
         self.events = []
         self.ops.docker = self.docker
@@ -67,7 +68,7 @@ class Supervision(unittest.TestCase):
                 "SecurityOpt": ["no-new-privileges:true"], "RestartPolicy": {"Name": "no"}}
         mount = {"Destination": "/run/managed", "Name": self.ops.volume, "Type": "volume", "RW": False}
         gateway = {"Id": self.ident, "Image": self.image, "Config": config, "HostConfig": host,
-                   "RestartCount": 0, "State": {"Status": self.state}, "Mounts": [mount]}
+                   "RestartCount": 0, "State": {"Status": self.state, "Pid": 42, "StartedAt": "2026-01-01T00:00:00Z"}, "Mounts": [mount]}
         engine = {"Id": self.ops.engine, "State": {"Running": True},
                   "HostConfig": {"PortBindings": container.PUBLISH},
                   "NetworkSettings": {"Ports": container.PUBLISH}}
@@ -93,7 +94,7 @@ class Supervision(unittest.TestCase):
             self.assertEqual(args[0], self.ops.engine)
             function = args[4]
             if function == "engine::workers::list":
-                workers = [{"name": "gateway", "id": "original", "status": "connected"}] if self.state else []
+                workers = [{"name": "gateway", "id": self.registration, "status": "connected"}] if self.state else []
                 return json.dumps({"workers": workers}).encode()
             if function == "engine::functions::list":
                 return json.dumps({"functions": [{"function_id": name, "worker_name": "gateway"}
@@ -133,7 +134,7 @@ class Supervision(unittest.TestCase):
         self.front.withdraw()
         self.front.join()
         self.assertEqual([name for name in self.events if name in ("create", "inspect", "start", "kill", "wait", "rm")],
-                         ["create", "inspect", "start", "inspect", "kill", "wait", "inspect", "rm"])
+                         ["create", "inspect", "start", "inspect", "inspect", "kill", "wait", "inspect", "rm"])
         self.assertEqual(self.history[-1]["history"][-1]["phase"], "retired")
         self.assertIsNone(self.driver.socket_monitor.gateway)
         self.assertTrue(self.ops.removed.is_set())
@@ -201,7 +202,15 @@ class Supervision(unittest.TestCase):
         self.ops.worker_id = "original"
         self.assertTrue(driver.connected())
         self.assertFalse(self.ops.fault.is_set())
-        for extra in ([], [good, good], [{**good, "id": "changed"}]):
+        driver.call.return_value = {"workers": rows}
+        self.assertTrue(driver.connected())
+        self.assertFalse(self.ops.fault.is_set())
+        driver.call.return_value = {"workers": rows + [{**good, "id": "changed"}]}
+        before = self.ops.change
+        self.assertTrue(driver.connected())
+        self.assertIsNot(self.ops.change, before)
+        self.assertFalse(self.ops.fault.is_set())
+        for extra in ([good, good], [{**good, "namespace": "other"}]):
             driver.call.return_value = {"workers": rows + extra}
             self.ops.fault.clear()
             self.assertTrue(driver.connected())
