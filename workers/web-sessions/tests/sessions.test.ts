@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { totp } from "iii-effect-adapters/one-time-code";
 import { afterAll, test } from "vitest";
 
 import { isPublic } from "../src/addresses.ts";
@@ -24,7 +25,6 @@ import { parseSetCookie } from "../src/http.ts";
 import { isTokenEndpoint, signedOut } from "../src/rules.ts";
 import { rebased } from "../src/saved.ts";
 import type { Saved } from "../src/store.ts";
-import { totp } from "../src/totp.ts";
 import { withhold } from "../src/withhold.ts";
 import { approvalFrom, harness, until } from "./harness.ts";
 import {

@@ -243,3 +243,81 @@ export const roundTrip = defineFunction({
     }),
   }),
 });
+
+// iii's `browser` worker asks its `login_provider` for the logins that fit a page a person is
+// looking at, as `<worker>::logins::find`, and for the parts of the one they picked, as
+// `<worker>::logins::release`. A failure is a reply, as for the secrets backend.
+const origin = Schema.String.annotate({
+  description:
+    "The origin of the page or frame the form is in, as the browser itself reports it, such as https://shop.example.com",
+});
+const loginId = Schema.String.annotate({
+  description: "The login's id, as `find` gave it. Opaque to the browser.",
+});
+
+export const LoginPart = Schema.Literals(["username", "password", "code"]);
+
+const logins = {
+  internal: true,
+  // An observer would receive the person's logins.
+  observable: false,
+  readOnly: true,
+} as const;
+
+export const findLogins = defineFunction({
+  ...logins,
+  description:
+    "The browser worker's login provider: the logins in the person's logins vault whose item names the site at `origin`, for the person to pick one. Names and usernames, never a password or a code. Answers only the browser worker.",
+  id: "onepassword::logins::find",
+  input: Schema.Struct({ origin, ...stamped }),
+  output: Schema.Union([
+    Schema.Struct({
+      logins: Schema.Array(
+        Schema.Struct({
+          id: loginId,
+          parts: Schema.Array(LoginPart).annotate({
+            description: "What the login holds, and so can be filled.",
+          }),
+          sign_in_with: Schema.optionalKey(
+            Schema.Struct({
+              account: Schema.optionalKey(Schema.String),
+              provider: Schema.String,
+            }).annotate({
+              description:
+                "For a login without a password: the account it is signed in with, as the person noted it in the item, such as Google and sam@example.com. To show, not to fill.",
+            })
+          ),
+          title: Schema.String,
+          username: Schema.optionalKey(Schema.String),
+        })
+      ),
+    }),
+    ErrorReply,
+  ]),
+});
+
+export const releaseLogin = defineFunction({
+  ...logins,
+  description:
+    "The browser worker's login provider: the asked parts of one login, to type into the form at `origin` now. The item is read again and must still name that site. A one-time code is the current one, never its seed. Answers only the browser worker.",
+  id: "onepassword::logins::release",
+  input: Schema.Struct({
+    id: loginId,
+    origin,
+    parts: Schema.Array(LoginPart).annotate({
+      description: "Only what the form on the page asks for.",
+    }),
+    ...stamped,
+  }),
+  output: Schema.Union([
+    // First: every part of the other is optional, so it would take a refusal for an answer.
+    ErrorReply,
+    Schema.Struct({
+      code: Schema.optionalKey(Schema.String),
+      password: Schema.optionalKey(Schema.String),
+      username: Schema.optionalKey(Schema.String),
+    }),
+  ]),
+  returnsCredential:
+    "the browser worker, which types it into the page's own form and returns it to nobody; never an agent, and this function answers no caller but browser",
+});

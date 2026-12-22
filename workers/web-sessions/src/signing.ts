@@ -1,5 +1,6 @@
 // Telling whether a tab is signed in, and signing in from the vault where the person allowed it.
 import { Clock, Effect, Option, Redacted, Schedule } from "effect";
+import { totp } from "iii-effect-adapters/one-time-code";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import { apiOf } from "./auth.ts";
@@ -10,7 +11,6 @@ import { Pace } from "./pace.ts";
 import { ownPage } from "./rules.ts";
 import { checksFor, classify, needsPerson } from "./session.ts";
 import type { Turn } from "./steps.ts";
-import { totp } from "./totp.ts";
 
 // The site as a call sees it: its first origin is the call's own (origin.ts).
 const TOO_MANY_REQUESTS = 429;
@@ -329,7 +329,7 @@ export const vaultSignIn = (
         yield* stayOnSite;
         const seed = yield* resolveSecret(login.one_time_code);
         const nowMs = yield* Clock.currentTimeMillis;
-        // A seed that is not base32 is the vault item's fault: the person, not a crash.
+        // A seed that makes no code is the vault item's fault: the person, not a crash.
         const code = yield* Effect.try({
           catch: () => needsPerson(site, account, "sign_in_failed"),
           try: () => totp(Redacted.value(seed), nowMs),

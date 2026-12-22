@@ -14,4 +14,7 @@ rules:
   - "!onepassword::secrets::put"
   - "!onepassword::secrets::get"
   - "!onepassword::secrets::delete"
+  # A person's website logins, for the browser worker's own sign-in picker.
+  - "!onepassword::logins::find"
+  - "!onepassword::logins::release"
   - onepassword::status

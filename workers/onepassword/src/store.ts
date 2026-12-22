@@ -18,6 +18,7 @@ import { cooldowns } from "./cooldown.ts";
 import type { Operation } from "./cooldown.ts";
 import { classify, StoreFailed } from "./failures.ts";
 import type { FailureKind } from "./failures.ts";
+import type { LoginOverview, OpenedLogin } from "./login-item.ts";
 import { readQueue } from "./read-queue.ts";
 
 export { classify, StoreFailed } from "./failures.ts";
@@ -74,6 +75,12 @@ export interface Port {
   readonly discard?: (vaultId: string, itemId: string) => Promise<void>;
   readonly read: (vaultId: string, itemId: string) => Promise<StoredItem>;
   readonly remove: (vaultId: string, itemId: string) => Promise<void>;
+  /** The vault's Login items, without a field of any. A port for secrets alone has neither. */
+  readonly logins?: (vaultId: string) => Promise<readonly LoginOverview[]>;
+  readonly openLogin?: (
+    vaultId: string,
+    itemId: string
+  ) => Promise<OpenedLogin>;
 }
 
 export interface ItemStore {
@@ -112,6 +119,13 @@ export interface ItemStore {
     vaultId: string,
     itemId: string
   ) => Effect.Effect<void, StoreFailed>;
+  readonly logins: (
+    vaultId: string
+  ) => Effect.Effect<readonly LoginOverview[], StoreFailed>;
+  readonly openLogin: (
+    vaultId: string,
+    itemId: string
+  ) => Effect.Effect<OpenedLogin, StoreFailed>;
 }
 
 export class OnePassword extends Context.Service<OnePassword, ItemStore>()(
@@ -332,6 +346,16 @@ export const storeOver = (
         }).pipe(Effect.onError(() => discard));
       }),
     items: (vaultId) => use("read", async (each) => await each.items(vaultId)),
+    logins: (vaultId) =>
+      use("read", async (each) => (await each.logins?.(vaultId)) ?? []),
+    openLogin: (vaultId, itemId) =>
+      use("read", async (each) => {
+        const opened = await each.openLogin?.(vaultId, itemId);
+        if (opened === undefined) {
+          throw new StoreFailed({ kind: "not_found" });
+        }
+        return opened;
+      }),
     read: (vaultId, itemId) =>
       use("read", async (each) => await each.read(vaultId, itemId)).pipe(
         Effect.map(({ tags, value }) => ({

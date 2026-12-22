@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 
-import { totp } from "../../src/totp.ts";
+import { totp } from "iii-effect-adapters/one-time-code";
 
 export const USER = "ada@example.com";
 export const PASSWORD = "correct horse battery staple";

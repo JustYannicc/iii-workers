@@ -18,6 +18,7 @@
     "./media-models": "./src/media-models.ts",
     "./metrics": "./src/metrics.ts",
     "./nemo-transcription": "./src/nemo-transcription.ts",
+    "./one-time-code": "./src/one-time-code.ts",
     "./pool-egress": "./src/pool-egress.ts",
     "./pool-runtime": "./src/pool-runtime.ts",
     "./postgres-transport": "./src/postgres-transport.ts",
