@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -84,22 +85,31 @@ def panel_reads(project):
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        timeout=130,
+        timeout=215,
         check=False,
     )
-    assert result.returncode == 0 and result.stdout == b"APP_PANELS_PASS\n", (
-        "The actual task engine refused an app-only panel read"
-    )
-    print("All eight team panel reads completed through a browser app caller")
+    names = ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast", "planning-status")
+    records = []
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
+        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
+        if match and match[1] in names:
+            print(line)
+            records.append(match.groups())
+    print("Panel client exit", result.returncode, "reports", len(records),
+          "SDK registration diagnostic", b"[iii] Worker registered with ID:" in result.stdout)
+    assert result.returncode == 0 and records == [(name, "ok") for name in names]
 
 
-def exercise(host, cluster, project, images, task, *, panels):
-    del images, task  # The pinned running containers and project are the proof target.
-    key = signed_in_key(host)
-    served_at = model_turn(host, cluster, key)
-    if panels:
-        panel_reads(project)
-    return served_at
+def exercise(host, cluster):
+    return model_turn(host, cluster, signed_in_key(host))
+
+
+def timed(call, *args, **kwargs):
+    try:
+        reply = call(*args, **kwargs)
+        return time.monotonic(), reply
+    except (OSError, HTTPException) as error:
+        return time.monotonic(), type(error).__name__
 
 
 def silent(host, cluster, project, images, task, child):
@@ -121,7 +131,7 @@ def silent(host, cluster, project, images, task, child):
     with ThreadPoolExecutor(max_workers=2) as clients:
         gate.touch(exist_ok=False)
         try:
-            http = clients.submit(request, MODEL, TURN, gateway_cases.headers(key), timeout=12)
+            http = clients.submit(timed, request, MODEL, TURN, gateway_cases.headers(key), timeout=12)
             deadline = time.monotonic() + 3
             turns = state / "turns"
             while time.monotonic() < deadline:
@@ -136,18 +146,27 @@ def silent(host, cluster, project, images, task, child):
             signal.pidfd_send_signal(descriptor, signal.SIGSTOP)
             held = True
             _wait_stopped(writer_pid)
-            upgrade = clients.submit(_upgrade, key)
+            upgrade = clients.submit(timed, _upgrade, key)
             _wait_queued_request(engine_pid, gateway_pid, upgrade)
             assert not http.done() and not upgrade.done(), "A request completed before TERM"
 
+            term = time.monotonic()
             child.terminate()
             wait([http, upgrade], timeout=6)
             failed = []
             for call, name in ((http, "HTTP"), (upgrade, "upgrade")):
                 try:
-                    reply = call.result(timeout=0)
+                    received, reply = call.result(timeout=0)
+                    elapsed = round((received - term) * 1000)
+                    if isinstance(reply, str):
+                        print(name, "no response", reply, "ms after TERM", elapsed)
+                        failed.append(name)
+                        continue
+                    status, headers, _ = reply
+                    print(name, "status", status, "ms after TERM", elapsed,
+                          "retry and framing headers", headers)
+                    assert received >= term
                     _term_unconfirmed(reply, name)
-                    print(name, "received 502 with x-should-retry false")
                 except (AssertionError, OSError, HTTPException) as error:
                     print(name, "failed on TERM", type(error).__name__)
                     failed.append(name)

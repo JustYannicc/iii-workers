@@ -81,12 +81,12 @@ def old_project_gone(project, ids):
     return ids_gone, volumes_gone
 
 
-def replacement(child, reader, cluster, root, task, project, token, ordinal, code, serve):
+def replacement(child, reader, cluster, task, project, token, ordinal, code, serve):
     old = published(reader, token, ordinal)
     sequence = old["runSequence"]
     assert old["lifecycle"] == "active" and old["generation"] == token
     assert old["launchOrdinal"] == ordinal
-    assert not root.with_name(f"{root.name}.restart-{ordinal + 1}").exists()
+    assert not task.with_name(f"{task.name}.restart-{ordinal + 1}").exists()
     before = replacements.held(cluster)
 
     members = observe.processes(project)
@@ -96,14 +96,14 @@ def replacement(child, reader, cluster, root, task, project, token, ordinal, cod
     old_volumes = [project + "_" + name for name in VOLUMES]
     assert all(volume_present(name) for name in old_volumes)
     writer_id = members["pools"]["Id"]
-    sibling = root.with_name(f"{root.name}.restart-{ordinal + 1}")
+    sibling = task.with_name(f"{task.name}.restart-{ordinal + 1}")
     fault = replacements.reject_renewal(cluster, token) if code == 81 else replacements.pause_database(cluster)
 
     with reader.continuous(code):
         with fault:
-            exit_at = replacements.writer_exit(writer_id, code, root, token, sequence, ordinal)
+            exit_at = replacements.writer_exit(writer_id, code, task, token, sequence, ordinal)
         assert child.poll() is None
-        replacements.contender(child, reader.release, root.with_name(f"{root.name}.contender-{ordinal}"))
+        replacements.contender(child, reader.release, task.with_name(f"{task.name}.contender-{ordinal}"))
 
         deadline = time.monotonic() + 260
         ready = sibling / "ready"
@@ -164,19 +164,6 @@ def replacement(child, reader, cluster, root, task, project, token, ordinal, cod
               "old IDs and socket volumes gone before reuse")
 
     return sibling, successor, token + 1
-
-
-def exercise(child, reader, cluster, task, project, token, serve):
-    """Run both real writer exits and serve each of the three generations."""
-    initial = published(reader, token, 0)
-    assert initial["lifecycle"] == "active" and initial["launchOrdinal"] == 0
-    assert initial["generation"] == token
-    active_generation(reader, task, project, token, 0, serve)
-    root = task
-    for ordinal, code in enumerate((81, 82)):
-        task, project, token = replacement(
-            child, reader, cluster, root, task, project, token, ordinal, code, serve)
-    return task, project, token
 
 
 @contextmanager
