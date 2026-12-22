@@ -9,6 +9,10 @@ export {
   ClaudeWeeksFailure,
 } from "health-contract/claude-weeks-source";
 export { GaugeFailure, gauges } from "health-contract/gauge-source";
+export {
+  planningStatus,
+  PlanningStatusFailure,
+} from "health-contract/planning-status-source";
 export { status, StatusRefused } from "health-contract/status";
 export {
   forecast,

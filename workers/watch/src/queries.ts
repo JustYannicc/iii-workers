@@ -1,5 +1,6 @@
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import type { PlanningReport } from "health-contract/planning-status";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import type { ForecastRequest } from "./capacity-forecast.ts";
@@ -108,8 +109,16 @@ const statusSnapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
   );
 
 // The admin read keeps the full forecast and incident timestamps.
-export const readStatus = () =>
-  statusSnapshot(latest.pipe(Effect.map(({ status }) => status)));
+export const readStatus = (
+  localPlanning?: (now: number) => PlanningReport | undefined
+) =>
+  Effect.gen(function* adminStatus() {
+    const status = yield* statusSnapshot(
+      latest.pipe(Effect.map((row) => row.status))
+    );
+    const planning = localPlanning?.(yield* Clock.currentTimeMillis);
+    return planning ? { ...status, planning } : status;
+  });
 
 // Read at most 48 hours of closing minutes and the fresh live
 // inventory from one snapshot. The two ranges never overlap.

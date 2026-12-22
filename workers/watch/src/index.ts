@@ -21,6 +21,7 @@ import {
 import type { ForecastData } from "./forecast-thread.ts";
 import { runwayLive } from "./functions.ts";
 import { gaugesLive } from "./gauges.ts";
+import { planningStatusLive } from "./planning-status.ts";
 import { monitoring } from "./runtime.ts";
 import { offlineStatus } from "./status.ts";
 
@@ -59,6 +60,7 @@ if (isMainThread) {
         ? Layer.mergeAll(
             serve(offlineStatus),
             serve(claudeWeeksLive()),
+            serve(planningStatusLive()),
             serve(offlineForecast),
             serve(gaugesLive())
           )

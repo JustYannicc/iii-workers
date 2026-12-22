@@ -118,6 +118,8 @@ for (const file of [
   "packages/health-contract/src/gauge-source.ts",
   "packages/health-contract/src/claude-weeks.ts",
   "packages/health-contract/src/claude-weeks-source.ts",
+  "packages/health-contract/src/planning-status.ts",
+  "packages/health-contract/src/planning-status-source.ts",
   "packages/health-contract/src/dashboard-input.ts",
 ]) {
   test(`${file} is allowed but cannot bring Watch along`, async () => {

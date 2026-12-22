@@ -147,6 +147,21 @@ test("admin status, page input and stored history keep the failed minute", async
   await check(75_000);
   const now = at(0) + 75_000;
   const admin = await run(timed(now, readStatus()));
+  const planning = {
+    expiresAt: now + 60_000,
+    timing: "size",
+    storage: false,
+  } as const;
+  assert.equal(admin.planning, undefined);
+  assert.deepEqual(
+    await run(
+      timed(
+        now,
+        readStatus(() => planning)
+      )
+    ),
+    { ...admin, planning }
+  );
   assert.equal(admin.asOf, at(1));
   assert.deepEqual(admin.providers, []);
   const page = await run(timed(now, readPageStatus()));
