@@ -202,8 +202,10 @@ test("only a poll refused before forwarding gets the local backoff marker", asyn
   assert.equal(lost.requests.length, 1);
 });
 
-test("a lost model POST reply cannot invite a second turn", async () => {
-  const request = post("/v1/responses", "");
+const discovery = `GET /v1/models HTTP/1.1\r\nHost: test\r\n${privateField}Connection: close\r\n\r\n`;
+const handshake = `GET /v1/responses HTTP/1.1\r\nHost: test\r\n${privateField}Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`;
+
+const checkLostReply = async (request: string, ending: string) => {
   const offline = listener();
   const refused = await offline.send(request);
   assert.match(refused.head, /^HTTP\/1\.1 503 /u);
@@ -213,7 +215,7 @@ test("a lost model POST reply cannot invite a second turn", async () => {
   const lost = listener(Buffer.alloc(0));
   const answer = await lost.send(request);
   assert.equal(lost.requests.length, 1);
-  assert.equal(lost.requests[0]?.endsWith("\r\n\r\n{}"), true);
+  assert.equal(lost.requests[0]?.endsWith(ending), true);
   assert.match(answer.head, /^HTTP\/1\.1 502 /u);
   assert.doesNotMatch(answer.head, /retry-after/iu);
   assert.match(answer.head, /x-should-retry: false/iu);
@@ -222,6 +224,18 @@ test("a lost model POST reply cannot invite a second turn", async () => {
     answer.body.toString(),
     "Gateway could not confirm the outcome."
   );
+};
+
+test("a lost model POST reply cannot invite a second turn", async () => {
+  await checkLostReply(post("/v1/responses", ""), "\r\n\r\n{}");
+});
+
+test("a lost discovery reply cannot invite another key validation", async () => {
+  await checkLostReply(discovery, "\r\n\r\n");
+});
+
+test("a lost handshake cannot invite another key validation or send a turn", async () => {
+  await checkLostReply(`${handshake}early data`, "\r\n\r\n");
 });
 
 test("identity outages preserve 503, retry and body on HTTP and WebSocket without private headers", async () => {
@@ -239,10 +253,6 @@ test("identity outages preserve 503, retry and body on HTTP and WebSocket withou
     assert.doesNotMatch(gate.requests.join("") + answer.head, /x-pool-/iu);
   };
   await check(post("/v1/responses", ""));
-  await check(
-    `GET /v1/models HTTP/1.1\r\nHost: test\r\n${privateField}Connection: close\r\n\r\n`
-  );
-  await check(
-    `GET /v1/responses HTTP/1.1\r\nHost: test\r\n${privateField}Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`
-  );
+  await check(discovery);
+  await check(handshake);
 });

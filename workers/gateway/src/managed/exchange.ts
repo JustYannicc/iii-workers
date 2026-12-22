@@ -16,6 +16,7 @@ export interface Target extends Limits {
 }
 
 export const unavailable = '{"error":{"code":"managed_unavailable"}}';
+export const unconfirmed = "Gateway could not confirm the outcome.";
 
 export const pollBackoff = '{"source":"gateway","error":"slow_down"}';
 
@@ -34,10 +35,7 @@ export const refuse = (
     res.setHeader("retry-after", "5");
   }
   const body =
-    json ??
-    (status >= 500
-      ? "Gateway could not confirm the outcome."
-      : "Gateway refused the request.");
+    json ?? (status >= 500 ? unconfirmed : "Gateway refused the request.");
   res.writeHead(status, {
     connection: "close",
     "content-length": Buffer.byteLength(body),
