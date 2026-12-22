@@ -353,26 +353,38 @@ test("a transit matrix over 100 trips is refused before anything is sent", async
   );
 });
 
-test("a drive matrix over the setting's trips is refused before anything is sent, and one at it goes out", async () => {
-  for (const { destinations, over } of [
-    { destinations: 11, over: true },
-    { destinations: 10, over: false },
-  ]) {
-    const { run, sent } = maps({ body: [], status: 200 });
-    // oxlint-disable-next-line no-await-in-loop -- one stand-in after the other
+test.each([
+  { mode: "DRIVE", refusedAt: undefined, setting: undefined, trips: 100 },
+  { mode: "DRIVE", refusedAt: 100, setting: undefined, trips: 110 },
+  { mode: "DRIVE", refusedAt: undefined, setting: 6, trips: 6 },
+  { mode: "DRIVE", refusedAt: 6, setting: 6, trips: 7 },
+  { mode: "DRIVE", refusedAt: undefined, setting: 250, trips: 110 },
+  { mode: "TRANSIT", refusedAt: 100, setting: 250, trips: 110 },
+  { mode: "TRANSIT", refusedAt: 6, setting: 6, trips: 7 },
+] as const)(
+  "a $mode matrix of $trips trips with the setting at $setting is refused at $refusedAt",
+  async ({ mode, refusedAt, setting, trips }) => {
+    const { run, sent } = maps(
+      { body: [], status: 200 },
+      setting === undefined ? {} : { matrixTripsMost: setting }
+    );
+    const origins = trips > 25 ? 10 : 1;
     const result = await run(
       call(routeMatrix, {
-        destinations: many(destinations),
-        origins: many(10),
+        destinations: many(trips / origins),
+        mode,
+        origins: many(origins),
       })
     );
-    assert.equal(sent.length, over ? 0 : 1);
-    assert.equal(
-      result._tag === "Failure" && result.failure instanceof TooManyTrips,
-      over
+    assert.equal(sent.length, refusedAt === undefined ? 1 : 0);
+    assert.deepEqual(
+      result._tag === "Failure" && result.failure instanceof TooManyTrips
+        ? { asked: result.failure.asked, most: result.failure.most }
+        : undefined,
+      refusedAt === undefined ? undefined : { asked: trips, most: refusedAt }
     );
   }
-});
+);
 
 test("nearby refuses a radius of 0, which Google would refuse", async () => {
   const { run, sent } = maps({ body: {}, status: 200 });

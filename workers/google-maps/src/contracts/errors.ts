@@ -35,7 +35,7 @@ export class TooManyTrips extends Schema.TaggedError<TooManyTrips>()(
   { asked: Schema.Int, most: Schema.Int }
 ) {
   override get message() {
-    return `This matrix can have at most ${this.most} trips (origins times destinations); it asks for ${this.asked}. Ask for fewer places.`;
+    return `This matrix can have at most ${this.most} trips, origins times destinations (the matrixTripsMost setting, and never more than 100 by transit); it asks for ${this.asked}. Ask for fewer places.`;
   }
 }
 

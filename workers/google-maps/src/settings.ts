@@ -1,5 +1,5 @@
 // What a person can change in iii while the worker runs: the language and region answers come in,
-// and the units of route instructions and weather. A call's own language or region wins over these.
+// the units of route instructions and weather, and how large a matrix may be. A call's own language or region wins over these.
 import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
@@ -31,6 +31,8 @@ export const settings = defineSettings({
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("METRIC" as const))),
   }),
+  // A call in the worker's first seconds must not run on a limit a person lowered.
+  wait: "10 seconds",
 });
 
 // A setting left empty means "not given".
