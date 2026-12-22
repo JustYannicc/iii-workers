@@ -5,6 +5,7 @@ import { test } from "vitest";
 import { pageStatus } from "../src/page-status.ts";
 import { forecast } from "../src/runway.ts";
 import { minute, route, start } from "./claude-data.ts";
+import type { Route } from "./claude-data.ts";
 
 const week = (decreasing = false) =>
   Array.from({ length: 61 }, (_, i) => {
@@ -99,6 +100,59 @@ test("a live peer or a valid family alternative prevents an all-empty verdict", 
       start
     ).state,
     "disconnected"
+  );
+});
+
+const reservedSonnet = (
+  at: number,
+  reserved: number,
+  opusUsed = 10_000
+): Route => {
+  const r = route(at, [9900, 1000, opusUsed], "a", "claude-sonnet-4-6");
+  return {
+    ...r,
+    windows: r.windows.map((w) =>
+      w.claudeWindow === "five_hour" ? { ...w, reserved } : w
+    ),
+  };
+};
+
+const sonnetHistory = (reserved: number) =>
+  week().map(({ at, regular }) => ({
+    at,
+    regular,
+    routes: [reservedSonnet(at, reserved)],
+  }));
+
+test("runway needs spendable quota for a family alternative while Health ignores reservations", () => {
+  const held = sonnetHistory(100);
+  const free = sonnetHistory(99);
+  const now = start + 60 * minute;
+  for (const rows of [held.slice(0, 1), held]) {
+    const at = rows.at(-1)?.at ?? start;
+    const result = forecast("claude", rows, at);
+    assert.equal(result.state, "exhausted");
+    assert.equal(result.exhaustionAt, at);
+  }
+  assert.equal(forecast("claude", free.slice(0, 1), start).state, "learning");
+  assert.equal(forecast("claude", free, now).state, "healthy");
+  const level = (rows: typeof held) =>
+    pageStatus({ history: rows, now, incidents: [] }).providers[0]?.level;
+  assert.equal(level(held), "limited");
+  assert.equal(level(free), level(held));
+});
+
+const initialState = (routes: readonly Route[]) =>
+  forecast("claude", [{ at: start, routes }], start).state;
+
+test("a fully reserved peer cannot cover a zero but reservations alone do not establish one", () => {
+  const peer = reservedSonnet(start, 100, 1000);
+  const empty = route(start, [1000, 10_000], "b", "claude-sonnet-4-6");
+  assert.equal(initialState([peer]), "learning");
+  assert.equal(initialState([peer, empty]), "exhausted");
+  assert.equal(
+    initialState([reservedSonnet(start, 99, 1000), empty]),
+    "learning"
   );
 });
 
