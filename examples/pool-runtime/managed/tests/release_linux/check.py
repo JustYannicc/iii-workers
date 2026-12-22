@@ -406,6 +406,9 @@ def main():
     os.umask(0o077)
     if len(sys.argv) == 4 and sys.argv[1] in HOST_MODES and os.geteuid() != 0:
         started = time.monotonic()
+        if sys.argv[1] == "--build":
+            assert sys.argv[2] == "ada226014d23695d9ad65707927e27f089b5caba"
+            sys.argv[1] = "--build-supervised-front"
         host_mode = HOST_MODES[sys.argv[1]]
         pins = build.revisions(*sys.argv[2:])
         with tempfile.TemporaryDirectory() as folder:
