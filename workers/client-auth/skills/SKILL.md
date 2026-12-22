@@ -27,5 +27,5 @@ The auth function behind an `rbac-proxy` listener for clients that are not worke
 
 - `client-auth::authenticate` — rbac-proxy's auth function; answers the proxy alone.
 - `client-auth::self` — the calling client's id and the functions it may call.
-- `client-auth::check` — whether the connection a call came from may call that function now; `NotAllowed` otherwise.
+- `client-auth::check` — whether the connection a call came from may call that function now; `NotAllowed` otherwise, `CallFailed` when connect or the engine cannot answer. Refuse the call on both.
 - `client-auth::status` — whether it can answer, the size of the grantable list, and the clients it refuses with why.

@@ -8,7 +8,8 @@ import { CallFailed, defineFunction } from "iii-effect/contract";
 
 /**
  * Every refusal, whatever its reason: an unknown key, a key that is known but not allowed here, a
- * caller that may not ask, the client list unavailable. The answer never says which.
+ * caller that may not ask. The answer never says which. For authenticate that includes a client
+ * list it cannot read; self and check say that as CallFailed.
  */
 export class NotAllowed extends Schema.TaggedError<NotAllowed>()(
   "NotAllowed",
@@ -73,7 +74,7 @@ export const self = defineFunction({
 
 export const check = defineFunction({
   description:
-    "Whether the connection a call came from is a client that may call that function now: read fresh at each call, so a client removed or narrowed is refused at once. Fails with NotAllowed otherwise.",
+    "Whether the connection a call came from is a client that may call that function now: read fresh at each call, so a client removed or narrowed is refused at once. Fails with NotAllowed otherwise, and with CallFailed when connect or the engine cannot answer: refuse the call on both.",
   error: Schema.Union([NotAllowed, CallFailed]),
   id: "client-auth::check",
   input: Schema.Struct({
