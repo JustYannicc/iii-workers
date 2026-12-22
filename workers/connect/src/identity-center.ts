@@ -3,7 +3,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { isRegion } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
-import { deviceLink, isUserCode, refusedLink } from "./aws-link.ts";
+import { deviceLink, isUserCode, leftOutOf, refusedLink } from "./aws-link.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
@@ -181,7 +181,8 @@ const TOO_MANY = 429;
 /** A refusal of the OIDC API as connect's own: lasting for a 4xx, passing otherwise. */
 const failed = (status: number, text: string): Failure => {
   const { code, reason } = refusalOf(text);
-  return status >= SERVER_ERROR || status === TOO_MANY
+  // AWS asks for a slower pace with a 400 too.
+  return status >= SERVER_ERROR || status === TOO_MANY || code === "slow_down"
     ? oauthUnavailable(
         say("identity-center.answered", {
           answer: statusSaid(status),
@@ -190,6 +191,12 @@ const failed = (status: number, text: string): Failure => {
       )
     : oauthRejected(code, reason);
 };
+
+/** A refusal of connect itself as the app asking: no portal or region had a part in it. */
+const appRefused = (failure: Failure): Failure =>
+  failure._tag === "OAuthRejected"
+    ? oauthUnavailable(say("identity-center.app-refused"))
+    : failure;
 
 const unreadable = (what: Said) =>
   oauthUnavailable(say("identity-center.unreadable", { what }));
@@ -359,7 +366,9 @@ export const identityCenterLayer = (
             scopes: input.scopes,
           });
           if (registered.status !== 200) {
-            return yield* failed(registered.status, registered.text);
+            return yield* appRefused(
+              failed(registered.status, registered.text)
+            );
           }
           const app = readRegistered(registered.text);
           if (Option.isNone(app)) {
@@ -373,7 +382,11 @@ export const identityCenterLayer = (
             startUrl: input.startUrl,
           });
           if (started.status !== 200) {
-            return yield* failed(started.status, started.text);
+            const refusal = failed(started.status, started.text);
+            return yield* refusal._tag === "OAuthRejected" &&
+            refusal.code === "invalid_client"
+              ? appRefused(refusal)
+              : refusal;
           }
           const device = readStarted(started.text);
           if (Option.isNone(device)) {
@@ -387,17 +400,25 @@ export const identityCenterLayer = (
           if (!isUserCode(userCode)) {
             return yield* oauthUnavailable(say("identity-center.code-not-aws"));
           }
-          const link = deviceLink(
+          const given =
             verificationUriComplete === undefined
               ? [verificationUri]
-              : [verificationUriComplete, verificationUri],
-            userCode
-          );
+              : [verificationUriComplete, verificationUri];
+          const link = deviceLink(given, userCode);
           if (link === undefined) {
+            const why = new Set(
+              given.map((each) => refusedLink(each, input.startUrl))
+            );
             yield* Effect.logWarning(
-              `AWS's sign-in link refused: ${refusedLink(verificationUri, input.startUrl)}`
+              `AWS's sign-in link refused: ${[...why].join("; ")}`
             );
             return yield* oauthUnavailable(say("identity-center.link-not-aws"));
+          }
+          const leftOut = new Set(given.flatMap(leftOutOf));
+          if (leftOut.size > 0) {
+            yield* Effect.logWarning(
+              `AWS's sign-in link shown without what connect does not know: ${[...leftOut].join(", ")}`
+            );
           }
           return {
             client: {

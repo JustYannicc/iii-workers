@@ -11,6 +11,8 @@ export const identityCenterPhrases = {
   "identity-center.not-answered": "AWS did not answer: {{why}}",
   "identity-center.not-a-region": "that is not an AWS region",
   "identity-center.portal-answered": "the access portal answered {{answer}}",
+  "identity-center.app-refused":
+    "AWS refused connect as the app asking for the sign-in",
   "identity-center.link-not-aws":
     "AWS's sign-in link is not of a form connect knows, so the sign-in was not started",
   "identity-center.code-not-aws":

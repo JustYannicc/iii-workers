@@ -25,6 +25,8 @@ export const deviceSignInPhrases = {
     "AWS answered, but iii does not recognise the sign-in link or answer it sent. This is a fault in iii, not in what you entered.",
   "device-sign-in.not-reached":
     "AWS could not be reached in that region. Check the region, or try again in a moment.",
+  "device-sign-in.app-refused":
+    "AWS refused iii as the app asking to sign in, whatever the access portal and region. Check the app name in Connect's settings, or try again in a moment.",
   "device-sign-in.aws-trouble":
     "AWS had trouble starting the sign-in. Try again in a moment.",
   "device-sign-in.expired":

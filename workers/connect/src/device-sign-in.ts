@@ -115,11 +115,15 @@ const notStarted = (failure: PollFailure): Said => {
   if (failure._tag === "OAuthRejected") {
     return say("device-sign-in.not-started");
   }
-  if (failure.said?.id === "identity-center.not-answered") {
+  const id = failure.said?.id;
+  if (id === "identity-center.not-answered") {
     return say("device-sign-in.not-reached");
   }
+  if (id === "identity-center.app-refused") {
+    return say("device-sign-in.app-refused");
+  }
   // The rest are a link, a code or an answer connect could not use.
-  return failure.said?.id === "identity-center.answered"
+  return id === "identity-center.answered"
     ? say("device-sign-in.aws-trouble")
     : say("device-sign-in.not-recognised");
 };

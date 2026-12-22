@@ -29,8 +29,14 @@ export interface AwsStandIn {
   link: string;
   /** StartDeviceAuthorization's verificationUri: the same page, as AWS names it without a code. */
   page: string;
-  /** What StartDeviceAuthorization refuses with, when it does. */
-  refusal: { readonly code: string; readonly status: number } | undefined;
+  /** What RegisterClient or StartDeviceAuthorization refuses with, when it does. */
+  refusal:
+    | {
+        readonly at: "/client/register" | "/device_authorization";
+        readonly code: string;
+        readonly status: number;
+      }
+    | undefined;
   /** The code StartDeviceAuthorization hands out for the person to confirm. */
   userCode: string;
   intervalSeconds: number;
@@ -242,7 +248,9 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     );
     const given = body.startsWith("{") ? readGiven(body) : {};
     const inPortal = PORTAL.exec(url.pathname)?.groups;
-    if (url.pathname === "/client/register") {
+    if (stand.refusal?.at === url.pathname) {
+      json(response, stand.refusal.status, { error: stand.refusal.code });
+    } else if (url.pathname === "/client/register") {
       json(response, 200, {
         clientId: "stand-in-client",
         clientSecret: CLIENT_SECRET,
@@ -250,11 +258,6 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
       });
     } else if (url.pathname === "/device_authorization") {
       stand.startUrls.push(given.startUrl ?? "");
-      if (stand.refusal !== undefined) {
-        const { code, status } = stand.refusal;
-        json(response, status, { error: code });
-        return;
-      }
       json(response, 200, {
         deviceCode: DEVICE_CODE,
         expiresIn: 600,
