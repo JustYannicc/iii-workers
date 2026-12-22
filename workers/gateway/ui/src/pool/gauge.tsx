@@ -88,11 +88,13 @@ const Zones = ({ dial }: { dial: Dial }) => {
       {short > ticks.length && (
         <path className="pool-gauge-overflow" d="M5 78h14l-7 9z" />
       )}
-      <path
-        className="pool-gauge-notch"
-        transform={position(dial.reserve)}
-        d="M70 -5h12l-6 8z"
-      />
+      {reserve > 0 && (
+        <path
+          className="pool-gauge-notch"
+          transform={position(dial.reserve)}
+          d="M70 -5h12l-6 8z"
+        />
+      )}
       <g
         className="pool-gauge-needle"
         transform={short > 0 ? deficit(short) : position(dial.percent)}

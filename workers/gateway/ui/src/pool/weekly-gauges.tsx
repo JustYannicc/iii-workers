@@ -56,6 +56,12 @@ const reading = (share: number, reserve: number) => {
       status: "Weekly limit used up",
     } as const;
   }
+  if (reserve === 0) {
+    return {
+      dial: { percent, reserve, tone: "good" },
+      status: "Quota left",
+    } as const;
+  }
   const position = weeklyPosition(share, reserve);
   if (position === "at") {
     return {

@@ -92,8 +92,12 @@ test("a settings change moves the weekly reserve and the warning together", asyn
       card().querySelector('[data-zone="warn"]') !== null,
       value !== 0
     );
+    assert.equal(
+      card().querySelector(".pool-gauge-notch") !== null,
+      value !== 0
+    );
     assert.ok(card().textContent?.includes(`${value}%`));
-    assert.equal(status(), value === 0 ? "Above reserve" : "Running low");
+    assert.equal(status(), value === 0 ? "Quota left" : "Running low");
     assert.equal(verdict().includes("Running low"), value !== 0);
   };
   await change(25);
