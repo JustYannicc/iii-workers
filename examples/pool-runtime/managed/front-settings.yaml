@@ -1,0 +1,8 @@
+workers:
+  - name: iii-worker-manager
+    config:
+      host: 127.0.0.1
+      port: 39869
+  - name: configuration
+    config:
+      adapter: { name: fs, config: { directory: /var/lib/front/config } }
