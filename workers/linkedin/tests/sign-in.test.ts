@@ -205,18 +205,21 @@ const linkedInOn = async (
     const found = accounts.find((a) => a.account === account);
     assert.ok(found !== undefined);
     const outcome = found.sign_ins?.find((s) => s.id === id);
-    assert.deepEqual(
-      { state: outcome?.state, why: outcome?.why },
-      { state: found.state, why: found.why }
-    );
+    assert.ok(outcome);
+    if (had === undefined || outcome.state === "connected") {
+      assert.deepEqual(
+        { state: outcome.state, why: outcome.why },
+        { state: found.state, why: found.why }
+      );
+    }
     const kept = sessions.kept.get(`linkedin/${account}`);
-    if (found.state === "connected") {
+    if (outcome.state === "connected") {
       assert.ok(kept !== undefined);
     } else {
       // A sign-in that does not connect saves nothing: what was stored before stays as it was.
       assert.deepEqual(kept, had);
     }
-    return found;
+    return { ...found, outcome };
   };
 
   const signInAs = async (
@@ -408,7 +411,9 @@ test("each account added keeps its own session, and Reconnect of one leaves the 
     again: true,
     submits: false,
   });
-  assert.equal(recruiting.why, "signed_out");
+  assert.equal(recruiting.outcome.state, "needs_person");
+  assert.equal(recruiting.outcome.why, "signed_out");
+  assert.equal(recruiting.why, undefined);
 
   // main untouched; work on its new session; recruiting, whose Reconnect was not finished,
   // still holding the session it had (the helper holds that it saved nothing).
@@ -419,13 +424,13 @@ test("each account added keeps its own session, and Reconnect of one leaves the 
   const listed = await linkedIn.list();
   assert.deepEqual(
     Object.fromEntries(listed.accounts.map((a) => [a.account, a.state])),
-    { main: "connected", recruiting: "needs_person", work: "connected" }
+    { main: "connected", recruiting: "connected", work: "connected" }
   );
   // The sessions left in place still work on LinkedIn after a sibling's Reconnect.
-  const checked = [await linkedIn.check("main"), await linkedIn.check("work")];
+  const checked = await Promise.all(names.map(linkedIn.check));
   assert.deepEqual(
     checked.map((a) => a.state),
-    ["connected", "connected"]
+    ["connected", "connected", "connected"]
   );
 });
 

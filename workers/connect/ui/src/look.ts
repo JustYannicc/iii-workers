@@ -76,7 +76,7 @@ export const removalWords = (suite: SuiteRow): string => {
     return `This deletes the account and its saved key here. The key stays valid at ${suite.name} until you revoke it there.`;
   }
   if (suite.takes === "web") {
-    return "This removes the account and signs you out here.";
+    return `This removes the account and its saved session here. It doesn't sign you out at ${suite.name}.`;
   }
   return `This deletes the account and its saved sign-in here. ${suite.name} may still list the app as allowed. You can remove it there.`;
 };

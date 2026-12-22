@@ -1,5 +1,4 @@
 // A start replaces the last attempt under the lock that protects the account's session.
-import { randomUUID } from "node:crypto";
 
 import { Effect, Option } from "effect";
 
@@ -18,40 +17,30 @@ import type { Account } from "./records.ts";
 import { noteAccount } from "./registry.ts";
 import { FIX } from "./session.ts";
 import { retireWait } from "./sign-in-ready.ts";
-
-// Only live calls own a pending record. After a restart a check can recover it.
-const active = new Set<string>();
-
-export const activeSignIn = (rec: Account) =>
-  rec.attempt !== undefined && active.has(rec.attempt);
-
-export const newAttempt = () => {
-  const attempt = randomUUID();
-  const finished = Effect.sync(() => {
-    active.delete(attempt);
-  });
-  return { attempt, finished };
-};
+import { Sessions } from "./store.ts";
 
 export const beginSignIn = (
   site: Site,
   account: string,
   again: boolean | undefined,
   login: Login | undefined,
-  attempt: string
+  attempt: string,
+  opening?: string
 ) =>
   Effect.gen(function* begin() {
     const { id } = site;
     const before = yield* findAccount(id, account);
-    if (
-      again !== true &&
-      Option.exists(before, (current) => current.state === "connected")
-    ) {
+    const connected = Option.exists(before, (row) => row.state === "connected");
+    if (again !== true && connected) {
       return yield* new NotAllowed({
         site: id,
         reason:
           "This account is already connected. Choose Reconnect to sign in again.",
       });
+    }
+    const { claim } = yield* Sessions;
+    if (claim !== undefined) {
+      yield* claim(id, account, opening);
     }
     if (login !== undefined) {
       yield* loginAllowed(site, account, login, true);
@@ -66,11 +55,11 @@ export const beginSignIn = (
           state: "signing_in" as const,
         }))
       ),
-      state: "signing_in",
+      // A manual retry keeps the last successful check until the tab succeeds.
+      state: login === undefined && connected ? "connected" : "signing_in",
       attempt,
     };
     const rec = login === undefined ? pending : { ...pending, login };
-    active.add(attempt);
     // Once the swap succeeds, finish the retired tab before observers read the new state.
     const replaced = Option.getOrUndefined(before)?.attempt;
     yield* saveAccount(
@@ -127,7 +116,11 @@ export const putBack = (
         Option.some(rec)
       );
     } else {
-      yield* saveAccount(before.value, Option.some(rec));
+      const previousAccount =
+        before.value.state === "connected"
+          ? withoutReason(before.value)
+          : before.value;
+      yield* saveAccount(previousAccount, Option.some(rec));
     }
     yield* releaseUnused(site, account, login, [previous]);
   }).pipe(withSessionLock(rec.site, rec.account));

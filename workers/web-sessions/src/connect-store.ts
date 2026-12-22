@@ -8,6 +8,7 @@
 // forget finds the secret there or treats the account as gone, so an account the person removed
 // in Connect stays removed, even with a run in flight. A visitor's session is nobody's account
 // and stays in web-sessions' own store.
+import { webClaim } from "connect/contracts";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -128,6 +129,19 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
             )
           );
       return Sessions.of({
+        claim: (site, account, opening) =>
+          call(
+            webClaim,
+            opening === undefined
+              ? { site, account }
+              : { site, account, opening_id: opening }
+          ).pipe(
+            Effect.asVoid,
+            Effect.mapError(() =>
+              failed("start sign-in", "Connect could not reserve the account")
+            ),
+            provide
+          ),
         read: (site, account) =>
           account === GUEST
             ? own.read(site, account)

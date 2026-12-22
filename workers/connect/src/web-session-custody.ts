@@ -27,7 +27,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { webForget } from "./callees.ts";
-import { UnknownService, webSession } from "./contracts.ts";
+import { UnknownService, webClaim, webSession } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { notAKeeper, unavailable as serviceUnavailable } from "./failures.ts";
 import { Operator } from "./operator.ts";
@@ -82,7 +82,8 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
     account: string,
     /** Whether the person chose the name (`named` on the account), rather than connect. */
     named: boolean,
-    app?: AccountRecord["web_app"]
+    app?: AccountRecord["web_app"],
+    attempt: string = crypto.randomUUID()
   ) {
     const suite = suiteOf(service);
     const kept = yield* storedAccount({ account, service: suite });
@@ -104,8 +105,22 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
       ...namedBy(undefined, named),
       reason: sayingOf(reasonOf("never_signed_in")),
       status: "needs_sign_in",
+      web_start: attempt,
     });
     const record = app === undefined ? waiting : { ...waiting, web_app: app };
+    // Connect serializes creation and removal. Clear leftovers before a keeper
+    // can claim this new row, so cleanup cannot touch that sign-in's first save.
+    const cleared = yield* (yield* TokenStore)
+      .remove(webSessionName(site, account))
+      .pipe(Effect.result);
+    if (Result.isFailure(cleared)) {
+      return {
+        created: false,
+        kept: Option.none<AccountRecord>(),
+        // The store's own message is iii's secrets worker's text, so only the fact is said.
+        why: say("web-session-custody.leftover-not-deleted"),
+      };
+    }
     if (!(yield* createAccount(record))) {
       // Made by another request meanwhile: that one is the account, and clears its leftover.
       return {
@@ -114,31 +129,6 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
         why: say("web-session-custody.removed-meanwhile"),
       };
     }
-    // A session left under the name (its account removed while the store was away) goes before
-    // the sign-in starts, which is before any keeper asks for it; the account goes when it cannot.
-    const cleared = yield* (yield* TokenStore)
-      .remove(webSessionName(site, account))
-      .pipe(Effect.result);
-    if (Result.isFailure(cleared)) {
-      // Taken back while no session is placed for it, whatever else changed it meanwhile.
-      yield* takeAccountIf(
-        record,
-        (stored) =>
-          stored.web_session_at === undefined && stored.status !== "connected"
-      );
-      return {
-        created: false,
-        kept: Option.none<AccountRecord>(),
-        // The store's own message is iii's secrets worker's text, so only the fact is said.
-        why: say("web-session-custody.leftover-not-deleted"),
-      };
-    }
-    // A keeper told of the leftover meanwhile (a second request's sign-in) placed nothing.
-    yield* modifyAccount(
-      { account, service: suite },
-      ({ web_session_at: placed, ...current }) =>
-        placed === undefined ? Option.none() : Option.some(current)
-    );
     return {
       created: true,
       kept: Option.some(record),
@@ -151,28 +141,70 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
  * Takes back a waiting account this page just made, when its sign-in could not be started: only
  * while it is still exactly as made, so nothing anyone wrote since is lost.
  */
-export const takeBackWaitingWebAccount = (made: AccountRecord) =>
-  takeAccountIf(made, (stored) => isDeepStrictEqual(stored, made));
+export const takeBackWaitingWebAccount = (
+  made: AccountRecord,
+  attempt: string
+) =>
+  takeAccountIf(
+    made,
+    (stored) => stored.web_start === attempt && isDeepStrictEqual(stored, made)
+  );
+
+const forKeeper = Effect.fnUntraced(function* forKeeper(site: string) {
+  const log = yield* EvlogLogger;
+  log.set({ connect: { site } });
+  const caller = (yield* CurrentInvocation)?.caller?.worker;
+  const { webKeepers } = yield* Operator;
+  if (caller === undefined || !webKeepers.includes(caller)) {
+    return yield* notAKeeper(say("web-session-custody.not-a-keeper"));
+  }
+  const known = yield* services.list;
+  const members = webMembers(known, site);
+  const [first] = members;
+  if (first === undefined) {
+    return yield* new UnknownService({
+      known: webSites(known),
+      service: site,
+    });
+  }
+  return { first, suite: suiteOf(first), webKeepers };
+});
+
+// Only the opening that created the row may still take it back. Any other
+// start (including a direct start with no opening id) retires that right
+// before publishing its pending sign-in. No session is created or read here.
+export const webClaimLive = implement(
+  webClaim,
+  ({ account, site, opening_id: opening }) =>
+    Effect.gen(function* claim() {
+      const { suite } = yield* forKeeper(site);
+      const key = { account, service: suite };
+      const change = yield* modifyAccount(key, ({ web_start: start, ...row }) =>
+        start === undefined || start === opening
+          ? Option.none()
+          : Option.some(row)
+      );
+      if (Option.isSome(change)) {
+        return {};
+      }
+      // Cleanup may have won the swap. Never open a tab for a missing row.
+      const kept = yield* storedAccount(key);
+      if (
+        Option.isNone(kept) ||
+        (kept.value.web_start !== undefined && kept.value.web_start !== opening)
+      ) {
+        return yield* serviceUnavailable(
+          site,
+          say("web-session-custody.removed-meanwhile")
+        );
+      }
+      return {};
+    })
+);
 
 export const webSessionLive = implement(webSession, ({ account, site }) =>
   Effect.gen(function* webSessionHandler() {
-    const log = yield* EvlogLogger;
-    log.set({ connect: { site } });
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
-    const { webKeepers } = yield* Operator;
-    if (caller === undefined || !webKeepers.includes(caller)) {
-      return yield* notAKeeper(say("web-session-custody.not-a-keeper"));
-    }
-    const known = yield* services.list;
-    const members = webMembers(known, site);
-    const [first] = members;
-    if (first === undefined) {
-      return yield* new UnknownService({
-        known: webSites(known),
-        service: site,
-      });
-    }
-    const suite = suiteOf(first);
+    const { first, suite, webKeepers } = yield* forKeeper(site);
     // Only for an account connect keeps (AccountNotFound otherwise).
     const kept = findAccount(suite, account, first.id);
     yield* kept;
@@ -211,7 +243,7 @@ export const webSessionLive = implement(webSession, ({ account, site }) =>
     // From now on web-sessions' states may connect the account.
     if (record.web_session_at === undefined) {
       const at = yield* now;
-      yield* modifyAccount(record, (current) =>
+      yield* modifyAccount(record, ({ web_start: _opening, ...current }) =>
         current.web_session_at === undefined
           ? Option.some({ ...current, web_session_at: at })
           : Option.none()

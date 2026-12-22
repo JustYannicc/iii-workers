@@ -151,7 +151,7 @@ import {
   WEB_OBSERVER_ID,
   webAccountChangedLive,
 } from "./web-reconcile.ts";
-import { webSessionLive } from "./web-session-custody.ts";
+import { webClaimLive, webSessionLive } from "./web-session-custody.ts";
 import {
   tailscaleConfigurationLayer,
   webCanSignInLive,
@@ -287,6 +287,7 @@ const functions = serve(
   linkPageLive,
   uiContentLive,
   webAccountChangedLive,
+  webClaimLive,
   webSessionLive,
   webCanSignInLive,
   webSignInLive,
