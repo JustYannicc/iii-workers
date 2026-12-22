@@ -127,9 +127,13 @@ test("the panel's model draws no figure derived from measured usage, whatever th
   assert.deepEqual(
     model.rows.map((row) => [row.name, row.now, row.added]),
     [
-      ["Codex", "3 accounts", "6 accounts (3 more)"],
-      ["Claude", "5 accounts (2 more)", "9 accounts (6 more)"],
-      ["xAI", "Not sized yet", "Not sized yet"],
+      ["Codex", { text: "3 accounts" }, { text: "6 accounts (3 more)" }],
+      [
+        "Claude",
+        { text: "5 accounts (2 more)" },
+        { text: "9 accounts (6 more)" },
+      ],
+      ["xAI", { text: "Not sized yet" }, { text: "Not sized yet" }],
     ]
   );
   assert.equal(model.addedHeadcount, 13);
@@ -149,6 +153,7 @@ test("an exact-not-computed review shows only its provider's weekly minimum", ()
     ...provider("codex", "review", null, null),
     exactNotComputed: true as const,
     minimumAccounts: 137,
+    reason: null,
   };
   const added = {
     ...provider("codex", "review", null, null),
@@ -172,9 +177,9 @@ test("an exact-not-computed review shows only its provider's weekly minimum", ()
       model.rows[0].review,
     ],
     [
-      "Weekly limits alone require at least 137 accounts in total. The exact count was not computed.",
-      "No weekly minimum available. The exact count was not computed.",
-      true,
+      { minimum: "137" },
+      null,
+      { reason: "Team too large for an exact answer.", short: true },
     ]
   );
   assert.equal(model.monthNow, null);
@@ -193,8 +198,8 @@ test("learning evidence never draws an exact-not-computed minimum", () => {
     maxWithMinimum: 1000,
     stages: [{ ...currentStage, providers: [learning] }],
   });
-  assert.equal(model.rows[0]?.now, "Not sized yet");
-  assert.equal(model.rows[0]?.review, false);
+  assert.deepEqual(model.rows[0]?.now, { text: "Not sized yet" });
+  assert.equal(model.rows[0]?.review, null);
 });
 
 test("a whole addition must fit the maximum returned by Watch", () => {

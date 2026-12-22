@@ -1350,12 +1350,12 @@ export const growthBreach = (
       ...trend,
       missedReservePeriods: 0,
       breach:
-        weeklyMinimum(
+        (weeklyMinimum(
           provider,
           refusedRate(provider),
           input.enrolled,
           input.reserve
-        ) !== undefined,
+        ) ?? 0) > provider.paid,
     };
   }
   return assessGrowth(

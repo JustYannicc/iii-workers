@@ -30,8 +30,10 @@ export const refusedShare = (
     return;
   }
   const needed = (held: number) =>
-    (weeklyMinimum(provider, rate, enrolled, held) ?? provider.paid) -
-    provider.paid;
+    Math.max(
+      0,
+      (weeklyMinimum(provider, rate, enrolled, held) ?? 0) - provider.paid
+    );
   const additionalAtZero = needed(0);
   const additional = reserve === 0 ? additionalAtZero : needed(reserve);
   const used = Rational.divideUnsafe(

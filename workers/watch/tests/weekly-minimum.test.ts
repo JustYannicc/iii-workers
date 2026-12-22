@@ -276,3 +276,27 @@ test("a verified quota minimum needs no price while exact forecasts still do", (
   assert.equal(exact.reason, "Monthly provider costs are incomplete");
   assert.equal(exact.minimumAccounts, undefined);
 });
+
+const covered = (burn: number, enrolled = 5) => ({
+  ...input(burn, { healthy: 4, paid: 4, blockedWorkUnquantified: true }),
+  enrolled,
+  teamSizes: [],
+});
+
+test("rounded use covered by four paid accounts proves only one", () => {
+  assert.equal(minimum(covered(50)), 1);
+  assert.equal(minimum(covered(300)), 1);
+  assert.equal(
+    minimum({ ...input(50, { healthy: 4, paid: 4 }), teamSizes: [] }),
+    1
+  );
+});
+
+test("a covered rate below a tenth gives the same answer as zero", () => {
+  assert.equal(minimum(covered(49.99)), undefined);
+  assert.equal(minimum(covered(0)), undefined);
+});
+
+test("even a one-account floor stays hidden below three enrolled people", () => {
+  assert.equal(minimum(covered(50, 2)), undefined);
+});

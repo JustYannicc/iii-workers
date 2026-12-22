@@ -71,8 +71,9 @@ const history = (burns: readonly number[], blocked: number) => {
   };
 };
 
-const read = (burns: readonly number[], blocked: number) => {
+const read = (burns: readonly number[], blocked: number, reserve = 0.2) => {
   const data = history(burns, blocked);
+  data.policy.reserve = reserve;
   const { request, verify } = prepareCapacity(data, [8], false, true);
   const projection = projectCapacity(request, verify, "exhausted");
   const page = Effect.runSync(published(projection, true));
@@ -97,7 +98,8 @@ test("a refused week bounds the dial and expansion without assuming sustained gr
   assert.equal(partial.dial.sparePercent, 60);
   assert.equal(partial.breach, false);
   const [current, expansion] = partial.page.stages;
-  assert.equal(current?.providers[0]?.quality, "learning");
+  assert.equal(current?.providers[0]?.quality, "review");
+  assert.equal(current.providers[0]?.minimumAccounts, 1);
   // 40 / 4 = 10 units per person. 12 people need 120, with 80 usable per account.
   const needed = Math.ceil(((40 / 4) * 12) / 80);
   assert.equal(expansion?.providers[0]?.minimumAccounts, needed);
@@ -118,6 +120,17 @@ test("a refused week bounds the dial and expansion without assuming sustained gr
   assert.equal(aged.dial.upperBound, undefined);
   assert.equal(aged.dial.sparePercent, 40);
   assert.equal(aged.breach, false);
+});
+
+test("the same four clean weeks raise the same growth warning after a refusal ages out", () => {
+  // The 70-unit peak fits a 25% reserve, but the projected 80 does not.
+  const weeks = [5, 20, 30, 40, 70];
+  const clean = read(weeks, 0, 0.25);
+  const aged = read(weeks, 1, 0.25);
+  assert.equal(clean.breach, true);
+  assert.equal(aged.breach, clean.breach);
+  assert.deepEqual(aged.dial, clean.dial);
+  assert.deepEqual(aged.page, clean.page);
 });
 
 const scenario = (
