@@ -146,6 +146,16 @@ def save(path, data):
     sync(path.parent)
 
 
+def finish_writes(directory):
+    # iii registers its own observability defaults on writable boots. The
+    # verified pre-write directory never contained that disposable entry.
+    automatic = directory / "iii-observability.yaml"
+    if automatic.name in os.listdir(directory):
+        read(automatic, OWNER)
+        automatic.unlink()
+        sync(directory)
+
+
 def backup(root, previous):
     data, _ = read(root / "config" / ENTRY, OWNER)
     require(digest(data) == previous["file"])
