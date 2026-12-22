@@ -180,6 +180,9 @@ export const socketTurns = (
     if (replay === "ambiguous" && !prewarm) {
       opened.requestAttribution = "ambiguous";
     }
+    if (!replay) {
+      clients.opened(responseKey);
+    }
     open.set(responseKey, opened);
     return opened;
   };
@@ -291,7 +294,6 @@ export const socketTurns = (
       end(key, opened, event, ending);
       return;
     }
-    clients.observed(key);
     const usage = responseUsage(event);
     if (usage) {
       opened.tokens = combineUsage(opened.tokens, usage);

@@ -9,12 +9,17 @@ import {
   interrupt,
   interruptHttpTurn,
   interrupted,
+  recoverOnSocket,
   rejected,
   relay,
   warmup,
 } from "./responses-peer.ts";
 import { sockets } from "./socket-fixture.ts";
-import { twoInterrupts } from "./socket-sequences.ts";
+import {
+  sameTarget,
+  silentInterrupt,
+  twoInterrupts,
+} from "./socket-sequences.ts";
 
 const refusal = (status: number, responseId?: string) =>
   JSON.stringify({
@@ -188,3 +193,31 @@ test("an unrelated interruption cannot retire an active generation as an error s
   await relay(upstream, client, ending("native", 7, 0));
   assert.equal(preparations[0]?.tokens?.input, 7);
 });
+
+test.for(["recovery", "silent", "progress"] as const)(
+  "a later refusal stays attributable after %s on the same socket",
+  async (kind, ctx) => {
+    const { open, facts } = await sockets(ctx);
+    const pair = await open();
+    const sequences = {
+      recovery: recoverOnSocket,
+      silent: silentInterrupt,
+      progress: sameTarget,
+    };
+    await sequences[kind](pair);
+    const { client, upstream } = pair;
+    await relay(client, upstream, warmup);
+    await relay(upstream, client, refusal(429));
+    await relay(client, upstream, createMessage("retry"));
+    await relay(
+      upstream,
+      client,
+      '{"type":"response.completed","response":{"id":"retry","usage":{"total_tokens":55}}}'
+    );
+    assert.equal(facts.at(-1)?.requestAttribution, "unknown");
+    assert.equal(facts.at(-1)?.tokens?.total, 55);
+    const ids = { recovery: "r-quota", silent: "r2", progress: "http-2" };
+    await relay(upstream, client, ending(ids[kind], 8, 2));
+    assert.equal(facts.at(-1)?.tokens?.input, 8);
+  }
+);

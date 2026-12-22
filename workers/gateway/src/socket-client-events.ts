@@ -66,11 +66,20 @@ export const clientEvents = (finished: (key: string) => boolean) => {
   // After an HTTP interrupt the original ID can still report usage,
   // but is no longer a candidate for an anonymous refusal.
   const live = new Set<string>();
-  const observed = (key: string) => {
-    live.add(key);
-  };
+  let possiblyFailed: string | undefined;
   const ended = (key: string) => {
     live.delete(key);
+    if (possiblyFailed === key) {
+      possiblyFailed = undefined;
+    }
+  };
+  // A proxy can recover under another response ID without ever sending
+  // an ending for the first. Late counters still belong to the first ID.
+  const opened = (key: string) => {
+    if (possiblyFailed !== undefined) {
+      ended(possiblyFailed);
+    }
+    live.add(key);
   };
   const pending: ClientEvent[] = [];
   const active = new Set<ClientEvent>();
@@ -95,7 +104,7 @@ export const clientEvents = (finished: (key: string) => boolean) => {
     }
     const [control] = pending.splice(index, 1);
     if (unmatched && control?.fallback !== undefined) {
-      live.delete(control.fallback);
+      ended(control.fallback);
     }
   };
   // A late interrupt can get an immediate 400 or succeed silently. Once
@@ -226,6 +235,9 @@ export const clientEvents = (finished: (key: string) => boolean) => {
       // creates. Only an idle, unopposed request can own an anonymous error.
       const control =
         event.status !== 429 && event.status !== 503 && controlAnswered();
+      if (!control && live.size === 1) {
+        possiblyFailed = live.values().next().value;
+      }
       const requests = pending.filter((item) => item.kind !== "control");
       const [only] = requests;
       if (
@@ -266,7 +278,7 @@ export const clientEvents = (finished: (key: string) => boolean) => {
     steered,
     controlAnswered,
     interrupted,
-    observed,
+    opened,
     ended,
   };
 };
