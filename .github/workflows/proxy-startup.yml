@@ -1,0 +1,32 @@
+name: Proxy startup checks
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/proxy-startup.yml"
+      - "examples/cliproxy/**"
+      - "examples/pool-runtime/**"
+permissions:
+  contents: read
+jobs:
+  proxy-startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Check private proxy startup statuses
+        working-directory: examples/cliproxy
+        run: |
+          set -euo pipefail
+          go test -mod=readonly -race -run '^TestManagedStartupExit$' .
+          go mod verify
+          go test -mod=readonly -race ./...
+          test -z "$(gofmt -l main.go startup.go managed_startup_test.go)"
+      - name: Check the socket wrapper and host observer
+        if: always()
+        run: python3 -IBS -m unittest discover -s examples/pool-runtime -p test_managed_proxy_exit.py
