@@ -16,8 +16,29 @@ afterAll(async () => {
   await Promise.all([source.close(), destination.close()]);
 });
 
-const restoreStored = async (saved: Saved) => {
-  const browser = fakeBrowser();
+const restoreStored = async (
+  saved: Saved,
+  robots: "away" | "failed" | "here" = "here"
+) => {
+  const visits: string[] = [];
+  let turns = 0;
+  const take = Effect.sync(() => {
+    turns += 1;
+  });
+  const browser = fakeBrowser({
+    send: async (url, init) => {
+      visits.push(url.href);
+      if (url.pathname === "/robots.txt") {
+        if (robots === "away") {
+          return Response.redirect(destination.origin);
+        }
+        if (robots === "failed") {
+          throw new Error("the browser could not load the document");
+        }
+      }
+      return await fetch(url, init);
+    },
+  });
   return await Effect.runPromise(
     Effect.result(
       Effect.scoped(
@@ -25,7 +46,7 @@ const restoreStored = async (saved: Saved) => {
           const service = yield* Browser;
           const tab = yield* service.open({ visible: false, ttlMs: 10_000 });
           const restored = yield* Effect.result(
-            restore(tab, saved, Effect.void, {
+            restore(tab, saved, take, {
               id: "stand-in",
               origins: [source.origin],
             })
@@ -34,6 +55,8 @@ const restoreStored = async (saved: Saved) => {
           return {
             landed,
             restored,
+            turns,
+            visits,
             stores: [
               yield* tab.storage("local", landed.origin),
               yield* tab.storage("session", landed.origin),
@@ -54,10 +77,11 @@ const savedAtSource = (): Saved => ({
 
 test("restoring storage stops before writing when the saved origin redirects off-site", async () => {
   source.redirectHome.to = destination.origin;
-  const result = await restoreStored(savedAtSource());
+  const result = await restoreStored(savedAtSource(), "away");
 
   assert.equal(result._tag, "Success", JSON.stringify(result));
   const outcome = result.success;
+  assert.equal(outcome.turns, 2);
   assert.equal(outcome.restored._tag, "Failure");
   if (outcome.restored._tag === "Failure") {
     assert.equal(
@@ -83,13 +107,36 @@ test("restoring storage stops before writing when the saved origin redirects off
 });
 
 test("restoring storage still writes both areas on the saved origin", async () => {
-  source.redirectHome.to = undefined;
+  source.redirectHome.to = destination.origin;
   const result = await restoreStored(savedAtSource());
 
   assert.equal(result._tag, "Success", JSON.stringify(result));
   const outcome = result.success;
   assert.equal(outcome.restored._tag, "Success");
   assert.equal(outcome.landed.origin, source.origin);
+  assert.deepEqual(outcome.visits, [`${source.origin}/robots.txt`]);
+  assert.equal(outcome.turns, 1);
   assert.deepEqual(outcome.stores[0], { "local-key": "local-value" });
   assert.deepEqual(outcome.stores[1], { "session-key": "session-value" });
 });
+
+for (const robots of ["away", "failed"] as const) {
+  test(`robots.txt ${robots} — the home page takes a second turn`, async () => {
+    source.redirectHome.to = undefined;
+    const result = await restoreStored(savedAtSource(), robots);
+    assert.ok(result._tag === "Success");
+    const { landed, restored, stores, turns, visits } = result.success;
+    assert.equal(restored._tag, "Success");
+    assert.equal(landed.origin, source.origin);
+    assert.equal(landed.path, "/");
+    assert.equal(turns, 2);
+    assert.deepEqual(
+      visits.filter((url) => url.startsWith(source.origin)),
+      [`${source.origin}/robots.txt`, `${source.origin}/`]
+    );
+    assert.deepEqual(stores, [
+      { "local-key": "local-value" },
+      { "session-key": "session-value" },
+    ]);
+  });
+}
