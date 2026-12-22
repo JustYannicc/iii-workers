@@ -54,6 +54,10 @@ export const clientEvents = () => {
   const active = new Set<ClientEvent>();
   // An accepted steer may start a generation before queued creates.
   let successor = false;
+  let controlPending = false;
+  const controlAnswered = () => {
+    controlPending = false;
+  };
   const steered = () => {
     successor = true;
   };
@@ -63,6 +67,9 @@ export const clientEvents = () => {
   const sent = (message: Message) => {
     const key = keyOf(message.event_id);
     const kind = kindOf(message);
+    if (kind === "control") {
+      controlPending = true;
+    }
     if (
       message.type === "response.interrupt" ||
       (kind === "control" && key === undefined)
@@ -93,7 +100,10 @@ export const clientEvents = () => {
       successor = false;
       // A later unmarked preparation must still have a candidate. Without
       // output or a client reference, do not count a possible warm-up.
-      return pending.some((item) => item.kind === "prepare")
+      return overflowPreparation ||
+        pending.some(
+          (item) => item.kind === "prepare" || item.kind === "ambiguous"
+        )
         ? "ambiguous"
         : "generate";
     }
@@ -153,15 +163,23 @@ export const clientEvents = () => {
   const refused = (
     event: Message,
     error: Message | undefined,
-    idleQuota: boolean
+    status: number | undefined
   ) => {
     const key = keyOf(error?.event_id) ?? keyOf(event.event_id);
     if (key === undefined) {
-      // Control errors can arrive ahead of a queued create. Only an idle
-      // quota refusal with a single candidate can retire it without an ID.
-      if (idleQuota && pending.length === 1 && overflow === 0) {
-        pending.shift();
+      // A control refusal can arrive ahead of queued creates. Quota
+      // errors belong to inference, not an interrupt or a session update.
+      const requests = pending.filter((item) => item.kind !== "control");
+      const [only] = requests;
+      if (
+        only &&
+        requests.length === 1 &&
+        overflow === 0 &&
+        (!controlPending || status === 429)
+      ) {
+        pending.splice(pending.indexOf(only), 1);
       }
+      controlAnswered();
       return false;
     }
     const index = pending.findIndex((item) => item.key === key);
@@ -169,6 +187,9 @@ export const clientEvents = () => {
       index === -1
         ? [...active].find((item) => item.key === key)
         : pending.splice(index, 1)[0];
+    if (entry?.kind === "control") {
+      controlAnswered();
+    }
     return entry !== undefined && entry.kind !== "ambiguous";
   };
   const restorePreparation = () => {
@@ -179,5 +200,5 @@ export const clientEvents = () => {
       overflowPreparation = true;
     }
   };
-  return { sent, link, refused, restorePreparation, steered };
+  return { sent, link, refused, restorePreparation, steered, controlAnswered };
 };

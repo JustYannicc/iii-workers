@@ -9,6 +9,10 @@ import type { ResponseHistory, Reading } from "./response-history.ts";
 import { clientEvents } from "./socket-client-events.ts";
 import {
   combineUsage,
+  read,
+  identifier,
+  responseId,
+  unmatchedEnding,
   object,
   responseEnding,
   responseUsage,
@@ -18,35 +22,6 @@ import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 type Message = typeof Schema.JsonObject.Type;
 type Ending = NonNullable<ReturnType<typeof responseEnding>>;
 
-const decodeObject = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.JsonObject)
-);
-
-const read = (bytes: Buffer) => {
-  try {
-    return decodeObject(bytes.toString("utf-8"));
-  } catch {
-    // A decoder error can contain the message itself.
-    return null;
-  }
-};
-
-const identifier = (value: Schema.Json | undefined) =>
-  Schema.is(Schema.NonEmptyString)(value) && value.trim() ? value : undefined;
-
-const responseId = (event: Message, response: Message | undefined) =>
-  identifier(response?.id) ??
-  identifier(event.response_id) ??
-  identifier(object(event.error)?.response_id);
-
-// The proxy can echo an unrelated interruption target on HTTP fallback.
-// An unmeasured rejection cannot reserve that ID or consume a queued create.
-const unmatchedEnding = (ending: Ending | undefined, event: Message) =>
-  ending !== undefined &&
-  !ending.tokens &&
-  event.type !== "response.completed" &&
-  event.type !== "response.done";
-
 const fingerprint = (id: string) =>
   createHash("sha256").update(id).digest("hex").slice(0, 32);
 
@@ -54,6 +29,7 @@ interface ResponseRecord {
   readonly release?: (() => void) | undefined;
   readonly started: number;
   preparation: boolean;
+  steered?: boolean;
   requestAttribution: NonNullable<TurnFacts["requestAttribution"]>;
   tokens?: TurnFacts["tokens"];
 }
@@ -206,16 +182,58 @@ export const socketTurns = (
     const status = Schema.is(Schema.Int)(event.status)
       ? event.status
       : undefined;
-    const matched = clients.refused(
-      event,
-      error,
-      status === 429 && open.size === 0
-    );
+    const matched = clients.refused(event, error, status);
     socketError({
       instance,
       attribution: matched ? "client-event" : "unattributed",
       ...present({ status }),
     });
+  };
+
+  const accepted = (event: Message) => {
+    clients.controlAnswered();
+    const previous =
+      identifier(object(event.steer)?.previous_response_id) ??
+      identifier(event.previous_response_id);
+    const target =
+      previous === undefined ? undefined : open.get(fingerprint(previous));
+    if (target) {
+      target.steered = true;
+    }
+  };
+
+  const end = (
+    key: string,
+    opened: ResponseRecord,
+    event: Message,
+    ending: Ending
+  ) => {
+    if (event.status === 429) {
+      refused(event);
+    }
+    if (ending.interrupted) {
+      clients.controlAnswered();
+    }
+    // Only a successful steer can precede an automatic generation. An
+    // accepted steer on a response that subsequently failed expires with it.
+    if (
+      ending.steered ||
+      (opened.steered === true && !ending.failed && !ending.interrupted)
+    ) {
+      clients.steered();
+    }
+    finish(key, opened, outcomeOf(ending), ending);
+  };
+
+  const duplicate = (
+    known: Reading | undefined,
+    current: ResponseRecord | undefined,
+    event: Message
+  ) => {
+    if (known === "settled") {
+      return true;
+    }
+    return known !== undefined && !current && !responseUsage(event);
   };
 
   const received = (bytes: Buffer) => {
@@ -224,7 +242,11 @@ export const socketTurns = (
       return;
     }
     if (event.type === "response.steer.accepted") {
-      clients.steered();
+      accepted(event);
+      return;
+    }
+    if (event.type === "session.updated") {
+      clients.controlAnswered();
       return;
     }
     const response = object(event.response);
@@ -238,13 +260,16 @@ export const socketTurns = (
     }
     const key = fingerprint(id);
     const known = finished.lookup(key);
-    if (known === "settled" || (known && !ending?.tokens)) {
+    const current = open.get(key);
+    if (duplicate(known, current, event)) {
       return;
     }
-    const current = open.get(key);
     const prewarm =
       id.startsWith("resp_prewarm_") || response?.generate === false;
     if (!current && !prewarm && unmatchedEnding(ending, event)) {
+      if (event.status === 429) {
+        refused(event);
+      }
       return;
     }
     // A late measured terminal for an unmeasured response is independent
@@ -255,10 +280,7 @@ export const socketTurns = (
       opened.requestAttribution = "prewarm";
     }
     if (ending) {
-      if (event.status === 429) {
-        refused(event);
-      }
-      finish(key, opened, outcomeOf(ending), ending);
+      end(key, opened, event, ending);
       return;
     }
     const usage = responseUsage(event);

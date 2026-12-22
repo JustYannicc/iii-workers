@@ -219,3 +219,61 @@ test("a steered response interrupted without counters leaves the queued preparat
     [7]
   );
 });
+
+test.for(["response.failed", "response.incomplete"])(
+  "a steer ending in %s cannot promote an ambiguous warm-up",
+  async (type, ctx) => {
+    const { open, facts } = await sockets(ctx);
+    const { client, upstream } = await open();
+    await relay(client, upstream, createMessage("first"));
+    await relay(client, upstream, warmup);
+    await relay(upstream, client, created("r1"));
+    await relay(
+      client,
+      upstream,
+      '{"type":"response.steer","previous_response_id":"r1","input":"steer"}'
+    );
+    await relay(
+      upstream,
+      client,
+      '{"type":"response.steer.accepted","steer":{"previous_response_id":"r1"}}'
+    );
+    await relay(
+      upstream,
+      client,
+      JSON.stringify({
+        type,
+        response: { id: "r1", incomplete_details: { reason: "interrupted" } },
+      })
+    );
+    await relay(upstream, client, ending("native", 7, 0));
+    assert.equal(
+      facts.find((f) => f.tokens?.input === 7)?.requestAttribution,
+      "ambiguous"
+    );
+  }
+);
+
+test.for([400, 503])(
+  "a lone anonymous %i refusal cannot hide a later total",
+  async (status, ctx) => {
+    const { open, facts } = await sockets(ctx);
+    const { client, upstream } = await open();
+    await relay(client, upstream, warmup);
+    await relay(
+      upstream,
+      client,
+      JSON.stringify({ type: "error", status, error: { type: "refused" } })
+    );
+    await relay(client, upstream, createMessage("retry"));
+    await relay(
+      upstream,
+      client,
+      '{"type":"response.completed","response":{"id":"total","usage":{"total_tokens":55}}}'
+    );
+    assert.deepEqual(
+      facts.map((f) => [f.requestAttribution, f.tokens?.total]),
+      [["unknown", 55]]
+    );
+  }
+);
