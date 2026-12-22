@@ -57,6 +57,7 @@ export const responseEnding = (event: Message) => {
     answer.status === "cancelled" ||
     answer.status === "canceled";
   return {
+    steered: object(answer.incomplete_details)?.reason === "steered",
     interrupted:
       cancelled ||
       (event.type === "response.incomplete" &&
@@ -90,3 +91,33 @@ export const combineUsage = (previous: Snapshot, latest: Snapshot) => {
   }
   return combined;
 };
+
+type Ending = ReturnType<typeof responseEnding>;
+const decodeObject = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.JsonObject)
+);
+
+export const read = (bytes: Buffer) => {
+  try {
+    return decodeObject(bytes.toString("utf-8"));
+  } catch {
+    // A decoder error can contain the message itself.
+    return null;
+  }
+};
+
+export const identifier = (value: Schema.Json | undefined) =>
+  Schema.is(Schema.NonEmptyString)(value) && value.trim() ? value : undefined;
+
+export const responseId = (event: Message, response: Message | undefined) =>
+  identifier(response?.id) ??
+  identifier(event.response_id) ??
+  identifier(object(event.error)?.response_id);
+
+// The proxy can echo an unrelated interruption target on HTTP fallback.
+// An unmeasured rejection cannot reserve that ID or consume a queued create.
+export const unmatchedEnding = (ending: Ending | undefined, event: Message) =>
+  ending !== undefined &&
+  !ending.tokens &&
+  event.type !== "response.completed" &&
+  event.type !== "response.done";
