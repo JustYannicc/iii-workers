@@ -410,7 +410,7 @@ const succeeded = (status: number) =>
 
 /**
  * Forgets a `once` input a request carried, so it is never sent twice. A value the person gave
- * since stays.
+ * since stays, unless the store cannot read it back.
  */
 const forgetSent = Effect.fnUntraced(function* forgetSent(
   service: Service,
@@ -426,7 +426,15 @@ const forgetSent = Effect.fnUntraced(function* forgetSent(
     return;
   }
   // Deleted too when it could not be read: off the account, nothing would delete it later.
-  yield* store.remove(kept).pipe(Effect.ignore);
+  yield* store
+    .remove(kept)
+    .pipe(
+      Effect.catchTag("TokenStoreFailed", () =>
+        Effect.logWarning(
+          `an input used once could not be deleted and stays in the secret store: ${service.id}, ${account.account}, ${name}`
+        )
+      )
+    );
   yield* updateAccount(account, (current) => ({
     ...current,
     inputs: (current.inputs ?? []).filter(

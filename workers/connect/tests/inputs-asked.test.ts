@@ -84,7 +84,11 @@ const world = () => {
   const told: (typeof inputChanged.input.Type)[] = [];
   /** Runs once, as the next change of a stored account reaches the state worker. */
   const meanwhile: Meanwhile = { run: undefined };
-  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+  const logged: string[] = [];
+  const onLog = (_level: string, message: string) => {
+    logged.push(message);
+  };
+  const made = makeWorld({ onLog }, ({ functionId, payload }, proceed) =>
     Effect.suspend(() => {
       const { run: first } = meanwhile;
       if (
@@ -120,7 +124,7 @@ const world = () => {
     assert.ok(Exit.isSuccess(exit), String(exit));
     return exit.value;
   };
-  return { made, meanwhile, run, told };
+  return { logged, made, meanwhile, run, told };
 };
 
 const send = (body: typeof request.input.Type.body) =>
@@ -420,6 +424,23 @@ test("an input used once is deleted though the store cannot read it back", async
   );
   assert.deepEqual(seen.inputs, []);
   assert.equal(made.secrets.has(name), false);
+});
+
+test("an input used once that cannot be deleted comes off the account, and connect says so", async () => {
+  const { logged, made, run } = world();
+  const name = inputSecret("tasks", "main", "code");
+  const seen = await run(
+    Effect.gen(function* undeletable() {
+      yield* give("code", "the-first-code-01234");
+      yield* codeSent(Effect.sync(() => made.refuseRemoves.add(name)));
+      return yield* record;
+    })
+  );
+  assert.deepEqual(seen.inputs, []);
+  const said = logged.filter((line) => line.includes("could not be deleted"));
+  assert.equal(said.length, 1);
+  assert.match(said[0] ?? "", /tasks, main, code/u);
+  assert.doesNotMatch(said[0] ?? "", /the-first-code/u);
 });
 
 /** An answer that brings a secret the certificate is kept as, once `meanwhile` is done. */
