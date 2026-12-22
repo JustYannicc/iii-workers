@@ -118,7 +118,7 @@ class HostObserver:
             failures = [row for row in rows if row["state"] == "failure"]
             writer = next((row for row in reversed(rows) if row["state"] == "writer_exit"), {})
             # A verified writer failure can be the only evidence of a failed drain.
-            fallback = writer if writer.get("exitCode") else next(iter(failures), {})
+            fallback = writer if writer and writer.get("cause") != "writer_clean" else next(iter(failures), {})
             first = next((row for row in failures if row["stage"] == "drain"), fallback)
             service = first.get("service")
             cause = first.get("cause")
