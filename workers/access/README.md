@@ -40,7 +40,7 @@ The policy fields are required. Empty permission lists grant nothing.
 
 ## Sign-in and key lifecycle
 
-For Access exchanges, forward only the seven exact JSON POST paths below. See [Pools identity routes](../pools/README.md#identity-routes) for the full managed handover. Reject redirects, query strings and duplicate authorization headers. Keep request bodies within 4 KiB. Responses use `Cache-Control: no-store`. All expiry timestamps are epoch milliseconds.
+For Access exchanges, forward only the seven exact JSON POST paths below. See [Pools identity routes](https://github.com/JustYannicc/iii-workers/blob/main/workers/pools/README.md#identity-routes) for the full managed handover. Reject redirects, query strings and duplicate authorization headers. Keep request bodies within 4 KiB. Responses use `Cache-Control: no-store`. All expiry timestamps are epoch milliseconds.
 
 1. `/access/v1/device/start` with an empty object returns `deviceCode`, `userCode`, `verificationUri`, `expiresIn` and `interval`. The last two are seconds. Keep the opaque handle private. The issuer's device code stays in memory.
 2. `/access/v1/device/poll` with `{deviceCode}` returns `{session,expiresAt}`. Respect the RFC 8628 interval, including an extra five seconds on `slow_down`. Repeat on `authorization_pending`. Start again on expiry, denial, restart or a directory change. The issuer must support the nonce, requested authentication context and recent `auth_time`. Access verifies RS256 or ES256, issuer, sole audience, authorized party, issuance, expiry and subject. It never accepts an ID token supplied by the client.

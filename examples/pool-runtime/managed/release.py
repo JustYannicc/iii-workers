@@ -69,13 +69,22 @@ def fresh(path):
 def guide_links(guide, original, destination, files):
     def rewrite(match):
         label, path, anchor = match.groups()
-        source = Path(os.path.normpath(original.parent / path))
+        # Registry READMEs must use absolute links outside their own worker.
+        prefix = "https://github.com/JustYannicc/iii-workers/blob/main/"
+        if path.startswith(prefix):
+            source = HERE.parents[2] / path.removeprefix(prefix)
+            if source not in files:
+                return match[0]
+        elif ":" in path:
+            return match[0]
+        else:
+            source = Path(os.path.normpath(original.parent / path))
         target = files.get(source)
         if target is None:
             return f"{label} (matching source checkout: `{source.relative_to(HERE.parents[2])}`)"
         return f"[{label}]({os.path.relpath(target, destination.parent)}{anchor or ''})"
 
-    return re.sub(r"\[([^]\n]+)\]\((?![a-z]+:)([^)#\s]+)(#[^)]*)?\)", rewrite, guide)
+    return re.sub(r"\[([^]\n]+)\]\(([^)#\s]+)(#[^)]*)?\)", rewrite, guide)
 
 
 def stage_host(host):

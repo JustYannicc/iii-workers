@@ -72,6 +72,10 @@ class Release(unittest.TestCase):
         self.assertIn("(../recovery/examples/reader.sql)", (host / "managed/database.md").read_text())
         self.assertIn("matching source checkout: `workers/ledger/tool-week-grants.sql`",
                       (host / "guides/ledger.md").read_text())
+        self.assertIn("(pools.md#identity-routes)", (host / "guides/access.md").read_text())
+        for worker in ("watch", "pools"):
+            self.assertIn("(../managed/release.md#5-rehearse-replacement-and-rollback)",
+                          (host / "guides" / (worker + ".md")).read_text())
         for guide in host.rglob("*.md"):
             for link in re.findall(r"\]\(([^)#]+)", guide.read_text()):
                 if "://" not in link:
