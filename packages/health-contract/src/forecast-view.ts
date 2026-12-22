@@ -23,6 +23,7 @@ const time = Schema.NullOr(Schema.Int);
  */
 export const ForecastInput = Schema.Struct({
   // Only clients that understand the wider single-stage limits request them.
+  minimumAccounts: Schema.optionalKey(Schema.Literal(true)),
   singleAddition: Schema.optionalKey(Schema.Literal(true)),
   teamSizes: Schema.Array(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxStageSize }))
@@ -66,12 +67,20 @@ export const ForecastReason = Schema.Literals([
   "The capacity reserve is invalid",
 ]);
 
+export const MinimumFields = {
+  exactNotComputed: Schema.optionalKey(Schema.Literal(true)),
+  minimumAccounts: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThan(0))
+  ),
+};
+
 /**
  * One provider at one stage. `baseline`, `demand`, `weeklyGap`, `peakGap` and `bindingAt` are
  * derived from measured usage; Watch decides in one place whether they are published, and sends
  * null while they are not.
  */
 export const ForecastProvider = Schema.Struct({
+  ...MinimumFields,
   provider: Schema.String,
   paid: Schema.Int,
   healthy: Schema.Int,
@@ -85,7 +94,17 @@ export const ForecastProvider = Schema.Struct({
   weeklyGap: amount,
   peakGap: amount,
   bindingAt: time,
-});
+}).check(
+  Schema.makeFilter((row) =>
+    row.exactNotComputed
+      ? row.quality !== "ready" &&
+        row.required === null &&
+        row.additional === null &&
+        row.monthlyUsd === null &&
+        (row.minimumAccounts === undefined || row.quality === "review")
+      : row.minimumAccounts === undefined
+  )
+);
 
 export const ForecastStage = Schema.Struct({
   headcount: Schema.Int,
@@ -107,6 +126,7 @@ export const LearningSince = Schema.Int.check(
 
 /** Stage one is current enrolment; each later stage adds the next asked number of people. */
 export const ForecastView = Schema.Struct({
+  maxWithMinimum: Schema.optionalKey(Schema.Literal(maxStageSize)),
   maxAdded: Schema.optionalKey(
     Schema.Union([AdditionLimit, Schema.Literal(maxStageSize)])
   ),

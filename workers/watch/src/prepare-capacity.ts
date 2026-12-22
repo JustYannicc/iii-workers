@@ -11,6 +11,7 @@ import type {
   ProjectionProvider,
 } from "./projection.ts";
 import { makeReplay } from "./replay.ts";
+import { enoughEnrolled, minimumTemplate } from "./weekly-minimum.ts";
 
 const referenceFor = (
   row: Evidence["history"][number],
@@ -39,7 +40,8 @@ const usableWeeks = (prior: ProjectionProvider, named: boolean) =>
 export const prepareCapacity = (
   { history, now, policy, roster, counters }: Evidence,
   teamSizes: readonly number[],
-  gauge: boolean
+  gauge: boolean,
+  minima = false
 ) => {
   const deferClaude = history.some(
     (row) => patternOf(row)?.providers.has("claude") === true
@@ -116,6 +118,16 @@ export const prepareCapacity = (
           }
         : { ...provider, unknownLimit: true };
     }
+    const verified = (plan: ProjectionProvider, replay: ProjectionReplay) => {
+      checks.set(provider.provider, replay);
+      const minimum =
+        minima &&
+        (aggregate.currentEnrolled ?? 0) >= 3 &&
+        enoughEnrolled(roster, start, cutoff)
+          ? minimumTemplate(inventoryNow, provider.provider, template, named)
+          : undefined;
+      return minimum ? { ...plan, minimumTemplate: minimum } : plan;
+    };
     if (named) {
       const plan = claudePlan(provider, {
         latest: inventoryNow,
@@ -125,10 +137,7 @@ export const prepareCapacity = (
         enrolledAt: enrolledAt(roster),
         template,
       });
-      if (plan.replay) {
-        checks.set(provider.provider, plan.replay);
-      }
-      return plan.provider;
+      return plan.replay ? verified(plan.provider, plan.replay) : plan.provider;
     }
     const replay = makeReplay(
       provider,
@@ -141,8 +150,7 @@ export const prepareCapacity = (
     if (!replay) {
       return { ...provider, unknownLimit: true };
     }
-    checks.set(provider.provider, replay);
-    return provider;
+    return verified(provider, replay);
   });
   const request: ProjectionInput = {
     asOf: inventoryNow?.at ?? null,
