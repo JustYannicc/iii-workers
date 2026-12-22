@@ -32,7 +32,9 @@ The administrator also runs the packaged host checker on every explicit start. R
 python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-with-restarts "$EARLIER_SHA" "$LATER_SHA"
 ```
 
-The later build must declare `automaticWriterRestart: true` in its verified `release.json`. An earlier build without that capability still runs setup, sampling and rollback. The harness prints `restart not asserted for <build>: not supported` for that build. For every build that declares the capability, the harness checks that TERM leaves the correct stop marker and no extra launch.
+Both modes require the later build to declare `automaticWriterRestart: true` in its verified `release.json` and `III_EFFECT_FAILURE_WIRE_MODE: redacted` in Watch’s generated environment. Only the earlier build may omit a declaration. The harness prints each skipped check and rejects incorrect values on either build. It checks the running Watch environment and both registrations after each declared start, including automatic replacements.
+
+An earlier build without restart support still runs setup, sampling and rollback. The harness prints `restart not asserted for <build>: not supported` for that build. In restart mode, the harness checks each build that declares restart support to verify that TERM leaves the correct stop marker and no extra launch.
 
 This mode inserts the journal hold on the upgrade so the same row survives both replacements and rollback. It includes the serving grace exercise on a second host. Across each replacement, poll the installed host checker every five seconds. Report the maximum age and the largest gap between observed heartbeat timestamps. A failed read, a different run or a gap above 30 seconds fails the exercise.
 

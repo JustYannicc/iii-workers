@@ -95,13 +95,23 @@ def verify(project, images, task, revision, engine, sampling):
     return active["pools"]["Id"]
 
 
+def declared_feature(revision, feature, source, key, expected, *, commit=None):
+    """Only the earlier build may omit a declaration. Reject malformed values on either build."""
+    if key not in source:
+        assert revision == 1, f"The candidate must declare {feature}"
+        build = commit or f"build {revision}"
+        print(f"{feature} not asserted for {build}: not supported")
+        return False
+    value = source[key]
+    assert type(value) is type(expected) and value == expected, f"Invalid declaration for {feature}"
+    return True
+
+
 def verify_watch_format(revision, declared, env, engine):
     key = "III_EFFECT_FAILURE_WIRE_MODE"
-    if key not in declared:
-        print(f"Watch redacted failure format not asserted for build {revision}: this build does not set it")
-        assert revision == 1, "The candidate must set the Watch failure format"
+    if not declared_feature(revision, "Watch redacted failure format", declared, key, "redacted"):
         return
-    assert declared[key] == env.get(key) == "redacted", "Watch must run with redacted failures"
+    assert env.get(key) == "redacted", "Watch must run with redacted failures"
     listing = run("docker", "exec", engine, "iii", "--no-update-check", "call",
                   "engine::functions::list", "include_internal=true", "prefix=watch::",
                   "--engine", "ws://127.0.0.1:39869", "--no-follow")
