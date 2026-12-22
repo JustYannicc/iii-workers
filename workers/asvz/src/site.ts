@@ -24,6 +24,11 @@ const description = {
       origin: SCHALTER,
     },
     { origin: "https://www.asvz.ch" },
+    // The login page, and its API, where that page keeps the session a renewal needs. Neither is
+    // called from here. They are listed here and not in `origins` because web-sessions opens the
+    // front page of each origin after a sign-in: the first sends the tab on, the second is a 404.
+    { origin: "https://id.asvz.ch" },
+    { origin: "https://api.id.asvz.ch" },
   ],
   transport: "http",
   endpoints: [
@@ -51,10 +56,13 @@ const description = {
   ],
   id: "asvz",
   name: "ASVZ",
-  // The member app first, then its sign-in: ASVZ's identity provider, which hands off to SWITCH
-  // edu-ID. The app renews its token silently against the identity provider's cookie, so both
-  // keep their cookies with the session.
-  origins: [SCHALTER, "https://idp.asvz.ch", "https://login.eduid.ch"],
+  // The member app and its identity provider. The app never renews in the background: with its
+  // token expired, the next page that needs a sign-in sends the whole tab to the provider, on to
+  // the login page (see `apis`), and back. SWITCH edu-ID is left out: a renewal never asks it, and
+  // its session opens far more than ASVZ. From the first sign-in started until every account is
+  // forgotten, web-sessions refuses to add or remove a host here or in `apis`, so changing the
+  // list costs every member a new sign-in.
+  origins: [SCHALTER, "https://idp.asvz.ch"],
   // Pages a read may load, none of which changes anything by being loaded. The worker itself
   // loads none: every call it makes is one of the endpoints above.
   pages: ["/tn", "/tn/lessons/*"],
