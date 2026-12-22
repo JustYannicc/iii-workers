@@ -41,7 +41,10 @@ const level = (
   let confirmed: Level = "unknown";
   let previous: Level | undefined;
   for (let end = firstClose(now); end <= now; end += quarter) {
-    const adverse = confirmed === "tight" || confirmed === "exhausted";
+    const adverse =
+      confirmed === "tight" ||
+      confirmed === "limited" ||
+      confirmed === "exhausted";
     const next = projection(provider, closes.get(end), end, adverse, calendar);
     if (next === undefined) {
       previous = undefined;

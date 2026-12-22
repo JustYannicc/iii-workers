@@ -1,0 +1,65 @@
+import { positiveClaudeWindows } from "pool-routing/claude-windows";
+
+import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
+import type { RouteReading, WindowReading } from "./readings.ts";
+
+// All models on a subscription must describe the same counters. Ignore
+// reservations, occupancy, retry holds and the router's health decision.
+const sameCounter = (a: WindowReading, b: WindowReading) =>
+  a.bucket === b.bucket &&
+  a.claudeWindow === b.claudeWindow &&
+  a.limit === b.limit &&
+  a.remaining === b.remaining &&
+  a.resetAt === b.resetAt &&
+  a.observedAt === b.observedAt &&
+  a.periodMs === b.periodMs &&
+  a.shared === b.shared &&
+  a.unit === b.unit &&
+  a.kind === b.kind &&
+  a.cadence === b.cadence &&
+  a.timeZone === b.timeZone;
+
+// Stored balances include settled charges. This can suggest a last resort
+// before the provider reports the zero needed for actual admission.
+export const claudeAlternatives = (
+  routes: readonly RouteReading[],
+  at: number,
+  through: number
+) => {
+  const [first] = routes;
+  if (!first) {
+    return [];
+  }
+  const counters = new Map(first.windows.map((w) => [w.bucket, w]));
+  if (
+    counters.size !== first.windows.length ||
+    routes.some(
+      (r) =>
+        r.provider !== first.provider ||
+        r.account !== first.account ||
+        r.billing !== first.billing ||
+        r.observedAt !== first.observedAt ||
+        !r.connected ||
+        r.unavailable === true ||
+        !observedInTime(r, at, through, DEFAULT_MAX_SAMPLE_GAP_MS) ||
+        r.windows.length !== counters.size ||
+        new Set(r.windows.map((w) => w.bucket)).size !== counters.size ||
+        r.windows.some((w) => {
+          const prior = counters.get(w.bucket);
+          return !prior || !sameCounter(prior, w);
+        })
+    ) ||
+    first.windows.some(
+      (w) =>
+        w.limit === null ||
+        !Number.isSafeInteger(w.remaining) ||
+        w.remaining < 0 ||
+        w.remaining > w.limit
+    )
+  ) {
+    return [];
+  }
+  return routes.filter((r) =>
+    positiveClaudeWindows(r, through, (w) => w.claudeWindow)
+  );
+};

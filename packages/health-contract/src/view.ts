@@ -1,5 +1,6 @@
 // Safe to import into a page. These schemas carry no engine function identifiers.
 import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
 
 // These slots have no quota source. Keep them separate from measured
 // providers so no caller needs to interpret zero as missing evidence.
@@ -38,9 +39,20 @@ const IncidentView = Schema.Struct({
   updatedAt: Schema.Null,
 });
 
+const Level = Schema.Literals([
+  "ok",
+  "tight",
+  "limited",
+  "exhausted",
+  "unknown",
+]);
+const knownLevel = Schema.is(Level);
+export const healthLevel = (level: string) =>
+  knownLevel(level) ? level : "unknown";
+
 const ProviderView = Schema.Struct({
   ...inventory,
-  level: Schema.Literals(["ok", "tight", "exhausted", "unknown"]),
+  level: Level,
   nextResetAt: time,
   deficit: Schema.Null,
   exactAt: Schema.Null,
@@ -63,4 +75,21 @@ export const StatusView = Schema.Struct({
   incidents: Schema.Array(IncidentView),
   providers: Schema.Array(ProviderView),
   unmeasured: Schema.optionalKey(Unmeasured),
+});
+
+// A newer sender may add a level. Never pass its unrecognised words on.
+// Keep the published schema closed and all other checks unchanged.
+export const ReceivedStatusView = Schema.Struct({
+  ...StatusView.fields,
+  providers: Schema.Array(
+    Schema.Struct({
+      ...ProviderView.fields,
+      level: Schema.String.pipe(
+        Schema.decodeTo(Level, {
+          decode: SchemaGetter.transform(healthLevel),
+          encode: SchemaGetter.passthroughSubtype(),
+        })
+      ),
+    })
+  ),
 });

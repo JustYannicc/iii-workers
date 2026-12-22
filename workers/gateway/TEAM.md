@@ -4,7 +4,9 @@ Keep the pool writer’s clock within one second of PostgreSQL. The writer is Po
 
 ## Projected spare quota
 
-When an exhausted Claude family week limits every account, Health can show **Exhausted** while the pool still serves another family as a last resort, and the dashboard does not show when that happens.
+**Limited** on Health means some Claude models may still work as a last resort. For example, an account out of Opus for the week may still serve Sonnet. Shared subscriptions get no exception. Health confirms the level at two consecutive quarter ends. It shows neither which requests used this option nor when a family limit resets.
+
+Health uses the balance after settled charges. If those charges bring a week to zero before the provider reports zero, Health can show **Limited** while the Gateway still refuses the exception. A request also has to fit every applicable limit and pass the final checks. Upgrade the Gateway before Watch. An older Gateway can reject the new level and show a failed Health read.
 
 On a team Gateway, the Models overview calls `gateway::team::gauges {}` once on opening and again on **Refresh**. It shows [Watch’s projection](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#projected-spare-capacity) for the people enrolled now. The needle shows the whole percentage of quota that could have been held back while serving past demand. The mark shows the reserve. Each gauge gives the extra accounts needed and, for a shortfall, how many would still be needed without a reserve. A limiting minute or reset window belongs to the replayed history.
 

@@ -137,7 +137,7 @@ test("caught: a unit sent only while every quarter was certified is refused befo
           exactAt: Schema.Null,
           exhaustionAt: Schema.Null,
           healthy: Schema.Int,
-          level: Schema.Literals(["ok", "tight", "exhausted", "unknown"]),
+          level: StatusView.fields.providers.value.fields.level,
           nextResetAt: Schema.NullOr(Schema.Int),
           paid: Schema.Int,
           provider: Schema.String,
