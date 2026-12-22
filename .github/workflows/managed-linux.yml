@@ -69,6 +69,11 @@ jobs:
           set -euo pipefail
           sudo -n /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo -n apt-get install -y --no-install-recommends postgresql-18 acl lsof tini
+      - name: Check managed database setup with restricted roles
+        timeout-minutes: 4
+        env:
+          MANAGED_PG_BIN: /usr/lib/postgresql/18/bin
+        run: node workers/pools/tests/setup-postgres.ts
       # Standard disposable VM only. Requires sudo for mount and PID namespaces
       # and numeric identities. Budget ten minutes for a cold run including
       # the harness download of the checksum-pinned iii and stock workers.
