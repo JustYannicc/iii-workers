@@ -135,8 +135,11 @@ def pause(cluster, project, writer, child, log, timing, task, token, *, exited, 
                     withdrawn = time.monotonic_ns()
             elif withdrawn:
                 raise AssertionError("Readmitted while the database was still frozen")
+            lines = log.read_text().splitlines()
             failure = next((reason for reason in REASONS
-                            if f"Managed task failed during serving: {reason}" in log.read_text().splitlines()), None)
+                            if f"Managed task failed during serving: {reason}" in lines), None)
+            if "Readiness grace expired. Admission remains closed." in lines:
+                failure = "readiness grace expired"
             elapsed = (time.monotonic_ns() - start) / 1e9
             if failure:
                 assert expire and withdrawn is not None
@@ -145,6 +148,15 @@ def pause(cluster, project, writer, child, log, timing, task, token, *, exited, 
                 print("Launcher reported", failure, "after", round(elapsed, 3), "seconds frozen")
                 assert not exited()
                 same_writer(project, writer)
+                # Request a task stop before resuming PostgreSQL. The host
+                # must never treat this exit as a reason to replace the task.
+                marker = task / "pools-health/stop.json"
+                assert not marker.exists()
+                run("docker", "kill", "--signal", "TERM", writer, timeout=2)
+                until = time.monotonic() + 2
+                while not marker.exists():
+                    assert time.monotonic() < until
+                    time.sleep(0.01)
                 break
             if not expire and elapsed >= 10:
                 break

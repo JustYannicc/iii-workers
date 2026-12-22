@@ -70,7 +70,16 @@ class DockerTask:
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
         self.snapshot_only = snapshot_only
         self.sampling = sampling
+        self.base = base
         self.inputs, self.task = inputs, task
+        self.owner = None
+        self.run_files = None
+        self.staged = None
+        self.recovery = None
+        self.death = None
+        self.health = None
+        self.observer = None
+        self.startup_deadline = None
         self.pool, self.drain_ms = pool, drain_ms
         self.started = {}
         self.created = False
@@ -94,8 +103,9 @@ class DockerTask:
                      "POOLS_IMAGE": os.environ["POOLS_IMAGE"],
                      "POOLS_DSN_FILE": str(task / "pools.dsn")}
 
-    def dc(self, *args, timeout=5):
-        return command(*self.compose, *args, timeout=timeout, env=self.host, stopping=self.probe_stop)
+    def stage(self):
+        self.staged = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling,
+                              self.snapshot_only, supervision=self.supervision, run_files=self.run_files)
 
     def fail(self, cause, service=None):
         if isinstance(cause, str) and cause in FAILURE_CAUSES:
@@ -111,22 +121,28 @@ class DockerTask:
             self.fail(cause, service)
 
     def bounded(self, seconds):
-        if self.probe_deadline is None:
-            return seconds
-        return min(seconds, self.probe_deadline - time.monotonic())
+        if self.startup_deadline is not None and self.observer.failed:
+            raise ValueError("Host observation failed")
+        for deadline in (self.startup_deadline, self.probe_deadline):
+            if deadline is not None:
+                seconds = min(seconds, deadline - time.monotonic())
+        return seconds
+
+    def dc(self, *args, timeout=5):
+        return command(*self.compose, *args, timeout=self.bounded(timeout), env=self.host, stopping=self.probe_stop)
 
     def docker(self, *args, timeout=5):
         return command("docker", *args, timeout=self.bounded(timeout), env=self.host, stopping=self.probe_stop)
 
-    def setup(self, script, *args, role="writer", timeout=10):
+    def setup(self, script, *args, role="writer", timeout=10, predecessor_file=None):
         if (HERE.parent / "release.json").is_file():
             entry = COMMANDS / Path(script).with_suffix(".mjs")
         else:
             entry = HERE.parents[2] / "workers/pools/src/setup" / script
         return command("node", entry, *args, timeout=self.bounded(timeout), stopping=self.probe_stop, env={
             "PATH": self.host["PATH"], "POOL_NAME": self.pool,
-            "POOL_OWNER_FILE": str(self.task / "owner"),
-            "POOL_DATABASE_URL_FILE": str(self.task / (role + ".dsn")),
+            "POOL_OWNER_FILE": str(predecessor_file or self.task / "owner"),
+            "POOL_DATABASE_URL_FILE": str((self.inputs if predecessor_file else self.task) / (role + ".dsn")),
             "POOL_WATCH_ALIAS_FILE": str(self.task / "watch-alias.key"),
             "ACCESS_CONFIG_FILE": str(self.task / "access.json"),
         })
@@ -135,8 +151,9 @@ class DockerTask:
         self.clear_failure()
         try:
             step, cause = "private inputs and task permissions", "input_file_invalid"
-            additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling,
-                                self.snapshot_only, supervision=self.supervision)
+            if self.staged is None:
+                self.stage()
+            additions = self.staged
             step, cause = "reporting time zone", "report_zone_invalid"
             validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
             step, cause = "Docker Compose configuration", "compose_config_failed"
@@ -145,6 +162,8 @@ class DockerTask:
             self.backend = check_plan(plan, additions, self.task)
             env = plan["services"]["pools"]["environment"]
             self.pause_enabled = env.get("POOL_DB_PAUSE_MS") != "0"
+            if self.run_files:
+                self.run_files.prepared(self, plan)
             step, cause = "empty Compose project", "service_state_unverified"
             if self.dc("ps", "-aq"):
                 cause = "project_not_empty"
@@ -198,7 +217,8 @@ class DockerTask:
         self.started[name] = self.container(name)
         if name == "pools":
             self.writer_evidence = supervision.WriterEvidence(
-                self.supervision, self.task / "pools-health", self.started[name], launched_at)
+                self.supervision, (self.run_files.root if self.run_files else self.task) / "pools-health",
+                self.started[name], launched_at)
 
     def container(self, name):
         try:
@@ -397,6 +417,9 @@ class DockerTask:
         return code, match[2] == b"true"
 
     def close_admission(self):
+        if self.recovery:
+            self.recovery.closing()
+        self.startup_deadline = None
         self.probe_stop = None
         self.probe_deadline = None
         self.suspend_admission()

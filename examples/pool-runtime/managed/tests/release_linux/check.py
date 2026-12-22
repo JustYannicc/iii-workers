@@ -22,6 +22,7 @@ import grace
 import host_observer
 import observe
 import renewals
+import replacements
 import routes
 import sampling
 from build import run
@@ -48,7 +49,11 @@ def install(work, host, approval, revision, step):
         row, = json.loads(run("docker", "image", "inspect", ref))
         assert ref in row["RepoDigests"] and (row["Os"], row["Architecture"]) == ("linux", "arm64")
         print("Pinned", name, ref.split("@")[1])
-    return release, images
+    restart = manifest.get("automaticWriterRestart", False)
+    assert type(restart) is bool
+    if not restart:
+        print(f"restart not asserted for {approval['commit']}: not supported")
+    return release, images, restart
 
 
 def wait_ready(child, task, log):
@@ -110,7 +115,7 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
 
 
 def generation(host, release, images, task, revision, previous, check, cluster, *,
-               test_hold=False, previous_run_sequence=None):
+               phase, restart, previous_run_sequence=None):
     before = renewals.counts(cluster)
     mode = "--snapshot-only" if previous == 0 else "--sampling-inputs"
     host_reader = host_observer.HostObserver(release)
@@ -126,28 +131,40 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
             after = 0
         else:
             before, since = renewals.begin_pair(cluster, before)
-            after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at), since=since)
+            after = sampling.verify_history(
+                host, release, task, lambda at: database.check_routes(task, at, held=phase == "rollback"), since=since)
             renewals.confirm(cluster, before, 2)
         with observe.observe(project, task, images["watch"], after) as readers:
             observe.verify_writer(readers, task, release, token, first, after)
-            if previous and revision == 1 and not test_hold:
+            if phase == "enabled":
                 observe.verify_gap(readers, task, release, token, cluster)
-            if test_hold:
+            if phase == "upgrade":
                 renewals.verify_override(cluster, token, release, task, project, container, after, before)
             check(project, images)
             print("Identity and administrator routes passed over the managed socket")
             database.compete(task)
             assert child.poll() is None and int((task / "ready").read_text()) == token
             print("Competing writer refused with the original generation still serving")
+            active = task
+            if phase == "upgrade":
+                active, project, token = replacements.exercise(
+                    child, host_reader, cluster, task, project, container, token)
             child.terminate()
             assert child.wait(timeout=270) == 0
-            assert not (task / "ready").exists() and not observe.containers(project)
+            assert not (active / "ready").exists() and not observe.containers(project)
             print("TERM removed readiness and drained all services")
     for volume in ("managed-socket", "inbound", "outbound"):
         assert project + "_" + volume not in run("docker", "volume", "ls", "-q").splitlines()
-    shutil.rmtree(task)
-    print("Observer project and disposable task retired")
-    host_reader.terminal(token, run_sequence)
+    if restart:
+        replacements.verify_stop(task, run_sequence, 2 if phase == "upgrade" else 0)
+    if phase != "upgrade":
+        shutil.rmtree(task)
+    terminal = host_reader.terminal(token, run_sequence)
+    if phase == "rollback":
+        assert terminal["launchOrdinal"] == terminal["launches"] == 0
+        assert terminal["recovered"] == 2
+        assert not any(row["state"].startswith("restart_") for row in terminal["history"])
+        assert not task.with_name(task.name + ".restart-1").exists()
     print("Host observer retained writer exit and stopped run")
     return token, run_sequence
 
@@ -233,7 +250,7 @@ def exercise(work, host, tasks):
     ca = work / "ca"
     node_trust(host, ca)
     approved = json.loads((work / "approved.json").read_bytes())
-    release, first = install(work, host, approved[0], 1, 1)
+    release, first, original_restart = install(work, host, approved[0], 1, 1)
     binds.check_missing_source(host, release, first)
     fixtures.reject_newline(host, first["proxy"])
     (host / "limits.json").write_text(json.dumps(
@@ -249,25 +266,28 @@ def exercise(work, host, tasks):
         assert "Both logins reach public.events_admin_outbox." in result
         print("Packaged two-login outbox check passed")
         token, run_sequence = generation(
-            host, release, first, tasks / "initial", 1, 0, check, cluster,
+            host, release, first, tasks / "initial", 1, 0, check, cluster, phase="initial", restart=original_restart,
         )
         print("Enabling sampling from the same unpacked release with a fresh task")
         token, run_sequence = generation(
             host, release, first, tasks / "enabled", 1, token, check, cluster,
-            previous_run_sequence=run_sequence,
+            phase="enabled", restart=original_restart, previous_run_sequence=run_sequence,
         )
-        replacement, second = install(work, host, approved[1], 2, 2)
+        replacement, second, restart = install(work, host, approved[1], 2, 2)
+        assert restart, "The candidate must declare automatic writer restart"
         assert all(second[role] != ref for role, ref in first.items())
+        upgraded = tasks / "replacement"
         token, run_sequence = generation(
-            host, replacement, second, tasks / "replacement", 2, token, check, cluster,
-            previous_run_sequence=run_sequence,
+            host, replacement, second, upgraded, 2, token, check, cluster,
+            phase="upgrade", restart=restart, previous_run_sequence=run_sequence,
         )
-        rollback, previous = install(work, host, approved[0], 1, 3)
-        assert previous == first
-        token, run_sequence = generation(
-            host, rollback, previous, tasks / "rollback", 1, token, check, cluster,
-            test_hold=True, previous_run_sequence=run_sequence,
-        )
+        with replacements.retained(upgraded, run_sequence, cluster):
+            rollback, previous, restart = install(work, host, approved[0], 1, 3)
+            assert previous == first and restart == original_restart
+            token, run_sequence = generation(
+                host, rollback, previous, tasks / "rollback", 1, token, check, cluster,
+                phase="rollback", restart=restart, previous_run_sequence=run_sequence,
+            )
         writer_identity_refusal(host, replacement, tasks, run_sequence)
 
 
@@ -284,7 +304,8 @@ def exercise_grace(work, host, tasks):
     ca = work / "ca"
     node_trust(host, ca)
     approval = json.loads((work / "approved.json").read_bytes())[1]
-    release, images = install(work, host, approval, 2, 1)
+    release, images, restart = install(work, host, approval, 2, 1)
+    assert restart
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in images}))
     task = tasks / "grace"
@@ -308,7 +329,15 @@ def exercise_grace(work, host, tasks):
                     if row["stage"] == "serving" and row["state"] == "failure"]
         assert failures == ["database_grace_expired" if reason == "database_grace_expired"
                             else "readiness_grace_expired"]
+        marker = json.loads((task / "pools-health/stop.json").read_bytes())
+        assert marker == {"version": 1, "runSequence": value["runSequence"], "launchOrdinal": 0, "stopRequested": True}
+        assert value["launchOrdinal"] == value["launches"] == value["recovered"] == 0
+        decisions = [row for row in value["history"] if row["state"].startswith("restart_")]
+        assert len(decisions) == 1 and decisions[0]["state"] == "restart_blocked"
+        assert decisions[0]["cause"] == "forced_stop" and decisions[0]["needsPerson"]
+        assert not task.with_name(task.name + ".restart-1").exists()
         print("Grace expiry blocked the independent host and removed readiness")
+        print("The wrapper stop vetoed replacement without spending a launch")
 
 
 def main():
