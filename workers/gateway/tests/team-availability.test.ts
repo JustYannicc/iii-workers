@@ -11,6 +11,7 @@ import { readAvailability } from "../src/team/availability-read.ts";
 import {
   assessInventory,
   observationRoute,
+  recordInventoryTime,
   withinObservationBudget,
 } from "../src/team/availability-worker.ts";
 import { idleProbe } from "../src/team/idle-probe.ts";
@@ -322,9 +323,11 @@ test("a result still waiting on thread teardown is discarded and the thread is s
   `)}`
   );
   const token = { pool: config.pool, owner: config.owner, generation: 1 };
+  const routes = [route];
+  recordInventoryTime(routes, 10, undefined);
   const start = performance.now();
   const failed = await Effect.runPromise(
-    Effect.isFailure(assessInventory(entry, config, token, false)([route]))
+    Effect.isFailure(assessInventory(entry, config, token, false)(routes))
   );
   assert.equal(failed, true);
   const elapsed = performance.now() - start;

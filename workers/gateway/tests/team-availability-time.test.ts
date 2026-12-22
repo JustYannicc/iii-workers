@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 
+import { Effect, Fiber } from "effect";
+import { withConfirmation } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
 import type { State } from "../src/routing/store.ts";
+import { assessInventory } from "../src/team/availability-worker.ts";
+import { ScheduledProbe } from "../src/team/idle-probe.ts";
+import { managedInventory } from "../src/team/managed-recovery.ts";
 import { teamAvailability } from "../src/team/team-availability.ts";
+import { meter } from "./routing-meter.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { configFor } from "./team-vault-fixture.ts";
 
@@ -24,6 +30,98 @@ const peer = {
   account: "two",
   windows: route.windows.map((w) => ({ ...w, bucket: "other" })),
 };
+
+test("an unrelated paid minute reset cannot hide an available subscription", () => {
+  const paid = meter(
+    { ...route, provider: "gemini-api", model: "gemini-3.6-flash" },
+    "service",
+    59_999
+  );
+  const subscription = { ...route, provider: "codex" };
+  assert.equal(paid.windows[0]?.resetAt, 60_000);
+  assert.deepEqual(
+    teamAvailability(config, [paid, subscription], empty, new Set(), now),
+    { reason: "candidate", until: now + 60_000 }
+  );
+  assert.equal(
+    teamAvailability(
+      config,
+      [paid, { ...subscription, provider: paid.provider }],
+      empty,
+      new Set(),
+      now
+    ),
+    undefined
+  );
+});
+
+test("a scheduled reader joining after a pause cannot publish the earlier request's inventory", async () => {
+  const entry = new URL(
+    `data:text/javascript,${encodeURIComponent(`
+    import { parentPort } from "node:worker_threads";
+    parentPort.once("message", () => {
+      parentPort.postMessage({ reason: "candidate", until: Date.now() + 60_000 });
+      parentPort.close();
+    });
+  `)}`
+  );
+  let pauses = 0;
+  const completedPauses = () => pauses;
+  const token = withConfirmation(
+    { pool: config.pool, owner: config.owner, generation: 1 },
+    {
+      completedPauses,
+      fresh: () => true,
+      wait: Effect.succeed(true),
+      fault: Effect.void,
+    }
+  );
+  const assess = assessInventory(entry, config, token, false);
+  const started = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const joined = Promise.withResolvers<undefined>();
+  let calls = 0;
+  const inventory = managedInventory(
+    {
+      completedPauses,
+      inventory: async () => {
+        calls += 1;
+        started.resolve(undefined);
+        await release.promise;
+        return [route];
+      },
+    },
+    config.slots,
+    Effect.void,
+    () => true
+  );
+  await Effect.runPromise(
+    Effect.gen(function* joinAcrossPause() {
+      const request = yield* Effect.forkChild(inventory.read);
+      yield* Effect.promise(async () => {
+        await started.promise;
+      });
+      pauses += 1;
+      const scheduled = yield* Effect.forkChild(
+        inventory
+          .join(() => {
+            joined.resolve(undefined);
+          })
+          .pipe(Effect.provideService(ScheduledProbe, () => true))
+      );
+      yield* Effect.promise(async () => {
+        await joined.promise;
+      });
+      release.resolve(undefined);
+      const rows = yield* Fiber.join(scheduled);
+      assert.equal(rows, yield* Fiber.join(request));
+      assert.equal(calls, 1);
+      assert.equal(yield* Effect.isFailure(assess(rows)), true);
+      assert.equal((yield* assess(yield* inventory.read)).reason, "candidate");
+      assert.equal(calls, 2);
+    })
+  );
+});
 
 test("a slow shared inventory cannot distinguish a blank from a timed-out slot", () => {
   const blank = {

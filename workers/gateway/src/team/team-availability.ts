@@ -1,7 +1,7 @@
 import type { Route } from "pool-routing";
 
 import { compatibleBudget } from "../routing/budgets.ts";
-import { resolve, sameModel } from "../routing/policy.ts";
+import { matchesInactive, resolve, sameModel } from "../routing/policy.ts";
 import {
   chooseRoute,
   currentReadings,
@@ -10,6 +10,7 @@ import {
 import { inventoryValid } from "../routing/router.ts";
 import { prune } from "../routing/store.ts";
 import type { State } from "../routing/store.ts";
+import { anyProvider } from "../routing/types.ts";
 import type { TeamConfig } from "./config.ts";
 import type { TeamAvailability } from "./writer-signals.ts";
 
@@ -58,12 +59,26 @@ const observeAt = (
   inventoryMs: number
 ) => {
   const { maxAgeMs, reserve } = config;
+  const inactive = new Set(config.inactiveAccounts);
   if (
-    !inventoryValid(routes, now, maxAgeMs, new Set(config.inactiveAccounts))
+    routes.some((r) => r.provider === anyProvider) ||
+    !matchesInactive(routes, inactive)
   ) {
     return;
   }
   const state = prune(stored, now, maxAgeMs);
+  // Resolve names across the full inventory, but validate budgets and
+  // windows only within the selected provider, as admission does.
+  const valid = new Set<string>();
+  for (const [provider, group] of Map.groupBy(routes, (r) => r.provider)) {
+    if (
+      group.some((r) => r.billing === "quota") &&
+      inventoryValid(group, now, maxAgeMs, inactive, provider) &&
+      compatibleBudget(state, routes, provider, now)
+    ) {
+      valid.add(provider);
+    }
+  }
   const view = snapshot(state);
   const estimate = {
     requests: 1,
@@ -80,7 +95,7 @@ const observeAt = (
       addressable(r, routes)
   );
   return eligible.map((r): TeamAvailability | undefined => {
-    if (!compatibleBudget(state, routes, r.provider, now)) {
+    if (!valid.has(r.provider)) {
       return undefined;
     }
     if (!r.connected || !r.healthy || !r.windows.length) {

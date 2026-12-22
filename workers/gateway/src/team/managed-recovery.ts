@@ -141,7 +141,9 @@ export const usageMaintenance = (
 // joins. Recheck the lease in the new source after that wait, then check
 // the local fence synchronously with opening the socket.
 export const managedInventory = (
-  proxy: Pick<ReturnType<typeof proxyClient>, "inventory">,
+  proxy: Pick<ReturnType<typeof proxyClient>, "inventory"> & {
+    readonly completedPauses?: () => number | undefined;
+  },
   slots: TeamConfig["slots"],
   lease: Effect.Effect<void, unknown>,
   fresh?: () => boolean
@@ -152,6 +154,7 @@ export const managedInventory = (
       // the scheduler joined a request during its lease check.
       let started = false;
       return Effect.gen(function* readInventory() {
+        const pauses = proxy.completedPauses?.();
         const current = yield* ScheduledProbe;
         if (current || fresh) {
           yield* lease;
@@ -164,7 +167,7 @@ export const managedInventory = (
             started = true;
             const start = performance.now();
             const routes = await proxy.inventory(signal);
-            recordInventoryTime(routes, performance.now() - start);
+            recordInventoryTime(routes, performance.now() - start, pauses);
             if (!matchesInventory(slots, routes, false)) {
               throw unavailable();
             }
