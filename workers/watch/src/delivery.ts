@@ -13,7 +13,7 @@ import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { aliases } from "./aliases.ts";
-import { Digest, Notice } from "./notice.ts";
+import { Digest, Notice, sealSummary } from "./notice.ts";
 import type { Target } from "./notice.ts";
 import type { Delivery, DeliveryResult } from "./outbox.ts";
 import { actionLines, weeklyActions } from "./weekly-actions.ts";
@@ -99,9 +99,6 @@ export const slotFor = (item: Delivery) =>
   });
 
 const uuid = Schema.is(Schema.String.check(Schema.isUUID(4)));
-const parseNotice = Schema.decodeUnknownSync(Schema.fromJsonString(Notice), {
-  onExcessProperty: "error",
-});
 const parseDigest = Schema.decodeUnknownSync(Schema.fromJsonString(Digest), {
   onExcessProperty: "error",
 });
@@ -112,6 +109,9 @@ const summary = (
   slot: string | undefined,
   now: number
 ) => {
+  if (notice.kind === "usage_seals") {
+    return sealSummary(notice.since);
+  }
   const { kind, action, additional, reset, severity } = notice;
   switch (kind) {
     case "disconnected": {
@@ -159,6 +159,7 @@ const summary = (
 };
 
 const render = (
+  parseNotice: (payload: string) => typeof Notice.Type,
   item: Delivery,
   config: Target,
   slot: string | undefined,
@@ -191,7 +192,10 @@ const render = (
   if (
     !uuid(item.incidentId) ||
     (item.kind === "recovery") !== (n.action === "recovered") ||
-    (n.kind === "heartbeat"
+    (n.kind === "usage_seals" &&
+      ((n.since === null) !== (n.action === "recovered") ||
+        (n.since !== null && (n.since % 900_000 !== 0 || n.since > now)))) ||
+    (n.kind === "heartbeat" || n.kind === "usage_seals"
       ? n.provider !== "pool"
       : !config.providers.includes(n.provider))
   ) {
@@ -204,35 +208,43 @@ const render = (
 
 const retry = { kind: "failed", failure: "transient" } as const;
 
-export const deliver = (
-  item: Delivery,
-  config: Target,
-  slot?: string,
-  current?: WeeklyActions
-) =>
-  Effect.gen(function* send() {
-    const text = render(
-      item,
-      config,
-      slot,
-      yield* Clock.currentTimeMillis,
-      current
+export const sender = (schema: typeof Notice | (typeof Notice.members)[0]) => {
+  const parseNotice = Schema.decodeUnknownSync(Schema.fromJsonString(schema), {
+    onExcessProperty: "error",
+  });
+  return (
+    item: Delivery,
+    config: Target,
+    slot?: string,
+    current?: WeeklyActions
+  ) =>
+    Effect.gen(function* send() {
+      const text = render(
+        parseNotice,
+        item,
+        config,
+        slot,
+        yield* Clock.currentTimeMillis,
+        current
+      );
+      if (text === undefined || config.functionId !== postMessage.id) {
+        return retry;
+      }
+      const result = yield* call(
+        postMessage,
+        item.threadTs === null
+          ? { channel: config.channel, text }
+          : { channel: config.channel, text, thread_ts: item.threadTs },
+        { timeout: "5 seconds", dispatch: "remote" }
+      );
+      return result.channel === config.channel
+        ? ({ kind: "sent", threadTs: result.ts } as const)
+        : retry;
+    }).pipe(
+      Effect.timeout("5 seconds"),
+      // Swallowed on purpose: the outbox records the failure and alerts without logging private receiver errors.
+      Effect.catchCause(() => Effect.succeed<DeliveryResult>(retry))
     );
-    if (text === undefined || config.functionId !== postMessage.id) {
-      return retry;
-    }
-    const result = yield* call(
-      postMessage,
-      item.threadTs === null
-        ? { channel: config.channel, text }
-        : { channel: config.channel, text, thread_ts: item.threadTs },
-      { timeout: "5 seconds", dispatch: "remote" }
-    );
-    return result.channel === config.channel
-      ? ({ kind: "sent", threadTs: result.ts } as const)
-      : retry;
-  }).pipe(
-    Effect.timeout("5 seconds"),
-    // Swallowed on purpose: the outbox records the failure and alerts without logging private receiver errors.
-    Effect.catchCause(() => Effect.succeed<DeliveryResult>(retry))
-  );
+};
+
+export const deliver = sender(Notice);

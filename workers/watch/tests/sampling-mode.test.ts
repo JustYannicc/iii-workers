@@ -65,7 +65,7 @@ const fixture = async () => {
     SqlClient.SqlClient.use(
       (sql) =>
         sql`INSERT INTO pool_watch.pool_sampling_mode VALUES
-    (${pool},${token.owner},${token.generation},${name},1)`
+    (${pool},${token.owner},${token.generation},${name},floor(extract(epoch FROM clock_timestamp())*1000))`
     );
   const config = {
     ...task(token),
@@ -281,6 +281,8 @@ test("a regular capture contradicts an off declaration", async () => {
   await run(
     Effect.gen(function* verify() {
       yield* mode("off");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE pool_watch.pool_sampling_mode SET since_ms=1`;
       yield* captureMinute(token, 0);
       yield* tick(config, fire(3));
       assert.equal(health().healthy, false);

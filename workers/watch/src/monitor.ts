@@ -44,6 +44,7 @@ import { whenSamplingExpected, inactiveSampling } from "./sampling-mode.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
 import { PlanTooLarge } from "./stored-reading.ts";
+import { checkUsageSeals } from "./usage-seals.ts";
 
 const minute = 60_000;
 const day = 1440 * minute;
@@ -133,9 +134,10 @@ const evaluateMinute = (
     const mode = yield* inactiveSampling(token);
     if (mode) {
       // A running monitor is not a successful quota capture. Do not plan,
-      // advance the incident clock or replay a previous generation's rows.
+      // advance the quota clock or replay a previous generation's rows.
       pressure.off(now);
       yield* report({ checkedAt: now, healthy: true, mode });
+      yield* checkUsageSeals(token, at, config.delivery !== null);
       yield* finish;
       return true;
     }
@@ -161,6 +163,9 @@ const evaluateMinute = (
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
     );
+    if (!missing && unconfirmed.size === 0 && failures !== null) {
+      yield* checkUsageSeals(token, at, config.delivery !== null);
+    }
     const read = Effect.gen(function* readScheduledPlan() {
       if (config.readPlan) {
         return yield* config.readPlan(policy.annualLimit, cutoff, (timing) => {

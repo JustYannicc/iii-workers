@@ -2,7 +2,12 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
-import { projectNotice, Publishing, waitingForReceipt } from "./notice.ts";
+import {
+  projectNotice,
+  Publishing,
+  sealSummary,
+  waitingForReceipt,
+} from "./notice.ts";
 import { enqueue, initialize as initializeOutbox } from "./outbox.ts";
 
 const REPEAT_AFTER_MS = 6 * 60 * 60 * 1000;
@@ -132,6 +137,12 @@ const saveSignalState = (signal: Signal, at: number, streak: number) => {
   return sqlEffect;
 };
 
+// A reserved clock keeps quota readings from clearing a seal warning,
+// including after rollback to a monitor that predates this check.
+const sealClock = "/usage_seals";
+const incidentProvider = (provider: string) =>
+  provider === sealClock ? "pool" : provider;
+
 const eventId = () => crypto.randomUUID();
 
 // The outbox survives takeover. Keep the occurrence only in its private
@@ -160,7 +171,8 @@ const writeIncidentEvent = (input: {
 }) =>
   Effect.gen(function* queueRevision() {
     const id = eventId();
-    const notice = yield* projectNotice(input);
+    const provider = incidentProvider(input.provider);
+    const notice = yield* projectNotice({ ...input, provider });
     return yield* enqueue({
       at: input.at,
       dedupeKey:
@@ -178,7 +190,7 @@ const writeIncidentEvent = (input: {
         key: "",
         kind: input.kind,
         openedAt: input.action === "opened" ? input.at : null,
-        provider: input.provider,
+        provider,
         severity: input.severity,
         updatedAt: input.at,
       },
@@ -440,6 +452,30 @@ const processProvider = (
     );
   });
 
+export const observeUsageSeals = (at: number, since: number | null) => {
+  const signals: Signal[] =
+    since === null
+      ? []
+      : [
+          {
+            provider: sealClock,
+            kind: "usage_seals",
+            severity: "warning",
+            details: sealSummary(since),
+          },
+        ];
+  return processProvider(
+    sealClock,
+    at,
+    signals,
+    false,
+    new Set(),
+    undefined,
+    new Set(),
+    undefined
+  );
+};
+
 /**
  * Records one minute of current signals. The owner must call this in the same fenced transaction
  * as the runtime-generation check. A newer capture within the minute can supply a
@@ -523,7 +559,7 @@ export const openIncidents = Effect.gen(function* listOpenIncidents() {
   return found.map((row) => ({
     kind: row.kind,
     openedAt: row.opened_at,
-    provider: row.provider,
+    provider: incidentProvider(row.provider),
     severity: row.severity,
     updatedAt: row.updated_at,
   }));
