@@ -3,10 +3,10 @@
 // where the provider's tab goes back to, and that an approved sign-in is saved whole.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Fiber } from "effect";
-import type { Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { implement, serve, waitFor } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
@@ -17,7 +17,7 @@ import { callbackPageLive } from "../src/routes.ts";
 import { say } from "../src/said.ts";
 import { whileSaving } from "../src/saving-sign-in.ts";
 import { listServicesLive } from "../src/services.ts";
-import { PUBLIC_CODE } from "./amazon-stand-in.ts";
+import { POLL_SECONDS, PUBLIC_CODE } from "./amazon-stand-in.ts";
 import {
   as,
   OWNER,
@@ -103,9 +103,16 @@ test("Plex's row gets the code and a link that sends the person back to it, not 
       // the service sends the person back to one of the two.
       const again = yield* codeSignInLive.handler({
         account: "home",
+        console: MAIN,
         service: plex.id,
       });
       assert.equal(again.attempt, started.attempt);
+      // Asked for last in the main console: its tab goes there.
+      const { headers } = yield* back(started.attempt);
+      assert.equal(
+        headers.location,
+        `${MAIN}#/connect-accounts/${plex.id}/${started.attempt}`
+      );
       yield* posted({ account: "home", service: plex.id });
       assert.equal(
         stand.seen.filter(({ what }) => what.startsWith("POST")).length,
@@ -241,5 +248,97 @@ test("a page that had read the code as run out does not count as open once the s
       yield* TestClock.adjust("3 seconds");
       assert.equal(yield* Fiber.join(followed), false);
     }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+/** Holds the account's write back until `release`: a save that takes its time. */
+const slowSave = () => {
+  const saving = Effect.runSync(Deferred.make<true>());
+  const release = Effect.runSync(Deferred.make<true>());
+  const intercept: Intercept = ({ functionId, payload }, proceed) =>
+    functionId === stateSwap.id && inScope("connect.accounts")(payload)
+      ? Deferred.succeed(saving, true).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.andThen(proceed)
+        )
+      : proceed;
+  /** The code has long run out when the save ends: the row waited, and says connected. */
+  const outlasts = (attempt: string) =>
+    Effect.gen(function* outlasting() {
+      yield* Deferred.await(saving);
+      yield* TestClock.adjust("20 minutes");
+      const during = yield* accountAttemptLive.handler({ attempt });
+      assert.equal(during.state, "waiting", JSON.stringify(during));
+      yield* Deferred.succeed(release, true);
+      let status = yield* accountAttemptLive.handler({ attempt });
+      while (status.state === "waiting") {
+        yield* Effect.yieldNow;
+        status = yield* accountAttemptLive.handler({ attempt });
+      }
+      assert.equal(status.state, "done", JSON.stringify(status));
+    });
+  return { intercept, outlasts };
+};
+
+test("Plex's account confirmed in time is saved though its save outlasts the code", async () => {
+  const { intercept, outlasts } = slowSave();
+  const stand = await startPinStandIn();
+  const world = makeWorld({ consoles }, intercept);
+  onTestFinished(stand.close);
+  const plex = describePin(stand.url);
+  await Effect.runPromise(
+    Effect.gen(function* late() {
+      yield* services.set(plex.id, plex);
+      const { attempt } = yield* codeSignInLive.handler({
+        account: "home",
+        service: plex.id,
+      });
+      stand.confirmed = true;
+      yield* TestClock.adjust("1 second");
+      yield* outlasts(attempt);
+    }).pipe(
+      Effect.provide(world.layer.pipe(Layer.provideMerge(TestClock.layer())))
+    )
+  );
+});
+
+/** An Amazon sign-in started on Audible's row, its code entered at the first ask. */
+const audible = async (
+  intercept: Intercept,
+  then: (attempt: string) => Effect.Effect<void, unknown, InWorld>
+) => {
+  const { run, service, stand } = await setUpAmazon({ consoles }, intercept);
+  stand.pending = 0;
+  const exit = await run(
+    Effect.gen(function* entered() {
+      yield* services.set(service.id, service);
+      const { attempt } = yield* codeSignInLive.handler({
+        account: "us",
+        service: SERVICE,
+      });
+      yield* TestClock.adjust(`${POLL_SECONDS} seconds`);
+      yield* then(attempt);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+};
+
+test("Audible's account confirmed in time is saved though its save outlasts the code", async () => {
+  const { intercept, outlasts } = slowSave();
+  await audible(intercept, outlasts);
+});
+
+test("Audible's account that is saved is connected, though its default could not be kept", async () => {
+  await audible(
+    ({ payload }, proceed) =>
+      inScope("connect.defaults")(payload)
+        ? Effect.die(new Error("state is away"))
+        : proceed,
+    (attempt) =>
+      Effect.gen(function* noDefault() {
+        yield* settled(attempt);
+        const status = yield* accountAttemptLive.handler({ attempt });
+        assert.equal(status.state, "done", JSON.stringify(status));
+      })
   );
 });

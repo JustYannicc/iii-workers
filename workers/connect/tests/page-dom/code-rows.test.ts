@@ -78,7 +78,7 @@ const mounted = async (
   return { ...page, end, text };
 };
 
-for (const [row, press, opens, use, link, does] of [
+for (const [row, press, opens, use, link, does, says] of [
   [
     PLEX,
     "Connect Plex",
@@ -86,6 +86,7 @@ for (const [row, press, opens, use, link, does] of [
     "if_asked",
     "https://app.example.com/auth#?code=CB7XK&forwardUrl=x",
     /allow this connection\. If it asks for a code, it is:CB7XK/u,
+    /Allow the connection on Plex's page\. If it asks for a code, it is CB7XK\./u,
   ],
   [
     AUDIBLE,
@@ -94,6 +95,7 @@ for (const [row, press, opens, use, link, does] of [
     "enter",
     "https://www.example.com/a/code",
     /sign in there and enter this code\.CB7XK/u,
+    /Enter the code CB7XK on Amazon's page\./u,
   ],
 ] as const) {
   test(`${row.name}'s code is on its row, and only the provider's page opens`, async () => {
@@ -112,6 +114,7 @@ for (const [row, press, opens, use, link, does] of [
       return found;
     });
     assert.match(page.text(), does);
+    assert.match([...page.said.values()].join("\n"), says);
     assert.equal(anchor.getAttribute("href"), link);
     assert.deepEqual(page.tabs, []);
     assert.deepEqual(
@@ -169,5 +172,35 @@ test("a console Plex's tab came back to waits for the answer, with no code to sh
   });
   await vi.waitFor(() => {
     assert.match(page.text(), /code ran out before it was confirmed at Plex/u);
+  });
+});
+
+test("a console Plex's tab came back to says so when connect has forgotten the sign-in", async () => {
+  const page = await mounted(PLEX, new Error("not started here"), {
+    attempt: ATTEMPT,
+    service: "plex",
+  });
+  await page.end({ service: "", state: "gone" });
+  await vi.waitFor(() => {
+    assert.match(page.text(), /This Plex sign-in is no longer open/u);
+  });
+});
+
+test("an account whose stores are gone is told to connect again, not to try again", async () => {
+  const page = await mounted(
+    AUDIBLE,
+    typedFailure(START, {
+      _tag: "SignInFailed",
+      kind: "not_set_up",
+      reason: "planted-words",
+      said: { args: { suite: "Audible" }, id: "sign-in.renew-no-store" },
+    })
+  );
+  await vi.waitFor(() => {
+    page.button("Sign in with Amazon");
+  });
+  await page.press("Sign in with Amazon");
+  await vi.waitFor(() => {
+    assert.match(page.text(), /no longer has a supported marketplace/u);
   });
 });

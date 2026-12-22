@@ -297,7 +297,7 @@ test("after Stop waiting a new start shows its own code, and the stopped one's l
   await page.awsPage();
   assert.match(page.text(), /NEXT-0002/u);
   const said = [...page.said.values()].join("\n");
-  assert.match(said, /with the code NEXT-0002/u);
+  assert.match(said, /shows the code NEXT-0002/u);
   assert.doesNotMatch(said, /LATE-0001/u);
 });
 

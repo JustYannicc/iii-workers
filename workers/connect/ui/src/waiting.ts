@@ -9,6 +9,8 @@ import type { Action, SignInInput } from "./suites.ts";
 
 export interface Waiting {
   readonly attempt?: string;
+  /** Its tab came back and opened this page: nothing else is known here of what it asked for. */
+  readonly cameBack?: true;
   readonly registration?: RedirectConfirmation;
   /** A check started before Reconnect can still announce the old account's status. */
   readonly webReconnect?: true;
