@@ -47,6 +47,7 @@ Layers and tools beside iii's own workers.
 | [chat-history-chatgpt](workers/chat-history-chatgpt) | Brings your ChatGPT conversations into chat-history from ChatGPT's data export. |
 | [connect](workers/connect) | Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. |
 | [dictionary](workers/dictionary) | One list of a person's own words - spellings, the mishearings they replace and how to say them - shared by dictation, spelling checks and speech. |
+| [disk-warning](workers/disk-warning) | Warns the person when a volume is running out of space and reports which folders grew. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
 | [health](workers/health) | Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since. |
