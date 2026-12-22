@@ -70,12 +70,14 @@ def seed(host, cluster, cutoff):
     print("40320 scheduled readings, 2688 sealed quarters, 48 turns, 3 members. Seconds", round(time.monotonic() - started, 1))
 
 
-def panels(task, project, token, release, mode):
+def panels(task, project, token, release, mode, *, run_root=None):
     # Each writer must publish its own live inventory over the same closed weeks.
     ready = (task / "ready").stat().st_mtime_ns // 1_000_000
     at = gateway.sample(release, task, ready)
     database.check_routes(task, at)
-    inside_panels.wait_for_tick(task, at)
+    # Replacement keeps Watch mounted on the original health directory.
+    # The active task still owns the ready marker and sampling credentials.
+    inside_panels.wait_for_tick(run_root if run_root is not None else task, at)
     print("Dashboard", mode, "generation", token)
     inside_panels.reads(project, mode)
     assert int((task / "ready").read_text()) == token and inside.snapshot(token)["available"]
@@ -98,7 +100,7 @@ def exercise(host, tasks, candidate, previous, cluster, supervise, wait_ready, c
         panels(task, project, token, release, "complete")
         active, successor, generation = inside_replacements.replacement(
             child, reader, cluster, task, project, token, 0, 81, serve)
-        panels(active, successor, generation, release, "complete")
+        panels(active, successor, generation, release, "complete", run_root=task)
 
     stopped(cluster, cutoff)
     # Remove one populated quarter from the newest closed week. Leave its
