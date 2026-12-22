@@ -14,6 +14,7 @@ test("private availability leaves the previous writer schema intact and expires 
   const signals = writerSignals(file, { runSequence: 5, launchOrdinal: 2 });
   try {
     signals.generation(3);
+    signals.declare(Date.now() + 90_000);
     signals.record("scheduled_inventory_available");
     const report = signals.beginAvailability?.(() => true);
     assert.ok(report);
@@ -67,3 +68,44 @@ test("private availability leaves the previous writer schema intact and expires 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test.each([false, true])(
+  "a verdict expires with admission proof or an early pause (%s)",
+  async (paused) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "availability-"));
+    const file = path.join(dir, "operator.json");
+    const signals = writerSignals(file, { runSequence: 5, launchOrdinal: 2 });
+    try {
+      signals.generation(3);
+      signals.declare(Date.now() + 25_000);
+      signals.record("scheduled_inventory_available");
+      const proof = new BigInt64Array(new SharedArrayBuffer(8));
+      const deadline = Date.now() + 10_000;
+      Atomics.store(proof, 0, process.hrtime.bigint() + 10_000_000_000n);
+      const publish = signals.beginAvailability?.(() => true, proof);
+      assert.ok(publish);
+      const sample = {
+        reason: "candidate" as const,
+        until: Date.now() + 60_000,
+      };
+      publish(sample);
+      if (paused) {
+        signals.invalidateAvailability?.();
+        publish(sample);
+      }
+      await signals.close();
+      const companion = `${file}.availability`;
+      if (paused) {
+        await assert.rejects(stat(companion), { code: "ENOENT" });
+      } else {
+        const item = Schema.decodeUnknownSync(
+          Schema.fromJsonString(Schema.Struct({ until: Schema.Int }))
+        )(await readFile(companion, "utf-8"));
+        assert.ok(item.until <= deadline + 10 && item.until > deadline - 100);
+      }
+    } finally {
+      await signals.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+);

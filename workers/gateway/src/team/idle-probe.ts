@@ -30,7 +30,10 @@ interface Inventory<A> {
 }
 
 export const idleProbe = <A>(
-  runtime: Pick<StartedPoolRuntime, "run" | "fresh" | "isStopped">,
+  runtime: Pick<
+    StartedPoolRuntime,
+    "run" | "fresh" | "isStopped" | "confirmation"
+  >,
   inventory: Inventory<A>,
   stopping: () => boolean,
   ledger: { readonly healthy: boolean },
@@ -86,7 +89,10 @@ export const idleProbe = <A>(
       ) {
         const valid = () => current() && pauses === inventory.pauses?.();
         if (valid()) {
-          const publish = signals.beginAvailability(valid);
+          const publish = signals.beginAvailability(
+            valid,
+            runtime.confirmation
+          );
           assessing = true;
           // Keep observation outside runtime.run and off the shared read.
           // A slow cancellation cannot pile up more observer connections.

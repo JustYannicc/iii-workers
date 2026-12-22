@@ -21,6 +21,7 @@ export type {
   ManagedStartupCode,
   ManagedStartupReporter,
 } from "./config-error.ts";
+export { serveAvailability } from "./availability-worker.ts";
 export { auditService } from "./audit-delivery.ts";
 export {
   draftInventory,

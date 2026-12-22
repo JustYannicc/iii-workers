@@ -199,6 +199,7 @@ export const runTeam = (
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
       pauseMs: config.pauseMs,
+      onPause: signals?.invalidateAvailability,
       onLeaseFault: (cause) => {
         if (!recoveryStarted) {
           initialFault ??= cause;

@@ -161,7 +161,13 @@ export const writerSignals = (
   };
 
   let observation = 0;
-  let sample: { value: TeamAvailability; current: () => boolean } | undefined;
+  let sample:
+    | {
+        value: TeamAvailability;
+        current: () => boolean;
+        confirmation: BigInt64Array<SharedArrayBuffer> | undefined;
+      }
+    | undefined;
   const publication = () => {
     const writer = snapshot();
     if (!writer) {
@@ -173,11 +179,29 @@ export const writerSignals = (
       row?.current !== true ||
       firstFault ||
       stopRequested ||
+      writer.freshnessDeadlineAt === null ||
       !sample.current() ||
       !clocksAgree(writer.checkedAt) ||
       sample.value.until <= writer.checkedAt
     ) {
       sample = undefined;
+      return { writer };
+    }
+    // A paused writer stops admitting before its process watchdog fires.
+    // Project the same monotonic proof used by admission on every publication.
+    const until = Math.min(
+      sample.value.until,
+      writer.freshnessDeadlineAt,
+      sample.confirmation
+        ? writer.checkedAt +
+            Math.floor(
+              Number(
+                Atomics.load(sample.confirmation, 0) - process.hrtime.bigint()
+              ) / 1_000_000
+            )
+        : Infinity
+    );
+    if (until <= writer.checkedAt) {
       return { writer };
     }
     return {
@@ -192,7 +216,7 @@ export const writerSignals = (
         checkedAt: writer.checkedAt,
         observedAt: row.observedAt,
         reason: sample.value.reason,
-        until: sample.value.until,
+        until,
       }),
     };
   };
@@ -241,7 +265,15 @@ export const writerSignals = (
     },
     ...(file !== undefined &&
       runSequence !== null && {
-        beginAvailability: (current: () => boolean) => {
+        invalidateAvailability: () => {
+          observation = increment(observation);
+          sample = undefined;
+          changed();
+        },
+        beginAvailability: (
+          current: () => boolean,
+          confirmation?: BigInt64Array<SharedArrayBuffer>
+        ) => {
           const id = observation;
           return (value: TeamAvailability) => {
             if (
@@ -250,7 +282,7 @@ export const writerSignals = (
               generation !== null &&
               current()
             ) {
-              sample = { value, current };
+              sample = { value, current, confirmation };
               changed();
             }
           };

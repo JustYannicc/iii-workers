@@ -23,6 +23,9 @@ const unknown = "first_fault_unknown";
 const health = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
+      teamAvailability: Schema.optionalKey(
+        Schema.Struct({ verdict: Schema.String })
+      ),
       status: Schema.Literals(["fresh_snapshot", "stale_snapshot"]),
       generation: Schema.NullOr(Schema.Int),
       runSequence: Schema.Int,
@@ -158,6 +161,10 @@ export const writerFiles = (runDir: string, ordinal: number) => {
       snapshot = current();
     });
     return {
+      candidate: () =>
+        current()?.teamAvailability?.verdict === "Team account observed"
+          ? true
+          : undefined,
       ready: (value: number) => {
         const first = current();
         if (

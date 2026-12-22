@@ -5,8 +5,10 @@ import { TestClock } from "effect/testing";
 import { test } from "vitest";
 import { drainGrantAttempt } from "watch/grants";
 
+import { digest } from "../src/routing/store.ts";
 import type { State } from "../src/routing/store.ts";
 import { readAvailability } from "../src/team/availability-read.ts";
+import { assessInventory } from "../src/team/availability-worker.ts";
 import { idleProbe } from "../src/team/idle-probe.ts";
 import { teamAvailability } from "../src/team/team-availability.ts";
 import { WriterSignals } from "../src/team/writer-signals.ts";
@@ -131,7 +133,11 @@ test.each([true, false])(
           sql,
           holds,
         } = yield* arrange(store);
-        const input = { ...config, pool, routing: key };
+        const input = {
+          ...config,
+          pool,
+          keyId: `grants:v1:${digest({ pool, key }, "key")}`,
+        };
         const observe = () =>
           TestClock.setTime(Date.now()).pipe(
             Effect.andThen(readAvailability(input, token, store, [slot]))
@@ -151,6 +157,12 @@ test.each([true, false])(
         VALUES(gen_random_uuid(),${pool},${token.generation},${slot.account},'refresh','draining')`;
         }
         assert.equal((yield* observe()).reason, "blocked");
+        if (store) {
+          yield* sql`UPDATE watch_grant_attempts SET pool=NULL, generation=NULL`;
+          assert.equal(yield* Effect.isFailure(observe()), true);
+          yield* sql`UPDATE watch_grant_attempts SET state='abandoned'`;
+          assert.equal((yield* observe()).reason, "candidate");
+        }
         yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp()`;
         assert.equal(yield* Effect.isFailure(observe()), true);
       })
@@ -206,4 +218,23 @@ test("a timed out assessment cannot hold the scheduler or fault the writer", asy
       yield* Fiber.interrupt(probe);
     }).pipe(Effect.provide(TestClock.layer()))
   );
+});
+
+test("a result still waiting on thread teardown is discarded and the thread is stopped", async () => {
+  const entry = new URL(
+    `data:text/javascript,${encodeURIComponent(`
+    import { parentPort } from "node:worker_threads";
+    parentPort.once("message", () => {
+      parentPort.postMessage({ reason: "candidate", until: Date.now() + 60_000 });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+    });
+  `)}`
+  );
+  const token = { pool: config.pool, owner: config.owner, generation: 1 };
+  const start = performance.now();
+  const failed = await Effect.runPromise(
+    Effect.isFailure(assessInventory(entry, config, token, false)([route]))
+  );
+  assert.equal(failed, true);
+  assert.ok(performance.now() - start >= 800);
 });

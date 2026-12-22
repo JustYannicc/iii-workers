@@ -10,6 +10,7 @@ import { marker } from "./drill-lib.ts";
 import { query } from "./pg.ts";
 import { POOL, send } from "./pools.ts";
 import type { Answer, PoolsInstance } from "./pools.ts";
+import { until } from "./processes.ts";
 
 interface TurnResult {
   readonly answer: Answer;
@@ -80,6 +81,11 @@ const startGrantMode = async (run: Run): Promise<GrantSetup | undefined> => {
   await run.db.runPromise(migrateGrantStore);
   const a = await run.launch("a");
   await run.ready(a);
+  await until(
+    "the private writer report confirms a team candidate",
+    a.writer.candidate,
+    5000
+  );
   const key = await run.access.signIn({
     subject: "member-grant",
     team: "t-grant",

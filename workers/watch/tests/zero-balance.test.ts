@@ -40,6 +40,24 @@ test("a fresh empty week is exhausted before and after learning, even with flat 
   assert.equal(view?.level, "exhausted");
 });
 
+test("a measured decline keeps its forecast when the next minute includes a refill", () => {
+  const now = start + 60 * minute;
+  const history = week(true).map((row) => ({
+    ...row,
+    routes: row.routes.map((r) => ({
+      ...r,
+      windows: r.windows.map((w) =>
+        w.claudeWindow === "seven_day" ? { ...w, resetAt: now + 30_000 } : w
+      ),
+    })),
+  }));
+  assert.equal(forecast("claude", history, now).state, "healthy");
+  assert.equal(
+    forecast("claude", history.slice(0, 20), start + 19 * minute).state,
+    "learning"
+  );
+});
+
 test("a live peer or a valid family alternative prevents an all-empty verdict", () => {
   const empty = route(start, [1000, 10_000]);
   const peer = route(start, [1000, 1000], "b");
