@@ -161,7 +161,8 @@ it("keeps an entitled model visible while quarantine blocks a warm account and r
       );
       assert.ok(denied instanceof RoutingError);
       assert.equal(denied.reason, "capacity");
-      assert.equal(denied.retryAfterSeconds, 1);
+      assert.equal(denied.inventory, "unreadable");
+      assert.equal(denied.retryAfterSeconds, 5);
     }
     const choices = authorized(
       [blocked, neighbor],
@@ -187,6 +188,8 @@ it("keeps an entitled model visible while quarantine blocks a warm account and r
     const retry = reserve(options, rejected, now, [blocked], request, 2);
     assert.ok(retry instanceof RoutingError);
     assert.equal(retry.reason, "capacity");
+    assert.equal(retry.inventory, undefined);
+    assert.equal(retry.retryAfterSeconds, 1);
     assert.deepEqual(rejected.active, []);
     assert.deepEqual(rejected.settled, warm.settled);
   }
