@@ -356,20 +356,16 @@ export const waitsOnKey = (
 
 /**
  * The service whose copy a replacement for this account is for: the one a key kept elsewhere
- * blocks, which its Reconnect or its key goes to, else the one the row is drawn from.
+ * blocks, which its Reconnect goes to, else the one the row is drawn from.
  */
 export const replacesAt = (
   suite: SuiteRow,
   account: string | undefined
 ): string => {
-  if (suite.keyHere !== undefined) {
-    return suite.keyHere.service;
-  }
   const again = suite.accounts.find(
     (row) => row.keptElsewhere === true && row.account === account
   )?.again;
-  const { input } = again ?? suite.connect;
-  return input.service;
+  return suite.keyHere?.service ?? (again ?? suite.connect).input.service;
 };
 
 /**
@@ -423,6 +419,8 @@ export const startReplacing = async (
   if (
     action.kind !== "sign-in" ||
     !waitsOnKey(suite, action.input.account) ||
+    // Another service's sign-in would spend the consent and replace nothing.
+    action.input.service !== replacesAt(suite, action.input.account) ||
     !onPage
   ) {
     start(action);
