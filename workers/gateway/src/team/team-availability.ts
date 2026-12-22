@@ -25,8 +25,8 @@ const readingDeadline = (r: Route, maxAgeMs: number, now: number) => {
   return deadline;
 };
 
-const accessible = (r: Route, routes: readonly Route[]) =>
-  r.restriction === null &&
+const addressable = (r: Route, routes: readonly Route[]) =>
+  resolve(routes, r.model, r.provider, "quota") !== undefined &&
   [r.model, ...r.aliases].some(
     (name) => resolve(routes, name, undefined, "quota") !== undefined
   );
@@ -61,7 +61,8 @@ export const teamAvailability = (
     (r) =>
       r.billing === "quota" &&
       r.inactive !== true &&
-      !state.exclusions.some((m) => sameModel(m, r))
+      !state.exclusions.some((m) => sameModel(m, r)) &&
+      addressable(r, routes)
   );
   for (const r of eligible) {
     if (!compatibleBudget(state, routes, r.provider, now)) {
@@ -89,7 +90,7 @@ export const teamAvailability = (
       snapshot: view,
     });
     if (choice) {
-      if (!accessible(r, routes)) {
+      if (r.restriction !== null) {
         restricted = true;
         continue;
       }

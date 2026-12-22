@@ -653,6 +653,15 @@ const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
   return true;
 };
 
+const emptySharedBalance = (
+  routes: readonly RouteReading[],
+  last: Reading | undefined,
+  now: number
+) =>
+  last !== undefined &&
+  consistentScopes(routes, "balance") &&
+  noQuota(routes, last.at, now);
+
 const measuredStatus = (
   status: Omit<typeof ProviderStatus.Type, "state">,
   simulation:
@@ -741,6 +750,11 @@ export const forecast = (
     };
   }
   if (!consistentScopes(routes)) {
+    // Shared primary and weekly windows can prove a current zero even
+    // when demand in their common unit cannot be attributed.
+    if (emptySharedBalance(routes, last, now)) {
+      return { ...status, state: "exhausted", exhaustionAt: now };
+    }
     return { ...status, state: "learning" };
   }
   const projection = checked ?? fixedBudget(provider, ordered, now);

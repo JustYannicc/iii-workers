@@ -61,19 +61,69 @@ export const serveAvailability = (port: MessagePort) => {
   });
 };
 
+// postMessage clones synchronously. Bound the decoded proxy shape before
+// handing it to the observer, without imposing a new admission limit.
+export const withinObservationBudget = (routes: readonly Route[]) => {
+  let entries = 4096;
+  let units = 256 * 1024;
+  const fits = (value = "") => {
+    units -= value.length;
+    return units >= 0;
+  };
+  return (
+    routes.length <= 512 &&
+    routes.every((r) => {
+      entries -= r.windows.length + r.aliases.length;
+      return (
+        entries >= 0 &&
+        fits(r.account) &&
+        fits(r.provider) &&
+        fits(r.model) &&
+        fits(r.quotaScope) &&
+        r.aliases.every(fits) &&
+        r.windows.every((w) => fits(w.bucket) && fits(w.timeZone)) &&
+        (!r.restriction ||
+          [
+            r.restriction.organization,
+            r.restriction.workspace,
+            r.restriction.project,
+            r.restriction.product,
+            r.restriction.group,
+          ].every(fits))
+      );
+    })
+  );
+};
+
 // Include startup, cancellation and connection close. Keep the single-flight
 // slot until exit, even when the host is too busy to reap the thread on time.
-export const assessInventory =
-  (entry: URL, config: TeamConfig, token: Generation, hasGrants: boolean) =>
-  (routes: readonly Route[]) =>
+export const assessInventory = (
+  entry: URL,
+  config: TeamConfig,
+  token: Generation,
+  hasGrants: boolean
+) => {
+  let active = false;
+  return (routes: readonly Route[]) =>
     Effect.callback<TeamAvailability, "unverified">((resume) => {
       const start = performance.now();
+      if (
+        active ||
+        !withinObservationBudget(routes) ||
+        config.inactiveAccounts.length > 512 ||
+        config.inactiveAccounts.some((account) => account.length > 128) ||
+        Redacted.value(config.database).length > 8192
+      ) {
+        resume(Effect.fail("unverified"));
+        return;
+      }
       const worker = new Worker(entry, {
         env: {},
         execArgv: [],
         workerData: "team-availability",
         resourceLimits: { maxOldGenerationSizeMb: 256 },
       });
+      active = true;
       let sample: TeamAvailability | undefined;
       let failed = false;
       worker.once("message", (result: TeamAvailability) => {
@@ -83,6 +133,7 @@ export const assessInventory =
         failed = true;
       });
       worker.once("exit", (code) => {
+        active = false;
         resume(
           code === 0 && !failed && sample && performance.now() - start < 1000
             ? Effect.succeed(sample)
@@ -115,7 +166,11 @@ export const assessInventory =
         failed = true;
         void worker.terminate();
       }
-      return Effect.promise(async () => {
-        await worker.terminate();
+      return Effect.sync(() => {
+        // The exit event releases the slot. A delayed OS reap must never
+        // extend the writer's wait or permit a second session.
+        failed = true;
+        void worker.terminate();
       });
     }).pipe(Effect.timeout(900));
+};

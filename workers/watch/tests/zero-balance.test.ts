@@ -90,3 +90,30 @@ test("a live peer or a valid family alternative prevents an all-empty verdict", 
     "disconnected"
   );
 });
+
+const codex = (account: string, remaining: number) => {
+  const r = route(start, [1000, 10_000], account);
+  return {
+    ...r,
+    provider: "codex",
+    model: "test",
+    windows: r.windows.map((w, i) => ({
+      ...w,
+      bucket: i === 0 ? "shared-primary" : "shared-secondary",
+      shared: true,
+      remaining: i === 0 ? 9000 : remaining,
+    })),
+  };
+};
+
+const sharedState = (a: number, b: number) =>
+  forecast(
+    "codex",
+    [{ at: start, routes: [codex("a", a), codex("b", b)] }],
+    start
+  ).state;
+test("shared primary and weekly balances can prove exhaustion without demand attribution", () => {
+  assert.equal(sharedState(0, 0), "exhausted");
+  assert.equal(sharedState(0, 1000), "learning");
+  assert.equal(sharedState(1000, 1000), "learning");
+});
