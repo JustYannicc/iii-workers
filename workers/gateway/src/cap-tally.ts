@@ -1,8 +1,9 @@
 import { BigDecimal, Effect, Schema } from "effect";
 
-import { Reasons } from "./cap-contract.ts";
+import { EstimateReason, Reasons } from "./cap-contract.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import type { Reading } from "./cap-usage.ts";
+import { present } from "./fields.ts";
 
 const zero = BigDecimal.fromBigInt(0n);
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -69,8 +70,32 @@ export const reached = (cap: KeyCap, tally: Breakdown, pending: number) => {
   );
 };
 
-export const addTurn = (tally: Breakdown, turn: Reading): Breakdown => {
-  const { estimateReason: reason, pricesSince } = turn.facts;
+// Persist only the amounts that enter the daily tally, never the request or model.
+export const Charge = Schema.Struct({
+  tokens: Amounts.fields.tokens,
+  costUsd: Amounts.fields.costUsd,
+  estimateReason: Schema.optionalKey(EstimateReason),
+  pricesSince: Tally.fields.pricesSince,
+});
+export type SavedCharge = typeof Charge.Type;
+
+export const chargeOf = (turn: Reading): SavedCharge => ({
+  tokens: turn.tokens,
+  costUsd: turn.costUsd,
+  ...present({
+    estimateReason: turn.facts.estimateReason,
+    pricesSince: turn.facts.pricesSince,
+  }),
+});
+
+export const unknownCharge: SavedCharge = {
+  tokens: null,
+  costUsd: null,
+  estimateReason: "usage_unreadable",
+};
+
+export const addTurn = (tally: Breakdown, turn: SavedCharge): Breakdown => {
+  const { estimateReason: reason, pricesSince } = turn;
   const current = pricesSince === undefined ? tally : { ...tally, pricesSince };
   const amount = { requests: 1, tokens: turn.tokens, costUsd: turn.costUsd };
   if (reason === undefined) {

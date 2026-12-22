@@ -8,7 +8,7 @@ import type { MemoryState } from "iii-effect";
 import { test } from "vitest";
 
 import type { KeyCap } from "../src/cap-settings.ts";
-import { makeCaps } from "../src/cap-state.ts";
+import { capSummary, makeCaps } from "../src/cap-state.ts";
 import { settings } from "../src/settings.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
 
@@ -199,7 +199,7 @@ test("an unpriced turn closes only cost and partial usage adds a bounded charge 
   );
 });
 
-test("an uncommitted final write leaves a guard across restarts until the stream timeout plus the margin", async () => {
+test("a reservation without a saved reading counts once as unknown on restart", async () => {
   const state = memoryState();
   let fail = false;
   const interrupted: MemoryState = (id, payload) => {
@@ -214,7 +214,11 @@ test("an uncommitted final write leaves a guard across restarts until the stream
       const admit = yield* makeCaps;
       const finish = yield* begin(admit, cap);
       fail = true;
-      yield* finish(turn);
+      const events: TurnFacts[] = [];
+      yield* finish(turn, {}, (facts) => {
+        events.push(facts);
+      });
+      assert.deepEqual(events, [turn]);
       assert.partialDeepStrictEqual(yield* admit(cap), {
         code: "cap_unavailable",
       });
@@ -223,11 +227,25 @@ test("an uncommitted final write leaves a guard across restarts until the stream
   await Effect.runPromise(
     Effect.gen(function* restarted() {
       const admit = yield* makeCaps;
-      assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
-      yield* TestClock.adjust("27 minutes");
-      assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
-      yield* TestClock.adjust("1 minute");
-      yield* begin(admit, cap);
+      const finish = yield* begin(admit, cap);
+      yield* finish(turn);
+      assert.partialDeepStrictEqual(yield* capSummary(cap), {
+        pending: 0,
+        measured: { requests: 1, tokens: 34 },
+        estimated: {
+          requests: 1,
+          tokens: null,
+          costUsd: null,
+          byReason: { usage_unreadable: 1 },
+        },
+      });
+      const again = yield* makeCaps;
+      assert.partialDeepStrictEqual(yield* again({ ...cap, requests: 2 }), {
+        status: 429,
+      });
+      assert.partialDeepStrictEqual(yield* again({ ...cap, tokens: 100 }), {
+        status: 429,
+      });
     }).pipe(Effect.provide(setup(state)))
   );
 });
