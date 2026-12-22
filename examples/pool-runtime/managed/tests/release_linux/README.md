@@ -56,10 +56,8 @@ Rollback starts the original archive with a new task while the upgraded build’
 
 Use one fresh hosted VM per mode, with the same two pins as above. The earlier revision must predate the Watch transport cutoff and the later one must include it. Pass one of these modes in place of `--build`.
 
-| Writer exit | Earlier revision | Later revision |
-| --- | --- | --- |
-| 81 | `--build-watch-before-81` | `--build-watch-after-81` |
-| 82 | `--build-watch-before-82` | `--build-watch-after-82` |
+- For exit 81 use `--build-watch-before-81` and `--build-watch-after-81`.
+- For exit 82 use `--build-watch-before-82` and `--build-watch-after-82`.
 
 Both modes start sampling and poll the notice queue. No receiver is installed. For exit 81 a disposable database policy makes the renewal see no lease while a claim is in COMMIT. Only that Watch backend pauses. The lease must remain locked after the client exits. For exit 82 the fixture delays renewal before it takes the lease lock, then freezes PostgreSQL for 60 seconds while the sender is polling. The writer must exit at its declared watchdog deadline.
 
