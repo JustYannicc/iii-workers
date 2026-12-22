@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { socketStatusPath } from "managed-contract/socket-status";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
 
@@ -559,6 +560,7 @@ export const teamDoor = (
   connection?: {
     readonly admit: (request: IncomingMessage) => boolean;
     readonly requireHostHeader: boolean;
+    readonly status?: Route;
   }
 ) => {
   const upgrades = new WebSocketServer({
@@ -582,6 +584,15 @@ export const teamDoor = (
         // Node's request limit only advertises close. End the socket even
         // when the client keeps sending a body that we have refused.
         res.shouldKeepAlive = false;
+        if (connection.status && req.url === socketStatusPath) {
+          res.on("error", () => {
+            res.destroy();
+          });
+          connection.status(req, res).catch(() => {
+            res.destroy();
+          });
+          return;
+        }
         res.setHeader("connection", "close");
       }
       const upload = toolUpload(req, res);
@@ -602,7 +613,11 @@ export const teamDoor = (
   // excessive headers are refused instead of hiding a duplicate credential.
   server.maxHeadersCount = 129;
   server.on("upgrade", (req, socket, head) => {
-    if (connection && !connection.admit(req)) {
+    if (
+      connection &&
+      (!connection.admit(req) ||
+        (connection.status && req.url === socketStatusPath))
+    ) {
       socket.destroy();
       return;
     }
