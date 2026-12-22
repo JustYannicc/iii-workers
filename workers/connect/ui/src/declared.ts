@@ -199,7 +199,9 @@ export const declaredAccountLine = (
     return "Reconnect this account to use it. Until then, an earlier sign-in may still be in use.";
   }
   if (row.deliveryPending === true && row.switchNeeds !== undefined) {
-    return `Turn on ${row.switchNeeds} for this account to finish the switch. A previous account may still be in use.`;
+    return suite.keyHere === undefined
+      ? `Turn on ${row.switchNeeds} for this account to finish the switch. A previous account may still be in use.`
+      : `Paste this account's key again to use it for ${row.switchNeeds} too and finish the switch. A previous account may still be in use.`;
   }
   if (row.deliveryPending === true && row.switchBlocked !== undefined) {
     return `A key for ${row.switchBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
@@ -341,18 +343,28 @@ export type GetConsent = (
 ) => Promise<string | undefined>;
 
 /**
- * Whether a copy for this account would go where a key connect did not write is kept: the row's
- * one name, or the account's own.
+ * Whether a copy for this account would go where a key connect did not write is kept: the
+ * account's own, or the row's one name when that follows this account. A yes for any other, or
+ * for one being added beside it, would replace nothing.
  */
 export const waitsOnKey = (
   suite: SuiteRow,
   account: string | undefined
-): boolean =>
-  suite.declared !== undefined &&
-  (suite.declared.keptElsewhere ||
-    suite.accounts.some(
-      (row) => row.keptElsewhere === true && row.account === account
-    ));
+): boolean => {
+  const { accounts, declared } = suite;
+  const own = accounts.find((row) => row.account === account);
+  if (declared === undefined || own?.keptElsewhere === true) {
+    return declared !== undefined;
+  }
+  if (!declared.keptElsewhere) {
+    return false;
+  }
+  if (declared.oneCopy === true && accounts.length > 0) {
+    return own?.isDefault === true;
+  }
+  // A name kept for one account the declaration names: that one, once the list says which.
+  return !accounts.some((row) => row.keptElsewhere === true);
+};
 
 /**
  * The service whose copy a replacement for this account is for: the one a key kept elsewhere

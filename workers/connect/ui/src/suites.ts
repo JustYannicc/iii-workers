@@ -594,9 +594,14 @@ const waitingRow = (
       review: review.url === undefined ? {} : { url: review.url },
     };
   }
-  // A copy is kept for a service the account has on. One that is off is turned on first.
+  const [drawn] = members;
+  const byKey = drawn?.takes === "key";
+  // A copy is kept for a service the account has on. One that is off is turned on first, which a
+  // key pasted for the service the row is drawn from does by itself.
   const has = (member: ServiceEntry) =>
-    account === undefined || account.services.includes(member.id);
+    account === undefined ||
+    account.services.includes(member.id) ||
+    (byKey && member === drawn);
   const kept = members.filter(
     (member) =>
       has(member) &&
@@ -604,8 +609,11 @@ const waitingRow = (
   );
   // Reconnect replaces the key of the very service it blocks. A pasted key always goes to the
   // service the row is drawn from, which says whose it is, so it replaces only that one's.
-  const replaceable = kept.find((member) =>
-    members[0]?.takes === "key" ? member === members[0] : canConnect(member)
+  // While the row offers nothing (reconnectPlace), nothing here says to reconnect.
+  const offers =
+    drawn?.declared?.held !== true && drawn?.declared?.kept_unreadable !== true;
+  const replaceable = kept.find(
+    (member) => offers && (byKey ? member === drawn : canConnect(member))
   );
   if (replaceable !== undefined) {
     const again =
