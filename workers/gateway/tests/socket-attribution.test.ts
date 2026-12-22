@@ -10,7 +10,7 @@ import {
   unmatchedEndings,
 } from "./socket-sequences.ts";
 
-test("terminal events without an opening or usage never count and an ambiguous interrupt leaves both responses open", async (ctx) => {
+test("an unopened completion records unknown usage and an ambiguous interrupt leaves both responses open", async (ctx) => {
   const { open, facts, errors } = await sockets(ctx);
   await unmatchedEndings(await open());
   assert.deepEqual(
@@ -20,6 +20,7 @@ test("terminal events without an opening or usage never count and an ambiguous i
       requestAttribution,
     ]),
     [
+      ["completed", undefined, "unknown"],
       ["completed", 5, "unknown"],
       ["completed", 9, "unknown"],
       ["completed", 3, "unknown"],
@@ -36,7 +37,7 @@ test("an interruption without an open response is a no-op", async (ctx) => {
   assert.deepEqual(errors, []);
 });
 
-test("a terminal-only usage snapshot always counts as unknown and cannot cancel another response", async (ctx) => {
+test("a terminal-only prewarm stays separate and cannot cancel another response", async (ctx) => {
   const { open, facts, preparations } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(upstream, client, created("current"));
@@ -54,29 +55,33 @@ test("a terminal-only usage snapshot always counts as unknown and cannot cancel 
       requestAttribution,
     ]),
     [
-      ["completed", 0, "unknown"],
       ["client-gone", 3, "unknown"],
       ["completed", 16, "unknown"],
     ]
   );
-  assert.deepEqual(preparations, []);
+  assert.deepEqual(
+    preparations.map((item) => item.requestAttribution),
+    ["prewarm"]
+  );
 });
 
-test("native passthrough counts unmarked warm-ups with the usage the proxy actually reported", async (ctx) => {
+test("native passthrough reports both unmarked warm-ups separately, even when input tokens were reported", async (ctx) => {
   const { open, facts, preparations } = await sockets(ctx);
   await nativeWarmups(await open());
-  assert.deepEqual(preparations, []);
+  assert.deepEqual(
+    preparations.map((item) => [item.requestAttribution, item.tokens?.input]),
+    [
+      ["preparation", 0],
+      ["preparation", 7],
+    ]
+  );
   assert.deepEqual(
     facts.map(({ requestAttribution, tokens }) => [
       requestAttribution,
       tokens?.input,
       tokens?.output,
     ]),
-    [
-      ["unknown", 0, 0],
-      ["unknown", 7, 0],
-      ["unknown", 20, 5],
-    ]
+    [["unknown", 20, 5]]
   );
 });
 
@@ -134,5 +139,43 @@ test("a synthetic interrupt target cannot suppress a later terminal carrying usa
   assert.deepEqual(
     facts.map(({ outcome, tokens }) => [outcome, tokens?.input]),
     [["completed", 8]]
+  );
+});
+
+test("a reconnect replay counts the same provider response once and a new generation separately", async (ctx) => {
+  const { open, facts } = await sockets(ctx);
+  const first = await open();
+  await relay(first.upstream, first.client, ending("old", 0, 0));
+  first.client.terminate();
+  const next = await open();
+  await relay(next.upstream, next.client, created("old"));
+  await relay(next.upstream, next.client, ending("old", 0, 0));
+  await relay(next.upstream, next.client, ending("new", 6, 1));
+  assert.deepEqual(
+    facts.map((f) => [f.tokens?.input, f.usageUnknown]),
+    [
+      [0, undefined],
+      [6, undefined],
+    ]
+  );
+});
+
+test("interrupted usage combines only reported counters and records one terminal", async (ctx) => {
+  const { open, facts } = await sockets(ctx);
+  const { client, upstream } = await open();
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.in_progress","response":{"id":"one","usage":{"input_tokens":7}}}'
+  );
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.cancelled","response":{"id":"one","usage":{"output_tokens":2}}}'
+  );
+  await relay(upstream, client, ending("one", 7, 2));
+  assert.deepEqual(
+    facts.map((f) => [f.outcome, f.tokens]),
+    [["client-gone", { input: 7, output: 2 }]]
   );
 });

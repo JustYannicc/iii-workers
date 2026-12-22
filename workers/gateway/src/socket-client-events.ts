@@ -30,13 +30,13 @@ const keyOf = (value: Schema.Json | undefined) => {
     : undefined;
 };
 
+type Kind = "prepare" | "generate" | "control" | "ambiguous";
 interface ClientEvent {
-  kind: "prepare" | "generate" | "control" | "ambiguous";
-  pending: number;
-  active: number;
+  key: string | undefined;
+  kind: Kind;
 }
 
-const kindOf = (message: Message) => {
+const kindOf = (message: Message): Kind => {
   if (message.type === "response.create" && message.generate === false) {
     return "prepare";
   }
@@ -46,62 +46,94 @@ const kindOf = (message: Message) => {
     : "control";
 };
 
-// References to a reused ID remain ambiguous until the colliding frames
-// have all been answered. No client frame can open or end a response.
+// Native responses often omit the client event ID. In that case only a
+// homogeneous set of pending requests identifies the kind of the next reply.
+// Never assign a mixed batch to responses by the order of completion.
 export const clientEvents = () => {
-  const pending = new Map<string, ClientEvent>();
-  const active = new Map<string, ClientEvent>();
+  const pending: ClientEvent[] = [];
+  const active = new Set<ClientEvent>();
+  let overflow = 0;
+  let overflowPreparation = false;
 
   const sent = (message: Message) => {
     const key = keyOf(message.event_id);
-    if (key === undefined || message.type === "response.interrupt") {
+    const kind = kindOf(message);
+    if (
+      message.type === "response.interrupt" ||
+      (kind === "control" && key === undefined)
+    ) {
       return;
     }
-    const previous = pending.get(key) ?? active.get(key);
-    const entry: ClientEvent = previous ?? {
-      kind: kindOf(message),
-      pending: 0,
-      active: 0,
-    };
-    if (previous) {
-      entry.kind = "ambiguous";
-    }
-    if (!pending.has(key) && pending.size >= MAX_CLIENT_EVENTS) {
-      const oldest = pending.keys().next().value;
-      if (oldest !== undefined) {
-        pending.delete(oldest);
+    if (pending.length >= MAX_CLIENT_EVENTS) {
+      const old = pending.shift();
+      if (old && old.kind !== "control") {
+        overflow += 1;
+        overflowPreparation ||= old.kind !== "generate";
       }
     }
-    entry.pending += 1;
-    pending.set(key, entry);
-  };
-
-  const consume = (key: string, entry: ClientEvent) => {
-    entry.pending -= 1;
-    if (entry.pending === 0) {
-      pending.delete(key);
+    const entry = { key, kind };
+    if (key !== undefined) {
+      for (const item of [...pending, ...active]) {
+        if (item.key === key) {
+          item.kind = "ambiguous";
+          entry.kind = "ambiguous";
+        }
+      }
     }
+    pending.push(entry);
   };
 
-  const link = (event: Message, response: Message | undefined) => {
+  const unnamed = (prewarm: boolean) => {
+    const waiting = pending.filter((item) => item.kind !== "control");
+    const frame = prewarm
+      ? waiting.find((item) => item.kind === "prepare")
+      : waiting[0];
+    if (prewarm && frame) {
+      pending.splice(pending.indexOf(frame), 1);
+      return "prepare";
+    }
+    const mixed =
+      overflowPreparation ||
+      waiting.some((item) => item.kind === "ambiguous") ||
+      (waiting.some((item) => item.kind === "prepare") &&
+        (overflow > 0 || waiting.some((item) => item.kind === "generate")));
+    if (mixed) {
+      for (const item of waiting) {
+        item.kind = "ambiguous";
+      }
+    }
+    if (overflow > 0) {
+      overflow -= 1;
+      if (overflow === 0) {
+        overflowPreparation = false;
+      }
+    } else if (frame) {
+      pending.splice(pending.indexOf(frame), 1);
+    }
+    return mixed ? "ambiguous" : frame?.kind;
+  };
+
+  const link = (
+    event: Message,
+    response: Message | undefined,
+    prewarm: boolean
+  ) => {
     const key = keyOf(response?.event_id) ?? keyOf(event.client_event_id);
     if (key === undefined) {
-      return;
+      const kind = unnamed(prewarm);
+      return { kind, explicit: false };
     }
-    const entry = pending.get(key);
+    const entry = pending.find((item) => item.key === key);
     if (!entry || entry.kind === "control") {
       return;
     }
-    consume(key, entry);
-    entry.active += 1;
-    active.set(key, entry);
+    pending.splice(pending.indexOf(entry), 1);
+    active.add(entry);
     return {
       kind: entry.kind,
+      explicit: true,
       release: () => {
-        entry.active -= 1;
-        if (entry.active === 0) {
-          active.delete(key);
-        }
+        active.delete(entry);
       },
     };
   };
@@ -111,14 +143,12 @@ export const clientEvents = () => {
     if (key === undefined) {
       return false;
     }
-    const entry = pending.get(key) ?? active.get(key);
-    if (!entry) {
-      return false;
-    }
-    if (entry.pending > 0) {
-      consume(key, entry);
-    }
-    return entry.kind !== "ambiguous";
+    const index = pending.findIndex((item) => item.key === key);
+    const entry =
+      index === -1
+        ? [...active].find((item) => item.key === key)
+        : pending.splice(index, 1)[0];
+    return entry !== undefined && entry.kind !== "ambiguous";
   };
   return { sent, link, refused };
 };

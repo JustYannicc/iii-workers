@@ -161,7 +161,7 @@ test("the front door relays on its listen address, and shutting down does not wa
           ws.once("message", () => {
             ws.send('{"type":"response.created","response":{"id":"example"}}');
             ws.send(
-              '{"type":"response.completed","response":{"id":"example","model":"example"}}'
+              '{"type":"response.completed","response":{"id":"example","model":"example","usage":{"total_tokens":3}}}'
             );
           });
         });

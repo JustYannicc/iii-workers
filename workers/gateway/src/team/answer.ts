@@ -17,7 +17,6 @@ export interface AnswerUsage {
 }
 
 interface UsageValues {
-  total?: number;
   input?: number;
   output?: number;
   cacheRead?: number;
@@ -193,18 +192,11 @@ const isTerminalEvent = (json: JsonObject, eventType: string) => {
   );
 };
 
-const usageOf = (json: JsonObject) => {
+/** Extract only the supported usage counters from one whole answer or one event. */
+const readUsage = (into: UsageValues, json: JsonObject, anthropic: boolean) => {
   const answer =
     objectAt(json, "message") ?? objectAt(json, "response") ?? json;
-  return objectAt(answer, "usage") ?? objectAt(json, "usage");
-};
-
-/** Extract only the supported usage counters from one whole answer or one event. */
-const readUsage = (
-  into: UsageValues,
-  usage: JsonObject | undefined,
-  anthropic: boolean
-) => {
+  const usage = objectAt(answer, "usage") ?? objectAt(json, "usage");
   if (usage === undefined) {
     return;
   }
@@ -234,42 +226,6 @@ const readUsage = (
   if (cacheWrite !== undefined) {
     into.cacheWrite = cacheWrite;
   }
-};
-
-/** A usage snapshot, for an open response when its socket drops. */
-export const responseUsage = (event: JsonObject) => {
-  const tokens: UsageValues = {};
-  const usage = usageOf(event);
-  readUsage(tokens, usage, false);
-  if (usage && (tokens.input === undefined || tokens.output === undefined)) {
-    const total = countAt(usage, "total_tokens");
-    if (total !== undefined) {
-      tokens.total = total;
-    }
-  }
-  return {
-    // Count an event even when its usage contains only counters we do not expose.
-    hasUsage: usage !== undefined && Object.keys(usage).length > 0,
-    tokens: Object.keys(tokens).length > 0 ? tokens : undefined,
-  };
-};
-
-/** A complete WebSocket event. Only a Responses ending can supply the turn's usage. */
-export const responseEnding = (event: JsonObject) => {
-  if (!isResponsesEnding(event.type) && event.type !== "response.done") {
-    return;
-  }
-  const answer = objectAt(event, "response") ?? event;
-  return {
-    interrupted:
-      event.type === "response.incomplete" &&
-      objectAt(answer, "incomplete_details")?.reason === "interrupted",
-    failed: isFailureEvent(event, event.type),
-    model: Schema.is(Schema.NonEmptyString)(answer.model)
-      ? answer.model
-      : undefined,
-    ...responseUsage(event),
-  };
 };
 
 // The index of the next SSE line ending, LF or CR, or -1. One forward scan,
@@ -328,7 +284,7 @@ export const observeAnswer = (
     emit !== undefined && /(?:^|\/)responses$/u.test(route);
   const consume = (json: JsonObject, data: string, nowMs: number) => {
     const eventType = typeOf(json, eventName);
-    readUsage(usage, usageOf(json), anthropic);
+    readUsage(usage, json, anthropic);
     if (containsOutput(json, eventType) && firstTokenAt === undefined) {
       firstTokenAt = nowMs;
     }

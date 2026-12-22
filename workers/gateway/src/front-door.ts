@@ -1,13 +1,10 @@
 // The front door: a listener of the worker's own that relays model traffic to the first
-// instance and records each turn as a call of gateway::turn. It listens while
+// instance, and records each turn as a call of gateway::turn. It listens while
 // the worker runs, moves when the listen setting changes, and needs no key of its own: each
 // caller's key passes through to the proxy, which checks it.
-import { chmodSync } from "node:fs";
-import { createServer } from "node:http";
-import type { ServerResponse } from "node:http";
-import type { Duplex } from "node:stream";
+import type { Server, ServerResponse } from "node:http";
 
-import { Effect, FiberSet, Layer, Option, Stream } from "effect";
+import { Effect, FiberSet, Layer, Option, Scope } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -15,10 +12,10 @@ import { BalanceTriggers } from "./balance-triggers.ts";
 import { capDoor } from "./cap-door.ts";
 import { DestinationNotAllowed } from "./destination-error.ts";
 import { AllowedDestinations, checkTrafficOrigin } from "./destinations.ts";
-import { bind, drain } from "./door-listener.ts";
-import type { Door } from "./door-listener.ts";
+import { listenUnix } from "./door-listener.ts";
 import { LIMITS_TIMING, limitsDoor } from "./limits-door.ts";
 import type { LimitsTiming } from "./limits-door.ts";
+import { listenForChanges, SHUTDOWN_GRACE_MS } from "./listener.ts";
 import {
   DOOR_LIMITS,
   isModelRoute,
@@ -33,10 +30,15 @@ import { relayHttp } from "./relay.ts";
 import type { Target } from "./relay.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings, Instance } from "./settings.ts";
+import { responseHistory } from "./socket-turns.ts";
 import { turn } from "./turn-contract.ts";
 import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 import { turnDrain } from "./turn-drain.ts";
-import { recordPreparation, recordSocketError } from "./turns.ts";
+import {
+  recordPreparation,
+  recordSocketError,
+  recordUncounted,
+} from "./turns.ts";
 import { framingOf } from "./upstream-request.ts";
 
 type Current = typeof settings.schema.Type;
@@ -85,9 +87,6 @@ const refuse = (
   res.end(refusalBody(failure));
 };
 
-/** How long open connections get at shutdown before they are cut. */
-const SHUTDOWN_GRACE_MS = 5000;
-
 /**
  * The front door; `shutdownGraceMs` is how long open connections get when it stops, `limits`
  * what it holds a caller to, `timing` the pace of its own limits read (`GET /v1/iii/limits`).
@@ -105,15 +104,29 @@ export const frontDoorWith = (
         yield* Effect.serviceOption(BalanceTriggers)
       );
       const allowed = yield* AllowedDestinations;
-      let target = targetOf(yield* settings.get, allowed);
-      let door: Door | undefined;
+      const initial = yield* settings.get;
+      let target = targetOf(initial, allowed);
 
       // A turn's record must never hold up or break the relay: it is sent after the answer, and a
       // failure to record is logged, not passed on. A model turn brings the account's new limit
       // figures, so the balancer works the shares out again (turns that come together, once).
       const records = yield* turnDrain("turn records");
       const sendRecord = yield* FiberSet.runtime(records)<IIIWorker>();
+      const history = responseHistory();
+      const prepare = (facts: TurnFacts) => {
+        sendRecord(recordPreparation(facts));
+      };
+      const socketError = (facts: SocketErrorFacts) => {
+        sendRecord(recordSocketError(facts));
+      };
       const record = (facts: TurnFacts) => {
+        if (
+          facts.responseKey !== undefined &&
+          (facts.usageUnknown || facts.requestAttribution === "ambiguous")
+        ) {
+          sendRecord(recordUncounted(facts));
+          return;
+        }
         sendRecord(
           call(turn, facts).pipe(
             Effect.asVoid,
@@ -142,61 +155,40 @@ export const frontDoorWith = (
         }
       };
 
-      const prepare = (facts: TurnFacts) => {
-        runFork(recordPreparation(facts));
-      };
-      const socketError = (facts: SocketErrorFacts) => {
-        runFork(recordSocketError(facts));
-      };
-      // Both listeners use the same routing, request framing and upgrade checks.
-      const server = () => {
-        const next = createServer(
-          {
-            connectionsCheckingInterval: limits.checkEveryMs,
-            headersTimeout: limits.headersMs,
-            requestTimeout: limits.requestMs,
-          },
-          (req, res) => {
-            // The gateway's own segment is answered here, before anything is relayed.
-            if (isReservedRoute(req.url)) {
-              const live =
-                target instanceof DestinationNotAllowed ? undefined : target;
-              poolLimits.answer(req, res, live);
-              return;
-            }
-            if (!isModelRoute(req.url)) {
-              res.writeHead(404, { "content-type": "application/json" });
-              res.end(NOT_A_MODEL_ROUTE);
-              return;
-            }
-            if (
-              target === undefined ||
-              target instanceof DestinationNotAllowed
-            ) {
-              refuse(res, target);
-              return;
-            }
-            const framing = framingOf(req);
-            if ("refused" in framing) {
-              res.writeHead(framing.status, {
-                connection: "close",
-                "content-type": "application/json",
-              });
-              res.end(
-                JSON.stringify({ error: `front door: ${framing.refused}` })
-              );
-              return;
-            }
-            const live = target;
-            capped.relay(req, res, (done, body) => {
-              arrived(live.instance);
-              relayHttp(req, res, live, framing, done, body);
-            });
+      const attach = (next: Server) => {
+        next.on("request", (req, res) => {
+          // The gateway's own segment is answered here, before anything is relayed.
+          if (isReservedRoute(req.url)) {
+            const live =
+              target instanceof DestinationNotAllowed ? undefined : target;
+            poolLimits.answer(req, res, live);
+            return;
           }
-        );
-        // A CONNECT asks for a tunnel to another host: never relayed.
-        next.on("connect", (_req, socket: Duplex) => {
-          refuseSocket(socket, "404 Not Found", NOT_A_MODEL_ROUTE);
+          if (!isModelRoute(req.url)) {
+            res.writeHead(404, { "content-type": "application/json" });
+            res.end(NOT_A_MODEL_ROUTE);
+            return;
+          }
+          if (target === undefined || target instanceof DestinationNotAllowed) {
+            refuse(res, target);
+            return;
+          }
+          const framing = framingOf(req);
+          if ("refused" in framing) {
+            res.writeHead(framing.status, {
+              connection: "close",
+              "content-type": "application/json",
+            });
+            res.end(
+              JSON.stringify({ error: `front door: ${framing.refused}` })
+            );
+            return;
+          }
+          const live = target;
+          capped.relay(req, res, (done, body) => {
+            arrived(live.instance);
+            relayHttp(req, res, live, framing, done, body);
+          });
         });
         next.on("upgrade", (req, socket, head) => {
           // No upgrade under the gateway's own segment, and none of it reaches the proxy.
@@ -217,94 +209,41 @@ export const frontDoorWith = (
             return;
           }
           const live = target;
-          // A capped key is refused here, before the socket is opened or counted.
           capped.relay(req, socket, (done) => {
             arrived(live.instance);
-            relayUpgrade(req, socket, head, live, done, prepare, socketError);
-          });
-        });
-        next.maxConnections = limits.maxConnections;
-        return next;
-      };
-
-      const open = (listen: string, kind: "tcp" | "unix") =>
-        Effect.callback<Door | undefined>((resume) => {
-          const next = server();
-          const sockets = new Set<Duplex>();
-          next.on("connection", (socket: Duplex) => {
-            sockets.add(socket);
-            socket.once("close", () => {
-              sockets.delete(socket);
-            });
-          });
-          const failed = (error: unknown) => {
-            next.off("listening", ready);
-            next.close();
-            runFork(
-              Effect.logError(
-                `the front door could not listen on ${listen}`,
-                error
-              )
+            relayUpgrade(
+              req,
+              socket,
+              head,
+              live,
+              done,
+              prepare,
+              socketError,
+              history
             );
-            resume(Effect.succeed(undefined));
-          };
-          const ready = () => {
-            if (kind === "unix") {
-              try {
-                chmodSync(listen, 0o660);
-              } catch (error) {
-                failed(error);
-                return;
-              }
-            }
-            next.off("error", failed);
-            next.on("error", (error) => {
-              runFork(
-                Effect.logError("the front door's listener failed", error)
-              );
-            });
-            runFork(Effect.logInfo(`the front door listens on ${listen}`));
-            resume(Effect.succeed({ listen, server: next, sockets }));
-          };
-          next.once("listening", ready);
-          next.once("error", failed);
-          bind(next, listen, kind).catch(failed);
+          });
         });
-
+      };
+      // Drain both addresses in the same grace period before awaiting records.
+      const listeners = yield* Scope.fork(yield* Scope.Scope, "parallel");
+      const tcp = yield* Scope.fork(listeners, "sequential");
       const unix = process.env.GATEWAY_UNIX_LISTEN;
       if (unix !== undefined && unix !== "") {
-        yield* Effect.acquireRelease(open(unix, "unix"), (listener) =>
-          listener ? drain(listener, shutdownGraceMs) : Effect.void
+        // The Unix listener can accept requests before the settings stream starts.
+        capped.configure(initial.caps);
+        yield* listenUnix(unix, limits, shutdownGraceMs, attach).pipe(
+          Scope.provide(listeners)
         );
       }
-
-      // The first value is the current one, then every accepted change.
-      const follow = (next: Current) =>
-        Effect.gen(function* moveIfNeeded() {
+      yield* listenForChanges(
+        limits,
+        shutdownGraceMs,
+        (next) => {
           target = targetOf(next, allowed);
           capped.configure(next.caps);
-          if (next.listen === (door?.listen ?? "")) {
-            return;
-          }
-          const old = door;
-          door = undefined;
-          // The old one stops taking connections first, so the new one may take its port; what
-          // is running on it finishes within its own limit, then is cut.
-          if (old !== undefined) {
-            runFork(drain(old, next.streamTotalMinutes * 60_000));
-          }
-          if (next.listen !== "") {
-            door = yield* open(next.listen, "tcp");
-          }
-        });
-
-      yield* Effect.addFinalizer(() =>
-        door === undefined ? Effect.void : drain(door, shutdownGraceMs)
-      );
-      yield* settings.changes.pipe(
-        Stream.runForEach(follow),
-        Effect.forkScoped
-      );
+        },
+        attach
+      ).pipe(Scope.provide(tcp));
     })
   );
 

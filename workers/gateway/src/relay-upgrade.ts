@@ -5,11 +5,12 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { RawData } from "ws";
 
 import { NOT_A_WEBSOCKET, refuseSocket } from "./model-routes.ts";
+import { wasInterrupted } from "./personal-drain.ts";
 import { relayRawUpgrade, relayRefusal } from "./raw-upgrade.ts";
 import { passOn, pathOf } from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
 import { socketTurns } from "./socket-turns.ts";
-import type { RecordTurn } from "./socket-turns.ts";
+import type { RecordTurn, ResponseHistory } from "./socket-turns.ts";
 import { bodyLimit as bufferThreshold } from "./team/request.ts";
 import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 import { upstreamHeaders } from "./upstream-request.ts";
@@ -84,9 +85,17 @@ export const relayUpgrade = (
   target: Target,
   record: RecordTurn,
   prepare: RecordTurn,
-  socketError: (facts: SocketErrorFacts) => void
+  socketError: (facts: SocketErrorFacts) => void,
+  history: ResponseHistory
 ) => {
-  const turns = socketTurns(req, target.instance, record, prepare, socketError);
+  const turns = socketTurns(
+    req,
+    target.instance,
+    record,
+    prepare,
+    socketError,
+    history
+  );
   if (pathOf(req.url) !== "/v1/responses") {
     relayRawUpgrade(req, socket, head, target, turns.handshake);
     return;
@@ -125,10 +134,11 @@ export const relayUpgrade = (
     clearTimeout(connecting);
     clearTimeout(total);
     clearTimeout(idle);
+    const result = wasInterrupted(socket) ? "interrupted" : outcome;
     if (client === undefined) {
-      turns.handshake(outcome, refusedStatus);
+      turns.handshake(result, refusedStatus);
     } else {
-      turns.close(outcome);
+      turns.close(result);
     }
     upstream.terminate();
     if (client && code !== undefined) {

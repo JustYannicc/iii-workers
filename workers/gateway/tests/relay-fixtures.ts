@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect";
 import { waitFor } from "iii-effect";
 
 import { relayHttp, relayUpgrade } from "../src/relay.ts";
+import { responseHistory } from "../src/socket-turns.ts";
 import type { SocketErrorFacts, TurnFacts } from "../src/turn-contract.ts";
 import { framingOf } from "../src/upstream-request.ts";
 
@@ -65,6 +66,7 @@ export const setUp = async (
       facts.push(f);
     });
   });
+  const history = responseHistory();
   door.on("upgrade", (req, socket, head) => {
     relayUpgrade(
       req,
@@ -79,7 +81,8 @@ export const setUp = async (
       },
       (f) => {
         errors.push(f);
-      }
+      },
+      history
     );
   });
   const doorPort = await listen(door);
