@@ -6,6 +6,7 @@ import { zoho } from "zoho-suite";
 
 export const service = defineService(
   zoho({
+    about: "Attendance, time logs and leave",
     host: "people",
     id: "zoho-people",
     name: "Zoho People",

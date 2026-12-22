@@ -61,6 +61,7 @@ export const IDENTIFYING = SCOPES.filter(
 );
 
 const suite = atlassian({
+  about: "Handle requests, queues, assets and alerts",
   id: "jira-service-management",
   name: "Jira Service Management",
   scopes: SCOPES,

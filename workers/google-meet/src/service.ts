@@ -7,6 +7,7 @@ export const service = defineService(
   suites.google({
     // Meet REST API v2. Every function here is in v2 itself, none in a preview surface:
     // https://developers.google.com/workspace/meet/api/reference/rest
+    about: "Make meetings and read recordings and transcripts",
     base_url: "https://meet.googleapis.com",
     id: "google-meet",
     name: "Google Meet",

@@ -1,17 +1,20 @@
 // How Google Admin signs people in and where its APIs live. Admin is one service of the Google
 // suite, and only an account with a Workspace admin role can use it: another account may be able
-// to consent, but Google then answers every call with 403. It is opt-in, so turn it on for that
-// account only. The Directory, Reports and Data Transfer
+// to consent, but Google then answers every call with 403. connect's page says so beside its tick
+// (`limited_to`). The Directory, Reports and Data Transfer
 // APIs all live under admin.googleapis.com.
 import { defineService, suites } from "connect/service";
 
 const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
 
 const google = suites.google({
+  about: "Manage the users, groups and devices of a Workspace",
+  limited_to: "Only for Workspace administrators",
+  unticked_because: "Off by default",
   base_url: "https://admin.googleapis.com",
   id: "google-admin",
   name: "Google Admin",
-  // Left unticked on connect's page: only an administrator's account can use it.
+  // An import turns it on only when it names it.
   opt_in: true,
   // The narrowest scope that covers each resource's reads and writes, per the scopes Google
   // lists on each method (https://developers.google.com/workspace/admin/directory/v1/guides/authorizing,

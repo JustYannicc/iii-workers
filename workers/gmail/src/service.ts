@@ -3,6 +3,7 @@
 import { defineService, suites } from "connect/service";
 
 const google = suites.google({
+  about: "Read, sort, draft and send mail",
   base_url: "https://gmail.googleapis.com",
   id: "gmail",
   name: "Gmail",

@@ -10,6 +10,7 @@ import { onTestFinished, test } from "vitest";
 
 import { accountAttempt, signInTab } from "../../src/contracts.ts";
 import { sample } from "../../ui/fixtures/sample.ts";
+import { openProvider } from "../../ui/src/provider-tab.ts";
 import { RowDialogs } from "../../ui/src/row-dialogs.ts";
 import type { Opener } from "../../ui/src/sign-in-tab.ts";
 import { problems, startSignIn, waitState } from "../../ui/src/state.ts";
@@ -137,9 +138,12 @@ const click = async (
     name: "Office",
     first_sign_ins: first("Office"),
   };
-  const google = suitesOf(sample.services, [], [primary, office]).find(
-    (suite) => suite.id === "google"
-  );
+  // One service, so its first click confirms on the row; several open the checklist instead.
+  const google = suitesOf(
+    sample.services.filter(({ id }) => id !== "google-drive"),
+    [],
+    [primary, office]
+  ).find((suite) => suite.id === "google");
   assert.ok(google?.givenApp);
   const container = document.createElement("div");
   document.body.append(container);
@@ -187,6 +191,7 @@ const click = async (
             bringIn: unexpected,
             checkImport: unexpected,
             label: unexpected,
+            leaveOut: unexpected,
             makeDefault: unexpected,
             remove: unexpected,
             rename: unexpected,
@@ -363,4 +368,67 @@ test.each([
   assert.equal(result.tabs[0]?.closed, true);
   assert.deepEqual(result.waiting, []);
   assert.ok(result.problem !== undefined);
+});
+
+test("a sign-in confirmed on the checklist opens one tab with no further question", async () => {
+  const asked: string[] = [];
+  const visits: string[] = [];
+  const inputs: (typeof signInTab.input.Type)[] = [];
+  const review = {
+    account: "main",
+    address,
+    callback,
+    client: "Office",
+    confirm: "reviewed",
+    moves: [],
+    registration: { id: "work-app", ref: "workref" },
+    service: "gmail",
+    services: ["Gmail", "Drive"],
+  };
+  const input = {
+    left_out: ["google-admin"],
+    service: "gmail",
+    services: ["gmail", "google-drive"],
+  };
+  const provider = {
+    ask: async (given: typeof signInTab.input.Type) => {
+      inputs.push(given);
+      return await Promise.resolve({
+        account: "main",
+        attempt: "provider-attempt",
+        service: "gmail",
+        url: consent.href,
+      });
+    },
+    confirm: async ({ title }: { title: string }) => {
+      asked.push(title);
+      return await Promise.resolve(false);
+    },
+    suite: "google",
+  };
+  const browser: Opener = {
+    host: "console.example.com",
+    open: () => ({
+      close: unexpected,
+      closed: false,
+      location: {
+        replace: (next: string) => {
+          visits.push(next);
+        },
+      },
+      opener: {},
+    }),
+  };
+  sessionStorage.clear();
+  const action = { first: review, input, kind: "sign-in" as const };
+  await openProvider({ ...action, confirmed: true }, browser, provider);
+  assert.deepEqual(asked, []);
+  assert.deepEqual(visits, [consent.href]);
+  assert.deepEqual(inputs, [{ ...input, confirm: "reviewed" }]);
+
+  // Without the checklist's word, a client's address is still asked about first.
+  const refused = await openProvider(action, browser, provider);
+  assert.equal(refused, undefined);
+  assert.equal(asked.length, 1);
+  assert.equal(visits.length, 1);
 });

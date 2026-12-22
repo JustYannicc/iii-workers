@@ -41,6 +41,7 @@ const CHANGES = [
   "connect::accounts::set-default",
   "connect::accounts::rename",
   "connect::accounts::label",
+  "connect::accounts::leave-out",
   "connect::accounts::remove",
   "connect::accounts::import",
   "connect::services::register",

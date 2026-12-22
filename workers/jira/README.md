@@ -57,7 +57,7 @@ Atlassian lets no app register itself for its REST APIs, so whoever runs the eng
 3. **Distribution**: turn sharing on, or only the app's owner can sign in.
 4. Give connect the app on the Connections page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
-Open **Connections** in iii's console. For a new account, choose **Connect Atlassian** and sign in. If Jira is off, choose **Turn on Jira** beside the account and approve access at Atlassian. Older accounts may need to grant the additional permissions here too.
+Open **Connections** in iii's console. For a new account, choose **Connect Atlassian** and sign in. The list that opens has the services to ask for ticked. If Jira is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Atlassian. Older accounts may need to grant the additional permissions here too.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"jira","account":"work"}'   # the link to open

@@ -43,6 +43,7 @@ const draw = (suite: SuiteRow) => {
           bringIn: unexpected,
           checkImport: unexpected,
           label: unexpected,
+          leaveOut: unexpected,
           makeDefault: unexpected,
           remove: unexpected,
           rename: unexpected,

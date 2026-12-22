@@ -39,7 +39,7 @@ Entry `default-google-docs` in the default Compose namespace (`google-docs` when
 
 Google Docs is a service of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Docs and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **Google Docs API** in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. If Google Docs is still off, choose **Turn on Google Docs** beside the account and approve access at Google.
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **Google Docs API** in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has the services to ask for ticked. If Google Docs is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-docs","account":"work"}'   # the link to open

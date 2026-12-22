@@ -46,9 +46,12 @@ export const zoho = (product: {
   readonly name: string;
   readonly host: string;
   readonly scopes: readonly string[];
-  /** A product few accounts need: left unticked on connect's page. */
+  /** What it is for, in a few words, for connect's list of the suite's services. */
+  readonly about: string;
+  /** A product few accounts need: an import turns it on only when it names it. */
   readonly opt_in?: boolean;
 }): Service => ({
+  about: product.about,
   api: {
     base_url: `https://${product.host}.{site}`,
   },

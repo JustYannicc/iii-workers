@@ -882,7 +882,13 @@ test("a sign-in here that does not complete tells the page it ended, failed, and
   );
   assertSaysNothing(page);
   assert.deepEqual(seen.ended, [
-    { account: "work", outcome: "failed", service: tasks.id, tab: "tab-1" },
+    {
+      account: "work",
+      not_completed: true,
+      outcome: "failed",
+      service: tasks.id,
+      tab: "tab-1",
+    },
   ]);
 });
 

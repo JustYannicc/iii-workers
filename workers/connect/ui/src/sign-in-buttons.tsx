@@ -56,6 +56,37 @@ export const PrivateTab = ({
     </Button>
   ) : null;
 
+/** Whether a form was sent by its private-tab button. */
+export const sentPrivately = (event: Event): boolean =>
+  event instanceof SubmitEvent &&
+  event.submitter?.getAttribute("value") === "private";
+
+/** The buttons that go on to the provider: in a tab, and in a private one where there is one. */
+export const ContinueButtons = ({
+  suite,
+  action,
+  label,
+}: {
+  suite: SuiteRow;
+  action: Action;
+  label: string;
+}) => {
+  const readiness = useContext(ReadinessContext);
+  return (
+    <>
+      <Button type="submit">
+        <NewTab action={action} suite={suite} />
+        {label}
+      </Button>
+      {goesHere(readiness, suite, action, "private") && (
+        <Button name="way" type="submit" value="private" variant="secondary">
+          Use a private tab
+        </Button>
+      )}
+    </>
+  );
+};
+
 /** The sign-in on an account row that needs its person. */
 export const AccountSignIn = ({
   row,

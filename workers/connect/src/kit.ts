@@ -28,6 +28,7 @@ import { at as pointerAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
 import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
+import { wordsOf } from "./service-choice.ts";
 import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
@@ -572,6 +573,14 @@ export const suites = {
     readonly name: string;
     readonly base_url: string;
     readonly scopes: readonly string[];
+    /** What it is for, in a few words, for the page's list of services. */
+    readonly about?: string;
+    /** Which accounts can use it, when not all can. */
+    readonly limited_to?: string;
+    /** What may keep it from working though it is on. */
+    readonly known_limit?: string;
+    /** Why the page does not tick it by itself. */
+    readonly unticked_because?: string;
     readonly withhold?: readonly Withheld[];
     /** An import needs to name this service or find it already on for the account. */
     readonly opt_in?: boolean;
@@ -611,6 +620,7 @@ export const suites = {
       url: "https://openidconnect.googleapis.com/v1/userinfo",
     },
     name: service.name,
+    ...wordsOf(service),
     ...(service.opt_in === true ? { opt_in: true } : {}),
     suite: { id: "google", name: "Google" },
   }),

@@ -6,11 +6,20 @@ import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { statusToneClasses } from "console-blocks/blocks/status-label";
 import { Button, buttonVariants } from "console-blocks/ui/button";
 import { ExternalLink } from "lucide-react";
+import { useState } from "react";
 
 import { AskedInputs } from "./account-inputs.tsx";
 import { AccountLabels, AccountServices } from "./account-services.tsx";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
+import {
+  addLabel,
+  limitLines,
+  missingFrom,
+  ticksAgain,
+  withheldLine,
+} from "./choices.ts";
+import { OpenChecklist } from "./choose-services.tsx";
 import { declaredAccountLine } from "./declared.ts";
 import { AccountLimits } from "./limits.tsx";
 import { QUIET, accountLook, accountTitle, reconnectPlace } from "./look.ts";
@@ -22,13 +31,14 @@ import {
   useClientChoice,
 } from "./oauth-client-picker.tsx";
 import { AccountSignIn, NewTab } from "./sign-in-buttons.tsx";
-import type { AccountRow, SuiteRow } from "./suites.ts";
+import type { AccountRow, Action, SignInInput, SuiteRow } from "./suites.ts";
 
 /** What can be done with an account: its sign-ins, and its menu. */
 const AccountActions = ({
   row,
   suite,
   onStart,
+  onChoose,
   manage,
   give,
   problem,
@@ -36,6 +46,8 @@ const AccountActions = ({
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
+  /** Opens the checklist of the suite's services for this account. */
+  onChoose: () => void;
   manage: Manage;
   give: Give;
   problem: string | null;
@@ -48,6 +60,11 @@ const AccountActions = ({
     <AccountMenu
       give={give}
       manage={manage}
+      onChoose={
+        suite.choices !== undefined && row.turnOn.length > 0
+          ? onChoose
+          : undefined
+      }
       onReplaceKey={onReplaceKey}
       problem={problem}
       reconnect={
@@ -59,6 +76,9 @@ const AccountActions = ({
       suite={suite}
     />
   );
+  // One button for everything the account lacks; a suite without a checklist has one per service.
+  const missing = missingFrom(suite, row);
+  const single = suite.choices === undefined ? row.turnOn : [];
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2">
       {reviewAt !== undefined && (
@@ -74,7 +94,17 @@ const AccountActions = ({
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
       )}
-      {row.turnOn.map((service) => (
+      {missing.length > 0 && (
+        <Button
+          aria-label={`${addLabel(missing)} for ${title}`}
+          onClick={onChoose}
+          size="sm"
+          variant="outline"
+        >
+          {addLabel(missing)}
+        </Button>
+      )}
+      {single.map((service) => (
         <Button
           aria-label={`Turn on ${service.name} for ${title}`}
           key={service.service}
@@ -122,6 +152,8 @@ export const AccountItem = ({
   row,
   suite,
   onStart,
+  prepare,
+  asked,
   give,
   manage,
   problem,
@@ -129,6 +161,10 @@ export const AccountItem = ({
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
+  /** The suite's last sign-in for several services, whichever account it was for. */
+  asked?: SignInInput | undefined;
+  /** A sign-in with the app picked on the suite's row, as onStart sends it. */
+  prepare: (action: Action) => Action;
   give: Give;
   manage: Manage;
   /** What connect said of the suite's last try, shown in a sheet the account's row opened. */
@@ -139,8 +175,10 @@ export const AccountItem = ({
   const handleStart: Start = (target, action, way) => {
     onStart(target, choice.take(target, action), way);
   };
+  const [choosing, setChoosing] = useState(false);
   const look = accountLook(suite, row);
   const { title, who } = accountTitle(row);
+  const withheld = withheldLine(suite, row);
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1.5">
@@ -166,6 +204,17 @@ export const AccountItem = ({
         <AccountLabels row={row} suite={suite} />
         <AccountServices row={row} suite={suite} />
         <AccountLimits row={row} suite={suite} />
+        {limitLines(suite, row).map((line) => (
+          <p
+            className={`text-sm text-pretty ${statusToneClasses.warning}`}
+            key={line}
+          >
+            {line}
+          </p>
+        ))}
+        {withheld !== undefined && (
+          <p className={`${QUIET} text-pretty`}>{withheld}</p>
+        )}
         {row.details.length > 0 && (
           <p className={QUIET}>
             {row.details
@@ -193,9 +242,30 @@ export const AccountItem = ({
       <AccountActions
         give={give}
         manage={manage}
+        onChoose={() => {
+          setChoosing(true);
+        }}
         onStart={handleStart}
         problem={problem}
         row={row}
+        suite={suite}
+      />
+      <OpenChecklist
+        choosing={
+          choosing
+            ? {
+                base: { account: row.account },
+                row,
+                ticked: ticksAgain(asked, row.account, row),
+              }
+            : undefined
+        }
+        manage={manage}
+        onClose={() => {
+          setChoosing(false);
+        }}
+        onStart={handleStart}
+        prepare={prepare}
         suite={suite}
       />
     </li>

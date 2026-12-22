@@ -3,6 +3,7 @@
 import { defineService, suites } from "connect/service";
 
 const google = suites.google({
+  about: "Find, read, change and share files",
   base_url: "https://www.googleapis.com",
   id: "google-drive",
   name: "Google Drive",

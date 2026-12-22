@@ -305,6 +305,8 @@ export const servicesOn = (
   suite: SuiteRow,
   row: AccountRow
 ): readonly { readonly id: string; readonly name: string }[] =>
+  // Where the person chose them, each account always says which it was granted.
+  suite.choices === undefined &&
   suite.accounts.every((account) => account.on.length === suite.services.length)
     ? []
     : suite.services.filter((service) => row.on.includes(service.name));
