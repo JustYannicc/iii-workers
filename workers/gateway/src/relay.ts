@@ -78,7 +78,9 @@ export const relayHttp = (
     setImmediate(() => {
       done(
         facts,
-        facts.outcome === "client-gone" && streamed
+        streamed &&
+          reader?.failed === false &&
+          (outcome === "client-gone" || outcome === "interrupted")
           ? reader?.cancellation
           : undefined
       );
@@ -189,6 +191,10 @@ export const relayHttp = (
       passOn(answer.rawHeaders)
     );
     res.flushHeaders();
+    // The proxy may finish with bytes still queued for a slow caller.
+    res.once("finish", () => {
+      finish("completed");
+    });
     if (countDeltas) {
       // Count only writes flushed to the client socket. Pausing on a full
       // buffer preserves the backpressure that pipe supplies on other routes.
@@ -209,16 +215,10 @@ export const relayHttp = (
       answer.on("end", () => {
         res.end();
       });
-      res.once("finish", () => {
-        finish("completed");
-      });
     } else {
       answer.on("data", (chunk: Buffer) => {
         touch();
         feed(chunk);
-      });
-      answer.on("end", () => {
-        finish("completed");
       });
       answer.pipe(res);
     }
