@@ -262,7 +262,7 @@ The estimate assumes separate, equal allowances. It requires a common known plan
 
 Set `GATEWAY_MODE=managed` only when a separate managed worker owns model admission, routing, usage and access. The Models page shows team health even during an outage. Personal history, key caps, balancing and proxy management do not run in this mode. The gateway never switches to a personal proxy.
 
-**Stop before installation if you have no supported way to connect the Gateway.** The [managed release](../../examples/pool-runtime/managed/release.md) leaves it stopped. The pool supervisor rejects a Gateway registered on its engine, even while serving. Do not attach it there. A test harness or a Compose example that sets the mode does not provide an operator start procedure.
+**Stop before installation if you have no supported way to connect the Gateway.** The [managed release](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/release.md) leaves it stopped. The pool supervisor rejects a Gateway registered on its engine, even while serving. Do not attach it there. A test harness or a Compose example that sets the mode does not provide an operator start procedure.
 
 In a verified `release.json`, `"managedGateway": true` declares that the packaged Gateway accepts managed mode, checks status and peer identity, preserves complete writer replies and distinguishes uncertain model writes. The flag says nothing about operator approval, startup or continuity across replacement.
 
