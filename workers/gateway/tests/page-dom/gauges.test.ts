@@ -224,8 +224,11 @@ test("Models reads gauges once, expires the needle in place and only starts the 
   }));
   assert.deepEqual(reads(), [teamGauges.id]);
   assert.equal(panel().querySelector("meter")?.getAttribute("value"), "37");
-  assert.match(panel().textContent ?? "", /Limited history · 2 weeks/u);
-  assert.match(panel().textContent ?? "", /17 points above the reserve/u);
+  assert.match(panel().textContent ?? "", /2 weeks of limited history/u);
+  assert.ok(
+    panel().querySelector('a[href="#/configuration/workers/watch/reserve"]')
+  );
+  assert.equal(panel().querySelectorAll("dt").length, 4);
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
     document.dispatchEvent(new Event("visibilitychange"));
@@ -237,11 +240,12 @@ test("Models reads gauges once, expires the needle in place and only starts the 
   await click("Refresh");
   assert.deepEqual(reads(), [teamGauges.id, teamGauges.id]);
   assert.equal(panel().querySelector("meter"), null);
-  const details = panel().querySelector("details");
+  const details = panel().querySelector("[popover]");
   assert.ok(details);
-  assert.equal(details.open, false);
-  details.querySelector("summary")?.click();
-  assert.ok(details.open);
+  assert.equal(
+    panel().querySelector(".pool-gauge-toggle")?.getAttribute("popovertarget"),
+    details.id
+  );
   await click("View forecast");
   assert.equal(document.activeElement?.id, "forecast-heading");
   await click("Show forecast");
@@ -374,8 +378,14 @@ test("a failed refresh clears capacity, then Try again can show a new shortfall"
     await Promise.resolve();
   });
   assert.equal(panel().querySelector("meter")?.getAttribute("value"), "0");
-  assert.match(panel().textContent ?? "", /3 more accounts needed/u);
-  assert.match(panel().textContent ?? "", /2 more accounts without reserve/u);
+  assert.match(
+    panel().querySelector("[popover]")?.textContent ?? "",
+    /3 more accounts/u
+  );
+  assert.equal(
+    panel().querySelector(".pool-gauge-value")?.textContent,
+    "2 more accounts"
+  );
 });
 
 test("a personal needle expires between ticks of the overview clock", async () => {
@@ -635,6 +645,10 @@ test("each red tick counts an account without reserve and the exact count outliv
     assert.ok(card);
     const ticks = card.querySelectorAll(".pool-gauge-tick");
     assert.equal(ticks.length, 4);
+    assert.equal(
+      card.querySelector(".pool-gauge-overflow") !== null,
+      count > 4
+    );
     const tick = ticks[Math.min(count, 4) - 1];
     assert.ok(tick);
     const needle = card.querySelector(".pool-gauge-needle");
@@ -651,11 +665,11 @@ test("each red tick counts an account without reserve and the exact count outliv
       card.querySelector("meter")?.getAttribute("aria-valuetext"),
       `${expected}. Not enough`
     );
-    assert.equal(card.querySelector("details")?.open, false);
+    assert.ok(card.querySelector('[popover="auto"]'));
     assert.ok(
       card
-        .querySelector("details")
-        ?.textContent?.includes(`${count + 2} more accounts needed`) === true
+        .querySelector("[popover]")
+        ?.textContent?.includes(`${count + 2} more accounts`) === true
     );
   }
 });

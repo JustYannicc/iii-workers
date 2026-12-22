@@ -7,9 +7,10 @@ import { test } from "vitest";
 
 import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
 import { enoughRows } from "../../ui/src/pool/enough-accounts.ts";
+import { GaugeCard } from "../../ui/src/pool/gauge.tsx";
 import { WeeklyGauges } from "../../ui/src/pool/weekly-gauges.tsx";
 import type { Account } from "../../ui/src/types.ts";
-import { LOW_WEEKLY_SHARE } from "../../ui/src/verdict.ts";
+import { weeklyReservePercent } from "../../ui/src/verdict.ts";
 
 const markup = (accounts: readonly Account[], now = SAMPLE_NOW) =>
   renderToStaticMarkup(
@@ -26,7 +27,7 @@ test("personal gauges use serving accounts' unexpired weekly readings with the w
   assert.ok(account);
   const shown = markup([account]);
   assert.match(shown, /18%/u);
-  assert.match(shown, /Oldest reading/u);
+  assert.match(shown, />Read</u);
   assert.match(shown, /View accounts/u);
   assert.match(shown, /Above reserve/u);
   assert.match(shown, /pool-gauge-notch/u);
@@ -59,7 +60,7 @@ const weeklyAccount = (leftPercent: number) => {
   return { ...account, limits: { ...account.limits, windows } };
 };
 
-const reserve = LOW_WEEKLY_SHARE * 100;
+const reserve = weeklyReservePercent({});
 test.each([
   [80, "good", "Above reserve"],
   [reserve + 1, "good", "Above reserve"],
@@ -77,8 +78,8 @@ test.each([
     assert.ok(html.includes(`data-tone="${tone}"`));
     assert.ok(html.includes(`. ${status}"`));
     assert.doesNotMatch(html, /pool-gauge-tick|more accounts/u);
-    assert.match(html, /<summary aria-label="Details for Codex">Details/u);
-    assert.ok(html.includes(`${reserve}% · ${status}`));
+    assert.match(html, /aria-label="Details for Codex">Details/u);
+    assert.ok(html.includes(`>${reserve}%`));
     if (percent === 0) {
       assert.match(html, /pool-gauge-needle" transform="rotate\(-45 76 76\)"/u);
       assert.match(html, />Empty</u);
@@ -138,7 +139,7 @@ test.each([18_000, 604_800, null])(
       html,
       /class="pool-gauge-status" data-tone="warn">(?:Running low|Tight)<\/strong>/u
     );
-    assert.match(html, /<details[^>]*>.*Above reserve/u);
+    assert.match(html, /popover="auto"/u);
     assert.match(html, /aria-valuetext="[^"]+\. (?:Running low|Tight)"/u);
     if (seconds === null) {
       assert.match(html, /Running low/u);
@@ -154,3 +155,61 @@ test.each([18_000, 604_800, null])(
     }
   }
 );
+
+test.each([
+  [1, 0],
+  [3, 2],
+  [10, 9],
+  [14, 13],
+  [24, 23],
+  [25, 4],
+  [40, 7],
+  [121, 12],
+] as const)(
+  "the weekly arc divides %s serving accounts without moving the reserve or needle",
+  (count, gaps) => {
+    const account = weeklyAccount(50);
+    const html = markup([
+      ...Array.from({ length: count }, (_, i) => ({
+        ...account,
+        index: String(i),
+      })),
+      { ...account, index: "disabled", enabled: false },
+    ]);
+    assert.equal(html.match(/pool-gauge-gap/gu)?.length ?? 0, gaps);
+    assert.match(html, /pool-gauge-notch" transform="rotate\(-31.5 76 76\)"/u);
+    assert.match(html, /pool-gauge-needle" transform="rotate\(22.5 76 76\)"/u);
+    assert.ok(
+      html.includes(
+        `aria-label="Codex quota, ${count} ${count === 1 ? "account" : "accounts"}"`
+      )
+    );
+    if (count === 40) {
+      assert.match(html, /40 accounts · 1 section = 5/u);
+    }
+  }
+);
+
+test("a lower bound stays explicit and never moves the reserve to a whole account", () => {
+  const html = renderToStaticMarkup(
+    createElement(GaugeCard, {
+      name: "Codex",
+      dial: {
+        percent: 0,
+        reserve: 20,
+        tone: "short",
+        additionalAtZero: 2,
+        atLeast: true,
+        accounts: 14,
+      },
+      status: "Not enough",
+      link: "View accounts",
+      onOpen: constVoid,
+    })
+  );
+  assert.match(html, />At least 2 more accounts</u);
+  assert.match(html, /aria-valuetext="At least 2 more accounts\. Not enough"/u);
+  assert.match(html, /pool-gauge-needle" transform="rotate\(-67.5 76 76\)"/u);
+  assert.match(html, /pool-gauge-notch" transform="rotate\(-18 76 76\)"/u);
+  assert.equal(html.match(/pool-gauge-gap/gu)?.length, 13);
+});

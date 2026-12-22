@@ -1,9 +1,13 @@
+import { useId } from "react";
+
 export interface Dial {
   readonly percent: number;
   readonly reserve: number;
   readonly tone: "good" | "warn" | "short";
-  /** Only a replay can count the extra accounts needed with no reserve. */
+  /** Extra accounts needed with no reserve. Omit when unknown. */
   readonly additionalAtZero?: number;
+  /** The count is a lower bound. */
+  readonly atLeast?: boolean;
   /** Account count underlying this reading. No count means a continuous arc. */
   readonly accounts?: number;
 }
@@ -18,6 +22,29 @@ const deficit = (count: number) =>
   rotate(zero - (1.8 * red * Math.min(count, ticks.length)) / ticks.length);
 const arc = "M 12 76 A 64 64 0 0 1 140 76";
 
+// Leave at least five pixels per section even on the narrowest two-column cards.
+const groupSize = (accounts: number) =>
+  accounts <= 24 ? 1 : 5 * Math.ceil(accounts / 120);
+
+const Sections = ({ accounts }: { accounts: number }) => {
+  const step = groupSize(accounts);
+  const gaps = Array.from(
+    { length: Math.ceil(accounts / step) - 1 },
+    (_, index) => (index + 1) * step
+  );
+  return gaps.map((count) => (
+    <path
+      key={count}
+      className="pool-gauge-gap"
+      transform={position((100 * count) / accounts)}
+      d="M76 4v16"
+    />
+  ));
+};
+
+const accountCount = (accounts: number) =>
+  `${accounts} ${accounts === 1 ? "account" : "accounts"}`;
+
 const Zones = ({ dial }: { dial: Dial }) => {
   const reserve = quota(dial.reserve);
   const short = dial.additionalAtZero ?? 0;
@@ -30,13 +57,15 @@ const Zones = ({ dial }: { dial: Dial }) => {
         pathLength={100}
         strokeDasharray={`0 ${red + reserve} ${100 - red - reserve} 100`}
       />
-      <path
-        className="pool-gauge-zone"
-        data-zone="warn"
-        d={arc}
-        pathLength={100}
-        strokeDasharray={`0 ${red} ${reserve} 100`}
-      />
+      {reserve > 0 && (
+        <path
+          className="pool-gauge-zone"
+          data-zone="warn"
+          d={arc}
+          pathLength={100}
+          strokeDasharray={`0 ${red} ${reserve} 100`}
+        />
+      )}
       <path
         className="pool-gauge-zone"
         data-zone="short"
@@ -44,6 +73,9 @@ const Zones = ({ dial }: { dial: Dial }) => {
         pathLength={100}
         strokeDasharray={`${red} 100`}
       />
+      {dial.accounts !== undefined && dial.accounts > 1 && (
+        <Sections accounts={dial.accounts} />
+      )}
       {dial.additionalAtZero !== undefined &&
         ticks.map((count) => (
           <path
@@ -53,6 +85,9 @@ const Zones = ({ dial }: { dial: Dial }) => {
             d="M76 0v10"
           />
         ))}
+      {short > ticks.length && (
+        <path className="pool-gauge-overflow" d="M5 78h14l-7 9z" />
+      )}
       <path
         className="pool-gauge-notch"
         transform={position(dial.reserve)}
@@ -72,7 +107,13 @@ const Zones = ({ dial }: { dial: Dial }) => {
 const Face = ({ dial }: { dial?: Dial | undefined }) => (
   <div aria-hidden="true" className="pool-gauge-face">
     {/* lint-allow no-inline-svg — the arcs and needle plot quota readings. */}
-    <svg viewBox="-6 -6 164 90" fill="none" data-tone={dial?.tone}>
+    <svg viewBox="-6 -6 164 95" fill="none" data-tone={dial?.tone}>
+      {dial?.additionalAtZero !== undefined && (
+        <title>
+          Each red tick means one more account needed without a reserve. The
+          arrow means more than four.
+        </title>
+      )}
       {dial ? (
         <Zones dial={dial} />
       ) : (
@@ -82,9 +123,15 @@ const Face = ({ dial }: { dial?: Dial | undefined }) => (
   </div>
 );
 
-const valueText = ({ percent, reserve, tone, additionalAtZero }: Dial) => {
+const valueText = ({
+  percent,
+  reserve,
+  tone,
+  additionalAtZero,
+  atLeast,
+}: Dial) => {
   if (additionalAtZero !== undefined && additionalAtZero > 0) {
-    return `${additionalAtZero} more ${additionalAtZero === 1 ? "account" : "accounts"}`;
+    return `${atLeast === true ? "At least " : ""}${additionalAtZero} more ${additionalAtZero === 1 ? "account" : "accounts"}`;
   }
   if (tone === "short") {
     return "Empty";
@@ -117,7 +164,11 @@ const Reading = ({
       data-short={dial.tone === "short"}
     >
       <meter
-        aria-label={`${name} quota`}
+        aria-label={
+          dial.accounts === undefined
+            ? `${name} quota`
+            : `${name} quota, ${accountCount(dial.accounts)}`
+        }
         aria-valuetext={`${spoken}. ${status}`}
         min={0}
         max={100}
@@ -131,6 +182,7 @@ const Reading = ({
 export interface GaugeDetail {
   readonly label: string;
   readonly value: string;
+  readonly change?: "gateway" | "watch";
 }
 
 export const GaugeCard = ({
@@ -149,42 +201,91 @@ export const GaugeCard = ({
   details?: readonly GaugeDetail[];
   onOpen: (element: HTMLButtonElement) => void;
   link: string;
-}) => (
-  <li className="pool-gauge">
-    <h3 className="pool-lab-title">{name}</h3>
-    <Face dial={dial} />
-    {dial ? (
-      <Reading dial={dial} name={name} status={status} />
-    ) : (
-      <strong className="pool-gauge-value" aria-hidden="true">
-        —
-      </strong>
-    )}
-    <strong className="pool-gauge-status" data-tone={statusTone ?? dial?.tone}>
-      {status}
-    </strong>
-    <details className="pool-gauge-details pool-caption">
-      <summary aria-label={`Details for ${name}`}>Details</summary>
-      {details && (
-        <dl>
-          {details.map(({ label, value }) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
+}) => {
+  const id = useId();
+  return (
+    <li className="pool-gauge">
+      <h3 className="pool-lab-title">{name}</h3>
+      <Face dial={dial} />
+      {dial ? (
+        <Reading dial={dial} name={name} status={status} />
+      ) : (
+        <strong className="pool-gauge-value" aria-hidden="true">
+          —
+        </strong>
       )}
+      <strong
+        className="pool-gauge-status"
+        data-tone={statusTone ?? dial?.tone}
+      >
+        {status}
+      </strong>
       <button
         type="button"
-        className="gateway-ui-link"
-        aria-label={`${link} for ${name}`}
-        onClick={(event) => {
-          onOpen(event.currentTarget);
-        }}
+        className="gateway-ui-link pool-gauge-toggle"
+        popoverTarget={id}
+        aria-label={`Details for ${name}`}
       >
-        {link}
+        Details
       </button>
-    </details>
-  </li>
-);
+      <div popover="auto" id={id} className="pool-gauge-details pool-caption">
+        {(details !== undefined || dial?.accounts !== undefined) && (
+          <dl>
+            {dial?.accounts !== undefined && (
+              <div>
+                <dt>Pool</dt>
+                <dd>
+                  {accountCount(dial.accounts)}
+                  {groupSize(dial.accounts) > 1 &&
+                    ` · 1 section = ${groupSize(dial.accounts)}`}
+                </dd>
+              </div>
+            )}
+            {details?.map(({ label, value, change }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>
+                  {value}
+                  {change && (
+                    <>
+                      {" "}
+                      <a
+                        onClick={(event) => {
+                          event.currentTarget
+                            .closest<HTMLElement>("[popover]")
+                            ?.hidePopover();
+                        }}
+                        className="gateway-ui-link"
+                        href={
+                          change === "gateway"
+                            ? "#/configuration/workers/gateway/weeklyReservePercent"
+                            : "#/configuration/workers/watch/reserve"
+                        }
+                        aria-label={`Change ${change === "gateway" ? "weekly reserve" : "capacity reserve"} for ${name}`}
+                      >
+                        Change
+                      </a>
+                    </>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <button
+          type="button"
+          className="gateway-ui-link"
+          aria-label={`${link} for ${name}`}
+          onClick={(event) => {
+            event.currentTarget
+              .closest<HTMLElement>("[popover]")
+              ?.hidePopover?.();
+            onOpen(event.currentTarget);
+          }}
+        >
+          {link}
+        </button>
+      </div>
+    </li>
+  );
+};

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { accountsList } from "../src/contracts.ts";
+import { settings } from "../src/settings.ts";
 import { accountList, claudeActive } from "./fixtures.ts";
 import {
   assertNothingPrivate,
@@ -192,5 +194,25 @@ test("the public README documents the account email output and storage boundarie
   assert.match(
     readme,
     /Account emails stay out of events, logs, traces and stored history/u
+  );
+});
+
+test("the account list carries the configured weekly reserve including zero", async () => {
+  const decode = Schema.decodeUnknownSync(settings.schema);
+  assert.equal(decode({}).weeklyReservePercent, 10);
+  for (const value of [-1, 1.5, 91]) {
+    assert.throws(() => decode({ weeklyReservePercent: value }));
+  }
+  await Promise.all(
+    [0, 25, 90].map(async (value) => {
+      const { weeklyReservePercent } = decode({ weeklyReservePercent: value });
+      const { run } = harness(
+        { "auth-files": { body: accountList } },
+        { weeklyReservePercent }
+      );
+      const result = await run(call(accountsList, {}));
+      assert.ok(result._tag === "Success");
+      assert.equal(result.success.weeklyReservePercent, value);
+    })
   );
 });

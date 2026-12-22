@@ -15,6 +15,7 @@ import { accountsList, modelsList, status, usageRead } from "./contracts.ts";
 import { present } from "./fields.ts";
 import { connect } from "./management.ts";
 import { readModels } from "./models.ts";
+import { settings } from "./settings.ts";
 
 /** The invocation's wide event and the instance it names, connected, with the instance on the event. */
 export const open = (name: string | undefined) =>
@@ -93,6 +94,7 @@ export const accountsListLive = implement(accountsList, ({ instance: name }) =>
     });
     return {
       accounts,
+      weeklyReservePercent: (yield* settings.get).weeklyReservePercent,
       instance: connection.instance.name,
       observedAt: new Date(observedAt).toISOString(),
     };

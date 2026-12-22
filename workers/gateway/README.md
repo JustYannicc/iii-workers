@@ -152,7 +152,7 @@ Each group tracks the first eight directories with qualifying settlements in its
 | Function | Input | Returns | Fails with |
 | --- | --- | --- | --- |
 | `gateway::status` | `{ "instance"?: string }` | version, commit, build date, `usageStatistics`, `routingStrategy`, accounts counted by vendor | any read failure |
-| `gateway::accounts::list` | `{ "instance"?: string }` | every account: `label`, `email?`, `index`, `kind`, `plan`, `enabled`, `available`, `status`, `cooldowns`, `lastError`, `nextRetryAt`, `limits`, `modelLimits` | any read failure |
+| `gateway::accounts::list` | `{ "instance"?: string }` | `weeklyReservePercent?` and every account: `label`, `email?`, `index`, `kind`, `plan`, `enabled`, `available`, `status`, `cooldowns`, `lastError`, `nextRetryAt`, `limits`, `modelLimits` | any read failure |
 | `gateway::models::list` | `{ "instance"?: string }` | the models, each with its vendors and number of accounts | any read failure |
 | `gateway::usage::overview` | `{ from, to, instance? }` | daily lab totals, the previous period, hourly patterns and recent failure counts | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::usage::series` | `{ from, to, instance? }` | daily model totals by lab | `HistoryReadFailure`, `DestinationNotAllowed` |
@@ -183,7 +183,11 @@ Each group tracks the first eight directories with qualifying settlements in its
 
 The worker puts a page into iii's console, **Models**, the way a stock worker does: `ui/` is built with `@iii-dev/console-ui` (`node ui/build.mjs`; `pnpm pack-worker` runs it), and an internal function of the worker serves `ui/dist` to the console through `ade::ui::asset`. It shows account health, current limits, proposed shares and proxy weights, and has controls for turning accounts on or off, removing them and signing them in. With a CPA Manager Plus history source, Models shows recorded requests, tokens, estimated API cost, hourly patterns, recent failures and usage by lab, model and account. Its usage projections use recorded activity. The personal overview shows the average weekly share left across each provider’s serving accounts, with the oldest reading time. A missing reading or reset time leaves the needle off. **View accounts** opens the provider’s accounts.
 
-On a personal Gateway, **Weekly quota remaining** shows the average share of the week left across serving accounts, with each account counting equally. Green means above the 10% reserve, orange means at or below it, and the red end cap means empty. The mark uses the same threshold as the weekly **Running low** warning. It changes no routing weights. A grey dial has no complete reading. Check the warning under the needle even when the weekly share is green. Blocked accounts or a projected run-out, including the five-hour limit, can still leave the pool short.
+On a personal Gateway, **Weekly quota remaining** shows the average share of the week left across serving accounts, with each account counting equally. Green means above the reserve, orange means at or below it, and red means empty. Weekly readings alone cannot say how many more accounts are needed, so the needle stops at the edge of red. A grey dial has no complete reading.
+
+Choose **Details → Change** or open **Gateway → Capacity forecast → Weekly reserve (%)**. The default is 10%, including on an older account list that omits `weeklyReservePercent`. Choose a whole percentage from 0 to 90. Zero removes the orange band. This setting also controls the weekly **Running low** warning and leaves routing weights alone. A projected run-out or blocked accounts can still trigger a warning when the weekly share is green.
+
+Each section of the orange and green arc represents one account. The reserve boundary can split a section. Above 24 accounts the dial groups them by five, increasing the group size by five for every 120 accounts. **Details** gives the exact count and the oldest reading time.
 
 On a team Gateway the overview reads `gateway::team::gauges {}` for [projected spare quota](TEAM.md#projected-spare-quota) against the reserve. Select **Show forecast** for the full capacity plan. Running it on request avoids a second costly replay when the page opens.
 

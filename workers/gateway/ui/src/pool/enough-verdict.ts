@@ -33,6 +33,7 @@ export interface LabVerdict {
   /** The bold first sentence beside the chip, when there is one to say. */
   readonly title: string | null;
   readonly text: string;
+  readonly reason?: string;
 }
 
 /** What the weekly figure knows: a share over the accounts it counts, and how many it can't. */
@@ -188,15 +189,15 @@ export const labVerdict = function labVerdict(input: {
     const when = whenText(runOut.at);
     const passed = runOut.at <= input.now;
     const five = runOut.fiveHour;
+    const reason = passed
+      ? `${five ? "The 5-hour limit was expected" : "Expected"} to run out ~${when} by the last reading; not confirmed.`
+      : `${five ? "The 5-hour limit is projected" : "Projected"} to run out ~${when}.`;
     return {
       chip: "Tight",
       tone: "warn",
       title: left,
-      text: withHistory(
-        passed
-          ? `${five ? "The 5-hour limit was expected" : "Expected"} to run out ~${when} by the last reading; not confirmed.`
-          : `${five ? "The 5-hour limit is projected" : "Projected"} to run out ~${when}.`
-      ),
+      reason,
+      text: withHistory(reason),
     };
   }
   if (unknown !== null) {

@@ -62,11 +62,20 @@ export interface VerdictFacts {
   readonly firstBack: string | null;
 }
 
-// "Running low", a warning short of a forecast: a lab is nearly spent when its pooled weekly left
-// is under LOW_WEEKLY_SHARE (with every serving account read), or when more than LOW_BLOCKED_SHARE of its serving accounts can't
-// serve right now. Below a tenth of the week, one busy day can finish it; with more than half the
-// accounts out, the rest carry every new conversation.
-export const LOW_WEEKLY_SHARE = 0.1;
+// Older account lists predate the configurable weekly reserve.
+export const weeklyReservePercent = (view: {
+  readonly weeklyReservePercent?: number | undefined;
+}) => view.weeklyReservePercent ?? 10;
+
+// A mean can drift a few floating-point steps at exactly the reserve.
+export const weeklyPosition = (share: number, reserve: number) => {
+  const delta = share * 100 - reserve;
+  if (reserve > 0 && Math.abs(delta) < 1e-9) {
+    return "at";
+  }
+  return delta > 0 ? "above" : "below";
+};
+
 export const LOW_BLOCKED_SHARE = 0.5;
 
 /**
@@ -101,7 +110,7 @@ export const blockedOf = (serving: readonly Account[], now: number) => {
 type RunningLowFacts = Pick<
   VerdictFacts,
   "blocked" | "firstBack" | "serving" | "unread" | "weekly"
->;
+> & { readonly weeklyReservePercent?: number | undefined };
 
 const blockedText = (facts: RunningLowFacts, total: number) => {
   const { cooling, refused, usedUp } = facts.blocked;
@@ -142,11 +151,18 @@ export const runningLowVerdict = (
     facts.blocked.cooling + facts.blocked.usedUp + facts.blocked.refused;
   // The pooled figure is the lab's only when it covers every serving account.
   const lowLeft =
-    weekly !== null && unread === 0 && weekly.share < LOW_WEEKLY_SHARE;
+    weekly !== null &&
+    unread === 0 &&
+    weeklyReservePercent(facts) > 0 &&
+    weeklyPosition(weekly.share, weeklyReservePercent(facts)) !== "above";
   if (lowLeft || blocked > facts.serving * LOW_BLOCKED_SHARE) {
     return {
       chip: "Running low",
       text: runningLowText(facts, blocked, when),
+      reason:
+        blocked > 0
+          ? blockedText(facts, blocked)
+          : "At or below the weekly reserve",
       title: null,
       tone: "warn",
     } as const;

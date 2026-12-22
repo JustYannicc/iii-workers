@@ -157,17 +157,18 @@ test("a lab under a tenth of its weekly limit is running low, short of a forecas
   );
   assert.deepEqual(low?.verdict, {
     chip: "Running low",
+    reason: "At or below the weekly reserve",
     text: "3% of the weekly limit left.",
     title: null,
     tone: "warn",
   });
-  // At a tenth it is not yet low.
+  // Reaching the reserve is a warning too.
   const [enough] = enoughRows(
     [weeklyAt("claude-work", "a", 10), weeklyAt("claude-work", "b", 10)],
     SAMPLE_NOW,
     when
   );
-  assert.equal(enough?.verdict.chip, "Learning");
+  assert.equal(enough?.verdict.chip, "Running low");
 });
 
 const cooling = (index: string, retryAt: string): Account => ({

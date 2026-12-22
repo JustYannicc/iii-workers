@@ -5,6 +5,7 @@ import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { bringIntoView } from "../focus.ts";
 import { providerName } from "../format.ts";
 import { GaugeCard } from "../pool/gauge.tsx";
+import type { GaugeDetail } from "../pool/gauge.tsx";
 import { formatMoment } from "../pool/moments.ts";
 import { plural } from "../pool/summary-format.ts";
 import { enrollmentMessage, learningMessage } from "./forecast-words.ts";
@@ -42,20 +43,6 @@ const missing = (row: Exclude<Row, Estimate>) => {
       return "Reading unavailable";
     }
   }
-};
-
-const relation = (row: Estimate) => {
-  if (row.additionalAtZero > 0) {
-    return "Short of capacity even without a reserve";
-  }
-  if (row.relation === "at") {
-    return "At the reserve";
-  }
-  const distance =
-    row.distancePoints === 0
-      ? "Less than one point"
-      : plural(row.distancePoints, "point", "points");
-  return `${distance} ${row.relation} the reserve`;
 };
 
 const status = (row: Estimate) => {
@@ -130,41 +117,24 @@ export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
   const covered = row.relation === "above" ? "good" : "warn";
   const tone = row.additionalAtZero > 0 ? "short" : covered;
   const binding = limit(row);
-  const details = [
+  const details: GaugeDetail[] = [
     {
-      label: "Projected spare",
-      value: `${row.sparePercent}% · ${relation(row)}`,
-    },
-    {
-      label: `With ${row.reservePercent}% reserve`,
+      label: "To refill the reserve",
       value:
         row.additional === 0
           ? "No extra accounts"
-          : `${plural(row.additional, "more account", "more accounts")} needed`,
+          : plural(row.additional, "more account", "more accounts"),
     },
-    {
-      label: "Without reserve",
-      value:
-        row.additionalAtZero > 0
-          ? `${plural(row.additionalAtZero, "more account", "more accounts")} without reserve`
-          : "No extra accounts",
-    },
-    {
-      label: "History",
-      value: `${row.state === "limited" ? "Limited history · " : ""}${row.weeks} weeks`,
-    },
+    { label: "Reserve", value: `${row.reservePercent}%`, change: "watch" },
   ];
   if (binding !== null) {
     details.push({ label: "Limit", value: binding });
   }
-  details.push(
-    { label: "Read", value: formatMoment(row.observedAt) },
-    {
-      label: "Scale",
-      value:
-        "Past demand for current members. Each red tick adds one account, up to four. The mark shows the reserve.",
-    }
-  );
+  const time = formatMoment(row.observedAt, undefined, { timeStyle: "short" });
+  details.push({
+    label: "Read",
+    value: `${time} · ${row.weeks} weeks of ${row.state === "limited" ? "limited " : ""}history`,
+  });
   return (
     <GaugeCard
       {...shared}

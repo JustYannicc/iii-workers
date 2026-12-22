@@ -234,6 +234,9 @@ export const accountsList = defineFunction({
   input: Which,
   output: Schema.Struct({
     accounts: Schema.Array(Account),
+    weeklyReservePercent: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 90 }))
+    ),
     instance: Schema.String,
     observedAt: Instant,
   }),

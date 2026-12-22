@@ -79,6 +79,7 @@ export const enoughRows = function enoughRows(
         weekly: weekly === null ? null : { ...weekly, unread },
         readings: {
           ...blockedOf(active, now),
+          weeklyReservePercent: view.weeklyReservePercent,
           serving: active.length,
           unread,
           weekly,

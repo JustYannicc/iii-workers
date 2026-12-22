@@ -29,6 +29,7 @@ export interface Provider {
 export interface PoolView {
   readonly accounts: readonly Account[];
   readonly providers: readonly Provider[];
+  readonly weeklyReservePercent?: number | undefined;
 }
 
 export type Result<T> =
