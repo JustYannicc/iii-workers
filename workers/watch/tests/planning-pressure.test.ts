@@ -109,3 +109,13 @@ test("alternating across the forecast boundary cannot switch advice on and off",
   assert.equal(sample(8, 94)(13_000), size);
   assert.equal(sample(9, 94)(13_000), undefined);
 });
+
+test("the pre-plan heartbeat keeps the triggering time through the third recovery read", () => {
+  const { sample, pressure } = fixture();
+  sample(0)(18_627);
+  sample(1)(7406);
+  sample(2)(7354);
+  const finish = sample(3);
+  assert.equal(pressure.warning(3 * minute + 15_000), slow(19));
+  assert.equal(finish(7174), undefined);
+});
