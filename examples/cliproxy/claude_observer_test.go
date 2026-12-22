@@ -89,9 +89,10 @@ func TestClaudeFallbackObserver(t *testing.T) {
 				if calls.Load() != 3 || a.gate.observer.latest.ObservedAt != cached.ObservedAt || cached.Windows[3].Remaining != 9000 {
 					t.Fatal("later-started active reading should win publication")
 				}
-				check(a.probe(ctx), ordinary)
+				// Its zero still refuses ordinary dispatch, through cache hits.
+				check(a.probe(ctx), false)
 				time.Sleep(45*time.Second - 2*time.Millisecond)
-				check(a.probe(ctx), ordinary)
+				check(a.probe(ctx), false)
 				if calls.Load() != 3 {
 					t.Fatal("expected reuse until 45 seconds")
 				}

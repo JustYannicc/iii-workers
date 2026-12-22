@@ -74,7 +74,15 @@ A draining writer starts no new scheduled read and refuses new rotation claims. 
 
 Only the authenticated writer can request [last-resort admission](../../workers/gateway/src/routing/README.md#claude-subscriptions). It sends one private `X-Pool-Claude-Fallback` header containing a 64-character lowercase SHA-256 fingerprint of the final checked observation. The proxy independently checks the model, limits and freshness under the account lock. Every reported balance, reset and observation time must still match, including the exhausted week. A smaller positive balance might no longer cover the reservation. A newly reported limit would have no reservation at all. The fingerprint checks agreement and confers no authority by itself. Keep it out of logs and provider requests.
 
-A quota probe during credential rotation or a scheduled usage GET can finish after an active probe and report a different balance. Either invalidates last-resort dispatch until a new active probe starts with no outstanding reads and fills the cache. Ordinary dispatch keeps its existing checks. A scheduled reading can never authorize a request.
+A quota probe during credential rotation or a scheduled usage GET can finish after an active probe and report a different balance. Either invalidates last-resort dispatch until a new active probe starts with no outstanding reads and fills the cache. A scheduled reading can never authorize a request.
+
+### Ordinary dispatch on late quota evidence
+
+Every completed subscription read counts at final admission, whether or not its reading is shown anywhere. If any of them found a limit at zero, the slot refuses, even when its cached reading is still positive. That covers a read during a refused rotation and one made by the scheduled observer below. The refusal ends when an active read of the same slot starts afterwards and returns later, at the limit's reset, or after 60 seconds. A zero read on a credential that a refresh or sign-in has already replaced refuses only readings no newer than itself. A positive reading from either source changes nothing, and a read still under way refuses nothing. Slots that share a subscription share the refusal.
+
+Every reported limit counts, including another Claude family's week, as it does in ordinary selection. A balance that fell but is still positive does not refuse: the Gateway budgets against the older number until its next reading, at most 45 seconds from the cache or 60 seconds in all.
+
+A refusal on quota evidence happens before any provider byte. It answers `503` with `X-Pool-Refusal: quota` and a `Retry-After` of at most 45 seconds, when the next probe reads the provider again. The managed writer releases the hold without a charge and tries one other account. A matched release needs no upgrade order. If you run the pieces separately, upgrade the writer before the proxy: an older writer ignores the header, keeps the estimate charged and answers `502` without trying another account.
 
 The scheduled observer waits 75 seconds after a successful active reading, which expires for admission after 60 seconds. If an active probe overlaps a scheduled read, the proxy can reuse that probe's result for 45 seconds. Last-resort dispatch stays unavailable through those cache hits and resumes only with an eligible independent reading.
 

@@ -87,6 +87,49 @@ test("relays a stream piece by piece, the same bytes both ways, and records mode
   }
 });
 
+// The team sidecar serves only a request that names its account, provider and
+// model in private headers. The personal relay never sends those names, and
+// gives no meaning to the sidecar's refusal header.
+test("the personal relay never addresses a team account or acts on its refusal", async () => {
+  const answer = '{"error":"an answer to pass on unchanged"}';
+  const { close, doorPort, seen } = await setUp((_req, res) => {
+    res.writeHead(503, { "retry-after": "7", "x-pool-refusal": "quota" });
+    res.end(answer);
+  });
+  try {
+    const req = request({
+      headers: {
+        authorization: `Bearer ${KEY}`,
+        "content-type": "application/json",
+        "x-pool-account": "one",
+        "x-pool-claude-fallback": "a".repeat(64),
+        "x-pool-model": "claude-haiku-5-5",
+        "x-pool-provider": "claude",
+      },
+      host: "127.0.0.1",
+      method: "POST",
+      path: "/v1/messages",
+      port: doorPort,
+    });
+    req.end('{"model":"claude-haiku-5-5"}');
+    const res = await responseOf(req);
+    let received = "";
+    res.on("data", (chunk: Buffer) => {
+      received += chunk.toString();
+    });
+    await once(res, "end");
+    assert.equal(seen.length, 1);
+    const names = seen[0]?.headers.filter((_h, i) => i % 2 === 0) ?? [];
+    assert.ok(names.includes("content-type"));
+    assert.ok(!names.some((name) => name.toLowerCase().startsWith("x-pool-")));
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.headers["retry-after"], "7");
+    assert.equal(received, answer);
+  } finally {
+    close();
+  }
+});
+
 test("a caller that hangs up closes the request to the proxy", async () => {
   const { close, doorPort, facts, seen } = await setUp((_req, res) => {
     res.writeHead(200, { "content-type": "text/event-stream" });
