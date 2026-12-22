@@ -89,6 +89,43 @@ test("only a current enabled team route supplies a candidate", () => {
   );
 });
 
+test("a fresh candidate and its expiry are independent of inventory order", () => {
+  const other = {
+    ...route,
+    account: "two",
+    windows: route.windows.map((w) => ({
+      ...w,
+      bucket: "other",
+      resetAt: now + 1000,
+    })),
+  };
+  const stale = { ...other, observedAt: now - 61_000 };
+  const limited = {
+    ...other,
+    windows: other.windows.map((w) => ({ ...w, remaining: 0 })),
+  };
+  const assess = (rows: readonly (typeof route)[]) =>
+    teamAvailability(config, rows, empty, new Set(), now);
+  for (const peer of [other, stale, limited]) {
+    for (const rows of [
+      [route, peer],
+      [peer, route],
+    ]) {
+      assert.deepEqual(assess(rows), {
+        reason: "candidate",
+        until: now + 60_000,
+      });
+    }
+  }
+  for (const rows of [
+    [stale, exhausted],
+    [exhausted, stale],
+  ]) {
+    assert.equal(assess(rows), undefined);
+  }
+  assert.deepEqual(assess([cold, limited]), assess([limited, cold]));
+});
+
 test("a Claude model that can use the other family's remaining balance still counts", () => {
   const claude = {
     ...route,
@@ -148,6 +185,14 @@ test.each([true, false])(
           );
         assert.equal((yield* observe()).reason, "candidate");
         assert.equal(yield* holds, 0);
+        yield* sql`ALTER TABLE gateway_route_state RENAME TO original_routes`;
+        yield* sql`CREATE VIEW gateway_route_state AS SELECT DISTINCT pool,body FROM original_routes`;
+        assert.equal(yield* Effect.isFailure(observe()), true);
+        yield* sql`DROP VIEW gateway_route_state`;
+        yield* sql`CREATE TABLE gateway_route_state AS SELECT * FROM original_routes UNION ALL SELECT * FROM original_routes`;
+        assert.equal(yield* Effect.isFailure(observe()), true);
+        yield* sql`DROP TABLE gateway_route_state`;
+        yield* sql`ALTER TABLE original_routes RENAME TO gateway_route_state`;
         yield* sql`ALTER TABLE pool_account_audit RENAME TO original_journal`;
         yield* sql`CREATE VIEW pool_account_audit AS SELECT * FROM original_journal WHERE false`;
         assert.equal(yield* Effect.isFailure(observe()), true);

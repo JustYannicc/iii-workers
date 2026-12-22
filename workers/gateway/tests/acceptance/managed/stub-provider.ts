@@ -45,7 +45,7 @@ const consumed = new Set<string>();
 let seq = 0;
 // One provider reading for the whole run: a newer reading would fold earlier local
 // charges into the provider's balance, and the drill counts those charges.
-const observedAt = Date.now() - 1000;
+const initialReading = Date.now() - 1000;
 // Long enough that the first byte reaches the caller before the connection drops.
 const AFTER_FIRST_BYTE_MS = 400;
 
@@ -79,7 +79,11 @@ const record = (entry: Readonly<Record<string, Schema.Json>>) => {
   appendFileSync(log, `${JSON.stringify({ at: Date.now(), ...entry })}\n`);
 };
 
-const route = (account: string, provider: string) => ({
+const route = (
+  account: string,
+  provider: string,
+  observedAt = initialReading
+) => ({
   account,
   aliases: [],
   billing: "quota",
@@ -307,10 +311,16 @@ const server = createServer((req, res) => {
         return;
       }
       case "/inventory": {
+        // Grant drills can span a full observation cycle. Keep other drills'
+        // fixed reading so their charge assertions retain the same baseline.
+        const at =
+          process.env.FRESH_INVENTORY === "1"
+            ? Date.now() - 1000
+            : initialReading;
         json(
           res,
           200,
-          slots.map((s) => route(s.account, s.provider))
+          slots.map((s) => route(s.account, s.provider, at))
         );
         return;
       }

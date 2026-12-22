@@ -81,10 +81,13 @@ const startGrantMode = async (run: Run): Promise<GrantSetup | undefined> => {
   await run.db.runPromise(migrateGrantStore);
   const a = await run.launch("a");
   await run.ready(a);
+  // An initial read crossing :35 is superseded by a skipped tick.
+  // Allow the next full scheduled observation and publication.
   await until(
     "the private writer report confirms a team candidate",
     a.writer.candidate,
-    5000
+    70_000,
+    1000
   );
   const key = await run.access.signIn({
     subject: "member-grant",
