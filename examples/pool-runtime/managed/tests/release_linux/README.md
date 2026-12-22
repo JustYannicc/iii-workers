@@ -32,7 +32,9 @@ The administrator also runs the packaged host checker on every explicit start. R
 python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-with-restarts "$EARLIER_SHA" "$LATER_SHA"
 ```
 
-Both modes require the later build to declare `automaticWriterRestart: true` in its verified `release.json` and `III_EFFECT_FAILURE_WIRE_MODE: redacted` in Watch’s generated environment. Only the earlier build may omit a declaration. The harness prints each skipped check and rejects incorrect values on either build. It checks the running Watch environment and both registrations after each declared start, including automatic replacements.
+Both modes require the later build to declare `automaticWriterRestart: true` in its verified `release.json` and `III_EFFECT_FAILURE_WIRE_MODE: redacted` in the generated environments for Pools, Access, Ledger and Watch. Only the earlier build may omit a declaration. The harness prints each skipped check and rejects incorrect values on either build. For each declared worker it checks the running environment and the worker’s own status and failure-detail registrations after each start, including automatic replacements.
+
+Compare the time from starting the installed supervisor to creation of its readiness file for the earlier sampling start, upgrade and rollback. The initial snapshot-only start has a different workload. Replacement times run from the old writer’s exit to the new readiness file, including the lease wait.
 
 An earlier build without restart support still runs setup, sampling and rollback. The harness prints `restart not asserted for <build>: not supported` for that build. In restart mode, the harness checks each build that declares restart support to verify that TERM leaves the correct stop marker and no extra launch.
 
