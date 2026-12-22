@@ -218,7 +218,7 @@ test.each([true, false])(
     assert.equal(access?.textContent, "Sign in to 1Password");
     assert.equal(
       access?.getAttribute("href"),
-      "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/"
+      "https://start.1password.com/developer-tools"
     );
     const settings = first
       .querySelector('a[href^="#/configuration"]')

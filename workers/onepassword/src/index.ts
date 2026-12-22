@@ -6,12 +6,12 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { layer as onePassword } from "./access.ts";
 import { getLive, putLive, removeLive, statusLive } from "./backend.ts";
 import { callerCheckLive } from "./caller-check.ts";
 import { callersLayer } from "./callers.ts";
 import { itemsLive } from "./inventory.ts";
 import { roundTripLive } from "./round-trip.ts";
-import { layer as onePassword } from "./sdk.ts";
 import { settings } from "./settings.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.

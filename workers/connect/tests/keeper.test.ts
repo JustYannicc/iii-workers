@@ -200,6 +200,7 @@ test("1Password keeping keys and answering ok is working, with the keys kept the
 });
 
 const NEEDS_ATTENTION: readonly Reason[] = [
+  "connect_server_address_invalid",
   "token_missing",
   "token_file_exposed",
   "vault_not_set",
@@ -226,7 +227,11 @@ test.each(NEEDS_ATTENTION)(
   }
 );
 
-test.each(["rate_limited", "unreachable"] as const)(
+test.each([
+  "rate_limited",
+  "unreachable",
+  "connect_server_unreachable",
+] as const)(
   "1Password answering %s can't be checked, with that reason",
   async (reason) => {
     const { answer } = await keeperOn({

@@ -143,11 +143,13 @@ export const StatusReason = Schema.Literals([
   "permission_denied",
   "rate_limited",
   "unreachable",
+  "connect_server_address_invalid",
+  "connect_server_unreachable",
 ]);
 
 export const status = defineFunction({
   description:
-    "Whether the worker can keep secrets in 1Password: a service account token is set, a vault is configured, and that vault is reachable with the token. Never a value or an item's title.",
+    "Whether the worker can keep secrets in 1Password: a token is set, a vault is configured, and that vault is reachable with the token, as a service account or through a 1Password Connect server (then through says so). Never a value or an item's title.",
   id: "onepassword::status",
   input: Schema.Struct({
     fresh: Schema.optionalKey(
@@ -169,11 +171,17 @@ export const status = defineFunction({
     }),
     reason: StatusReason.annotate({
       description:
-        "ok, or why not: token_missing, token_file_exposed, vault_not_set, auth_failed, vault_not_found, vault_ambiguous, permission_denied, rate_limited, unreachable.",
+        "ok, or why not: token_missing, token_file_exposed, vault_not_set, auth_failed, vault_not_found, vault_ambiguous, permission_denied, rate_limited, unreachable, or, through a Connect server, connect_server_address_invalid (OP_CONNECT_HOST may not be used) or connect_server_unreachable.",
     }),
+    through: Schema.optionalKey(
+      Schema.Literal("connect_server").annotate({
+        description:
+          "connect_server when OP_CONNECT_HOST is set: every request goes through that 1Password Connect server and none as the service account. Absent otherwise.",
+      })
+    ),
     token: Schema.Boolean.annotate({
       description:
-        "A usable token is there: OP_SERVICE_ACCOUNT_TOKEN, or the first line of an owner-only file OP_SERVICE_ACCOUNT_TOKEN_FILE names.",
+        "A usable token is there: OP_SERVICE_ACCOUNT_TOKEN, or the first line of an owner-only file OP_SERVICE_ACCOUNT_TOKEN_FILE names; through a Connect server, OP_CONNECT_TOKEN or OP_CONNECT_TOKEN_FILE.",
     }),
     vault: Schema.Boolean.annotate({
       description: "The `vault` setting is set.",

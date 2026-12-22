@@ -2,17 +2,25 @@ import { Data, Predicate } from "effect";
 
 /** Why a call to 1Password failed, as the functions answer it. Never the SDK's own message. */
 export type FailureKind =
-  /** No service account token: not in the environment, and no token file with one. */
+  /** No token: not in the environment, and no token file with one. */
   | "token_missing"
   /** The token file can be read by other users, so it is not used. */
   | "token_file_exposed"
+  /** OP_CONNECT_HOST is not an address a Connect server may be reached at. */
+  | "connect_server_address_invalid"
+  /** The Connect server did not answer, or answered with an error. */
+  | "connect_server_unreachable"
+  /** The Connect server gave no clear answer to a create: an item may have been made. */
+  | "create_unconfirmed"
+  /** The item was made but did not read back from the Connect server in time; it is being removed. */
+  | "not_synced"
   /** The client was replaced while the request was waiting. */
   | "token_changed"
   /** The token was refused, has expired or is malformed. */
   | "auth"
   /** No item (or vault) at the given id. */
   | "not_found"
-  /** The service account may not do this in that vault. */
+  /** The token may not do this in that vault. */
   | "permission"
   | "rate_limited"
   /** 1Password refused a write because another one changed the vault at the same moment. */

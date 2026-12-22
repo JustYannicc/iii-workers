@@ -48,10 +48,10 @@ const appLook = ({ needs, status }: Installation): Look => {
   };
 };
 
-// 1Password authenticates the owner on its own site. The service account
-// belongs to the server. Opening the site never changes the row's status.
-const SERVICE_ACCOUNTS =
-  "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/";
+// 1Password authenticates the owner on its own site. The service account or
+// Connect server belongs to the server. Opening the site never changes the
+// row's status.
+const DEVELOPER_TOOLS = "https://start.1password.com/developer-tools";
 
 const CheckAvailability = ({ needsAccess }: { needsAccess: boolean }) => {
   const label = needsAccess ? "Sign in to 1Password" : "Manage access";
@@ -67,7 +67,7 @@ const CheckAvailability = ({ needsAccess }: { needsAccess: boolean }) => {
         render={
           <a
             aria-label={label}
-            href={SERVICE_ACCOUNTS}
+            href={DEVELOPER_TOOLS}
             target="_blank"
             rel="noopener noreferrer"
           />
@@ -144,8 +144,8 @@ export const AppConnection = ({ app }: { app: Installation }) => {
           )}
       {app.worker === "onepassword" && look.status === "error" && (
         <p className={QUIET}>
-          Access requires a service account set up by the server owner. After
-          setup or renewal, choose Check now.
+          The server owner sets up access to 1Password. After setup or renewal,
+          choose Check now.
         </p>
       )}
     </ConnectionRow>

@@ -1,5 +1,6 @@
 // The 1Password store as the functions see it: list vaults, and create, read and delete one
-// item. `src/sdk.ts` builds it over 1Password's SDK; tests build it over a map. Values
+// item. `src/sdk.ts` builds it over 1Password's SDK, `src/connect-server.ts` over a 1Password
+// Connect server; tests build it over a map. Values
 // are `Redacted` from here on, so a stray log line prints `<redacted>`.
 
 import {
@@ -15,6 +16,7 @@ import {
 import { cooldowns } from "./cooldown.ts";
 import type { Operation } from "./cooldown.ts";
 import { classify, StoreFailed } from "./failures.ts";
+import type { FailureKind } from "./failures.ts";
 import { readQueue } from "./read-queue.ts";
 
 export { classify, StoreFailed } from "./failures.ts";
@@ -60,6 +62,8 @@ export interface Port {
 }
 
 export interface ItemStore {
+  /** Set when 1Password is reached through a Connect server rather than as a service account. */
+  readonly through?: "connect_server";
   /** Whether a usable token is there, asked again each time: a token file may appear or change. */
   readonly token: () => TokenState;
   /** A short hash of the token in use now, "" without one: what status remembers its answer by. */
@@ -102,7 +106,22 @@ export const CONFLICT_TRIES = 3;
 export const CONFLICT_PAUSE_MS = 250;
 
 /** A usable token, or why there is none. */
-export type TokenState = "present" | "token_missing" | "token_file_exposed";
+export type TokenState =
+  | "present"
+  | "token_missing"
+  | "token_file_exposed"
+  | "connect_server_address_invalid";
+
+/** Failures that say nothing of whether a rate limit is over. */
+const INCONCLUSIVE: ReadonlySet<FailureKind> = new Set([
+  "connect_server_address_invalid",
+  "connect_server_unreachable",
+  "create_unconfirmed",
+  "other",
+  "token_changed",
+  "token_file_exposed",
+  "token_missing",
+]);
 
 const quotaOutcome = (
   failure: StoreFailed,
@@ -112,12 +131,7 @@ const quotaOutcome = (
   if (failure.kind === "rate_limited") {
     return { message: error.message, signingIn };
   }
-  return failure.kind === "other" ||
-    failure.kind === "token_changed" ||
-    failure.kind === "token_missing" ||
-    failure.kind === "token_file_exposed"
-    ? "inconclusive"
-    : undefined;
+  return INCONCLUSIVE.has(failure.kind) ? "inconclusive" : undefined;
 };
 
 /**

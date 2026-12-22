@@ -31,7 +31,7 @@
       {
         "key": {
           "env": "OP_SERVICE_ACCOUNT_TOKEN",
-          "why": "The token that opens the vault every other key is kept in, so it cannot be kept in that vault; OP_SERVICE_ACCOUNT_TOKEN_FILE names a file holding it instead."
+          "why": "The token that opens the vault every other key is kept in, so it cannot be kept in that vault; OP_SERVICE_ACCOUNT_TOKEN_FILE names a file holding it instead. With OP_CONNECT_HOST set, the worker goes through that 1Password Connect server and uses only OP_CONNECT_TOKEN, or the file OP_CONNECT_TOKEN_FILE names."
         }
       }
     ]
