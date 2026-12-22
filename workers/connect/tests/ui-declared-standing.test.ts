@@ -1083,35 +1083,37 @@ test("an approval that could not be checked does not hide another service's bloc
   );
 });
 
-test("signing an account in again goes to the service another key blocks, and asks at once", () => {
+test("signing an account in again goes to a service no other key blocks, and asks only when all are", () => {
   const again = { ...COPIED, sign_in_again_accounts: ["home"] };
   const blocked = { ...again, kept_elsewhere: true } as const;
-  for (const services of [["mail"], ["files", "mail"]]) {
-    const { home, suite } = acme(
-      "sign_in",
-      { Files: again, Mail: blocked },
-      services
-    );
+  for (const copied of [
+    { Files: again, Mail: blocked },
+    { Files: blocked, Mail: again },
+  ]) {
+    const free = copied.Files === again ? "files" : "mail";
+    const { home, suite } = acme("sign_in", copied, ["files", "mail"]);
     assert.equal(home.signInAgain, true);
-    assert.equal(home.again?.input.service, "mail");
-    assert.equal(waitsOnKey(suite, "home", "mail"), true);
-    assert.equal(waitsOnKey(suite, "home", "files"), false);
-    assert.equal(waitsOnKey(suite, "work", "mail"), false);
+    assert.equal(home.again?.input.service, free);
+    assert.equal(waitsOnKey(suite, "home", free), false);
   }
-  // A service that is off is not reconnected.
-  const off = acme("sign_in", { Files: again, Mail: blocked }, ["files"]);
-  assert.equal(off.home.again?.input.service, "files");
-  // Nor the one the row is drawn from.
-  const drawn = acme("sign_in", { Files: blocked, Mail: again }, ["mail"]);
-  assert.equal(drawn.home.signInAgain, true);
-  assert.equal(drawn.home.again?.input.service, "mail");
+  // Only the blocked one is on: the question comes at once, for that account and service.
+  const { home, suite } = acme("sign_in", { Files: again, Mail: blocked }, [
+    "mail",
+  ]);
+  assert.equal(home.again?.input.service, "mail");
+  assert.equal(waitsOnKey(suite, "home", "mail"), true);
+  assert.equal(waitsOnKey(suite, "work", "mail"), false);
 });
 
-/** `home` is the default with every service on, and `work` has these on. */
+type Listed = Parameters<typeof suitesOf>[1][number];
+
+/** What is said before `work` becomes the default instead of `home`, which has every service on. */
 const switching = (
   takes: "key" | "sign_in",
-  copied: readonly string[],
-  on: readonly string[]
+  copied: Readonly<Record<string, ServiceEntry["declared"]>>,
+  on: readonly string[],
+  more: { readonly home?: object; readonly work?: object } = {},
+  others: readonly Listed[] = []
 ) => {
   const [suite] = suitesOf(
     ["Files", "Mail", "Notes"].map((name): ServiceEntry => {
@@ -1119,11 +1121,22 @@ const switching = (
         ...service(name.toLowerCase(), name, takes),
         suite: "acme",
       };
-      return copied.includes(name) ? { ...plain, declared: COPIED } : plain;
+      const declared = copied[name];
+      return declared === undefined ? plain : { ...plain, declared };
     }),
     [
-      { ...keyAccount("acme", "home"), services: ["files", "mail", "notes"] },
-      { ...keyAccount("acme", "work"), default: false, services: on },
+      {
+        ...keyAccount("acme", "home"),
+        services: ["files", "mail", "notes"],
+        ...more.home,
+      },
+      {
+        ...keyAccount("acme", "work"),
+        default: false,
+        services: on,
+        ...more.work,
+      },
+      ...others,
     ]
   );
   const work = suite?.accounts.find((each) => each.account === "work");
@@ -1132,11 +1145,10 @@ const switching = (
 };
 
 test("making an account active says which services the server loses, and only when it loses one", () => {
-  const all = ["Files", "Mail", "Notes"];
-  assert.equal(
-    switching("sign_in", all, ["files", "notes"]),
-    "This server can't use Mail any more until you turn it on for this account."
-  );
+  const all = { Files: COPIED, Mail: COPIED, Notes: COPIED };
+  const mail =
+    "This server can't use Mail any more until you turn it on for this account.";
+  assert.equal(switching("sign_in", all, ["files", "notes"]), mail);
   assert.equal(
     switching("key", all, ["files"]),
     "This server can't use Mail and Notes any more until you paste this account's key again to turn them on."
@@ -1146,6 +1158,86 @@ test("making an account active says which services the server loses, and only wh
     switching("sign_in", all, ["files", "mail", "notes"]),
     undefined
   );
-  assert.equal(switching("sign_in", ["Files"], ["files"]), undefined);
-  assert.equal(switching("sign_in", ["Files", "Mail"], ["notes"]), undefined);
+  assert.equal(switching("sign_in", { Files: COPIED }, ["files"]), undefined);
+  assert.equal(
+    switching("sign_in", { Files: COPIED, Mail: COPIED }, ["notes"]),
+    undefined
+  );
+  // A name another key holds is neither lost nor able to move.
+  for (const taken of [
+    { ...COPIED, kept_elsewhere: true },
+    { ...COPIED, kept_unreadable: true },
+  ] as const) {
+    assert.equal(
+      switching("sign_in", { Files: COPIED, Mail: taken }, ["files"]),
+      undefined
+    );
+    assert.equal(
+      switching("sign_in", { Files: taken, Mail: COPIED }, ["files"]),
+      undefined
+    );
+  }
+  // One that waits for a sign-in takes nothing before it has it.
+  assert.equal(
+    switching("sign_in", { Files: COPIED, Mail: COPIED }, ["files"], {
+      work: { status: "needs_sign_in" },
+    }),
+    `Once this account is reconnected, this server ${mail.slice("This server ".length)}`
+  );
+});
+
+test("while an earlier switch waits, a copy still held for another account is named", () => {
+  const third = {
+    ...keyAccount("acme", "before"),
+    default: false,
+    services: ["files", "mail"],
+  };
+  const both = { Files: COPIED, Mail: COPIED };
+  const waiting = { delivery_pending: true, services: ["notes"] };
+  assert.equal(
+    switching("sign_in", both, ["files"], { home: waiting }, [third]),
+    "This server can't use Mail any more until you turn it on for this account."
+  );
+  // With no switch waiting, the copies are the default's, and it has that service off.
+  assert.equal(
+    switching(
+      "sign_in",
+      both,
+      ["files"],
+      { home: { services: ["files", "notes"] } },
+      [third]
+    ),
+    undefined
+  );
+  // Nobody has it on, so nothing is kept for it.
+  assert.equal(
+    switching("sign_in", both, ["files"], { home: waiting }),
+    undefined
+  );
+});
+
+test("a service is told from another of the same name", () => {
+  const mail = { ...service("mail", "Mail", "sign_in"), suite: "acme" };
+  const [suite] = suitesOf(
+    [
+      {
+        ...service("files", "Files", "sign_in"),
+        declared: COPIED,
+        suite: "acme",
+      },
+      { ...service("files-2", "Files", "sign_in"), suite: "acme" },
+      { ...mail, declared: COPIED },
+    ],
+    [
+      { ...keyAccount("acme", "home"), services: ["files", "mail"] },
+      {
+        ...keyAccount("acme", "work"),
+        default: false,
+        services: ["files-2", "mail"],
+      },
+    ]
+  );
+  const work = suite?.accounts.find((each) => each.account === "work");
+  assert.ok(suite !== undefined && work !== undefined);
+  assert.match(lostBySwitch(suite, work) ?? "", /can't use Files any more/u);
 });

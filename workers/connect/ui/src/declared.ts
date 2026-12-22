@@ -213,28 +213,40 @@ const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
 
 const LISTED = new Intl.ListFormat("en", { type: "conjunction" });
 
+const has = (row: AccountRow, id: string): boolean =>
+  row.services?.includes(id) === true;
+
 /**
- * What this server loses when an account becomes the default: the copies the one before it has for
- * services this one has off, which are taken back once any copy has moved. None when all move, or
- * when this account has none of them on, since then nothing moves yet.
+ * What this server loses when an account becomes the default: the copies kept for services this
+ * account has off, which are taken back once any copy has moved to it. While the default before it
+ * waits, they may still be any other account's. None when all move, or when none can, since then
+ * nothing changes yet.
  */
 export const lostBySwitch = (
   suite: SuiteRow,
   row: AccountRow
 ): string | undefined => {
-  const follows = suite.followsDefault ?? [];
+  const follows = (suite.followsDefault ?? []).filter(({ taken }) => !taken);
   const before = suite.accounts.find((each) => each.isDefault);
+  const holders = before?.deliveryPending === true ? suite.accounts : [before];
   const lost = follows.filter(
-    (name) => before?.on.includes(name) === true && !row.on.includes(name)
+    ({ id }) =>
+      !has(row, id) &&
+      holders.some((each) => each !== undefined && has(each, id))
   );
-  if (lost.length === 0 || !follows.some((name) => row.on.includes(name))) {
+  if (lost.length === 0 || !follows.some(({ id }) => has(row, id))) {
     return undefined;
   }
-  const names = LISTED.format(lost);
+  const names = LISTED.format(lost.map(({ name }) => name));
   const them = lost.length === 1 ? "it" : "them";
-  return suite.takes === "key"
-    ? `This server can't use ${names} any more until you paste this account's key again to turn ${them} on.`
-    : `This server can't use ${names} any more until you turn ${them} on for this account.`;
+  const until =
+    suite.takes === "key"
+      ? `until you paste this account's key again to turn ${them} on`
+      : `until you turn ${them} on for this account`;
+  // Nothing moves to an account that waits for a sign-in before it is reconnected.
+  return row.needsPerson || row.signInAgain === true
+    ? `Once this account is reconnected, this server can't use ${names} any more ${until}.`
+    : `This server can't use ${names} any more ${until}.`;
 };
 
 /** Why an account is not in use yet, and what happens next. */

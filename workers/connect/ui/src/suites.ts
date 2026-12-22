@@ -118,6 +118,8 @@ export interface AccountRow {
   readonly renewalBlocked?: true;
   /** Why it needs a person, or why the last check did not go through. */
   readonly note?: string;
+  /** The ids of the suite's services it has on. */
+  readonly services?: readonly string[];
   /** The names of the suite's services it has on. */
   readonly on: readonly string[];
   readonly again: Action | undefined;
@@ -255,9 +257,17 @@ export interface OAuthApp {
   readonly usable: boolean;
 }
 
+/** A service whose copy follows the suite's default account. */
+export interface Follower {
+  readonly id: string;
+  readonly name: string;
+  /** Another key is kept under its name, so no switch writes it or takes it away. */
+  readonly taken: boolean;
+}
+
 export interface SuiteRow {
-  /** Its services whose copy has one name that follows the default account, by name. */
-  readonly followsDefault?: readonly string[];
+  /** Its services whose copy has one name that follows the default account. */
+  readonly followsDefault?: readonly Follower[];
   readonly providerTab?: true;
   readonly clients?: readonly OAuthApp[];
   /** Separate sign-ins on this row, each keeping its own accounts and actions. */
@@ -412,6 +422,7 @@ const accountRow = (
     siteBlocked: account.site_blocked === true,
     ...(note === undefined ? {} : { note }),
     on: on.map((member) => member.name),
+    services: on.map((member) => member.id),
     turnOn: members
       .filter(
         (member) =>
@@ -619,25 +630,27 @@ const blockedRow = (
 };
 
 /**
- * Where an account to be signed in again here goes: to a service another key blocks, when it has
- * one on, so that one sign-in marks the account and replaces that key.
+ * Where an account to be signed in again here goes: to a service it has on that no other key
+ * blocks, when there is one. That sign-in needs no answer about a key, and once it is done the
+ * row asks about the one that is blocked.
  */
 const againAt = (
   row: AccountRow,
   account: Account | undefined,
-  on: readonly ServiceEntry[]
+  members: readonly ServiceEntry[]
 ): Action | undefined => {
-  const blocked = on.find(
+  const free = members.find(
     (member) =>
-      row.keptAt?.includes(member.id) === true &&
       account?.services.includes(member.id) === true &&
+      row.keptAt?.includes(member.id) !== true &&
       canConnect(member)
   );
   return account === undefined ||
-    blocked === undefined ||
-    row.again === undefined
+    free === undefined ||
+    row.again === undefined ||
+    row.keptAt?.includes(row.again.input.service) !== true
     ? row.again
-    : againOf(account, blocked);
+    : againOf(account, free);
 };
 
 /**
@@ -677,7 +690,7 @@ const waitingRow = (
   ) =>
     on.find((member) => (member.declared?.[list] ?? []).includes(row.account));
   if (namedIn("sign_in_again_accounts") !== undefined) {
-    return { ...row, again: againAt(row, account, on), signInAgain: true };
+    return { ...row, again: againAt(row, account, members), signInAgain: true };
   }
   const review = on
     .flatMap((member) => member.declared?.review_accounts ?? [])
@@ -770,7 +783,13 @@ export const signInsOf = (
         (member) => member.declared?.one_copy === true
       );
       if (follows.length > 0) {
-        row.followsDefault = follows.map((member) => member.name);
+        row.followsDefault = follows.map(({ declared, id: service, name }) => ({
+          id: service,
+          name,
+          taken:
+            declared?.kept_elsewhere === true ||
+            declared?.kept_unreadable === true,
+        }));
       }
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({

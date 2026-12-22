@@ -286,3 +286,25 @@ test("Make active says first which service the server loses, and switches only a
   });
   assert.deepEqual(choices(), [choice]);
 });
+
+test("Make active asks nothing when the server loses nothing", async () => {
+  const choose = "connect::accounts::set-default";
+  const choice = { service: "tasks", account: "work" };
+  const host = await drawPage(
+    new Map<string, unknown>([
+      ["connect::accounts::list", listed("home")],
+      [choose, choice],
+      ["connect::services::list", { services: [service] }],
+      ["connect::clients::list", { clients: [] }],
+    ]),
+    Menus
+  );
+  await makeActive("Office");
+  assert.equal(document.querySelectorAll('[role="alertdialog"]').length, 0);
+  assert.deepEqual(
+    host.calls
+      .filter((call) => call.functionId === choose)
+      .map((call) => call.payload),
+    [choice]
+  );
+});
