@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { testLayer } from "iii-effect";
 import { onTestFinished, test } from "vitest";
@@ -92,6 +92,6 @@ test("an older sender retries the seal notice without blocking another incident"
       assert.notEqual(next.incidentId, first.incidentId);
       assert.equal((yield* deliver(next, target)).kind, "sent");
       assert.equal(posts, 1);
-    }).pipe(Effect.provide(receiver), Effect.provide(pgliteClient(db)))
+    }).pipe(Effect.provide(Layer.merge(receiver, pgliteClient(db))))
   );
 });
