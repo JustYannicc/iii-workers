@@ -5,7 +5,7 @@
 // its tests need no browser.
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 
-import { knownWho } from "./suites.ts";
+import { knownWho, lacksInput } from "./suites.ts";
 import type { AccountRow, Action, SuiteRow } from "./suites.ts";
 
 /** A row's status, with the words shown in place of the status's own (look.ts's Look). */
@@ -141,7 +141,10 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
     suite.needsApp !== undefined ||
     suite.accounts.some(
       (row) =>
-        row.needsPerson || waitsOnPage(row) || row.deliveryPending === true
+        row.needsPerson ||
+        lacksInput(row) ||
+        waitsOnPage(row) ||
+        row.deliveryPending === true
     )
   ) {
     return "attention";
@@ -209,6 +212,26 @@ const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
   return offered.length > 0
     ? `Turn on ${offered.join(" or ")} for this account to finish the switch. A previous account may still be in use.`
     : "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it.";
+};
+
+/**
+ * What a row's only service loses once an account becomes the default: a copy kept only on the
+ * person's Allow for another account, which ends with the switch. None when nothing is kept, or
+ * another key is kept in its place. A row of several services asks nothing.
+ */
+export const lostBySwitch = (
+  suite: SuiteRow,
+  row: AccountRow
+): string | undefined => {
+  const { declared } = suite;
+  return suite.services.length === 1 &&
+    declared?.onAllow === true &&
+    declared.keptFor !== undefined &&
+    declared.keptFor !== row.account &&
+    !declared.keptElsewhere &&
+    declared.keptUnreadable !== true
+    ? `${suite.name} stops working on this server at once, until you review and allow it for this account. Switching back needs a new Allow too.`
+    : undefined;
 };
 
 /** Why an account is not in use yet, and what happens next. */

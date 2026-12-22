@@ -231,6 +231,10 @@ export interface DeclaredRow {
   readonly copyAccount?: string;
   /** Its copy has one name and follows the suite's default. */
   readonly oneCopy?: true;
+  /** Its copy is kept only on the person's Allow. */
+  readonly onAllow?: true;
+  /** The account its one copy belongs to now; none while nothing is kept. */
+  readonly keptFor?: string;
   /** The service whose logo the row wears, when its declaration names one the page has. */
   readonly logo?: string;
   /**
@@ -597,6 +601,12 @@ const declaredRowOf = (
   }
   if (given.one_copy === true) {
     row.oneCopy = true;
+  }
+  if (given.on_allow === true) {
+    row.onAllow = true;
+  }
+  if (given.kept_for !== undefined) {
+    row.keptFor = given.kept_for;
   }
   if (given.copy_account !== undefined) {
     row.copyAccount = given.copy_account;

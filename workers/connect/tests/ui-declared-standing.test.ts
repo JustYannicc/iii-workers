@@ -14,6 +14,7 @@ import {
   declaredAccountLine,
   declaredLines,
   declaredStanding,
+  lostBySwitch,
   startReplacing,
   waitsOnKey,
 } from "../ui/src/declared.ts";
@@ -1046,4 +1047,88 @@ test("a row blames a stuck name exactly when it stands in this account's way, in
     }
   }
   assert.equal(cases.length, 4 * EACH.length ** 2);
+});
+
+/** A row of one service whose copy follows its active account, home; work is signed in beside it. */
+const oneService = (
+  declared: NonNullable<ServiceEntry["declared"]>,
+  home: {
+    readonly delivery_pending?: true;
+    readonly status?: "needs_sign_in";
+  } = {},
+  others: readonly ServiceEntry[] = [],
+  inputs: NonNullable<ServiceEntry["inputs"]> = []
+) => {
+  const [suite] = suitesOf(
+    [{ ...service("acme", "Acme", "sign_in"), declared, inputs }, ...others],
+    [
+      { ...keyAccount("acme", "home"), services: ["acme"], ...home },
+      { ...keyAccount("acme", "work"), default: false, services: ["acme"] },
+    ]
+  );
+  const work = suite?.accounts.find((each) => each.account === "work");
+  assert.ok(suite !== undefined && work !== undefined);
+  return { suite, work };
+};
+
+test("a switch is asked about only when it ends the Allow of a copy that is kept for another account", () => {
+  const kept = { ...COPIED, kept_for: "home", on_allow: true } as const;
+  const asked = oneService(kept);
+  assert.equal(
+    lostBySwitch(asked.suite, asked.work),
+    "Acme stops working on this server at once, until you review and allow it for this account. Switching back needs a new Allow too."
+  );
+  const { kept_for: _home, ...nothingKept } = kept;
+  const { on_allow: _allow, ...moves } = kept;
+  for (const declared of [
+    nothingKept,
+    moves,
+    { ...kept, kept_for: "work" },
+    { ...kept, kept_elsewhere: true },
+    { ...kept, kept_unreadable: true },
+  ] as const) {
+    const { suite, work } = oneService(declared);
+    assert.equal(lostBySwitch(suite, work), undefined);
+  }
+  // A row of several services asks nothing.
+  const other = { ...service("acme-2", "Other", "sign_in"), suite: "acme" };
+  const several = oneService(kept, {}, [other]);
+  assert.equal(several.suite.services.length, 2);
+  assert.equal(lostBySwitch(several.suite, several.work), undefined);
+});
+
+test("a row of one service reads as connected only while its active account is in use", () => {
+  assert.equal(suiteLook(oneService(COPIED).suite).status, "connected");
+  // The other account works, and gives the server nothing.
+  for (const [home, label] of [
+    [{ delivery_pending: true }, "Not in use yet"],
+    [{ status: "needs_sign_in" }, "Needs sign-in"],
+  ] as const) {
+    const { suite } = oneService(COPIED, home);
+    assert.equal(suiteLook(suite).label, label);
+    assert.equal(declaredStanding(suite), "attention");
+  }
+  // Nor does one that works while the active one lacks what its service cannot do without.
+  const needed = {
+    needed: "always",
+    kind: "text",
+    label: "Its password",
+    name: "password",
+  } as const;
+  const lacking = oneService(COPIED, {}, [], [needed]).suite;
+  const [active, other] = lacking.accounts;
+  assert.ok(active?.isDefault === true && other !== undefined);
+  const given = other.inputs.map((input) => ({ ...input, given: true }));
+  const beside = {
+    ...lacking,
+    accounts: [active, { ...other, inputs: given }],
+  };
+  assert.notEqual(suiteLook(beside).status, "connected");
+  assert.equal(declaredStanding(beside), "attention");
+  // A copy per account is each account's own.
+  assert.equal(
+    suiteLook(oneService(PER_ACCOUNT, { status: "needs_sign_in" }).suite)
+      .status,
+    "connected"
+  );
 });
