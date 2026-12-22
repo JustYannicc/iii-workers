@@ -30,7 +30,7 @@ iii call watching::history::import service=plex
 
 ## Configuration
 
-**Signing in.** On the Connections page in iii's console, **Sign in** on the Plex row shows a code and a button to plex.tv, as Plex's own apps do: sign in there and allow it, and the page finishes by itself. No server address and no token is given anywhere. The sign-in covers plex.tv (the account and its servers), Plex's Discover (the watchlist), its metadata and its community service, each token going only to its own origin.
+**Signing in.** On the Connections page in iii's console, **Connect Plex** shows a code on the row and a button to plex.tv, as Plex's own apps do: sign in there and allow it, and the row finishes by itself. No server address and no token is given anywhere. The sign-in covers plex.tv (the account and its servers), Plex's Discover (the watchlist), its metadata and its community service, each token going only to its own origin.
 
 **Servers.** plex.tv lists the servers the account reaches: its own, and those shared with it. `plex::servers::list` shows them and which one the worker uses (the `server` setting). Connect sends to a server only at an address plex.tv gives for it, over HTTPS on its own `plex.direct` certificate, never to a loopback, link-local or tailnet address, and to a home-network address only for a server the account owns; its connect README section "Origins an account discovers" lists every bound.
 

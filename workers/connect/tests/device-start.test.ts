@@ -271,6 +271,6 @@ test("a sign-in by code is refused for a service that has none", async () => {
   );
   assert.equal(
     refused._tag === "SignInFailed" ? refused.said?.id : refused._tag,
-    "device-sign-in.not-center"
+    "pin-sign-in.not-pin"
   );
 });

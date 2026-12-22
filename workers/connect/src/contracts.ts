@@ -3416,18 +3416,28 @@ export const deviceStart = defineFunction({
 export const codeSignIn = defineFunction({
   callers: "app",
   description:
-    "Start a sign-in the person approves with a code on the provider's site, for its row on Connections: an IAM Identity Center service's. Returns the code, the provider's link and the attempt to follow.",
+    "Start a sign-in the person approves with a code on the provider's site, for its row on Connections: an IAM Identity Center service's, a service's own by PIN, or an Amazon device's. Returns the code, what the person does with it, the provider's link and the attempt to follow.",
   error: deviceStart.error,
   id: "connect::accounts::code-sign-in",
   input: Schema.Struct({
     ...DeviceStartFields,
-    // Signing an account in again keeps the portal it has.
+    console: Schema.optionalKey(ConsoleAddress),
+    // Only a service whose address is each account's own asks for one, and only for a new account.
     site: Schema.optionalKey(Schema.String),
   }),
   internal: true,
   observable: false,
   onBehalf: "nobody_else",
-  output: deviceStart.output,
+  output: Schema.Struct({
+    account: AccountLabel,
+    attempt: AttemptId,
+    code: Schema.String,
+    link: Schema.String,
+    use: Schema.Literals(["check", "enter", "if_asked"]).annotate({
+      description:
+        "What the person does with the code at link: check that the page shows it, enter it there, or enter it only if asked.",
+    }),
+  }),
   visibility: ["app"],
 });
 

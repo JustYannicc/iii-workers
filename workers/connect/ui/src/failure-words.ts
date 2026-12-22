@@ -271,6 +271,16 @@ const PLAIN = new Map<string, string>([
   ],
 ]);
 
+/** What connect says of a sign-in by code in words the row does not use. */
+const codeWords = {
+  "amazon-sign-in.not-registered": (name: string) =>
+    `Amazon did not finish the sign-in for ${name}. Start it again.`,
+  "amazon-sign-in.not-saved": () =>
+    "You signed in at Amazon, but this server couldn't save it. In your Amazon account, remove the device it added, then try again.",
+  "pin-sign-in.no-client": (name: string) =>
+    `The ${name} sign-in couldn't start on this server. Try again in a moment.`,
+};
+
 /** A sign-in by code that could not start because this server is offline (device-sign-in.ts). */
 const codeOffline = (name: string) =>
   `This server couldn't reach the network, so the ${name} sign-in did not start. Try again once it is online.`;
@@ -278,11 +288,18 @@ const codeOffline = (name: string) =>
 /** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
   // A sign-in by code started on the row (code-sign-in).
-  ...Object.entries(deviceSignInPhrases).map(
+  ...Object.entries({
+    ...amazonSignInPhrases,
+    ...deviceSignInPhrases,
+    ...pinSignInPhrases,
+  }).map(
     ([id, text]) =>
       [
         id,
-        (name: string) => text.replaceAll("{{service}}", () => name),
+        (name: string) =>
+          text
+            .replaceAll("{{suite}}", () => name)
+            .replaceAll("{{service}}", () => name),
       ] as const
   ),
   [
@@ -290,6 +307,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     () =>
       "AWS refused to start the sign-in without saying why. Try again in a moment.",
   ],
+  ...Object.entries(codeWords),
   ["check.offline", codeOffline],
   [
     "service-owners.kept",
@@ -672,10 +690,9 @@ export const NOT_CONNECTED =
 
 /**
  * Why a sign-in does not open in iii's browser, in the page's words, from connect's code
- * (connect::accounts::can-sign-in-here's and sign-in-here's `why`). `not_oauth` is no failure: a
- * sign-in by a code to approve (Amazon's for Audible) or an MCP server's opens in a new tab on a
- * short page of this server's, and the row says so before the click. AWS's shows its code on the
- * row, which then says nothing of a tab.
+ * (connect::accounts::can-sign-in-here's and sign-in-here's `why`). `not_oauth` is no failure: an
+ * MCP server's sign-in opens in a new tab on a short page of this server's, and the row says so
+ * before the click. One by a code shows it on the row, which then says nothing of a tab.
  */
 const NOT_HERE = new Map<typeof NotHere.Type, string>([
   [
@@ -852,6 +869,9 @@ const ATTEMPT = new Map<string, string>([
   ...Object.entries(amazonSignInPhrases),
   ...Object.entries(deviceSignInPhrases),
   ...Object.entries(pinSignInPhrases),
+  ...Object.entries(codeWords).map(
+    ([key, words]) => [key, words("{{suite}}")] as const
+  ),
   ...Object.entries(webAccountsPhrases).filter(([key]) =>
     key.startsWith("web-accounts.reason.")
   ),

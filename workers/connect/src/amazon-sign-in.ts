@@ -37,6 +37,7 @@ import { accountStartedOn, changedSince, keepSignIn } from "./keep-renewal.ts";
 import type { Saying } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { savedAfterwards, whileSaving } from "./saving-sign-in.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { mayStart } from "./start-service.ts";
@@ -58,7 +59,7 @@ export type AmazonState =
 
 interface Attempt {
   readonly progress: Progress;
-  readonly expiresAt: number;
+  expiresAt: number;
   /** A renewal: it saves only while the account is still there with this service on (save). */
   readonly renew: boolean;
   /** The suite and account it signs in, so one account has one code waiting at a time. */
@@ -288,10 +289,14 @@ export const amazonSignInsLive: Layer.Layer<
         },
         record
       );
-      if (others.length === 0) {
-        yield* setDefault(service.id, account);
-      }
-      yield* announceConnected(service.name, record, at, "");
+      yield* savedAfterwards(
+        Effect.gen(function* afterwards() {
+          if (others.length === 0) {
+            yield* setDefault(service.id, account);
+          }
+          yield* announceConnected(service.name, record, at, "");
+        })
+      );
       return record;
     });
 
@@ -336,13 +341,16 @@ export const amazonSignInsLive: Layer.Layer<
       }).pipe(
         Effect.timeout(`${seconds} seconds`),
         Effect.flatMap((registered) =>
-          save(
-            service,
-            account,
-            named,
-            registered,
-            attempt.renew,
-            attempt.startedOn
+          whileSaving(
+            attempt,
+            save(
+              service,
+              account,
+              named,
+              registered,
+              attempt.renew,
+              attempt.startedOn
+            )
           )
         ),
         // A save that crashed (the state worker away) ends the sign-in too, not only its deadline.

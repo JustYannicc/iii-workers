@@ -52,6 +52,7 @@ const draw = (suite: SuiteRow) => {
         },
         onStart: unexpected,
         onStopWaiting: unexpected,
+        openTab: unexpected,
         problem: null,
         renderWay: unexpected,
         suite,

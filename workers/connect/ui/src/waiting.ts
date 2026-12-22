@@ -3,7 +3,7 @@
 // Continue on the row once signed in; when it finishes (an account connected, a key linked, or one left
 // needing a person) connect raises connect::accounts::on-changed with the suite and the account.
 // The page also follows the attempt itself, including failures that raise no account event.
-import type { AccountEvent } from "../../src/contracts.ts";
+import type { AccountEvent, codeSignIn } from "../../src/contracts.ts";
 import type { RedirectConfirmation } from "./redirect-confirmation.ts";
 import type { Action, SignInInput } from "./suites.ts";
 
@@ -44,6 +44,8 @@ export interface McpWait {
 export interface SignInCode {
   readonly code: string;
   readonly link: string;
+  /** What the person does with it there. */
+  readonly use: (typeof codeSignIn.output.Type)["use"];
   /** What the click asked for, to tell whether it connected once connect has forgotten it. */
   readonly asked: SignInInput;
   /** Whether it renews an account that worked at the click, whose status then cannot tell. */

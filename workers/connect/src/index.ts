@@ -26,6 +26,7 @@ import { accountAttemptLive, attemptsLive } from "./attempts.ts";
 import { authGetTokenLive } from "./auth-token.ts";
 import { checksFinishedLive, retryMissedChecks } from "./check-recovery.ts";
 import { recover, recoverKeys } from "./check.ts";
+import { codeSignInLive } from "./code-sign-in.ts";
 import { listConnectionsLive } from "./connections-list.ts";
 import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
 import { consolesChecked } from "./consoles.ts";
@@ -47,11 +48,7 @@ import {
 } from "./declared.ts";
 import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
 import { deviceSignInsLive } from "./device-sign-in.ts";
-import {
-  codeSignInLive,
-  deviceStartLive,
-  deviceStateLive,
-} from "./device-start.ts";
+import { deviceStartLive, deviceStateLive } from "./device-start.ts";
 import { discoveryLive } from "./discovered.ts";
 import {
   engineClientsCreateLive,

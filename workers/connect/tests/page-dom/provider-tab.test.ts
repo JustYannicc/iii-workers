@@ -174,6 +174,7 @@ const click = async (
         createElement(SuiteView, {
           suite: google,
           fallen: false,
+          openTab: unexpected,
           waiting: false,
           undo: undefined,
           problem: null,

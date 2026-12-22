@@ -18,7 +18,9 @@ import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
+  isAmazon,
   isCenter,
+  isPin,
   isStepsDescription,
   listServices,
   registerService,
@@ -512,7 +514,9 @@ const signInWithOf = (service: Service): { readonly sign_in_with?: string } =>
 
 /** Whether Connections shows this sign-in's code on the row (connect::accounts::code-sign-in). */
 const byCodeOf = (service: Service): { readonly sign_in_by_code?: true } =>
-  isCenter(service) ? { sign_in_by_code: true } : {};
+  isCenter(service) || isPin(service) || isAmazon(service)
+    ? { sign_in_by_code: true }
+    : {};
 
 const keyOf = (service: Service, owner: string | undefined) => {
   const { auth } = service;
