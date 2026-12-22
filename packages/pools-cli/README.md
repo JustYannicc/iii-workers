@@ -79,7 +79,7 @@ On success, this command writes an audit record and starts a new enrollment peri
 
 `Enrollment rebaseline refused.` means this attempt left the baseline unchanged. Access may still have recorded a refusal. A timeout or an unexpected setup reply leaves the outcome unknown. Check the Access audit and usage history before trying again. A logout failure is reported separately. Never repeat the command to log out.
 
-`pools admin status`, `pools admin models set`, `pools admin revoke` and `pools admin disconnect` work without a terminal. Each command still opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Use the same origin for every step. If you set `--url`, repeat it for recovery reads and changes, even if you also have a saved login. Check the origin before approving anything. Never approve a sign-in you did not start or share the callback address. Whoever started the sign-in could use that address to finish it. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
+`pools admin status`, `pools admin models set`, `pools admin revoke` and `pools admin disconnect` work without a terminal. Each command still opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Use the same origin for every step. If you set `--url`, repeat it for recovery reads and changes, even if you also have a saved login. Check the origin before approving anything. Never approve a sign-in you did not start or share the callback address. Whoever started the sign-in could use that address to finish it. Use a gateway that supports administrator sign-in and the operation you need. Check the origin and route configuration on HTTP 404. At administrator sign-in completion the CLI accepts a 404 as confirmation that no session was issued only for a timely, unredirected empty reply with `Content-Length: 0` and no `Content-Type`. A 404 never proves the code is unused.
 
 Access needs an authorization endpoint and a public client that accepts `http://127.0.0.1/callback` on a dynamically assigned port with PKCE S256. Use the browser on the machine running the CLI. The CLI listens on IPv4 loopback, validates the returned state and sends the code and verifier to Access once. Never resubmit the code, even if no session was issued. The CLI holds the administrator session in memory for one command and requests logout even on failure. Your saved member session and its keys stay in place. If administrator logout is refused or unconfirmed, check the private audit log. Keep the command's own result and do not repeat it to log out. The administrator session expires after 15 minutes.
 
@@ -97,10 +97,12 @@ If no link came back, Proxy may already have started sign-in. Each new command u
 - `uncertain` — Stop and reconcile the journal with the private audit log.
 - `connected` — Status can't tell which provider account is connected. An older credential may still be active. If you tried to switch accounts, confirm with the account owner or start a new sign-in on the same gateway and check the identity on the provider's consent page.
 - `disconnected` — Start a fresh sign-in on the same gateway.
+- `disconnecting` — Routing stopped. Follow [the disconnect checks](#disconnect-one-account) before signing in.
+- `admin_disconnected` — An administrator disconnected the slot. It stays out until a fresh sign-in.
 
 ### Disconnect one account
 
-Run `pools admin disconnect <account> --url <same-origin>`. A confirmed disconnect stops routing and clears the stored credential. Revoke access at the provider separately.
+Run `pools admin disconnect <account> --url <same-origin>`. The disconnect reply `disconnected` means the credential is absent. The later status for an administrator disconnect is `admin_disconnected`. Revoke access at the provider separately.
 
 The HTTPS entry point must pass the writer's replies through unchanged and must never generate managed error replies itself. The CLI reports no change only for an exact refusal before this attempt could stop routing. An earlier disconnect may still be in effect.
 
