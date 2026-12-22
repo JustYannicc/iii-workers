@@ -6,11 +6,11 @@ Effect workflows (`effect/workflow`) that outlive the worker running them: a `Wo
 
 Pre-1.0, like iii. Each guarantee below is in one of three states.
 
-**Proven on a real engine** (iii 0.27.1), by the scripts in `live/`:
+**Proven on a real engine** (iii 0.27.1 unless noted), by the scripts in `live/`:
 
 - `live/order.ts`: a worker killed with `kill -9` during a durable sleep and again in the middle of an activity; the clock fires on the next process's first sweep, the cut activity runs again, the activity recorded before it does not, a deferred completed by a plain function call completes the run, a second start with the same payload joins the same execution, and every key it wrote is deleted.
 - `live/order.ts --restart-engine`: the engine stopped and started while a run sleeps; the worker reconnects by itself and the run completes. Run only on a throwaway engine.
-- `live/flush.ts`: the engine's state worker and the workflow worker killed at once right after a deferred was completed; with `flush` the completion was there afterwards, without it it was gone (two runs). Run only on a throwaway engine.
+- `live/flush.ts` on iii 0.28.0 with file-backed `state` 0.23.5 and 0.24.2. An order parked in the public journal was approved with flush on. Both workers were killed immediately after the answer. The recorded approval survived and the order completed on restart.
 - `live/measure.ts`: the cost of `flush` and of many execution scopes. Run only on a throwaway engine.
 
 **Proven only in tests** (`pnpm --filter iii-effect-workflow test`, on `iii-effect`'s test layer and its in-memory state worker, no engine): a lost answer at every journal write; state outages shorter and longer than the retries; the stuck rule; wakes that race a parking run, a recording run or a resume; a result that cannot be recorded; a caller waiting while a completion lands; closing the layer while a caller waits or while `execute` is still starting; `interrupt` and `interruptUnsafe`; compensation; child workflows waking their parents; restarts as two layers over one in-memory state; and the number of state calls per step.
@@ -87,7 +87,7 @@ runMain(
 
 ## How it works
 
-The engine is Effect's `WorkflowEngine.makeUnsafe` over a journal of JSON objects. Each execution has a state scope of its own, so a person opens one scope in the console and reads one run; a small attention scope holds what a sweep must look at. Every write is set-if-absent or compare-and-set against the value just read: the first write wins.
+The engine is Effect's `WorkflowEngine.makeUnsafe` over a journal of JSON objects. Each execution has a state scope of its own, read through the owning worker; a small attention scope holds what a sweep must look at. Every write is set-if-absent or compare-and-set against the value just read: the first write wins.
 
 | Scope | Key | Value | Lifetime |
 | --- | --- | --- | --- |
@@ -148,9 +148,11 @@ By design a sleep is late by the downtime plus at most one sweep interval and th
 
 **Why `flush` is on.** Without it, losing an acknowledged write is silent, and for a completed deferred it is final: the completer was told "done" and nothing will ever wake the workflow. One scope per execution keeps a flush small, so it stays on unless you opt out with `flush: false`. What it still costs:
 
-- It claims the private state scope `<scope>.flush` through `state::claim-namespace`, once per worker name, and iii's API cannot undo a claim.
-- A flush writes every changed scope of the state worker, other workers' too, so its latency depends on what they changed since the last save. Measured on an otherwise quiet engine: a journal write took 0.10 ms without flush and 0.33 to 0.34 ms with it (median of 200, two runs); one flushed write right after 2,000 scopes had changed took 229 and 324 ms.
-- It still does not fsync: power loss or an OS crash can lose more.
+- The worker claims each execution scope and the attention scope with `state::claim-namespace` on first use. The list of claims grows with the journal. A claim cannot be released. Read through the owning worker once claimed. Public `state::*` calls, including a journal with `flush: false`, cannot use that scope.
+- The private compare-and-set carries the record and `durable: true` in one call. A retry that finds the record already there also persists its scope. A delete compares the stored value with the one read and swaps it to `null`. State 0.23.5 keeps the null, which the journal skips. State 0.24.2 removes the key.
+- Use file-backed state. Version 0.23.5 writes all changed scopes without fsync. Version 0.24.2 syncs the named scope and directory. The journal requires a durable reply and rejects `volatile: true`. Older releases cannot report an in-memory adapter. Redis persistence depends on the server. The crash test covers process loss only.
+
+**Upgrades and rollback.** Keep the same worker name and base scope. The worker claims existing scopes in place, with the same keys and JSON, and no longer uses the old `<scope>.flush` key. You can switch between the two state versions with this journal. Back up before upgrading the workflow package itself. An older workflow package that reads public scopes cannot read a claimed journal.
 
 ## Stuck runs
 
@@ -180,7 +182,7 @@ One gap the design must close: `swap` receives the expected record, not a versio
 
 ## Limits
 
-- **History is never deleted.** Each execution keeps a scope with its `exec` record plus one key per activity attempt and per deferred (sleeps included): the live proof's order leaves 5 keys. State keeps one file per scope and rewrites a scope only when it changed, so 2,000 executions are 2,000 small files, and `state::get` and `compare-and-set` took the same time with 2,000 execution scopes as with none (medians 0.14 to 0.19 ms and 0.09 to 0.12 ms). A retention job is not built: list the scopes starting with `<scope>/` (`state::list_groups`), read each `exec`, and delete every key of executions completed before a cutoff; a scope whose last key is deleted disappears.
+- **History is never deleted.** Each execution keeps a scope with its `exec` record plus one key per activity attempt and per deferred (sleeps included). State rewrites a whole scope when it changes. Private scopes have no list of keys or release operation.
 - **One owner.** Runs happen in the process that provides the layer. The engine allows one host per function id and one connection per worker name; two workers with different names have different journals. Complete deferreds through a function of the hosting worker: a completion written by another process can race the owner deleting a run row.
 - **Activities are spans, not invocations.** A run is a `workflow <Name>` span with one child span per activity, inside the invocation that started or woke it. Making every activity an invocation of its own would take one registered function per activity, called by the engine, with its own retries and timeout.
 - **Logs inside a run.** Put what a run learns into its activities' results or its journal, not `Effect.log`: see [Where a run shows up](#where-a-run-shows-up-in-the-engine). A run does not have a wide event of its own; `iii-effect`'s sessions could give it one, and this package does not use them yet.
@@ -203,7 +205,9 @@ III_URL=<engine url> OTEL_ENABLED=false node packages/iii-effect-workflow/live/o
 
 `tests/effect-suite/suite.test.ts` is Effect's own `WorkflowEngine` test file (effect@4.2.0, unchanged in 4.2.1, MIT, copied with its licence; `tests/effect-suite/shim.ts` runs it on `@effect/vitest`'s `it` and `describe`) against this engine on the test layer. It is part of the package's `test`, so CI runs it in the shard that tests this package. Its cases were written for an engine that answers within a fixed number of fiber steps, and several of them fail when every journal call is made a few milliseconds slow; its state is in memory and answers at once, and `TEST_STATE_DELAY_MS` does not reach it. 42 of its 49 cases pass; 7 are skipped by name, each with its reason in the shim, because this engine differs by design: a defect with `CaptureDefects` off completes the execution (2 cases), a dying finalizer is recorded as a result rather than making `poll` die, closing the layer runs no compensation, `interruptUnsafe` of a suspended execution is a safe interrupt, suspended runs keep their scopes, and a clock's completion recorded before a replay waits on it preempts nothing. For the suite, `poll` answers none while a run is in flight, as the in-memory engine's does (see [Where it differs](#where-it-differs-from-effects-in-memory-engine)).
 
-The live script runs against any engine with `cron` (`pnpm engine --with cron`), kills its own child worker, completes a deferred with a function call, checks how often each activity ran, and deletes every key it wrote, so every scope it made disappears. Stopped by Ctrl-C or SIGTERM, it and `live/flush.ts` stop the worker they started first (`live/children.ts`), leaving what they wrote. It runs the worker with `flush: false`, because flush claims a namespace iii cannot release; with `III_LIVE_ALLOW_RESIDUE=1` it runs with the default under one fixed worker name. With `--restart-engine` it also stops and starts the engine while a run sleeps; that needs `III_LIVE_RESTARTABLE` equal to `III_URL` and shell commands in `III_LIVE_ENGINE_DOWN` and `III_LIVE_ENGINE_UP`, and must only be pointed at a throwaway engine. `live/flush.ts` proves the `flush` option by killing the engine's state worker, and `live/measure.ts` measures scopes and flush; both claim the same namespace and refuse to run without `III_LIVE_RESTARTABLE` and `III_LIVE_ALLOW_RESIDUE=1`.
+The live script runs on a scratch engine with cron (`pnpm engine --with cron`). It kills its own child worker, completes a deferred and checks how often each activity ran. With flush off it deletes its public keys. With `III_LIVE_ALLOW_RESIDUE=1` it leaves a private journal. With `--restart-engine` it also needs `III_LIVE_RESTARTABLE` equal to `III_URL` and shell commands in `III_LIVE_ENGINE_DOWN` and `III_LIVE_ENGINE_UP`. Use only a throwaway engine.
+
+`live/flush.ts` kills the scratch state worker and leaves a journal. Set `III_LIVE_RESTARTABLE` to the scratch URL and `III_LIVE_ALLOW_RESIDUE=1`. With file-backed state 0.24.2 pass `--scoped` and use a long `save_interval_ms` (for example 600000). An unrelated write just before approval must disappear, proving the periodic save missed the window. Omit `--scoped` on 0.23.5 because its durable writes also save that control. `live/measure.ts` needs the same environment to measure the cost of a write.
 
 ## Files
 
@@ -217,6 +221,6 @@ The live script runs against any engine with `cron` (`pnpm engine --with cron`),
 | `src/wakes.ts` | Completions, clocks, explicit wakes, journal outages inside a run |
 | `src/inflight.ts` | What this process has in flight, and the decisions that must not interleave |
 | `src/serving.ts` | The workflows served here; their callers end interrupted when the layer closes |
-| `src/journal.ts` | The `Journal` interface and the `state` journal: timeouts, retries, flush |
+| `src/journal.ts`, `src/state-access.ts` | The journal, state accessors, scope claims, retries and durability |
 | `src/records.ts` | Record schemas, tables, slots, codecs |
 | `src/sweep.ts` | The sweep function, its cron observer, the clocks' timers |

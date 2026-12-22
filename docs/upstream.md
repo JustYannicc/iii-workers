@@ -413,7 +413,7 @@ A worker built before its manifest version changes can report the previous versi
 
 Status: **pr** to iii-hq/workers (`state`): smallest piece first, `durable` on the public writes using the flush the private compare-and-set already has; per-key files after.
 
-The state worker keeps writes in memory and rewrites each changed scope file every 5 s without fsync (`store.rs:171-181`): a write acknowledged just before a `kill -9` was lost (0.27.1). The one synchronous flush is `durable: true` on a private namespace's compare-and-set, and it rewrites every dirty scope whole. A `durable` flag on the public writes, with files per key or append-only so a flush costs the write and not the scope, would let a workflow journal, a lock or a claim be acknowledged only once it is on disk. `iii-effect-workflow` stands on this. Related: #2232.
+Public state writes wait for the periodic save. A write acknowledged just before a `kill -9` was lost (0.27.1). The private compare-and-set offers `durable: true`. File-backed state 0.23.5 wrote every dirty scope, but [0.24.2](https://github.com/iii-hq/workers/blob/state/v0.24.2/state/README.md#install) documents and syncs the named scope only. `iii-effect-workflow` makes each journal write durable in its own scope. A public durable write would allow the same guarantee without permanent namespace claims.
 
 ### `state`: expiry on a key
 

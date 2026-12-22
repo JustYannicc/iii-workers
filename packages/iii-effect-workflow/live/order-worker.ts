@@ -1,5 +1,5 @@
 // The worker the live proof starts and kills: one order workflow (an activity, a durable sleep,
-// a slow activity, an approval) and three functions to start, approve and read it.
+// a slow activity, an approval) and functions to start, approve and read it.
 //   WORKFLOW_WORKER=<name> WORKFLOW_COUNTS=<file> [WORKFLOW_FLUSH=0] node order-worker.ts
 // Every activity run is appended to WORKFLOW_COUNTS, outside the journal, so it survives kills.
 // Each activity also logs with Effect.log, to show where a run's logs go.
@@ -15,6 +15,8 @@ import {
 import { implement, layer as workerLayer, runMain, serve } from "iii-effect";
 
 import * as IIIWorkflow from "../src/index.ts";
+import { makeStateJournal } from "../src/journal.ts";
+import { slotsOf, tables } from "../src/records.ts";
 import { orderFunctions } from "./order-contracts.ts";
 
 const name = process.env.WORKFLOW_WORKER ?? "signalbox-live-workflow";
@@ -104,6 +106,33 @@ const status = implement(functions.status, ({ executionId }) =>
   )
 );
 
+// Only the owner can read a claimed scope. Check the rows independently of Order.poll.
+const base = `workflow.${name}`;
+const slots = slotsOf(base);
+const journal = implement(functions.journal, ({ executionId }) =>
+  Effect.gen(function* readJournal() {
+    const store = yield* makeStateJournal({
+      base,
+      flush: process.env.WORKFLOW_FLUSH !== "0",
+      retryFor: "5 seconds",
+      timeout: "5 seconds",
+      worker: name,
+    });
+    const approval = yield* store.get(
+      tables.steps,
+      slots.deferred(executionId, "approval")
+    );
+    const clock = yield* store.get(
+      tables.clocks,
+      slots.clock(executionId, "cool-off")
+    );
+    return {
+      approved: Option.isSome(approval),
+      ...(Option.isSome(clock) ? { wakeUp: clock.value.wakeUp } : {}),
+    };
+  }).pipe(Effect.orDie)
+);
+
 // flush stays at its default (on) unless WORKFLOW_FLUSH=0.
 const engine = IIIWorkflow.layer({
   ...(process.env.WORKFLOW_FLUSH === "0" ? { flush: false } : {}),
@@ -118,7 +147,7 @@ const worker = workerLayer({
 });
 
 runMain(
-  serve(start, approve, status).pipe(
+  serve(start, approve, status, journal).pipe(
     Layer.provide(OrderLive),
     Layer.provide(engine),
     Layer.provide(worker)

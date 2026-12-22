@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import type { Answer, Sent } from "connect/testing";
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
-import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -235,28 +234,19 @@ test("a time without its offset, a draft that is gone, and an unknown id are ref
 const SCOPE = "gmail.scheduled";
 
 /** Change a row under the worker's feet, as another process or an earlier run would have. */
-const edit = async (
-  run: ReturnType<typeof scheduler>["run"],
+const edit = (
+  state: ReturnType<typeof scheduler>["state"],
   id: string,
   change: Record<string, unknown>
-) =>
-  await run(
-    call(stateGet, { key: id, scope: SCOPE }).pipe(
-      Effect.flatMap((row) =>
-        call(stateSet, {
-          key: id,
-          scope: SCOPE,
-          value: {
-            ...(typeof row === "object" && row !== null ? row : {}),
-            ...change,
-          },
-        })
-      )
-    )
-  );
+) => {
+  const slot = { key: id, scope: SCOPE };
+  const row = state("state::get", slot)?.value;
+  assert.ok(typeof row === "object" && row !== null);
+  state("state::set", { ...slot, value: { ...row, ...change } });
+};
 
 test("a run replayed after a crash mid-send counts Gmail's 404 as sent, not gone", async () => {
-  const { dispose, run } = scheduler([
+  const { dispose, run, state } = scheduler([
     refused(404, "Requested entity was not found."),
   ]);
   const created = await run(
@@ -268,7 +258,7 @@ test("a run replayed after a crash mid-send counts Gmail's 404 as sent, not gone
   );
   assert.ok(created._tag === "Success");
   // An earlier run asked Gmail once and died before it could record the answer.
-  await edit(run, created.success.id, { send_attempts: 1 });
+  edit(state, created.success.id, { send_attempts: 1 });
   const row = await settled(run, created.success.id);
   assert.equal(row.status, "sent");
   assert.equal(row.send_attempts, 2);
@@ -276,7 +266,9 @@ test("a run replayed after a crash mid-send counts Gmail's 404 as sent, not gone
 });
 
 test("a cancel that comes once the send has begun stops nothing and says so", async () => {
-  const { dispose, run, sent } = scheduler([ok({ id: "m9", threadId: "t9" })]);
+  const { dispose, run, sent, state } = scheduler([
+    ok({ id: "m9", threadId: "t9" }),
+  ]);
   const created = await run(
     call(createScheduled, {
       account: "work",
@@ -285,7 +277,7 @@ test("a cancel that comes once the send has begun stops nothing and says so", as
     })
   );
   assert.ok(created._tag === "Success");
-  await edit(run, created.success.id, { status: "sending" });
+  edit(state, created.success.id, { status: "sending" });
   const cancelled = await run(
     call(cancelScheduled, { id: created.success.id })
   );
@@ -323,7 +315,7 @@ test("a failed send can be dismissed, and leaves the open list", async () => {
 });
 
 test("a send left sending ten minutes after it began may be dismissed; a fresh one may not", async () => {
-  const { dispose, run } = scheduler([]);
+  const { dispose, run, state } = scheduler([]);
   const created = await run(
     call(createScheduled, {
       account: "work",
@@ -333,14 +325,14 @@ test("a send left sending ten minutes after it began may be dismissed; a fresh o
   );
   assert.ok(created._tag === "Success");
   const { id } = created.success;
-  await edit(run, id, {
+  edit(state, id, {
     sending_since: new Date().toISOString(),
     status: "sending",
   });
   const fresh = await run(call(cancelScheduled, { id }));
   assert.ok(fresh._tag === "Success");
   assert.equal(fresh.success.status, "sending");
-  await edit(run, id, {
+  edit(state, id, {
     sending_since: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
   });
   const stale = await run(call(cancelScheduled, { id }));

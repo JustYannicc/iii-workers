@@ -20,6 +20,16 @@ export const orderFunctions = (worker: string) => ({
     input: Schema.Struct({ by: Schema.String, executionId: Schema.String }),
     output: Execution,
   }),
+  journal: defineFunction({
+    description:
+      "Read the recorded approval and clock through the order worker.",
+    id: `${worker}::order::journal`,
+    input: Execution,
+    output: Schema.Struct({
+      approved: Schema.Boolean,
+      wakeUp: Schema.optionalKey(Schema.Finite),
+    }),
+  }),
   start: defineFunction({
     description:
       "Start the order workflow; the same id joins the same execution.",

@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 
 import { wentTo, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import type { Effect } from "effect";
-import { Layer } from "effect";
-import { call } from "iii-effect";
+import { Effect, Layer } from "effect";
+import { call, memoryState } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { withJournalScopes } from "iii-effect-workflow/testing";
 import { test } from "vitest";
 
 import {
@@ -73,7 +73,7 @@ const served = functions.pipe(
       searchLimit: 20,
     })
   ),
-  Layer.provide(workflowLayer({ flush: false, sweep: false, worker: "gmail" })),
+  Layer.provide(workflowLayer({ sweep: false, worker: "gmail" })),
   // withConnect takes functions that cannot fail to start; the workflow engine's start dies instead.
   Layer.orDie
 );
@@ -509,8 +509,13 @@ const cases: readonly Case[] = [
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
+    const state = withJournalScopes(memoryState());
     const { run, sent } = withConnect(served, gmail, {
       service: service.service,
+      intercept: ({ functionId, payload }, proceed) => {
+        const answer = state(functionId, payload);
+        return answer === undefined ? proceed : Effect.succeed(answer.value);
+      },
     });
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);

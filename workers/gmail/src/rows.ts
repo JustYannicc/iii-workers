@@ -4,11 +4,11 @@
 import { randomBytes } from "node:crypto";
 
 import { ServiceUnavailable } from "connect/contracts";
-import { Effect, Schedule, Schema } from "effect";
-import { call } from "iii-effect";
-import type { CallFailed } from "iii-effect/contract";
-import { stateGet, stateList, stateSet, stateSwap } from "iii-effect/state";
+import { Effect, Option, Schedule, Schema } from "effect";
+import { CallFailed } from "iii-effect";
+import { makeStateJournal } from "iii-effect-workflow/journal";
 
+import manifest from "../package.json" with { type: "json" };
 import { InvalidTime } from "./scheduled-contracts.ts";
 
 /** The state worker away is ServiceUnavailable to a caller, like Google away. */
@@ -36,15 +36,30 @@ export const rowsIn = <A extends Row>(
   schema: Schema.Codec<A, unknown>
 ) => {
   const decode = Schema.decodeUnknownOption(schema);
+  // The workflow reads this row to decide whether to act. Saving its clock or
+  // activity does not save this scope, so commit the row before continuing.
+  const journal = makeStateJournal({
+    base: scope,
+    flush: true,
+    retryFor: "5 seconds",
+    timeout: "10 seconds",
+    worker: manifest.name,
+  });
+  const raw = { codec: Schema.toCodecJson(Schema.Unknown) };
+  const slot = (key: string) => ({ key, scope });
   return {
     get: (id: string) =>
-      call(stateGet, { key: id, scope }).pipe(Effect.map(decode)),
+      journal.pipe(
+        Effect.flatMap((store) => store.get(raw, slot(id))),
+        Effect.map(Option.flatMap(decode))
+      ),
     list: (filter: {
       account?: string | undefined;
       open: (row: A) => boolean;
       all?: boolean | undefined;
     }) =>
-      call(stateList, { scope }).pipe(
+      journal.pipe(
+        Effect.flatMap((store) => store.list(raw, scope)),
         Effect.mapError(unavailable),
         Effect.map((values) =>
           values
@@ -61,7 +76,18 @@ export const rowsIn = <A extends Row>(
         )
       ),
     put: (row: A) =>
-      call(stateSet, { key: row.id, scope, value: row }).pipe(Effect.asVoid),
+      Effect.gen(function* putRow() {
+        const store = yield* journal;
+        if (Option.isSome(yield* store.create(raw, slot(row.id), row))) {
+          return yield* new CallFailed({
+            code: "row_exists",
+            functionId: `${manifest.name}::state::compare-and-set`,
+            message: "The schedule id is already in use",
+          });
+        }
+      }),
+    remove: (id: string) =>
+      journal.pipe(Effect.flatMap((store) => store.remove(slot(id)))),
     /**
      * Move a row on by compare-and-set: `decide` sees the row as it is stored and answers the
      * next row, or undefined to leave it. The comparison is against the stored value itself, not
@@ -70,8 +96,9 @@ export const rowsIn = <A extends Row>(
      */
     move: (id: string, decide: (row: A) => A | undefined) =>
       Effect.gen(function* move() {
-        let stored: unknown = yield* call(stateGet, { key: id, scope });
+        const store = yield* journal;
         for (let round = 0; round < MOST_ROUNDS; round += 1) {
+          const stored = Option.getOrUndefined(yield* store.get(raw, slot(id)));
           const row = decode(stored);
           if (row._tag === "None") {
             return { moved: false, row: undefined };
@@ -85,20 +112,9 @@ export const rowsIn = <A extends Row>(
             typeof stored === "object" && stored !== null
               ? { ...stored, ...next }
               : next;
-          const answer = yield* call(stateSwap, {
-            expected: stored,
-            key: id,
-            scope,
-            value,
-          });
-          if (answer.swapped) {
+          if (yield* store.swap(raw, slot(id), stored, value)) {
             return { moved: true, row: next };
           }
-          // An engine that leaves `current` out of a refusal is asked again.
-          stored =
-            answer.current === undefined
-              ? yield* call(stateGet, { key: id, scope })
-              : answer.current;
         }
         // Another writer won every round: nothing here writes that often, so it is a fault.
         return yield* Effect.die(

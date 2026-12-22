@@ -146,7 +146,7 @@ A **browser** route is iii's stock `browser` worker driving Gmail's own page beh
 
 Every function takes `account`, the name of a connected Google account, and uses the default account without it. `gmail::messages::search` and `gmail::labels::list` instead ask every connected account with Gmail on, name the account on each result, and list in `missed` the accounts they could not ask. The settings, send-as, S/MIME, client-side encryption, profile, history and watch functions pass Google's own fields under Google's names.
 
-Scheduled sends and snoozes run on [`iii-effect-workflow`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-workflow): the engine needs iii's `state` and `cron` workers. The wait survives the worker's restart: on a local engine, sends due while the worker was killed (`kill -9`) went out on its first sweep after it came back (the pull request has the run). The automations helper (`iii-effect-flow`, a draft in PR #32) can take the waiting over later; the functions stay as they are.
+Scheduled sends and snoozes run on [`iii-effect-workflow`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-workflow): the engine needs iii's `state` and `cron` workers. The wait survives the worker's restart: on a local engine, sends due while the worker was killed (`kill -9`) went out on its first sweep after it came back (the pull request has the run). Use file-backed state. Gmail claims the existing `gmail.scheduled` and `gmail.snoozed` scopes and saves each row before continuing. The workflow checks these rows when it wakes. Keep the same worker name when upgrading. Older Gmail builds using public state calls cannot read these scopes once claimed.
 
 ```sh
 pnpm --filter connect dev

@@ -4,7 +4,6 @@ import { ServiceUnavailable } from "connect/contracts";
 import { Duration, Effect, Schema } from "effect";
 import { Activity, DurableClock, Workflow } from "effect/workflow";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
-import { stateTake } from "iii-effect/state";
 
 import { modifyThreads } from "./modify-contracts.ts";
 import {
@@ -165,13 +164,19 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
         failure.status >= 400 &&
         failure.status < 500 &&
         failure.status !== 429
-          ? call(stateTake, { key: row.id, scope: SCOPE })
-          : rows.put({
-              ...row,
-              failure: failure._tag,
-              finished_at: new Date().toISOString(),
-              status: "failed",
-            })
+          ? rows.remove(row.id)
+          : rows
+              .move(row.id, (current) =>
+                current.status === "waiting"
+                  ? {
+                      ...current,
+                      failure: failure._tag,
+                      finished_at: new Date().toISOString(),
+                      status: "failed",
+                    }
+                  : undefined
+              )
+              .pipe(Effect.asVoid)
         ).pipe(Effect.ignore)
       )
     );

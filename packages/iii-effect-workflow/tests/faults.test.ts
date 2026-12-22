@@ -10,6 +10,7 @@ import type { MemoryState } from "iii-effect";
 import { stateSwap, stateTake } from "iii-effect/state";
 import { test } from "vitest";
 
+import { withJournalScopes } from "../src/testing.ts";
 import {
   attention,
   boot,
@@ -229,48 +230,48 @@ test("a longer state outage stops the run without a result; a sweep finishes it"
   await worker.close();
 });
 
-test("flush is on by default: it claims a private scope once and flushes after every write", async () => {
+test("the default journal persists each execution and attention write in its own scope", async () => {
   ran.clear();
   const real = memoryState();
-  const calls: StateCall[] = [];
-  const claims: unknown[] = [];
-  let flushes = 0;
-  const recorded = stateWith(real, (seen) => {
-    calls.push(seen);
-    return true;
+  const reserved = withJournalScopes(real);
+  const writes: unknown[] = [];
+  const worker = await boot(OrderLive, {
+    defaults: true,
+    state: (id, payload) => {
+      if (id === `${WORKER}::state::compare-and-set`) {
+        writes.push(payload);
+      }
+      return reserved(id, payload);
+    },
   });
-  const state: MemoryState = (functionId, payload) => {
-    if (functionId === "state::claim-namespace") {
-      claims.push(payload);
-      return { value: { claimed: true } };
-    }
-    if (functionId === `${WORKER}::state::compare-and-set`) {
-      flushes += 1;
-      return { value: { durable: true, swapped: true } };
-    }
-    return recorded(functionId, payload);
-  };
-  const worker = await boot(OrderLive, { defaults: true, state });
-  const executionId = await worker.run(
+  const id = await worker.run(
     Order.execute({ id: "o-flush" }, { discard: true })
   );
-  const writes = () =>
-    calls.filter((call) =>
-      ["compare-and-set", "delete", "set"].includes(call.fn)
-    ).length;
-  // A write's flush follows it, so the last one can still be on its way when the rows are gone.
   await until(
-    "the run to park and its last write to be flushed",
+    "the run to park",
     () =>
-      recordAt(real, execution(executionId), "def/DurableClock/cool-off") !==
-        undefined &&
-      keysIn(real, attention).length === 0 &&
-      flushes >= writes(),
-    () => ({ flushes, writes: writes() })
+      recordAt(real, execution(id), "def/DurableClock/cool-off") !==
+        undefined && keysIn(real, attention).length === 0
   );
-  assert.deepEqual(claims, [
-    { functions_prefix: WORKER, scopes: ["workflow.test.flush"] },
-  ]);
-  assert.equal(flushes, writes());
   await worker.close();
+  assert.ok(writes.every((row) => field(row, "durable") === true));
+  for (const [scope, key] of [
+    [execution(id), "exec"],
+    [execution(id), "act/charge/1"],
+    [execution(id), "def/DurableClock/cool-off"],
+    [attention, `clock/${id}/cool-off`],
+    [attention, `run/${id}`],
+  ]) {
+    assert.ok(
+      writes.some(
+        (row) => field(row, "scope") === scope && field(row, "key") === key
+      ),
+      key
+    );
+  }
+  assert.ok(
+    writes.some(
+      (row) => field(row, "key") === `run/${id}` && field(row, "value") === null
+    )
+  );
 });
