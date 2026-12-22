@@ -52,6 +52,19 @@ Both failures must leave the host lock held against a second launcher. No new co
 
 Rollback starts the original archive with a new task while the upgraded build’s stopped task, both replacement directories and final stop marker remain in place. The old launcher must advance the run sequence and generation, keep the two completed recoveries, make no replacement of its own and drain cleanly. Both rollback readings must show the same account on hold. Check the journal row, stop marker and task plans again before deleting the retired tasks.
 
+## Check Watch shutdown during automatic replacement
+
+Use one fresh hosted VM per mode, with the same two pins as above. The earlier revision must predate the Watch transport cutoff and the later one must include it. Pass one of these modes in place of `--build`.
+
+| Writer exit | Earlier revision | Later revision |
+| --- | --- | --- |
+| 81 | `--build-watch-before-81` | `--build-watch-after-81` |
+| 82 | `--build-watch-before-82` | `--build-watch-after-82` |
+
+Both modes start sampling and poll the notice queue. No receiver is installed. For exit 81 a disposable database policy makes the renewal see no lease while a claim is in COMMIT. Only that Watch backend pauses. The lease must remain locked after the client exits. For exit 82 the fixture delays renewal before it takes the lease lock, then freezes PostgreSQL for 60 seconds while the sender is polling. The writer must exit at its declared watchdog deadline.
+
+The earlier revision must block with `shutdown_unverified` and zero launches. The later one must retire Watch with exit 0 in under nine seconds and replace all six original containers at the next generation. The exercise prints per-service Docker timings and the corresponding host decisions. The supervisor applies its ordinary checks throughout.
+
 ## Check the ordinary Gateway in managed mode
 
 ```sh

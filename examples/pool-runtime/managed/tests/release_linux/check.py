@@ -359,11 +359,14 @@ def main():
         sys.exit("Requires a disposable GitHub-hosted Linux ARM64 runner")
     os.umask(0o077)
     modes = ("--build", "--build-with-grace", "--build-with-restarts", "--build-with-gateway")
-    if len(sys.argv) == 4 and sys.argv[1] in modes and os.geteuid() != 0:
+    watch_modes = {f"--build-watch-{phase}-{code}": f"--host-watch-{phase}-{code}"
+                   for phase in ("before", "after") for code in (81, 82)}
+    if len(sys.argv) == 4 and sys.argv[1] in (*modes, *watch_modes) and os.geteuid() != 0:
         started = time.monotonic()
         host_mode = "--host-restarts" if sys.argv[1] == "--build-with-restarts" else "--host"
         if sys.argv[1] == "--build-with-gateway":
             host_mode = "--host-gateway"
+        host_mode = watch_modes.get(sys.argv[1], host_mode)
         pins = build.revisions(*sys.argv[2:])
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder).resolve()
@@ -391,12 +394,17 @@ def main():
             assert json.loads((Path(isolated) / "control.json").read_bytes())["state"] == "blocked"
             assert control.read_bytes() == original
             print("Both independent hosts remain blocked")
-    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] in ("--host", "--host-restarts", "--host-gateway"))
+    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] in ("--host", "--host-restarts", "--host-gateway", *watch_modes.values()))
                                 or (len(sys.argv) == 4 and sys.argv[1] == "--grace")):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
             assert run("stat", "-f", "-c", "%T", tmp) == "tmpfs"
             if sys.argv[1] == "--grace":
                 exercise_grace(Path(sys.argv[2]), Path(root), Path(tmp))
+            elif sys.argv[1] in watch_modes.values():
+                import watch_stop
+                phase, code = sys.argv[1].split("-")[-2:]
+                watch_stop.exercise(Path(sys.argv[2]), Path(root), Path(tmp), install, node_trust,
+                                    supervise, wait_ready, phase, int(code))
             elif sys.argv[1] == "--host-gateway":
                 import gateway
                 gateway.exercise(Path(sys.argv[2]), Path(root), Path(tmp), install, node_trust, supervise, wait_ready)

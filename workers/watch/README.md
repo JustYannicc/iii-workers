@@ -436,6 +436,8 @@ An unavailable gauge can carry an optional fixed `reason`. The forecast reports 
 
 ## PostgreSQL check
 
+Run `node workers/watch/tests/postgres-write-recovery.ts` on a separate empty disposable instance with the same inputs to check restart behavior after a rollback or a lost commit reply. Each attempt uses a fresh connection. The drill injects the failure before or after a real commit and checks the surviving rows, including the outbox lease and receipt. It never calls the receiver.
+
 Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_TEST_PORT` and `WATCH_TEST_PASSWORD` and the private alias inputs above set for an empty disposable PostgreSQL instance on a random loopback port. The check uses the postgres database and role, creates test tables, exercises concurrent claims, lease loss, private reads and crash recovery, and leaves teardown to the test environment.
 
 For the weekly reminder drill, set `WATCH_TEST_SOCKET` to the absolute Unix socket directory of a separate empty disposable cluster with local access for the postgres role. Run `node workers/watch/tests/postgres-weekly-actions.ts`. It uses synthetic accounts and a local receiver, copies the stopped writer's database to `restored`, and checks takeover, retries, privacy and which actions still apply at delivery. Dispose of the cluster afterwards.
