@@ -1360,6 +1360,46 @@ test("what this page cannot start for an account is said so, with no step the ro
   );
 });
 
+test("what is said holds for an own Allow not given, a row whose first name is unreadable, and a sign-in that cannot start", () => {
+  const allowed = { ...COPIED, on_allow: true } as const;
+  // An Allow the account does not have cannot end.
+  const { one_copy: _one, ...own } = allowed;
+  assert.equal(
+    switching(
+      "sign_in",
+      { Files: allowed, Mail: { ...own, not_allowed_accounts: ["work"] } },
+      ["mail"]
+    ),
+    "Files stops working on this server at once. To use Files with this account, turn it on, then press Review and Allow. Switching back needs a new Allow too."
+  );
+  // The row's first name is one connect may not read: the sign-in goes to the other service.
+  const unreadable = { ...COPIED, kept_unreadable: true } as const;
+  assert.equal(
+    switching(
+      "sign_in",
+      { Files: unreadable, Mail: allowed },
+      ["files", "mail"],
+      {
+        work: { status: "needs_sign_in" },
+      }
+    ),
+    "Mail stops working on this server at once. To use Mail with this account, reconnect it, then press Review and Allow. Switching back needs a new Allow too."
+  );
+  const { home, suite } = acme("sign_in", {
+    Files: { ...unreadable, sign_in_again_accounts: ["home"] },
+    Mail: { ...COPIED, sign_in_again_accounts: ["home"] },
+  });
+  assert.equal(home.again?.input.service, "mail");
+  assert.equal(reconnectPlace(suite, home).onRow, true);
+  // Nothing moves to an account that cannot be signed in here, so nothing is taken away.
+  assert.equal(
+    switching("sign_in", { Files: COPIED, Mail: COPIED }, ["files"], {
+      work: { site_blocked: true, status: "needs_sign_in" },
+    }),
+    undefined
+  );
+});
+
 test("an account whose sign-in ran out goes to a service no other key blocks, and asks about the blocked one after", () => {
   const { home, suite } = acme("sign_in", { Files: BLOCKED, Mail: COPIED });
   assert.equal(home.again?.input.service, "files");
