@@ -38,6 +38,7 @@ import {
   recoverWait,
   shouldAnnounce,
 } from "./web-waits.ts";
+import type { PendingBeforeRead } from "./web-waits.ts";
 
 // What web-sessions' reasons mean to a person, each with the code as connect keeps it. A payment
 // to confirm is about one order, not the account: connect never shows it as a sign-in.
@@ -309,10 +310,7 @@ const finishFailedTabs = (state: WebState, record: AccountRecord) => {
  * confirm is about one order.
  */
 export const applyWebState = Effect.fn("connect.applyWebState")(
-  function* applyWebState(
-    answer: WebState,
-    pending?: ReadonlyMap<string, string>
-  ) {
+  function* applyWebState(answer: WebState, pending?: PendingBeforeRead) {
     const log = yield* EvlogLogger;
     log.set({ connect: { site: answer.site, state: answer.state } });
     if (answer.why === "payment_confirmation" || !isLabel(answer.account)) {
@@ -332,8 +330,9 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       return;
     }
     const state = recoverWait(answer, stored.value, pending);
-    if (older(state, stored.value)) {
-      return yield* finishFailedTabs(state, stored.value);
+    if (state === undefined || older(state, stored.value)) {
+      // A stale read can carry real tab results, but cannot imply a lost tab.
+      return yield* finishFailedTabs(answer, stored.value);
     }
     const id = stored.value.account_id;
     if (state.state === "signing_in") {
