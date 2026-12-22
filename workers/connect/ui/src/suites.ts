@@ -573,15 +573,54 @@ const declaredRowOf = (
 };
 
 /**
+ * An account with the service whose copy no reconnect of its own can free, when there is one:
+ * `waiting` has those that wait on a key kept there, and `has` says which the account has on.
+ */
+const blockedRow = (
+  row: AccountRow,
+  members: readonly ServiceEntry[],
+  waiting: readonly ServiceEntry[],
+  has: (member: ServiceEntry) => boolean
+): AccountRow => {
+  // A name connect may not read that is for this account: the one it is declared for, or the
+  // default's while its switch is pending.
+  const unreadable = members.filter(
+    (member) =>
+      member.declared?.kept_unreadable === true &&
+      (member.declared.copy_account === row.account ||
+        (member.declared.one_copy === true && row.deliveryPending === true))
+  );
+  // A switch that waits for a service to be turned on needs only one whose name is free.
+  const stuck = new Set(unreadable.map((member) => member.name));
+  const needs = row.switchNeeds?.filter((name) => !stuck.has(name));
+  const blocked =
+    waiting[0] ??
+    unreadable.find(has) ??
+    (needs?.length === 0 ? unreadable[0] : undefined);
+  const waits = needs === undefined ? row : { ...row, switchNeeds: needs };
+  return blocked === undefined
+    ? waits
+    : { ...waits, copyBlocked: blocked.name };
+};
+
+/**
  * An account of a declared sign-in with what its copies wait on the person for. Any service of the
  * sign-in the account has on may be the one that waits; `members` has the one the row is drawn
  * from first.
  */
 const waitingRow = (
-  row: AccountRow,
+  drawnRow: AccountRow,
   account: Account | undefined,
   members: readonly ServiceEntry[]
 ): AccountRow => {
+  // Known whatever else the row waits for: turning one of these on asks to replace its key.
+  const kept = members.filter((member) =>
+    (member.declared?.kept_elsewhere_accounts ?? []).includes(drawnRow.account)
+  );
+  const row: AccountRow =
+    kept.length === 0
+      ? drawnRow
+      : { ...drawnRow, keptAt: kept.map((member) => member.id) };
   const on = members.filter(
     (member, index) =>
       member.declared !== undefined &&
@@ -608,13 +647,6 @@ const waitingRow = (
   }
   const [drawn] = members;
   const byKey = drawn?.takes === "key";
-  const kept = members.filter((member) =>
-    (member.declared?.kept_elsewhere_accounts ?? []).includes(row.account)
-  );
-  const waits: Mutable<AccountRow> = { ...row };
-  if (kept.length > 0) {
-    waits.keptAt = kept.map((member) => member.id);
-  }
   // A copy is kept for a service the account has on. One that is off is turned on first, which a
   // key pasted for the service the row is drawn from does by itself.
   const has = (member: ServiceEntry) =>
@@ -631,23 +663,13 @@ const waitingRow = (
     (member) => offers && (byKey ? member === drawn : canConnect(member))
   );
   if (replaceable !== undefined) {
-    if (account !== undefined && row.again !== undefined) {
-      waits.again = againOf(account, replaceable);
-    }
-    return { ...waits, keptElsewhere: true };
+    const again =
+      account === undefined || row.again === undefined
+        ? row.again
+        : againOf(account, replaceable);
+    return { ...row, again, keptElsewhere: true };
   }
-  // One name kept for the default account, which a pending switch cannot take.
-  const unreadable = members.find(
-    (member) =>
-      row.deliveryPending === true &&
-      (has(member) || row.switchNeeds !== undefined) &&
-      member.declared?.one_copy === true &&
-      member.declared.kept_unreadable === true
-  );
-  const blocked = waiting[0] ?? unreadable;
-  return blocked === undefined
-    ? waits
-    : { ...waits, copyBlocked: blocked.name };
+  return blockedRow(row, members, waiting, has);
 };
 
 /**

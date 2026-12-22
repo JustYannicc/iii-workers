@@ -852,3 +852,54 @@ test("a pending switch names only a service its row can turn on", () => {
     /^A key for Files is already kept on this server/u
   );
 });
+
+test("a switch that one free name can finish is not blamed on another that is stuck", () => {
+  const unreadable = { ...COPIED, kept_unreadable: true } as const;
+  for (const [takes, says] of [
+    ["sign_in", /^Turn on Files for this account to finish the switch\./u],
+    ["key", /^Paste this account's key again to turn on Files for it/u],
+  ] as const) {
+    const { home, suite } = acme(takes, { Files: COPIED, Mail: unreadable }, [
+      "notes",
+    ]);
+    assert.match(declaredAccountLine(suite, home) ?? "", says);
+  }
+});
+
+test("turning a service on asks for its key though the account waits for a Review too", () => {
+  for (const waits of [
+    { review_accounts: [{ account: "home" }] },
+    { review_unknown_accounts: ["home"] },
+    { sign_in_again_accounts: ["home"] },
+  ]) {
+    const { suite } = acme(
+      "sign_in",
+      { Files: { ...COPIED, ...waits }, Mail: PER_ACCOUNT },
+      ["files"]
+    );
+    assert.equal(waitsOnKey(suite, "home", "mail"), true);
+    assert.equal(waitsOnKey(suite, "home", "files"), false);
+  }
+});
+
+test("an account never reads as connected while the name declared for it holds a key connect may not read", () => {
+  const named = {
+    copy_account: "work",
+    kept_unreadable: true,
+    kind: "key",
+    owner: "running",
+    readers: "owner",
+  } as const;
+  for (const takes of ["key", "sign_in"] as const) {
+    const { suite } = acme(takes, { Files: COPIED, Mail: named });
+    const work = suite.accounts.find((each) => each.account === "work");
+    assert.ok(work !== undefined);
+    assert.equal(accountLook(suite, work)?.label, "Not in use yet");
+    assert.match(declaredAccountLine(suite, work) ?? "", CANNOT_REPLACE);
+    assert.equal(declaredStanding({ ...suite, accounts: [work] }), "attention");
+    // It says nothing of an account that has that service off.
+    const off = acme("sign_in", { Files: COPIED, Mail: named }, ["files"]);
+    const other = off.suite.accounts.find((each) => each.account === "work");
+    assert.equal(other?.copyBlocked, undefined);
+  }
+});
