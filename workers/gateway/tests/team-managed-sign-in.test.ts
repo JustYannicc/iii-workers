@@ -395,15 +395,48 @@ test.each([12_000, 19_000])(
   }
 );
 
-test("a stored credential whose journal row cannot be written answers 502, never 503", async () => {
+test("a pending sign-in or stored credential whose journal row fails answers 502", async () => {
   const { calls } = await harness({ before: refusing }, async (path) => {
     const stored = await post(path, 10, ADMIN, complete());
     assert.equal(stored.status, 502);
     assert.equal(stored.body, '{"error":"outcome_unknown"}');
     const begun = await post(path, 9, ADMIN, start());
-    assert.equal(begun.status, 503);
+    assert.equal(begun.status, 502);
+    assert.equal(begun.body, '{"error":"outcome_unknown"}');
+    assert.ok(!begun.text.includes(AUTHORIZE));
   });
+  assert.equal(calls.signIn.length, 1);
   assert.equal(calls.complete.length, 1);
+});
+
+test("row 9 withholds the link on audit timeout without starting again", async () => {
+  const { calls, audit, logs } = await harness(
+    {
+      run: () => async (_task, signal) => {
+        await once(signal, "abort");
+        throw new Error(MARKER);
+      },
+    },
+    async (path) => {
+      const answer = await post(path, 9, ADMIN, start(), false);
+      assert.equal(answer.status, 502);
+      assert.equal(answer.body, '{"error":"outcome_unknown"}');
+      assert.ok(!answer.text.includes(AUTHORIZE));
+    }
+  );
+  assert.equal(calls.signIn.length, 1);
+  assert.deepEqual(calls.complete, []);
+  assert.deepEqual(audit, []);
+  assert.ok(!JSON.stringify(logs).includes(AUTHORIZE));
+});
+
+test("row 9 still answers 503 before contacting Proxy when service stops", async () => {
+  const { calls } = await harness({ serving: () => false }, async (path) => {
+    const answer = await post(path, 9, ADMIN, start());
+    assert.equal(answer.status, 503);
+    assert.equal(answer.body, '{"error":"managed_unavailable"}');
+  });
+  assert.deepEqual(calls.signIn, []);
 });
 
 test("an administrator session that ends between start and complete gets 401 at complete; Proxy receives nothing", async () => {

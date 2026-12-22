@@ -122,8 +122,13 @@ export const signInSteps = (
       } catch (error) {
         return journaled(proxyFailure(error instanceof SignInBlockedError));
       }
+      // Proxy already holds the slot even if the audit withholds the link.
       return approvedUrl(url, provider)
-        ? { data: Buffer.from(JSON.stringify({ url })), journal: true }
+        ? {
+            data: Buffer.from(JSON.stringify({ url })),
+            journal: true,
+            applied: true,
+          }
         : journaled(unknown);
     },
   };

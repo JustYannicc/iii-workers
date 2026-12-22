@@ -43,6 +43,8 @@ export const unconfirmed = (route: Route) => {
     revoke:
       "Key revocation unconfirmed. Check pools admin keys --url <same-origin> and the private audit log before deciding whether to try again.",
     set: "Policy change unconfirmed. Read pools admin models --url <same-origin> and check the private audit log before deciding whether to try again.",
+    connect:
+      "Account sign-in may have started. No link was returned. Run pools admin status <account> --url <same-origin>. Wait up to five minutes for the pending sign-in to expire before starting again.",
     finish:
       "Account connection unconfirmed. Run pools admin status <account> --url <same-origin>. Compare the account slot with the private audit log before retrying. Never resubmit the callback.",
     complete:
