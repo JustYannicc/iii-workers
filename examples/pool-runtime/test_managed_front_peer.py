@@ -84,6 +84,10 @@ class ControlPeer(unittest.TestCase):
             return meta.st_dev, meta.st_ino
         with patch.object(listener, "BASE", base), patch.object(listener, "parent", return_value=(1, 2)), \
              patch.object(listener, "entry", side_effect=identity), patch.object(os, "chown"):
+            with patch.object(listener.Listener, "check", side_effect=peer.Unverified()), \
+                 self.assertRaises(peer.Unverified):
+                listener.Listener()
+            self.assertEqual(list(base.iterdir()), [])
             endpoint = listener.Listener()
             self.addCleanup(endpoint.server.close)
             self.assertFalse(endpoint.server.get_inheritable())

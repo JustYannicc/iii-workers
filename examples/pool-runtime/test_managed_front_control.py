@@ -107,6 +107,19 @@ class Commands(unittest.TestCase):
             channel.send("CLOSE", self.now)
         self.assertEqual(channel.phase, "failed")
 
+    def test_partial_ack_cannot_become_a_later_veto_ack(self):
+        for polled, veto in product((True, False), ("PAUSE", "CLOSE")):
+            pair = channel, client = self.channel()
+            self.issue(pair, "OPEN")
+            client.sendall(b"ACK ")
+            if polled:
+                self.assertEqual(channel.poll(), "opening")
+            self.issue(pair, veto)
+            client.sendall(f"{veto} 2\n".encode())
+            with self.subTest(polled=polled, veto=veto), self.assertRaises(Unverified):
+                channel.poll()
+            self.assertEqual(channel.phase, "failed")
+
     def test_pause_invalidates_open_and_resume_until_fresh_permission(self):
         pair = channel, client = self.channel()
         self.issue(pair, "OPEN")
@@ -124,6 +137,28 @@ class Commands(unittest.TestCase):
         client.sendall(b"ACK RESUME 3\n")
         with self.assertRaises(Unverified):
             channel.poll()
+
+    def test_resume_needs_the_complete_ack_within_three_seconds(self):
+        for received in (True, False):
+            pair = channel, client = self.channel()
+            self.issue(pair, "OPEN")
+            self.issue(pair, "PAUSE")
+            client.sendall(b"ACK PAUSE 2\n")
+            self.assertEqual(channel.poll(), "paused")
+            self.issue(pair, "RESUME")
+            self.now += 2.75
+            client.sendall(b"ACK RESUME 3")
+            self.assertEqual(channel.poll(), "resuming")
+            if received:
+                client.sendall(b"\n")
+                self.assertEqual(channel.poll(), "permitted")
+                self.assertEqual(channel.received_at, self.now)
+            else:
+                self.now += 0.25
+                with self.assertRaises(Unverified):
+                    channel.poll()
+                self.assertEqual(channel.phase, "failed")
+                self.assertEqual(client.recv(1), b"")
 
     def test_late_or_missing_veto_and_lost_permission_all_retire(self):
         for verbs in (("OPEN",), ("OPEN", "PAUSE"), ("OPEN", "PAUSE", "CLOSE")):
