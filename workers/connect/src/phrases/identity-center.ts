@@ -12,7 +12,7 @@ export const identityCenterPhrases = {
   "identity-center.not-a-region": "that is not an AWS region",
   "identity-center.portal-answered": "the access portal answered {{answer}}",
   "identity-center.link-not-aws":
-    "AWS's sign-in link is not at an address of AWS's own, so the sign-in was not started",
+    "AWS's sign-in link is not of a form connect knows, so the sign-in was not started",
   "identity-center.code-not-aws":
     "AWS's sign-in code is not one connect can show, so the sign-in was not started",
 } as const satisfies Phrases<"identity-center">;

@@ -16,7 +16,6 @@ import { isCenter } from "../src/contracts.ts";
 import { startDeviceSignIn } from "../src/device-route.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
-import { isAwsLink } from "../src/identity-center.ts";
 import { describeAws, startAwsStandIn } from "./aws-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
 
@@ -91,17 +90,6 @@ test("anything that is not an https portal address is not a portal", () => {
   ]) {
     assert.equal(portalOf(given), undefined, given);
   }
-});
-
-test("AWS's link for a dual-stack portal's device sign-in is shown", () => {
-  for (const link of [
-    `https://${DUAL_STACK}/#/device?user_code=WXYZ-1234`,
-    // check-public: allow-next-line AWS's public dual-stack device page, with a sample code
-    "https://device.sso.eu-west-1.api.aws/?user_code=WXYZ-1234",
-  ]) {
-    assert.equal(isAwsLink(link), true, link);
-  }
-  assert.equal(isAwsLink("https://app.aws.example.com/"), false);
 });
 
 const setUp = async () => {

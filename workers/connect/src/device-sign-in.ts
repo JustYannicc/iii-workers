@@ -107,6 +107,23 @@ export class DeviceSignIns extends Context.Service<
 
 const refused = signInFailed;
 
+/**
+ * Why a sign-in did not start, for the person: what they entered is named only when AWS refused
+ * it or its region could not be reached, and neither value is repeated.
+ */
+const notStarted = (failure: PollFailure): Said => {
+  if (failure._tag === "OAuthRejected") {
+    return say("device-sign-in.not-started");
+  }
+  if (failure.said?.id === "identity-center.not-answered") {
+    return say("device-sign-in.not-reached");
+  }
+  // The rest are a link, a code or an answer connect could not use.
+  return failure.said?.id === "identity-center.answered"
+    ? say("device-sign-in.aws-trouble")
+    : say("device-sign-in.not-recognised");
+};
+
 const codeExpired = (service: CenterService) =>
   say("device-sign-in.expired", { service: nameOf(service) });
 
@@ -370,12 +387,8 @@ export const deviceSignInsLive: Layer.Layer<
             Effect.tapError((failure) =>
               Effect.logWarning(`device sign-in not started: ${failure.reason}`)
             ),
-            Effect.mapError(() =>
-              refused(
-                "service",
-                // Neither the site nor the region is said: only that both were used.
-                say("device-sign-in.not-started")
-              )
+            Effect.mapError((failure) =>
+              refused("service", notStarted(failure))
             )
           );
         const id = crypto.randomUUID();
