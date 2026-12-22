@@ -2469,12 +2469,14 @@ const ClientFunction = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9_-]*(?:::[a-z0-9][a-z0-9_-]*)+$/u)
 );
 
-/** The exact functions a client may call: at least one, at most 256, each once. */
-export const ClientFunctions = Schema.Array(ClientFunction).check(
+/** The exact functions a client may call: at least one, at most 256. */
+const NamedFunctions = Schema.Array(ClientFunction).check(
   Schema.isMinLength(1),
-  Schema.isMaxLength(256),
-  Schema.isUnique()
+  Schema.isMaxLength(256)
 );
+
+/** The same, each named once: what a client of the MCP door is held to. */
+export const ClientFunctions = NamedFunctions.check(Schema.isUnique());
 
 /**
  * One client of the MCP door that may use everything, as connect stores it: the door's fields and
@@ -2730,7 +2732,7 @@ export const engineClientsCreate = defineFunction({
   error: Schema.Union([ServiceUnavailable]),
   id: "connect::engine-clients::create",
   input: Schema.Struct({
-    functions: ClientFunctions,
+    functions: NamedFunctions,
     label: McpClient.fields.label,
   }),
   internal: true,
