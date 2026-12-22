@@ -11,6 +11,7 @@ import { gaugeView } from "./gauge-projection.ts";
 import { gaugePlan } from "./gauge-reuse.ts";
 import type { GaugePlan } from "./gauge-reuse.ts";
 import { openIncidents } from "./incidents.ts";
+import { limitSnapshot } from "./live-limits-source.ts";
 import { monitorReadings } from "./monitor-readings.ts";
 import { boundary, firstClose, minute } from "./page-quarters.ts";
 import { planningEvidence, PlanTimeout } from "./planning-inputs.ts";
@@ -111,6 +112,8 @@ const statusSnapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
       () => new WatchUnavailable({ message: "Provider status unavailable" })
     )
   );
+
+export const readLiveLimits = statusSnapshot(limitSnapshot);
 
 // The admin read keeps the full forecast and incident timestamps.
 export const readStatus = (

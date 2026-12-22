@@ -192,6 +192,7 @@ The internal readiness helper groups the observations into the last 24 completed
 | `watch::runway` | Provider health, paid and healthy counts, first unmet minute, next reset, deficit and unit |
 | `watch::status` | Provider availability and open incidents for the gateway's [team dashboard](#team-dashboard) |
 | `watch::planning-status` | Current planning advice for the administrator’s Models page |
+| `watch::live-limits` | Pooled subscription balances and the next reset for each limit on the administrator dashboard |
 | `watch::claude-weeks` | Grouped weekly limits and resets for the administrator's Models page |
 | `watch::gauges` | [Projected spare capacity](#projected-spare-capacity) for each provider at current enrolment |
 | `watch::forecast` | The planner's capacity forecast for the gateway's dashboard: per provider, the accounts current enrolment needs and what each asked addition of people would need ([capacity forecast](#capacity-forecast)) |
@@ -202,7 +203,7 @@ For Claude simulations, supply the canonical model name and each counter’s opt
 
 ## Permissions
 
-Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::planning-status`, `watch::claude-weeks`, `watch::gauges` and `watch::forecast`.
+Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::planning-status`, `watch::live-limits`, `watch::claude-weeks`, `watch::gauges` and `watch::forecast`.
 
 ## Team dashboard
 
@@ -241,6 +242,14 @@ Only Gateway can read `watch::planning-status {}`. Watch checks the caller befor
 A completed plan can update the advice before the next file write. It cannot extend the sample’s two-minute lifetime. A missing, stale or future sample, an offline Watch or an unconfirmed generation makes the read unavailable. Explicitly disabled sampling clears the advice. After a restart Watch needs a new sample.
 
 An administrator reading `watch/queries` inside the monitor can supply the local planning status reader to `readStatus`. A database-only read omits planning advice because it cannot establish how long this process took. The public Health view never includes this field.
+
+### Administrator view of subscription balances
+
+Only Gateway can read `watch::live-limits {}`. Watch reads verified enrollment, the reserve policy and scheduled captures in one read-only snapshot. It makes no provider request and takes no planning slot. Health is unchanged.
+
+The report averages the remaining shares of measured subscriptions equally, after settled charges. A shared counter counts once across keys and models. A zero counts. Accounts withdrawn by an administrator are excluded. Missing readings reduce coverage. Watch reports five-hour and weekly limits for Claude and Codex, plus the Opus and Sonnet weeks when recorded. Each row has only its earliest reset, rounded down to a minute. A row expires at that minute. The report says whether all measured subscriptions reset together so the page can show the refill without revealing a single subscription’s share of a partial refill.
+
+With at least three people enrolled throughout the current UTC quarter and the preceding two-minute observation period, the latest scheduled reading applies. The capture and its measured observations must be less than two minutes old. With fewer people, Watch uses the single scheduled capture in the minute ending at the last UTC quarter hour. Observations must be fresh at that close. Balances round down to multiples of ten percentage points and stay fixed until the next quarter or reset. Reopening the page cannot select another minute. Missing or unverified enrollment history, an ambiguous closing minute or a failed capture provides no balance.
 
 ### Administrator view of Claude limits
 

@@ -48,6 +48,7 @@ export { Limits } from "./limits-contract.ts";
 export { poolMode } from "./pool-contracts.ts";
 export {
   TeamNotConfigured,
+  teamLiveLimits,
   teamClaudeWeeks,
   teamForecast,
   teamGauges,

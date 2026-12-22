@@ -10,6 +10,7 @@ import type { WideEvent } from "evlog";
 import { claudeWeeks } from "health-contract/claude-weeks-source";
 import { forecast } from "health-contract/forecast";
 import { gauges } from "health-contract/gauge-source";
+import { liveLimits } from "health-contract/live-limits-source";
 import { planningStatus } from "health-contract/planning-status-source";
 import { status } from "health-contract/status";
 import { call, eventText, serve, testLayer } from "iii-effect";
@@ -22,11 +23,13 @@ import { teamClaudeWeeksLive } from "../src/team/panel-claude-weeks.ts";
 import { teamForecastLive } from "../src/team/panel-forecast.ts";
 import { teamGaugesLive } from "../src/team/panel-gauges.ts";
 import { teamHealthLive } from "../src/team/panel-health.ts";
+import { teamLimitsLive } from "../src/team/panel-live-limits.ts";
 import { teamPlanningStatusLive } from "../src/team/panel-planning-status.ts";
 import { teamPoolLive } from "../src/team/panel-pool.ts";
 import { teamToolsLive, toolsSource } from "../src/team/panel-tools.ts";
 import { teamUsageLive, usageSource } from "../src/team/panel-usage.ts";
 import {
+  teamLiveLimits,
   teamClaudeWeeks,
   teamForecast,
   teamGauges,
@@ -47,6 +50,18 @@ const period = {
   teams: [],
 };
 const panels = [
+  {
+    panel: teamLiveLimits,
+    source: liveLimits,
+    input: {},
+    answer: {
+      cadence: "live",
+      asOf: 1,
+      expiresAt: 60_000,
+      reservePercent: 20,
+      rows: [],
+    },
+  },
   {
     panel: teamPlanningStatus,
     source: planningStatus,
@@ -125,6 +140,7 @@ for (const { panel, source, input, answer } of panels) {
       teamGaugesLive,
       teamHealthLive,
       teamPlanningStatusLive,
+      teamLimitsLive,
       teamClaudeWeeksLive,
       teamToolsLive,
       teamUsageLive
@@ -182,6 +198,7 @@ for (const { panel, source, input, answer } of panels) {
   });
 
   if (
+    panel === teamLiveLimits ||
     panel === teamClaudeWeeks ||
     panel === teamPlanningStatus ||
     panel === teamGauges ||
