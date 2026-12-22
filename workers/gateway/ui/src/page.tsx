@@ -125,17 +125,19 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
       ) ?? null
     );
   }, []);
+  const accountsCurrent = AsyncResult.isSuccess(list) && !list.waiting;
   const view = useMemo(
     () =>
       data === null
         ? undefined
         : {
+            accountsCurrent,
             accounts: data.accounts,
             providers: [
               ...new Set(data.accounts.map((account) => account.kind)),
             ].map((id) => ({ id, name: providerName(id) })),
           },
-    [data]
+    [accountsCurrent, data]
   );
   const history = usage.state?.summary;
   const historyProviders = history?.ok === true ? history.value.daily : [];
@@ -206,7 +208,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
             />
           )}
           <SummaryOverview
-            accountsCurrent={AsyncResult.isSuccess(list) && !list.waiting}
+            accountsCurrent={accountsCurrent}
             state={usage.state}
             controls={{ range, by, metric, onRange, onBy, onMetric }}
             shownBy={usage.shownBy}

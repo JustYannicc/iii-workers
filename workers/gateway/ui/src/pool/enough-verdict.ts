@@ -10,6 +10,7 @@ import type { DisplayFormat } from "./moments.ts";
 import type { Result, PoolUsageSummaryResult } from "./pool-types.ts";
 import { formatShare, plural } from "./summary-format.ts";
 import { forecastFor } from "./summary-insights.ts";
+import type { WeeklyShortfall } from "./weekly-shortfall.ts";
 
 // The verdict in each lab's row of "Do we have enough accounts?". It is read from the capacity
 // forecast, the current readings, and the usage forecast's "too little use" rule.
@@ -71,6 +72,7 @@ const horizonDays = (forecast: CapacityForecast, to: number) => {
  */
 export const labVerdict = function labVerdict(input: {
   lab: string;
+  shortfall: WeeklyShortfall;
   /** The lab's product name for the history sentence, e.g. "Claude". */
   name: string;
   weekly: WeeklyFacts | null;
@@ -128,12 +130,20 @@ export const labVerdict = function labVerdict(input: {
     weekly.of > 0 &&
     weekly.left === 0
   ) {
+    const { shortfall } = input;
+    const back =
+      weekly.resetAt === null ? "" : `Back ${whenText(weekly.resetAt)}.`;
+    const mixed = "reason" in shortfall && shortfall.reason === "mixed-plans";
     return {
       chip: "Tight",
       tone: "warn",
       title: "Weekly limit used up.",
       text: withHistory(
-        weekly.resetAt === null ? "" : `Back ${whenText(weekly.resetAt)}.`
+        "count" in shortfall
+          ? `At this week’s pace, about ${plural(shortfall.count, "more account", "more accounts")} until ${whenText(shortfall.until)}.`
+          : [back, mixed && "Plans differ, so no estimate."]
+              .filter(Boolean)
+              .join(" ")
       ),
     };
   }
