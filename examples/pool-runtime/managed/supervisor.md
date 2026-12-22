@@ -141,7 +141,7 @@ This table covers writer exits only. The prelaunch database probe reports its ou
 | 76 | `writer_recovery_refused` | Recovery of the account journal, grants, routing and usage. Preserve the existing stores |
 | 77 | `writer_listener_refused` | Socket availability, permissions and listener startup |
 | 78 | `writer_database_config_refused` | Writer database address |
-| 84 | `task_stop_requested` | The task received a stop while the writer was failing or the wrapper could not save the stop marker. Verify shutdown and the reason for the stop before starting manually |
+| 84 | `task_stop_requested` | The wrapper received a stop and either failed to save the marker or saw writer exit 81 or 82. Keep admission closed and [check the stop result](#stop-result) before a manual start |
 | 130 | `forced_stop` | A second TERM or INT during drain can lose the final writer snapshot. Verify shutdown and reconcile |
 
 In a `writer_exit` event, `writerSequence` identifies the final observation verified against the serving run, generation and container. If it is null, the writer's `firstFault` and `writerStopRequested` are unknown. Even with a verified final observation, an absent fault cannot rule out an interrupted publication. A forced exit can outrun the file. Exit 81 or 82 alone never authorizes a replacement.
@@ -205,6 +205,16 @@ A stalled database can leave the writer waiting for a transaction reply even aft
 | `Pools watchdog exit 83 shutdown_timeout` | Four seconds beyond the configured drain from the first TERM or INT, 94 seconds by default. Renewal continues through a planned drain. |
 
 Exit 81 identifies a writer fault even when cleanup completed before the timer fired. The writer records `stopRequested` independently. The wrapper records a separate [task stop marker](README.md#read-the-writer-with-service-logs-off) for TERM or INT, including a supervisor stop during failure cleanup. With a verified marker write, a clean child exit stays 0, exits 81 and 82 become 84, and exits 83 and 130 keep their meaning. A failed marker write forces exit 84 even after a clean child exit. The wrapper still forwards the stop. A signal sent directly to the writer bypasses the wrapper. Do not restart automatically after a requested stop. A clean stop without a fault exits 0.
+
+#### Stop result
+
+After reaping the writer on a requested stop, the wrapper tries to save `$TASK/pools-health/stop-result.json`. Match `runSequence` and `launchOrdinal` to the stopped launch. This diagnostic never authorizes a restart. On exit 84 check both fields.
+
+- If `markerRecorded` is false, verify the private handoff file, health directory ownership, permissions and free space. A visible marker can still have failed to sync. The wrapper forwarded the stop even if the child exited 0.
+- If `childExit` is 81, check `firstFault` in the writer snapshot for the same generation. For `lease_lost`, check for a competing owner or an expired lease. For `writer_defect` during shutdown, check for a failed lease release or a missing commit reply. Check PostgreSQL and wait for any surviving lease to expire. Never clear it manually.
+- If `childExit` is 82, check database availability and the last confirmed renewal. The freshness timer can fire without publishing a fault.
+
+A missing or mismatched result, a null child status or a missing final snapshot leaves that evidence unknown. Confirm writer death and reconcile outstanding work before starting manually. Never replay requests.
 
 Writer process exit 130 means a second TERM or INT forced the writer to stop mid-drain, even after a fault, so check for requests in flight before starting it again. The final snapshot may be missing. Exit 130 always requires manual reconciliation.
 

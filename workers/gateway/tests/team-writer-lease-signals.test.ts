@@ -19,6 +19,7 @@ test.each([
   "lease_lost",
   "renewal_unconfirmed",
   "writer_defect",
+  "release_unconfirmed",
   "resumed",
 ] as const)(
   "the managed writer reports %s at the fault boundary",
@@ -69,6 +70,17 @@ test.each([
           Fiber.join(service)
         );
         assert.deepEqual(faults, []);
+        if (cause === "release_unconfirmed") {
+          yield* sql`CREATE FUNCTION refuse_release() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'release refused'; END $$`;
+          yield* sql`CREATE CONSTRAINT TRIGGER refuse_release AFTER UPDATE ON pool_leases
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_release()`;
+          yield* Fiber.interrupt(service);
+          assert.equal(owner.isStopped(), true);
+          assert.deepEqual(faults, ["writer_defect"]);
+          assert.deepEqual(atWatchdog, [["writer_defect"]]);
+          return;
+        }
         if (cause === "freshness_expired") {
           yield* elapsed.adjust(25_000);
         } else if (cause === "lease_lost") {
