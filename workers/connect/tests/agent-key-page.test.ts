@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, CurrentInvocation, serve } from "iii-effect";
-import { stateList } from "iii-effect/state";
+import { stateList, stateSwap, stateTake } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -242,6 +242,31 @@ test("a key is taken out again only once its client was not kept or was undone",
     assert.equal(exit.value, became);
     assert.equal(made.secrets.has(NAME), became !== "not_kept", became);
   }
+});
+
+test("a key connect lost track of is answered as one that may work, for good, and stays saved", async () => {
+  // The write and its undo both fail in the state worker, as when it goes away halfway.
+  const made = makeWorld(
+    { allow_logins: [PERSON], public_address: ADDRESS },
+    ({ functionId }, proceed) =>
+      functionId === stateSwap.id || functionId === stateTake.id
+        ? Effect.die(new Error("the state worker is gone"))
+        : proceed
+  );
+  const { close, run } = open(made);
+  onTestFinished(close);
+  const exit = await run(withDoor(post()));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { body, status_code } = exit.value;
+  assert.equal(status_code, 500);
+  const answer = Schema.decodeUnknownSync(
+    Schema.fromJsonString(
+      Schema.Struct({ over: Schema.Literal(true), reason: Schema.String })
+    )
+  )(body);
+  assert.match(answer.reason, /may or may not work/u);
+  assert.ok(!body.includes(KEY));
+  assert.ok([...made.secrets.values()].includes(KEY));
 });
 
 test("a blind request makes no key: the token must be the one this login's page was given, once", async () => {
