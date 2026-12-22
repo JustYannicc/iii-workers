@@ -98,9 +98,9 @@ class TracePolicy(unittest.TestCase):
         archive.parent.mkdir(parents=True)
         archive.write_bytes(b"preserve")
         upgrade.prepare(COLD, self.observer)
-        entry["value"].update(sampling_ratio=0, live_spans=False)
-        entry["value"]["trace_storage"]["enabled"] = False
-        self.assertEqual(json.loads(self.file.read_bytes()), entry)
+        expected = self.document(trace_storage={"enabled": False, "retention_seconds": 300},
+                                 logs_max_count=1700, logs_retention_seconds=170, service_name="local")
+        self.assertEqual(json.loads(self.file.read_bytes()), expected)
         self.assertNotEqual(old.st_ino, self.file.stat().st_ino)
         self.assertEqual((old.st_uid, old.st_mode), (self.file.stat().st_uid, self.file.stat().st_mode))
         upgrade.prepare(REPLACEMENT, self.observer)
@@ -139,6 +139,21 @@ class TracePolicy(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 self.launch.prepare(COLD, self.observer)
             self.assertEqual(self.file.read_bytes(), original)
+
+    def test_refuse_yaml_with_different_numeric_types_at_engine_boot(self):
+        original = self.write(self.document(service_name="0b10"))
+        self.launch.prepare(COLD, self.observer)
+        for field, raw in (("sampling_ratio", "00"), ("logs_sampling_ratio", "01"),
+                           ("service_name", "0b10"), ("service_name", "-0xA")):
+            entry = self.document(**{field: "replace-me"})
+            text = json.dumps(entry).replace('"replace-me"', raw)
+            self.file.write_text(text)
+            with self.subTest(field=field, raw=raw), self.assertRaises(subprocess.CalledProcessError):
+                self.launch.prepare(COLD, self.observer)
+            self.assertEqual(self.file.read_text(), text)
+        self.file.write_bytes(b"%YAML 1.1\n---\n" + original)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.launch.prepare(COLD, self.observer)
 
     def test_wrong_types_and_unavailable_reads_do_not_prove_zero(self):
         config = self.document()
