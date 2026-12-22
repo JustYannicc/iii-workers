@@ -67,11 +67,11 @@ export const listenForChanges = (
           headersTimeout: limits.headersMs,
           requestTimeout: limits.requestMs,
         });
-        let stop = personalDrain(next);
+        let stop: Stop | undefined;
         attach(next, (handler) => {
           stop = handler;
         });
-        const opened = { listen, sockets, stop };
+        const opened = { listen, sockets, stop: stop ?? personalDrain(next) };
         // A CONNECT asks for a tunnel to another host: never relayed.
         next.on("connect", (_req, socket: Duplex) => {
           refuseSocket(socket, "404 Not Found", connectRefusal);
