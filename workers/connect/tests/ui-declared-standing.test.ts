@@ -15,6 +15,8 @@ import {
   declaredLines,
   declaredStanding,
   replacesAt,
+  startReplacing,
+  waitsOnKey,
 } from "../ui/src/declared.ts";
 import type { Standing } from "../ui/src/declared.ts";
 import {
@@ -27,7 +29,13 @@ import { nextStep, rowOffers } from "../ui/src/next-step.ts";
 import { serviceRows } from "../ui/src/service-list.ts";
 import { linkKeyHere, pastedOnce, shown, snapshot } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
-import type { AccountRow, DeclaredRow, SuiteRow } from "../ui/src/suites.ts";
+import type {
+  AccountRow,
+  Action,
+  DeclaredRow,
+  ServiceEntry,
+  SuiteRow,
+} from "../ui/src/suites.ts";
 import { countsOf, servicesLine, tabsOf } from "../ui/src/tally.ts";
 import { keyAccount, service } from "./service-answers.ts";
 
@@ -515,50 +523,99 @@ test("a pending switch says what the person has to do when no check can finish i
   assert.deepEqual(review?.accounts[0]?.review, { url });
 });
 
-test("a key kept elsewhere is replaced for the very service it blocks", () => {
-  const declared = {
-    kind: "key",
-    one_copy: true,
-    owner: "running",
-    readers: "owner",
-  } as const;
-  const files = {
-    ...service("files", "Files", "sign_in"),
-    declared,
-    suite: "acme",
-  };
-  const mail = {
-    ...service("mail", "Mail", "sign_in"),
-    declared,
-    suite: "acme",
-  };
-  const account = {
-    ...keyAccount("acme", "home"),
-    delivery_pending: true as const,
-    services: ["files", "mail"],
-  };
-  const [blocked] = suitesOf(
+const COPIED = {
+  kind: "key",
+  one_copy: true,
+  owner: "running",
+  readers: "owner",
+} as const;
+const BLOCKED = { ...COPIED, kept_elsewhere_accounts: ["home"] };
+/** One sign-in's services, each with a copy of one name, drawn from Files. */
+const acme = (
+  takes: "key" | "sign_in",
+  copied: Readonly<Record<string, ServiceEntry["declared"]>>,
+  services: readonly string[] = ["files", "mail"]
+) => {
+  const [suite] = suitesOf(
+    ["Files", "Mail", "Notes"].map((name): ServiceEntry => {
+      const plain = {
+        ...service(name.toLowerCase(), name, takes),
+        suite: "acme",
+      };
+      const declared = copied[name];
+      return declared === undefined ? plain : { ...plain, declared };
+    }),
     [
-      files,
-      { ...mail, declared: { ...declared, kept_elsewhere_accounts: ["home"] } },
-    ],
-    [account]
+      { ...keyAccount("acme", "home"), delivery_pending: true, services },
+      { ...keyAccount("acme", "work"), default: false, services },
+    ]
   );
-  assert.ok(blocked !== undefined);
-  assert.equal(blocked.accounts[0]?.keptElsewhere, true);
-  assert.equal(blocked.accounts[0]?.again?.input.service, "mail");
-  assert.equal(replacesAt(blocked, "home"), "mail");
+  assert.ok(suite !== undefined);
+  const home = suite.accounts.find((each) => each.account === "home");
+  assert.ok(home !== undefined);
+  return { home, suite };
+};
+const CANNOT_REPLACE =
+  /^A key for Mail is already kept on this server, and this page can't replace it\./u;
+
+test("a sign-in replaces the key kept elsewhere of the very service it blocks, and asks for no other", async () => {
+  const { home, suite } = acme("sign_in", { Files: COPIED, Mail: BLOCKED });
+  assert.equal(home.keptElsewhere, true);
+  assert.equal(home.again?.input.service, "mail");
+  assert.equal(replacesAt(suite, "home"), "mail");
   // Another account of the sign-in still goes to the service the row is drawn from.
-  assert.equal(replacesAt(blocked, "work"), "files");
-  // One this page cannot replace is said so, not promised a retry.
-  const [stuck] = suitesOf(
-    [files, { ...mail, declared: { ...declared, kept_unreadable: true } }],
-    [account]
+  assert.equal(replacesAt(suite, "work"), "files");
+  const asked: string[] = [];
+  const started: Action[] = [];
+  const start = async (action: Action | undefined) => {
+    assert.ok(action !== undefined);
+    await startReplacing(
+      suite,
+      action,
+      true,
+      async () => {
+        asked.push(action.input.service);
+        return await Promise.resolve(true);
+      },
+      async () => await Promise.resolve("consent"),
+      (sent) => {
+        started.push(sent);
+      }
+    );
+  };
+  await start(home.again);
+  await start(home.turnOn.find((each) => each.service === "notes")?.action);
+  assert.deepEqual(asked, ["mail"]);
+  assert.deepEqual(
+    started.map(({ input, replace }) => [input.service, replace]),
+    [
+      ["mail", "consent"],
+      ["notes", undefined],
+    ]
   );
-  const [home] = stuck?.accounts ?? [];
-  assert.ok(stuck !== undefined && home !== undefined);
-  assert.match(
-    declaredAccountLine(stuck, home) ?? "",
-    /^A key for Mail is already kept on this server, and this page can't replace it\./u
-  );
+});
+
+test("a pasted key always goes to the service its row is drawn from, whatever another one's copy waits on", () => {
+  const { home, suite } = acme("key", { Files: COPIED, Mail: BLOCKED });
+  assert.equal(suite.keyHere?.service, "files");
+  assert.equal(home.keptElsewhere, undefined);
+  assert.equal(waitsOnKey(suite, "home"), false);
+  assert.match(declaredAccountLine(suite, home) ?? "", CANNOT_REPLACE);
+  const own = acme("key", { Files: BLOCKED, Mail: COPIED });
+  assert.equal(own.home.keptElsewhere, true);
+  assert.equal(replacesAt(own.suite, "home"), "files");
+});
+
+test("a key kept where a service that is off would go asks for no reconnect", () => {
+  const { home } = acme("sign_in", { Files: BLOCKED, Mail: COPIED }, ["mail"]);
+  assert.equal(home.keptElsewhere, undefined);
+  assert.equal(home.again?.input.service, "mail");
+});
+
+test("a key this page cannot replace is said so, not promised a retry", () => {
+  const { home, suite } = acme("sign_in", {
+    Files: COPIED,
+    Mail: { ...COPIED, kept_unreadable: true },
+  });
+  assert.match(declaredAccountLine(suite, home) ?? "", CANNOT_REPLACE);
 });

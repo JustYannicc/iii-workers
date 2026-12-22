@@ -576,10 +576,7 @@ const waitingRow = (
       (index === 0 || (account?.services ?? []).includes(member.id))
   );
   const namedIn = (
-    list:
-      | "kept_elsewhere_accounts"
-      | "review_unknown_accounts"
-      | "sign_in_again_accounts"
+    list: "review_unknown_accounts" | "sign_in_again_accounts"
   ) =>
     on.find((member) => (member.declared?.[list] ?? []).includes(row.account));
   if (namedIn("sign_in_again_accounts") !== undefined) {
@@ -597,44 +594,34 @@ const waitingRow = (
       review: review.url === undefined ? {} : { url: review.url },
     };
   }
-  const kept = namedIn("kept_elsewhere_accounts");
-  if (kept !== undefined) {
-    // Reconnect replaces the key of the very service it blocks.
+  // A copy is kept for a service the account has on. One that is off is turned on first.
+  const has = (member: ServiceEntry) =>
+    account === undefined || account.services.includes(member.id);
+  const kept = members.filter(
+    (member) =>
+      has(member) &&
+      (member.declared?.kept_elsewhere_accounts ?? []).includes(row.account)
+  );
+  // Reconnect replaces the key of the very service it blocks. A pasted key always goes to the
+  // service the row is drawn from, which says whose it is, so it replaces only that one's.
+  const replaceable = kept.find((member) =>
+    members[0]?.takes === "key" ? member === members[0] : canConnect(member)
+  );
+  if (replaceable !== undefined) {
     const again =
-      account === undefined || row.again === undefined || !canConnect(kept)
+      account === undefined || row.again === undefined
         ? row.again
-        : againOf(account, kept);
+        : againOf(account, replaceable);
     return { ...row, again, keptElsewhere: true };
   }
-  const unreadable = on.find(
-    (member) => member.declared?.kept_unreadable === true
-  );
-  return row.deliveryPending === true && unreadable !== undefined
-    ? { ...row, switchBlocked: unreadable.name }
+  const blocked =
+    kept[0] ??
+    members.find(
+      (member) => has(member) && member.declared?.kept_unreadable === true
+    );
+  return row.deliveryPending === true && blocked !== undefined
+    ? { ...row, switchBlocked: blocked.name }
     : row;
-};
-
-/** A declared row's accounts with what each waits for, and where a key pasted on it goes. */
-const waitingOn = (
-  row: Pick<SuiteRow, "accounts" | "keyHere">,
-  peers: readonly Account[],
-  first: ServiceEntry,
-  own: readonly ServiceEntry[]
-): Pick<SuiteRow, "accounts" | "keyHere"> => {
-  const members = [first, ...own.filter((member) => member !== first)];
-  const accounts = row.accounts.map((account) =>
-    waitingRow(
-      account,
-      peers.find((peer) => peer.account === account.account),
-      members
-    )
-  );
-  // A key's paste goes to the service whose copy another key blocks.
-  const blocked = accounts.find(({ keptElsewhere }) => keptElsewhere === true)
-    ?.again?.input.service;
-  return row.keyHere === undefined || blocked === undefined
-    ? { accounts }
-    : { accounts, keyHere: { ...row.keyHere, service: blocked } };
 };
 
 /**
@@ -730,7 +717,14 @@ export const signInsOf = (
       }
       if (first.declared !== undefined) {
         row.declared = declaredRowOf(first.declared);
-        Object.assign(row, waitingOn(row, peers, first, own));
+        const others = own.filter((member) => member !== first);
+        row.accounts = row.accounts.map((account) =>
+          waitingRow(
+            account,
+            peers.find((peer) => peer.account === account.account),
+            [first, ...others]
+          )
+        );
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
       const site = readiness?.get(id);

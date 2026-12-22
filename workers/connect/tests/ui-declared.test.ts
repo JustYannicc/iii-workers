@@ -333,6 +333,20 @@ test("the page sends replace only when the person said it, and says what a paste
   assert.equal(connected.said, "Notes is connected.");
 });
 
+/** A declared Slack's row: it signs in, and takes no key. */
+const signsIn = (
+  declared: DeclaredRow,
+  accounts: readonly AccountRow[] = []
+): SuiteRow => {
+  const { keyHere: _key, ...drawn } = row(declared, accounts);
+  return {
+    ...drawn,
+    connect: { input: { service: "slack" }, kind: "sign-in" },
+    id: "slack",
+    name: "Slack",
+  };
+};
+
 /** A sign-in click on a declared OAuth row. */
 const SIGN_IN: Action = {
   input: { account: "work", service: "slack" },
@@ -340,7 +354,7 @@ const SIGN_IN: Action = {
 };
 
 test("a sign-in over a key kept elsewhere asks first, carries the yes with it, and starts nothing on a no", async () => {
-  const elsewhere = { ...row({ ...KEY, keptElsewhere: true }), id: "slack" };
+  const elsewhere = signsIn({ ...KEY, keptElsewhere: true });
   const started: Action[] = [];
   const asked: string[] = [];
   const start = (action: Action) => {
@@ -378,7 +392,7 @@ test("a sign-in over a key kept elsewhere asks first, carries the yes with it, a
 });
 
 test("a sign-in that opens a tab of its own starts in the click, unasked: connect's own page asks there", async () => {
-  const elsewhere = { ...row({ ...KEY, keptElsewhere: true }), id: "slack" };
+  const elsewhere = signsIn({ ...KEY, keptElsewhere: true });
   const started: Action[] = [];
   const notAsked: string[] = [];
   const pending = startReplacing(
@@ -421,12 +435,11 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
   const blocked: AccountRow = {
     ...ACCOUNT,
     account: "work",
+    again: again("work"),
     keptElsewhere: true,
   };
   const sibling: AccountRow = { ...ACCOUNT, account: "personal" };
-  // Slack signs in: its row takes no key.
-  const { keyHere: _key, ...signsIn } = row(KEY, [blocked, sibling]);
-  const slackRow: SuiteRow = { ...signsIn, id: "slack", name: "Slack" };
+  const slackRow = signsIn(KEY, [blocked, sibling]);
   assert.deepEqual(accountLook(slackRow, blocked), {
     label: "Not in use yet",
     status: "error",
