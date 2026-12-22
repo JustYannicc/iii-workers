@@ -50,17 +50,22 @@ const HOST = new URL(provider.service.api.base_url).host;
 beforeEach(() => {
   provider.apiCalls.length = 0;
   provider.onRefresh = undefined;
+  provider.revoked = false;
 });
 
-/** Runs once, as the service gets its next API request and before it answers. */
-const whenAsked = (run: () => void) => {
-  const calls = provider.apiCalls;
-  const { push } = calls;
-  calls.push = (...each) => {
-    calls.push = push;
+/** Runs once, as the service next notes something in `list` and before it answers. */
+const once = (list: string[], run: () => void) => {
+  const { push } = list;
+  list.push = (...each) => {
+    list.push = push;
     run();
-    return push.apply(calls, each);
+    return push.apply(list, each);
   };
+};
+
+/** Runs once, as the service gets its next API request. */
+const whenAsked = (run: () => void) => {
+  once(provider.apiCalls, run);
 };
 
 const world = (state = memoryState()) => {
@@ -311,6 +316,199 @@ test("a refused token is renewed once for the same account, and never after its 
     1,
     sent.join(",")
   );
+});
+
+/** Gives `name` to another account whole, its record and its sign-in, as a rename onto it would. */
+const giveName = (
+  state: ReturnType<typeof memoryState>,
+  made: World,
+  name: string,
+  to: AccountRecord
+) => {
+  state(stateSet.id, {
+    key: `${SERVICE}:${name}`,
+    scope: "connect.accounts",
+    value: Schema.encodeSync(AccountRecord)({ ...to, account: name }),
+  });
+  const grant = made.secrets.get(tokenName(SERVICE, to.account));
+  assert.ok(grant !== undefined);
+  made.secrets.set(tokenName(SERVICE, name), grant);
+};
+
+test("the retry never uses the sign-in of an account that took the name, record and all", async () => {
+  const state = memoryState();
+  const { made, run } = world(state);
+  const exit = await run(
+    Effect.gen(function* swapped() {
+      const ids = yield* two;
+      const main = yield* findAccount(SERVICE, "main");
+      const token = decodeGrant(made.secrets.get(tokenName(SERVICE, "other")));
+      provider.expire(Option.getOrThrow(token).access_token);
+      const calls = provider.apiCalls.length;
+      whenAsked(() => {
+        giveName(state, made, "other", main);
+      });
+      const error = yield* Effect.flip(get(exactly(ids.other)));
+      const holder = yield* findAccount(SERVICE, "other");
+      return { error, holder, ids, sent: provider.apiCalls.slice(calls) };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { error, holder, ids, sent } = exit.value;
+  assert.ok(error instanceof ExactAccountRefused, String(error));
+  assert.equal(
+    sent.filter((each) => each.includes("/api/items/")).length,
+    1,
+    sent.join(",")
+  );
+  // The account that has the name now is not marked for the other one's refused sign-in.
+  assert.equal(holder.account_id, ids.main);
+  assert.equal(holder.status, "connected");
+});
+
+/** Asks as `other`, whose token is refused, while its name goes to main's account at `moment`. */
+const refusedWhileTaken = async (moment: "renewal" | "retry") => {
+  const state = memoryState();
+  const { made, run } = world(state);
+  const exit = await run(
+    Effect.gen(function* taken() {
+      const ids = yield* two;
+      const main = yield* findAccount(SERVICE, "main");
+      const token = decodeGrant(made.secrets.get(tokenName(SERVICE, "other")));
+      provider.expire(Option.getOrThrow(token).access_token);
+      const take = () => {
+        giveName(state, made, "other", main);
+      };
+      if (moment === "renewal") {
+        // The service refuses the renewal itself.
+        provider.revoked = true;
+        once(provider.clientIds, take);
+      } else {
+        // It renews, then refuses the new token too.
+        provider.onRefresh = () => {
+          provider.revoked = true;
+          once(provider.apiCalls, take);
+        };
+      }
+      const error = yield* Effect.flip(get(exactly(ids.other)));
+      const holder = yield* findAccount(SERVICE, "other");
+      return { error, holder, ids };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { error, holder, ids } = exit.value;
+  assert.ok(error instanceof ExactAccountRefused, String(error));
+  assert.equal(holder.account_id, ids.main, "the name did not move");
+  assert.equal(holder.status, "connected");
+};
+
+test("the account that has the name now is not marked when the other's renewal is refused", async () => {
+  await refusedWhileTaken("renewal");
+});
+
+test("the account that has the name now is not marked when the other's renewed token is refused", async () => {
+  await refusedWhileTaken("retry");
+});
+
+test("two accounts with one id are neither of them exact", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* doubled() {
+      const ids = yield* two;
+      const other = yield* findAccount(SERVICE, "other");
+      yield* call(stateSet, {
+        key: `${SERVICE}:other`,
+        scope: "connect.accounts",
+        value: Schema.encodeSync(AccountRecord)({
+          ...other,
+          account_id: ids.main,
+        }),
+      });
+      return yield* refusal(get(exactly(ids.main)));
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assertRefused(exit.value, "two accounts with one id");
+});
+
+test("a key's service, a captured answer and a secret one are refused before anything is sent", async () => {
+  const { events, run } = world();
+  const { api } = provider.service;
+  const exit = await run(
+    Effect.gen(function* unheld() {
+      const ids = yield* two;
+      const as = (service: Service, path: string) =>
+        Effect.gen(function* registeredAs() {
+          yield* services.set(SERVICE, service);
+          events.length = 0;
+          const refused = yield* refusal(get(exactly(ids.main), path));
+          return { ...refused, why: JSON.stringify(events) };
+        });
+      const key = yield* as(
+        {
+          ...provider.service,
+          auth: { in: "header", name: "x-api-key", type: "api_key" },
+        },
+        "/api/me"
+      );
+      const captured = yield* as(
+        {
+          ...provider.service,
+          api: {
+            ...api,
+            captures: [{ field: "token", input: "minted", path: "/api/mint" }],
+            inputs: [
+              {
+                fills: [{ path: "/api/body", pointers: ["/minted"] }],
+                kind: "text",
+                label: "A minted token",
+                name: "minted",
+              },
+            ],
+          },
+        },
+        "/api/mint"
+      );
+      const secret = yield* as(
+        {
+          ...provider.service,
+          api: { ...api, secret_answers: ["/api/mint"] },
+        },
+        "/api/mint"
+      );
+      return { captured, key, secret };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { captured, key, secret } = exit.value;
+  assertRefused(key, "a key");
+  assert.ok(key.why.includes("not_exact"), key.why);
+  assertRefused(captured, "a captured answer");
+  assert.ok(captured.why.includes("not_exact"), captured.why);
+  assert.equal(secret.error._tag, "RequestRefused");
+  assert.deepEqual(secret.sent, []);
+});
+
+test("a renewal the store refuses is not recorded under the account's name", async () => {
+  const { events, made, run } = world();
+  const exit = await run(
+    Effect.gen(function* refusedStore() {
+      const ids = yield* two;
+      const token = decodeGrant(made.secrets.get(tokenName(SERVICE, "other")));
+      provider.expire(Option.getOrThrow(token).access_token);
+      events.length = 0;
+      made.storeDown = true;
+      const answer = yield* get(exactly(ids.other));
+      made.storeDown = false;
+      return { answer, recorded: JSON.stringify(events) };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { answer, recorded } = exit.value;
+  assert.equal(answer.status, 200);
+  assert.ok(recorded.includes("held in memory"), recorded);
+  assert.ok(recorded.includes("renewed the"), recorded);
+  assert.ok(!recorded.includes("other"), recorded);
 });
 
 test("a redirect within the service is refused, not followed, and says nothing of where it led", async () => {
@@ -566,11 +764,11 @@ test("connect's stand-in holds a worker to the one account and host it stands in
         .pipe(Effect.orDie)
     )
   );
-  const { run, sent } = withConnect(
-    live,
-    { body: { ok: true }, status: 200 },
-    { account: { account: "named", account_id }, service: provider.service }
-  );
+  let answer = { body: { ok: true }, status: 200 };
+  const { run, sent } = withConnect(live, () => answer, {
+    account: { account: "named", account_id },
+    service: provider.service,
+  });
   const first = await run(call(read, { account: exactly(account_id) }));
   assert.ok(Result.isSuccess(first));
   assert.deepEqual(first.success, { ok: true });
@@ -586,6 +784,18 @@ test("connect's stand-in holds a worker to the one account and host it stands in
     assert.ok(Result.isFailure(await run(call(read, { account: other }))));
   }
   assert.equal(sent.length, 1);
+  answer = { body: { ok: true }, status: 302 };
+  const redirected = await run(
+    call(requestExact, {
+      account: exactly(account_id),
+      path: "/api/me",
+      service: SERVICE,
+    })
+  );
+  assert.ok(
+    Result.isFailure(redirected) &&
+      redirected.failure instanceof ExactAccountRefused
+  );
 });
 
 test("the account is judged again as its credential is read", async () => {
@@ -597,19 +807,27 @@ test("the account is judged again as its credential is read", async () => {
       const record = yield* findAccount(SERVICE, "main");
       // Remembered from here on, so the stored sign-in is not what is judged below.
       yield* credentials.token(provider.service, record, undefined, true);
-      yield* saveAccount({ ...record, site: "elsewhere.example.com" });
-      const named = yield* credentials.token(provider.service, record);
-      const moved = yield* Effect.flip(
+      const refusedNow = Effect.flip(
         credentials.token(provider.service, record, undefined, true)
       );
-      return { moved, named };
+      yield* saveAccount({ ...record, site: "elsewhere.example.com" });
+      const named = yield* credentials.token(provider.service, record);
+      const site = yield* refusedNow;
+      yield* saveAccount({ ...record, region: "eu-west-1" });
+      const region = yield* refusedNow;
+      return { named, region, site };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(exit.value.moved._tag, "SignInRequired");
+  assert.equal(exit.value.site._tag, "SignInRequired");
+  assert.equal(exit.value.region._tag, "SignInRequired");
 });
 
-test("another account's sign-in is never handed out, even when it takes the name as the token is renewed", async () => {
+/**
+ * main's token is asked for again, and between the two times its record is read the name goes to
+ * the other account: with its sign-in, or before that has moved along.
+ */
+const takenWhileRenewing = async (withSignIn: boolean) => {
   const state = memoryState();
   let reads = -1;
   // Set once both accounts are there.
@@ -652,24 +870,39 @@ test("another account's sign-in is never handed out, even when it takes the name
             account: "main",
           }),
         });
-        const taken = made.secrets.get(tokenName(SERVICE, "other"));
-        assert.ok(taken !== undefined);
-        made.secrets.set(tokenName(SERVICE, "main"), taken);
+        if (withSignIn) {
+          const taken = made.secrets.get(tokenName(SERVICE, "other"));
+          assert.ok(taken !== undefined);
+          made.secrets.set(tokenName(SERVICE, "main"), taken);
+        }
       };
       reads = 0;
       const answer = yield* Effect.exit(
         credentials.token(provider.service, main, mine, true)
       );
-      return { answer, theirs };
+      assert.ok(reads >= 2, `the name was read ${reads} times`);
+      reads = -1;
+      const holder = yield* findAccount(SERVICE, "main");
+      return { answer, holder, other, theirs };
     }).pipe(Effect.provide(made.layer))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { answer, theirs } = exit.value;
-  assert.ok(reads >= 2, `the name was read ${reads} times`);
+  return exit.value;
+};
+
+test("another account's sign-in is never handed out, even when it takes the name as the token is renewed", async () => {
+  const { answer, theirs } = await takenWhileRenewing(true);
   assert.ok(
     Exit.isFailure(answer),
     `it handed out ${Exit.isSuccess(answer) && Redacted.value(answer.value) === Redacted.value(theirs) ? "the other account's token" : "a token"}`
   );
+});
+
+test("an account that takes the name as the token is renewed is not marked for the sign-in it lacks", async () => {
+  const { answer, holder, other } = await takenWhileRenewing(false);
+  assert.ok(Exit.isFailure(answer));
+  assert.equal(holder.account_id, other.account_id);
+  assert.equal(holder.status, "connected");
 });
 
 test("only the whole object is an exact account", () => {

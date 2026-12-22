@@ -19,6 +19,7 @@ import {
 
 import {
   keyNeverWorked,
+  sameAccount,
   sameKey,
   linkOf,
   needsSignIn,
@@ -250,7 +251,9 @@ export interface CredentialsShape {
     service: Service,
     record: AccountRecord,
     reason: Said,
-    detail?: Said
+    detail?: Said,
+    /** Only the account itself is marked, never another that has its name by now. */
+    exact?: boolean
   ) => Effect.Effect<string, never, AccountsEnv>;
   /**
    * Forget an account's sign-in. With its account id, only a grant written for that account (or one
@@ -409,8 +412,9 @@ const credentialsOnly: Layer.Layer<
      * service has already replaced the refresh token it came from. A store that will not take
      * it does not fail the call; the grant is kept here and offered again.
      */
-    const persist = (name: string, grant: Grant) =>
-      Effect.gen(function* persistGrant() {
+    const persist = (name: string, grant: Grant, exact?: boolean) => {
+      const heldAs = exact === true ? "" : ` (${name})`;
+      return Effect.gen(function* persistGrant() {
         const value = Redacted.make(encodeGrant(grant));
         const write = Effect.gen(function* overwrite() {
           // A store that cannot be read is written against the value last seen there: the write
@@ -436,7 +440,7 @@ const credentialsOnly: Layer.Layer<
         } else {
           unsaved.set(name, grant);
           yield* Effect.logError(
-            `a renewed sign-in (${name}) is held in memory: the token store kept changing`
+            `a renewed sign-in${heldAs} is held in memory: the token store kept changing`
           );
         }
       }).pipe(
@@ -446,7 +450,7 @@ const credentialsOnly: Layer.Layer<
         }),
         Effect.catchTag("TokenStoreFailed", () =>
           Effect.logError(
-            `a renewed sign-in (${name}) is held in memory: the token store refused it`
+            `a renewed sign-in${heldAs} is held in memory: the token store refused it`
           ).pipe(
             Effect.andThen(
               Effect.sync(() => {
@@ -456,6 +460,7 @@ const credentialsOnly: Layer.Layer<
           )
         )
       );
+    };
 
     // One more offer when the worker stops, unless a newer grant has taken its place.
     yield* Effect.addFinalizer(() =>
@@ -819,7 +824,13 @@ const credentialsOnly: Layer.Layer<
         // A trial says nothing about the account: its record is someone else's to change.
         const url =
           assumed === undefined
-            ? yield* needsSignIn(record, service.name, reason, detail)
+            ? yield* needsSignIn(
+                record,
+                service.name,
+                reason,
+                detail,
+                (current) => exact !== true || sameAccount(current, record)
+              )
             : yield* linkOf(record);
         return yield* signInRequired({
           account: record.account,
@@ -870,7 +881,7 @@ const credentialsOnly: Layer.Layer<
       // written. A different refresh token in the store is someone else's newer sign-in.
       const pending = unsaved.get(name);
       if (pending !== undefined) {
-        yield* persist(name, pending);
+        yield* persist(name, pending, exact);
       }
       const known = remembered.get(name);
       const grant =
@@ -1017,7 +1028,7 @@ const credentialsOnly: Layer.Layer<
         // Save a changed grant even if the same refresh token can still renew it.
         const replaced = renewed.refresh_token !== refreshToken;
         if (replaced || changedScopes !== undefined) {
-          yield* persist(name, renewed);
+          yield* persist(name, renewed, exact);
         }
         cooling.delete(name);
         remembered.set(name, renewed);
@@ -1192,9 +1203,15 @@ const credentialsOnly: Layer.Layer<
           }
           return Option.none<{ readonly ends?: number }>();
         }),
-      broken: (service, record, reason, detail) =>
-        needsSignIn(record, service.name, reason, detail, (current) =>
-          sameKey(current, record)
+      broken: (service, record, reason, detail, exact) =>
+        needsSignIn(
+          record,
+          service.name,
+          reason,
+          detail,
+          (current) =>
+            sameKey(current, record) &&
+            (exact !== true || sameAccount(current, record))
         ).pipe(
           Semaphore.withPermits(
             lockOf(tokenName(record.service, record.account)),

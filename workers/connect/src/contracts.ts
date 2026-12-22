@@ -3969,7 +3969,7 @@ export const request = defineFunction({
  */
 export const requestExact = defineFunction({
   description:
-    "One GET as one exact account, named by its id, to one exact host, following no redirect: sent so, or refused (ExactAccountRefused) before anything goes out. The kit calls it for a worker that passes an ExactAccount. Not for agents.",
+    "One GET as one exact account, named by its id, to one exact host, following no redirect, or a refusal (ExactAccountRefused): never as another account or to another host. Only for a service people sign in to, not one with a key. The kit calls it for a worker that passes an ExactAccount. Not for agents.",
   error: Schema.Union([
     UnknownService,
     ServiceUnavailable,

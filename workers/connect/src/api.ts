@@ -1489,7 +1489,13 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     const reason = key
       ? say("credentials.key-refused", { service: nameOf(service) })
       : say("api.renewed-refused", { service: nameOf(service) });
-    const url = yield* credentials.broken(service, record, reason);
+    const url = yield* credentials.broken(
+      service,
+      record,
+      reason,
+      undefined,
+      exact
+    );
     return yield* signInRequired({
       account: record.account,
       reason,
