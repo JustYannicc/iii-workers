@@ -29,15 +29,25 @@ interface Inventory {
 interface Observation {
   readonly at: number;
   readonly windows: number;
-  readonly fast: boolean;
+  readonly ready: boolean;
+  readonly elapsed: number;
   readonly slow: number;
 }
 
-const isFast = (inventory: Inventory | undefined, timing: PlanTiming) =>
-  inventory?.complete === true &&
-  timing.ready &&
-  timing.elapsed < clear &&
-  !timing.deadline;
+const needsTiming = (windows: number, proven: number) =>
+  windows > proven && forecastLimit(windows) === undefined;
+
+const observation = (
+  at: number,
+  inventory: Inventory | undefined,
+  timing: PlanTiming
+) => ({
+  at,
+  windows: inventory?.windows ?? 0,
+  ready: inventory?.complete === true && timing.ready && !timing.deadline,
+  elapsed: timing.elapsed,
+  slow: !timing.deadline && timing.elapsed >= sustained ? timing.elapsed : 0,
+});
 
 const sizeNote =
   "At this pool size, gauges and forecasts may time out. Run the timing check in Watch's guide on this machine.";
@@ -107,11 +117,20 @@ export const planningPressure = () => {
         storage = false;
       }
     }
-    if (value.windows > proven && forecastLimit(value.windows) === undefined) {
-      oversized = true;
-    } else if (value.complete) {
-      oversized = false;
+    oversized ||= needsTiming(value.windows, proven);
+  };
+
+  const recover = () => {
+    if (samples.length !== history || !samples.every((s) => s.ready)) {
+      return;
     }
+    if (samples.every((s) => s.elapsed < clear)) {
+      trigger = undefined;
+      proven = Math.max(proven, Math.min(...samples.map((s) => s.windows)));
+    }
+    // A single smaller inventory between two oversized ones cannot
+    // retire the sizing note, even if that one plan was fast.
+    oversized = samples.some((s) => needsTiming(s.windows, proven));
   };
 
   const record = (now: number, timing: PlanTiming) => {
@@ -123,17 +142,14 @@ export const planningPressure = () => {
       return;
     }
     samples = samples.filter((sample) => at - sample.at < history);
-    const fast = isFast(current, timing);
-    const windows = current?.windows ?? 0;
+    const sample = observation(at, current, timing);
     current = undefined;
-    const slow =
-      !timing.deadline && timing.elapsed >= sustained ? timing.elapsed : 0;
-    samples.push({ at, windows, fast, slow });
+    samples.push(sample);
     if (timing.deadline) {
       trigger = { at, seconds: "deadline" };
     } else if (
       timing.elapsed >= severe ||
-      (slow > 0 && samples.filter((s) => s.slow > 0).length >= 2)
+      (sample.slow > 0 && samples.filter((s) => s.slow > 0).length >= 2)
     ) {
       trigger = {
         at,
@@ -141,12 +157,8 @@ export const planningPressure = () => {
           Math.min(planBudgetMs, Math.max(...samples.map((s) => s.slow))) / 1000
         ),
       };
-    } else if (samples.length === history && samples.every((s) => s.fast)) {
-      trigger = undefined;
-      proven = Math.max(proven, Math.min(...samples.map((s) => s.windows)));
-      if (windows <= proven) {
-        oversized = false;
-      }
+    } else {
+      recover();
     }
   };
 
