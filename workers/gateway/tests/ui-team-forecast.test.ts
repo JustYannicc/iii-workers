@@ -207,7 +207,10 @@ test("the panel asks for current enrolment alone, or with the people added", asy
   await eight.settled();
   assert.deepEqual(
     [...none.host.calls, ...eight.host.calls].map((entry) => entry.payload),
-    [{ teamSizes: [] }, { teamSizes: [8] }]
+    [
+      { singleAddition: true, teamSizes: [] },
+      { singleAddition: true, teamSizes: [8] },
+    ]
   );
 });
 

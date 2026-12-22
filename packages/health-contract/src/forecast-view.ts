@@ -4,7 +4,7 @@
 // can reach iii see it, and all of them are administrators.
 import * as Schema from "effect/Schema";
 
-export const AdditionLimit = Schema.Literals([8, 20]);
+export const AdditionLimit = Schema.Literals([8, 20, 35, 50]);
 export const maxStageSize = 1000;
 export class ForecastAdditionLimit extends Schema.TaggedError<ForecastAdditionLimit>()(
   "ForecastAdditionLimit",
@@ -22,6 +22,8 @@ const time = Schema.NullOr(Schema.Int);
  * enrolment plus 8, then plus 20. Ascending and distinct.
  */
 export const ForecastInput = Schema.Struct({
+  // Only clients that understand the wider single-stage limits request them.
+  singleAddition: Schema.optionalKey(Schema.Literal(true)),
   teamSizes: Schema.Array(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxStageSize }))
   ).check(

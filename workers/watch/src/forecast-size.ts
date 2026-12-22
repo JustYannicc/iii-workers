@@ -10,14 +10,19 @@ import { WatchUnavailable } from "./failure.ts";
 import { verifyReading } from "./stored-reading.ts";
 
 const sizes = [
-  // Two cores, 2 GiB, 36 days: +20 took up to 15.41 s, or 15.60 s in two stages.
-  { windows: 68, maxAdded: 20 },
-  // At 94 windows +8 took up to 14.38 s and the first gauges took 14.78 s.
-  { windows: 94, maxAdded: 8 },
+  // Two cores, 2 GiB, 36 days. +50 took 13.494 s at 68 windows and
+  // 13.915 s on 30 weekly routes. Two stages totaling 20 took 15.60 s.
+  { windows: 68, cumulative: 20, single: 50 },
+  // At 94 windows +35 took up to 14.247 s, +36 15.465 s and +50 18.279 s.
+  { windows: 94, cumulative: 8, single: 35 },
 ] as const;
 
+// The cumulative limit also identifies the tier checked again in the snapshot.
 export const forecastLimit = (windows: number) =>
-  sizes.find((size) => windows <= size.windows)?.maxAdded;
+  sizes.find((size) => windows <= size.windows)?.cumulative;
+
+export const singleLimit = (tier: ReturnType<typeof forecastLimit>) =>
+  sizes.find((size) => size.cumulative === tier)?.single ?? tier;
 
 // A legacy capture pays storage cost per route. For sizing, apply the
 // writer's identity rule across models of the same provider account.

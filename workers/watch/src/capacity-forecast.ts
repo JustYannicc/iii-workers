@@ -15,10 +15,12 @@ import {
   ForecastReason,
   maxStageSize,
 } from "health-contract/forecast-view";
-import type { AdditionLimit, Forecast } from "health-contract/forecast-view";
+import type { Forecast } from "health-contract/forecast-view";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
 
 import type { WatchUnavailable } from "./failure.ts";
+import { singleLimit } from "./forecast-size.ts";
+import type { forecastLimit } from "./forecast-size.ts";
 import { readSlot } from "./read-slot.ts";
 import type { Projection } from "./report.ts";
 
@@ -122,20 +124,18 @@ export const forecastLive = <R = never, Size = never>(
   read: ReadForecast<R> | undefined,
   deadline: Duration.Input = DEADLINE,
   slot = readSlot(),
-  size?: Effect.Effect<
-    typeof AdditionLimit.Type | undefined,
-    WatchUnavailable,
-    Size
-  >
+  size?: Effect.Effect<ReturnType<typeof forecastLimit>, WatchUnavailable, Size>
 ) => {
-  const once = (teamSizes: readonly number[]) =>
+  const once = (teamSizes: readonly number[], singleAddition = false) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
         return yield* unavailable();
       }
-      const maxAdded = size
+      const tier = size
         ? yield* size.pipe(Effect.mapError(unavailable))
         : undefined;
+      const maxAdded =
+        singleAddition && teamSizes.length <= 1 ? singleLimit(tier) : tier;
       if (
         maxAdded !== undefined &&
         teamSizes.reduce((total, added) => total + added, 0) > maxAdded
@@ -148,7 +148,10 @@ export const forecastLive = <R = never, Size = never>(
       const maximum = maxAdded ?? maxStageSize;
       const answer = yield* slot.page(
         Effect.suspend(() =>
-          read({ teamSizes, ...(size && { admittedMax: maximum }) })
+          read({
+            teamSizes,
+            ...(size && { admittedMax: tier ?? maxStageSize }),
+          })
         ).pipe(Effect.flatMap(published), Effect.mapError(unavailable)),
         new ForecastBusy({
           message: "A capacity forecast is already being read",
@@ -158,7 +161,7 @@ export const forecastLive = <R = never, Size = never>(
         ? ({ ...answer, maxAdded: maximum } satisfies Forecast)
         : answer;
     });
-  return implement(forecast, ({ teamSizes }) =>
+  return implement(forecast, ({ teamSizes, singleAddition }) =>
     Effect.gen(function* readForPage() {
       const allowed = yield* callerIs((worker) => worker === "gateway");
       if (!allowed) {
@@ -166,7 +169,7 @@ export const forecastLive = <R = never, Size = never>(
           message: "watch::forecast answers the gateway only",
         });
       }
-      return yield* once(teamSizes).pipe(
+      return yield* once(teamSizes, singleAddition).pipe(
         Effect.timeoutOrElse({
           duration: deadline,
           orElse: () => Effect.fail(unavailable()),
