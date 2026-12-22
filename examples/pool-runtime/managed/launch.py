@@ -37,7 +37,7 @@ def writer_seconds(drain_ms):
 class Task:
     def __init__(self, driver, stopping, *, front_factory=None):
         self.front_factory = front_factory
-        self.front = None
+        self.decisions = None
         self.driver = driver
         self.stopping = stopping
         self.started = set()
@@ -136,13 +136,9 @@ class Task:
         self.stage = "serving"
         self.progress.enter("serving", "task_ready", generation=self.token)
         if self.front_factory is not None and not self.stopping.is_set():
-            # Construction performs no I/O. Only the worker can create a front.
-            try:
-                self.front = self.front_factory(self.driver, self.token, self.stopping)
-                self.front.start()
-            except Exception:
-                print("Gateway front unavailable. Check front startup.", file=sys.stderr, flush=True)
-        serving = Serving(self.driver, self.stopping, self.token, front=self.front) if self.driver.pause_enabled else None
+            from managed.front_dispatch import Dispatch
+            self.decisions = Dispatch(self.front_factory, self.driver, self.token, self.stopping)
+        serving = Serving(self.driver, self.stopping, self.token, decisions=self.decisions) if self.driver.pause_enabled else None
         while not self.stopping.is_set():
             self.stopping.wait(2)
             if self.stopping.is_set():
@@ -158,8 +154,8 @@ class Task:
                     if not self.proof.retry_readiness(serving, writer):
                         raise
                     self.proof = None
-                    if self.front and not self.stopping.is_set():
-                        self.front.resume(self.token)
+                    if self.decisions and not self.stopping.is_set():
+                        self.decisions.resume(self.token)
                 if self.health and not self.stopping.is_set():
                     self.health.verified()
                 continue
@@ -172,8 +168,8 @@ class Task:
 
     def shutdown(self, writer):
         deadline = self.stopping.begin()
-        if self.front:
-            self.front.withdraw()
+        if self.decisions:
+            self.decisions.withdraw()
         if self.proof and self.proof.wait_started is not None:
             # The wait precedes Watch drain. Charge it to the writer only.
             start = self.proof.wait_started
@@ -267,15 +263,12 @@ def supervise(driver, stopping, drain_ms=90_000, *, front_factory=None):
         writer_started = "pools" in task.started
         if task.health and not task.proof and not success and task.stage == "serving" and not stopping.requested:
             task.proof = ShutdownProof(driver, stopping, task.token)
-        clean = task.shutdown(writer)
-        if task.proof:
-            driver.death = task.proof.finish(clean)
-        if task.front:
-            # Keep the core proof intact. Never run Compose cleanup or
-            # advance to a successor on uncertain front removal.
-            try:
-                task.front.join()
-            except Exception:
+        try:
+            clean = task.shutdown(writer)
+            if task.proof:
+                driver.death = task.proof.finish(clean)
+        finally:
+            if task.decisions and not task.decisions.finished():
                 driver.release_blocked = True
                 success = False
                 print("Gateway front cleanup unverified. Preserve task volumes.", file=sys.stderr)

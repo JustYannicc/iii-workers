@@ -235,6 +235,11 @@ def build(work, pins, *, offline_backend):
         for number, pin in enumerate(pins, 1):
             print("Building release", number, "from", pin)
             source = export_source(work, number, pin)
+            # Compare the transition introducing optional front hooks. Later releases
+            # can change operator messages independently.
+            if number == 2 and not (work / "source-1/examples/pool-runtime/managed/front_dispatch.py").exists():
+                import default_launch
+                default_launch.compare(work)
             proxy_dir = work / f"proxy-{number}"
             go = executor.submit(proxy, source, proxy_dir)
             base = executor.submit(runtime, work, number)

@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from managed import front_retire, launch, restart_stop
+from managed.front_dispatch import Dispatch
 from managed.front_lifecycle import Member
 from managed.front_peer import Unverified
 from managed.supervision import Terminal
@@ -27,9 +28,10 @@ class Retirement(unittest.TestCase):
         result = launch.supervise(driver, driver.stopping, front_factory=lambda *_: front)
         self.assertEqual(result, 1)
         self.assertTrue(driver.release_blocked)
-        self.assertEqual(driver.trace[-10:], [
-            "front start", "front withdraw", "closed", "stop watch", "stop pools",
-            "stop ledger", "stop access", "stop engine", "stop proxy", "front join",
+        self.assertEqual([step for step in driver.trace if step.startswith("front")],
+                         ["front start", "front withdraw", "front join"])
+        self.assertEqual([step for step in driver.trace if not step.startswith("front")][-7:], [
+            "closed", "stop watch", "stop pools", "stop ledger", "stop access", "stop engine", "stop proxy",
         ])
 
     def test_kill_uses_absolute_term_clock_even_after_dispatch_delay(self):
@@ -69,7 +71,7 @@ class Retirement(unittest.TestCase):
     def overlap(self, watch_ok, allowance):
         ops = Operations(self)
         front = ops.front
-        gateway_waiting, writer_finished, killed = Event(), Event()
+        gateway_waiting, writer_finished, killed = Event(), Event(), Event()
         self.addCleanup(writer_finished.set)
         ops.kill = lambda ident, deadline: killed.set()
         def wait_for_kill(name):
@@ -78,14 +80,13 @@ class Retirement(unittest.TestCase):
                 if not killed.wait(4) or not writer_finished.wait(4):
                     raise TimeoutError
         ops.on_event = wait_for_kill
-        front.start()
-        ops.command(b"OPEN 1\n")
-        self.assertTrue(ops.serving.wait(4))
         driver = Driver()
         driver.health = None
         driver.stop = Mock()
         task = launch.Task(driver, driver.stopping)
-        task.front = front
+        task.decisions = Dispatch(lambda *_: front, driver, 4, ops.stopping)
+        ops.command(b"OPEN 1\n")
+        self.assertTrue(ops.serving.wait(4))
         task.started = {"watch", "pools", "ledger", "access", "engine", "proxy"}
         proof = task.proof = Mock(wait_started=None, confirmed_at=None)
         proof.observe.side_effect = lambda end, seconds: writer_finished.set()
@@ -103,7 +104,7 @@ class Retirement(unittest.TestCase):
         # Trigger escalation immediately without consuming any of the core clock.
         with patch.object(launch, "WATCH_SECONDS", allowance), patch.object(front_retire, "DRAIN", 0):
             self.assertEqual(task.shutdown(96), watch_ok)
-        front.join()
+        self.assertTrue(task.decisions.finished())
         self.assertTrue(killed.is_set())
         self.assertEqual(driver.budgets["watch"], (allowance, driver.stopping.deadline - 96
                                                  - launch.CLIENT_SECONDS - launch.COMPOSE_SECONDS))
@@ -139,10 +140,10 @@ class Retirement(unittest.TestCase):
                         task = launch.Task(case.driver, case.stopping)
                         task.proof = case.proof
                         task.started = {"pools", "watch"}
-                        task.front = Mock()
+                        task.decisions = Mock()
                         def watch(name, seconds, deadline):
-                            task.front.withdraw.assert_called_once()
-                            task.front.join.assert_not_called()
+                            task.decisions.withdraw.assert_called_once()
+                            task.decisions.join.assert_not_called()
                             case.states["watch"] = "exited 0 false 0 0"
                             return drained
                         case.driver.stop.side_effect = watch
