@@ -31,6 +31,12 @@ change("usage.mjs", '      const slot = request.headers["chatgpt-account-id"];',
         let body = "";
         request.on("data", (part) => {body += part;});
         request.on("end", () => {
+          if (body.includes("providerprobeone")) {
+            writeFileSync(state + "/observed-refusal", "ok");
+            response.writeHead(429, {"Retry-After": "1", "Content-Type": "application/json"});
+            response.end(JSON.stringify({error: {message: "refusalprobeone"}}));
+            return;
+          }
           if (!body.includes("promptprobeone")) return response.writeHead(400).end();
           const done = {type: "response.completed", response: {
             id: "resp_outputprobeone", object: "response", model: "gpt-5", status: "completed",
@@ -49,13 +55,17 @@ const turn = await post("/v1/responses", {
   model: "gpt-5", input: "promptprobeone", stream: false
 }, issued.body.key).catch(() => ({status: 0}));
 const finishedAt = Date.now();
+const refusal = await post("/v1/responses", {
+  model: "gpt-5", input: "providerprobeone", stream: false
+}, issued.body.key).catch(() => ({status: 0}));
+const refusedAt = Date.now();
 const rejected = await post("/v1/responses", {
   model: "gpt-5", input: "promptprobetwo", stream: false
 }, "sk-memberkeyprobeone").catch(() => ({status: 0}));
 process.stdout.write(JSON.stringify({
   ok: true, adminAt, modelAt, finishedAt, deniedAt: Date.now(),
   modelStatus: turn.status, completed: turn.body?.status === "completed",
-  rejected: rejected.status, length: issued.body.key.length,
+  refusedAt, provider: refusal.status, rejected: rejected.status, length: issued.body.key.length,
   digest: createHash("sha256").update(issued.body.key).digest("hex")
 }));''')
 change("routes.py", '    if result != "MANAGED_ROUTE_PROOF_PASS identity administrator socket":',
@@ -89,6 +99,6 @@ if (process.argv.includes("--probe-call")) {
     const result = await call(id, payload).then(() => false, () => true);
     if (!result) throw new Error("expected a refusal");
   }
-  await caller.shutdown();
+  await caller.shutdown?.();
   process.exit(0);
 } else if (process.argv.includes("--egress")) {''')

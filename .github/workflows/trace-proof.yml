@@ -2,7 +2,7 @@ name: Managed trace measurements
 on:
   pull_request:
     paths:
-      - ".github/trace-proof/**"
+      - "examples/pool-runtime/trace-proof/**"
       - ".github/workflows/trace-proof.yml"
 permissions:
   contents: read
@@ -43,9 +43,9 @@ jobs:
         run: |
           set -euo pipefail
           base=8feaf02b7d16f07063aef31728e22c80fdb7f705
-          git diff --exit-code "$base" HEAD -- examples workers packages scripts
+          git diff --exit-code "$base" HEAD -- examples/pool-runtime/managed examples/cliproxy workers packages scripts
           mkdir -p build/observations
-          python3 -IBS .github/trace-proof/prepare.py "$PROFILE"
+          python3 -IBS examples/pool-runtime/trace-proof/prepare.py "$PROFILE"
           python3 -IBSu examples/pool-runtime/managed/tests/build/check.py --build-with-restarts "$base" "$(git rev-parse HEAD)"
           if pgrep -x postgres >/dev/null; then exit 1; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

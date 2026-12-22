@@ -17,11 +17,12 @@ observe = importlib.import_module("observe")
 
 PROFILE = Path(__file__).with_name("profile").read_text()
 OUTPUT = Path.cwd() / "build/observations"
-CERT = Path.cwd() / ".github/trace-proof/recipient.pem"
+CERT = Path.cwd() / "examples/pool-runtime/trace-proof/recipient.pem"
 ENTRY = "iii-observability"
 QUERY = {"include_internal": True, "search_all_spans": True, "include_events": True,
          "sort_order": "desc", "limit": 500}
 MARKERS = {"prompt": "promptprobeone", "output": "resp_outputprobeone", "person": "proof-member",
+           "provider": "providerprobeone", "refused": "refusalprobeone",
            "account": "slotprobe", "invalidKey": "memberkeyprobeone", "caller": "callerprobeone",
            "failure": "errorprobeone", "model": "gpt-5", "cli": "iii-cli:call", "deniedPrompt": "promptprobetwo",
            "declared": "invalid_range", "payload": "iii.payload.json", "proof": "admin.proof"}
@@ -183,7 +184,7 @@ def exercise(project, phase, cluster, routes):
     try:
         config = call(engine, "configuration::get", {"id": ENTRY})["value"]
         record["config"] = config
-        record["registered"] = call(engine, "engine::workers::list")
+        record["registered"] = [r.get("name") for r in call(engine, "engine::workers::list")["workers"]]
         record["startView"] = call(engine, "engine::traces::spans", {**QUERY, "limit": 3})
         anchor = OUTPUT / "prior.json"
         if phase != "grace" and anchor.exists():
@@ -195,7 +196,11 @@ def exercise(project, phase, cluster, routes):
         report = routes() if routes else None
         record["routes"] = report
         if report:
-            record["modelSeen"] = (mounts["/run/pool/state"] / "observed-turn").exists()
+            for name in ("turn", "refusal"):
+                marker = mounts["/run/pool/state"] / ("observed-" + name)
+                record[name] = marker.exists() and marker.stat().st_mtime_ns >= record["start"]
+            print("Reached synthetic provider", record["turn"], "refusal sent", record["refusal"],
+                  "refusal HTTP", report["provider"])
             print("Synthetic model HTTP", report["modelStatus"], "completed", report["completed"],
                   "denied HTTP", report["rejected"], "admin passed")
         record["failedAt"] = time.time_ns()
