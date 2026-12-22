@@ -10,7 +10,11 @@ import { loopback } from "./request-budget-socket.ts";
 
 const parameters = {
   type: "object",
-  properties: { query: { type: "string" } },
+  properties: {
+    query: { type: "string" },
+    session_id: { type: "string" },
+    thread_id: { type: "string" },
+  },
 };
 const fn = {
   type: "function",
@@ -130,37 +134,59 @@ test("developer input can supply the same local namespaces as top-level tools", 
   }
 });
 
-test("the socket forwards the checked developer declarations for one debit", async ({
+test("local declarations, a tool result and a full transcript each spend one request", async ({
   onTestFinished,
 }) => {
-  const a = allowance(1);
+  const a = allowance(3);
   onTestFinished(a.close);
   const f = fixture(a.store);
   const server = await loopback(f);
   onTestFinished(server.close);
   const client = await server.connect();
-  const fields = {
-    ...response,
-    model: first.model,
-    input: [additional, prompt],
+  const fields = { ...response, model: first.model };
+  const call = {
+    type: "custom_tool_call",
+    name: custom.name,
+    call_id: "one",
+    input: "item",
   };
-  const checked = JSON.stringify(fields);
+  const result = {
+    type: "custom_tool_call_output",
+    call_id: "one",
+    output: "done",
+  };
+  const initial = { ...fields, input: [additional, prompt] };
+  const continuation = {
+    ...fields,
+    previous_response_id: "prior",
+    input: [result],
+  };
+  const transcript = {
+    ...fields,
+    input: [additional, prompt, call, result, prompt],
+  };
+  const send = async (request: typeof Schema.JsonObject.Type) =>
+    await client.exchange(Buffer.from(JSON.stringify(request, null, 2)));
   const remote = { ...namespace, tools: [{ type: "web_search" }] };
-  const hosted = JSON.stringify({
+  const hosted = {
     ...fields,
     input: [{ ...additional, tools: [remote] }, prompt],
-  });
-  assert.equal(await client.exchange(Buffer.from(hosted)), "denied");
+  };
+  assert.equal(await send(hosted), "denied");
   assert.deepEqual(a.debits(), []);
-  assert.equal(await client.exchange(Buffer.from(checked)), "forwarded");
-  assert.equal(await client.exchange(Buffer.from(checked)), "exhausted");
+  assert.equal(await send(initial), "forwarded");
+  assert.equal(await send(continuation), "forwarded");
+  assert.equal(await send(transcript), "forwarded");
+  assert.equal(await send(initial), "exhausted");
   assert.deepEqual(
     f.sent.map(({ request }) => request.body),
-    [checked]
+    [initial, continuation, transcript].map((request) =>
+      JSON.stringify(request)
+    )
   );
   assert.deepEqual(
     a.debits().map(({ kind }) => kind),
-    ["generate"]
+    ["generate", "generate", "generate"]
   );
 });
 
@@ -184,6 +210,8 @@ test("only a leading developer item can supply additional local namespaces", () 
   }
   for (const tool of [
     { type: "web_search" },
+    { type: "mcp" },
+    { type: "code_interpreter" },
     { ...fn, type: "unknown" },
     { ...fn, extra: true },
     { ...custom, format: { ...custom.format, extra: true } },
