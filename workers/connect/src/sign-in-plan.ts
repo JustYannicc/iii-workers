@@ -152,7 +152,13 @@ const describeTab = (
       ])
     )
     .digest("hex");
-  return { ...review, confirm };
+  const confirmed = { ...review, confirm };
+  return app === undefined
+    ? { ...confirmed, registration: null }
+    : {
+        ...confirmed,
+        registration: { id: app.client_id, ref: app.client_ref },
+      };
 };
 
 /** The first click can confirm a fixed destination shown on the row. Listing does no discovery. */

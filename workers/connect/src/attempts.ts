@@ -32,13 +32,13 @@ interface Entry {
 export interface Progress {
   readonly id: string;
   readonly done: (account: string) => Effect.Effect<void>;
-  readonly failed: (reason: Said) => Effect.Effect<void>;
+  readonly failed: (reason: Said, redirectUri?: string) => Effect.Effect<void>;
 }
 
-const failure = (service: string, reason: Said): Entry["status"] => ({
+const failure = (service: string, reason: Said) => ({
   reason: { key: sayingOf(reason).id, text: reason.text },
   service,
-  state: "failed",
+  state: "failed" as const,
 });
 
 const finish = (entry: Entry, status: Entry["status"], at: number) => {
@@ -85,7 +85,14 @@ const progress = (id: string, entry: Entry): Progress => {
   return {
     id,
     done: (account) => end({ account, service, state: "done" }),
-    failed: (reason) => end(failure(service, reason)),
+    failed: (reason, redirectUri) => {
+      const status = failure(service, reason);
+      return end(
+        redirectUri === undefined
+          ? status
+          : { ...status, redirect_uri: redirectUri }
+      );
+    },
   };
 };
 

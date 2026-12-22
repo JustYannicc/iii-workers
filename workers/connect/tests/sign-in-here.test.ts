@@ -13,7 +13,7 @@ import { CurrentInvocation, implement, serve, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { services, signsInAt } from "../src/accounts.ts";
+import { PublicUrl, services, signsInAt } from "../src/accounts.ts";
 import {
   browserCanStart,
   browserSessions,
@@ -36,6 +36,7 @@ import {
   SESSION_HEADER,
   signInHereLive,
 } from "../src/sign-in-here.ts";
+import { signInTabLive } from "../src/sign-in-tab.ts";
 import { expectEnded, expectWaiting } from "./attempt-checks.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { WorldOptions } from "./harness.ts";
@@ -208,7 +209,9 @@ const work = Effect.gen(function* work() {
 
 test("sign-in-here opens the selected OAuth client instead of the default", async () => {
   const seen = browser();
-  const { close, run } = open(makeWorld(CONFIGURED));
+  const { close, run } = open(
+    makeWorld({ ...CONFIGURED, public_address: HUB })
+  );
   const exit = await run(
     Effect.gen(function* selected() {
       yield* services.set(tasks.id, tasks);
@@ -222,10 +225,29 @@ test("sign-in-here opens the selected OAuth client instead of the default", asyn
         name: "Second",
         suite: tasks.id,
       });
-      return yield* signInHereLive.handler({
+      const input = {
         account: "work",
         client_ref: other.client_ref,
         service: tasks.id,
+      };
+      const review = yield* signInTabLive.handler(input);
+      assert.ok("confirm" in review);
+      assert.deepEqual(review.registration, {
+        id: "second",
+        ref: other.client_ref,
+      });
+      const stale = yield* signInHereLive
+        .handler({
+          account: "work",
+          service: tasks.id,
+          confirm: review.confirm,
+        })
+        .pipe(Effect.flip);
+      assert.equal(stale._tag, "SignInFailed");
+      assert.equal(seen.started.length, 0);
+      return yield* signInHereLive.handler({
+        ...input,
+        confirm: review.confirm,
       });
     }).pipe(Effect.provide(browserAs(seen)))
   );
@@ -669,11 +691,15 @@ test("a start that is given up answers a waiting callback at once and forgets th
 const endsWith = async (
   expected: Parameters<typeof expectEnded>[2],
   change: (back: Record<string, string>) => Record<string, string>,
-  next_public_url = ""
+  afterStart = HUB
 ) => {
   const seen = browser();
   const { close, run } = open(
-    makeWorld({ ...CONFIGURED, public_address: HUB, next_public_url })
+    makeWorld({
+      ...CONFIGURED,
+      public_address: HUB,
+      next_public_url: afterStart,
+    })
   );
   provider.person = { email: "ada@example.com", id: "u-1" };
   const exit = await run(
@@ -689,7 +715,12 @@ const endsWith = async (
       assert.ok(asked !== undefined);
       const back = change(provider.consent(asked.url));
       assert.notEqual(started.attempt, back.state);
-      const page = yield* cameBack(back, "tab-1");
+      const page = yield* cameBack(back, "tab-1").pipe(
+        Effect.provideService(PublicUrl, {
+          get: Effect.succeed(afterStart),
+          tailnet: Effect.succeed(""),
+        })
+      );
       const account = yield* work;
       const result = yield* expectEnded(started.attempt, tasks.id, expected);
       if (result.state === "failed") {
@@ -713,7 +744,10 @@ const endsWith = async (
 
 test("a redirect mismatch shows the active callback and none of the provider's words", async () => {
   const { account, page, seen } = await endsWith(
-    { key: "sign-in.redirect-mismatch" },
+    {
+      key: "sign-in.redirect-mismatch",
+      redirect_uri: `${HUB}/connect/callback`,
+    },
     ({ state }) => ({
       error: "redirect_uri_mismatch",
       error_description: PLANTED,
@@ -722,20 +756,23 @@ test("a redirect mismatch shows the active callback and none of the provider's w
   );
   assert.equal(page.status_code, 400);
   assert.equal(account, undefined);
-  assert.match(page.body, /Add this address/u);
+  assert.equal(seen.ended[0]?.redirect_mismatch, true);
+  assert.match(page.body, /This sign-in sent/u);
   assert.ok(page.body.includes(`${HUB}/connect/callback`));
   assert.ok(!JSON.stringify([page, seen.ended]).includes(PLANTED));
 });
 
-test("a mismatch during a move asks for the designated callback and waits for the switch", async () => {
+test("a mismatch after a switch names only the callback sent before the switch", async () => {
   const { page } = await endsWith(
-    { key: "sign-in.redirect-mismatch" },
+    {
+      key: "sign-in.redirect-mismatch",
+      redirect_uri: `${HUB}/connect/callback`,
+    },
     ({ state }) => ({ error: "redirect_uri_mismatch", state: state ?? "" }),
     "https://new.example.com"
   );
-  assert.ok(page.body.includes("https://new.example.com/connect/callback"));
-  assert.ok(!page.body.includes(`${HUB}/connect/callback`));
-  assert.match(page.body, /Wait until Connect switches/u);
+  assert.ok(!page.body.includes("https://new.example.com/connect/callback"));
+  assert.ok(page.body.includes(`${HUB}/connect/callback`));
 });
 
 test("only a validated error code can trigger the redirect instructions", async () => {

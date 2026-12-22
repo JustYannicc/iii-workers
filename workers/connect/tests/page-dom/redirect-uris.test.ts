@@ -134,21 +134,19 @@ test("a move distinguishes the active, planned and recorded callbacks without cl
   );
   assert.deepEqual(
     [...row.querySelectorAll("dt")].map((term) => term.textContent),
-    ["After the move", "Now", "Sign-in address at setup"]
+    ["Now", "After the move", "Sign-in address at setup"]
   );
   assert.match(row.textContent, /no edit is needed/u);
   assert.match(row.textContent, /sign-in address has since changed/u);
-  assert.match(row.textContent, /Sign-ins still use a different address/u);
-  assert.doesNotMatch(
-    row.textContent,
-    /add both|add the address shown under Now/iu
-  );
-  assert.equal(row.querySelector("code")?.textContent, NEXT);
+  assert.match(row.textContent, /Sign-in sends this exact address/u);
+  assert.match(row.textContent, /Not in use yet/u);
+  assert.equal(row.querySelector("code")?.textContent, NOW);
+  await copy(row, "Now", NOW);
   assert.equal([...row.querySelectorAll("code")].at(-1)?.textContent, OLD);
   await copy(row, "After the move", NEXT);
   assert.equal(row.querySelector("details")?.open, false);
   assert.equal(row.querySelector("details button"), null);
-  assert.equal(row.querySelector("details")?.textContent.includes(NOW), true);
+  assert.equal(row.querySelector("details")?.textContent.includes(NOW), false);
 });
 
 test("a service supplies its own directions, with a fallback for a missing description", () => {

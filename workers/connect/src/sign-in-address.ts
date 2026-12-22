@@ -8,7 +8,7 @@ const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
  */
 export const signInAddress = (
   url: string,
-  consoleHost: string
+  consoleHost: string | undefined
 ): URL | { readonly why: string } => {
   if (!URL.canParse(url)) {
     return {
@@ -26,7 +26,7 @@ export const signInAddress = (
       why: "connect gave a sign-in link that is not https. Set public_url in connect's settings to the https address a browser reaches the engine's http worker at.",
     };
   }
-  if (loopback && !LOOPBACK.has(consoleHost)) {
+  if (loopback && consoleHost !== undefined && !LOOPBACK.has(consoleHost)) {
     return {
       why: "connect's sign-in links point at the engine's own machine, which this browser cannot reach. Set public_url in connect's settings to the address a browser reaches the engine's http worker at.",
     };

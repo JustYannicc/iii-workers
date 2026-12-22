@@ -100,8 +100,8 @@ import {
   agentsForPage,
   servicesForPage,
 } from "./page-lists.ts";
-import { openProvider } from "./provider-tab.ts";
-import type { ConfirmProvider } from "./provider-tab.ts";
+import { openProvider, reviewProvider } from "./provider-tab.ts";
+import type { ConfirmProvider, ProviderCheck } from "./provider-tab.ts";
 import {
   openSignIn,
   openSignInHere,
@@ -446,6 +446,11 @@ const accountEvents = consoleRuntime.atom((get) =>
 
 const currentWaits = Atom.make(noWaits);
 
+// Per console registry and suite. No account, callback or client ID goes to browser storage.
+const registrations = Atom.family((_suite: string) =>
+  Atom.make(() => new Map<string, string>()).pipe(Atom.keepAlive)
+);
+
 /**
  * Sign-ins started here and not yet finished. Set it with a WaitAction (waiting.ts); connect's
  * account events end the waits they finish, and what they end is said out loud.
@@ -637,6 +642,10 @@ const signInEndings = consoleRuntime.atom((get) =>
   events(signInEnded).pipe(
     Stream.runForEach((ended) =>
       Effect.sync(() => {
+        // The private attempt read names the refused callback. Keep following it.
+        if (ended.redirect_mismatch === true) {
+          return;
+        }
         const suite = ended.service;
         if (get.once(hereTabs)[suite] === ended.tab) {
           const wait = get
@@ -698,7 +707,11 @@ const followAttempt = Atom.family((attempt: string) =>
           if (wait.inBrowser !== undefined) {
             get.set(waitState, { type: "continued", wait });
           }
-          const message = attemptWords(answer.reason.key, name);
+          const message =
+            answer.reason.key === "sign-in.redirect-mismatch" &&
+            answer.redirect_uri !== undefined
+              ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
+              : attemptWords(answer.reason.key, name);
           get.set(problems, { ...get.once(problems), [suite]: message });
           if (get.once(hereTabs)[suite] !== undefined) {
             get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
@@ -709,6 +722,10 @@ const followAttempt = Atom.family((attempt: string) =>
           );
         }
         if (answer.state === "done") {
+          if (wait.registration !== undefined) {
+            const { client, callback } = wait.registration;
+            get.once(registrations(suite)).set(client, callback);
+          }
           const who = whoIn(get.once(snapshot), suite, answer.account);
           get.refresh(snapshot);
           get.set(
@@ -764,7 +781,9 @@ interface HereOpened {
 const signInHerePanel = (
   suite: SuiteRow,
   input: SignInHereInput,
-  panels: Panels | undefined
+  clicked: Action,
+  panels: Panels | undefined,
+  provider: ProviderCheck | undefined
 ) =>
   Effect.gen(function* signInHere() {
     const registry = yield* AtomRegistry;
@@ -782,7 +801,22 @@ const signInHerePanel = (
     };
     const answer = yield* Effect.tryPromise({
       catch: (error) => (error instanceof SaidHere ? error.message : GENERIC),
-      try: async () => await openSignInHere(input, api, panels),
+      try: async () => {
+        if (provider === undefined) {
+          if (suite.providerTab === true) {
+            throw new SaidHere({ message: GENERIC });
+          }
+          return await openSignInHere(input, api, panels);
+        }
+        const review = await reviewProvider(clicked, provider);
+        return review === undefined
+          ? undefined
+          : await openSignInHere(
+              { ...input, confirm: review.confirm },
+              api,
+              panels
+            );
+      },
     }).pipe(Effect.result);
     const refused = (message: string) => {
       registry.set(waitState, { suite: suite.id, type: "stop" });
@@ -805,15 +839,21 @@ const signInHerePanel = (
       refused(answer.failure);
       return Option.none<HereOpened>();
     }
+    if (answer.success === undefined) {
+      registry.set(waitState, { suite: suite.id, type: "stop" });
+      return Option.none<HereOpened>();
+    }
     if (answer.success.outcome === "elsewhere") {
       refused(notHereWords(answer.success.why) ?? GENERIC);
       return Option.none<HereOpened>();
     }
+    clicked.onClientUsed?.();
     const { account, attempt, expires_at: expiresAt, tab } = answer.success;
     registry.set(hereTabs, { ...registry.get(hereTabs), [suite.id]: tab });
     registry.set(waitState, {
       account,
       attempt,
+      registration: provider?.pending,
       suite: suite.id,
       type: "name",
     });
@@ -948,10 +988,29 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
               inBrowser?.private === true
             )
           : undefined;
+      const engine = yield* Effect.context<IIIWorker>();
+      const provider: ProviderCheck | undefined =
+        suite.providerTab === true && confirm !== undefined
+          ? {
+              confirm,
+              registered: registry.get(registrations(suite.id)),
+              ask: async (input) =>
+                await Effect.runPromiseWith(engine)(
+                  inWords(
+                    call(signInTab, input, { timeout: SIGN_IN_TIMEOUT }),
+                    suite.name
+                  )
+                ),
+            }
+          : undefined;
       if (here !== undefined) {
-        const opened = yield* signInHerePanel(suite, here, panels).pipe(
-          Effect.ensuring(done)
-        );
+        const opened = yield* signInHerePanel(
+          suite,
+          here,
+          clicked,
+          panels,
+          provider
+        ).pipe(Effect.ensuring(done));
         if (Option.isSome(opened)) {
           // Waits on its own, so the click is done once the tab opened.
           yield* expireAfter(
@@ -965,7 +1024,6 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       }
       // The tab opens in the confirmation click for a registered app, or the original
       // click for an external link. Neither flow keeps the authorization URL in an atom.
-      const engine = yield* Effect.context<IIIWorker>();
       const links: SignInLinks = {
         signIn: async (input) =>
           await Effect.runPromiseWith(engine)(
@@ -985,21 +1043,10 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
             throw new SaidHere({ message: NO_TAB });
           }
           if (suite.providerTab === true) {
-            if (confirm === undefined) {
+            if (provider === undefined) {
               throw new SaidHere({ message: GENERIC });
             }
-            return await openProvider(
-              clicked,
-              browser,
-              confirm,
-              async (input) =>
-                await Effect.runPromiseWith(engine)(
-                  inWords(
-                    call(signInTab, input, { timeout: SIGN_IN_TIMEOUT }),
-                    suite.name
-                  )
-                )
-            );
+            return await openProvider(clicked, browser, provider);
           }
           return await openSignIn(clicked, links, browser);
         },
@@ -1017,10 +1064,12 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
               registry.set(waitState, { suite: suite.id, type: "stop" });
               return;
             }
+            clicked.onClientUsed?.();
             const { account, attempt } = started;
             registry.set(waitState, {
               account,
               attempt,
+              registration: provider?.pending,
               suite: suite.id,
               type: "name",
             });

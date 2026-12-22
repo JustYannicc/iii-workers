@@ -151,10 +151,7 @@ test("two clients keep their own accounts and callback history, with setup instr
   };
   assert.equal(container.querySelector("details button"), null);
   await checkCopy("Copy the planned redirect address", planned);
-  assert.equal(
-    container.querySelector('[aria-label="Copy the redirect address"]'),
-    null
-  );
+  await checkCopy("Copy the redirect address", now);
   act(() => {
     button("Add another client").click();
   });

@@ -406,7 +406,8 @@ export const signInHereLive = implement(signInHereFn, (input) =>
         input.again === true,
         // The person's yes on the row, a consent for this account's copy, used now.
         yield* consented(service, account, input.replace),
-        input.client_ref
+        input.client_ref,
+        input.confirm
       )
       .pipe(Effect.provideService(BegunOnPage, true));
     // Known before the browser answers, so a callback that comes first still finds its tab.

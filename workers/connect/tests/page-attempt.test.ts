@@ -86,6 +86,20 @@ test("a tab can fail without an account event, and a read failure leaves the fal
   assert.equal(attemptWords("unknown.failure", "AWS"), GENERIC);
 });
 
+test("the mismatch on the row names the attempted callback without repeating provider text", async () => {
+  const sent = "https://before.example.com:8443/connect/callback";
+  const { registry, start, settled } = page(() => ({
+    ...failed,
+    reason: { key: "sign-in.redirect-mismatch", text: "never show this" },
+    redirect_uri: sent,
+  }));
+  start("first");
+  await settled();
+  const message = registry.get(problems).aws ?? "";
+  assert.ok(message.includes(sent));
+  assert.ok(!message.includes("never show this"));
+});
+
 test("a blocked sign-in points to the tab without repeating the attempt's text", async () => {
   const { registry, start, settled } = page(() => ({
     ...failed,

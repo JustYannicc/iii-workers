@@ -41,6 +41,7 @@ const click = async (
   ordinary = true
 ) => {
   const prompts: string[] = [];
+  let allow = accepted;
   const visits: string[] = [];
   const tabs: { closed: boolean; opener: unknown }[] = [];
   const browser: Opener = {
@@ -77,6 +78,7 @@ const click = async (
         callback,
         account: "main",
         client: "Office",
+        registration: { ref: "workref", id: "work-app" },
         confirm: "reviewed",
         service: "gmail",
         moves: [
@@ -109,6 +111,10 @@ const click = async (
             address,
             callback,
             client,
+            registration: {
+              ref: client === "Office" ? "workref" : "legacy",
+              id: "work-app",
+            },
             confirm: client,
             moves: [],
             services: ["Gmail"],
@@ -118,6 +124,9 @@ const click = async (
   const primary = {
     ...app,
     accounts_bound: [],
+    client_id: "work-app",
+    redirect_uri: callback,
+    next_redirect_uri: "https://later.example.com/connect/callback",
     first_sign_ins: first("Google"),
   };
   const office = {
@@ -149,9 +158,9 @@ const click = async (
     title: string;
     description?: unknown;
   }) => {
-    assert.equal(tabs.length, 0);
+    assert.equal(tabs.length, accepted ? prompts.length / 2 : 0);
     prompts.push(title, String(description));
-    return await Promise.resolve(accepted);
+    return await Promise.resolve(allow);
   };
   act(() => {
     root.render(
@@ -224,8 +233,10 @@ const click = async (
       AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
     );
   });
+  assert.ok(!prompts.join(" ").includes("later.example.com"));
   if (ordinary) {
-    assert.deepEqual(prompts, []);
+    assert.ok(prompts.join(" ").includes(callback));
+    assert.ok(prompts.join(" ").includes("work-app"));
   } else {
     assert.match(
       prompts.join(" "),
@@ -240,6 +251,47 @@ const click = async (
   return {
     visits,
     tabs,
+    prompts,
+    afterCancel: async () => {
+      const picker = container.querySelector<HTMLElement>('[role="combobox"]');
+      assert.ok(picker);
+      assert.match(picker.textContent, /Office/u);
+      allow = true;
+      await act(async () => {
+        button.click();
+        await Effect.runPromise(
+          AtomRegistry.getResult(registry, startSignIn, {
+            suspendOnWaiting: true,
+          })
+        );
+      });
+      assert.match(picker.textContent, /Automatic/u);
+      return host.calls
+        .filter(({ functionId }) => functionId === signInTab.id)
+        .map(({ payload }) => payload);
+    },
+    retry: async (stop: boolean) => {
+      const retry = registry.get(waitState).waiting[0]?.retry;
+      assert.ok(retry);
+      await act(async () => {
+        if (stop) {
+          registry.set(waitState, { type: "stop", suite: google.id });
+          button.click();
+        } else {
+          registry.set(startSignIn, {
+            action: retry,
+            suite: google,
+            browser,
+            confirm,
+          });
+        }
+        await Effect.runPromise(
+          AtomRegistry.getResult(registry, startSignIn, {
+            suspendOnWaiting: true,
+          })
+        );
+      });
+    },
     waiting: registry.get(waitState).waiting,
     problem: registry.get(problems).google,
     requests: host.calls
@@ -248,13 +300,40 @@ const click = async (
   };
 };
 
-test("One click on Connect Google confirms on the row and opens just the official consent URL in one detached tab", async () => {
+test("cancel on the first click opens no tab and requests no provider URL", async () => {
+  const result = await click(false);
+  assert.deepEqual(result.tabs, []);
+  assert.deepEqual(result.requests, []);
+  assert.deepEqual(result.waiting, []);
+});
+
+test("confirming the active callback opens just the official consent URL in one detached tab", async () => {
   const result = await click(true);
   assert.deepEqual(result.visits, [consent.href]);
   assert.equal(result.tabs.length, 1);
   assert.equal(result.tabs[0]?.opener, null);
   assert.equal(result.waiting[0]?.attempt, "provider-attempt");
   assert.deepEqual(result.requests, [{ service: "gmail", confirm: "Google" }]);
+});
+
+test.each([true, false])(
+  "an external sign-in without a callback asks again on retry (stop first: %s)",
+  async (stop) => {
+    const result = await click(true, consent.href, !stop);
+    assert.equal(result.waiting[0]?.attempt, "provider-attempt");
+    await result.retry(stop);
+    assert.equal(result.tabs.length, 2);
+    assert.ok(result.prompts[3]?.includes(callback) === true);
+  }
+);
+
+test("cancel keeps the chosen client for the next click until its tab opens", async () => {
+  const result = await click(false, consent.href, true);
+  assert.deepEqual(result.tabs, []);
+  assert.deepEqual(await result.afterCancel(), [
+    { service: "gmail", client_ref: "workref", confirm: "Office" },
+  ]);
+  assert.deepEqual(result.visits, [consent.href]);
 });
 
 test("a named app picked on the row survives confirmation", async () => {
@@ -275,6 +354,7 @@ test("cancel opens no tab and leaves no pending sign-in", async () => {
 
 test.each([
   "https://auth.example.com/connect/start?service=gmail",
+  consent.href.replace("work-app", "another-app"),
   consent.href.replace(address, "https://other.example.com"),
   consent.href.replace("auth.example.com", "wrong.example.com"),
 ])("a changed or intermediate destination never opens (%s)", async (url) => {

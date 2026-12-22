@@ -68,7 +68,7 @@ export const posted = (input: typeof signIn.input.Type) =>
 export const expectEnded = (
   attempt: string,
   service: string,
-  expected: { account: string } | { key: string }
+  expected: { account: string } | { key: string; redirect_uri?: string }
 ) =>
   Effect.gen(function* checkEnded() {
     const answer = yield* accountAttemptLive.handler({ attempt });
@@ -81,8 +81,10 @@ export const expectEnded = (
     } else {
       assert.equal(answer.state, "failed");
       assert.ok(answer.reason.text.length > 0);
+      const { key, ...details } = expected;
       assert.deepEqual(answer, {
-        reason: { key: expected.key, text: answer.reason.text },
+        reason: { key, text: answer.reason.text },
+        ...details,
         service,
         state: "failed",
       });

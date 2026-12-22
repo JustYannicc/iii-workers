@@ -253,6 +253,10 @@ export class SignIns extends Context.Service<SignIns, SignInsShape>()(
 /** What signing in needs: the OAuth server, the credentials, and the store a declared copy goes to. */
 type SignInsNeed = Attempts | OAuth | Credentials | TokenStore;
 
+// Keep the public callback separate from failure phrases, even if settings change during consent.
+const mismatches = new WeakMap<SignInFailed, string>();
+export const refusedRedirect = (error: SignInFailed) => mismatches.get(error);
+
 export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
   Layer.effect(
     SignIns,
@@ -477,10 +481,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                   );
                 }
                 if (failure.code === "redirect_uri_mismatch") {
-                  return signInFailed(
+                  const error = signInFailed(
                     "service",
                     say("sign-in.redirect-mismatch", { suite })
                   );
+                  mismatches.set(error, attempt.redirectUri);
+                  return error;
                 }
               }
               return signInFailed(
@@ -685,7 +691,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           }
           return yield* complete(attempt, state, params).pipe(
             Effect.tapError((error) =>
-              attempt.progress.failed(fromSaid(error))
+              attempt.progress.failed(fromSaid(error), refusedRedirect(error))
             ),
             Effect.tap(({ record }) => attempt.progress.done(record.account))
           );
