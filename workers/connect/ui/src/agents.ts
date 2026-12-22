@@ -90,6 +90,16 @@ export const revokeAfterAsking = async (
   return sure;
 };
 
+/** What an agent may use, as its row shows it: the functions it is held to, the first three by id. */
+export const limitLine = (functions: readonly string[] | undefined): string => {
+  if (functions === undefined) {
+    return "Can use everything offered here";
+  }
+  const rest = functions.length - 3;
+  const more = rest > 0 ? ` and ${rest} more` : "";
+  return `Can use only ${functions.slice(0, 3).join(", ")}${more}`;
+};
+
 /** When an agent was added, as its row shows it; nothing for one added before that was kept. */
 export const madeLine = (made: string | undefined, now?: Date): string | null =>
   made === undefined || Number.isNaN(Date.parse(made))

@@ -19,6 +19,9 @@ const clear = () => { for (const el of made.querySelectorAll("[data-with]")) el.
 form.hidden = false;
 addEventListener("pagehide", clear);
 addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
+const only = () => { const on = form.querySelector('[value="only"]').checked; byId("list").hidden = !on; byId("functions").disabled = !on; };
+form.addEventListener("change", only);
+only();
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = form.querySelector("button"), label = byId("label").value.trim();
@@ -53,7 +56,7 @@ for (const button of document.querySelectorAll("[data-copy]")) button.addEventLi
 `;
 
 const STYLE =
-  "<style>[hidden]{display:none!important}p,h2{overflow-wrap:anywhere}pre{border:1px solid var(--edge);padding:.75rem 1rem;margin:0 0 .5rem;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}h2{font-size:1.125rem;margin:2rem 0 .5rem}[tabindex]:focus{outline:none}</style>";
+  "<style>[hidden]{display:none!important}p,h2{overflow-wrap:anywhere}pre{border:1px solid var(--edge);padding:.75rem 1rem;margin:0 0 .5rem;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}h2{font-size:1.125rem;margin:2rem 0 .5rem}[tabindex]:focus{outline:none}fieldset{border:0;margin:0;padding:0;flex:1 1 100%}legend{padding:0;margin-bottom:.25rem;color:var(--muted);font-size:.9375rem}label.check input{flex:none}textarea{font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:transparent;border:1px solid var(--edge);padding:.6875rem .75rem;width:100%}textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}</style>";
 
 /** A block the script fills in, `{key}` standing for the key, with a button that copies it. */
 const block = (id: string, text: string) =>
@@ -61,7 +64,13 @@ const block = (id: string, text: string) =>
 
 const body = (endpoint: string, token: string) => `${STYLE}
 <h1>Create a key for a coding agent</h1>
-<form id="make" hidden><input type="hidden" id="token" name="token" value="${escape(token)}"><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label><button class="button" type="submit">Create key</button></form>
+<form id="make" hidden><input type="hidden" id="token" name="token" value="${escape(token)}"><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label>
+<fieldset><legend>What it may use</legend>
+<label class="check"><input type="radio" name="limit" value="all" checked>Everything the door can read</label>
+<label class="check"><input type="radio" name="limit" value="only">Only these functions</label>
+<label id="list" for="functions" hidden>One full function id per line<textarea id="functions" name="functions" rows="6" spellcheck="false" autocapitalize="off" placeholder="swiss-open-data::holidays::list"></textarea></label>
+</fieldset>
+<button class="button" type="submit">Create key</button></form>
 <p class="note" id="said" role="alert" tabindex="-1" hidden></p>
 <noscript><p class="note">This page makes the key in your browser, so it needs JavaScript.</p></noscript>
 <section id="made" hidden>
@@ -79,7 +88,7 @@ ${block("codex", `codex mcp add iii --url ${endpoint} --bearer-token-env-var III
 <p>Add an HTTP MCP server with the address <code>${escape(endpoint)}</code> and a header named <code>Authorization</code> with this value, kept as a secret:</p>
 ${block("t3", "Bearer {key}")}
 </section>
-<p class="muted">Anyone with a key can read what your connected accounts can read. It changes nothing. Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
+<p class="muted">Anyone with a key can read what it may use, and with everything that is all your connected accounts can read. It changes nothing. Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
 
 export const makeKeyPage = (
   endpoint: string,

@@ -2463,10 +2463,33 @@ const madeAt = Schema.optional(
   })
 );
 
+/** An exact function id a client may call, never a pattern. */
+const ClientFunction = Schema.String.check(
+  Schema.isMaxLength(128),
+  Schema.isPattern(/^[a-z0-9][a-z0-9_-]*(?:::[a-z0-9][a-z0-9_-]*)+$/u)
+);
+
+/** The exact functions a client may call: at least one, at most 256, each once. */
+export const ClientFunctions = Schema.Array(ClientFunction).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(256),
+  Schema.isUnique()
+);
+
 /** One client of the MCP door as connect stores it: the door's fields and when it was made. */
 export const KeptMcpClient = Schema.Struct({
   ...McpClient.fields,
   made: madeAt,
+});
+
+/**
+ * A client of the MCP door that may use only the functions it names, as connect stores it. Kept in a
+ * store of its own: a connect from before these records drops the list and would answer the client
+ * as one without a limit.
+ */
+export const KeptBoundedMcpClient = Schema.Struct({
+  ...KeptMcpClient.fields,
+  functions: ClientFunctions,
 });
 
 /**
@@ -2475,13 +2498,32 @@ export const KeptMcpClient = Schema.Struct({
  */
 export const mcpClientsList = defineFunction({
   description:
-    "The active clients of iii's MCP door, each by id, label and the digest of its bearer, never the bearer. For the worker mcp-server alone.",
+    "The active clients of iii's MCP door, each by id, label, the digest of its bearer and the functions it is held to, never the bearer. For the worker mcp-server alone.",
   error: Schema.Union([NotOwnerOf]),
   id: "connect::mcp-clients::list",
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    supports_functions: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "The caller holds each client to its functions; without it, clients that have some are left out.",
+      })
+    ),
+  }),
   internal: true,
   observable: false,
-  output: Schema.Struct({ clients: Schema.Array(McpClient) }),
+  output: Schema.Struct({
+    clients: Schema.Array(
+      Schema.Struct({
+        ...McpClient.fields,
+        functions: Schema.optionalKey(
+          ClientFunctions.annotate({
+            description:
+              "The only functions this client may use; absent for one that may use all the door offers.",
+          })
+        ),
+      })
+    ),
+  }),
   readOnly: true,
 });
 
@@ -2609,18 +2651,6 @@ export const keeperStatus = defineFunction({
   visibility: ["app"],
 });
 
-/** An exact function id a client may call, never a pattern. */
-const ClientFunction = Schema.String.check(
-  Schema.isMaxLength(128),
-  Schema.isPattern(/^[a-z0-9][a-z0-9_-]*(?:::[a-z0-9][a-z0-9_-]*)+$/u)
-);
-
-/** The exact functions a client may call: at least one, at most 256, each once. */
-const ClientFunctions = Schema.Array(ClientFunction).check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(256)
-);
-
 /** One account limit on what a client may read, enforced only where a caller says it can. */
 export const ClientScope = Schema.Struct({
   account: Schema.String,
@@ -2744,6 +2774,10 @@ export const mcpClientsShown = defineFunction({
       Schema.Struct({
         id: slug("The client's id."),
         label: Schema.String,
+        functions: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+          description:
+            "The only functions it may use; absent when it may use all.",
+        }),
         made: madeAt,
       })
     ),

@@ -71,7 +71,8 @@ const formBody = (fields: Record<string, string>) => {
   return { length: String(text.length), request_body: bodyOf(text) };
 };
 
-const LAPTOP = { key: KEY, label: "Laptop" };
+const LAPTOP = { key: KEY, label: "Laptop", limit: "all" };
+const HOLIDAYS = "swiss-open-data::holidays::list";
 
 const readAnswer = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -295,6 +296,7 @@ test("a blind request makes no key: the token must be the one this login's page 
         const none = yield* kept;
         const first = yield* post({ ...LAPTOP, token });
         const replayed = yield* post({
+          ...LAPTOP,
           key: "0".repeat(64),
           label: "Second",
           token,
@@ -451,14 +453,18 @@ test("a label or key the page would not send adds nothing, and one key is one cl
     withDoor(
       Effect.gen(function* odd() {
         const bad = yield* Effect.all([
-          post({ key: KEY, label: "  " }),
-          post({ key: KEY, label: "x".repeat(201) }),
-          post({ key: KEY.toUpperCase(), label: "Laptop" }),
-          post({ key: "", label: "Laptop" }),
+          post({ ...LAPTOP, key: KEY, label: "  " }),
+          post({ ...LAPTOP, key: KEY, label: "x".repeat(201) }),
+          post({ ...LAPTOP, key: KEY.toUpperCase(), label: "Laptop" }),
+          post({ ...LAPTOP, key: "", label: "Laptop" }),
         ]);
         const first = yield* post();
-        const again = yield* post({ key: KEY, label: "Other" });
-        const other = yield* post({ key: "0".repeat(64), label: "Laptop" });
+        const again = yield* post({ ...LAPTOP, key: KEY, label: "Other" });
+        const other = yield* post({
+          ...LAPTOP,
+          key: "0".repeat(64),
+          label: "Laptop",
+        });
         return {
           again: again.status_code,
           bad: bad.map(({ status_code }) => status_code),
@@ -521,4 +527,60 @@ test("no function of connect makes a client of the door: only listing, showing a
       "connect::mcp-clients::shown",
     ]
   );
+});
+
+test("a key held to a list is kept with exactly that list, and one without says so", async () => {
+  const { run } = world();
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* held() {
+        const answer = yield* post({
+          ...LAPTOP,
+          functions: `\r\n ${HOLIDAYS} \r\nswiss-open-data::geo::layers\n`,
+          limit: "only",
+        });
+        yield* post({ ...LAPTOP, key: "0".repeat(64), label: "Desk" });
+        const shown = yield* mcpClientsShownLive.handler({});
+        return { shown: shown.clients, status: answer.status_code };
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status, 200);
+  assert.deepEqual(
+    exit.value.shown.map(({ functions, label }) => [label, functions]),
+    [
+      ["Desk", undefined],
+      ["Laptop", [HOLIDAYS, "swiss-open-data::geo::layers"]],
+    ]
+  );
+});
+
+test.each([
+  ["no choice at all", { limit: "" }],
+  ["a choice nobody offered", { limit: "some" }],
+  ["an empty list", { functions: " \n ", limit: "only" }],
+  ["a list left out", { limit: "only" }],
+  ["a pattern", { functions: "swiss-open-data::*", limit: "only" }],
+  ["a bare word", { functions: "swiss-open-data", limit: "only" }],
+  ["two on one line", { functions: `${HOLIDAYS}, a::b`, limit: "only" }],
+  ["the same one twice", { functions: `a::b\na::b`, limit: "only" }],
+  [
+    "more than the door takes",
+    {
+      functions: Array.from({ length: 257 }, (_, n) => `a::b${n}`).join("\n"),
+      limit: "only",
+    },
+  ],
+  ["a list beside everything", { functions: HOLIDAYS, limit: "all" }],
+])("%s makes no key, never one for everything", async (_what, limit) => {
+  const { made, run } = world();
+  const before = made.secrets.size;
+  const exit = await run(
+    withDoor(Effect.all([post({ ...LAPTOP, ...limit }), kept]))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value[0].status_code, 400);
+  assert.deepEqual(exit.value[1], []);
+  assert.equal(made.secrets.size, before);
 });

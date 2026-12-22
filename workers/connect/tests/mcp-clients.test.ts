@@ -5,9 +5,10 @@ import { createHash } from "node:crypto";
 
 import { Effect, Exit, Redacted } from "effect";
 import { call, CurrentInvocation } from "iii-effect";
-import { stateSet } from "iii-effect/state";
+import { stateList, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
+import type { mcpClientsList } from "../src/contracts.ts";
 import {
   addClient,
   bearerName,
@@ -104,6 +105,90 @@ test("two clients of one label never share an id, and one taken back is gone fro
     [first, second].map((id) => made.secrets.has(bearerName(id))),
     [false, true]
   );
+});
+
+const HOLIDAYS = "swiss-open-data::holidays::list";
+const doorAsks = (input: typeof mcpClientsList.input.Type) =>
+  mcpClientsListLive.handler(input).pipe(
+    asWorker("mcp-server"),
+    Effect.map(({ clients }) => clients)
+  );
+
+test("a client held to a list is answered only to a door that holds clients to lists", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* doors() {
+      yield* addClient("Everything", Redacted.make("1".repeat(64)));
+      yield* addClient("Holidays", KEY, [HOLIDAYS]);
+      const holds = yield* doorAsks({ supports_functions: true });
+      const older = yield* doorAsks({});
+      yield* mcpClientsRevokeLive.handler({
+        id: holds.find(({ label }) => label === "Holidays")?.id ?? "",
+      });
+      const after = yield* doorAsks({ supports_functions: true });
+      return { after, holds, older };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, holds, older } = exit.value;
+  assert.deepEqual(
+    holds.map(({ functions, label }) => [label, functions]),
+    [
+      ["Everything", undefined],
+      ["Holidays", [HOLIDAYS]],
+    ]
+  );
+  assert.deepEqual(
+    [older, after].map((clients) => clients.map(({ label }) => label)),
+    [["Everything"], ["Everything"]]
+  );
+});
+
+test("an earlier connect finds nothing of a client held to a list in the store it reads", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* rollback() {
+      yield* addClient("Holidays", KEY, [HOLIDAYS]);
+      return yield* call(stateList, { scope: "connect.mcp-clients" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, []);
+});
+
+test("a kept list that cannot be read opens nothing", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* damaged() {
+      const client = { digest: DIGEST, label: "Damaged" };
+      for (const value of [
+        { ...client, functions: [], id: "empty" },
+        { ...client, functions: ["swiss-open-data::*"], id: "pattern" },
+        { ...client, id: "gone" },
+      ]) {
+        yield* call(stateSet, {
+          key: value.id,
+          scope: "connect.mcp-clients-bounded",
+          value,
+        });
+      }
+      return yield* doorAsks({ supports_functions: true });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, []);
+});
+
+test("one key is one client across both kinds", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* both() {
+      yield* addClient("Laptop", KEY, [HOLIDAYS]);
+      return yield* addClient("Other", KEY);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, { why: "known" });
 });
 
 test("the page is told where to make a key, or why nowhere", async () => {

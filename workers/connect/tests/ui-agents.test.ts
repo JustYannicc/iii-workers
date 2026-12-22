@@ -14,6 +14,7 @@ import { test } from "vitest";
 import {
   addressLine,
   agentRevoked,
+  limitLine,
   madeLine,
   noKeyLine,
   revokeAfterAsking,
@@ -142,4 +143,13 @@ test("a row says when its agent was added, with the year only when it is not thi
   assert.equal(madeLine("2025-03-04T08:30:00.000Z", now), "Added 4 March 2025");
   assert.equal(madeLine(undefined, now), null);
   assert.equal(madeLine("not a date", now), null);
+});
+
+test("a row says what its agent may use", () => {
+  assert.match(limitLine(undefined), /everything/u);
+  assert.equal(limitLine(["a::b"]), "Can use only a::b");
+  assert.equal(
+    limitLine(["a::b", "a::c", "a::d", "a::e"]),
+    "Can use only a::b, a::c, a::d and 1 more"
+  );
 });
