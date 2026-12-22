@@ -1516,8 +1516,13 @@ export const shownIdentity = (
  * before connect kept phrases is left out: connect cannot say what it was, and the account's status
  * already says whether it needs a person.
  */
-const reasonsShown = (record: AccountRecord) => {
-  const reasons: Types.Mutable<Pick<Account, "last_error" | "reason">> = {};
+const reasonsShown = (record: AccountRecord, status: Account["status"]) => {
+  const reasons: Types.Mutable<
+    Pick<Account, "last_error" | "reason" | "check_pending">
+  > = {};
+  if (status === "connected" && record.check_retry !== undefined) {
+    reasons.check_pending = true;
+  }
   if (record.last_error !== undefined && record.last_error.id !== EARLIER.id) {
     reasons.last_error = fromSaying(record.last_error).text;
   }
@@ -1658,10 +1663,7 @@ const shown = (
       leftOut: known(record.left_out),
       on: turnedOn,
     }),
-    ...reasonsShown(record),
-    ...(status === "connected" && record.check_retry !== undefined
-      ? { check_pending: true as const }
-      : {}),
+    ...reasonsShown(record, status),
     ...keyShown({ ...record, status }),
     ...askedShown(record, registered),
     status,

@@ -133,6 +133,13 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   if (answer._tag === "Failure") {
     const { failure } = answer;
     if (failure._tag === "SignInRequired") {
+      // A blocked site or a service that is off refuses without changing the
+      // account. Stop its pending retry too, or every tick refreshes the page.
+      if (record.check_retry !== undefined) {
+        yield* saveCheck(record, (current) =>
+          Struct.omit(current, ["check_retry"])
+        );
+      }
       return "needs_sign_in";
     }
     // The failures connect raised itself pass on their words; anything else is said by its kind.
