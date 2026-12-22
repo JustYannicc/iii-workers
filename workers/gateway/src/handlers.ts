@@ -11,6 +11,7 @@ import {
   toAccount,
   toUsage,
 } from "./accounts.ts";
+import { defaultWeeklyReservePercent } from "./capacity-settings.ts";
 import { accountsList, modelsList, status, usageRead } from "./contracts.ts";
 import { present } from "./fields.ts";
 import { connect } from "./management.ts";
@@ -94,7 +95,9 @@ export const accountsListLive = implement(accountsList, ({ instance: name }) =>
     });
     return {
       accounts,
-      weeklyReservePercent: (yield* settings.get).weeklyReservePercent,
+      weeklyReservePercent:
+        (yield* settings.get).weeklyReservePercent ??
+        defaultWeeklyReservePercent,
       instance: connection.instance.name,
       observedAt: new Date(observedAt).toISOString(),
     };

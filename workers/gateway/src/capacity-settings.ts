@@ -1,16 +1,18 @@
 // The settings of the accounts' readings and the runway read from them.
 import { Effect, Schema } from "effect";
 
+export const defaultWeeklyReservePercent = 10;
+
 export const capacitySettings = {
-  weeklyReservePercent: Schema.Int.check(
-    Schema.isBetween({ minimum: 0, maximum: 90 })
-  )
-    .annotate({
+  // Managed settings must round-trip without adding personal preferences.
+  weeklyReservePercent: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 90 })).annotate({
       title: "Weekly reserve (%)",
       description:
         "Warn when the average weekly share left reaches this percentage, or set zero to disable the reserve.",
+      default: defaultWeeklyReservePercent,
     })
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
+  ),
   capacitySampleMinutes: Schema.Int.check(
     Schema.isBetween({ maximum: 120, minimum: 0 })
   )
@@ -33,7 +35,6 @@ export const capacitySettings = {
 
 /** The defaults, for code and tests that build the settings by hand. */
 export const capacityDefaults = {
-  weeklyReservePercent: 10,
   capacityPaceHours: 3,
   capacitySampleMinutes: 10,
 };

@@ -199,20 +199,23 @@ test("the public README documents the account email output and storage boundarie
 
 test("the account list carries the configured weekly reserve including zero", async () => {
   const decode = Schema.decodeUnknownSync(settings.schema);
-  assert.equal(decode({}).weeklyReservePercent, 10);
+  assert.equal(Object.hasOwn(decode({}), "weeklyReservePercent"), false);
+  const { schema } = Schema.toJsonSchemaDocument(settings.schema);
+  assert.partialDeepStrictEqual(schema, {
+    properties: { weeklyReservePercent: { default: 10 } },
+  });
   for (const value of [-1, 1.5, 91]) {
     assert.throws(() => decode({ weeklyReservePercent: value }));
   }
   await Promise.all(
-    [0, 25, 90].map(async (value) => {
-      const { weeklyReservePercent } = decode({ weeklyReservePercent: value });
-      const { run } = harness(
-        { "auth-files": { body: accountList } },
-        { weeklyReservePercent }
-      );
+    [undefined, 0, 25, 90].map(async (value) => {
+      const options =
+        value === undefined ? {} : { weeklyReservePercent: value };
+      assert.equal(decode(options).weeklyReservePercent, value);
+      const { run } = harness({ "auth-files": { body: accountList } }, options);
       const result = await run(call(accountsList, {}));
       assert.ok(result._tag === "Success");
-      assert.equal(result.success.weeklyReservePercent, value);
+      assert.equal(result.success.weeklyReservePercent, value ?? 10);
     })
   );
 });
