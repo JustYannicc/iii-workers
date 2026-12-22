@@ -551,7 +551,7 @@ export const proxyClient = (
         },
         body,
         signal,
-        proof === undefined ? undefined : continuous
+        continuous
       );
     },
   };
