@@ -24,7 +24,8 @@ const LEVELS: Readonly<Record<ProviderView["level"], LevelWords>> = {
   exhausted: {
     label: "Exhausted",
     tone: "warn",
-    detail: "Recent readings confirmed a capacity limit.",
+    detail:
+      "Recent readings showed no capacity left or projected it would run out within a minute.",
   },
   limited: {
     label: "Limited",

@@ -220,11 +220,25 @@ const lostFallbackReading = (
   requested: string,
   state: State,
   now: number
-) =>
-  hold.lastResort?.scope === authorizationDigest(options, route, requested) &&
-  unavailableReading(route, state, now, options.maxAgeMs, false, hold.id)
+) => {
+  if (
+    hold.lastResort?.scope !== authorizationDigest(options, route, requested)
+  ) {
+    return refusal("model_unavailable");
+  }
+  const cooldown = state.cooldowns.find(
+    (slot) =>
+      slot.provider === route.provider &&
+      slot.account === route.account &&
+      slot.retryAt > now
+  );
+  if (cooldown) {
+    return refusal("capacity", Math.ceil((cooldown.retryAt - now) / 1000));
+  }
+  return unavailableReading(route, state, now, options.maxAgeMs, false, hold.id)
     ? unreadable()
     : refusal("model_unavailable");
+};
 
 const partitionRoutes = (
   eligible: readonly Route[],

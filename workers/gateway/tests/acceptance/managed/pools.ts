@@ -156,9 +156,14 @@ export interface Answer {
   readonly chunks: readonly { readonly at: number; readonly bytes: number }[];
   readonly end: "complete" | "aborted" | "error" | "no_response";
   readonly sawDone: boolean;
+  readonly inventoryRefusal: boolean;
   readonly startedAt: number;
   readonly endedAt: number;
 }
+
+const inventoryBody = JSON.stringify({
+  error: { code: "inventory_unavailable", message: "inventory_unavailable" },
+});
 
 // One HTTP request on the managed socket. The body is never written anywhere.
 export const send = async (
@@ -175,12 +180,20 @@ export const send = async (
   const startedAt = Date.now();
   const chunks: { at: number; bytes: number }[] = [];
   let tail = "";
+  let inventoryHint = false;
   const done = Promise.withResolvers<Answer>();
   const finish = (status: number, contentType: string, end: Answer["end"]) => {
+    const bytes = chunks.reduce((n, c) => n + c.bytes, 0);
     done.resolve({
       status,
       contentType,
-      bytes: chunks.reduce((n, c) => n + c.bytes, 0),
+      bytes,
+      inventoryRefusal:
+        status === 503 &&
+        end === "complete" &&
+        inventoryHint &&
+        bytes === inventoryBody.length &&
+        tail === inventoryBody,
       chunks,
       end,
       sawDone: tail.includes("[DONE]"),
@@ -206,10 +219,11 @@ export const send = async (
     },
     (res) => {
       const status = res.statusCode ?? 0;
+      inventoryHint = res.headers["retry-after"] === "5";
       const contentType = res.headers["content-type"] ?? "";
       res.on("data", (chunk: Buffer) => {
         chunks.push({ at: Date.now(), bytes: chunk.length });
-        tail = (tail + chunk.toString("utf-8")).slice(-64);
+        tail = (tail + chunk.toString("utf-8")).slice(-inventoryBody.length);
         options.onChunk?.(chunks.length, chunk.length);
       });
       res.on("end", () => {
