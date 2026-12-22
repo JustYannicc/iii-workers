@@ -162,6 +162,11 @@ export const approve = (server: string, fingerprint: string) =>
 export const loginStart = (server: string, returnTo: string) =>
   call(mcpLoginStart, { return_to: returnTo, server }).pipe(
     Effect.map(({ authorize_url: url }) => url),
+    Effect.tapError(({ code }) =>
+      Effect.logWarning(
+        `mcp-client did not start the sign-in (${code}); if none start, its III_MCP_CLIENT_RETURN_URL may not be connect's callback`
+      )
+    ),
     Effect.mapError(() => refused("sign_in_unavailable"))
   );
 

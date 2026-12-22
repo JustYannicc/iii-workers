@@ -77,6 +77,7 @@ import {
   webDiscardFn,
   webSignInFn,
 } from "../../src/contracts.ts";
+import { serverName } from "../../src/mcp-names.ts";
 import { identityName } from "./account-name.ts";
 import { agentRevoked } from "./agents.ts";
 import { untilEnded } from "./attempt-state.ts";
@@ -2406,10 +2407,18 @@ const mcpClicked = Effect.fnUntraced(function* mcpClicked(service: string) {
   registry.set(problems, rest);
 });
 
-/** A new sign-in on that row also replaces the one it was waiting for. */
-const mcpStarts = Effect.fnUntraced(function* mcpStarts(service: string) {
-  yield* mcpClicked(service);
-  (yield* AtomRegistry).set(waitState, { suite: service, type: "stop" });
+/** An account signed out or removed: the row no longer waits for a sign-in to that very account. */
+const mcpLeft = Effect.fnUntraced(function* mcpLeft({
+  label,
+  service,
+}: McpAsked) {
+  const registry = yield* AtomRegistry;
+  const server = serverName(service, label);
+  if (
+    registry.get(waitState).waiting.some((wait) => wait.mcp?.server === server)
+  ) {
+    registry.set(waitState, { suite: service, type: "stop" });
+  }
 });
 
 /** One of the MCP accounts' calls, its refusal in the page's own words from connect's code. */
@@ -2468,7 +2477,7 @@ export const manageMcpAccount = Atom.family((server: string) =>
 
 /** Adds an MCP account (connect::mcp-accounts::add): the address where the person signs it in. */
 export const addMcpAccount = consoleRuntime.fn<McpStart>()((asked) =>
-  mcpStarts(asked.service).pipe(
+  mcpClicked(asked.service).pipe(
     Effect.andThen(
       mcpCall(call(mcpAccountsAdd, asked, { timeout: WRITE_TIMEOUT }))
     )
@@ -2477,7 +2486,7 @@ export const addMcpAccount = consoleRuntime.fn<McpStart>()((asked) =>
 
 /** Signs an MCP account in again: the address where the person does. */
 export const signInMcpAccount = consoleRuntime.fn<McpStart>()((asked) =>
-  mcpStarts(asked.service).pipe(
+  mcpClicked(asked.service).pipe(
     Effect.andThen(
       mcpCall(call(mcpAccountsSignIn, asked, { timeout: WRITE_TIMEOUT }))
     )
@@ -2489,7 +2498,8 @@ export const signOutMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
   mcpClicked(asked.service).pipe(
     Effect.andThen(
       mcpCall(call(mcpAccountsSignOut, asked, { timeout: WRITE_TIMEOUT }))
-    )
+    ),
+    Effect.tap(() => mcpLeft(asked))
   )
 );
 
@@ -2498,7 +2508,8 @@ export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
   mcpClicked(asked.service).pipe(
     Effect.andThen(
       mcpCall(call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }))
-    )
+    ),
+    Effect.tap(() => mcpLeft(asked))
   )
 );
 
