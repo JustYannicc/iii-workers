@@ -16,20 +16,25 @@ import {
   digestOf,
   isProxied,
   matching,
+  namespaceOf,
   pinnedIn,
-  prefixOf,
   sort,
 } from "./clients.ts";
 import { authenticate, check, NotAllowed, self, status } from "./contracts.ts";
 import { Deployment, grantableOn } from "./deployment.ts";
-import { ALWAYS } from "./grantable.ts";
+import { ALWAYS, FORBIDDEN } from "./grantable.ts";
+
+/** How long connect or the engine may take to answer; past it, the call is refused. */
+const LOOKUP = { timeout: "5 seconds" } as const;
 
 /** connect's engine clients, sorted, read fresh: nothing here is cached. */
 const clientsNow = Effect.gen(function* readClients() {
   const deployment = yield* Deployment;
-  const listed = yield* call(engineClientsList, {
-    supports_functions: true,
-  }).pipe(
+  const listed = yield* call(
+    engineClientsList,
+    { supports_functions: true },
+    LOOKUP
+  ).pipe(
     // Keep the CallFailed code callers received before Connect's refusal was typed here.
     Effect.mapError((error) =>
       error._tag === "NotOwnerOf"
@@ -44,36 +49,32 @@ const clientsNow = Effect.gen(function* readClients() {
   return sort(listed.clients, grantableOn(deployment));
 });
 
-/** The name of the connection with this id, read fresh from the engine. */
-const nameOf = (workerId: string | undefined) =>
-  Effect.gen(function* readName() {
-    const id = workerId?.trim() ?? "";
-    if (id === "") {
-      return Option.none<string>();
-    }
-    const { workers } = yield* call(workersList, {});
-    const name = workers.find((worker) => worker.id === id)?.name?.trim();
-    return name === undefined || name === ""
-      ? Option.none()
-      : Option.some(name);
-  });
+/** The name the engine gives the connection this call came from. */
+const callerName = CurrentInvocation.pipe(
+  Effect.map((invocation) => invocation?.caller?.worker ?? "")
+);
+
+/** The name of the connection with this id, read fresh from the engine; empty when it lists none. */
+const nameOf = (workerId: string) =>
+  call(workersList, {}, LOOKUP).pipe(
+    Effect.map(
+      ({ workers }) =>
+        workers.find((worker) => worker.id === workerId)?.name ?? ""
+    )
+  );
 
 /** The admitted client a connection's name pins, with the same key it signed in with. */
-const pinnedClient = (workerId: string | undefined) =>
+const pinnedClient = (name: string) =>
   Effect.gen(function* findPinned() {
-    const name = yield* nameOf(workerId);
-    const pinned = name.pipe(
-      Option.flatMap((named) => Option.fromNullishOr(pinnedIn(named)))
-    );
-    if (Option.isNone(pinned)) {
+    const pinned = pinnedIn(name);
+    if (pinned === undefined) {
       return Option.none();
     }
     const { admitted } = yield* clientsNow;
     return Option.fromNullishOr(
       admitted.find(
         (client) =>
-          client.id === pinned.value.id &&
-          client.generation === pinned.value.generation
+          client.id === pinned.id && client.generation === pinned.generation
       )
     );
   });
@@ -86,10 +87,14 @@ const refusalOf = (
   input: {
     readonly endpoint?: string;
     readonly headers: Readonly<Record<string, string>>;
+    readonly registration_namespace?: boolean;
   },
   keyed: boolean,
   found: Client | undefined
 ) => {
+  if (input.registration_namespace !== true) {
+    return "proxy";
+  }
   if (input.endpoint !== "/") {
     return "endpoint";
   }
@@ -103,7 +108,7 @@ export const authenticateLive = implement(authenticate, (input) =>
   Effect.gen(function* authenticateClient() {
     const log = yield* EvlogLogger;
     const deployment = yield* Deployment;
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     if (deployment.proxy === undefined || caller !== deployment.proxy) {
       log.set({ client_auth: { refused: "caller" } });
       return yield* new NotAllowed();
@@ -129,17 +134,17 @@ export const authenticateLive = implement(authenticate, (input) =>
       allow_function_registration: false,
       allowed_functions: [...found.functions, ...ALWAYS],
       context: { client: found.id },
-      forbidden_functions: [],
-      function_registration_prefix: prefixOf(found),
+      forbidden_functions: FORBIDDEN,
       namespaces: { default: [] },
+      registration_namespace: namespaceOf(found),
     };
   })
 );
 
-export const selfLive = implement(self, (input) =>
+export const selfLive = implement(self, () =>
   Effect.gen(function* ownGrant() {
     const log = yield* EvlogLogger;
-    const client = yield* pinnedClient(input._caller_worker_id);
+    const client = yield* pinnedClient(yield* callerName);
     if (Option.isNone(client)) {
       log.set({ client_auth: { refused: "not_a_client" } });
       return yield* new NotAllowed();
@@ -156,22 +161,22 @@ export const checkLive = implement(check, (input) =>
   Effect.gen(function* checkClient() {
     const log = yield* EvlogLogger;
     // Asked by a worker that serves clients, never by a client itself.
-    const asking = yield* nameOf(input._caller_worker_id);
-    if (Option.isNone(asking) || isProxied(asking.value)) {
+    const asking = yield* callerName;
+    if (asking === "" || isProxied(asking)) {
       log.set({ client_auth: { refused: "asker" } });
       return yield* new NotAllowed();
     }
-    const client = yield* pinnedClient(input.worker_id);
+    const client = yield* pinnedClient(yield* nameOf(input.worker_id));
     if (
       Option.isNone(client) ||
       !client.value.functions.includes(input.function_id)
     ) {
       log.set({
-        client_auth: { asker: asking.value, refused: "not_allowed_now" },
+        client_auth: { asker: asking, refused: "not_allowed_now" },
       });
       return yield* new NotAllowed();
     }
-    log.set({ client_auth: { asker: asking.value, client: client.value.id } });
+    log.set({ client_auth: { asker: asking, client: client.value.id } });
     return { client: client.value.id };
   })
 );

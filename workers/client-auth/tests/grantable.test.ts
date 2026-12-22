@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import defaultDeny from "agent-guard/default-deny.json" with { type: "json" };
 import { test } from "vitest";
 
 import { neverGrantable, parseGrantable } from "../src/grantable.ts";
@@ -17,6 +18,11 @@ test("the floor holds back the engine, settings, shells, credentials and the doo
     "secrets::access",
     "rbac-proxy::status",
     "client-auth::check",
+    "agent-guard::status",
+    "approval-gate::status",
+    "approval::resolve",
+    "harness::send",
+    "iii::durable::publish",
     "mail::on-config-change",
     "mail::failure-detail",
   ]) {
@@ -24,6 +30,24 @@ test("the floor holds back the engine, settings, shells, credentials and the doo
   }
   for (const id of ["secrets::lend::ask", "secrets::lend::end"]) {
     assert.ok(!neverGrantable(id), id);
+  }
+});
+
+test("whatever agents are denied by default is no client's, but for lending", () => {
+  for (const { glob } of defaultDeny) {
+    if (glob !== "secrets::*") {
+      assert.ok(neverGrantable(glob.replaceAll("*", "x")), glob);
+    }
+  }
+  for (const id of [
+    "auth::get_token",
+    "aws::script::run",
+    "google-admin::verification-codes::list",
+    "onepassword::secrets::get",
+    "sandbox::exec",
+    "web-sessions::run",
+  ]) {
+    assert.ok(neverGrantable(id), id);
   }
 });
 

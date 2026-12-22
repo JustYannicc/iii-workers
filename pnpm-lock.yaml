@@ -1133,6 +1133,9 @@ importers:
 
   workers/client-auth:
     dependencies:
+      agent-guard:
+        specifier: workspace:*
+        version: link:../agent-guard
       connect:
         specifier: workspace:*
         version: link:../connect

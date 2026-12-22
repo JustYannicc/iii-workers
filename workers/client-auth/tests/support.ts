@@ -70,7 +70,7 @@ export const run = async <A, E>(
   state: Fixture,
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
-    readonly caller?: string;
+    readonly caller?: string | undefined;
     readonly grantable?: readonly string[];
     readonly proxy?: string | undefined;
   } = {}

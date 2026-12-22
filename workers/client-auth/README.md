@@ -4,11 +4,19 @@ The auth function for an [`rbac-proxy`](https://github.com/iii-hq/workers/tree/m
 
 ## Install
 
+After `pnpm install` at the repository root, pack this worker and connect, and start both on the scratch engine beside iii's `rbac-proxy`.
+
 ```sh
-iii call compose::add worker=client-auth
+connect_bundle="$(pnpm pack-worker connect)"
+auth_bundle="$(pnpm pack-worker client-auth)"
+dir="$(mktemp -d)"
+mkdir "$dir/connect" "$dir/client-auth"
+tar -xzf "$connect_bundle" -C "$dir/connect"
+tar -xzf "$auth_bundle" -C "$dir/client-auth"
+pnpm engine --with "$dir/connect" --with "$dir/client-auth" --with rbac-proxy
 ```
 
-It reads its clients from connect (`connect::engine-clients::list`) and needs `rbac-proxy` in front of the engine with `rbac.auth_function_id: client-auth::authenticate`. Run that proxy with `III_DISABLE_TRACE_PAYLOADS=1` too: it hands the auth function the bearer.
+It reads its clients from connect (`connect::engine-clients::list`) and needs an `rbac-proxy` (1.1.12 or later) in front of the engine with `rbac.auth_function_id: client-auth::authenticate`. Run that proxy with `III_DISABLE_TRACE_PAYLOADS=1` too: it hands the auth function the bearer.
 
 ## Quickstart
 
@@ -24,10 +32,10 @@ It reads its clients from connect (`connect::engine-clients::list`) and needs `r
      expose_functions: []
    ```
 
-3. Make a client on the Connections page, with the engine as its door and the functions it may call. Its bearer goes straight into the secret store.
-4. `iii call client-auth::status` lists clients it refuses, with why: `malformed`, `duplicate`, `above_ceiling` (a function not on the grantable list) or `scoped`.
+3. A client is made by `connect::engine-clients::create`, which only connect's own page may call; the page offers no form for it yet. Its bearer goes straight into the secret store.
+4. `iii call client-auth::status` lists clients it refuses, with why. `above_ceiling` is a function not on the grantable list; connect leaves `malformed`, `duplicate` and `scoped` records out before client-auth reads them, so those show only if connect lets one through.
 
-A client connects with `Authorization: Bearer <its key>` and calls its functions as any worker would. `client-auth::self` tells it what it may call.
+A client connects with `Authorization: Bearer <its key>` and calls its functions as any worker would. It names no namespace of its own: the proxy closes a connection that declares one, `default` included. `client-auth::self` tells it what it may call.
 
 ## Configuration
 
@@ -38,16 +46,19 @@ From the environment, read once at start (never a setting, which any caller of `
 | `CLIENT_AUTH_PROXY` | The worker name of the rbac-proxy instance whose calls are answered. Unset, every connection is refused. |
 | `CLIENT_AUTH_GRANTABLE_FILE` | A JSON array of exact function ids a client may be given. Unset, unreadable, or naming a function no client may have, no client is admitted. |
 
-Whatever the file says, a client is never given a function of `engine::`, `compose::`, `configuration::`, `state::`, `shell::`, `harness::`, `iii::`, `rbac-proxy::`, `client-auth::`, `connect::`, `onepassword::`, `agent-guard::`, `approval-gate::`, `secrets::` (but `secrets::lend::`), nor any `::on-config-change` or `::failure-detail`.
+Whatever the file says, a client is never given a function of `engine::`, `compose::`, `configuration::`, `state::`, `shell::`, `harness::`, `iii::`, `rbac-proxy::`, `client-auth::`, `connect::`, `onepassword::`, `agent-guard::`, `approval::`, `approval-gate::` or `secrets::` (but `secrets::lend::`), nor any `::on-config-change` or `::failure-detail`, nor anything on agent-guard's default deny list.
 
 ## What a client gets
 
-- **Admitted:** `allowed_functions` are the record's functions plus `client-auth::self`, nothing by pattern; no registration; the default namespace only; the prefix `c.<client id>.<generation>`, so the engine names every connection `rbac-proxy:c.<client id>.<generation>::<declared name>`. The generation is a one-way tag of the bearer's digest: a new key for the same client gets a new one.
+- **Admitted:** `allowed_functions` are the record's functions plus `client-auth::self`, nothing by pattern; no registration of functions; and a namespace of its own, `c.<client id>.<generation>`, so the engine names every connection `rbac-proxy:c.<client id>.<generation>::<declared name>` and it can declare itself nowhere else. The generation is a one-way tag of the bearer's digest: a new key for the same client gets a new one. rbac-proxy lets every session call `engine::workers::register`, which a connection needs; the other engine functions it would let through (logs, channels, baggage) are forbidden.
 - **Refused:** rbac-proxy answers the upgrade with an `AUTH_ERROR` frame and closes it. The reason (no key, an unknown key, a key known but not allowed on this path, a browser `Origin`, the client list unavailable) is on client-auth's wide event as a word, never in the answer.
-- **Removed or narrowed later:** an open connection keeps its grant until it closes. A worker serving clients asks `client-auth::check` at each call, which reads connect fresh, so what it serves is refused at once. Bound the connection's life with the proxy's own settings.
+- **Removed or narrowed later:** an open connection keeps its grant until it closes. A worker serving clients asks `client-auth::check` at each call, which reads connect fresh, so what it serves is refused at once. A function that does not ask keeps answering until the connection ends, so give clients only functions that ask, or bound a session's life in the proxy where its version can (`rbac.session_max_age_ms`).
+- **A key has no expiry.** It is good until its client is removed in connect.
+- **`check` finds a connection in the engine's listing of workers,** which leaves out one that declared no process id (iii's browser SDK declares none): such a client is refused by whatever asks `check`.
 
 ## What it keeps out
 
+- The engine refuses every observer of `client-auth::authenticate`, whose input holds the bearer.
 - The bearer and its digest are never on a wide event, a log line, a failure or an answer. Payload tracing is off in the process.
 - Every key is compared with every admitted client in constant time, so the time taken does not say whether a key is known.
 - Nothing is cached: connect is read at every authentication and every check.

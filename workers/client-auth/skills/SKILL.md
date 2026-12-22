@@ -6,7 +6,7 @@ description: >-
 
 # client-auth
 
-The auth function behind an `rbac-proxy` listener for clients that are not workers: an app, a phone, a service on another machine. Each client is a record in connect (an id, the SHA-256 of its bearer and the exact functions it may call), made on the Connections page. rbac-proxy calls `client-auth::authenticate` once per connection; a client it admits can call its functions and nothing else, and every connection it opens carries the name `rbac-proxy:c.<client id>.<key generation>::<declared name>`, which only this answer can give it.
+The auth function behind an `rbac-proxy` listener for clients that are not workers: an app, a phone, a service on another machine. Each client is a record in connect (an id, the SHA-256 of its bearer and the exact functions it may call), made on the Connections page. rbac-proxy calls `client-auth::authenticate` once per connection; a client it admits can call its functions and `client-auth::self`, beyond what a connection needs to declare itself, and every connection it opens carries the name `rbac-proxy:c.<client id>.<key generation>::<declared name>`, which only this answer can give it.
 
 ## When to Use
 
@@ -18,7 +18,8 @@ The auth function behind an `rbac-proxy` listener for clients that are not worke
 
 - Agents may call none of its functions.
 - `client-auth::authenticate` answers only the worker the machine names as the proxy (`CLIENT_AUTH_PROXY`).
-- A client may be given only functions on the deployment's grantable list (`CLIENT_AUTH_GRANTABLE_FILE`), never a function of the engine, compose, configuration, state, a shell, connect, a credential store or the door itself. A record that asks for more is refused whole, never narrowed.
+- A client may be given only functions on the deployment's grantable list (`CLIENT_AUTH_GRANTABLE_FILE`), never a function of the engine, compose, configuration, state, a shell, connect, a credential store or the door itself, nor one agents are denied by default. A record that asks for more is refused whole, never narrowed.
+- `client-auth::check` refuses a connection that declared no process id: the engine's listing leaves it out.
 - A record with an account scope is refused until scopes are enforced.
 - Every refusal is the same `NotAllowed`; it never says whether a key is known.
 
