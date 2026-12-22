@@ -795,9 +795,9 @@ Settings can hide a worker's configuration when the worker provides no form. The
 
 ### `ade`: tell a worker page when its pane is visible
 
-Status: **filed** [iii-hq/workers#2436](https://github.com/iii-hq/workers/pull/2436), open.
+Status: **filed** [iii-hq/workers#2436](https://github.com/iii-hq/workers/pull/2436), merged as `e71fdf9a5`.
 
-Switching tabs inside a pane leaves inactive pages mounted. The proposed `PageRenderProps.visible` lets a page dismiss a dialog or pause work when its tab or column disappears, independently of browser focus.
+Switching tabs inside a pane leaves inactive pages mounted. A page can check `props.visible === false` to dismiss a dialog or pause work when its tab or column disappears. Older consoles omit `PageRenderProps.visible`. Browser tab visibility and window focus are independent.
 
 ### `ade`: focus a page that loads after its pane
 
