@@ -21,7 +21,8 @@ def require(ok, reason, code=None):
 class Serving:
     """Retry only observations of an already serving generation."""
 
-    def __init__(self, driver, stopping, token):
+    def __init__(self, driver, stopping, token, *, front=None):
+        self.front = front
         self.driver = driver
         self.stopping = stopping
         self.token = token
@@ -31,6 +32,8 @@ class Serving:
         if not self.paused:
             if getattr(self.driver, "health", None):
                 self.driver.health.interrupted()
+            if self.front:
+                self.front.pause()
             self.driver.suspend_admission()
             self.paused = True
 
@@ -104,6 +107,8 @@ class Serving:
                     if self.paused:
                         self.driver.admission(self.token)
                         self.paused = False
+                        if self.front and not self.stopping.is_set():
+                            self.front.resume(self.token)
                     return
                 self.stopping.wait(min(1, left))
                 if self.stopping.is_set():

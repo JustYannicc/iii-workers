@@ -1,0 +1,249 @@
+"""One front per admitted writer. No production launcher selects this driver."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import re
+from threading import Event, Lock, Thread
+import sys
+import time
+
+from managed.front_control import handshake_end
+from managed.front_history import History
+from managed.front_peer import require
+from managed.front_retire import FINAL_END, retire
+
+
+@dataclass(frozen=True)
+class Member:
+    ident: str
+    started: bool
+
+
+class Withdrawn(Exception):
+    pass
+
+
+class Front:
+    """The core only publishes decisions. Join after writer proof, before any cleanup.
+
+    Operations must honor absolute monotonic deadlines and never retry a
+    mutation. Read-only startup operations observe ops.cancelled. Creation
+    and start always return the original identity or raise on uncertainty.
+    The worker owns the original IDs and control channel. Only the
+    kill watchdog may signal the Gateway independently of that worker.
+    """
+
+    def __init__(self, launch, ops, stopping, *, history=None):
+        self.stopping = stopping
+        self.launch = launch
+        self.ops = ops
+        self.cancelled = ops.cancelled
+        require(isinstance(self.cancelled, Event) and not self.cancelled.is_set())
+        self.began = time.monotonic()
+        self.startup = self.began + 90
+        self.history = history or History(launch, self.began)
+        self.members = {}
+        self.channel = None
+        self.uncertain = False
+        self.released = False
+        self.available = False
+        self.mutex = Lock()
+        self.wake = Event()
+        self.withdrawn = None
+        self.pause_at = None
+        self.restored = True
+        self.epoch = 0
+        self.worker = Thread(target=self._run, name="managed-front")
+        self.reason = "start_failed"
+
+    def start(self):
+        self.worker.start()
+
+    def pause(self):
+        with self.mutex:
+            if self.withdrawn is None:
+                self.available = False
+                self.epoch += 1
+                self.restored = False
+                if self.pause_at is None:
+                    self.pause_at = time.monotonic()
+        self.wake.set()
+
+    def resume(self, generation):
+        if type(generation) is not int or generation != self.launch.generation:
+            self.withdraw()
+            return
+        with self.mutex:
+            self.restored = True
+        self.wake.set()
+
+    def withdraw(self):
+        with self.mutex:
+            if self.withdrawn is None:
+                self.withdrawn = time.monotonic()
+            self.available = False
+        self.cancelled.set()
+        self.wake.set()
+
+    def join(self):
+        require(self.withdrawn is not None)
+        self.worker.join(max(0, self.withdrawn + FINAL_END - time.monotonic()))
+        require(not self.worker.is_alive() and self.released)
+
+    def _active(self, deadline):
+        if self.withdrawn is not None or self.stopping.is_set():
+            raise Withdrawn
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        require(not self.history.failed)
+
+    def _record(self, phase, reason=None, *, durable=False):
+        future = self.publications.submit(self.history.record, phase, reason)
+        if durable:
+            future.result(timeout=max(0, self.startup - time.monotonic()))
+
+    def _create(self, role):
+        self._record(role + "_create", durable=True)
+        self._active(self.startup)
+        self.uncertain = True
+        ident = self.ops.create(role, self.launch, self.startup)
+        require(re.fullmatch("[0-9a-f]{64}", ident)
+                and ident not in {item.ident for item in self.members.values()})
+        created = Member(ident, False)
+        require(self.ops.inspect({**self.members, role: created}, self.startup) is True)
+        self.members[role] = created
+        self.uncertain = False
+        self._active(self.startup)
+        self._record(role + "_start", durable=True)
+        self._active(self.startup)
+        started = time.monotonic()
+        self.uncertain = True
+        self.members[role] = Member(ident, True)
+        self.ops.start(role, ident, self.startup)
+        self.uncertain = False
+        self._active(self.startup)
+        require(self.ops.inspect(self.members.copy(), self.startup) is True)
+        return started
+
+    def _connect(self):
+        self._active(self.startup)
+        self._record("core_ready")
+        require(self.ops.inspect({}, self.startup) is True)
+        self._create("settings")
+        self._record("settings_read")
+        end = min(self.startup, time.monotonic() + 60)
+        self._active(end)
+        require(self.ops.settings(self.members["settings"].ident, end) is True)
+        self._active(end)
+        started = self._create("gateway")
+        end = handshake_end(started, self.startup)
+        self._active(end)
+        self._record("hello")
+        self.channel = self.ops.connect(self.members["gateway"].ident, self.launch, end)
+        self.reason = "control_lost"
+        while self.channel.poll() != "ready":
+            self._active(end)
+            self.wake.wait(0.01)
+            self.wake.clear()
+        self._active(end)
+        self._record("checking")
+
+    def _permitted(self, epoch):
+        return (self.withdrawn is None and not self.stopping.is_set() and self.epoch == epoch and self.restored
+                and self.pause_at is None and not self.history.failed)
+
+    def _grant(self, epoch, deadline):
+        # Under the short decision lock. current() reads only the local
+        # stop/generation latch. All external checks run on the probe worker.
+        if not self._permitted(epoch):
+            return False
+        require(time.monotonic() < deadline and self.ops.current(self.launch) is True)
+        return True
+
+    def _veto(self):
+        channel = self.channel
+        with self.mutex:
+            paused = self.pause_at
+            if paused is None or channel.phase == "pausing":
+                return
+            self.pause_at = None
+        if channel.phase not in ("ready", "paused"):
+            channel.send("PAUSE", paused)
+            self._record("pausing")
+        else:
+            self._record("paused")
+
+    def _serve(self, probes):
+        channel = self.channel
+        pending = None
+        next_check = self.began
+        first = True
+        previous = "ready"
+        while True:
+            self.wake.clear()
+            self._active(self.startup if first else float("inf"))
+            self.reason = "control_lost"
+            self._veto()
+            phase = channel.poll()
+            if phase == "paused" and previous != "paused":
+                self._record("paused")
+                next_check = 0
+            if phase == "permitted" and previous != "permitted":
+                next_check = 0
+            previous = phase
+            self.reason = "evidence_lost"
+            if pending is not None:
+                future, epoch, checked_phase, deadline = pending
+                self._active(deadline)
+                if future.done():
+                    pending = None
+                    if self.epoch == epoch and phase == checked_phase:
+                        require(future.result() is True)
+                        require(self.ops.current(self.launch) is True)
+                        self._active(deadline)
+                        if phase == "permitted":
+                            with self.mutex:
+                                if self._permitted(epoch):
+                                    self.available = True
+                                    first = False
+                            if self.available:
+                                self._record("serving")
+                        elif self._permitted(epoch):
+                            self.reason = "control_lost"
+                            verb = "OPEN" if phase == "ready" else "RESUME"
+                            if channel.send(verb, time.monotonic(), permitted=lambda: self._grant(epoch, deadline),
+                                            guard=self.mutex):
+                                self._record("opening" if verb == "OPEN" else "resuming")
+                        next_check = time.monotonic() + 5
+                    else:
+                        next_check = 0
+            if (pending is None and channel.phase in ("ready", "paused", "permitted")
+                    and self.restored and self.pause_at is None and time.monotonic() >= next_check):
+                epoch = self.epoch
+                deadline = time.monotonic() + 2
+                if first:
+                    deadline = min(deadline, self.startup)
+                future = probes.submit(self.ops.probe, self.members.copy(), self.launch,
+                                       channel.phase == "permitted", deadline)
+                pending = future, epoch, channel.phase, deadline
+            self.wake.wait(0.01)
+
+    def _run(self):
+        with ThreadPoolExecutor(max_workers=1) as self.publications, ThreadPoolExecutor(max_workers=1) as probes:
+            failure = None
+            try:
+                self._connect()
+                self._serve(probes)
+            except Withdrawn:
+                pass
+            except TimeoutError:
+                failure = "deadline"
+            except Exception:
+                failure = self.reason
+            finally:
+                self.withdraw()
+                self._record("withdrawing", failure)
+                self.released = retire(self.ops, self.members, self.channel, self.withdrawn,
+                                       self._record, uncertain=self.uncertain)
+        if self.history.failed:
+            self.released = False
+            print("Front history unavailable. Verify shutdown before reuse.", file=sys.stderr, flush=True)
