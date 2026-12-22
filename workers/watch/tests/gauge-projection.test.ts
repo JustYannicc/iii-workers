@@ -107,6 +107,7 @@ test("whole spare share, reserve and additions come from current inventory repla
     weeks: 4,
     observedAt: 165_000,
     expiresAt: 285_000,
+    subscriptions: 1,
     sparePercent: 35,
     reservePercent: 20,
     relation: "above",
@@ -127,6 +128,8 @@ test("whole spare share, reserve and additions come from current inventory repla
   const short = estimate(135);
   assert.equal(short.sparePercent, 0);
   assert.equal(short.additionalAtZero, 1);
+  assert.equal(short.subscriptions, 1);
+  assert.equal(estimate(65, 0, 2).subscriptions, 1);
 });
 
 test("pre-reset limits and indivisible minute loads can bind before the week", () => {
@@ -339,4 +342,17 @@ test("unsupported slots explain an existing withheld row only for the same captu
       [{ provider: "meta", state: "unavailable", observedAt: null }]
     );
   }
+});
+
+test("speed adds only a coarse multiple to a fresh estimate for three or more people", () => {
+  const input = snapshot(40);
+  const normal = gaugeView(input);
+  const fast = gaugeView({ ...input, speed: () => 3 });
+  assert.deepEqual(
+    fast.providers,
+    normal.providers.map((row) => ({ ...row, speed: 3 }))
+  );
+  assert.deepEqual(freshGauges(fast, 285_000), freshGauges(normal, 285_000));
+  const small = { ...input, request: { ...input.request, enrolled: 2 } };
+  assert.deepEqual(gaugeView({ ...small, speed: () => 3 }), gaugeView(small));
 });

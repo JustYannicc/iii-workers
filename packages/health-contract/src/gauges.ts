@@ -1,11 +1,21 @@
 // A snapshot for the dashboard. No worker identifiers or raw quota windows.
 import * as Schema from "effect/Schema";
 
+import { dashboardInputChecks } from "./dashboard-input.ts";
 import {
   EnrollmentHold,
   LearningSince,
   quotaReasons,
 } from "./forecast-view.ts";
+
+const options = Schema.Struct({
+  speed: Schema.optionalKey(Schema.Literal(true)),
+  subscriptions: Schema.optionalKey(Schema.Literal(true)),
+});
+export const GaugeInput: Schema.Codec<typeof options.Type> =
+  Schema.StructWithRest(options, [Schema.Record(Schema.String, Schema.Unknown)])
+    .check(...dashboardInputChecks(Object.keys(options.fields)))
+    .pipe(Schema.decodeTo(options));
 
 export const GaugeReason = Schema.Literals(Object.values(quotaReasons));
 
@@ -21,6 +31,10 @@ const estimate = Schema.Struct({
   ...timing,
   state: Schema.Literals(["limited", "ready"]),
   weeks: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 4 })),
+  speed: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 10 }))
+  ),
+  subscriptions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   sparePercent: percent,
   reservePercent: percent,
   distancePoints: percent,
@@ -70,3 +84,23 @@ export const gaugeViewSchema = <Row extends Schema.Top>(row: Row) =>
 export const GaugeView = gaugeViewSchema(GaugeRow);
 export type Gauges = typeof GaugeView.Type;
 export type Gauge = typeof GaugeRow.Type;
+
+// Older readers reject every extra key, including optional fields.
+export const forGaugeReader = (
+  view: Gauges,
+  input: typeof GaugeInput.Type
+): Gauges => ({
+  ...view,
+  providers: view.providers.map((row) => {
+    if (!("sparePercent" in row)) {
+      return row;
+    }
+    const { speed, subscriptions, ...ordinary } = row;
+    return {
+      ...ordinary,
+      ...(input.speed === true && speed !== undefined && { speed }),
+      ...(input.subscriptions === true &&
+        subscriptions !== undefined && { subscriptions }),
+    };
+  }),
+});

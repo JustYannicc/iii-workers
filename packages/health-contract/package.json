@@ -12,6 +12,7 @@
     "./status": "./src/status.ts",
     "./dashboard-input": "./src/dashboard-input.ts",
     "./gauge-source": "./src/gauge-source.ts",
+    "./quota-speed": "./src/quota-speed.ts",
     "./gauges": "./src/gauges.ts",
     "./tools": "./src/tools.ts",
     "./usage": "./src/usage.ts",

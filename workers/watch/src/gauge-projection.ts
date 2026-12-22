@@ -14,6 +14,7 @@ import type { Reading, RouteReading } from "./readings.ts";
 
 interface Snapshot {
   readonly request: ProjectionInput;
+  readonly speed?: ((provider: string) => number | undefined) | undefined;
   readonly verify: ProjectionReplay;
   readonly inventoryNow: Reading | undefined;
   readonly now: number;
@@ -239,10 +240,13 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
   if (!share) {
     return unavailable;
   }
+  const speed = request.enrolled >= 3 ? snapshot.speed?.(provider) : undefined;
   return {
     provider,
     observedAt,
     expiresAt,
+    ...(speed !== undefined && { speed }),
+    subscriptions: source.sharedCapacity ? 1 : source.healthy,
     state: weeks === 4 ? "ready" : "limited",
     weeks,
     ...share,

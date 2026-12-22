@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { GaugeFailure, gauges } from "health-contract/gauge-source";
-import { GaugeView } from "health-contract/gauges";
+import { forGaugeReader, GaugeView } from "health-contract/gauges";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 
@@ -20,7 +20,7 @@ const source = {
   json: { ...gauges.json, output: Schema.toCodecJson(Schema.Unknown) },
 };
 
-export const teamGaugesLive = implement(teamGauges, () =>
+export const teamGaugesLive = implement(teamGauges, (input) =>
   Effect.gen(function* projectedQuota() {
     const pool = yield* (yield* TeamPool).current;
     (yield* EvlogLogger).set({
@@ -29,7 +29,15 @@ export const teamGaugesLive = implement(teamGauges, () =>
     if (!pool.configured) {
       return yield* new TeamNotConfigured();
     }
-    const answer = yield* call(source, {}).pipe(
+    const answer = yield* call(source, input).pipe(
+      // A Watch version that only accepts {} rejects the option before replay.
+      Effect.catch((error) =>
+        (input.speed === true || input.subscriptions === true) &&
+        error instanceof CallFailed &&
+        error.code === "invalid_input"
+          ? call(source, {})
+          : Effect.fail(error)
+      ),
       Effect.mapError((failure) => {
         if (
           failure instanceof GaugeFailure &&
@@ -46,6 +54,9 @@ export const teamGaugesLive = implement(teamGauges, () =>
     );
     return yield* Schema.decodeUnknownEffect(GaugeView)(answer, {
       onExcessProperty: "error",
-    }).pipe(Effect.mapError(() => new UnexpectedTeamAnswer()));
+    }).pipe(
+      Effect.mapError(() => new UnexpectedTeamAnswer()),
+      Effect.map((view) => forGaugeReader(view, input))
+    );
   })
 );

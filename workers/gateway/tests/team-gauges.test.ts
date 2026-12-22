@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
+import { EmptyDashboardInput } from "health-contract/dashboard-input";
 import { quotaReasons } from "health-contract/forecast-view";
 import { gauges } from "health-contract/gauge-source";
 import type { Gauges } from "health-contract/gauges";
-import { call, CallFailed, serve, testLayer } from "iii-effect";
+import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import { onTestFinished, test, vi } from "vitest";
 
@@ -53,7 +54,8 @@ const view: Gauges = {
 const world = (
   pool: typeof configured,
   override?: Effect.Effect<unknown, CallFailed>,
-  answer: Gauges = view
+  answer: Gauges = view,
+  input: typeof teamGauges.input.Type = {}
 ) => {
   const asked: unknown[] = [];
   const layer = serve(teamGaugesLive, gaugesLive(Effect.succeed(answer))).pipe(
@@ -74,7 +76,7 @@ const world = (
   );
   return {
     asked,
-    read: call(undecoded(teamGauges), {}).pipe(Effect.provide(layer)),
+    read: call(undecoded(teamGauges), input).pipe(Effect.provide(layer)),
   };
 };
 
@@ -86,6 +88,43 @@ test("the console gets the same projection and withheld rows as the current pool
   assert.equal(internal, true);
   assert.deepEqual(await Effect.runPromise(read), view);
   assert.deepEqual(asked, [{}]);
+});
+
+test("speed and subscription counts are opt-in on both sides of the strict gateway decoder", async () => {
+  const fast = { providers: [{ ...estimate, speed: 3, subscriptions: 4 }] };
+  const ordinary = { providers: [estimate] };
+  const current = world(configured, undefined, fast, {
+    speed: true,
+    subscriptions: true,
+  });
+  assert.deepEqual(await Effect.runPromise(current.read), fast);
+  assert.deepEqual(current.asked, [{ speed: true, subscriptions: true }]);
+  await Promise.all(
+    (["speed", "subscriptions"] as const).map(async (option) => {
+      const only = world(configured, undefined, fast, { [option]: true });
+      assert.deepEqual(await Effect.runPromise(only.read), {
+        providers: [{ ...estimate, [option]: option === "speed" ? 3 : 4 }],
+      });
+    })
+  );
+  const previousPage = world(configured, Effect.succeed(fast));
+  assert.deepEqual(await Effect.runPromise(previousPage.read), ordinary);
+  assert.deepEqual(previousPage.asked, [{}]);
+  const previousGateway = call(undecoded(gauges), {}).pipe(
+    Effect.provide(
+      serve(gaugesLive(Effect.succeed(fast))).pipe(
+        Layer.provideMerge(
+          testLayer({ name: "watch", caller: { worker: "gateway" } })
+        )
+      )
+    )
+  );
+  assert.deepEqual(await Effect.runPromise(previousGateway), ordinary);
+  const older = world(configured, undefined, ordinary, {
+    speed: true,
+    subscriptions: true,
+  });
+  assert.deepEqual(await Effect.runPromise(older.read), ordinary);
 });
 
 test("only unavailable rows carry a known explanation and older answers need none", async () => {
@@ -105,6 +144,11 @@ test("only unavailable rows carry a known explanation and older answers need non
     [
       { ...rows[0], reason: "unrecognized text" },
       { ...estimate, reason: quotaReasons.model },
+      { ...estimate, speed: 1 },
+      { ...estimate, speed: 2.1 },
+      { ...estimate, speed: 11 },
+      { ...estimate, subscriptions: 0 },
+      { ...estimate, subscriptions: 1.5 },
     ].map(async (row) => {
       const { read } = world(configured, Effect.succeed({ providers: [row] }));
       const failure = await Effect.runPromise(Effect.flip(read));
@@ -165,7 +209,7 @@ test("a failed projection returns fixed words", async () => {
 const previous = defineFunction({
   id: gauges.id,
   description: gauges.description,
-  input: gauges.input,
+  input: EmptyDashboardInput,
   output: gauges.output,
   error: Schema.Struct({
     _tag: Schema.Literal("GaugeFailure"),
@@ -176,6 +220,45 @@ const previous = defineFunction({
 });
 
 for (const mode of ["legacy", "redacted"]) {
+  test(`a ${mode} Watch that rejects the speed option still serves the ordinary projection once`, async () => {
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", mode);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    let reads = 0;
+    const asked: unknown[] = [];
+    const old = implement(previous, () =>
+      Effect.sync(() => {
+        reads += 1;
+        return view;
+      })
+    );
+    const result = await Effect.runPromise(
+      call(teamGauges, { speed: true, subscriptions: true }).pipe(
+        Effect.provide(
+          serve(teamGaugesLive, old).pipe(
+            Layer.provide(configured),
+            Layer.provideMerge(
+              testLayer({
+                name: "gateway",
+                caller: { worker: "browser:console-1" },
+                intercept: ({ functionId, payload }, proceed) => {
+                  if (functionId === gauges.id) {
+                    asked.push(payload);
+                  }
+                  return proceed;
+                },
+              })
+            )
+          )
+        )
+      )
+    );
+    assert.deepEqual(result, view);
+    assert.deepEqual(asked, [{ speed: true, subscriptions: true }, {}]);
+    assert.equal(reads, 1);
+  });
+
   test(`a ${mode} gauge deadline remains unavailable to an older reader`, async () => {
     vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", mode);
     onTestFinished(() => {
