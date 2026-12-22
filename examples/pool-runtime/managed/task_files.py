@@ -324,21 +324,22 @@ def check_worker_modes(services):
             raise FailureModeError(role)
 
 
-def check_plan(plan, additions, task, release_backend=None):
+def check_plan(plan, additions, task, release_backend=None, *, supervised_front=False):
+    require(type(supervised_front) is bool)
     check_worker_modes(additions)
     check_worker_modes(plan["services"])
     check_children(additions, release_backend)
     backend = plan["services"]["pools"]["environment"]["POOL_SECRETS_BACKEND"]
     require(release_backend is None or backend == release_backend)
     check_children(plan["services"], backend)
-    validate(plan)
+    validate(plan, supervised_front=supervised_front)
     check_storage(plan, task)
     services = plan["services"]
     require(set(services) == {*UID, "gateway"})
     check_pause_setting(services)
     for role, service in services.items():
         require(not any(service.get(field) for field in (
-            "container_name", "ports", "deploy", "profiles", "build", "env_file",
+            "container_name", "deploy", "profiles", "build", "env_file",
         )))
         require(service.get("restart", "no") == "no" and service.get("read_only")
                 and "no-new-privileges:true" in service["security_opt"]

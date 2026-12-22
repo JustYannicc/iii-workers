@@ -40,9 +40,20 @@ def inspect_phase(driver, deadline, peers):
             or len(set(children.values())) != len(children)
             or any(not re.fullmatch(r"[0-9a-f]{64}", ident) for ident in children.values())):
         raise ValueError
+    gateway = vars(driver).get("gateway")
+    detached = gateway is None or gateway.removed.is_set()
     members = driver.docker("ps", "-aq", "--no-trunc", "--filter",
                             "label=com.docker.compose.project=" + driver.project,
                             timeout=min(2, deadline - time.monotonic())).decode("ascii").splitlines()
+    # Removal can race this snapshot. Only the ID returned by this attempt's
+    # create may straddle it. Retirement separately proves disappearance.
+    if not detached and gateway.ident:
+        if gateway.ident in members:
+            if gateway.ident in children.values() or not re.fullmatch(r"[0-9a-f]{64}", gateway.ident):
+                raise ValueError
+            members.remove(gateway.ident)
+        elif not gateway.removing:
+            raise ValueError
     if sorted(members) != sorted(children.values()):
         raise ValueError
     rows = driver.docker("inspect", "--format", STATE, *children.values(),

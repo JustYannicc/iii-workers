@@ -1,6 +1,6 @@
 # Install a managed pool release
 
-The release is one archive with a SHA-256 digest. It contains the host commands, supervisor, guides and seven image references pinned by registry digest. The image layers stay in the registry. Keep the registry objects for every supported release, including the previous one. This procedure starts a private pool through a verified lease generation. **Gateway remains stopped.** Its ordinary bundle includes the dashboard and its tools panel. Handing off model traffic requires a compatible ordinary Gateway and separate proof. Never open admission on the strength of this check.
+The release is one archive with a SHA-256 digest. It contains the host commands, supervisor, guides and seven image references pinned by registry digest. The image layers stay in the registry. Keep the registry objects for every supported release, including the previous one. This procedure starts a private pool through a verified lease generation. **Gateway remains stopped by default.** Its ordinary bundle includes the dashboard and its tools panel. The [supervised Gateway](#opt-in-to-a-supervised-gateway) requires a compatible release and separate checks before use.
 
 Use **canonical absolute paths** for every file and directory you supply. Use the real directory names throughout, without symlinks or `..`. Check the physical path with `realpath` on each existing input and on the parent of each new destination. A preflight refusal names the affected role, such as the input directory, task parent, Watch alias, sampler login or expected inventory.
 
@@ -127,9 +127,25 @@ python3 -IBS managed/installed.py start --engine "$ENGINE" --limits "$LIMITS" \
 
 Record the project and generation. Read the [private host history](supervisor.md#read-the-private-host-history) during startup and after shutdown, even if Pools never registers. Readiness does not confirm a quota capture. Verify a regular reading separately when sampling is expected. Expect the engine dependencies first, then proxy liveness, Pools recovery, Access readiness, startup grants, Ledger and Watch, then `Managed pool ready at generation N. Gateway remains stopped.` The foreground supervisor closes readiness on loss. Follow [supervisor step 4](supervisor.md#4-observe-and-stop) from a separate terminal for independent observers, alarms, TERM, deadlines and failure cleanup. Confirm a missing or stale reading and a reported delivery failure reach the alarm destination. Watch reports capacity and delivery separately. The bundle includes the sender. The Slack worker and its destination are external prerequisites for actual posts. Start with `delivery` set to `null` until you have provisioned and checked them as in `guides/watch.md`. A false `deliveryFailed` flag alone does not confirm a post. For minute quota history follow the procedure below.
 
+### Opt in to a supervised Gateway
+
+Add `--profile supervised-front` to the installed `start` or `upgrade` command only on a dedicated, trusted host. The verified manifest must declare `"managedGateway": true`. Without this option the supervisor starts six services and publishes no ports. Rehearse the exact release, including the two shutdown replies below, before routing traffic.
+
+**Trust Gateway with the entire pool.** It connects to the same trusted iii engine as the vault backend. A faulty or compromised Gateway can read plaintext metered keys and read, replace or delete every credential record. Its separate UID and read-only socket mount do not restrict calls on that engine. Keep both managers and the console private to administrators.
+
+The engine owns the network namespace. Docker publishes only `127.0.0.1:18317` on the host to TCP port 8317 there. Keep unrelated containers off the project bridge and restrict host and bridge access. A listener bound to all task interfaces can be reached directly on the bridge. Supply TLS and authentication at the intended boundary. Do not publish either manager or expose port 8317 publicly.
+
+1. Wait for `Gateway supervised separately.` after writer readiness. An unconfigured Gateway listens on task loopback at `127.0.0.1:8317`. Its private readiness check can pass while host requests still fail.
+2. Through the trusted engine's configuration interface, review the `gateway` entry. Keep `instances` and `caps` empty. Set `listen` to `0.0.0.0:8317` and persist the change for replacements. If the 90-second startup window ends first, verify the alarm, stop the task cleanly and start a fresh task. Never start a second Gateway alongside it.
+3. Check `/var/lib/managed-pool/operator/front.json` against the active host run, launch ordinal and generation. Require a recent `serving` event with `available` true, no `firstAlarm`, and HTTP 200 with `{"ready":true}` from `http://127.0.0.1:18317/readyz`. Verify sign-in and a synthetic turn separately. A host-only pause can withdraw the supervisor's readiness while the writer still admits valid traffic.
+
+A Gateway fault closes that front and records the first alarm. It does not spend a launch or restart a healthy writer. On withdrawal the supervisor signals Gateway, escalates to KILL after five seconds and verifies exit, removal and socket detachment before cleanup. If cleanup is unverified, preserve the project and [reconcile the blocked host](supervisor.md#5-reconcile-a-blocked-host). Check for surviving processes even if the supervisor itself has died. Each replacement uses a fresh Gateway and socket volume. Expect a gap. To return to six services, stop cleanly and omit the profile on the next start.
+
+On a planned stop, verify that a handed-off HTTP request awaiting headers and an upgrade awaiting its 101 both receive a 502 with `x-should-retry: false`. A reset fails this check. An already open WebSocket can only be cut. Never automatically replay a turn after a lost response or a possibly completed write.
+
 ### Turn on minute sampling
 
-**Sign in subscriptions before you start.** To enable sampling for Codex or Claude subscriptions, you need their signed-in records in the vault. The administrator sign-in route described in `guides/pools.md` needs a Gateway entry point that this release does not provide. Gateway stays stopped here. The archive has no standalone sign-in flow. Complete sign-in outside this release or leave those subscriptions out of the initial configuration.
+**Sign in subscriptions before you start.** To enable sampling for Codex or Claude subscriptions, you need their signed-in records in the vault. The administrator sign-in route described in `guides/pools.md` needs a Gateway entry point. The default command here keeps Gateway stopped. The archive has no standalone sign-in flow. Complete sign-in outside this release or leave those subscriptions out of the initial configuration.
 
 Run the following from the unpacked release. Keep admission closed. Leave both switches off if you do not want snapshots or sampling. Use only one switch at a time.
 

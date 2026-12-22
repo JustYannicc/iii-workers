@@ -190,6 +190,12 @@ class Task:
                 drained = self.driver.stop("watch", WATCH_SECONDS, watch_deadline)
             except Exception:
                 drained = False
+            gateway = vars(self.driver).get("gateway")
+            if drained and gateway and gateway.starting:
+                # Keep the writer alive during a planned Gateway drain, using
+                # only what is left of Watch's allowance. Never wait on a join.
+                end = min(watch_deadline, self.decisions.withdrawn + WATCH_SECONDS)
+                gateway.removed.wait(max(0, end - time.monotonic()))
             if not drained:
                 clean = False
                 # A delayed notification may still be in flight. Never ask
@@ -291,7 +297,7 @@ def sampling_options(parser):
                       help="start sampling on a replacement with a reviewed declaration")
 
 
-def main(argv=None, *, backend=None, trace_policy=None):
+def main(argv=None, *, backend=None, trace_policy=None, supervised_front=False):
     import argparse
     import os
     from managed.docker_task import DockerTask
@@ -317,6 +323,7 @@ def main(argv=None, *, backend=None, trace_policy=None):
         sys.exit("Managed preflight refused: drain_budget_invalid")
     except (KeyError, ValueError, OSError):
         sys.exit("Check the base file and POOLS_IMAGE.")
+    driver.supervised_front = supervised_front
     driver.probe_stop = stopping
     try:
         if not all(host_control.outside_control(path) for path in
@@ -325,7 +332,12 @@ def main(argv=None, *, backend=None, trace_policy=None):
         with host_control.running(driver.project, observe=lambda run: observing(run, driver, stopping)) as run:
             driver.supervision = run.attempt
             print("Managed task project", driver.project, flush=True)
-            return run_locked(run, driver, stopping, options.drain_ms, supervise)
+            runner = supervise
+            if supervised_front:
+                from functools import partial
+                from managed.gateway_front import supervised
+                runner = partial(supervise, front_factory=supervised)
+            return run_locked(run, driver, stopping, options.drain_ms, runner)
     except host_control.Refused as error:
         sys.exit(str(error))
     except (OSError, ValueError, RecursionError):

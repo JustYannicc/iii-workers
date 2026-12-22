@@ -237,7 +237,10 @@ def build(work, pins, *, offline_backend):
             source = export_source(work, number, pin)
             # Compare the transition introducing optional front hooks. Later releases
             # can change operator messages independently.
-            if number == 2 and not (work / "source-1/examples/pool-runtime/managed/front_dispatch.py").exists():
+            old = work / "source-1/examples/pool-runtime/managed"
+            if number == 2 and (not (old / "front_dispatch.py").exists() or
+                                (not (old / "gateway_front.py").exists() and
+                                 (source / "examples/pool-runtime/managed/gateway_front.py").exists())):
                 import default_launch
                 default_launch.compare(work)
             proxy_dir = work / f"proxy-{number}"
@@ -251,6 +254,12 @@ def build(work, pins, *, offline_backend):
                 stock(work, backend, source)
             go.result()
             result = assemble(work, number, backend, base.result(), source, proxy_dir)
+            if number == 2 and (source / "examples/pool-runtime/managed/gateway_front.py").exists():
+                import archive_gateway
+                if not (old / "gateway_front.py").exists():
+                    archive_gateway.compare(work)
+                else:
+                    archive_gateway.isolated(work / "stage-2/host", imports=True)
             approved.append({**result, "commit": pin})
             if offline_backend:
                 import offline_backend_check

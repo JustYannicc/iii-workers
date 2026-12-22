@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 from threading import Event, Thread
+from typing import Optional
 
 SOCKET = "managed-socket"
 PEERS = {"gateway": "10003:10004", "pools": "10002:10004"}
@@ -72,14 +73,22 @@ class SocketMonitor:
         both = {writer, started["proxy"].encode("ascii")}
         self.expected = {project + "_" + key: both for key in SIDE}
         self.expected[project + "_" + SOCKET] = {writer}
+        # The launcher sets this only to the container ID it just verified for
+        # the supervised Gateway, and clears it when that container stops.
+        self.gateway: Optional[str] = None
         self.done = Event()
         self.thread = None
 
     def check(self, docker):
         uncertain = False
+        gateway = self.gateway
         for name, allowed in self.expected.items():
             if self.done.is_set():
                 return None
+            if name.endswith("_" + SOCKET) and gateway is not None:
+                if not re.fullmatch(r"[0-9a-f]{64}", gateway):
+                    return "Unexpected socket volume holder. Check all task volumes before replacement."
+                allowed = allowed | {gateway.encode("ascii")}
             try:
                 holders = volume_holders(docker, name, len(allowed) + 1)
             except (OSError, ValueError, subprocess.SubprocessError):
@@ -158,7 +167,8 @@ def sidecar(plan):
                     "wrong private socket mount or direction")
 
 
-def validate(plan):
+def validate(plan, *, supervised_front=False):
+    require(type(supervised_front) is bool, "invalid profile")
     services = plan["services"]
     require({"engine", *PEERS} <= services.keys(), "missing service")
     writer_file(services)
@@ -171,11 +181,21 @@ def validate(plan):
             }, "unexpected socket volume")
     require(sum(v["name"] == volume["name"] for v in plan["volumes"].values()) == 1,
             "aliased socket volume")
+    engine_ports = services["engine"].get("ports", [])
+    if supervised_front:
+        require(engine_ports == [{
+            "host_ip": "127.0.0.1", "published": "18317", "target": 8317,
+            "protocol": "tcp", "mode": "ingress",
+        }], "unexpected supervised Gateway listener")
+    else:
+        require(not engine_ports, "unexpected published engine port")
     for name, service in services.items():
         require(not any(service.get(key) for key in (
             "group_add", "privileged", "cap_add", "volumes_from", "pid", "userns_mode",
         )) and service.get("cap_drop") == ["ALL"], "unexpected privileges")
         mounts = [m for m in service.get("volumes", []) if m.get("source") == SOCKET]
+        if name != "engine":
+            require(not service.get("ports"), "unexpected published service port")
         if name == "proxy":
             require(not mounts, "proxy may not mount the managed socket")
             continue
@@ -206,15 +226,39 @@ def validate(plan):
             require(env["GATEWAY_MODE"] == "managed" and not any(
                 k.startswith(("PG", "POOL_", "POOLS_", "ACCESS_")) or k == "DATABASE_URL" for k in env
             ), "unexpected Gateway environment")
-            require(not service.get("secrets") and not service.get("configs") and all(
-                m in mounts or (m["type"] == "bind" and m.get("read_only") and m["target"] == "/proof")
-                for m in service["volumes"]
-            ), "unexpected Gateway inputs")
+            if supervised_front:
+                require(service.get("init") is True and env == {
+                    "III_URL": "ws://127.0.0.1:39869",
+                    "GATEWAY_MODE": "managed",
+                    "GATEWAY_MANAGED_LOCAL_UID": "10003",
+                    "GATEWAY_MANAGED_PEER_UID": "10002",
+                    "GATEWAY_MANAGED_PEER_GID": "10004",
+                    "GATEWAY_MANAGED_SOCKET": "/run/managed/worker.sock",
+                    "III_DISABLE_TRACE_PAYLOADS": "1",
+                    "III_EFFECT_FAILURE_WIRE_MODE": "redacted",
+                },
+                    "unexpected supervised Gateway environment")
+                require(not service.get("secrets") and not service.get("configs")
+                        and len(service.get("volumes", [])) == 1 and len(mounts) == 1
+                        and not service.get("command") and not service.get("entrypoint")
+                        and not service.get("devices") and not service.get("env_file"),
+                        "unexpected supervised Gateway inputs")
+            else:
+                require(not service.get("secrets") and not service.get("configs") and all(
+                    m in mounts or (m["type"] == "bind" and m.get("read_only") and m["target"] == "/proof")
+                    for m in service["volumes"]
+                ), "unexpected Gateway inputs")
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--supervised-front", action="store_true",
+                        help="check the opted-in loopback Gateway plan")
+    args = parser.parse_args()
     try:
-        validate(json.load(sys.stdin))
+        validate(json.load(sys.stdin), supervised_front=args.supervised_front)
     except LayoutError as error:
         sys.exit(f"Invalid managed socket layout: {error}")
     except (TypeError, KeyError, AttributeError, ValueError):

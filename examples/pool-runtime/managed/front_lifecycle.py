@@ -1,4 +1,4 @@
-"""One front per admitted writer. No production launcher selects this driver."""
+"""Dispatch and retire one front per admitted writer."""
 from dataclasses import dataclass
 import re
 from threading import Event, Lock, Thread
