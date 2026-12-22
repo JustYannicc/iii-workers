@@ -102,6 +102,7 @@ import {
 } from "./page-lists.ts";
 import { openProvider, reviewProvider } from "./provider-tab.ts";
 import type { ConfirmProvider, ProviderCheck } from "./provider-tab.ts";
+import { rememberConfirmation } from "./redirect-confirmation.ts";
 import {
   openSignIn,
   openSignInHere,
@@ -446,11 +447,6 @@ const accountEvents = consoleRuntime.atom((get) =>
 
 const currentWaits = Atom.make(noWaits);
 
-// Per console registry and suite. No account, callback or client ID goes to browser storage.
-const registrations = Atom.family((_suite: string) =>
-  Atom.make(() => new Map<string, string>()).pipe(Atom.keepAlive)
-);
-
 /**
  * Sign-ins started here and not yet finished. Set it with a WaitAction (waiting.ts); connect's
  * account events end the waits they finish, and what they end is said out loud.
@@ -723,8 +719,7 @@ const followAttempt = Atom.family((attempt: string) =>
         }
         if (answer.state === "done") {
           if (wait.registration !== undefined) {
-            const { client, callback } = wait.registration;
-            get.once(registrations(suite)).set(client, callback);
+            rememberConfirmation(wait.registration);
           }
           const who = whoIn(get.once(snapshot), suite, answer.account);
           get.refresh(snapshot);
@@ -993,7 +988,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         suite.providerTab === true && confirm !== undefined
           ? {
               confirm,
-              registered: registry.get(registrations(suite.id)),
+              suite: suite.id,
               ask: async (input) =>
                 await Effect.runPromiseWith(engine)(
                   inWords(

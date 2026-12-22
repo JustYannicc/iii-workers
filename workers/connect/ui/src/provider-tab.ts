@@ -3,6 +3,12 @@ import type { useConfirm } from "@iii-dev/console-ui";
 import type { signIn, signInTab } from "../../src/contracts.ts";
 import { signInAddress } from "../../src/sign-in-address.ts";
 import { GENERIC, SaidHere } from "./failure-words.ts";
+import {
+  confirmationFor,
+  forgetConfirmation,
+  remembered,
+} from "./redirect-confirmation.ts";
+import type { RedirectConfirmation } from "./redirect-confirmation.ts";
 import { openSignIn } from "./sign-in-tab.ts";
 import type { Opener } from "./sign-in-tab.ts";
 import type { Action, ProviderReview } from "./suites.ts";
@@ -60,9 +66,9 @@ const validateReview = (review: ProviderReview, host: string | undefined) => {
 };
 
 export interface ProviderCheck {
-  pending?: { readonly client: string; readonly callback: string };
+  pending?: RedirectConfirmation;
   readonly confirm: ConfirmProvider;
-  readonly registered: Map<string, string>;
+  readonly suite: string;
   readonly ask: (
     input: typeof signInTab.input.Type
   ) => Promise<typeof signInTab.output.Type>;
@@ -74,7 +80,7 @@ export const reviewProvider = async (
   provider: ProviderCheck,
   externalHost?: string
 ) => {
-  const { confirm, registered, ask } = provider;
+  const { confirm, suite, ask } = provider;
   const review = action.first ?? (await ask(action.input));
   if (
     !("confirm" in review) ||
@@ -87,38 +93,41 @@ export const reviewProvider = async (
   // The Browser panel returns to the engine's own machine. Only an external tab
   // needs to reach the callback from the console host.
   validateReview(review, externalHost);
-  const app = review.registration;
-  const key =
-    app === null
-      ? undefined
-      : JSON.stringify([review.address, app.ref, app.id]);
-  const check = key !== undefined && registered.get(key) !== review.callback;
-  if (check || (externalHost !== undefined && action.first === undefined)) {
+  const registration = confirmationFor(suite, review);
+  const askPerson = async (check: boolean) => {
     const changes = review.moves.map(
       ({ name, from, to }) => `${name} moved from ${from} to ${to}.`
     );
-    const accepted = await confirm({
+    return await confirm({
       title: `Sign in at ${review.address}?`,
       description: [
         `Connect ${review.services.join(", ")} as ${review.account} using ${review.client}.`,
         ...changes,
         check
-          ? `Confirm that client ${app?.id} allows this exact redirect URI for sign-in now: ${review.callback}`
+          ? `Confirm that client ${review.registration?.id} allows this exact redirect URI for sign-in now: ${review.callback}`
           : "",
       ]
         .filter(Boolean)
         .join(" "),
       confirmLabel: check ? "This URI is allowed" : "Continue",
     });
-    if (!accepted) {
+  };
+  const check = registration !== undefined && !remembered(registration);
+  const reviewChanges =
+    externalHost !== undefined && action.first === undefined;
+  if ((check || reviewChanges) && !(await askPerson(check))) {
+    return;
+  }
+  if (registration !== undefined) {
+    // Only reuse a confirmation we can remove. A failed sign-in may never call back.
+    if (
+      !forgetConfirmation(registration) &&
+      !check &&
+      !(await askPerson(true))
+    ) {
       return;
     }
-  }
-  if (key !== undefined) {
-    // A provider can reject the URI without ever calling back. Only a completed
-    // attempt can restore this client's confirmation for another sign-in.
-    registered.delete(key);
-    provider.pending = { client: key, callback: review.callback };
+    provider.pending = registration;
   }
   return review;
 };
