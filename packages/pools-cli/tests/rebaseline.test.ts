@@ -225,40 +225,66 @@ it("uses the existing administrator sign-in, then logs out after setup", async (
   }
 });
 
-it("exits with a named refusal and logs out when the store is already verified", async () => {
-  const f = adminFixture();
-  const root = release();
-  const config = accessConfig(root);
-  installChild(
-    root,
-    'process.stderr.write("Enrollment is already verified.\\n"); process.exitCode = 1;'
-  );
-  const terminal = {
-    ...f.browser(),
-    env: { ACCESS_CONFIG_FILE: config, POOL_NAME: "proof-pool" },
-    node: process.execPath,
-  };
-  try {
-    await expect(
-      run(terminal, [
-        "admin",
-        "rebaseline-enrollment",
-        root,
-        "--url",
-        "https://example.com",
-      ])
-    ).rejects.toThrow("Enrollment is already verified. No changes were made.");
-    expect(
-      f.adminRequests.map((request) => new URL(request.url).pathname)
-    ).toEqual([
-      "/access/v1/admin/start",
-      "/access/v1/admin/complete",
-      "/access/v1/logout",
-    ]);
-  } finally {
-    clean(root);
+it.each([
+  [
+    "Enrollment is already verified.",
+    "Enrollment is already verified. No changes were made.",
+    false,
+  ],
+  [
+    "Enrollment rebaseline refused.",
+    "Enrollment rebaseline refused. This attempt did not change the baseline. A refusal may be recorded.",
+    false,
+  ],
+  [
+    "Enrollment rebaseline refused.",
+    "Enrollment rebaseline refused. This attempt did not change the baseline. A refusal may be recorded.",
+    true,
+  ],
+] as const)(
+  "reports %s and attempts logout (case %#)",
+  async (line, message, logoutFails) => {
+    const f = adminFixture();
+    if (logoutFails) {
+      f.errors.push(new Response(null, { status: 503 }));
+    }
+    const root = release();
+    const config = accessConfig(root);
+    installChild(
+      root,
+      `process.stderr.write(${JSON.stringify(`${line}\n`)}); process.exitCode = 1;`
+    );
+    const terminal = {
+      ...f.browser(),
+      env: { ACCESS_CONFIG_FILE: config, POOL_NAME: "proof-pool" },
+      node: process.execPath,
+    };
+    try {
+      await expect(
+        run(terminal, [
+          "admin",
+          "rebaseline-enrollment",
+          root,
+          "--url",
+          "https://example.com",
+        ])
+      ).rejects.toThrow(new NoticeError(message));
+      expect(f.notes.join(" ")).not.toContain("Enrollment rebaseline complete");
+      expect(f.notes.join(" ").includes("logout unconfirmed")).toBe(
+        logoutFails
+      );
+      expect(
+        f.adminRequests.map((request) => new URL(request.url).pathname)
+      ).toEqual([
+        "/access/v1/admin/start",
+        "/access/v1/admin/complete",
+        "/access/v1/logout",
+      ]);
+    } finally {
+      clean(root);
+    }
   }
-});
+);
 
 it("rejects a linked release before administrator sign-in", async () => {
   const f = adminFixture();
