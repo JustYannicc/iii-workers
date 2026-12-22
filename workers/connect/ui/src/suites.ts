@@ -572,22 +572,16 @@ const declaredRowOf = (
   return row;
 };
 
-/** What an account's row has on: `isOn` as connect says, `has` with what a paste on it turns on. */
-interface TurnedOn {
-  readonly byKey: boolean;
-  readonly has: (member: ServiceEntry) => boolean;
-  readonly isOn: (member: ServiceEntry) => boolean;
-}
-
 /**
  * An account with the service whose copy no reconnect of its own can free, when there is one:
- * `waiting` has those that wait on a key kept there.
+ * `waiting` has those that wait on a key kept there, and `isOn` says which connect lists as on.
  */
 const blockedRow = (
   row: AccountRow,
   members: readonly ServiceEntry[],
   waiting: readonly ServiceEntry[],
-  { byKey, has, isOn }: TurnedOn
+  byKey: boolean,
+  isOn: (member: ServiceEntry) => boolean
 ): AccountRow => {
   // Names connect may not read: one declared for this account, whose service it has on, and those
   // a pending switch may wait for.
@@ -602,15 +596,20 @@ const blockedRow = (
       row.deliveryPending === true && member.declared?.one_copy === true
   );
   // A switch that waits for a service to be turned on needs only one whose name is free. A key
-  // turns on all that take it, the stuck one too.
+  // turns on all that can take it now, a stuck one too.
   const stuck = new Set(switching.map((member) => member.name));
   const needs = row.switchNeeds?.filter((name) => !stuck.has(name));
-  const allStuck = needs !== undefined && (byKey || needs.length === 0);
+  const noneFree = needs?.length === 0;
+  const reached =
+    needs !== undefined && (byKey || noneFree)
+      ? switching.find(canConnect)
+      : undefined;
   const blocked =
     waiting[0] ??
     own ??
-    switching.find(has) ??
-    (allStuck ? switching[0] : undefined);
+    switching.find(isOn) ??
+    reached ??
+    (noneFree ? switching[0] : undefined);
   const waits = needs === undefined ? row : { ...row, switchNeeds: needs };
   return blocked === undefined
     ? waits
@@ -683,7 +682,7 @@ const waitingRow = (
         : againOf(account, replaceable);
     return { ...row, again, keptElsewhere: true };
   }
-  return blockedRow(row, members, waiting, { byKey, has, isOn });
+  return blockedRow(row, members, waiting, byKey, isOn);
 };
 
 /**
