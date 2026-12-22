@@ -13,7 +13,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { stateGet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
-import { services } from "../src/accounts.ts";
+import { chosenDefault, services } from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import {
   functionsList,
@@ -1945,3 +1945,63 @@ test("a failed direct reconnect leaves no announcement for a later routine check
   assert.ok(Exit.isSuccess(result), String(result));
   assert.equal(world.events.length, 1);
 });
+
+for (const connected of [false, true]) {
+  test(`a failed tab cannot hide a later direct success for a ${connected ? "connected" : "waiting"} account`, async () => {
+    const world = makeWorld();
+    const { run, close } = open(world);
+    const result = await run(
+      Effect.gen(function* laterSuccess() {
+        yield* services.set(network.id, network);
+        yield* keep("work");
+        const first = "2026-01-01T00:00:00Z";
+        if (connected) {
+          yield* connectedTab("original", first);
+        }
+        const { attempt } = yield* webSignInLive.handler({
+          account: "work",
+          service: network.id,
+          again: true,
+        });
+        const before = world.events.length;
+        const failed = {
+          id: "retry",
+          state: "needs_person" as const,
+          why: "sign_in_incomplete",
+        };
+        if (connected) {
+          yield* applyWebState(
+            state("work", "signing_in", {
+              active_sign_in: "direct",
+              checked_at: first,
+              sign_ins: [failed],
+            })
+          );
+        }
+        const success = state("work", "connected", {
+          active_sign_in: null,
+          checked_at: "2026-01-02T00:00:00Z",
+          sign_ins: [failed, { id: "direct", state: "connected" }],
+        });
+        yield* applyWebState(success);
+        yield* applyWebState(success);
+        yield* expectEnded(attempt, network.id, {
+          key: "web-accounts.reason.sign-in-incomplete",
+        });
+        return {
+          events: world.events.slice(before).map((event) => event.status),
+          chosen: Option.getOrUndefined(yield* chosenDefault(network.id)),
+        };
+      }).pipe(
+        Effect.provide(
+          keeperAs("web-sessions", {
+            opened: () => ({ tab: "t", sign_in_id: "retry" }),
+          })
+        )
+      )
+    );
+    await close();
+    assert.ok(Exit.isSuccess(result), String(result));
+    assert.deepEqual(result.value, { events: ["connected"], chosen: "work" });
+  });
+}

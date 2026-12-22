@@ -76,6 +76,13 @@ const failedReconnect = (state: WebState, stored: AccountRecord) => {
   );
 };
 
+// A single list read may carry both a failed tab and a later successful check.
+const newerCheck = (state: WebState, stored: AccountRecord) =>
+  state.checked_at !== undefined &&
+  (stored.web_checked_at === undefined ||
+    state.checked_at > stored.web_checked_at) &&
+  !beforeWait(stored.account_id, state.checked_at);
+
 // A restart can lose a completed tab result before Connect reads it. Only
 // retire the same wait observed before the read, never a later opening.
 export const recoverWait = (
@@ -91,9 +98,7 @@ export const recoverWait = (
     tab === true ||
     stored.account_id === undefined ||
     pending?.get(stored.account_id) !== tab ||
-    (state.checked_at !== stored.web_checked_at &&
-      (state.checked_at === undefined ||
-        !beforeWait(stored.account_id, state.checked_at))) ||
+    newerCheck(state, stored) ||
     state.sign_ins?.some((result) => result.id === tab) === true
   ) {
     return state;
@@ -139,10 +144,11 @@ export const shouldAnnounce = (
 ) => {
   const id = before.account_id;
   if (failedReconnect(state, before)) {
+    const announce = before.status !== "connected" || newerCheck(state, before);
     if (id !== undefined) {
       signingIn.delete(id);
     }
-    return false;
+    return announce;
   }
   if (id === undefined || !signingIn.has(id)) {
     return changed;
