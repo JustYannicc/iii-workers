@@ -13,7 +13,8 @@ from managed import supervision
 from managed.check_layout import BindLayoutError, LayoutError
 from managed.host_schema import FAILURE_CAUSES, SERVICES
 from managed.task_files import (
-    MANAGER, WORKERS, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError, check_plan, prepare,
+    MANAGER, WORKERS, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError, WatchFailureModeError,
+    check_plan, prepare,
 )
 from supervise import unique_fields, validate_report_zone
 
@@ -76,6 +77,8 @@ class DockerTask:
         self.created = False
         self.release_blocked = False
         self.watchdog_reported = False
+        self.watch_redaction_confirmed = False
+        self.watch_redaction_reported = False
         self.supervision: supervision.Attempt | None = None
         self.writer_evidence: supervision.WriterEvidence | None = None
         self.writer_terminal: supervision.Terminal | None = None
@@ -166,6 +169,11 @@ class DockerTask:
         except VaultKeyError:
             self.fail("vault_key_invalid", "proxy")
             print("Preflight failed checking vault.key. Supply 64 lowercase hex digits with no newline.",
+                  file=sys.stderr)
+            raise
+        except WatchFailureModeError:
+            self.fail("service_layout_invalid", "watch")
+            print("Preflight failed checking Watch: III_EFFECT_FAILURE_WIRE_MODE must be redacted.",
                   file=sys.stderr)
             raise
         except BindLayoutError:
@@ -298,10 +306,20 @@ class DockerTask:
         listing = self.call("engine::functions::list", "include_internal=true", "prefix=watch::")
         if self.failure_cause:
             return False
-        if not any(row.get("function_id") == "watch::status" and row.get("worker_name") == "watch"
-                   for row in listing.get("functions", [])):
+        owned = [row.get("function_id") for row in listing.get("functions", [])
+                 if row.get("worker_name") == "watch"]
+        if "watch::status" not in owned:
             self.fail("registration_missing", "watch")
             return False
+        if not self.watch_redaction_confirmed:
+            if "watch::failure-detail" not in owned:
+                if not self.watch_redaction_reported:
+                    print("Watch redacted failure format unconfirmed. Waiting for watch::failure-detail.",
+                          file=sys.stderr)
+                    self.watch_redaction_reported = True
+                self.fail("registration_missing", "watch")
+                return False
+            self.watch_redaction_confirmed = True
         return True
 
     def registered(self):
