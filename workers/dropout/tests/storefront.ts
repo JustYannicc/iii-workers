@@ -22,7 +22,7 @@ import { dropout, myList, watching, storefront } from "../src/site.ts";
 export const member =
   '<nav class="user-dropdown"><span class="user-profile-name">Viewer</span></nav>';
 export const grid = (title: string, items: string, more = "") =>
-  `${member}<h1 class="collection-title">${title}</h1><section class="collection-container"><ul class="js-load-more-items-container">${items}</ul>${more}</section>`;
+  `${member}<h1 class="collection-title">${title}</h1><section class="collection-container"><ul class="js-load-more-items-container">${items}</ul>${more}</section><footer class="footer--site"></footer>`;
 export const card = (title: string, href: string, kind = "series") =>
   `<li class="js-collection-item item-type-${kind}"><a class="browse-item-link" href="${href}"></a><div class="browse-item-title"><strong>${title}</strong></div></li>`;
 export const guest = '<a class="signin-link" href="/login">Sign In</a>';

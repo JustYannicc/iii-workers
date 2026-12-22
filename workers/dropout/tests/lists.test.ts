@@ -87,7 +87,73 @@ test("the default and a second account see only their own items, in order, acros
   }
 });
 
-test("a bare grid is inconclusive and an expired session requires sign-in", async () => {
+const signedInPage = (html: string) =>
+  `<body class="site-background-color logged-in collections">${html}</body>`;
+// What has arrived when loading stops inside the grid.
+const cutOff = (items: string) =>
+  signedInPage(grid("My List", items).split("</ul>", 1).join(""));
+const moreLink = (path: string) =>
+  `<a class="js-load-more-link" href="${path}?page=2">More</a>`;
+
+test.each([
+  ["my-list", myList, "My List"],
+  ["continue-watching", watching, "Continue Watching"],
+] as const)(
+  "a signed-in viewer's %s with nothing in it is an empty list",
+  async (list, path, name) => {
+    const h = await open({ ...pages, [path]: signedInPage(grid(name, "")) });
+    try {
+      const result = await h.run(call(watchingListItems, { list }));
+      assert.ok(result._tag === "Success");
+      assert.deepEqual(result.success.entries, []);
+      assert.equal(result.success.next_cursor, null);
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+test.each([
+  [
+    "a first page that says there is more",
+    "1:0",
+    signedInPage(grid("My List", "", moreLink(myList))),
+  ],
+  ["a later page", "2:0", signedInPage(grid("My List", ""))],
+  ["a place past the first card", "1:3", signedInPage(grid("My List", ""))],
+  ["a page cut off inside its grid", "1:0", cutOff("")],
+  [
+    "a page with its cards outside the grid",
+    "1:0",
+    signedInPage(
+      grid("My List", "").replace(
+        "</ul>",
+        `</ul><div>${card("Moved", "/moved")}</div>`
+      )
+    ),
+  ],
+] as const)(
+  "no cards on %s is not an empty list",
+  async (_what, cursor, html) => {
+    const h = await open({
+      ...pages,
+      [myList]: html,
+    });
+    try {
+      const result = await h.run(
+        call(watchingListItems, { cursor, list: "my-list" })
+      );
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof ServiceFailed
+      );
+      assert.equal(result.failure.code, "unexpected");
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+test("a bare grid without the signed-in marker is inconclusive and an expired session requires sign-in", async () => {
   const h = await open();
   try {
     const input = { list: "continue-watching" };
@@ -120,6 +186,8 @@ test.each([
     "unexpected",
   ],
   [grid("My List", "<li>changed</li>"), "unexpected"],
+  [cutOff(card("One", "/one")), "unexpected"],
+  [grid("My List", card("One", "/one")).replace(member, ""), "unexpected"],
   [grid("My List", card("Away", "//elsewhere.invalid/media")), "unexpected"],
   [grid("My List", card("Wrong viewer", "/show")), "sign_in_required"],
   ['<input id="signin-password-input" type="password">', "sign_in_required"],

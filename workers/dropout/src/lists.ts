@@ -69,14 +69,26 @@ const Answer = Schema.Struct({
   links: matches,
   items: Schema.Unknown,
   page: Schema.Struct({
+    card: nullable,
+    footer: nullable,
     member: nullable,
     visitor: nullable,
     next: nullable,
     profile: nullable,
+    signedIn: nullable,
     signedOut: nullable,
     title: nullable,
   }),
 });
+
+type Page = (typeof Answer.Type)["page"];
+
+/** A page with a viewer's menu that arrived to its end: cut off, it can lack cards or its link to more. */
+const arrived = (page: Page) => page.member !== null && page.footer !== null;
+
+/** A signed-in viewer's page without a card anywhere or a link to more. */
+const holdsNothing = (page: Page) =>
+  page.signedIn !== null && page.card === null && page.next === null;
 
 const decodeCards = dropout.as(Schema.Array(Card), "cards");
 
@@ -147,7 +159,7 @@ const read = (
       return yield* signIn;
     }
     if (
-      page.member === null ||
+      !arrived(page) ||
       grids.length !== 1 ||
       headings.length !== 1 ||
       page.title?.toLowerCase() !== list.name.toLowerCase()
@@ -164,7 +176,11 @@ const read = (
     ) {
       return yield* changed();
     }
-    return { items, more: page.next !== null };
+    return {
+      empty: holdsNothing(page),
+      items,
+      more: page.next !== null,
+    };
   });
 
 const invalid = () =>
@@ -229,9 +245,14 @@ export const itemsLive = implement(
         const items = yield* decodeCards(answer.items).pipe(
           Effect.mapError(changed)
         );
-        // A bare grid can still be loading. Never infer an empty list from it.
+        // The storefront sends the cards with the page, and a viewer with nothing in a list gets
+        // its grid bare. Only the first page of a list can be that.
         if (items.length === 0) {
-          return yield* changed();
+          if (page > 1 || offset > 0 || !answer.empty) {
+            return yield* changed();
+          }
+          viewer.log.set({ dropout: { count: 0, list, omitted, page } });
+          return { account: viewer.account, entries: [], next_cursor: null };
         }
         if (offset >= items.length) {
           return yield* invalid();
