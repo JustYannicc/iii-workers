@@ -40,12 +40,12 @@ The policy fields are required. Empty permission lists grant nothing.
 
 ## Sign-in and key lifecycle
 
-Only forward the seven exact JSON POST paths below. Reject redirects, query strings and duplicate authorization headers. Keep request bodies within 4 KiB. Responses use `Cache-Control: no-store`. All expiry timestamps are epoch milliseconds.
+For Access exchanges, forward only the seven exact JSON POST paths below. See [Pools identity routes](../pools/README.md#identity-routes) for the full managed handover. Reject redirects, query strings and duplicate authorization headers. Keep request bodies within 4 KiB. Responses use `Cache-Control: no-store`. All expiry timestamps are epoch milliseconds.
 
 1. `/access/v1/device/start` with an empty object returns `deviceCode`, `userCode`, `verificationUri`, `expiresIn` and `interval`. The last two are seconds. Keep the opaque handle private. The issuer's device code stays in memory.
 2. `/access/v1/device/poll` with `{deviceCode}` returns `{session,expiresAt}`. Respect the RFC 8628 interval, including an extra five seconds on `slow_down`. Repeat on `authorization_pending`. Start again on expiry, denial, restart or a directory change. The issuer must support the nonce, requested authentication context and recent `auth_time`. Access verifies RS256 or ES256, issuer, sole audience, authorized party, issuance, expiry and subject. It never accepts an ID token supplied by the client.
 3. Use the session as a bearer with `/access/v1/keys/issue` or `/access/v1/keys/rotate` and `{kind}`. Both return `{key,expiresAt}`. An explicit `includeCredential: true` adds `credential`, the random UUID that identifies the issued key in the administrator list. Match the entire UUID to select a key. Never ask for the key itself. Keep the UUID separate from the credential output and out of logs and analytics. Rotation revokes all keys of that kind in the session. `short` and `tools` last 15 minutes. `static` lasts up to 90 days. No key outlives its 90-day session. Each person can hold up to 128 active credentials of each kind.
-4. `/access/v1/logout` with the session and an empty object revokes it and its keys. Retrying is safe.
+4. `/access/v1/logout` with the session and an empty object revokes it and its keys. Retrying logout is safe. Never repeat a command to log out.
 
 A device sign-in never grants administrator rights. Someone persuaded to approve another person's user code would otherwise hand over administration. Administrators sign in on their own machine with an authorization code, PKCE and a loopback redirect (RFC 8252):
 
@@ -100,7 +100,7 @@ Call `verdict({ value: Redacted.make(key) }, signal)` on the verified request pa
 
 ## Storage and reporting
 
-Access does not retry writes. A lost database acknowledgement can leave an operation committed. On HTTP 500 with `outcome_unknown`, check key metadata and the audit record before repeating a change. For SCIM, read the resource again first.
+Access does not retry writes. A lost database acknowledgement can leave an operation committed. On a direct Access reply of HTTP 500 with `outcome_unknown`, or a managed exchange reply of HTTP 502 with `outcome_unknown`, check key metadata and the audit record before repeating a change. For SCIM, read the resource again first.
 
 For a SCIM edit or credential change, Access can report a refusal when the transaction body failed and rolled back or PostgreSQL explicitly rejected the commit. An acknowledged commit can preserve the original reply if only local cleanup failed. A timeout, cancellation or lost commit reply still leaves the caller without confirmation. A refused session write can still spend a device handle or administrator code. Start a fresh sign-in and never resubmit the code. Check the private audit for a possibly issued session. The key list excludes sessions.
 

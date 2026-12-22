@@ -70,7 +70,7 @@ export const notFound: DoorOptions["access"] = async (_req, res) => {
 export const closedControl: DoorOptions["access"] = async (req, res) => {
   const row = req.method === "POST" ? handoverRoute(req.url) : undefined;
   if (row) {
-    // Access limits Sec-Fetch-Site to the 15 handover POSTs. The Gateway
+    // Reject Sec-Fetch-Site on every handover POST. The Gateway
     // applies its own browser policy before relaying inference requests.
     const length = req.headers["content-length"];
     if (req.headers["sec-fetch-site"] !== undefined || length === undefined) {

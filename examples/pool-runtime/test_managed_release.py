@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -63,6 +64,19 @@ class Release(unittest.TestCase):
             self.checksum = release.stage(self.args)
         self.args = argparse.Namespace(output=self.archive, stage=self.stage, sha256=self.checksum,
                                        repository="example.invalid/private")
+
+    def test_packaged_guide_links(self):
+        host = self.stage / "host"
+        team = (host / "guides/team.md").read_text()
+        self.assertIn("(watch.md#sizing-watch-on-linux)", team)
+        self.assertIn("(../recovery/examples/reader.sql)", (host / "managed/database.md").read_text())
+        self.assertIn("matching source checkout: `workers/ledger/tool-week-grants.sql`",
+                      (host / "guides/ledger.md").read_text())
+        for guide in host.rglob("*.md"):
+            for link in re.findall(r"\]\(([^)#]+)", guide.read_text()):
+                if "://" not in link:
+                    target = (guide.parent / link).resolve()
+                    self.assertTrue(target.is_relative_to(host) and target.is_file(), (guide, link))
 
     def publish(self, digit):
         def registry(args, **kwargs):

@@ -66,43 +66,54 @@ def fresh(path):
         raise ValueError("Choose a new absolute destination under a physical directory")
 
 
+def guide_links(guide, original, destination, files):
+    def rewrite(match):
+        label, path, anchor = match.groups()
+        source = Path(os.path.normpath(original.parent / path))
+        target = files.get(source)
+        if target is None:
+            return f"{label} (matching source checkout: `{source.relative_to(HERE.parents[2])}`)"
+        return f"[{label}]({os.path.relpath(target, destination.parent)}{anchor or ''})"
+
+    return re.sub(r"\[([^]\n]+)\]\((?![a-z]+:)([^)#\s]+)(#[^)]*)?\)", rewrite, guide)
+
+
 def stage_host(host):
     (host / "managed").mkdir(parents=True)
-    for name in ("supervise.py", "check-zone.mjs"):
-        shutil.copyfile(HERE.parent / name, host / name)
+    files = {HERE.parent / name: host / name for name in ("supervise.py", "check-zone.mjs")}
     for name in HOST_FILES:
-        shutil.copyfile(HERE / name, host / "managed" / name)
+        files[HERE / name] = host / "managed" / name
     guides = host / "guides"
     guides.mkdir()
-    for name in ("access", "watch", "pools", "onepassword", "ledger"):
-        shutil.copyfile(HERE.parents[2] / "workers" / name / "README.md", guides / (name + ".md"))
-    shutil.copyfile(HERE.parents[1] / "cliproxy/README.md", guides / "proxy.md")
-    shutil.copyfile(HERE.parents[2] / "workers/gateway/TEAM.md", guides / "team.md")
-    (guides / "GEMINI.md").write_text(
-        (HERE.parents[1] / "cliproxy/GEMINI.md").read_text()
-        .replace("README.md#metered-service-accounts", "proxy.md#metered-service-accounts"))
-    for name in ("supervisor.md", "database.md"):
-        guide = (HERE / name).read_text()
-        for worker in ("access", "watch", "pools"):
-            guide = guide.replace(f"../../../workers/{worker}/README.md", f"../guides/{worker}.md")
-        (host / "managed" / name).write_text(
-            guide.replace("../../cliproxy/README.md", "../guides/proxy.md")
-            .replace("../../../workers/gateway/TEAM.md", "../guides/team.md")
-            .replace("../../../packages/pool-restore/", "../recovery/"))
+    root = HERE.parents[2]
+    pages = {root / "workers" / name / "README.md": guides / (name + ".md")
+             for name in ("access", "watch", "pools", "onepassword", "ledger")}
+    pages[root / "workers/gateway/TEAM.md"] = guides / "team.md"
+    pages[root / "examples/cliproxy/README.md"] = guides / "proxy.md"
+    pages[root / "examples/cliproxy/GEMINI.md"] = guides / "GEMINI.md"
+    for name in ("supervisor.md", "database.md", "README.md", "release.md"):
+        pages[HERE / name] = host / "managed" / name
     commands = host / "commands"
     stage_commands(commands)
     recovery = host / "recovery"
     source = HERE.parents[2] / "packages/pool-restore"
     (recovery / "examples").mkdir(parents=True)
     for name in ("reader.sql", "enable-reader.sql"):
-        shutil.copyfile(source / "examples" / name, recovery / "examples" / name)
-    guide = (source / "README.md").read_text().split("For the disposable synthetic drill,")[0]
-    (recovery / "README.md").write_text(
-        guide.replace("packages/pool-restore/examples/", "recovery/examples/")
-        .replace("../../examples/pool-runtime/managed/", "../managed/")
-        .replace("workers/pools/src/restore/command.ts", "recovery/restore.mjs")
-        .replace("root of a trusted checkout with its pinned Node and dependencies",
-                 "root of the verified release with the pinned Node"))
+        files[source / "examples" / name] = recovery / "examples" / name
+    pages[source / "README.md"] = recovery / "README.md"
+    files.update(pages)
+    for original, destination in files.items():
+        if original not in pages:
+            shutil.copyfile(original, destination)
+            continue
+        guide = original.read_text()
+        if destination == recovery / "README.md":
+            guide = (guide.split("For the disposable synthetic drill,")[0]
+                     .replace("packages/pool-restore/examples/", "recovery/examples/")
+                     .replace("workers/pools/src/restore/command.ts", "recovery/restore.mjs")
+                     .replace("root of a trusted checkout with its pinned Node and dependencies",
+                              "root of the verified release with the pinned Node"))
+        destination.write_text(guide_links(guide, original, destination, files))
     # The restore command reads four SQL projections relative to import.meta.url.
     # Preserve that layout inside recovery, including when installed without a checkout.
     entry = Path("workers/pools/src/restore/command.mjs")
