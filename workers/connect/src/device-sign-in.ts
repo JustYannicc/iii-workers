@@ -68,7 +68,9 @@ export type DeviceState =
 interface Attempt {
   readonly progress: Progress;
   readonly service: string;
-  readonly forgetAt: number;
+  forgetAt: number;
+  /** AWS handed over the tokens: the code's deadline no longer ends it, only the save does. */
+  approved: boolean;
   /** A renewal: it saves only while the account is still there with this service on (save). */
   readonly renew: boolean;
   /** The account id of the account under the name when it started, if one was. */
@@ -80,6 +82,8 @@ interface Attempt {
 const MOST_ATTEMPTS = 50;
 /** How much longer to wait between asks when AWS says slow_down, as RFC 8628 says. */
 const SLOWER_SECONDS = 5;
+/** How long an approved sign-in is kept at least, to be saved and its result read. */
+const APPROVED_KEPT_MS = 10 * 60_000;
 
 export interface DeviceSignInsCalls {
   /** Start a sign-in and return its id, to read its state by. */
@@ -298,7 +302,16 @@ export const deviceSignInsLive: Layer.Layer<
                 : ask(interval + (polled.slower ? SLOWER_SECONDS : 0))
             )
           );
-        const tokens = yield* ask(device.intervalSeconds);
+        // Only the asking ends with the code: an account approved in time is saved whole.
+        const tokens = yield* ask(device.intervalSeconds).pipe(
+          Effect.timeout(`${device.expiresInSeconds} seconds`)
+        );
+        attempt.approved = true;
+        attempt.forgetAt = Math.max(
+          attempt.forgetAt,
+          (yield* Clock.currentTimeMillis) + APPROVED_KEPT_MS
+        );
+        yield* attempt.progress.approved;
         return yield* save(
           service,
           account,
@@ -311,7 +324,6 @@ export const deviceSignInsLive: Layer.Layer<
           attempt.startedOn
         );
       }).pipe(
-        Effect.timeout(`${device.expiresInSeconds} seconds`),
         Effect.matchEffect({
           onFailure: (failure) =>
             Effect.gen(function* failed() {
@@ -403,6 +415,7 @@ export const deviceSignInsLive: Layer.Layer<
         // Keep the result available after the code expires.
         const forgetAt = Math.max(at + minutes * 60_000, codeExpiresAt);
         const attempt: Attempt = {
+          approved: false,
           forgetAt,
           progress: yield* states.start(given.id, codeExpiresAt, id, {
             timeout: codeExpired(given),
@@ -436,6 +449,7 @@ export const deviceSignInsLive: Layer.Layer<
               (attempt?.service !== service ||
                 (attempt.state._tag === "Failed" && attempt.state.expired) ||
                 (attempt.state._tag === "Waiting" &&
+                  !attempt.approved &&
                   attempt.state.expiresAt <= at));
             return over ? undefined : attempt?.state;
           })
