@@ -22,7 +22,7 @@ const started = {
   attempt: "example-attempt",
   code: "WXYZ-1234",
   expires_at: "2099-01-01T00:00:00Z",
-  link: "https://example.awsapps.com/?user_code=WXYZ-1234",
+  link: "https://example.awsapps.com/start/#/device?user_code=WXYZ-1234",
 };
 
 const listing = {
