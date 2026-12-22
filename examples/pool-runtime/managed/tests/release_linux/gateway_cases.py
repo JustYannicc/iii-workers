@@ -167,10 +167,3 @@ def failures(host, wire):
                 actual, _, data = next(answer for name, answer in reversed(wire.completed) if name == path)
                 assert actual == 200 and json.loads(data) == {"state": "disconnected"}
                 print("Writer completed one disconnect before the reply was dropped")
-
-
-def exercise(host, images, project, cluster):
-    with instrumented(images, project) as wire:
-        controls(host, wire, cluster)
-    with instrumented(images, project) as wire:
-        failures(host, wire)

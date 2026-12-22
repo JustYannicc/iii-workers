@@ -1,6 +1,8 @@
 """Opt-in exercise on a disposable host. Leave the cleanup observation until last."""
 import json
 import time
+import traceback
+from contextlib import contextmanager
 from pathlib import Path
 
 import database
@@ -13,6 +15,20 @@ import replacements
 import routes
 import sampling
 from build import run
+
+
+@contextmanager
+def observe_case(failures, name):
+    print("Starting", name)
+    try:
+        yield
+    except Exception as error:
+        failures.append(name)
+        print("Failed", name, type(error).__name__)
+        for frame, number in traceback.walk_tb(error.__traceback__):
+            path = Path(frame.f_code.co_filename)
+            if path.parent == runtime.HERE:
+                print("Failed at", path.name, frame.f_code.co_name, number)
 
 
 def declared(release, approval, revision):
@@ -80,6 +96,7 @@ def attached(child, project, task, generation, release, cluster, gateway):
 
 
 def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
+    failures = []
     ca = work / "ca"
     node_trust(host, ca)
     one, two = json.loads((work / "approved.json").read_bytes())
@@ -115,14 +132,18 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                 assert token > previous
                 writer = observe.verify(project, images, upgrade, 2, host / "engine", True)
                 target.write_text(runtime.engine_id(project))
-                with runtime.door(images["gateway"], project):
+                with observe_case(failures, "direct CLI"), runtime.door(images["gateway"], project):
                     runtime.wait_ready(True)
                     gateway_cases.direct_login(host)
                 sampling.observations(writer, "complete")
                 sample(candidate, upgrade, now())
-                gateway_cases.exercise(host, images, project, cluster)
+                with observe_case(failures, "writer exchanges"), gateway_cases.instrumented(images, project) as wire:
+                    gateway_cases.controls(host, wire, cluster)
+                with observe_case(failures, "CLI failures"), gateway_cases.instrumented(images, project) as wire:
+                    gateway_cases.failures(host, wire)
                 sample(candidate, upgrade, now())
-                runtime.direct(images, project, engine, target)
+                with observe_case(failures, "status and panels"):
+                    runtime.direct(images, project, engine, target)
                 check(project, images)
                 database.compete(upgrade)
                 assert child.poll() is None and int((upgrade / "ready").read_text()) == token
@@ -153,3 +174,6 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                 if name in run("docker", "volume", "ls", "-q", "--filter",
                                "label=com.docker.compose.project=" + project).splitlines():
                     run("docker", "volume", "rm", name)
+    if failures:
+        print("Incomplete Gateway exercises", ", ".join(failures))
+        raise AssertionError
