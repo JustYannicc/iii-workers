@@ -801,9 +801,9 @@ Switching tabs inside a pane leaves inactive pages mounted. A page can check `pr
 
 ### `ade`: focus a page that loads after its pane
 
-Status: **filed** [iii-hq/workers#2437](https://github.com/iii-hq/workers/pull/2437), open.
+Status: **filed** [iii-hq/workers#2437](https://github.com/iii-hq/workers/pull/2437), merged as `b1086d240`.
 
-PageDown can do nothing after a reload until someone clicks inside the page. The proposed fix waits for the saved layout and the visible page's `data-autofocus` target, leaving focus alone if the user has already moved it.
+After a reload, ADE waits for the saved layout, then gives the visible page up to five seconds to mount its `data-autofocus` target. `PageScroll` marks the scrollable column so PageDown works without a click. Moving focus or interacting with the page cancels the wait.
 
 ### `ade`: show deployment notes beside registry updates
 
