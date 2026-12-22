@@ -15,7 +15,7 @@ import {
   boundOf,
   personConflict,
   pickService,
-  saveAccount,
+  sameAccount,
   services,
   setDefault,
   storedAccount,
@@ -414,23 +414,30 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
           ),
           Effect.orElseSucceed(() => false)
         );
-        const current = yield* storedAccount(record);
-        if (
-          !works ||
-          Option.isNone(current) ||
-          current.value.status !== "needs_sign_in" ||
-          current.value.secret !== reference
-        ) {
+        if (!works) {
           return;
         }
         const at = yield* now;
-        const revived = {
-          ...Struct.omit(current.value, ["reason", "last_error"]),
-          checked_at: at,
-          status: "connected" as const,
-        };
-        yield* saveAccount(revived);
-        yield* announceConnected(suiteName(service.value), revived, at);
+        // Built on the account as it is stored when written, and only while it still waits for
+        // this key: nothing written meanwhile, an input given among it, is put back as it was.
+        const revived = yield* modifyAccount(record, (current) =>
+          current.status === "needs_sign_in" &&
+          current.secret === reference &&
+          sameAccount(current, record)
+            ? Option.some({
+                ...Struct.omit(current, ["reason", "last_error"]),
+                checked_at: at,
+                status: "connected" as const,
+              })
+            : Option.none()
+        );
+        if (Option.isSome(revived)) {
+          yield* announceConnected(
+            suiteName(service.value),
+            revived.value.after,
+            at
+          );
+        }
       }),
       { discard: true }
     );

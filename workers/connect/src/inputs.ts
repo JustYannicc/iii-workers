@@ -26,6 +26,7 @@ import {
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
+import { changingLinks } from "./web-links.ts";
 
 export { inputSecret } from "./input-names.ts";
 
@@ -246,13 +247,19 @@ export const whyNotFile = (
     : undefined;
 };
 
+/** An input a request may carry once, and what it carried. */
+export interface SentOnce {
+  readonly name: string;
+  readonly sent: string;
+}
+
 /** What a request carries once its inputs are filled in, and what to do after it is answered. */
 export interface Filled<R> {
   readonly request: R;
   /** The values filled in, to blank in the answer. */
   readonly secrets: readonly Redacted.Redacted[];
-  /** Inputs to forget once the request is answered with success. */
-  readonly once: readonly string[];
+  /** Inputs to forget once the request is answered with success, each with the value it carried. */
+  readonly once: readonly SentOnce[];
 }
 
 const refuse = (service: Service, reason: Said) =>
@@ -342,7 +349,7 @@ export const fillInputs = Effect.fnUntraced(function* fillInputs<
     return yield* refuse(service, misplaced);
   }
   const values = new Map<string, string>();
-  const once: string[] = [];
+  const once: SentOnce[] = [];
   const missing: Extract<Held, { readonly _tag: "missing" }>[] = [];
   for (const name of names) {
     const value = yield* valueOf(service, record, name);
@@ -352,7 +359,7 @@ export const fillInputs = Effect.fnUntraced(function* fillInputs<
     }
     values.set(name, value.text);
     if (value.once) {
-      once.push(name);
+      once.push({ name, sent: value.text });
     }
   }
   const [first] = missing;
@@ -402,72 +409,122 @@ const succeeded = (status: number) =>
   status >= SUCCESS && status < PAST_SUCCESS;
 
 /**
+ * Forgets a `once` input a request carried. A value the person gave since stays; one the store
+ * cannot say is only taken off the account, so it is never sent twice.
+ */
+const forgetSent = Effect.fnUntraced(function* forgetSent(
+  service: Service,
+  account: AccountRecord,
+  { name, sent }: SentOnce
+) {
+  const store = yield* TokenStore;
+  const kept = inputSecret(service.id, account.account, name);
+  const held = yield* store
+    .read(kept)
+    .pipe(Effect.option, Effect.map(Option.flatten));
+  if (Option.exists(held, (value) => Redacted.value(value) !== sent)) {
+    return;
+  }
+  if (Option.isSome(held)) {
+    yield* store.remove(kept).pipe(Effect.ignore);
+  }
+  yield* updateAccount(account, (current) => ({
+    ...current,
+    inputs: (current.inputs ?? []).filter(
+      (each) => each !== givenKey(service.id, name)
+    ),
+  }));
+  yield* tellInput(account, service.id, name, "not_given");
+});
+
+/** Keeps a secret an answer brought as the account's input, connect its only reader. */
+const keepCaptured = Effect.fnUntraced(function* keepCaptured(
+  service: Service,
+  account: AccountRecord,
+  name: string,
+  value: string
+) {
+  const store = yield* TokenStore;
+  const kept = inputSecret(service.id, account.account, name);
+  const before = yield* store
+    .read(kept)
+    .pipe(
+      Effect.catchTag("TokenStoreFailed", () => Effect.succeed(Option.none()))
+    );
+  const written = yield* store
+    .write(kept, Redacted.make(value), before)
+    .pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
+  // Recorded as given only once it is kept.
+  if (written) {
+    yield* updateAccount(account, (current) =>
+      withInput(current, givenKey(service.id, name))
+    );
+    yield* tellInput(account, service.id, name, "given");
+  }
+});
+
+/**
  * After an answer: a declared capture's field is kept as the account's input, connect its only
  * reader, and replaced by the marker; a `once` input carried by a request answered with success is
  * forgotten. Returns the body to pass on. A successful answer to a capturing path that is not JSON,
  * or whose field is there but not text, is refused: connect cannot keep it and never passes it back.
+ * The account may have been renamed or removed while the request was out: it is found again by its
+ * id, and neither happens meanwhile (changingLinks).
  */
 export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
   service: Service,
   record: AccountRecord,
   path: string,
   answer: { readonly status: number; readonly body: unknown },
-  once: readonly string[]
+  once: readonly SentOnce[]
 ) {
-  if (!succeeded(answer.status)) {
-    return answer.body;
-  }
-  const store = yield* TokenStore;
-  for (const name of once) {
-    yield* store
-      .remove(inputSecret(service.id, record.account, name))
-      .pipe(Effect.ignore);
-    yield* updateAccount(record, (current) => ({
-      ...current,
-      inputs: (current.inputs ?? []).filter(
-        (each) => each !== givenKey(service.id, name)
-      ),
-    }));
-    yield* tellInput(record, service.id, name, "not_given");
-  }
   const captures = (service.api.captures ?? []).filter(
     (capture) => capture.path === path
   );
-  if (captures.length === 0) {
+  if (
+    !succeeded(answer.status) ||
+    (once.length === 0 && captures.length === 0)
+  ) {
     return answer.body;
   }
-  let body = Option.getOrUndefined(readJson(answer.body));
-  if (!(isObject(body) || isList(body))) {
-    return yield* refuse(service, say("inputs.capture-not-json"));
-  }
-  for (const capture of captures) {
-    const field = capture.field.split(".");
-    const value = fieldAt(body, field);
-    if (value === undefined) {
-      continue;
-    }
-    if (!isText(value)) {
-      return yield* refuse(service, say("inputs.capture-not-text"));
-    }
-    const kept = inputSecret(service.id, record.account, capture.input);
-    const before = yield* store
-      .read(kept)
-      .pipe(
-        Effect.catchTag("TokenStoreFailed", () => Effect.succeed(Option.none()))
+  return yield* changingLinks(
+    Effect.gen(function* settle() {
+      const account = (yield* accountsOf(record.service)).find((stored) =>
+        sameAccount(stored, record)
       );
-    const written = yield* store
-      .write(kept, Redacted.make(value), before)
-      .pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
-    // Recorded as given only once it is kept; the answer has it blanked either way.
-    if (written) {
-      yield* updateAccount(record, (current) =>
-        withInput(current, givenKey(service.id, capture.input))
-      );
-      yield* tellInput(record, service.id, capture.input, "given");
-    }
-    body = withField(body, field, marker(capture.input));
-  }
-  return body;
+      if (account !== undefined) {
+        yield* Effect.forEach(
+          once,
+          (input) => forgetSent(service, account, input),
+          { discard: true }
+        );
+      }
+      if (captures.length === 0) {
+        return answer.body;
+      }
+      let body = Option.getOrUndefined(readJson(answer.body));
+      if (!(isObject(body) || isList(body))) {
+        return yield* refuse(service, say("inputs.capture-not-json"));
+      }
+      for (const capture of captures) {
+        const field = capture.field.split(".");
+        const value = fieldAt(body, field);
+        if (value === undefined) {
+          continue;
+        }
+        if (!isText(value)) {
+          return yield* refuse(service, say("inputs.capture-not-text"));
+        }
+        // The answer has it blanked whether or not it is kept.
+        if (account !== undefined) {
+          yield* keepCaptured(service, account, capture.input, value);
+        }
+        body = withField(body, field, marker(capture.input));
+      }
+      return body;
+    }),
+    service
+  );
 });
 
 /**

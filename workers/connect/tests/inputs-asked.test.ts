@@ -3,7 +3,7 @@
 // and it goes once the person gives it or says not now.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer, Option, Schema } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { call, implement, serve } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 import { test } from "vitest";
@@ -18,9 +18,9 @@ import {
 import { recover } from "../src/check.ts";
 import { inputChanged, request } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
-import { requestLive } from "../src/functions.ts";
+import { renameAccountLive, requestLive } from "../src/functions.ts";
 import { removeInputLive, setInputLive } from "../src/input-functions.ts";
-import { fillInputs, inputSecret } from "../src/inputs.ts";
+import { afterAnswer, fillInputs, inputSecret } from "../src/inputs.ts";
 import { listServicesLive } from "../src/services.ts";
 import { tokenName } from "../src/token-store.ts";
 import { OldAccountRecord, OldService } from "./fixtures/stored-333cef97.ts";
@@ -60,6 +60,13 @@ const tasks: OAuthService = {
         label: "Your PIN",
         name: "pin",
         needed: "always",
+      },
+      {
+        fills: [{ path: "/api/body", pointers: ["/code"] }],
+        kind: "text",
+        label: "A code",
+        name: "code",
+        once: true,
       },
     ],
   },
@@ -321,6 +328,86 @@ test("an input given while the account's stored sign-in is tried stays given", a
   assert.deepEqual(seen.inputs, ["tasks:password"]);
 });
 
+const rename = renameAccountLive.handler({
+  account: "main",
+  service: "tasks",
+  to: "home",
+});
+
+test("a value given while the account is renamed is refused, not left under the old name", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* renamedMeanwhile() {
+      yield* give("password", "the-password-0123456789");
+      const fork = Effect.runForkWith(
+        yield* Effect.context<Effect.Services<ReturnType<typeof give>>>()
+      );
+      const given: Fiber.Fiber<unknown, unknown>[] = [];
+      made.afterWrite = (written) => {
+        if (written === inputSecret("tasks", "home", "password")) {
+          given.push(fork(give("certificate", "the-certificate-0123456789")));
+        }
+      };
+      yield* rename;
+      const [giving] = given;
+      assert.ok(giving, "it was given during the rename");
+      return yield* Fiber.await(giving);
+    })
+  );
+  assert.ok(Exit.isFailure(seen), "the page said it was kept");
+  assert.equal(
+    made.secrets.has(inputSecret("tasks", "main", "certificate")),
+    false
+  );
+});
+
+/** A request that carried the code, answered once `meanwhile` is done. */
+const codeSent = <A, E, R>(meanwhile: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* sent() {
+    const before = yield* record;
+    const filled = yield* fillInputs(tasks, before, {
+      body: { code: { $input: "code" } },
+      path: "/api/body",
+    });
+    yield* meanwhile;
+    yield* afterAnswer(
+      tasks,
+      before,
+      "/api/body",
+      { body: {}, status: 200 },
+      filled.once
+    );
+  });
+
+test("an input used once is forgotten under the account's new name when it was renamed meanwhile", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* renamed() {
+      yield* give("code", "the-first-code-01234");
+      yield* codeSent(rename);
+      return yield* storedAccount({ account: "home", service: "tasks" });
+    })
+  );
+  assert.deepEqual(Option.getOrThrow(seen).inputs, []);
+  assert.equal(made.secrets.has(inputSecret("tasks", "home", "code")), false);
+});
+
+test("a new value given while the one used once was on its way is kept", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* givenAgain() {
+      yield* give("code", "the-first-code-01234");
+      yield* codeSent(give("code", "the-second-code-0123"));
+      return yield* record;
+    })
+  );
+  assert.deepEqual(seen.inputs, ["tasks:code"]);
+  assert.equal(
+    made.secrets.get(inputSecret("tasks", "main", "code")),
+    "the-second-code-0123"
+  );
+});
+
 test("not now stops asking and deletes nothing that is given", async () => {
   const { made, run } = world();
   const name = inputSecret("tasks", "main", "certificate");
@@ -392,6 +479,7 @@ test("the list says which input is needed always and what each is for, and no pa
     },
     { kind: "text", label: "Its password", name: "password" },
     { kind: "text", label: "Your PIN", name: "pin", needed: "always" },
+    { kind: "text", label: "A code", name: "code", once: true },
   ]);
 });
 
@@ -416,5 +504,5 @@ test("an earlier connect reads an account that was asked and a service that says
   const service: Service = tasks;
   const oldService = Schema.decodeUnknownOption(OldService)(service);
   assert.ok(Option.isSome(oldService), "the older connect drops the service");
-  assert.equal(oldService.value.api.inputs?.length, 3);
+  assert.equal(oldService.value.api.inputs?.length, 4);
 });
