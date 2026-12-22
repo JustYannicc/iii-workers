@@ -69,6 +69,10 @@ class VaultKeyError(ValueError):
     pass
 
 
+class WatchFailureModeError(ValueError):
+    pass
+
+
 class TaskNotFreshError(FileExistsError):
     cause = "task_not_fresh"
 
@@ -243,6 +247,7 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             env["POOLS_OPERATOR_HEALTH"] = STATE + "/operator.json"
         if role == "watch":
             env["POOL_WATCH_HEALTH"] = STATE + "/watch.json"
+            env["III_EFFECT_FAILURE_WIRE_MODE"] = "redacted"
         if role in ("pools", "watch"):
             directory = task / (role + "-health")
             directory.mkdir(mode=0o700)
@@ -295,6 +300,10 @@ def check_storage(plan, task=None):
 
 
 def check_plan(plan, additions, task):
+    for source in (additions, plan["services"]):
+        env = source.get("watch", {}).get("environment")
+        if not isinstance(env, dict) or env.get("III_EFFECT_FAILURE_WIRE_MODE") != "redacted":
+            raise WatchFailureModeError
     validate(plan)
     check_storage(plan, task)
     services = plan["services"]

@@ -11,6 +11,7 @@ import { Duration, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { test } from "vitest";
 
+import { FAILURE_DETAIL_SUFFIX } from "../src/failure-detail-contract.ts";
 import { setFailureWireModeForTests } from "../src/failure-wire-mode.ts";
 import {
   CallFailed,
@@ -90,7 +91,10 @@ const echo = (spec: typeof show) =>
   implement(spec, (input) => Effect.succeed({ text: input.text }));
 
 /** Serve on a stand-in SDK client and return what each function was registered with. */
-const registrations = async (...served: readonly ReturnType<typeof echo>[]) => {
+const registrations = async (
+  name: string,
+  ...served: readonly ReturnType<typeof echo>[]
+) => {
   const sdk = fakeSdk();
   const layer = serve(...served).pipe(
     Layer.provide(viewFiles(FIXTURES)),
@@ -98,7 +102,7 @@ const registrations = async (...served: readonly ReturnType<typeof echo>[]) => {
       Layer.succeed(
         Worker,
         fromClient(sdk.client, {
-          name: "test-worker",
+          name,
           reconnects: Stream.never,
           shutdownGrace: Duration.zero,
         })
@@ -129,6 +133,7 @@ const onTestLayer = async <A, E>(
 
 test("a view, a visibility, a read-only, an internal mark and a backend's hub become the function's metadata", async () => {
   const seen = await registrations(
+    "test-worker",
     echo(show),
     echo(save),
     echo(plain),
@@ -180,16 +185,16 @@ test("a view, a visibility, a read-only, an internal mark and a backend's hub be
 });
 
 test("a worker without views registers no ui-read", async () => {
-  const seen = await registrations(echo(plain));
+  const seen = await registrations("test-worker", echo(plain));
   assert.deepEqual([...seen.keys()], ["test::plain"]);
   assert.equal(seen.has("test-worker::ui-read"), false);
 });
 
-test("legacy mode registers no failure-detail route, while redacted mode does", async () => {
+test("only redacted serving registers the managed Watch failure-detail route", async () => {
   const restoreLegacy = setFailureWireModeForTests("legacy");
   let legacy: Map<string, unknown>;
   try {
-    legacy = await registrations(echo(plain));
+    legacy = await registrations("watch", echo(plain));
   } finally {
     restoreLegacy();
   }
@@ -197,15 +202,17 @@ test("legacy mode registers no failure-detail route, while redacted mode does", 
   const restoreRedacted = setFailureWireModeForTests("redacted");
   let redacted: Map<string, unknown>;
   try {
-    redacted = await registrations(echo(plain));
+    redacted = await registrations("watch", echo(plain));
   } finally {
     restoreRedacted();
   }
 
   assert.deepEqual([...legacy.keys()], ["test::plain"]);
+  // The managed startup probe pins this id in examples/pool-runtime/test_managed_task.py.
+  assert.equal(`watch${FAILURE_DETAIL_SUFFIX}`, "watch::failure-detail");
   assert.deepEqual(
     [...redacted.keys()],
-    ["test::plain", "test-worker::failure-detail"]
+    ["test::plain", "watch::failure-detail"]
   );
 });
 

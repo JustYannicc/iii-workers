@@ -46,6 +46,8 @@ def verify(project, images, task, revision, engine, sampling):
         assert set(run(*execute, "id", "-G").split()) == {gid}
         mounts = {m["Destination"]: m for m in row["Mounts"]}
         env = dict(entry.split("=", 1) for entry in config["Env"])
+        if role == "watch":
+            verify_watch_format(revision, overlay[role]["environment"], env, active["engine"]["Id"])
         mode = "expected" if sampling else "snapshot_only"
         assert env.get("POOLS_SAMPLING_MODE") == (mode if role == "pools" else None)
         assert env.get("POOL_PROXY_SNAPSHOT") == ("1" if role == "proxy" else None)
@@ -91,6 +93,21 @@ def verify(project, images, task, revision, engine, sampling):
     print("Six running image IDs verified, Gateway stopped, identities, mounts and socket ACLs verified")
     verify_tracking(active["engine"]["Id"])
     return active["pools"]["Id"]
+
+
+def verify_watch_format(revision, declared, env, engine):
+    key = "III_EFFECT_FAILURE_WIRE_MODE"
+    if key not in declared:
+        print(f"Watch redacted failure format not asserted for build {revision}: this build does not set it")
+        assert revision == 1, "The candidate must set the Watch failure format"
+        return
+    assert declared[key] == env.get(key) == "redacted", "Watch must run with redacted failures"
+    listing = run("docker", "exec", engine, "iii", "--no-update-check", "call",
+                  "engine::functions::list", "include_internal=true", "prefix=watch::",
+                  "--engine", "ws://127.0.0.1:39869", "--no-follow")
+    owned = {row["function_id"] for row in json.loads(listing)["functions"] if row.get("worker_name") == "watch"}
+    assert {"watch::status", "watch::failure-detail"} <= owned, "Watch redacted failure format unconfirmed"
+    print(f"Watch redacted failure format confirmed on running build {revision}")
 
 
 def verify_tracking(engine):

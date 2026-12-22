@@ -4,6 +4,10 @@ The release is one archive with a SHA-256 digest. It contains the host commands,
 
 Use **canonical absolute paths** for every file and directory you supply. Use the real directory names throughout, without symlinks or `..`. Check the physical path with `realpath` on each existing input and on the parent of each new destination. A preflight refusal names the affected role, such as the input directory, task parent, Watch alias, sampler login or expected inventory.
 
+The supervisor sets `III_EFFECT_FAILURE_WIRE_MODE=redacted` for Watch only. This keeps free text out of Watch’s thrown failures, which the SDK can record on execution spans. Disabling trace payloads alone does not select this format.
+
+If preflight says Watch needs `redacted`, the generated task or the merged Compose configuration is wrong. If startup reports the format is unconfirmed, the supervisor waits for Watch to register both `watch::status` and the internal `watch::failure-detail` route. It never reads failure details. If the wait expires, the task stops without becoming ready. Verify the archive and its pinned images together and retry with a fresh task directory. For rollback use a compatible release that also enforces redaction, not a `legacy` override.
+
 ## 1. Prepare the release on a trusted builder
 
 Skip to step 2 if you received an approved archive. Use a clean Linux ARM64 GNU checkout at one reviewed commit with the locked dependencies installed. Use the pinned Node 26.15.0, Python 3.10 or newer, the proxy module's Go toolchain, a static C toolchain and BuildKit with Buildx. Use absolute physical paths without links. Set these inputs before running the commands.
