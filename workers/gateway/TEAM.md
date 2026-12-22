@@ -14,6 +14,8 @@ Read each family's reset times separately. A time applies only to the number of 
 
 Restrict iii, its logs and the console to administrators. A reset time can suggest when someone started using a subscription. In a small pool, an administrator with outside knowledge may recognise an account. The page sends no account label, request or member information. The model endpoint has no access to this read. Both `gateway::team::claude-weeks` and `watch::claude-weeks` deny agents.
 
+To check whether a request actually used a last resort, look for `pools.claudeFallbackObserved: true` on the private `pools::status` wide event in the engine logs. A Claude request reached the provider as a last resort during this writer run. The provider may have refused it. The field stays on later status events until the writer restarts. Its absence means there is no confirmation.
+
 ## Projected spare quota
 
 On a team Gateway, the Models overview calls `gateway::team::gauges {}` once on opening and again on **Refresh**. It shows [Watch’s projection](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#projected-spare-capacity) for the people enrolled now. The needle shows the whole percentage of quota that could have been held back while serving past demand. The mark shows the reserve. Each gauge gives the extra accounts needed and, for a shortfall, how many would still be needed without a reserve. A limiting minute or reset window belongs to the replayed history.

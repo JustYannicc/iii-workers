@@ -51,6 +51,7 @@ test("managed retry replaces caller headers with the checked observation only on
       const config = managedConfig(dir, ["one", "two"]);
       const { calls, proofs } = yield* proxy(config);
       const active = yield* owner(config, yield* vaultFixture, 1);
+      assert.equal(active.status.claudeFallbackObserved, undefined);
       const socket = `${dir}/models`;
       const failed = yield* socketDoor(socket, accepting).open(active.door);
       const success = yield* Effect.raceFirst(
@@ -63,6 +64,7 @@ test("managed retry replaces caller headers with the checked observation only on
       );
       assert.equal(success.status, 200);
       assert.equal(refusal.status, 429);
+      assert.equal(active.status.claudeFallbackObserved, true);
       assert.deepEqual(
         calls,
         ["two", "one"].map((account) => ({
@@ -95,7 +97,12 @@ test("managed retry replaces caller headers with the checked observation only on
         yield* stored,
         logs,
       ]).toLowerCase();
-      for (const value of [header, marker, ...proofs]) {
+      for (const value of [
+        header,
+        marker,
+        "claudefallbackobserved",
+        ...proofs,
+      ]) {
         assert.ok(!output.includes(value));
       }
     }).pipe(
@@ -170,6 +177,7 @@ test.each([false, true])(
           assert.equal(decisions.mock.calls.length, 1);
           assert.equal(response.status, 503);
           assert.deepEqual(calls, []);
+          assert.equal(active.status.claudeFallbackObserved, undefined);
           const sql = yield* SqlClient.SqlClient;
           assert.deepEqual(
             yield* sql`SELECT body::jsonb->'active' AS active, body::jsonb->'settled' AS settled FROM gateway_route_state`,
@@ -206,6 +214,10 @@ test.each(["ordinary", "fallback"] as const)(
           { account: "two", matches: true, buckets: expected("two") },
         ]);
         assert.equal(proofs.length, fallback ? 1 : 0);
+        assert.equal(
+          active.status.claudeFallbackObserved,
+          fallback ? true : undefined
+        );
       }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(10_000))
     );
   }

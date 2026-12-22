@@ -12,6 +12,7 @@ import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { handoverRoute } from "managed-contract/routes";
 
+import { observeClaudeFallback } from "./claude-observation.ts";
 import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
@@ -102,6 +103,7 @@ export interface StatusHolder {
   probe: () => Promise<ManagedReason | undefined>;
   draining: boolean;
   restartTracking?: boolean;
+  claudeFallbackObserved?: true;
 }
 export const statusHolder = (): StatusHolder => ({
   probe: async () => await Promise.resolve("starting"),
@@ -316,7 +318,7 @@ export const runTeam = (
               await runPromise(wait, { signal }).catch(() => false),
           }),
         access,
-        proxy,
+        proxy: observeClaudeFallback(proxy, status),
         router,
         // Dispatch waits for its watched settlement even on interruption.
         run: async (task, signal) => await run(task, signal, "settles"),

@@ -254,4 +254,8 @@ After recovery the managed worker delivers pending changes independently of requ
 
 ## Observability
 
+Administrators can check the private `pools::status` wide event in the engine logs for `pools.claudeFallbackObserved: true`. A Claude request reached the provider as a last resort during this writer run. The provider may have refused it. The writer records this only when the proxy returns 200 or 429 for that attempt. A stream can still fail after it starts.
+
+The field appears on the next and later status events until the writer restarts. The status reply and health files omit it. A missing field means no confirmation. A lost response, a restart before the next status read or an older writer can leave no record. Restrict engine and log access to administrators. Comparing successive events can narrow down when someone used the pool.
+
 The status event carries readiness and a closed reason. An unresolved dispatch stops the owner. In the packaged release, check `firstFault` with `python3 -IBS managed/signals.py --writer-health "$TASK/pools-health"` from the release directory. A forced exit or failed publication can leave the phase unknown. The replacement recovers unfinished usage and quarantines uncertain vault writes.
