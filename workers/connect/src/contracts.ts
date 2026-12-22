@@ -1876,6 +1876,12 @@ export const listServices = defineFunction({
                   "For a one_time key: when it was given, while the copy is still what connect wrote.",
               })
             ),
+            copy_account: Schema.optionalKey(
+              AccountLabel.annotate({
+                description:
+                  "The label of the one account a fixed name is kept for, when the declaration names it. No other account is written there.",
+              })
+            ),
             one_copy: Schema.optionalKey(
               Schema.Literal(true).annotate({
                 description:

@@ -25,12 +25,14 @@ import {
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
+import { keyName } from "../src/token-store.ts";
 import {
   accessOf,
   allow,
   FIXED,
   readOf,
   reviewFixture,
+  rowOf,
   tailnetAddress,
   under,
   world,
@@ -851,6 +853,9 @@ test("another account is added unasked beside a key kept elsewhere, which only t
         );
         assert.match(refusal(refused), /already kept/u);
         assert.equal(made.secrets.get(FIXED), "kept-by-hand");
+        // Refused before anything is kept: the account still holds the key it had.
+        const { secret } = yield* findAccount("slack", first);
+        assert.equal(made.secrets.get(keyName(secret) ?? ""), "key-first");
         const { consent } = yield* replaceConsentLive.handler({
           account: first,
           service: "slack",
@@ -858,6 +863,42 @@ test("another account is added unasked beside a key kept elsewhere, which only t
         yield* paste("key-first-new", { account: first, replace: consent });
         assert.equal(made.secrets.get(FIXED), "key-first-new");
       }).pipe(under(keyed))
+    )
+  );
+});
+
+test("a name declared for one account asks nothing of the others, there or not", async () => {
+  const { made, run } = world();
+  const named = readOf({
+    description: {
+      ...keyService,
+      deliver: { account: "team", secret: FIXED, worker: "slack" },
+    },
+    owner: "slack",
+  });
+  await passes(
+    run(
+      Effect.gen(function* besidesNamed() {
+        yield* registerDeclared;
+        yield* paste("key-first");
+        const [first] = yield* accountNames;
+        assert.ok(first !== undefined && first !== "team");
+        made.secrets.set(FIXED, "kept-by-hand");
+        // The one the name is for is not there yet.
+        assert.equal(yield* keptElsewhereFor(keyService, first), false);
+        assert.equal(yield* keptElsewhereFor(keyService, "team"), true);
+        yield* paste("key-first-new", { account: first });
+        made.secrets.set("KEPT_TEAM", "key-team");
+        yield* linkKept("team");
+        yield* syncDeclared();
+        assert.equal((yield* rowOf)?.copy_account, "team");
+        yield* paste("key-another");
+        const refused = yield* Effect.exit(
+          paste("key-team-new", { account: "team" })
+        );
+        assert.match(refusal(refused), /already kept/u);
+        assert.equal(made.secrets.get(FIXED), "kept-by-hand");
+      }).pipe(under(named))
     )
   );
 });
