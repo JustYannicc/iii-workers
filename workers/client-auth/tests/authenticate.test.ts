@@ -5,7 +5,7 @@ import { engineClientsList } from "connect/contracts";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { generationOf } from "../src/clients.ts";
+import { generationOf, sort } from "../src/clients.ts";
 import { authenticate, NotAllowed, self } from "../src/contracts.ts";
 import { fixture, newKey, PROXY, run, runSilent } from "./support.ts";
 
@@ -200,6 +200,24 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
       fixture([{ ...lender(key.digest), functions: ["secrets::lend::*"] }]),
     ],
     [
+      "a function named twice",
+      fixture([
+        {
+          ...lender(key.digest),
+          functions: ["secrets::lend::ask", "secrets::lend::ask"],
+        },
+      ]),
+    ],
+    [
+      "more functions than a client may have",
+      fixture([
+        {
+          ...lender(key.digest),
+          functions: Array.from({ length: 257 }, (_, at) => `mail::f${at}`),
+        },
+      ]),
+    ],
+    [
       "two records with one id",
       fixture([lender(key.digest), lender(newKey().digest)]),
     ],
@@ -216,6 +234,7 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
             "secrets::lend::ask",
             "secrets::lend::get",
             "secrets::resolve",
+            ...Array.from({ length: 257 }, (_, at) => `mail::f${at}`),
           ],
         })
     )
@@ -223,6 +242,19 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
   for (const [index, { result }] of results.entries()) {
     refusedPlainly(result, cases[index]?.[0] ?? "case");
   }
+});
+
+test("refuses an id or a digest connect's contract would not let through either", () => {
+  const { digest } = newKey();
+  const { admitted, refused } = sort(
+    [lender(digest, "T3.lender"), lender(digest.toUpperCase(), "capitals")],
+    () => true
+  );
+  assert.deepEqual(admitted, []);
+  assert.deepEqual(refused, [
+    { client: "(malformed id)", reason: "malformed" },
+    { client: "capitals", reason: "malformed" },
+  ]);
 });
 
 test("nobody may observe authenticate, whose input holds the bearer, or self, which every client holds", () => {
