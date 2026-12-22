@@ -1,4 +1,9 @@
 """Exclude competing managed launches on one dedicated Linux Docker host."""
+import sys
+
+if sys.version_info < (3, 10):
+    sys.exit("The managed pool host requires Python 3.10 or newer.")
+
 import argparse
 from contextlib import contextmanager, ExitStack, nullcontext
 import fcntl
@@ -9,7 +14,6 @@ import re
 import secrets
 import stat
 import subprocess
-import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -159,13 +163,14 @@ def locked(*, initialize=False):
 class Run:
     """Available only to the supervisor holding the host lock."""
 
-    def __init__(self, record, *, previous_owner=None, previous_generation=None):
+    def __init__(self, record, *, directory=None, previous_owner=None, previous_generation=None):
         from managed.supervision import Attempt
 
         # Keep the predecessor private to this launch, outside the control record.
         self.attempt = Attempt(record["runSequence"], record["launchOrdinal"],
                                previous_owner, previous_generation)
-        self.recovered = record["recovered"]
+        self._record = record
+        self._directory = directory
         self._clean = False
 
     @property
@@ -175,6 +180,36 @@ class Run:
     @property
     def launch_ordinal(self):
         return self.attempt.launch_ordinal
+
+    @property
+    def launches(self):
+        return self._record.get("launches", 0)
+
+    @property
+    def recovered(self):
+        return self._record["recovered"]
+
+    def _persist(self, **changes):
+        if self._clean or self._directory is None:
+            raise Refused("No active managed run.")
+        write(self._directory, {**self._record, **changes})
+        self._record.update(changes)
+
+    def replace(self, project, owner, generation):
+        from managed.supervision import Attempt
+
+        if self.launches >= 3 or project == self._record["project"]:
+            raise Refused("Cannot start another managed task.")
+        attempt = Attempt(self.run_sequence, self.launch_ordinal + 1, owner, generation)
+        require_empty_host()
+        self._persist(project=project, launchOrdinal=attempt.launch_ordinal, launches=self.launches + 1)
+        self.attempt = attempt
+
+    def recovered_once(self):
+        self._persist(recovered=self.recovered + 1)
+
+    def refill(self):
+        self._persist(launches=0)
 
     def stopped(self):
         """Confirm cleanup after a successful shutdown, before final publication."""
@@ -195,7 +230,7 @@ def running(project, *, observe=None):
                   "launchOrdinal": 0, "launches": 0,
                   "recovered": previous["recovered"] if previous else 0}
         write(directory, record)
-        run = Run(record)
+        run = Run(record, directory=directory)
         state = "blocked"
         try:
             with (observe(run) if observe else nullcontext()) as observer:

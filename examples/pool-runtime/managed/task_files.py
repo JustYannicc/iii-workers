@@ -121,9 +121,19 @@ def bind(source, target, readonly=True):
             "read_only": readonly, "bind": {"create_host_path": False, "propagation": "rprivate"}}
 
 
-def sampling_inputs(inputs, task, writer, uid, env, volumes):
+def input_values(inputs, sampling):
+    names = {"writer.dsn", *(name for group in INPUTS.values() for name in group.values())}
+    values = {name: private(inputs / name) for name in names}
+    if sampling:
+        try:
+            values["sampler.dsn"] = private(inputs / "sampler.dsn")
+        except (OSError, ValueError):
+            raise Refusal("sampling_input_invalid") from None
+    return values
+
+
+def sampling_inputs(inputs, address, task, writer, uid, env, volumes):
     try:
-        address = private(inputs / "sampler.dsn")
         require(target(address, "sampler") == writer, "sampling_input_invalid")
         inventory = private(inputs / "expected-inventory.json")
         require(len(inventory) <= 1_048_576, "sampling_input_invalid")
@@ -139,7 +149,7 @@ def sampling_inputs(inputs, task, writer, uid, env, volumes):
     volumes.extend([bind(task / "sampler.dsn", "/identity/sampler.dsn"), bind(directory, "/inventory")])
 
 
-def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None):
+def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None, run_files=None):
     require(not (sampling and snapshot_only), "sampling_input_invalid")
     require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool), "pool_invalid")
     canonical(task.parent, "task parent", "task_parent_invalid", check_parent_symlinks=True)
@@ -163,14 +173,19 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
     except FileExistsError:
         raise TaskNotFreshError("managed task path is already in use") from None
     except OSError:
+        if run_files and task != run_files.root:
+            raise
         raise Refusal("task_parent_invalid") from None
+    if run_files:
+        run_files.created(task)
     try:
         require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)),
                 "task_not_fresh")
     except OSError:
         raise Refusal("task_not_fresh") from None
-    values = {name: private(inputs / name)
-              for name in {"writer.dsn", *(n for files in INPUTS.values() for n in files.values())}}
+    values = input_values(inputs, sampling)
+    if run_files:
+        run_files.pin(values)
     if not re.fullmatch(rb"[0-9a-f]{64}", values["vault.key"]):
         raise VaultKeyError
     try:
@@ -179,11 +194,6 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
                 "access_config_invalid")
     except (ValueError, TypeError, KeyError):
         raise Refusal("access_config_invalid") from None
-    try:
-        zone = watch_zone(inputs / "watch.json")
-        require(isinstance(zone, str) and bool(zone), "watch_config_invalid")
-    except (OSError, UnicodeError, ValueError, TypeError, KeyError):
-        raise Refusal("watch_config_invalid") from None
     try:
         writer = target(values["writer.dsn"], "writer")
         for role in ("watch", "ledger", "tools"):
@@ -226,12 +236,10 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             files["POOL_PROXY_KEY_FILE"] = "proxy.key"
             service["entrypoint"] = [*SOCKET_ENTRY, role]
             service["command"] = []
-        if role in ("pools", "ledger"):
-            env["LEDGER_ZONE"] = zone
         if role == "pools":
             env["POOLS_SAMPLING_MODE"] = "expected" if sampling else "snapshot_only" if snapshot_only else "off"
         if sampling and role == "pools":
-            sampling_inputs(inputs, task, writer, uid, env, volumes)
+            sampling_inputs(inputs, values["sampler.dsn"], task, writer, uid, env, volumes)
         if (sampling or snapshot_only) and role == "proxy":
             env["POOL_PROXY_SNAPSHOT"] = "1"
         if role == "ledger":
@@ -249,9 +257,10 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             env["POOL_WATCH_HEALTH"] = STATE + "/watch.json"
             env["III_EFFECT_FAILURE_WIRE_MODE"] = "redacted"
         if role in ("pools", "watch"):
-            directory = task / (role + "-health")
-            directory.mkdir(mode=0o700)
-            os.chown(directory, uid, -1)
+            directory = (run_files.root if run_files else task) / (role + "-health")
+            if directory.parent == task:
+                directory.mkdir(mode=0o700)
+                os.chown(directory, uid, -1)
             volumes.append(bind(directory, STATE, False))
             # Each independent reader sees a directory, so atomic replacement
             # of the file remains visible without remounting it.
@@ -266,6 +275,14 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             write(source, values[name], uid)
             env[setting] = "/identity/" + name
             volumes.append(bind(source, env[setting]))
+    # Derive the shared zone from the copy Watch will read.
+    try:
+        zone = watch_zone(task / "watch-watch.json")
+        require(isinstance(zone, str) and bool(zone), "watch_config_invalid")
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError):
+        raise Refusal("watch_config_invalid") from None
+    for role in ("pools", "ledger"):
+        services[role]["environment"]["LEDGER_ZONE"] = zone
     write(task / "observers.json", json.dumps({"services": observers}).encode(), os.geteuid())
     write(task / "task.json", json.dumps({"services": services}).encode(), os.geteuid())
     return services

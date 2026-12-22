@@ -29,6 +29,8 @@ class Serving:
 
     def pause(self):
         if not self.paused:
+            if getattr(self.driver, "health", None):
+                self.driver.health.interrupted()
             self.driver.suspend_admission()
             self.paused = True
 
