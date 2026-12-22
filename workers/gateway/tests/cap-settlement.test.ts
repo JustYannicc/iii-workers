@@ -159,3 +159,69 @@ test("a late admission recovers the saved charge without taking another active t
     }).pipe(Effect.provide(failWrite(5)))
   );
 });
+
+const allowance = { ...entry, requests: 2, tokens: 35, costUsd: 0.000075 };
+
+test.each(["admission", "release"])(
+  "a failed %s never charges an unsent request in the same process",
+  async (stage) => {
+    await Effect.runPromise(
+      Effect.gen(function* unsent() {
+        const admit = yield* makeCaps;
+        if (stage === "admission") {
+          assert.partialDeepStrictEqual(yield* admit(allowance), {
+            status: 503,
+          });
+        } else {
+          const cancel = yield* begin(admit, allowance);
+          yield* cancel();
+        }
+        const finish = yield* begin(admit, allowance);
+        yield* finish(turn);
+        assert.partialDeepStrictEqual(yield* capSummary(allowance), {
+          pending: 0,
+          measured: { requests: 1, tokens: 34, costUsd: 0.000074 },
+          estimated: { requests: 0 },
+        });
+      }).pipe(
+        Effect.provide(
+          stage === "admission" ? failWrite(1, true) : failWrite(2)
+        )
+      )
+    );
+  }
+);
+
+test.each([1, 2])(
+  "the known charge survives an outage from settlement write %i through recovery",
+  async (start) => {
+    const state = memoryState();
+    let writes = 0;
+    let recovered = false;
+    const unavailable: MemoryState = (id, payload) => {
+      if (id === "state::compare-and-set") {
+        writes += 1;
+        if (!recovered && writes > start) {
+          throw new Error("state unavailable");
+        }
+      }
+      return state(id, payload);
+    };
+    await Effect.runPromise(
+      Effect.gen(function* outage() {
+        const admit = yield* makeCaps;
+        const finish = yield* begin(admit, allowance);
+        yield* finish(turn);
+        assert.partialDeepStrictEqual(yield* admit(allowance), { status: 503 });
+        recovered = true;
+        const cancel = yield* begin(admit, allowance);
+        yield* cancel();
+        assert.partialDeepStrictEqual(yield* capSummary(allowance), {
+          pending: 0,
+          measured: { requests: 1, tokens: 34, costUsd: 0.000074 },
+          estimated: { requests: 0 },
+        });
+      }).pipe(Effect.provide(setup(unavailable)))
+    );
+  }
+);
