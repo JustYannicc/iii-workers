@@ -4,6 +4,8 @@ import { defineSite } from "web-sessions/site";
 import manifest from "../package.json" with { type: "json" };
 
 const home = "https://www.sbb.ch";
+// The bare address is an empty page whose script moves on to a language. Check on one directly.
+const checkPage = "/en";
 
 // The person signs in by hand. Keep only SBB's session after the SwissPass handoff.
 export const site = defineSite({
@@ -11,9 +13,10 @@ export const site = defineSite({
   id: manifest.name,
   name: "SBB",
   origins: [home],
-  pages: ["/"],
-  // In SBB's Lyne home examples only the signed-in header has a user menu.
-  signed_in: { css: "sbb-header-button#user-menu-trigger", path: "/" },
+  pages: ["/", checkPage],
+  // The header draws this menu once the page holds the person's token, in every language, and a
+  // sign-in button without an id until then.
+  signed_in: { css: "sbb-header-button#user-menu-trigger", path: checkPage },
 });
 
 export const web = defineService({
