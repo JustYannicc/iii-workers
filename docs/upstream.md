@@ -603,9 +603,9 @@ Status: **filed** [iii-hq/workers#2255](https://github.com/iii-hq/workers/pull/2
 
 ### `document::ocr` without `file://` in the browser
 
-Status: **filed** [iii-hq/workers#2448](https://github.com/iii-hq/workers/pull/2448), open. Addresses [#2256](https://github.com/iii-hq/workers/issues/2256).
+Status: **filed** [iii-hq/workers#2448](https://github.com/iii-hq/workers/pull/2448), merged as `95681ebdf`. Closed [#2256](https://github.com/iii-hq/workers/issues/2256).
 
-The proposed `browser::render-pdf-page` renders a page from PDF bytes in a separate Chromium context. Passing bytes lets `document::ocr` handle scanned PDFs even when the browser's `allowed_schemes` permits only HTTP and HTTPS. The browser defaults stay unchanged.
+With both workers updated, `document::ocr` sends scanned PDF bytes to `browser::render-pdf-page`. The browser can keep `allowed_schemes` limited to HTTP and HTTPS. If an older browser lacks that function, the fallback needs a file path and `file` in `allowed_schemes`. Browser defaults are unchanged.
 
 ### A database connection only its owners can use
 
