@@ -113,12 +113,13 @@ const supply = (provider: ProjectionProvider, account: string) => {
     };
   }
   const limit = provider.weeklyCapacityPerAccount;
-  if (limit !== null && positive(limit)) {
-    return {
-      current: Rational.multiply(amount(limit), amount(provider.healthy)),
-      template: amount(limit),
-    };
+  if (limit === null || !positive(limit)) {
+    return;
   }
+  return {
+    current: Rational.multiply(amount(limit), amount(provider.healthy)),
+    template: amount(limit),
+  };
 };
 
 // The verified Claude layout gives each eligible slot the same counter.

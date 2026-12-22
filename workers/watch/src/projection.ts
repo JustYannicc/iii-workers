@@ -724,7 +724,14 @@ const incomparable = (provider: ProjectionProvider) =>
   provider.incomparable === true ||
   provider.periods.some((period) => period.incomparable === true);
 
-const learningReason = (provider: ProjectionProvider): string | null => {
+const priced = (provider: ProjectionProvider) =>
+  finiteNonNegative(provider.monthlyUsdPerAccount) &&
+  finiteNonNegative(provider.fixedMonthlyUsd);
+
+const learningReason = (
+  provider: ProjectionProvider,
+  requirePrice = true
+): string | null => {
   if (provider.unavailableReason !== undefined) {
     return provider.unavailableReason;
   }
@@ -782,10 +789,8 @@ const learningReason = (provider: ProjectionProvider): string | null => {
   if (provider.blockedWorkUnquantified) {
     return "Blocked work is not quantified";
   }
-  if (
-    !finiteNonNegative(provider.monthlyUsdPerAccount) ||
-    !finiteNonNegative(provider.fixedMonthlyUsd)
-  ) {
+  // A verified quota template can supply a minimum without a current price.
+  if (requirePrice && !priced(provider)) {
     return "Monthly provider costs are incomplete";
   }
   return null;
@@ -867,7 +872,7 @@ const forecastFor = (
   minimumOnly = false
 ): Forecast => {
   const periods = completedPeriods(provider);
-  const reason = learningReason(provider);
+  const reason = learningReason(provider, !minimumOnly);
   if (provider.unavailableReason !== undefined || incomparable(provider)) {
     return {
       trend: growthRate([]),

@@ -263,3 +263,16 @@ test("both stages skip replay, publish no prices or usage and preserve the expli
   assert.ok(!JSON.stringify(legacy).includes("minimumAccounts"));
   assert.ok(!JSON.stringify(legacy).includes("exactNotComputed"));
 });
+
+test("a verified quota minimum needs no price while exact forecasts still do", () => {
+  const request = input(100, {
+    monthlyUsdPerAccount: null,
+    fixedMonthlyUsd: null,
+  });
+  assert.equal(minimum(request), 201);
+  const exact = projectCapacity(request, unused, "exhausted").stages[1]
+    ?.providers[0];
+  assert.equal(exact?.quality, "learning");
+  assert.equal(exact.reason, "Monthly provider costs are incomplete");
+  assert.equal(exact.minimumAccounts, undefined);
+});

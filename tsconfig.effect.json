@@ -82,8 +82,11 @@
             "options": { "allowedUnstableApis": ["effect/Rational"] }
           },
           {
-            // Keep metered burn per person-week exact through the annual budget comparison.
-            "include": ["workers/watch/src/projection.ts"],
+            // Preserve exact fractions through budget comparisons and weekly minimum rounding.
+            "include": [
+              "workers/watch/src/projection.ts",
+              "workers/watch/src/weekly-minimum.ts"
+            ],
             "options": { "allowedUnstableApis": ["effect/Rational"] }
           },
           // The evidence of docs/effect-on-iii.md's map: tests and live scripts that run each module
