@@ -1709,6 +1709,12 @@ export const listServices = defineFunction({
               "What the Connections page tells a person about connecting it; part_of only when both services are one worker's.",
           })
         ),
+        vendor_host: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "The public hostname from a fixed service's explicit vendor_site. Omitted for web sessions, account-specific and multi-site services.",
+          })
+        ),
         id: ServiceId,
         fields: Schema.optionalKey(
           Schema.Array(KeyField).annotate({
