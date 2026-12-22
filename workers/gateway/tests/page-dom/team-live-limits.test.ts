@@ -159,3 +159,24 @@ test("visible rereads do not overlap or retain a failed balance, and resume afte
   await advance(minute);
   assert.equal(calls(), 3);
 });
+
+test("Fable shows its own next reset only in a live row", async () => {
+  const { block } = await mount(() =>
+    snapshot(session, band, {
+      ...session,
+      name: "Fable",
+      percent: 14,
+      nextReset: at + 195 * minute,
+    })
+  );
+  const panel = block();
+  assert.ok(panel);
+  assert.match(
+    panel.textContent ?? "",
+    /Fable14% left2 of 3 accountsNext reset in 3h 15m/u
+  );
+  assert.match(
+    panel.querySelectorAll('[role="tooltip"]')[1]?.textContent ?? "",
+    /Next reset/u
+  );
+});
