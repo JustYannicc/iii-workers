@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+
+import { Schema } from "effect";
+import { currentLimits, LiveLimitsView } from "health-contract/live-limits";
+import { test } from "vitest";
+
+import { limitReport } from "../src/live-limits-view.ts";
+import { minute, route, sample, start } from "./claude-data.ts";
+import type { Route } from "./claude-data.ts";
+
+const snapshot = (routes: readonly Route[]) => {
+  const closing = sample(start, routes);
+  const answer = limitReport({
+    closing,
+    latest: closing,
+    close: start,
+    now: start,
+    since: undefined,
+    reserve: 0.45,
+  });
+  assert.ok(Schema.is(LiveLimitsView)(answer));
+  return answer;
+};
+
+test("a known exhausted Opus week cannot distinguish a full second week or either side of the reserve", () => {
+  const empty = route(start, [0, 0, 10_000], "empty");
+  const pair = (used: number) =>
+    snapshot([empty, route(start, [0, 0, used], "other")]);
+  const full = pair(0);
+  assert.deepEqual(full.rows[2], {
+    provider: "claude",
+    name: "Opus",
+    total: 2,
+    measured: 2,
+    cadence: "quarter",
+    upper: 50,
+  });
+  assert.deepEqual(pair(1), full);
+  assert.deepEqual(pair(1100), full);
+  assert.deepEqual(pair(1999), full);
+  assert.doesNotMatch(
+    JSON.stringify(full),
+    /reset|percent"|observedAt|validUntil|empty|other/u
+  );
+});
+
+const single = (used: number, delay: number) => {
+  const a = route(start, [used, used]);
+  return snapshot([
+    {
+      ...a,
+      windows: a.windows.map((w) => ({ ...w, resetAt: start + delay })),
+    },
+  ]);
+};
+
+test("singleton bands hide zero, full and first-use time, even across a hidden reset", () => {
+  const first = single(10_000, 1);
+  assert.deepEqual(single(9000, 5 * minute), first);
+  assert.deepEqual(single(0, 10 * minute), single(1, minute));
+  assert.deepEqual(currentLimits(first, start + 15 * minute - 1), first);
+  assert.equal(currentLimits(first, start + 15 * minute), undefined);
+});
+
+test("one older subscription keeps a row coarse through the quarter, even if it rolls or disappears", () => {
+  const since = start - 10 * minute;
+  const newSlot = route(start, [0, 0], "new");
+  const older = route(
+    start,
+    [3000, 3000],
+    "old",
+    "model",
+    start - 299 * minute
+  );
+  const closing = sample(start, [newSlot, older]);
+  const answer = (latest: typeof closing | undefined) =>
+    limitReport({
+      closing,
+      latest,
+      close: start,
+      now: start + 2 * minute,
+      since,
+      reserve: 0.2,
+    });
+  const initial = answer(undefined);
+  assert.deepEqual(
+    initial?.rows.map((r) => r.cadence),
+    ["quarter", "quarter"]
+  );
+  const later = start + 2 * minute;
+  assert.deepEqual(
+    answer(sample(later, [route(later, [1000, 1000], "new")])),
+    initial
+  );
+  assert.deepEqual(
+    answer(
+      sample(later, [
+        route(later, [1000, 1000], "new"),
+        route(later, [5000, 5000], "old", "model", later),
+      ])
+    ),
+    initial
+  );
+});

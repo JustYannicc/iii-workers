@@ -4,6 +4,7 @@ import { currentLimits } from "health-contract/live-limits";
 import type { LiveReport } from "health-contract/live-limits";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
 
+import { week } from "./claude-inventory.ts";
 import { readings } from "./collector.ts";
 import { liveLimits, LiveLimitsFailure } from "./contracts.ts";
 import type { EnrollmentTimeline } from "./history.ts";
@@ -14,7 +15,7 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 
 // Do not switch back to live balances within a quarter where a small
 // team could have used the pool. Apply simultaneous team changes together.
-const liveThroughout = (
+const verifiedSince = (
   roster: EnrollmentTimeline,
   from: number,
   now: number
@@ -27,13 +28,16 @@ const liveThroughout = (
     }
   }
   let enrolled = 0;
+  let since: number | undefined;
   for (const time of [...changes.keys()].toSorted((a, b) => a - b)) {
     enrolled += changes.get(time) ?? 0;
     if (enrolled < 3) {
-      return false;
+      since = undefined;
+    } else {
+      since ??= time;
     }
   }
-  return changes.has(from) && enrolled >= 3;
+  return since !== undefined && since <= from ? since : undefined;
 };
 
 // The caller holds one repeatable-read snapshot. Each quarter selects a
@@ -41,30 +45,37 @@ const liveThroughout = (
 export const limitSnapshot = Effect.gen(function* readLimits() {
   const now = yield* Clock.currentTimeMillis;
   const close = boundary(now);
-  const from = close - DEFAULT_MAX_SAMPLE_GAP_MS + 1;
-  const roster = yield* planningEnrollment({ from, to: now + 1 });
-  if (
-    roster.enrollment === "unverified" ||
-    roster.enrollment === "unobserved"
-  ) {
-    return;
-  }
-  const live =
-    roster.enrollment === undefined && liveThroughout(roster, from, now);
-  const asOf = live ? now : close;
-  const duration = live ? DEFAULT_MAX_SAMPLE_GAP_MS : minute;
-  const recent = yield* readings(asOf - duration + 1, asOf);
-  const scheduled = recent.filter((row) => row.regular === true);
-  if (!live && scheduled.length !== 1) {
-    return;
-  }
-  const policy = yield* readPolicy;
-  return limitReport(
-    scheduled.at(-1),
-    asOf,
-    live ? "live" : "quarter",
-    policy.reserve
+  const lookback = close - DEFAULT_MAX_SAMPLE_GAP_MS;
+  const roster = yield* planningEnrollment({
+    from: close - week - minute,
+    to: now + 1,
+  });
+  const since =
+    roster.enrollment === undefined
+      ? verifiedSince(roster, lookback, now)
+      : undefined;
+  const closing = (yield* readings(close - minute + 1, close)).filter(
+    (r) => r.regular === true
   );
+  const [only] = closing;
+  if (closing.length !== 1 || !only) {
+    return;
+  }
+  const latest =
+    since === undefined
+      ? undefined
+      : (yield* readings(now - DEFAULT_MAX_SAMPLE_GAP_MS + 1, now)).findLast(
+          (r) => r.regular === true
+        );
+  const policy = yield* readPolicy;
+  return limitReport({
+    closing: only,
+    latest,
+    now,
+    close,
+    since,
+    reserve: policy.reserve,
+  });
 });
 
 const unavailable = () => new LiveLimitsFailure({ reason: "unavailable" });

@@ -87,94 +87,151 @@ const collect = (
   return { total: accounts.size, rows };
 };
 
-// A positive remainder below one displayed basis point is still not empty.
-const percentage = (balance: number, measured: number, coarse: boolean) => {
-  if (coarse) {
-    return Math.floor(balance / (1000 * measured)) * 10;
-  }
+// Use upper edges. If one of two subscriptions is publicly known empty,
+// 50% and 49% must produce the same answer. Zero belongs to the first band.
+const bands = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100] as const;
+const upper = (sum: number, measured: number) =>
+  bands.find((edge) => sum <= edge * 100 * measured) ?? 100;
+
+const percentage = (balance: number, measured: number) => {
   if (balance === 0 || balance === measured * limit) {
     return balance === 0 ? 0 : 100;
   }
   return Math.max(1, Math.min(limit - 1, Math.round(balance / measured))) / 100;
 };
 
-const pooled = (
-  provider: Provider,
-  name: Name,
-  total: number,
-  members: readonly WindowReading[],
-  coarse: boolean
-): LimitRow => {
-  const unique = new Map(members.map((w) => [w.bucket, w]));
-  const measured = unique.size;
-  const resets = new Set<number>();
-  let balance = 0;
-  for (const w of unique.values()) {
-    balance += w.remaining;
-    if (w.resetAt !== null) {
-      resets.add(w.resetAt);
-    }
-  }
-  return {
-    provider,
-    name,
-    total: total - members.length + measured,
-    measured,
-    percent: percentage(balance, measured, coarse),
-    // The display stops early rather than carrying a balance past reset.
-    nextReset: Math.floor(Math.min(...resets) / minute) * minute,
-    resetTogether: resets.size === 1,
-  };
-};
+interface Pool {
+  readonly provider: Provider;
+  readonly name: Name;
+  readonly measured: number;
+  readonly total: number;
+  readonly sum: number;
+  readonly first: number;
+  readonly together: boolean;
+  readonly oldest: number;
+  readonly buckets: ReadonlySet<string>;
+}
 
-export const limitReport = (
-  reading: Reading | undefined,
-  asOf: number,
-  cadence: LiveReport["cadence"],
-  reserve: number
-): LiveReport | undefined => {
+const pools = (reading: Reading | undefined, through: number): Pool[] => {
   if (
     !reading ||
     reading.regular !== true ||
     reading.unavailable === true ||
-    reading.at > asOf ||
-    asOf - reading.at >= DEFAULT_MAX_SAMPLE_GAP_MS
+    reading.at > through ||
+    through - reading.at >= DEFAULT_MAX_SAMPLE_GAP_MS
   ) {
-    return;
+    return [];
   }
-  const coarse = cadence === "quarter";
-  const rows: LimitRow[] = [];
-  let oldest = reading.at;
+  const result: Pool[] = [];
   for (const provider of ["claude", "codex"] as const) {
-    // Freeze membership at the capture (or quarter close). When even
-    // one observation expires, retire the live report as a whole.
-    const group = collect(
-      provider,
-      reading.routes,
-      reading.at,
-      coarse ? asOf : reading.at
-    );
+    const group = collect(provider, reading.routes, reading.at, through);
     if (!group) {
       continue;
     }
     for (const name of order) {
       const members = group.rows.get(name);
-      if (members) {
-        const row = pooled(provider, name, group.total, members, coarse);
-        if (row.nextReset > asOf) {
-          rows.push(row);
-          oldest = Math.min(oldest, ...members.map((w) => w.observedAt));
-        }
+      if (!members) {
+        continue;
       }
+      const counters = new Map(members.map((w) => [w.bucket, w]));
+      const values = [...counters.values()];
+      const resets = new Set(values.map((w) => w.resetAt ?? 0));
+      result.push({
+        provider,
+        name,
+        measured: counters.size,
+        total: group.total - members.length + counters.size,
+        sum: values.reduce((n, w) => n + w.remaining, 0),
+        first: Math.min(...resets),
+        together: resets.size === 1,
+        oldest: Math.min(...values.map((w) => w.observedAt)),
+        buckets: new Set(counters.keys()),
+      });
     }
   }
-  if (!coarse && oldest + DEFAULT_MAX_SAMPLE_GAP_MS <= asOf) {
+  return result;
+};
+
+// For equal-length windows the earliest upcoming reset also identifies
+// the oldest current window. Its *start* must be after verified recovery.
+const rolledOver = (pool: Pool, since: number) =>
+  pool.first - (pool.name === "Session" ? session : week) >= since;
+
+interface Evidence {
+  readonly closing: Reading;
+  readonly latest: Reading | undefined;
+  readonly close: number;
+  readonly now: number;
+  readonly since: number | undefined;
+  readonly reserve: number;
+}
+
+const counts = ({ provider, name, measured, total }: Pool) => ({
+  provider,
+  name,
+  measured,
+  total,
+});
+
+export const limitReport = ({
+  closing,
+  latest,
+  close,
+  now,
+  since,
+  reserve,
+}: Evidence): LiveReport | undefined => {
+  if (
+    closing.regular !== true ||
+    closing.unavailable === true ||
+    closing.at > close ||
+    closing.at <= close - minute ||
+    now < close ||
+    now >= close + quarter
+  ) {
     return;
   }
+  const current = pools(latest, latest?.at ?? now);
+  const rows: LimitRow[] = [];
+  for (const prior of pools(closing, close)) {
+    if (since === undefined || !rolledOver(prior, since)) {
+      rows.push({
+        ...counts(prior),
+        cadence: "quarter",
+        upper: upper(prior.sum, prior.measured),
+      });
+      continue;
+    }
+    // A new subscription must first qualify at a close. A failed latest
+    // capture cannot fall back to an earlier precise balance.
+    const pool = current.find(
+      (p) => p.provider === prior.provider && p.name === prior.name
+    );
+    if (
+      !pool ||
+      !latest ||
+      !rolledOver(pool, since) ||
+      [...pool.buckets].some((key) => !prior.buckets.has(key))
+    ) {
+      continue;
+    }
+    const validUntil = pool.oldest + DEFAULT_MAX_SAMPLE_GAP_MS;
+    const nextReset = Math.floor(pool.first / minute) * minute;
+    if (latest.at <= now && now < Math.min(validUntil, nextReset)) {
+      rows.push({
+        ...counts(pool),
+        cadence: "live",
+        percent: percentage(pool.sum, pool.measured),
+        observedAt: latest.at,
+        validUntil,
+        nextReset,
+        resetTogether: pool.together,
+      });
+    }
+  }
   return {
-    asOf: coarse ? asOf : reading.at,
-    cadence,
-    expiresAt: coarse ? asOf + quarter : oldest + DEFAULT_MAX_SAMPLE_GAP_MS,
+    asOf: close,
+    expiresAt: close + quarter,
     reservePercent: Math.floor(reserve * 100 + Number.EPSILON * 100),
     rows,
   };

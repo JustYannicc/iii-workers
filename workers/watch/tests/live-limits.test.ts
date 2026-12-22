@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { currentLimits, LiveLimitsView } from "health-contract/live-limits";
 import { call, eventText, serve, testLayer } from "iii-effect";
@@ -12,8 +13,24 @@ import { limitReport } from "../src/live-limits-view.ts";
 import { minute, route, sample, start } from "./claude-data.ts";
 import type { Route } from "./claude-data.ts";
 
-const live = (routes: readonly Route[], at = start) =>
-  limitReport(sample(start, routes), at, "live", 0.29);
+const live = (routes: readonly Route[], now = start) => {
+  const closing = sample(start, routes);
+  return limitReport({
+    closing,
+    latest: closing,
+    close: start,
+    now,
+    since: 0,
+    reserve: 0.29,
+  });
+};
+
+const percent = (
+  row: { cadence: "live"; percent: number } | { cadence: "quarter" }
+) => {
+  assert.ok(row.cadence === "live");
+  return row.percent;
+};
 
 test("each subscription counts once, even when depleted, with only the first reset visible", () => {
   const a = route(start, [0, 2000, 5000, 1500, 0, 0], "private-a");
@@ -53,11 +70,14 @@ test("each subscription counts once, even when depleted, with only the first res
     measured: 2,
     total: 3,
     percent: 50,
+    cadence: "live",
+    observedAt: start,
+    validUntil: start + 2 * minute,
     nextReset: start + 2 * minute,
     resetTogether: false,
   });
   assert.deepEqual(
-    report.rows.map((r) => [r.name, r.percent, r.measured]),
+    report.rows.map((r) => [r.name, percent(r), r.measured]),
     [
       ["Session", 50, 2],
       ["Weekly", 67.17, 2],
@@ -78,12 +98,12 @@ test("only a genuinely empty or full live pool reaches the ends of the scale", (
     route(start, [10_000, 0], "three"),
   ]);
   assert.deepEqual(
-    rows?.rows.map((r) => r.percent),
+    rows?.rows.map((r) => percent(r)),
     [0.01, 99.99]
   );
   const ends = live([route(start, [10_000, 0])]);
   assert.deepEqual(
-    ends?.rows.map((r) => r.percent),
+    ends?.rows.map((r) => percent(r)),
     [0, 100]
   );
 });
@@ -98,7 +118,7 @@ test("two keys sharing a counter add no balance, conflicting copies cannot suppl
   const other = route(start, [0, 1000], "third");
   const report = live([shared, copy, other]);
   assert.deepEqual(
-    report?.rows.map((r) => [r.total, r.measured, r.percent]),
+    report?.rows.map((r) => [r.total, r.measured, percent(r)]),
     [
       [2, 2, 56],
       [2, 2, 80],
@@ -127,13 +147,13 @@ test("Codex duration identifies supported rows and the reserve never reduces the
   const codex = { ...a, provider: "codex", windows };
   const report = live([codex, { ...a, provider: "other" }]);
   assert.deepEqual(
-    report?.rows.map((r) => [r.name, r.percent]),
+    report?.rows.map((r) => [r.name, percent(r)]),
     [
       ["Session", 44],
       ["Weekly", 25],
     ]
   );
-  assert.ok(report?.rows.every((r) => r.resetTogether));
+  assert.ok(report?.rows.every((r) => r.cadence === "live" && r.resetTogether));
   assert.deepEqual(
     live([{ ...codex, windows: windows.map((w) => ({ ...w, limit: 100 })) }])
       ?.rows,
@@ -159,12 +179,21 @@ test("a reset retires the entire pooled row and a stale observation retires the 
   assert.equal(currentLimits(report, start + 2 * minute), undefined);
   assert.equal(currentLimits(report, start - 1), undefined);
   const old = route(start - minute, [0, 0], "old", "other", start - minute);
-  assert.equal(live([old, a], start + minute - 1)?.expiresAt, start + minute);
-  assert.equal(live([old, a], start + minute), undefined);
+  const first = live([old, a], start + minute - 1)?.rows[0];
+  assert.ok(first?.cadence === "live");
+  assert.equal(first.validUntil, start + minute);
+  assert.deepEqual(live([old, a], start + minute)?.rows, []);
   assert.equal(live([a], start - 1), undefined);
   for (const invalid of [{ unavailable: true }, { regular: false }]) {
     assert.equal(
-      limitReport({ ...sample(start, [a]), ...invalid }, start, "live", 0.2),
+      limitReport({
+        closing: { ...sample(start, [a]), ...invalid },
+        latest: undefined,
+        close: start,
+        now: start,
+        since: undefined,
+        reserve: 0.2,
+      }),
       undefined
     );
   }
@@ -177,13 +206,18 @@ test.each(["gateway", "browser:console", "mcp-apps", "other"])(
     let reads = 0;
     const read = Effect.sync(() => {
       reads += 1;
-      const at = Date.now();
-      return limitReport(
-        sample(at, [route(at, [4433, 1100], "private", "model", at)]),
-        at,
-        "live",
-        0.2
-      );
+      const close = start;
+      const closing = sample(close, [
+        route(close, [4433, 1100], "private", "model", close),
+      ]);
+      return limitReport({
+        closing,
+        latest: undefined,
+        close,
+        now: start,
+        since: undefined,
+        reserve: 0.2,
+      });
     });
     const layer = serve(limitsLive(read)).pipe(
       Layer.provideMerge(
@@ -197,7 +231,11 @@ test.each(["gateway", "browser:console", "mcp-apps", "other"])(
       )
     );
     const result = await Effect.runPromise(
-      call(liveLimits, {}).pipe(Effect.result, Effect.provide(layer))
+      TestClock.setTime(start).pipe(
+        Effect.andThen(call(liveLimits, {})),
+        Effect.result,
+        Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer())))
+      )
     );
     assert.equal(liveLimits.observable, false);
     assert.equal(reads, Number(worker === "gateway"));
