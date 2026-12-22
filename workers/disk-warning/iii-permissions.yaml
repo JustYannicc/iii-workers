@@ -1,0 +1,5 @@
+version: 1
+
+rules:
+  - "!disk-warning::on-config-change"
+  - disk-warning::status

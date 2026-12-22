@@ -1,0 +1,13 @@
+iii: v1
+name: disk-warning
+language: javascript
+description: Warns the person when a volume is running out of space and reports which folders grew.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - disk-warning
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.29.0"
