@@ -8,7 +8,7 @@ export const connectionsListPhrases = {
     "Could not check TypeSafe. Try again later.",
   "connections-list.ok": "Your 1Password vault is available.",
   "connections-list.auth_failed":
-    "1Password refused access. Check its access on the server.",
+    "Access to 1Password was refused. Check how it is set up on the server.",
   "connections-list.permission_denied":
     "The server cannot access the selected vault.",
   "connections-list.token_file_exposed":
@@ -24,6 +24,6 @@ export const connectionsListPhrases = {
   "connections-list.connect_server_address_invalid":
     "The address set for 1Password can't be used. Check it on the server.",
   "connections-list.connect_server_unreachable":
-    "The server's own 1Password service isn't answering. Check that it is running.",
+    "The 1Password server you run yourself is down or not working. The fault is on your own server, not at 1Password. Start it again there, then choose Check now.",
   "connections-list.unavailable": "Could not check 1Password. Try again later.",
 } as const satisfies Phrases<"connections-list">;

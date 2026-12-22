@@ -8,6 +8,7 @@
 // again, never taken as done, and an item removed here is gone here at once.
 import { Clock, Effect, Option, Schedule, Schema } from "effect";
 import type { Scope } from "effect";
+import { asUnit } from "iii-effect";
 
 import { connectServerAddress, exchange, NoAnswer } from "./connect-http.ts";
 import type { Reply, Request } from "./connect-http.ts";
@@ -22,10 +23,13 @@ export interface Times {
   /** A read, a listing or a delete, its repeats included. */
   readonly answer: number;
   /**
-   * A create, until its item reads back. With a vault lookup before it (`answer`) it ends inside
-   * the 8 seconds the secrets worker waits by default.
+   * A create, from when it was asked for until its item reads back, its wait behind other writes
+   * included. With a vault lookup before it (`answer`) it ends inside the 8 seconds the secrets
+   * worker waits by default.
    */
   readonly create: number;
+  /** What must be left of `create` for one to be sent: less, and it could end unclear. */
+  readonly least: number;
   /** Between two looks for a new item. */
   readonly look: number;
   /** Between two tries of a request that got no answer, or of a delete that came too early. */
@@ -42,6 +46,7 @@ export const TIMES: Times = {
   behind: 60_000,
   cleanUp: 60_000,
   create: 5000,
+  least: 1000,
   look: 100,
 };
 
@@ -125,10 +130,21 @@ interface Server {
     string,
     { readonly did: "made" | "removed"; readonly until: number }
   >;
-  /** Runs what must outlive the call that started it. */
-  readonly inBackground: (work: Effect.Effect<void>) => Effect.Effect<void>;
+  /** Runs what must outlive the call that started it, or `closed` when the worker has stopped. */
+  readonly inBackground: (
+    work: Effect.Effect<void>,
+    closed: Effect.Effect<void>
+  ) => Effect.Effect<void>;
   readonly times: Times;
 }
+
+/** One wide event of its own: the create it follows has answered by then. */
+const cleanUpEvent = asUnit("onepassword::secrets::put#clean-up", {
+  secret: { op: "clean-up" },
+});
+const leftBehind = Effect.logWarning(
+  "an item was made but its create was refused, and it could not be confirmed as removed: onepassword::items lists it if it is still there"
+);
 
 const operationsOn = (server: Server, token: string) => {
   const { address, lately, times } = server;
@@ -177,12 +193,31 @@ const operationsOn = (server: Server, token: string) => {
       Effect.flatMap(decoded(schema))
     );
 
+  /** Every Connect server has this list, so what answers that there is none is something else. */
+  const vaults = get("/v1/vaults", Vaults).pipe(
+    Effect.mapError((failure) =>
+      failure.kind === "not_found" ? unreachable() : failure
+    )
+  );
+  const showsVault = (vaultId: string) =>
+    Effect.gen(function* findVault() {
+      const listed = yield* vaults;
+      if (!listed.some(({ id }) => id === vaultId)) {
+        return yield* failed("permission");
+      }
+    });
+
   /**
    * A request for one item, whose write here the server's copy may not show yet. One removed is
    * gone, whatever the copy still says. One made is looked for again when the copy lacks it, and
-   * if it stays missing the server is behind: it is never answered as gone.
+   * if it stays missing the server is behind: it is never answered as gone. Nor is any other
+   * until the server shows its vault, since something else at that address answers 404 as well.
    */
-  const forItem = <A>(itemId: string, request: Effect.Effect<A, StoreFailed>) =>
+  const forItem = <A>(
+    vaultId: string,
+    itemId: string,
+    request: Effect.Effect<A, StoreFailed>
+  ) =>
     Effect.gen(function* aboutItem() {
       if (yield* wasLately("removed", itemId)) {
         return yield* failed("not_found");
@@ -193,6 +228,9 @@ const operationsOn = (server: Server, token: string) => {
           while: ({ kind }) =>
             kind === "not_found" ? wasLately("made", itemId) : false,
         }),
+        Effect.tapError(({ kind }) =>
+          kind === "not_found" ? showsVault(vaultId) : Effect.void
+        ),
         Effect.timeoutOrElse({
           duration: times.answer,
           orElse: () => Effect.fail(unreachable()),
@@ -221,11 +259,8 @@ const operationsOn = (server: Server, token: string) => {
         duration: times.cleanUp,
         orElse: () => Effect.fail(unreachable()),
       }),
-      Effect.onError(() =>
-        Effect.logWarning(
-          "an item was made but its create was refused, and it could not be confirmed as removed: onepassword::items lists it if it is still there"
-        )
-      ),
+      Effect.onError(() => leftBehind),
+      cleanUpEvent,
       Effect.ignore
     );
 
@@ -244,11 +279,38 @@ const operationsOn = (server: Server, token: string) => {
       })
     );
 
+  /** What is left of a create's time, in milliseconds. */
+  const leftOf = (askedAt: number) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.map((now) => Math.max(0, askedAt + times.create - now))
+    );
+
+  const shown: (
+    made: Parameters<NonNullable<Port["shown"]>>[0]
+  ) => Effect.Effect<void, StoreFailed> = ({ askedAt, itemId, vaultId }) =>
+    leftOf(askedAt).pipe(
+      Effect.flatMap((within) => readsBack(vaultId, itemId, within)),
+      Effect.tapError(() =>
+        server.inBackground(
+          cleanUp(vaultId, itemId),
+          leftBehind.pipe(cleanUpEvent)
+        )
+      ),
+      Effect.asVoid
+    );
+
   const create: (
-    item: Parameters<Port["create"]>[0]
-  ) => Effect.Effect<string, StoreFailed> = ({ tags, title, value, vaultId }) =>
+    ...asked: Parameters<Port["create"]>
+  ) => Effect.Effect<string, StoreFailed> = (
+    { tags, title, value, vaultId },
+    askedAt
+  ) =>
     Effect.gen(function* createItem() {
-      const started = yield* Clock.currentTimeMillis;
+      const within =
+        askedAt === undefined ? times.create : yield* leftOf(askedAt);
+      if (within < times.least) {
+        return yield* failed("other");
+      }
       const reply = yield* send(
         {
           body: JSON.stringify({
@@ -276,7 +338,7 @@ const operationsOn = (server: Server, token: string) => {
           method: "POST",
           path: itemsPath(vaultId),
         },
-        times.create
+        within
       ).pipe(
         Effect.mapError(({ sent }) =>
           sent ? failed("create_unconfirmed") : unreachable()
@@ -294,10 +356,6 @@ const operationsOn = (server: Server, token: string) => {
         )
       );
       yield* remember(id, "made");
-      const spent = (yield* Clock.currentTimeMillis) - started;
-      yield* readsBack(vaultId, id, Math.max(0, times.create - spent)).pipe(
-        Effect.tapError(() => server.inBackground(cleanUp(vaultId, id)))
-      );
       return id;
     });
 
@@ -324,6 +382,7 @@ const operationsOn = (server: Server, token: string) => {
     items,
     read: (vaultId: string, itemId: string) =>
       forItem(
+        vaultId,
         itemId,
         get(itemPath(vaultId, itemId), Item).pipe(
           Effect.map(({ fields, tags }) => ({
@@ -333,9 +392,12 @@ const operationsOn = (server: Server, token: string) => {
         )
       ),
     remove: (vaultId: string, itemId: string) =>
-      forItem(itemId, removeOnce(vaultId, itemId)),
-    vaults: Effect.map(get("/v1/vaults", Vaults), (listed) =>
-      listed.map(({ id, name }) => ({ id, title: name ?? "" }))
+      forItem(vaultId, itemId, removeOnce(vaultId, itemId)),
+    shown,
+    vaults: vaults.pipe(
+      Effect.map((listed) =>
+        listed.map(({ id, name }) => ({ id, title: name ?? "" }))
+      )
     ),
   };
 };
@@ -368,7 +430,14 @@ export const connectServerStore = (host: string, times: Times = TIMES) =>
     const run = Effect.runPromiseWith(yield* Effect.context());
     const server: Server = {
       address,
-      inBackground: (work) => Effect.asVoid(Effect.forkIn(work, scope)),
+      inBackground: (work, closed) =>
+        Effect.suspend(() =>
+          scope.state._tag === "Closed"
+            ? closed
+            : Effect.asVoid(
+                Effect.forkIn(work, scope, { startImmediately: true })
+              )
+        ),
       lately: new Map(),
       times,
     };
@@ -379,11 +448,14 @@ export const connectServerStore = (host: string, times: Times = TIMES) =>
       }
       const on = operationsOn(server, token);
       return await Promise.resolve({
-        create: async (item) => await run(on.create(item)),
+        create: async (...asked) => await run(on.create(...asked)),
         items: async (vaultId) => await run(on.items(vaultId)),
         read: async (vaultId, itemId) => await run(on.read(vaultId, itemId)),
         remove: async (vaultId, itemId) => {
           await run(on.remove(vaultId, itemId));
+        },
+        shown: async (made) => {
+          await run(on.shown(made));
         },
         vaults: async () => await run(on.vaults),
       });

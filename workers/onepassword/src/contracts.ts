@@ -181,7 +181,7 @@ export const status = defineFunction({
     ),
     token: Schema.Boolean.annotate({
       description:
-        "A usable token is there: OP_SERVICE_ACCOUNT_TOKEN, or the first line of an owner-only file OP_SERVICE_ACCOUNT_TOKEN_FILE names; through a Connect server, OP_CONNECT_TOKEN or OP_CONNECT_TOKEN_FILE.",
+        "A usable token is there: OP_SERVICE_ACCOUNT_TOKEN, or the first line of an owner-only file OP_SERVICE_ACCOUNT_TOKEN_FILE names; through a Connect server, OP_CONNECT_TOKEN or OP_CONNECT_TOKEN_FILE, with an OP_CONNECT_HOST it may be sent to.",
     }),
     vault: Schema.Boolean.annotate({
       description: "The `vault` setting is set.",

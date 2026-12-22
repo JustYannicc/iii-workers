@@ -316,14 +316,26 @@ const keptFor = (
     : undefined;
 };
 
-/** The vault's answer now, as a status reason. `again` looks it up past the remembered vault. */
+/**
+ * The vault's answer now, as a status reason. `again` looks it up past the remembered vault, as is
+ * always done through a Connect server: its reads cost no limit, and it may have stopped since.
+ */
 const vaultReason = (wanted: string, again: boolean) =>
-  vaultNamed(wanted, again).pipe(
-    Effect.as<Reason>("ok"),
-    Effect.catchTag("Refused", ({ problem }) =>
-      Effect.succeed<Reason>(isStatusReason(problem) ? problem : "unreachable")
-    )
-  );
+  Effect.gen(function* reasonNow() {
+    const { through } = yield* OnePassword;
+    const unanswered: Reason =
+      through === undefined ? "unreachable" : "connect_server_unreachable";
+    return yield* vaultNamed(wanted, again || through !== undefined).pipe(
+      Effect.as<Reason>("ok"),
+      Effect.catchTag("Refused", ({ problem }) =>
+        Effect.succeed<Reason>(
+          isStatusReason(problem) && problem !== "unreachable"
+            ? problem
+            : unanswered
+        )
+      )
+    );
+  });
 
 // A cached success cannot speak for a throttled read. A local refusal must not
 // advance the time of the last provider check or delay the first recovery probe.

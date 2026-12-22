@@ -70,7 +70,6 @@ export const connectServer = async (
     made: 0,
     token: TOKEN,
   };
-  const removed = Promise.withResolvers<undefined>();
 
   const usual = (
     { method, path }: Arrived,
@@ -129,7 +128,6 @@ export const connectServer = async (
       found.deleted = true;
       found.behind = state.behind;
       response.writeHead(204).end();
-      removed.resolve(undefined);
       return;
     }
     say({
@@ -190,8 +188,6 @@ export const connectServer = async (
     arrived,
     host: `http://127.0.0.1:${address.port}`,
     items,
-    /** Settles once an item has been deleted. */
-    removed: removed.promise,
     state,
     stop: async () => {
       server.close();

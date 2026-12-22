@@ -1597,6 +1597,12 @@ export const listConnections = defineFunction({
               "needs_attention",
               "cant_check",
             ]),
+            down: Schema.optionalKey(
+              Schema.Literal("own_server").annotate({
+                description:
+                  "own_server when what does not answer is a server the person runs, so nothing at the service itself would help.",
+              })
+            ),
             said: Schema.optionalKey(
               Schema.String.annotate({
                 description:

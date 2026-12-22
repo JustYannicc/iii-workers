@@ -102,6 +102,8 @@ const THROUGH_CONNECT_SERVER: Partial<Record<Problem, string>> = {
     "The file OP_CONNECT_TOKEN_FILE names could be read or replaced by another user (a symbolic link, another owner, group or other rights on it, or a folder others may write to), so its token is not used; make it this user's own, mode 600, in a folder only this user writes to.",
   token_missing:
     "No Connect token: OP_CONNECT_TOKEN is unset and the file OP_CONNECT_TOKEN_FILE names holds none. The service account is not used in its place.",
+  unreachable:
+    "The 1Password Connect server could not be asked in time, after the requests before this one. Try again. The service account is not used in its place.",
   vault_not_found:
     "The Connect token sees no vault with the name or id in the `vault` setting.",
 };

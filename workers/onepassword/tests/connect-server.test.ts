@@ -8,11 +8,13 @@ import path from "node:path";
 import {
   ConfigProvider,
   Effect,
+  Exit,
+  Fiber,
   Layer,
-  Logger,
   Redacted,
   Result,
   Schema,
+  Scope,
 } from "effect";
 import type { WideEvent } from "evlog";
 import type { IIIWorker } from "iii-effect";
@@ -52,7 +54,7 @@ const NOWHERE = "http://127.0.0.1:1";
 /** The real times, with short pauses: only how long the tests take depends on them. */
 const QUICK = { ...TIMES, again: 5, look: 5 };
 /** For what must run out of time. */
-const SHORT = { ...QUICK, answer: 60, cleanUp: 60, create: 60 };
+const SHORT = { ...QUICK, answer: 60, cleanUp: 60, create: 60, least: 0 };
 
 const started = async (options?: { readonly behind?: number }) => {
   const server = await connectServer(options);
@@ -63,17 +65,29 @@ const started = async (options?: { readonly behind?: number }) => {
 const env = (values: Readonly<Record<string, string>>) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: values }));
 
-/** What the background work logs. */
-const logs = () => {
-  const lines: string[] = [];
+/** The wide event of removing an item whose create was refused, once it ends. */
+const cleanUp = () => {
+  const ended = Promise.withResolvers<WideEvent>();
   return {
-    layer: Logger.layer([
-      Logger.make(({ message }) => {
-        lines.push(JSON.stringify(message));
-      }),
-    ]),
-    lines,
+    ended: Effect.promise(async () => await ended.promise),
+    layer: testLayer({
+      name: manifest.name,
+      onEvent: (event) => {
+        if (JSON.stringify(event).includes("clean-up")) {
+          ended.resolve(event);
+        }
+      },
+    }),
   };
+};
+
+/** Says that an item may be left, and nothing of which. */
+const saysLeft = (event: WideEvent) => {
+  const line = JSON.stringify(event);
+  assert.match(line, /onepassword::items lists it/u);
+  for (const text of ["item1", "NAME_CANARY", VALUE, TOKEN, VAULT]) {
+    assert.equal(line.includes(text), false);
+  }
 };
 
 /** Uses a store over the Connect server at `host`, until `work` is done with it. */
@@ -81,11 +95,11 @@ const using = async <A>(
   host: string,
   work: (store: ItemStore) => Effect.Effect<A, StoreFailed>,
   {
-    log = logs(),
+    log = cleanUp().layer,
     times = QUICK,
     token = TOKEN,
   }: {
-    readonly log?: ReturnType<typeof logs>;
+    readonly log?: ReturnType<typeof testLayer>;
     readonly times?: typeof TIMES;
     readonly token?: string;
   } = {}
@@ -95,7 +109,7 @@ const using = async <A>(
       Effect.flatMap(work),
       Effect.result,
       Effect.scoped,
-      Effect.provide(Layer.merge(env({ OP_CONNECT_TOKEN: token }), log.layer))
+      Effect.provide(Layer.merge(env({ OP_CONNECT_TOKEN: token }), log))
     )
   );
 
@@ -260,7 +274,7 @@ test("a delete of a new item the server never finds is a failure, not a deletion
 
 test("an item that does not read back in time is refused, then removed in the background", async () => {
   const server = await started({ behind: 1_000_000 });
-  const log = logs();
+  const said = cleanUp();
   const result = await using(
     server.host,
     (store) =>
@@ -270,43 +284,147 @@ test("an item that does not read back in time is refused, then removed in the ba
         const [made] = server.items.values();
         assert.ok(made);
         made.behind = 0;
-        yield* Effect.promise(async () => {
-          await server.removed;
-        });
-        return refused;
+        const event = yield* said.ended;
+        return { event, refused };
       }),
-    { log, times: { ...SHORT, cleanUp: TIMES.cleanUp } }
+    { log: said.layer, times: { ...SHORT, cleanUp: TIMES.cleanUp } }
   );
-  assert.equal(kindOf(ok(result)), "not_synced");
+  const { event, refused } = ok(result);
+  assert.equal(kindOf(refused), "not_synced");
+  assert.equal(event.outcome, "success");
   assert.ok([...server.items.values()].every(({ deleted }) => deleted));
 });
 
 test("an item that could not be removed again is said, without its id or name", async () => {
   const server = await started({ behind: 1_000_000 });
-  const said = Promise.withResolvers<string>();
-  const result = await using(
-    server.host,
-    (store) =>
-      Effect.andThen(
-        Effect.result(store.create(secret("NAME_CANARY"))),
-        Effect.promise(async () => await said.promise)
-      ),
-    {
-      log: {
-        layer: Logger.layer([
-          Logger.make(({ message }) => {
-            said.resolve(JSON.stringify(message));
-          }),
-        ]),
-        lines: [],
-      },
-      times: SHORT,
-    }
+  const said = cleanUp();
+  const event = ok(
+    await using(
+      server.host,
+      (store) =>
+        Effect.andThen(
+          Effect.result(store.create(secret("NAME_CANARY"))),
+          said.ended
+        ),
+      { log: said.layer, times: SHORT }
+    )
   );
-  const line = ok(result);
-  assert.match(line, /onepassword::items/u);
-  for (const text of ["item1", "NAME_CANARY", VALUE, TOKEN, VAULT]) {
-    assert.equal(line.includes(text), false);
+  saysLeft(event);
+  assert.equal(event.outcome, "failure");
+});
+
+test("an item still waited for when the worker stops is said as well", async () => {
+  const server = await started({ behind: 1_000_000 });
+  const said = cleanUp();
+  const waiting = Promise.withResolvers<undefined>();
+  server.state.instead = ({ method }) => {
+    if (method === "GET") {
+      waiting.resolve(undefined);
+    }
+  };
+  const event = await Effect.runPromise(
+    Effect.gen(function* stopWhileWaiting() {
+      const scope = yield* Scope.make();
+      const store = yield* connectServerStore(server.host, {
+        ...SHORT,
+        create: 200,
+      }).pipe(Scope.provide(scope));
+      const creating = yield* Effect.forkChild(
+        Effect.result(store.create(secret("NAME_CANARY")))
+      );
+      yield* Effect.promise(async () => {
+        await waiting.promise;
+      });
+      yield* Scope.close(scope, Exit.void);
+      assert.equal(kindOf(yield* Fiber.join(creating)), "not_synced");
+      return yield* said.ended;
+    }).pipe(
+      Effect.provide(Layer.merge(env({ OP_CONNECT_TOKEN: TOKEN }), said.layer))
+    )
+  );
+  saysLeft(event);
+});
+
+test("a create does not wait for the one before it to read back", async () => {
+  const server = await started({ behind: 1_000_000 });
+  let posts = 0;
+  server.state.instead = ({ method }) => {
+    posts += method === "POST" ? 1 : 0;
+    // The first item shows only once the second create has arrived.
+    if (posts === 2) {
+      server.state.behind = 0;
+      for (const item of server.items.values()) {
+        item.behind = 0;
+      }
+    }
+  };
+  const made = ok(
+    await using(server.host, (store) =>
+      Effect.all([store.create(secret("A")), store.create(secret("B"))], {
+        concurrency: 2,
+      })
+    )
+  );
+  assert.equal(new Set(made).size, 2);
+});
+
+test("a create whose turn comes too late is not sent, so it leaves nothing", async () => {
+  const server = await started();
+  server.state.instead = ({ method }) =>
+    method === "POST" ? "hang" : undefined;
+  const results = ok(
+    await using(
+      server.host,
+      (store) =>
+        Effect.all(
+          ["A", "B", "C"].map((title) =>
+            Effect.result(store.create(secret(title)))
+          ),
+          { concurrency: 3 }
+        ),
+      { times: { ...QUICK, create: 200, least: 100 } }
+    )
+  );
+  assert.deepEqual(results.map(kindOf).toSorted(), [
+    "create_unconfirmed",
+    "other",
+    "other",
+  ]);
+  assert.equal(server.arrived.length, 1);
+});
+
+test("a vault lookup and a create end inside the 8 seconds the secrets worker waits", () => {
+  assert.ok(TIMES.answer + TIMES.create < 8000);
+});
+
+const ON_ONE_ITEM = [
+  (store: ItemStore) => Effect.asVoid(store.read(VAULT, "item1")),
+  (store: ItemStore) => store.remove(VAULT, "item1"),
+];
+
+test("something else at the address, answering 404 to everything, never makes an item gone", async () => {
+  const server = await started();
+  server.state.instead = () => ({ body: "404 page not found", status: 404 });
+  for (const operation of [
+    (store: ItemStore) => Effect.asVoid(store.vaults),
+    ...ON_ONE_ITEM,
+  ]) {
+    assert.equal(
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, so each is its own reading
+      kindOf(await using(server.host, operation)),
+      "connect_server_unreachable"
+    );
+  }
+});
+
+test("an item the server does not have is gone when it shows the vault", async () => {
+  const server = await started();
+  for (const operation of ON_ONE_ITEM) {
+    assert.equal(
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, so each is its own reading
+      kindOf(await using(server.host, operation)),
+      "not_found"
+    );
   }
 });
 
@@ -363,7 +481,6 @@ test.each(UNCLEAR)(
 test.each([
   [401, "auth"],
   [403, "permission"],
-  [404, "not_found"],
   [429, "rate_limited"],
   [400, "connect_server_unreachable"],
   [302, "connect_server_unreachable"],
@@ -589,6 +706,29 @@ test.each([
     }
   }
 );
+
+test("a plain status sees the server stop, and come back, once its 15 seconds are over", async () => {
+  const server = await started();
+  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const later = Effect.gen(function* statusLater() {
+    vi.setSystemTime(Date.now() + 16_000);
+    return (yield* call(status, {})).reason;
+  });
+  const { answer } = await worker(
+    { OP_CONNECT_HOST: server.host, OP_CONNECT_TOKEN: TOKEN },
+    Effect.gen(function* stopAndReturn() {
+      const before = yield* later;
+      server.state.instead = () => ({ status: 503 });
+      const down = yield* later;
+      server.state.instead = () => {};
+      return [before, down, yield* later];
+    })
+  );
+  assert.deepEqual(answer, ["ok", "connect_server_unreachable", "ok"]);
+});
 
 test("an address that may not be used, and a missing token, are said and never replaced by the service account", async () => {
   for (const [values, reason] of [

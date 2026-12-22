@@ -4,6 +4,7 @@
 // are `Redacted` from here on, so a stray log line prints `<redacted>`.
 
 import {
+  Clock,
   Context,
   Effect,
   Layer,
@@ -50,13 +51,25 @@ export interface StoredItem {
 export interface Port {
   readonly vaults: () => Promise<readonly Vault[]>;
   readonly items: (vaultId: string) => Promise<readonly Overview[]>;
-  /** Creates an item; answers its id. */
-  readonly create: (item: {
+  /** Creates an item; answers its id. `askedAt` is when it was asked for, before any wait. */
+  readonly create: (
+    item: {
+      readonly vaultId: string;
+      readonly title: string;
+      readonly tags: readonly string[];
+      readonly value: string;
+    },
+    askedAt?: number
+  ) => Promise<string>;
+  /**
+   * Settles once a new item can be read, for a store that shows it later than it makes it. It
+   * writes nothing the caller must wait for, so the next write may start meanwhile.
+   */
+  readonly shown?: (made: {
+    readonly askedAt: number;
+    readonly itemId: string;
     readonly vaultId: string;
-    readonly title: string;
-    readonly tags: readonly string[];
-    readonly value: string;
-  }) => Promise<string>;
+  }) => Promise<void>;
   readonly read: (vaultId: string, itemId: string) => Promise<StoredItem>;
   readonly remove: (vaultId: string, itemId: string) => Promise<void>;
 }
@@ -132,6 +145,17 @@ const quotaOutcome = (
     return { message: error.message, signingIn };
   }
   return INCONCLUSIVE.has(failure.kind) ? "inconclusive" : undefined;
+};
+
+/** How `work` failed, if it did. It never rejects, so nobody has to be waiting for it. */
+const failureOf = async (work: Promise<void> | undefined) => {
+  let failure: StoreFailed | undefined;
+  try {
+    await work;
+  } catch (error) {
+    failure = classify(error instanceof Error ? error : new Error("unknown"));
+  }
+  return failure;
 };
 
 /**
@@ -276,11 +300,22 @@ export const storeOver = (
     });
   return {
     create: ({ value, ...item }) =>
-      use(
-        "write",
-        async (each) =>
-          await each.create({ ...item, value: Redacted.value(value) })
-      ),
+      Effect.gen(function* createItem() {
+        const askedAt = yield* Clock.currentTimeMillis;
+        const { itemId, shown } = yield* use("write", async (each) => {
+          const made = await each.create(
+            { ...item, value: Redacted.value(value) },
+            askedAt
+          );
+          // Started here, where an interruption of the caller cannot come between the two.
+          const seen = failureOf(
+            each.shown?.({ askedAt, itemId: made, vaultId: item.vaultId })
+          );
+          return { itemId: made, shown: seen };
+        });
+        const failure = yield* Effect.promise(async () => await shown);
+        return failure === undefined ? itemId : yield* failure;
+      }),
     items: (vaultId) => use("read", async (each) => await each.items(vaultId)),
     read: (vaultId, itemId) =>
       use("read", async (each) => await each.read(vaultId, itemId)).pipe(
