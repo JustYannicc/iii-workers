@@ -3,7 +3,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { isRegion } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
-import { deviceLink, isUserCode, leftOutOf, refusedLink } from "./aws-link.ts";
+import { deviceLink, isUserCode, leftOut, refusedLink } from "./aws-link.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
@@ -192,11 +192,29 @@ const failed = (status: number, text: string): Failure => {
     : oauthRejected(code, reason);
 };
 
-/** A refusal of connect itself as the app asking: no portal or region had a part in it. */
-const appRefused = (failure: Failure): Failure =>
-  failure._tag === "OAuthRejected"
-    ? oauthUnavailable(say("identity-center.app-refused"))
-    : failure;
+/**
+ * A refusal while starting a sign-in. Only `invalid_request` to the call that carries the portal is
+ * about what the person entered; AWS answers a portal it does not have in the region with it.
+ */
+const startFailed = (
+  status: number,
+  text: string,
+  carriesPortal: boolean
+): Failure => {
+  const failure = failed(status, text);
+  const isEntered =
+    carriesPortal &&
+    failure._tag === "OAuthRejected" &&
+    failure.code === "invalid_request";
+  return isEntered || failure._tag === "OAuthUnavailable"
+    ? failure
+    : oauthUnavailable(
+        say("identity-center.request-refused", {
+          answer: statusSaid(status),
+          reason: refusalOf(text).reason,
+        })
+      );
+};
 
 const unreadable = (what: Said) =>
   oauthUnavailable(say("identity-center.unreadable", { what }));
@@ -366,8 +384,10 @@ export const identityCenterLayer = (
             scopes: input.scopes,
           });
           if (registered.status !== 200) {
-            return yield* appRefused(
-              failed(registered.status, registered.text)
+            return yield* startFailed(
+              registered.status,
+              registered.text,
+              false
             );
           }
           const app = readRegistered(registered.text);
@@ -382,11 +402,7 @@ export const identityCenterLayer = (
             startUrl: input.startUrl,
           });
           if (started.status !== 200) {
-            const refusal = failed(started.status, started.text);
-            return yield* refusal._tag === "OAuthRejected" &&
-            refusal.code === "invalid_client"
-              ? appRefused(refusal)
-              : refusal;
+            return yield* startFailed(started.status, started.text, true);
           }
           const device = readStarted(started.text);
           if (Option.isNone(device)) {
@@ -404,8 +420,12 @@ export const identityCenterLayer = (
             verificationUriComplete === undefined
               ? [verificationUri]
               : [verificationUriComplete, verificationUri];
-          const link = deviceLink(given, userCode);
-          if (link === undefined) {
+          const known = given.find(
+            (each) => deviceLink(each, userCode) !== undefined
+          );
+          const link =
+            known === undefined ? undefined : deviceLink(known, userCode);
+          if (known === undefined || link === undefined) {
             const why = new Set(
               given.map((each) => refusedLink(each, input.startUrl))
             );
@@ -414,10 +434,10 @@ export const identityCenterLayer = (
             );
             return yield* oauthUnavailable(say("identity-center.link-not-aws"));
           }
-          const leftOut = new Set(given.flatMap(leftOutOf));
-          if (leftOut.size > 0) {
+          const unknown = leftOut(known);
+          if (unknown > 0) {
             yield* Effect.logWarning(
-              `AWS's sign-in link shown without what connect does not know: ${[...leftOut].join(", ")}`
+              `AWS's sign-in link shown without ${unknown} of its parts, which connect does not know`
             );
           }
           return {

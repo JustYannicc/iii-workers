@@ -59,17 +59,17 @@ const AS_GIVEN: readonly string[] = [
 
 test("every form of link AWS hands out opens AWS's page with the code filled in", () => {
   for (const link of AS_GIVEN) {
-    assert.equal(deviceLink([link], CODE), link);
+    assert.equal(deviceLink(link, CODE), link);
   }
 });
 
 test("a page AWS names without a code gets the code connect was given", () => {
   assert.equal(
-    deviceLink(["https://view.awsapps.com/start/#/device"], CODE),
+    deviceLink("https://view.awsapps.com/start/#/device", CODE),
     `https://view.awsapps.com/start/#/device?user_code=${CODE}`
   );
   assert.equal(
-    deviceLink(["https://device.sso.us-east-1.amazonaws.com"], CODE),
+    deviceLink("https://device.sso.us-east-1.amazonaws.com", CODE),
     `https://device.sso.us-east-1.amazonaws.com/?user_code=${CODE}`
   );
 });
@@ -77,23 +77,21 @@ test("a page AWS names without a code gets the code connect was given", () => {
 test("nothing else of a link of AWS's is passed on", () => {
   assert.equal(
     deviceLink(
-      [
-        `${SIGN_IN}?next=https://elsewhere.example.com&request_uri=${REQUEST}#x`,
-      ],
+      `${SIGN_IN}?next=https://elsewhere.example.com&request_uri=${REQUEST}#x`,
       CODE
     ),
     `${SIGN_IN}?request_uri=${REQUEST}`
   );
   assert.equal(
     deviceLink(
-      [`https://view.awsapps.com/start/?x=1#/device?user_code=OTHER&next=x`],
+      `https://view.awsapps.com/start/?x=1#/device?user_code=OTHER&next=x`,
       CODE
     ),
     `https://view.awsapps.com/start/#/device?user_code=${CODE}`
   );
   assert.equal(
     deviceLink(
-      ["https://device.sso.us-east-1.amazonaws.com/other?x=1#frag"],
+      "https://device.sso.us-east-1.amazonaws.com/other?x=1#frag",
       CODE
     ),
     `https://device.sso.us-east-1.amazonaws.com/?user_code=${CODE}`
@@ -137,13 +135,15 @@ test("a link that is not one of AWS's sign-in pages gives none", () => {
     "https://view.awsapps.com/start/",
     `https://awsapps.com.example.com/start/#/device?user_code=${CODE}`,
   ]) {
-    assert.equal(deviceLink([link], CODE), undefined, link);
+    assert.equal(deviceLink(link, CODE), undefined, link);
   }
 });
 
 test("a code that is not a user code gives no link", () => {
   for (const code of ["", "AAAA BBBB", "AAAA&next=x", "-A", "A".repeat(33)]) {
-    assert.equal(deviceLink([...AS_GIVEN], code), undefined, code);
+    for (const link of AS_GIVEN) {
+      assert.equal(deviceLink(link, code), undefined, code);
+    }
   }
 });
 
@@ -163,6 +163,13 @@ test("the log names a refused link's host, never the portal, its path or the cod
     ["https://d-1234567890.portal.example.com/", "*.portal.example.com"],
   ] as const) {
     assert.equal(refusedLink(link, START), `host ${said}, ${unknown}`);
+  }
+  // Another portal than the one entered, its alias a word of AWS's or shaped like a region.
+  for (const alias of ["login", "us-east-1"]) {
+    assert.equal(
+      refusedLink(`https://${alias}.awsapps.com/x`, START),
+      `host *.awsapps.com, ${part}`
+    );
   }
   assert.equal(
     refusedLink(`https://${PORTAL}/other`, START),
@@ -231,21 +238,22 @@ test("a refused link is said to be iii's fault, and its host is in the log witho
   assert.doesNotMatch(log, /acme|secret-path|WXYZ/u);
 });
 
-const APP_REFUSED = /refused iii as the app asking/u;
+const ENTERED = /Check both and try again/u;
+const REFUSED = /without naming the access portal or region/u;
 const TROUBLE = /AWS had trouble starting/u;
 
 // Only a refusal of the request that carries the portal says to check it.
 for (const [at, status, code, said] of [
-  [
-    "/device_authorization",
-    400,
-    "invalid_request",
-    /Check both and try again/u,
-  ],
-  ["/device_authorization", 401, "invalid_client", APP_REFUSED],
+  ["/device_authorization", 400, "invalid_request", ENTERED],
+  ["/device_authorization", 401, "invalid_client", REFUSED],
+  ["/device_authorization", 400, "unauthorized_client", REFUSED],
+  ["/device_authorization", 400, "ThrottlingException", REFUSED],
+  ["/device_authorization", 403, "", REFUSED],
+  ["/device_authorization", 302, "", REFUSED],
   ["/device_authorization", 400, "slow_down", TROUBLE],
   ["/device_authorization", 503, "server_error", TROUBLE],
-  ["/client/register", 400, "invalid_client_metadata", APP_REFUSED],
+  ["/client/register", 400, "invalid_client_metadata", REFUSED],
+  ["/client/register", 400, "invalid_request", REFUSED],
   ["/client/register", 400, "slow_down", TROUBLE],
   ["/client/register", 429, "slow_down", TROUBLE],
 ] as const) {
@@ -264,15 +272,18 @@ test("the link with the code filled in goes first, and the other stands in for o
   const first = await start();
   assert.ok(Exit.isSuccess(first) && first.value?._tag === "Waiting");
   assert.equal(first.value.link, `${SIGN_IN}?request_uri=${REQUEST}`);
-  // What was left out is named, never its value.
-  assert.match(
-    lines.join("\n"),
-    /shown without what connect does not know: flow$/mu
-  );
+  // That something was left out is logged, never what.
+  assert.match(lines.join("\n"), /shown without 1 of its parts/u);
   stand.link = `https://login.example.com/?user_code=${CODE}`;
   const second = await start();
   assert.ok(Exit.isSuccess(second) && second.value?._tag === "Waiting");
   assert.equal(second.value.link, portal);
+  // The link shown is whole: nothing is said of the one that was not.
+  lines.length = 0;
+  stand.link = portal;
+  stand.page = `${SIGN_IN}?flow=device&request_uri=${REQUEST}`;
+  assert.ok(Exit.isSuccess(await start()));
+  assert.deepEqual(lines, []);
 });
 
 test("the log names the host of each of AWS's links when both are refused", async () => {

@@ -307,6 +307,34 @@ test("portal requests carry the token in AWS's header, and a refused token is re
   assert.equal(stand.tokens.length, 2);
 });
 
+test("AWS asking a renewal to slow down does not ask the person to sign in again", async () => {
+  const { aws, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* slowed() {
+      yield* signIn(aws);
+      for (const token of stand.tokens) {
+        stand.deadTokens.add(token);
+      }
+      stand.refusal = { at: "/token", code: "slow_down", status: 400 };
+      const answer = yield* requestLive
+        .handler({
+          method: "GET",
+          path: "/assignment/accounts",
+          service: "aws",
+        })
+        .pipe(Effect.exit);
+      return {
+        answer,
+        record: yield* storedAccount({ account: "work", service: "aws" }),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(failure(exit.value.answer)._tag, "ServiceUnavailable");
+  assert.ok(Option.isSome(exit.value.record));
+  assert.equal(exit.value.record.value.status, "connected");
+});
+
 test("a signed request goes as the role, signed, with only declared headers, and the role's keys never come back", async () => {
   const { aws, run, stand } = await setUp();
   const sign = {
