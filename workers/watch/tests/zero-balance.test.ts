@@ -145,6 +145,33 @@ test("runway needs spendable quota for a family alternative while Health ignores
 const initialState = (routes: readonly Route[]) =>
   forecast("claude", [{ at: start, routes }], start).state;
 
+test("a verified zero still counts while its account is busy or cooling down", () => {
+  const peer = {
+    ...reservedSonnet(start, 100, 1000),
+    streams: 1,
+    maxStreams: 2,
+  };
+  const empty = route(start, [1000, 10_000], "b", "claude-sonnet-4-6");
+  const busy = { ...empty, streams: empty.maxStreams };
+  assert.equal(initialState([peer, busy]), "exhausted");
+  assert.equal(initialState([{ ...empty, healthy: false }, peer]), "exhausted");
+  assert.equal(
+    initialState([reservedSonnet(start, 99, 1000), busy]),
+    "learning"
+  );
+  assert.equal(initialState([peer, { ...busy, connected: false }]), "learning");
+  assert.equal(
+    initialState([
+      peer,
+      {
+        ...busy,
+        windows: busy.windows.map((w) => ({ ...w, limit: null })),
+      },
+    ]),
+    "learning"
+  );
+});
+
 test("a fully reserved peer cannot cover a zero but reservations alone do not establish one", () => {
   const peer = reservedSonnet(start, 100, 1000);
   const empty = route(start, [1000, 10_000], "b", "claude-sonnet-4-6");
