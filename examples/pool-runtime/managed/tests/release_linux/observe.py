@@ -46,8 +46,6 @@ def verify(project, images, task, revision, engine, sampling):
         assert set(run(*execute, "id", "-G").split()) == {gid}
         mounts = {m["Destination"]: m for m in row["Mounts"]}
         env = dict(entry.split("=", 1) for entry in config["Env"])
-        if role == "watch":
-            verify_watch_format(revision, overlay[role]["environment"], env, active["engine"]["Id"])
         mode = "expected" if sampling else "snapshot_only"
         assert env.get("POOLS_SAMPLING_MODE") == (mode if role == "pools" else None)
         assert env.get("POOL_PROXY_SNAPSHOT") == ("1" if role == "proxy" else None)
@@ -91,6 +89,7 @@ def verify(project, images, task, revision, engine, sampling):
         elif role != "engine":
             assert host["NetworkMode"] == "container:" + active["engine"]["Id"]
     print("Six running image IDs verified, Gateway stopped, identities, mounts and socket ACLs verified")
+    verify_failure_formats(revision, overlay, active)
     verify_tracking(active["engine"]["Id"])
     return active["pools"]["Id"]
 
@@ -107,17 +106,22 @@ def declared_feature(revision, feature, source, key, expected, *, commit=None):
     return True
 
 
-def verify_watch_format(revision, declared, env, engine):
+def verify_failure_formats(revision, overlay, active):
     key = "III_EFFECT_FAILURE_WIRE_MODE"
-    if not declared_feature(revision, "Watch redacted failure format", declared, key, "redacted"):
-        return
-    assert env.get(key) == "redacted", "Watch must run with redacted failures"
-    listing = run("docker", "exec", engine, "iii", "--no-update-check", "call",
-                  "engine::functions::list", "include_internal=true", "prefix=watch::",
+    roles = ("watch", "pools", "access", "ledger")
+    listing = run("docker", "exec", active["engine"]["Id"], "iii", "--no-update-check", "call",
+                  "engine::functions::list", "--json", json.dumps({"include_internal": True, "workers": roles}),
                   "--engine", "ws://127.0.0.1:39869", "--no-follow")
-    owned = {row["function_id"] for row in json.loads(listing)["functions"] if row.get("worker_name") == "watch"}
-    assert {"watch::status", "watch::failure-detail"} <= owned, "Watch redacted failure format unconfirmed"
-    print(f"Watch redacted failure format confirmed on running build {revision}")
+    functions = json.loads(listing)["functions"]
+    for role in roles:
+        feature = f"{role.title()} redacted failure format"
+        if not declared_feature(revision, feature, overlay[role]["environment"], key, "redacted"):
+            continue
+        env = dict(entry.split("=", 1) for entry in active[role]["Config"]["Env"])
+        assert env.get(key) == "redacted", f"{feature} missing from running environment"
+        owned = {row["function_id"] for row in functions if row.get("worker_name") == role}
+        assert {role + "::status", role + "::failure-detail"} <= owned, f"{feature} unconfirmed"
+        print(f"{feature} confirmed on running build {revision}")
 
 
 def verify_tracking(engine):
