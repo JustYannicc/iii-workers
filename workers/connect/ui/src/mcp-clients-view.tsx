@@ -22,6 +22,7 @@ import {
   ACCESS_PURPOSE,
   ACCESS_SETUP,
   addressLine,
+  limitLine,
   madeLine,
   noKeyLine,
   revokeAfterAsking,
@@ -119,6 +120,9 @@ export const McpClientsView = ({
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="text-sm font-medium [overflow-wrap:anywhere]">
                       {client.label}
+                    </span>
+                    <span className={`${QUIET} [overflow-wrap:anywhere]`}>
+                      {limitLine(client.functions)}
                     </span>
                     {made !== null && <span className={QUIET}>{made}</span>}
                   </span>

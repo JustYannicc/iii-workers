@@ -10,7 +10,9 @@ import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import { now } from "./accounts.ts";
 import { AGENT_KEY_PATH } from "./agent-key-view.ts";
+import type { ClientFunctions } from "./contracts.ts";
 import {
+  KeptBoundedMcpClient,
   KeptMcpClient,
   mcpClientsList,
   mcpClientsRevoke,
@@ -26,7 +28,10 @@ import { TokenStore } from "./token-store.ts";
 /** The worker that checks bearers, and the only one answered. */
 const DOOR = "mcp-server";
 
+/** Clients that may use everything the door offers. */
 const clients = collection("connect.mcp-clients", KeptMcpClient);
+/** Clients held to a list. One that does not decode is left out, so its key opens nothing. */
+const bounded = collection("connect.mcp-clients-bounded", KeptBoundedMcpClient);
 
 /** Where a client's key is kept in the secret store. */
 export const bearerName = (id: string) =>
@@ -47,7 +52,7 @@ const newId = (label: string) => {
   return `${base}-${randomBytes(4).toString("hex")}`;
 };
 
-export const mcpClientsListLive = implement(mcpClientsList, () =>
+export const mcpClientsListLive = implement(mcpClientsList, (input) =>
   Effect.gen(function* listClients() {
     const caller = (yield* CurrentInvocation)?.caller?.worker;
     if (caller !== DOOR) {
@@ -55,8 +60,24 @@ export const mcpClientsListLive = implement(mcpClientsList, () =>
     }
     // The door's fields alone: what it checks a bearer against, and nothing it does not need.
     const kept = yield* clients.list;
+    const all = kept.map(({ digest, id, label }) => ({ digest, id, label }));
+    const held = yield* bounded.list;
+    if (input.supports_functions !== true) {
+      // A door that holds nobody to a list would let these use everything.
+      const log = yield* EvlogLogger;
+      log.set({ connect: { mcp_clients_left_out: held.length } });
+      return { clients: all };
+    }
     return {
-      clients: kept.map(({ digest, id, label }) => ({ digest, id, label })),
+      clients: [
+        ...all,
+        ...held.map(({ digest, functions, id, label }) => ({
+          digest,
+          functions,
+          id,
+          label,
+        })),
+      ],
     };
   })
 );
@@ -77,6 +98,10 @@ const whereToCreate = (
     : { state: "open", url: new URL(AGENT_KEY_PATH, base).href };
 };
 
+/** A client as the page shows it: never its digest. */
+const rowOf = ({ id, label, made }: typeof KeptMcpClient.Type) =>
+  made === undefined ? { id, label } : { id, label, made };
+
 export const mcpClientsShownLive = implement(mcpClientsShown, () =>
   Effect.gen(function* shown() {
     const { allowLogins, mcpEndpoint } = yield* Operator;
@@ -86,10 +111,15 @@ export const mcpClientsShownLive = implement(mcpClientsShown, () =>
       log.set({ connect: { mcp_endpoint_invalid: mcpEndpoint.invalid } });
     }
     const kept = yield* clients.list;
+    const held = yield* bounded.list;
     return {
-      clients: kept.map(({ id, label, made }) =>
-        made === undefined ? { id, label } : { id, label, made }
-      ),
+      clients: [
+        ...kept.map(rowOf),
+        ...held.map((client) => ({
+          ...rowOf(client),
+          functions: client.functions,
+        })),
+      ],
       create: whereToCreate(base, onTailnet, allowLogins),
       endpoint:
         mcpEndpoint && "url" in mcpEndpoint
@@ -105,9 +135,11 @@ export const mcpClientsShownLive = implement(mcpClientsShown, () =>
  */
 export const addClient = Effect.fn("connect.addMcpClient")(function* addClient(
   label: string,
-  key: Redacted.Redacted
+  key: Redacted.Redacted,
+  /** The only functions it may use; none given means all the door offers. */
+  functions?: typeof ClientFunctions.Type
 ) {
-  const kept = yield* clients.list;
+  const kept = [...(yield* clients.list), ...(yield* bounded.list)];
   const digest = createHash("sha256")
     .update(Redacted.value(key), "ascii")
     .digest("hex");
@@ -117,10 +149,19 @@ export const addClient = Effect.fn("connect.addMcpClient")(function* addClient(
   const id = newId(label);
   const name = bearerName(id);
   const made = yield* now;
-  const became = yield* saveThenKeep(name, key, {
-    keep: clients.create(id, { digest, id, label, made }),
-    undo: clients.remove(id),
-  });
+  const became = yield* saveThenKeep(
+    name,
+    key,
+    functions === undefined
+      ? {
+          keep: clients.create(id, { digest, id, label, made }),
+          undo: clients.remove(id),
+        }
+      : {
+          keep: bounded.create(id, { digest, functions, id, label, made }),
+          undo: bounded.remove(id),
+        }
+  );
   return became === "saved"
     ? ({ id, name } as const)
     : ({ why: became } as const);
@@ -130,12 +171,16 @@ export const mcpClientsRevokeLive = implement(mcpClientsRevoke, (input) =>
   Effect.gen(function* revokeClient() {
     const log = yield* EvlogLogger;
     const store = yield* TokenStore;
-    const known = yield* clients.get(input.id);
-    if (Option.isNone(known)) {
+    const known = yield* Effect.all([
+      clients.get(input.id),
+      bounded.get(input.id),
+    ]);
+    if (known.every(Option.isNone)) {
       return { revoked: false };
     }
-    // The record first, so the door stops taking the bearer even if the store is slow to forget it.
+    // The records first, so the door stops taking the bearer even if the store is slow to forget it.
     yield* clients.remove(input.id);
+    yield* bounded.remove(input.id);
     yield* store.remove(bearerName(input.id)).pipe(
       Effect.tapError((failure) =>
         Effect.logWarning(

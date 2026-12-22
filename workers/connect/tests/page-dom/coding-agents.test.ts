@@ -23,7 +23,11 @@ const configured = {
 const NEW_KEY = "https://connect.example.org/connect/agents/new";
 
 const draw = async (
-  shown: Pick<Shown, "clients"> & Partial<Pick<Shown, "create" | "endpoint">>
+  shown: Pick<Shown, "clients"> & {
+    readonly create?: Shown["create"];
+    // A server newer than the page may answer a state the page does not know.
+    readonly endpoint?: Shown["endpoint"] | { readonly state: string };
+  }
 ) => {
   const client = fakeConsole((id) => {
     switch (id) {
@@ -145,6 +149,17 @@ test("a server from before keys were made on a page of their own still shows its
   assert.equal(container.querySelector("code")?.textContent, configured.url);
   assert.equal(container.querySelector("a"), null);
   assert.match(container.textContent, /until iii is updated/u);
+});
+
+test("a key held to a list says so, also when the rest of the answer is not understood", async () => {
+  const held = [{ functions: ["a::b"], id: "one", label: "One" }];
+  const newer = { clients: held, endpoint: { state: "newer" } };
+  for (const shown of [{ clients: held, endpoint: configured }, newer]) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after the other
+    const { container } = await draw(shown);
+    assert.match(container.textContent, /Can use only a::b/u);
+    assert.doesNotMatch(container.textContent, /everything offered/u);
+  }
 });
 
 test("coming back from the key page reads the list again", async () => {

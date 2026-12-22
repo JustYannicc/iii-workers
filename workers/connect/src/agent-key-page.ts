@@ -7,7 +7,7 @@
 // (allowed-person.ts), through the http worker, and only this page can post.
 import { randomBytes } from "node:crypto";
 
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import * as keyPages from "./agent-key-view.ts";
@@ -15,6 +15,7 @@ import { allowedLogin, loginUntrusted } from "./allowed-person.ts";
 import {
   agentKeyMadePage,
   agentKeyPage,
+  ClientFunctions,
   MOST_FIELD_LENGTH,
 } from "./contracts.ts";
 import { keeperOfNew, onePasswordAvailability } from "./keeper.ts";
@@ -62,6 +63,39 @@ const notSaved = (keeper: Keeper) =>
       ? "1Password takes no more requests for now, so the key was not saved and opens nothing. Try again later."
       : `The key could not be saved in ${WHERE[keeper]}, so it opens nothing. Check it on the Connections page, then try again.`;
   });
+
+const decodeFunctions = Schema.decodeUnknownOption(ClientFunctions);
+
+/**
+ * What the key may use, from the form: everything, or the functions named one per line. Which of
+ * the two is always said, and a list that names nothing or cannot be read is no list: neither ever
+ * stands for everything.
+ */
+const limitOf = (form: Readonly<Record<string, string>>) => {
+  if (form.limit === "all") {
+    return (form.functions ?? "").trim() === ""
+      ? { functions: undefined }
+      : {
+          why: "You named functions but chose everything. Choose one of the two.",
+        };
+  }
+  if (form.limit !== "only") {
+    return { why: "Choose what the key may use." };
+  }
+  const named = (form.functions ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  if (named.length === 0) {
+    return { why: "Name at least one function, one per line." };
+  }
+  const functions = decodeFunctions(named);
+  return Option.isSome(functions)
+    ? { functions: functions.value }
+    : {
+        why: "Name each function once, by its full id such as swiss-open-data::holidays::list, one per line, at most 256.",
+      };
+};
 
 type NotAdded = Extract<
   Effect.Success<ReturnType<typeof addClient>>,
@@ -173,6 +207,11 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
     if (!KEY.test(key)) {
       return keyPages.answer(400, RELOAD);
     }
+    const limit = limitOf(form);
+    if ("why" in limit) {
+      return keyPages.answer(400, limit.why ?? "Choose what the key may use.");
+    }
+    // Used up only by an answer that could make a key, so a mistake above can be corrected.
     if (!(yield* tokens.take(token, login))) {
       return keyPages.answer(403, RELOAD);
     }
@@ -183,12 +222,18 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
         orElse: () => Effect.succeed("unknown" as const),
       })
     );
-    const added = yield* addClient(label, Redacted.make(key));
+    const added = yield* addClient(label, Redacted.make(key), limit.functions);
     if ("why" in added) {
       return yield* notAdded(added.why, keeper, login);
     }
     const log = yield* EvlogLogger;
-    log.set({ connect: { mcp_client: added.id, saved_in: keeper } });
+    log.set({
+      connect: {
+        mcp_client: added.id,
+        mcp_client_functions: limit.functions?.length ?? "all",
+        saved_in: keeper,
+      },
+    });
     return keyPages.saved(
       `Saved in ${WHERE[keeper]} as ${added.name}. Agents can't read it there. ${AGAIN[keeper]}`
     );

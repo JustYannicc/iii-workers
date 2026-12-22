@@ -109,6 +109,16 @@ const openPage = (answer: () => Promise<Response>) => {
   return { copied, leaving, reloads: () => reloads, returning, sent };
 };
 
+const list = () => document.querySelector<HTMLTextAreaElement>("#functions");
+const choose = (value: string) => {
+  const choice = document.querySelector<HTMLInputElement>(
+    `[name="limit"][value="${value}"]`
+  );
+  assert.ok(choice);
+  choice.checked = true;
+  choice.dispatchEvent(new Event("change", { bubbles: true }));
+};
+
 const kept = async () => await Promise.resolve(Response.json({ saved: SAVED }));
 
 test("the key is sent once and shown with where it is saved and each agent's line", async () => {
@@ -117,17 +127,26 @@ test("the key is sent once and shown with where it is saved and each agent's lin
   await create(" Work laptop ");
   const key = at("key").textContent;
   assert.match(key, /^[0-9a-f]{64}$/u);
-  assert.deepEqual(page.sent, [
-    {
-      fields: {
+  assert.deepEqual(
+    page.sent.map(({ fields, method, path }) => ({
+      key: fields.key,
+      label: fields.label,
+      limit: fields.limit,
+      method,
+      path,
+      token: fields.token,
+    })),
+    [
+      {
         key,
         label: " Work laptop ",
+        limit: "all",
+        method: "POST",
+        path: AGENT_KEY_PATH,
         token: "first-token",
       },
-      method: "POST",
-      path: AGENT_KEY_PATH,
-    },
-  ]);
+    ]
+  );
   assert.equal(at("made").hidden, false);
   assert.equal(at("make").hidden, true);
   assert.equal(at("named").textContent, "Work laptop");
@@ -251,4 +270,22 @@ test("no label sends nothing", async () => {
   await create("  ");
   assert.deepEqual(page.sent, []);
   assert.match(at("said").textContent, /label first/u);
+});
+
+test("the list is asked for, and sent, only for a key held to one", async () => {
+  const page = openPage(kept);
+  assert.deepEqual([at("list").hidden, list()?.disabled], [true, true]);
+  choose("only");
+  assert.deepEqual([at("list").hidden, list()?.disabled], [false, false]);
+  const typed = list();
+  assert.ok(typed);
+  typed.value = "a::b";
+  choose("all");
+  assert.equal(list()?.disabled, true);
+  choose("only");
+  await create("Laptop");
+  assert.deepEqual(
+    page.sent.map(({ fields }) => [fields.limit, fields.functions]),
+    [["only", "a::b"]]
+  );
 });
