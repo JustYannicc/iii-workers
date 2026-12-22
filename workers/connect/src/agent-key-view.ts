@@ -18,6 +18,7 @@ const say = (text) => { said.textContent = text; said.hidden = text === ""; };
 const clear = () => { for (const el of made.querySelectorAll("[data-with]")) el.textContent = ""; made.hidden = true; };
 form.hidden = false;
 addEventListener("pagehide", clear);
+addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = form.querySelector("button"), label = byId("label").value.trim();
@@ -29,7 +30,7 @@ form.addEventListener("submit", async (event) => {
   try {
     const response = await fetch(location.pathname, { method: "POST", body: new URLSearchParams([...new FormData(form), ["key", key]]), redirect: "error" });
     answer = await response.json();
-    if (!response.ok) { say(answer.reason); button.disabled = false; return; }
+    if (!response.ok) { say(answer.reason); if (answer.token) byId("token").value = answer.token; button.disabled = false; return; }
   } catch {
     say("No answer came back, so the key may or may not have been added. Look for " + label + " on the Coding agents page, revoke it there if it is listed, then reload this page.");
     return;
@@ -54,15 +55,15 @@ const STYLE =
 const block = (id: string, text: string) =>
   `<pre><code id="${id}" data-with="${escape(text)}"></code></pre><p><button class="button" type="button" data-copy="${id}">Copy</button></p>`;
 
-const body = (endpoint: string) => `${STYLE}
+const body = (endpoint: string, token: string) => `${STYLE}
 <h1>Create a key for a coding agent</h1>
-<form id="make" hidden><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label><button class="button" type="submit">Create key</button></form>
+<form id="make" hidden><input type="hidden" id="token" name="token" value="${escape(token)}"><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label><button class="button" type="submit">Create key</button></form>
 <p class="note" id="said" role="alert" hidden></p>
 <noscript><p class="note">This page makes the key in your browser, so it needs JavaScript.</p></noscript>
 <section id="made" hidden>
 <h2 id="shown" tabindex="-1">The key for <span id="named"></span></h2>
 <p id="saved"></p>
-<p>This page shows it only now. If you need it again, look it up there.</p>
+<p>This page shows it only now.</p>
 ${block("key", "{key}")}
 <h2>Claude Code</h2>
 <p>Run this once in a terminal. Claude Code keeps the key in its own settings file.</p>
@@ -76,11 +77,16 @@ ${block("t3", "Bearer {key}")}
 </section>
 <p class="muted">Anyone with a key can read what your connected accounts can read. It changes nothing. Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
 
-export const makeKeyPage = (endpoint: string, nonce: string): PageResponse => {
+export const makeKeyPage = (
+  endpoint: string,
+  /** What the page's answer must carry (page-tokens.ts). */
+  token: string,
+  nonce: string
+): PageResponse => {
   const made = page(
     200,
     "Create a key for a coding agent",
-    `${body(endpoint)}<script nonce="${nonce}">${SCRIPT}</script>`
+    `${body(endpoint, token)}<script nonce="${nonce}">${SCRIPT}</script>`
   );
   return {
     ...made,
@@ -100,7 +106,9 @@ export const noKeyPage = (status: number, reason: string): PageResponse =>
 
 const json = (
   status: number,
-  said: { readonly reason: string } | { readonly saved: string }
+  said:
+    | { readonly reason: string; readonly token?: string }
+    | { readonly saved: string }
 ): PageResponse => ({
   body: JSON.stringify(said),
   headers: {
@@ -111,9 +119,9 @@ const json = (
   status_code: status,
 });
 
-/** What the page's own script reads back when no key was added: why. */
-export const answer = (status: number, reason: string) =>
-  json(status, { reason });
+/** What the page's own script reads back when no key was added: why, and a token to try again. */
+export const answer = (status: number, reason: string, token?: string) =>
+  json(status, token === undefined ? { reason } : { reason, token });
 
 /** What it reads back once the key is saved and works: where it is saved, never the key. */
 export const saved = (where: string) => json(200, { saved: where });

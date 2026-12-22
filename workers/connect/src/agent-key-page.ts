@@ -22,9 +22,11 @@ import { addClient } from "./mcp-clients.ts";
 import { Operator } from "./operator.ts";
 import { formOf, postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
+import { pageTokens } from "./page-tokens.ts";
 import { allowPlace } from "./place.ts";
 
 const KEY = /^[0-9a-f]{64}$/u;
+const tokens = pageTokens();
 
 type Keeper = Effect.Success<typeof keeperOfNew>;
 
@@ -34,6 +36,17 @@ const WHERE: Readonly<Record<Keeper, string>> = {
   server: "this server's secret store",
   unknown: "this server's secret store",
 };
+
+const LOST = "If you lose it, make another key and revoke this one.";
+/** What to do when the key is needed again: only 1Password is a place the person can look. */
+const AGAIN: Readonly<Record<Keeper, string>> = {
+  onepassword: "If you need it again, look it up in 1Password.",
+  other: LOST,
+  server: LOST,
+  unknown: LOST,
+};
+
+const RELOAD = "This page is too old to use. Reload it and try again.";
 
 /** Why a key was not saved, and so opens nothing. */
 const notSaved = (keeper: Keeper) =>
@@ -47,16 +60,44 @@ const notSaved = (keeper: Keeper) =>
       : `The key could not be saved in ${WHERE[keeper]}, so it opens nothing. Check it on the Connections page, then try again.`;
   });
 
-/** Why this request may not make a key, if it may not, and the page's own address. */
-const refusalFor = Effect.fn("connect.agentKeyRefusal")(function* refusalFor(
+type NotAdded = Extract<
+  Effect.Success<ReturnType<typeof addClient>>,
+  { readonly why: unknown }
+>["why"];
+
+/** What the page says when no key was added, and a new token when the person can try again on it. */
+const notAdded = (why: NotAdded, keeper: Keeper, login: string) =>
+  Effect.gen(function* whyNotAdded() {
+    if (why === "unclear") {
+      return keyPages.answer(
+        500,
+        "The server lost track of this key, so it may or may not work. Look for it on the Coding agents page, revoke it there if it is listed, then reload this page."
+      );
+    }
+    if (why === "known") {
+      return keyPages.answer(409, RELOAD);
+    }
+    return keyPages.answer(
+      503,
+      why === "not_saved"
+        ? yield* notSaved(keeper)
+        : "The key was not added, and nothing of it is left. Try again.",
+      yield* tokens.give(login)
+    );
+  });
+
+const refuse = (status: number, reason: string) => ({
+  refused: { reason, status },
+});
+
+/** Whose request this is and where this page and the door are, or why it may not make a key. */
+const askerOf = Effect.fn("connect.agentKeyAsker")(function* askerOf(
   headers: Readonly<Record<string, string>>
 ) {
   const { base, onTailnet } = yield* allowPlace;
-  const refuse = (status: number, reason: string) => ({
-    base,
-    refused: Option.some({ reason, status }),
-  });
-  if (!onTailnet || Option.isNone(yield* allowedLogin(headers))) {
+  const { mcpEndpoint } = yield* Operator;
+  const login = yield* allowedLogin(headers);
+  if (!onTailnet || Option.isNone(login)) {
     return refuse(
       403,
       "Only whoever runs this server can make a key, from their own device on the tailnet."
@@ -68,7 +109,13 @@ const refusalFor = Effect.fn("connect.agentKeyRefusal")(function* refusalFor(
     const { code, reason } = untrusted.value;
     return refuse(503, `Making keys is off (${code}). ${reason}`);
   }
-  return { base, refused: Option.none<{ reason: string; status: number }>() };
+  if (mcpEndpoint === undefined || !("url" in mcpEndpoint)) {
+    return refuse(
+      404,
+      "This server has no address for coding agents yet, so a key would open nothing."
+    );
+  }
+  return { base, endpoint: mcpEndpoint.url, login: login.value };
 });
 
 export const agentKeyPageLive = implement(agentKeyPage, ({ headers }) =>
@@ -77,19 +124,13 @@ export const agentKeyPageLive = implement(agentKeyPage, ({ headers }) =>
     if (Option.isSome(notABrowser)) {
       return notABrowser.value;
     }
-    const { refused } = yield* refusalFor(headers);
-    if (Option.isSome(refused)) {
-      return keyPages.noKeyPage(refused.value.status, refused.value.reason);
-    }
-    const { mcpEndpoint } = yield* Operator;
-    if (mcpEndpoint === undefined || !("url" in mcpEndpoint)) {
-      return keyPages.noKeyPage(
-        404,
-        "This server has no address for coding agents yet, so a key would open nothing."
-      );
+    const asker = yield* askerOf(headers);
+    if ("refused" in asker) {
+      return keyPages.noKeyPage(asker.refused.status, asker.refused.reason);
     }
     return keyPages.makeKeyPage(
-      mcpEndpoint.url,
+      asker.endpoint,
+      yield* tokens.give(asker.login),
       randomBytes(16).toString("base64")
     );
   })
@@ -101,14 +142,24 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
     if (Option.isSome(notABrowser)) {
       return notABrowser.value;
     }
-    const { base, refused } = yield* refusalFor(request.headers);
-    if (Option.isSome(refused)) {
-      return keyPages.answer(refused.value.status, refused.value.reason);
+    const asker = yield* askerOf(request.headers);
+    if ("refused" in asker) {
+      return keyPages.answer(asker.refused.status, asker.refused.reason);
     }
+    const { base, login } = asker;
     if (!postedHere({ headers: request.headers, method: "POST" }, base)) {
       return keyPages.answer(403, "Use the Create key button on this page.");
     }
-    const form = yield* formOf({ ...request, method: "POST" });
+    // From the body alone: an address can be sent by what cannot send a body of its choosing.
+    const form = yield* formOf({
+      ...request,
+      method: "POST",
+      query_params: {},
+    });
+    const token = form.token ?? "";
+    if (!(yield* tokens.holds(token, login))) {
+      return keyPages.answer(403, RELOAD);
+    }
     const label = (form.label ?? "").trim();
     const key = form.key ?? "";
     if (label === "" || label.length > MOST_FIELD_LENGTH) {
@@ -118,21 +169,20 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
       );
     }
     if (!KEY.test(key)) {
-      return keyPages.answer(400, "Reload this page and try again.");
+      return keyPages.answer(400, RELOAD);
+    }
+    if (!(yield* tokens.take(token, login))) {
+      return keyPages.answer(403, RELOAD);
     }
     const added = yield* addClient(label, Redacted.make(key));
     const keeper = yield* keeperOfNew;
     if ("why" in added) {
-      const why =
-        added.why === "not_saved"
-          ? yield* notSaved(keeper)
-          : "The key was not added. Reload this page and try again.";
-      return keyPages.answer(added.why === "not_saved" ? 503 : 409, why);
+      return yield* notAdded(added.why, keeper, login);
     }
     const log = yield* EvlogLogger;
     log.set({ connect: { mcp_client: added.id, saved_in: keeper } });
     return keyPages.saved(
-      `Saved in ${WHERE[keeper]} as ${added.name}. Agents can't read it there.`
+      `Saved in ${WHERE[keeper]} as ${added.name}. Agents can't read it there. ${AGAIN[keeper]}`
     );
   })
 );

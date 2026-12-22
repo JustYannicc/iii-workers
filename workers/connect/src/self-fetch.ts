@@ -11,7 +11,7 @@
 //   through web::fetch or the reader) could show such a page and answer it as the person.
 //   Stock web allows loopback unless told otherwise; connect does not rest on that setting.
 //
-// Checked at start, every ten minutes and on every delivery page by someone allowed on it; the
+// Checked at start, every ten minutes and on every such page by someone allowed on it; the
 // pages refuse while either holds, or while connect cannot tell (self_fetch_unknown).
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -180,7 +180,7 @@ const atHost = (origin: string, host: string) => {
 const unknown = (why: string): Option.Option<SelfFetchRefusal> =>
   Option.some({
     code: "self_fetch_unknown",
-    reason: `Connect could not tell whether iii's web worker can fetch this engine's own address (${why}), so no sign-in is handed to another worker until it can.`,
+    reason: `Connect could not tell whether iii's web worker can fetch this engine's own address (${why}), so nobody's word counts on connect's pages until it can: no sign-in is handed over and no key is made.`,
   });
 
 type Verdict = "reached" | "refused" | "unknown";

@@ -45,7 +45,7 @@ const create = async (label: string) => {
 
 /** The page in a document, its script run once, with `answer` standing for connect. */
 const openPage = (answer: () => Promise<Response>) => {
-  const { body } = makeKeyPage(DOOR, "nonce");
+  const { body } = makeKeyPage(DOOR, "first-token", "nonce");
   const main = /<main>(?<main>[\s\S]*)<\/main>/u.exec(body)?.groups?.main ?? "";
   const script = /<script nonce="nonce">(?<script>[\s\S]*)<\/script>/u.exec(
     main
@@ -58,14 +58,25 @@ const openPage = (answer: () => Promise<Response>) => {
   const sent: Sent[] = [];
   const copied: string[] = [];
   const leaving: (() => void)[] = [];
+  const returning: ((event: { readonly persisted: boolean }) => void)[] = [];
+  let reloads = 0;
   runInNewContext(script, {
     FormData,
     TextEncoder,
     URLSearchParams,
     Uint8Array,
-    addEventListener: (type: string, listener: () => void) => {
+    addEventListener: (
+      type: string,
+      listener: (event: { readonly persisted: boolean }) => void
+    ) => {
+      if (type === "pageshow") {
+        returning.push(listener);
+        return;
+      }
       assert.equal(type, "pagehide");
-      leaving.push(listener);
+      leaving.push(() => {
+        listener({ persisted: false });
+      });
     },
     crypto: globalThis.crypto,
     document,
@@ -80,7 +91,12 @@ const openPage = (answer: () => Promise<Response>) => {
       });
       return await answer();
     },
-    location: { pathname: AGENT_KEY_PATH },
+    location: {
+      pathname: AGENT_KEY_PATH,
+      reload: () => {
+        reloads += 1;
+      },
+    },
     navigator: {
       clipboard: {
         writeText: async (text: string) => {
@@ -90,7 +106,7 @@ const openPage = (answer: () => Promise<Response>) => {
       },
     },
   });
-  return { copied, leaving, sent };
+  return { copied, leaving, reloads: () => reloads, returning, sent };
 };
 
 const kept = async () => await Promise.resolve(Response.json({ saved: SAVED }));
@@ -106,6 +122,7 @@ test("the key is sent once and shown with where it is saved and each agent's lin
       fields: {
         key,
         label: " Work laptop ",
+        token: "first-token",
       },
       method: "POST",
       path: AGENT_KEY_PATH,
@@ -141,21 +158,40 @@ test("two keys are never the same", async () => {
   assert.equal(keys.size, 3);
 });
 
-test("a refusal says why and shows no key; the person can try again", async () => {
-  openPage(
-    async () =>
-      await Promise.resolve(
-        Response.json({ reason: "Give the key a label." }, { status: 400 })
-      )
-  );
+test("a refusal says why and shows no key; the person can try again with the token it gave", async () => {
+  let asked = 0;
+  const page = openPage(async () => {
+    asked += 1;
+    return await Promise.resolve(
+      asked === 1
+        ? Response.json(
+            { reason: "It could not be saved.", token: "second-token" },
+            { status: 503 }
+          )
+        : Response.json({ saved: SAVED })
+    );
+  });
   await create("Laptop");
-  assert.equal(at("said").textContent, "Give the key a label.");
+  assert.equal(at("said").textContent, "It could not be saved.");
   assert.equal(at("made").hidden, true);
   assert.equal(at("key").textContent, "");
-  assert.equal(
-    document.querySelector("#make button")?.hasAttribute("disabled"),
-    false
+  await create("Laptop");
+  assert.deepEqual(
+    page.sent.map(({ fields }) => fields.token),
+    ["first-token", "second-token"]
   );
+  assert.notEqual(page.sent[0]?.fields.key, page.sent[1]?.fields.key);
+  assert.equal(at("made").hidden, false);
+});
+
+test("a page the browser brings back from memory is loaded anew", () => {
+  const page = openPage(kept);
+  for (const persisted of [false, true]) {
+    for (const back of page.returning) {
+      back({ persisted });
+    }
+  }
+  assert.equal(page.reloads(), 1);
 });
 
 test("a lost answer shows no key and says where to look", async () => {

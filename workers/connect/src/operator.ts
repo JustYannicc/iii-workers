@@ -4,12 +4,12 @@
 // CONNECT_DELIVER_TO   JSON, for each service id the stock workers its credential may be handed
 //                      to: {"slack": ["slack"]}. Unset: nothing is handed to anyone.
 // CONNECT_ALLOW_LOGINS The Tailscale logins (Tailscale-User-Login, as `tailscale serve` sets it
-//                      for the published page) that may allow a delivery, separated by spaces or
-//                      commas. Unset: nobody can allow one.
+//                      for the published page) that may allow a delivery and make a coding agent's
+//                      key, separated by spaces or commas. Unset: nobody can do either.
 // CONNECT_HTTP_WORKER  The worker connect's pages answer through, by the engine's name for it: a
 //                      page called by any other worker answers nothing. Unset: http.
 // CONNECT_HTTP_ADDRESS Where the http worker listens on the engine's own machine, which connect
-//                      makes sure iii's web worker cannot fetch while deliveries are on. Unset:
+//                      makes sure iii's web worker cannot fetch while a person may use its pages. Unset:
 //                      http://127.0.0.1:3111, the http worker's default.
 // CONNECT_MCP_PUBLIC_URL The HTTPS address a coding agent uses for iii's MCP door. Unset: none.
 // CONNECT_WEB_SESSION_KEEPERS The workers that keep a web account's session, by the engine's

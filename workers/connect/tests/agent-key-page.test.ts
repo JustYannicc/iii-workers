@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { Effect, Exit, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import { call, CurrentInvocation, serve } from "iii-effect";
 import { stateList } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
@@ -72,24 +72,48 @@ const formBody = (fields: Record<string, string>) => {
 
 const LAPTOP = { key: KEY, label: "Laptop" };
 
+const readAnswer = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      reason: Schema.optionalKey(Schema.String),
+      token: Schema.optionalKey(Schema.String),
+    })
+  )
+);
+
+/** The token the page was given, as its form carries it. */
+const tokenOf = (body: string) =>
+  /name="token" value="(?<token>[^"]+)"/u.exec(body)?.groups?.token ?? "";
+
+/** What the page's form posts, with a token `asked` was given for this answer. */
 const post = (
   fields: Record<string, string> = LAPTOP,
-  headers: Record<string, string> = FROM_PAGE
-) => {
-  const { length, request_body } = formBody(fields);
-  return agentKeyMadePageLive.handler({
-    headers: { ...headers, "content-length": length },
-    method: "POST",
-    query_params: {},
-    request_body,
+  headers: Record<string, string> = FROM_PAGE,
+  asked: Record<string, string> = LOGIN
+) =>
+  Effect.gen(function* answer() {
+    const page = yield* agentKeyPageLive.handler({
+      headers: asked,
+      query_params: {},
+    });
+    const { length, request_body } = formBody({
+      token: tokenOf(page.body),
+      ...fields,
+    });
+    return yield* agentKeyMadePageLive.handler({
+      headers: { ...headers, "content-length": length },
+      method: "POST",
+      query_params: {},
+      request_body,
+    });
   });
-};
 
 const kept = mcpClientsShownLive
   .handler({})
-  .pipe(Effect.map(({ clients }) => clients.map(({ id }) => id)));
+  .pipe(Effect.map(({ clients }) => clients.map(({ label }) => label)));
 
-const NAME = "MCP_SERVER_CLIENT_LAPTOP_TOKEN";
+const NAMED = /MCP_SERVER_CLIENT_LAPTOP_[0-9A-F]{8}_TOKEN/u;
+const NAME = "MCP_SERVER_CLIENT_LAPTOP_0123ABCD_TOKEN";
 const listed = mcpClientsListLive.handler({}).pipe(
   Effect.provideService(CurrentInvocation, {
     caller: {
@@ -122,45 +146,142 @@ test("a person on the page adds a key: it is saved for connect alone, then works
   assert.equal(page.status_code, 200);
   assert.ok(page.body.includes(DOOR));
   assert.equal(answer.status_code, 200);
-  assert.match(answer.body, new RegExp(`Saved in .+ as ${NAME}\\.`, "u"));
+  const name = NAMED.exec(answer.body)?.[0] ?? "";
   assert.ok(!answer.body.includes(KEY));
-  assert.equal(made.secrets.get(NAME), KEY);
-  assert.deepEqual(made.readersOf.get(NAME) ?? [], []);
-  assert.deepEqual(clients, [
-    { digest: DIGEST, id: "laptop", label: "Laptop" },
-  ]);
+  assert.equal(made.secrets.get(name), KEY);
+  assert.deepEqual(made.readersOf.get(name) ?? [], []);
+  assert.deepEqual(
+    clients.map(({ digest, label }) => [digest, label]),
+    [[DIGEST, "Laptop"]]
+  );
 });
 
-test("a key that is not saved opens nothing, and the page says so", async () => {
+test("a key that is not saved opens nothing, the page says so, and the person can try again on it", async () => {
   const { made, run } = world();
+  const before = new Map(made.secrets);
   made.failNextWrite = true;
-  const exit = await run(withDoor(Effect.all([post(), kept])));
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  const [answer, ids] = exit.value;
-  assert.equal(answer.status_code, 503);
-  assert.match(answer.body, /could not be saved .+ opens nothing/u);
-  assert.deepEqual(ids, []);
-  assert.equal(made.secrets.has(NAME), false);
-});
-
-test("something already saved under the name is never written over", async () => {
-  const { made, run } = world();
-  made.secrets.set(NAME, "someone else's");
-  const exit = await run(withDoor(Effect.all([post(), kept])));
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(made.secrets.get(NAME), "someone else's");
-  assert.deepEqual(exit.value[1], ["laptop-2"]);
-  assert.equal(made.secrets.get("MCP_SERVER_CLIENT_LAPTOP_2_TOKEN"), KEY);
-});
-
-test("a saved key whose client was not kept is taken out again", async () => {
-  const { made, run } = world();
   const exit = await run(
-    saveThenKeep(NAME, Redacted.make(KEY), Effect.succeed(false))
+    withDoor(
+      Effect.gen(function* again() {
+        const failed = yield* post();
+        const none = yield* kept;
+        const { token } = readAnswer(failed.body);
+        const retried = yield* post({ ...LAPTOP, token: token ?? "" });
+        return {
+          failed,
+          none,
+          retried: retried.status_code,
+          after: yield* kept,
+        };
+      })
+    )
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(exit.value, "not_kept");
-  assert.equal(made.secrets.has(NAME), false);
+  const { after, failed, none, retried } = exit.value;
+  assert.equal(failed.status_code, 503);
+  assert.match(failed.body, /could not be saved .+ opens nothing/u);
+  assert.deepEqual([none, retried, after], [[], 200, ["Laptop"]]);
+  assert.equal(made.secrets.size, before.size + 1);
+});
+
+const secret = Redacted.make(KEY);
+const lost = Effect.die(new Error("the answer was lost"));
+
+test("a write that landed but failed leaves nothing saved, and another's value alone", async () => {
+  for (const there of [KEY, "someone else's"]) {
+    const { made, run } = world();
+    made.secrets.set(NAME, there);
+    made.failNextWrite = true;
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+    const exit = await run(
+      saveThenKeep(NAME, secret, { keep: lost, undo: Effect.void })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(exit.value, "not_saved");
+    assert.equal(made.secrets.get(NAME), there === KEY ? undefined : there);
+  }
+});
+
+test("a key is taken out again only once its client is surely gone", async () => {
+  for (const { became, keep, undo } of [
+    { became: "not_kept", keep: Effect.succeed(false), undo: lost },
+    { became: "not_kept", keep: lost, undo: Effect.void },
+    { became: "unclear", keep: lost, undo: lost },
+    { became: "saved", keep: Effect.succeed(true), undo: lost },
+  ]) {
+    const { made, run } = world();
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+    const exit = await run(saveThenKeep(NAME, secret, { keep, undo }));
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(exit.value, became);
+    assert.equal(made.secrets.has(NAME), became !== "not_kept", became);
+  }
+});
+
+test("a blind request makes no key: the token must be the one this login's page was given, once", async () => {
+  const { made, run } = world({ allow_logins: [PERSON, "two@example.com"] });
+  const before = made.secrets.size;
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* blind() {
+        const page = yield* agentKeyPageLive.handler({
+          headers: LOGIN,
+          query_params: {},
+        });
+        const token = tokenOf(page.body);
+        const inAddress = yield* agentKeyMadePageLive.handler({
+          headers: { ...FROM_PAGE, "content-length": "2" },
+          method: "POST",
+          query_params: { ...LAPTOP, token },
+          request_body: bodyOf("{}"),
+        });
+        const without = yield* post({ ...LAPTOP, token: "" });
+        const guessed = yield* post({ ...LAPTOP, token: "A".repeat(32) });
+        const others = yield* post(LAPTOP, {
+          ...FROM_PAGE,
+          "tailscale-user-login": "two@example.com",
+        });
+        const none = yield* kept;
+        const first = yield* post({ ...LAPTOP, token });
+        const replayed = yield* post({
+          key: "0".repeat(64),
+          label: "Second",
+          token,
+        });
+        return {
+          none,
+          statuses: [inAddress, without, guessed, others, first, replayed].map(
+            ({ status_code }) => status_code
+          ),
+          after: yield* kept,
+        };
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    none: [],
+    statuses: [403, 403, 403, 403, 200, 403],
+    after: ["Laptop"],
+  });
+  assert.equal(made.secrets.size, before + 1);
+});
+
+test("with no door address neither the page nor its answer makes a key", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* closed() {
+      const page = yield* agentKeyPageLive.handler({
+        headers: LOGIN,
+        query_params: {},
+      });
+      return { answer: yield* post(), ids: yield* kept, page };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { answer, ids, page } = exit.value;
+  assert.deepEqual([page.status_code, answer.status_code], [404, 404]);
+  assert.deepEqual(ids, []);
 });
 
 test("the page can be neither framed nor scripted by another, and runs one script of its own", async () => {
@@ -207,6 +328,40 @@ test.each([
   const [answer, ids] = exit.value;
   assert.equal(answer.status_code, 403);
   assert.deepEqual(ids, []);
+});
+
+const openAs = (headers: Record<string, string>) =>
+  agentKeyPageLive.handler({ headers, query_params: {} });
+
+test("the page itself refuses a stranger and a login nobody vouches for", async () => {
+  const { run } = world();
+  const refusal = Option.some({
+    code: "self_fetch" as const,
+    reason: "web reaches this server.",
+  });
+  const exit = await run(
+    withDoor(
+      Effect.all([
+        openAs({}),
+        openAs({ "tailscale-user-login": "guest@example.com" }),
+        openAs(LOGIN).pipe(
+          Effect.provideService(SelfFetch, {
+            check: Effect.succeed(refusal),
+            last: Effect.succeed(refusal),
+          })
+        ),
+      ])
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.map(({ body, status_code }) => [status_code, tokenOf(body)]),
+    [
+      [403, ""],
+      [403, ""],
+      [503, ""],
+    ]
+  );
 });
 
 test("no key is made off the tailnet, with nobody named, or while a login proves nobody", async () => {
@@ -268,7 +423,7 @@ test("a label or key the page would not send adds nothing, and one key is one cl
     again: 409,
     bad: [400, 400, 400, 400],
     first: 200,
-    ids: ["laptop", "laptop-2"],
+    ids: ["Laptop", "Laptop"],
     other: 200,
   });
 });
