@@ -135,9 +135,13 @@ export const withAdmin = async (
         (member !== undefined && text.includes(member.session)),
       rebaselineEnrollment: (command) => {
         checkTime();
-        if (
-          runRebaselineChild(command, rt.node, session) === "already-verified"
-        ) {
+        const result = runRebaselineChild(command, rt.node, session);
+        if (result === "denied") {
+          throw new NoticeError(
+            "Enrollment rebaseline refused. This attempt did not change the baseline. A refusal may be recorded."
+          );
+        }
+        if (result === "already-verified") {
           throw new NoticeError(
             "Enrollment is already verified. No changes were made."
           );

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import {
   closeSync,
   constants,
@@ -15,8 +16,10 @@ import { Schema } from "effect";
 import { NoticeError } from "./access.ts";
 
 const poolName = /^[a-zA-Z0-9._-]{1,128}$/u;
-const success = "rebaseline-enrollment complete\n";
-const alreadyVerified = "Enrollment is already verified.\n";
+const timeout = 30_000;
+const success = Buffer.from("rebaseline-enrollment complete\n");
+const alreadyVerified = Buffer.from("Enrollment is already verified.\n");
+const refused = Buffer.from("Enrollment rebaseline refused.\n");
 const uncertain = new NoticeError(
   "Enrollment rebaseline outcome is unknown. Inspect the Access audit and usage history before running it again."
 );
@@ -179,6 +182,34 @@ export const prepareRebaseline = (
   };
 };
 
+type ChildReply = Pick<
+  SpawnSyncReturns<Buffer>,
+  "error" | "signal" | "status" | "stdout" | "stderr"
+>;
+
+export const rebaselineResult = (reply: ChildReply, elapsedMs: number) => {
+  if (
+    reply.error !== undefined ||
+    reply.signal !== null ||
+    elapsedMs >= timeout
+  ) {
+    throw uncertain;
+  }
+  const { status, stdout, stderr } = reply;
+  if (status === 0 && stdout.equals(success) && stderr.length === 0) {
+    return "complete" as const;
+  }
+  if (status === 1 && stdout.length === 0) {
+    if (stderr.equals(alreadyVerified)) {
+      return "already-verified" as const;
+    }
+    if (stderr.equals(refused)) {
+      return "denied" as const;
+    }
+  }
+  throw uncertain;
+};
+
 export const runRebaselineChild = (
   command: RebaselineCommand,
   node: string,
@@ -187,7 +218,8 @@ export const runRebaselineChild = (
   if (!/^[A-Za-z0-9_-]{43}$/u.test(session)) {
     throw uncertain;
   }
-  let result: ReturnType<typeof spawnSync>;
+  let result: SpawnSyncReturns<Buffer>;
+  const started = performance.now();
   try {
     result = spawnSync(node, [command.entryFile, "rebaseline-enrollment"], {
       cwd: command.releaseRoot,
@@ -196,31 +228,12 @@ export const runRebaselineChild = (
         POOL_NAME: command.poolName,
       },
       input: session,
-      encoding: "utf-8",
-      timeout: 30_000,
+      timeout,
       maxBuffer: 1024,
       windowsHide: true,
     });
   } catch {
     throw uncertain;
   }
-  if (
-    result.status === 0 &&
-    result.signal === null &&
-    result.error === undefined &&
-    result.stdout === success &&
-    result.stderr === ""
-  ) {
-    return "complete" as const;
-  }
-  if (
-    result.status === 1 &&
-    result.signal === null &&
-    result.error === undefined &&
-    result.stdout === "" &&
-    result.stderr === alreadyVerified
-  ) {
-    return "already-verified" as const;
-  }
-  throw uncertain;
+  return rebaselineResult(result, performance.now() - started);
 };
