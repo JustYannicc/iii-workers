@@ -16,6 +16,7 @@ import { readBodyBytes } from "./request-body.ts";
 import type { CurrentSettings } from "./settings.ts";
 import type { StreamReading } from "./stream-output.ts";
 import type { TurnFacts } from "./turn-contract.ts";
+import { turnDrain } from "./turn-drain.ts";
 
 type RecordTurn = (facts: TurnFacts, reading?: StreamReading) => void;
 type Reply = ServerResponse | Duplex;
@@ -53,11 +54,8 @@ const refuse = (
 
 export const capDoor = (record: RecordTurn) =>
   Effect.gen(function* keyCaps() {
-    const turns = yield* FiberSet.make();
+    const turns = yield* turnDrain("HTTP turns");
     const run = yield* FiberSet.runtime(turns)<IIIWorker | CurrentSettings>();
-    // The listener drains first. A relay signals completion on the next event loop
-    // turn, so track it from admission through the last state write.
-    yield* Effect.addFinalizer(() => FiberSet.awaitEmpty(turns));
     const admit = yield* makeCaps;
     const caps = new Map<string, KeyCap>();
     return {
@@ -76,7 +74,20 @@ export const capDoor = (record: RecordTurn) =>
       ) => {
         const cap = caps.size === 0 ? undefined : matchCap(req, caps);
         if (cap === undefined) {
-          start(record);
+          if ("writeHead" in reply) {
+            // HTTP can still be decoding its copy after the socket closes.
+            run(
+              Effect.callback<undefined>((resume) => {
+                start((facts) => {
+                  record(facts);
+                  resume(Effect.undefined);
+                });
+              })
+            );
+          } else {
+            // WebSocket records are handed over in the close handler.
+            start(record);
+          }
           return;
         }
         if (cap === "invalid") {
@@ -141,7 +152,28 @@ export const capDoor = (record: RecordTurn) =>
                 resume(Effect.succeed(facts));
               }, body);
             });
-            yield* result.finish(turn, bound, record);
+            if (turn.outcome === "interrupted") {
+              // Only the cap tally needs a conservative charge for a cut reply.
+              record(turn);
+              yield* result.finish(turn, bound);
+              return;
+            }
+            let recorded = false;
+            yield* result
+              .finish(turn, bound, (priced) => {
+                recorded = true;
+                record(priced);
+              })
+              .pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    // A stalled price lookup must not swallow the provider's counts.
+                    if (!recorded) {
+                      record(turn);
+                    }
+                  })
+                )
+              );
           })
         );
       },
