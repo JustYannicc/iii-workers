@@ -37,6 +37,8 @@ export interface Ticket extends Model {
 export interface Rejection {
   readonly kind: "rejected";
   readonly retryAfterSeconds: number;
+  /** The sidecar refused on its own quota evidence. No provider was asked. */
+  readonly unsent?: true;
 }
 export type Outcome =
   | Rejection

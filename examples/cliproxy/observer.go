@@ -8,7 +8,8 @@ import (
 )
 
 // Only the scheduled reader uses this state. The ordinary probe contributes
-// observations but never consults them. Protected by activity.mu. No network
+// observations but never consults them. Admission sees only the zero of a
+// scheduled reading, through the quota group (shared.go). Protected by activity.mu. No network
 // operation, credential decoding or snapshot encoding under that lock.
 type observer struct {
 	latest             evidence
@@ -252,11 +253,13 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 	// probe wins publication. The observer can only revoke fallback.
 	g.fallbackStale = true
 	o.next = now.Add(time.Minute)
-	o.started++
-	order := o.started
+	order := a.beginLocked()
 	g.mu.Unlock()
 
 	r := a.observe(ctx, version, c, false)
+	// A completed zero counts even if a change has since canceled the read
+	// or a later-started active reading wins the display below.
+	a.quota.veto(order.active, r)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if r.paused {
@@ -271,7 +274,7 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 		return
 	}
 	// A later active observation wins even when this GET completed last.
-	o.record(r, order)
+	o.record(r, order.snapshot)
 }
 
 func (p *pool) observeUsage(ctx context.Context) {

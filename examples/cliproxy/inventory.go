@@ -155,7 +155,7 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 
 // A failed claim can stop a rotation from displaying a side read.
 // Publish active quota independently while its credential is still current.
-// Scheduled observations only call observe.
+// Scheduled observations call observe and can only veto.
 func (a *slot) observeActive(ctx context.Context, version string, c credential, held bool, order observationOrder) reading {
 	r := a.observe(ctx, version, c, held)
 	if a.quota != nil {

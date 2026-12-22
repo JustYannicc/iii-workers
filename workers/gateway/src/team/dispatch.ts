@@ -272,6 +272,7 @@ const dispatch = (
         services.fresh()
       ) {
         const previous = ticket;
+        const first = result;
         // A retry's outcome is unknown from its start until its first
         // settlement has committed: a failure before then, a refusal
         // included, stops this owner.
@@ -306,7 +307,7 @@ const dispatch = (
                   Effect.andThen(
                     outbox.finish(
                       previous.id,
-                      "throttled",
+                      first.status,
                       undefined,
                       "retried"
                     )
@@ -314,7 +315,12 @@ const dispatch = (
                   Effect.andThen(begin(readmission)(next, verified))
                 );
               },
-              outbox.finish(previous.id, "throttled", undefined, "reselecting"),
+              outbox.finish(
+                previous.id,
+                first.status,
+                undefined,
+                "reselecting"
+              ),
               // The first settlement has committed: its deadline ends here,
               // and the new admission runs on its own. A stopped owner does
               // not queue that admission.
@@ -370,7 +376,7 @@ const dispatch = (
                 if (services.stopped()) {
                   return yield* Effect.fail(unavailable());
                 }
-                yield* outbox.finish(previous.id, "throttled");
+                yield* outbox.finish(previous.id, first.status);
                 // A fault while the throttle was written rolls it back.
                 if (services.stopped()) {
                   return yield* Effect.fail(unavailable());

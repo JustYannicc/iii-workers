@@ -172,7 +172,7 @@ func TestSharedIncompatiblePeer(t *testing.T) {
 	}
 }
 
-func TestSharedPassiveProbeCannotChangeAdmission(t *testing.T) {
+func TestSharedPassiveZeroRefusesUntilActiveRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f, a, b, set := sharedCodex(t)
 		f.enableSnapshot("1")
@@ -185,6 +185,22 @@ func TestSharedPassiveProbeCannotChangeAdmission(t *testing.T) {
 		f.publishSnapshot()
 		if getSnapshot(t, f.pool).Inventory[0].Windows[1].Remaining != 0 {
 			t.Fatal("passive read did not observe zero")
+		}
+		checkAdmission(t, a, false)
+		// A positive passive read restores nothing.
+		set(false)
+		time.Sleep(time.Second)
+		b.gate.observer.next = time.Time{}
+		b.scheduleObservation(t.Context())
+		synctest.Wait()
+		f.publishSnapshot()
+		if getSnapshot(t, f.pool).Inventory[0].Windows[1].Remaining == 0 {
+			t.Fatal("passive read did not observe the recovery")
+		}
+		checkAdmission(t, a, false)
+		// An independent active read of the same slot does.
+		if !b.probe(t.Context()).usable() {
+			t.Fatal("missing active recovery")
 		}
 		checkAdmission(t, a, true)
 	})

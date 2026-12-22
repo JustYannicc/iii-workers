@@ -1,0 +1,189 @@
+import "iii-effect/private";
+import assert from "node:assert/strict";
+
+import { Effect, Fiber } from "effect";
+import { SqlClient } from "effect/sql";
+import { test } from "vitest";
+
+import { socketDoor } from "../src/team/managed.ts";
+import { sonnet } from "./claude-routes.ts";
+import { send } from "./team-claude-proxy.ts";
+import { owner } from "./team-managed-owner.ts";
+import { ordinaryConfig, sidecar } from "./team-ordinary-sidecar.ts";
+import { postgres } from "./team-postgres.ts";
+import { accepting } from "./team-socket-fixture.ts";
+import { directory, vaultFixture } from "./team-vault-fixture.ts";
+
+const quota = { "x-pool-refusal": "quota", "retry-after": "7" };
+
+interface State {
+  readonly active: readonly unknown[];
+  readonly pins: readonly { readonly account: string }[];
+  readonly cooldowns: readonly {
+    readonly account: string;
+    readonly retryAt: number;
+  }[];
+  readonly settled: readonly {
+    readonly bucket: string;
+    readonly amount: number;
+  }[];
+}
+
+const stored = Effect.gen(function* read() {
+  const sql = yield* SqlClient.SqlClient;
+  const [state] = yield* sql<State>`SELECT body::jsonb->'active' AS active,
+    body::jsonb->'pins' AS pins, body::jsonb->'cooldowns' AS cooldowns,
+    body::jsonb->'settled' AS settled FROM gateway_route_state`;
+  assert.ok(state);
+  const turns = yield* sql<{
+    turn: string;
+  }>`SELECT (turn->>'status') || ' ' || (turn->>'final') AS turn
+    FROM gateway_outbox ORDER BY 1`;
+  const charged = (account: string) =>
+    state.settled
+      .filter(({ bucket }) => bucket.startsWith(`${account}-`))
+      .reduce((total, { amount }) => total + amount, 0);
+  return {
+    active: state.active.length,
+    pins: state.pins.map((pin) => pin.account),
+    cooldowns: state.cooldowns,
+    charged: [charged("one"), charged("two")],
+    turns: turns.map(({ turn }) => turn),
+  };
+});
+
+// One request first: it is served by account one, charges each of its six
+// limits once and leaves the session's preference there.
+const served = { charged: [6, 0], pins: ["one"], turns: ["ok true"] };
+
+const cases = [
+  {
+    name: "another account serves",
+    refusals: [["one", quota]],
+    accounts: ["one", "two"],
+    status: 200,
+    calls: ["one", "two"],
+    charged: [6, 6],
+    pins: ["two"],
+    cooling: ["one"],
+    turns: ["denied false", "ok true", "ok true"],
+  },
+  {
+    name: "every account refuses",
+    refusals: [
+      ["one", quota],
+      ["two", quota],
+    ],
+    accounts: ["one", "two"],
+    status: 503,
+    calls: ["one", "two"],
+    charged: served.charged,
+    pins: served.pins,
+    cooling: ["one", "two"],
+    turns: ["denied false", "denied true", "ok true"],
+  },
+  {
+    name: "no other account",
+    refusals: [["one", quota]],
+    accounts: ["one"],
+    status: 503,
+    calls: ["one"],
+    charged: served.charged,
+    pins: served.pins,
+    cooling: ["one"],
+    turns: ["denied true", "ok true"],
+  },
+  {
+    // The caller keeps the refusal's own hint, whatever stops the retry.
+    name: "the other account is unreadable",
+    refusals: [["one", quota]],
+    accounts: ["one", "two"],
+    unreadable: ["two"],
+    status: 503,
+    calls: ["one"],
+    charged: served.charged,
+    pins: served.pins,
+    cooling: ["one"],
+    turns: ["denied true", "ok true"],
+  },
+  {
+    // Only the exact marker proves that nothing was sent.
+    name: "a plain 503",
+    refusals: [["one", { "retry-after": "7" }]],
+    accounts: ["one", "two"],
+    status: 502,
+    calls: ["one"],
+    charged: [12, 0],
+    pins: served.pins,
+    cooling: [],
+    turns: ["failed true", "ok true"],
+  },
+  {
+    name: "an unknown marker",
+    refusals: [["one", { ...quota, "x-pool-refusal": "other" }]],
+    accounts: ["one", "two"],
+    status: 502,
+    calls: ["one"],
+    charged: [12, 0],
+    pins: served.pins,
+    cooling: [],
+    turns: ["failed true", "ok true"],
+  },
+] as const;
+
+test.each(cases)(
+  "a sidecar refusal on quota evidence is settled as unsent ($name)",
+  async (want) => {
+    await Effect.runPromise(
+      Effect.gen(function* refused() {
+        const dir = yield* directory;
+        const config = ordinaryConfig(dir, want.accounts);
+        const refusals = new Map<string, Record<string, string>>();
+        const unreadable = new Set<string>();
+        const { calls } = yield* sidecar(config, {
+          refusal: (account) => refusals.get(account),
+          unreadable: (account) => unreadable.has(account),
+        });
+        const active = yield* owner(config, yield* vaultFixture, 1);
+        const socket = `${dir}/models`;
+        const failed = yield* socketDoor(socket, accepting).open(active.door);
+        const ask = Effect.raceFirst(send(socket, sonnet, "caller"), failed);
+        assert.equal((yield* ask).status, 200);
+        const { charged, pins, turns } = yield* stored;
+        assert.deepEqual({ charged, pins, turns }, served);
+        calls.length = 0;
+        for (const [account, headers] of want.refusals) {
+          refusals.set(account, headers);
+        }
+        if ("unreadable" in want) {
+          for (const account of want.unreadable) {
+            unreadable.add(account);
+          }
+        }
+        const before = Date.now();
+        const response = yield* ask;
+        assert.equal(response.status, want.status);
+        assert.deepEqual(calls, want.calls);
+        const after = yield* stored;
+        assert.equal(after.active, 0);
+        assert.deepEqual(after.charged, want.charged);
+        assert.deepEqual(after.pins, want.pins);
+        assert.deepEqual(after.turns, want.turns);
+        assert.deepEqual(
+          after.cooldowns.map(({ account }) => account).toSorted(),
+          want.cooling
+        );
+        for (const { retryAt } of after.cooldowns) {
+          assert.ok(retryAt >= before + 7000 && retryAt <= Date.now() + 7000);
+        }
+        if (want.status === 503) {
+          const names = response.headers.map((value) => value.toLowerCase());
+          assert.equal(response.headers[names.indexOf("retry-after") + 1], "7");
+          assert.ok(response.body.includes("unavailable"));
+          assert.ok(!response.body.includes("inventory_unavailable"));
+        }
+        yield* Fiber.interrupt(active.service);
+      }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(10_000))
+    );
+  }
+);
