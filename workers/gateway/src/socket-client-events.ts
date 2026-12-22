@@ -228,28 +228,34 @@ export const clientEvents = (finished: (key: string) => boolean) => {
     };
   };
 
+  const anonymousRefusal = (event: Message) => {
+    // Interrupts and session changes can be rejected before buffered creates.
+    if (event.status !== 429 && event.status !== 503 && controlAnswered()) {
+      return;
+    }
+    const requests = pending.filter((item) => item.kind !== "control");
+    const [only] = requests;
+    if (live.size === 1) {
+      const response = live.values().next().value;
+      // With nothing queued, only this response could have failed. When
+      // several frames could own the error, wait for recovery instead.
+      if (response !== undefined && !only && overflow === 0) {
+        ended(response);
+      } else {
+        possiblyFailed = response;
+      }
+      return;
+    }
+    if (live.size === 0 && only && requests.length === 1 && overflow === 0) {
+      pending.splice(pending.indexOf(only), 1);
+      expireLateInterrupts();
+    }
+  };
+
   const refused = (event: Message, error: Message | undefined) => {
     const key = keyOf(error?.event_id) ?? keyOf(event.event_id);
     if (key === undefined) {
-      // Interrupts and session changes can be rejected before buffered
-      // creates. Only an idle, unopposed request can own an anonymous error.
-      const control =
-        event.status !== 429 && event.status !== 503 && controlAnswered();
-      if (!control && live.size === 1) {
-        possiblyFailed = live.values().next().value;
-      }
-      const requests = pending.filter((item) => item.kind !== "control");
-      const [only] = requests;
-      if (
-        live.size === 0 &&
-        !control &&
-        only &&
-        requests.length === 1 &&
-        overflow === 0
-      ) {
-        pending.splice(pending.indexOf(only), 1);
-        expireLateInterrupts();
-      }
+      anonymousRefusal(event);
       return false;
     }
     const index = pending.findIndex((item) => item.key === key);

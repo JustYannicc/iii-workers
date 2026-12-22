@@ -221,3 +221,25 @@ test.for(["recovery", "silent", "progress"] as const)(
     assert.equal(facts.at(-1)?.tokens?.input, 8);
   }
 );
+
+test("a refusal before recovery cannot be attributed to an earlier failed response", async (ctx) => {
+  const { open, facts } = await sockets(ctx);
+  const { client, upstream } = await open();
+  await relay(client, upstream, createMessage("first"));
+  await relay(upstream, client, created("r2"));
+  await relay(upstream, client, rejected("bad request"));
+  await relay(client, upstream, warmup);
+  await relay(upstream, client, refusal(429));
+  await relay(client, upstream, createMessage("retry"));
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.completed","response":{"id":"retry","usage":{"total_tokens":55}}}'
+  );
+  assert.equal(facts.at(-1)?.requestAttribution, "unknown");
+  assert.equal(facts.at(-1)?.tokens?.total, 55);
+  await relay(upstream, client, ending("r2", 8, 2));
+  await relay(upstream, client, ending("r2", 8, 2));
+  assert.equal(facts.length, 2);
+  assert.equal(facts.at(-1)?.tokens?.input, 8);
+});
