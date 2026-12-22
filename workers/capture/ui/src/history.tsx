@@ -83,6 +83,9 @@ export const History = ({ empty }: { readonly empty: ReactElement | null }) => {
           key={selectedId}
           onBack={() => {
             setSelectedId("");
+            if (preview.audio === "wav") {
+              refresh();
+            }
           }}
           preview={preview}
         />

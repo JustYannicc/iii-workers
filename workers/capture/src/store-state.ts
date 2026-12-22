@@ -2,6 +2,8 @@
 // so no other worker reads or overwrites it through the public `state::*` functions, and every
 // write goes through the private compare-and-set with `durable: true`, which saves the scope to
 // disk before it answers. Only small refs live here; text and audio are objects in storage.
+import { isDeepStrictEqual } from "node:util";
+
 import { Duration, Effect, Option, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
@@ -136,3 +138,29 @@ export const enrich = (expected: CaptureRecord, value: CaptureRecord) =>
       { timeout: TIMEOUT }
     )
   ).pipe(Effect.map((answer) => answer.swapped));
+
+// Transcription progress does not change the text being titled. A completed
+// transcript, another title lease or a different source still invalidates it.
+export const finishTitle = (reserved: CaptureRecord, value: CaptureRecord) =>
+  Effect.gen(function* publishTitle() {
+    if (yield* enrich(reserved, value)) {
+      return true;
+    }
+    const { transcription: _old, ...source } = reserved;
+    const { transcription: _ignored, ...title } = value;
+    for (let retry = 0; retry < 3; retry += 1) {
+      const found = yield* getRef(reserved.id);
+      if (Option.isNone(found)) {
+        return false;
+      }
+      const { transcription, ...current } = found.value;
+      if (!isDeepStrictEqual(current, source)) {
+        return false;
+      }
+      const next = transcription ? { ...title, transcription } : title;
+      if (yield* enrich(found.value, next)) {
+        return true;
+      }
+    }
+    return false;
+  });

@@ -87,6 +87,7 @@ export const storeWorld = (
   objects: Map<string, Buffer>,
   title?: string
 ) => {
+  const failures = new Map<string, string>();
   const claims = new Set<string>();
   const records = new Map<string, CaptureRecord>();
   const sent: Sent[] = [];
@@ -131,6 +132,12 @@ export const storeWorld = (
         caller: { worker: "capture" },
         intercept: ({ functionId, payload }, proceed) => {
           sent.push({ functionId, payload });
+          const code = failures.get(functionId);
+          if (code !== undefined) {
+            return Effect.fail(
+              new CallFailed({ code, functionId, message: "test failure" })
+            );
+          }
           if (title !== undefined && functionId === "router::route") {
             return Effect.succeed({ candidates: ["p"], provider: "p" });
           }
@@ -166,5 +173,5 @@ export const storeWorld = (
       })
     )
   );
-  return { claims, layer, records, sent };
+  return { claims, layer, records, sent, failures };
 };
