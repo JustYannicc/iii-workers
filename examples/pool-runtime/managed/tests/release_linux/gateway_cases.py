@@ -135,6 +135,38 @@ def identity_refusal(wire, key, cluster, state):
     print("Complete writer 503 Retry-After 1 passed unchanged, no provider turn, hold or debit")
 
 
+def inventory_refusal(wire, key, cluster, state):
+    # Hold both synthetic subscriptions through the real writer journal.
+    # Resolve only the two fixture rows, even if the exchange fails.
+    first, second = uuid.uuid4(), uuid.uuid4()
+    before = quota(cluster, state)
+    try:
+        held = cluster.admin(f"""
+            SET ROLE pool_writer;
+            INSERT INTO public.pool_account_audit(id,pool,generation,account,operation,phase)
+            SELECT test.id, l.pool, l.generation, test.account, 'refresh', 'draining'
+            FROM public.pool_leases l CROSS JOIN
+              (VALUES ('{first}'::uuid,'a1'), ('{second}'::uuid,'a2')) AS test(id,account)
+            WHERE l.pool='proof' AND l.expires_at > clock_timestamp()
+            RETURNING account;
+        """, db="managed")
+        assert sorted(held.splitlines()) == [b"a1", b"a2"]
+        status, fields, raw = wire.exchange_http(MODEL, TURN, headers(key))
+        assert status == 503 and dict(fields).get("retry-after") == "5"
+        assert json.loads(raw) == {"error": {"code": "inventory_unavailable", "message": "inventory_unavailable"}}
+        assert wire.completed[-1][1][0] == status and wire.completed[-1][1][2] == raw
+        after = quota(cluster, state)
+        assert after == (before[0], before[1] + 1, 0, *before[3:])
+        print("Complete writer inventory refusal passed unchanged with Retry-After 5, one attempt, no send or debit")
+    finally:
+        cluster.admin(f"""
+            SET ROLE pool_writer;
+            UPDATE public.pool_account_audit
+            SET phase='abandoned', outcome='abandoned', resolved_at=clock_timestamp()
+            WHERE pool='proof' AND id IN ('{first}','{second}') AND phase='draining' AND outcome IS NULL;
+        """, db="managed")
+
+
 def models(wire, key, cluster, state):
     (state / "serve-turns").touch(exist_ok=True)
     data = TURN
@@ -185,6 +217,8 @@ def controls(host, wire, cluster, check):
     issued = wire.exchange_http(ISSUE, b'{"kind":"short","includeCredential":true}', headers(session))
     assert issued[0] == 200
     key = json.loads(issued[2])["key"]
+    with check("inventory refusal"):
+        inventory_refusal(wire, key, cluster, host / "engine/state")
     with check("model retry"):
         models(wire, key, cluster, host / "engine/state")
     with check("discovery and upgrade"):

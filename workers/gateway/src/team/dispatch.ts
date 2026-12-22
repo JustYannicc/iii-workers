@@ -74,7 +74,11 @@ const recordDenial = (
     // A denied request only needs a label. Keep its shorter wait even
     // when it joins a longer read already in progress for admission.
     const target = yield* router
-      .resolveAuthorized(principal, request.model, "quota")
+      .resolveAuthorized(
+        principal,
+        request.model,
+        error.inventory ? "quota" : undefined
+      )
       .pipe(Effect.timeout(10_000));
     // An owner stopped while the target was resolved opens no transaction.
     if (services.stopped()) {

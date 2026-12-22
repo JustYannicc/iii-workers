@@ -29,6 +29,27 @@ test("a limited provider explains the exception without naming a family", () => 
   assert.deepEqual(levelOf("future"), levelOf("unknown"));
 });
 
+test("Health distinguishes unconfirmed readings from an observed limit", () => {
+  assert.match(
+    levelOf("exhausted").detail ?? "",
+    /confirmed a capacity limit/u
+  );
+  assert.match(
+    levelOf("unknown").detail ?? "",
+    /no confirmed capacity reading/u
+  );
+  assert.equal(
+    incidentText({
+      kind: "readings",
+      severity: "warning",
+      provider: "claude",
+      openedAt: null,
+      updatedAt: null,
+    }),
+    "Quota readings unavailable · Claude"
+  );
+});
+
 const view: StatusView = {
   asOf: AT,
   incidents: [

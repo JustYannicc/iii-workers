@@ -128,7 +128,7 @@ test.each([
   { waits: [20_999, 20_999], status: 200 },
   { waits: [21_000], status: 503 },
   { waits: [20_999, 21_000], status: 503 },
-  { waits: [12_000, 19_000], status: 429, stale: true },
+  { waits: [12_000, 19_000], status: 503, stale: true },
 ])(
   "team inventory waits $waits return $status",
   async ({ waits, status, stale }) => {
@@ -164,6 +164,13 @@ test.each([
         }
         const refusal = yield* Effect.promise(async () => await result);
         assert.equal(refusal?.status ?? 200, status);
+        if (status === 503) {
+          assert.deepEqual(refusal, {
+            status,
+            code: "inventory_unavailable",
+            retryAfterSeconds: 5,
+          });
+        }
         assert.deepEqual(proxy.calls, {
           reads: waits.length,
           sends: status === 200 ? 1 : 0,
@@ -173,6 +180,17 @@ test.each([
           yield* sql`SELECT body::jsonb->'active' AS holds FROM gateway_route_state`,
           [{ holds: [] }]
         );
+        if (status === 503) {
+          const failures =
+            yield* sql`SELECT turn->>'status' AS status, turn->'input' AS input, turn->'output' AS output, turn->'actualUsd' AS cost FROM gateway_outbox
+          UNION ALL SELECT turn->>'status', turn->'input', turn->'output', turn->'actualUsd' FROM ledger_attempts`;
+          assert.deepEqual(
+            failures,
+            waits.length === 1
+              ? []
+              : [{ status: "failed", input: 0, output: 0, cost: 0 }]
+          );
+        }
         assert.equal(
           yield* Effect.promise(
             async () => await active.door.health("/readyz")
