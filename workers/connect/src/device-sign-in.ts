@@ -120,6 +120,9 @@ const notStarted = (failure: PollFailure): Said => {
     return say("device-sign-in.not-started");
   }
   const id = failure.said?.id;
+  if (id === "check.offline") {
+    return say("check.offline");
+  }
   if (id === "identity-center.not-answered") {
     return say("device-sign-in.not-reached");
   }

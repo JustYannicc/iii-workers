@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
@@ -208,7 +209,16 @@ const setUp = async (oidc?: string) => {
     const id = yield* signIns.begin(aws, "work", PORTAL, "us-east-1");
     return yield* signIns.state(id);
   });
-  return { lines, start: async () => await opened.run(start), stand };
+  return {
+    lines,
+    start: async (send?: typeof fetch) =>
+      await opened.run(
+        send === undefined
+          ? start
+          : start.pipe(Effect.provideService(FetchHttpClient.Fetch, send))
+      ),
+    stand,
+  };
 };
 
 test("a sign-in AWS answers with its sign-in platform's link starts, and shows link and code", async () => {
@@ -302,4 +312,17 @@ test("a region AWS does not answer in is said as that", async () => {
   const { start } = await setUp("http://127.0.0.1:1");
   const exit = await start();
   assert.match(String(exit), /could not be reached in that region/u);
+});
+
+test("a server without a network cannot tell the person that AWS answered", async () => {
+  const { start } = await setUp();
+  const exit = await start(async () => {
+    await Promise.resolve();
+    throw new TypeError("fetch failed", {
+      cause: Object.assign(new Error("no route"), { code: "ENETUNREACH" }),
+    });
+  });
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /This server couldn't reach the network/u);
+  assert.doesNotMatch(String(exit), /AWS answered|fault in iii|region/u);
 });
