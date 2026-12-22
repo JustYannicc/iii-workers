@@ -3,9 +3,11 @@ import { SqlClient } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { aliases } from "./aliases.ts";
+import { patternOf } from "./capture-format.ts";
 import { captureBytes } from "./capture-layout.ts";
+import type { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
-import { observations, verifyReading } from "./stored-reading.ts";
+import { verifyReading } from "./stored-reading.ts";
 
 const sizes = [
   // Two cores, 2 GiB, 36 days: the slowest +20 read took 13.588 s.
@@ -16,6 +18,22 @@ const sizes = [
 
 export const forecastLimit = (windows: number) =>
   sizes.find((size) => windows <= size.windows)?.maxAdded;
+
+// A legacy capture pays storage cost per route. For sizing, apply the
+// writer's identity rule across models of the same provider account.
+export const forecastWindows = (sample: typeof RecordedMinute.Type) => {
+  const pattern = patternOf(sample);
+  if (pattern) {
+    return pattern.windows;
+  }
+  const distinct = new Set<string>();
+  for (const { provider, account, windows } of sample.routes) {
+    for (const window of windows) {
+      distinct.add(JSON.stringify([provider, account, window]));
+    }
+  }
+  return distinct.size;
+};
 
 const unavailable = () =>
   new WatchUnavailable({ message: "Forecast size unavailable" });
@@ -43,7 +61,7 @@ export const readForecastLimit = Effect.gen(function* latestSize() {
   return yield* Effect.try({
     try: () =>
       forecastLimit(
-        observations(verifyReading(names, { at_ms, payload, proof })).windows
+        forecastWindows(verifyReading(names, { at_ms, payload, proof }))
       ),
     catch: unavailable,
   });

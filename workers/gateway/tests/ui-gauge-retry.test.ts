@@ -4,10 +4,10 @@ import { Effect, Option, Schema, Stream } from "effect";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
-import { CallFailed } from "iii-effect/contract";
 import { onTestFinished, test, vi } from "vitest";
 
 import {
+  ForecastRetry,
   GaugeRetry,
   teamForecast,
   teamGauges,
@@ -91,16 +91,7 @@ const busy = (id: string) => {
   const encode = Schema.encodeSync(
     Schema.toCodecJson(teamForecast.error ?? Schema.Never)
   );
-  return typedFailure(
-    id,
-    encode(
-      new CallFailed({
-        code: "ForecastBusy",
-        functionId: id,
-        message: "Capacity planner busy",
-      })
-    )
-  );
+  return typedFailure(id, encode(new ForecastRetry({ reason: "busy" })));
 };
 
 for (const page of ["gauges", "forecast"] as const) {

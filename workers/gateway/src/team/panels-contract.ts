@@ -137,6 +137,12 @@ const forecastInput: Schema.Codec<typeof ForecastInput.Type> =
     .check(...dashboardInputChecks(Object.keys(ForecastInput.fields)))
     .pipe(Schema.decodeTo(ForecastInput));
 
+// Keep the busy signal intact even without a failure-detail reference.
+export class ForecastRetry extends Schema.TaggedError<ForecastRetry>()(
+  "ForecastRetry",
+  { reason: Schema.Literal("busy") }
+) {}
+
 export const teamForecast = defineFunction({
   callers: "app",
   description:
@@ -145,6 +151,7 @@ export const teamForecast = defineFunction({
     TeamNotConfigured,
     UnexpectedTeamAnswer,
     ForecastAdditionLimit,
+    ForecastRetry,
     CallFailed,
   ]),
   id: "gateway::team::forecast",

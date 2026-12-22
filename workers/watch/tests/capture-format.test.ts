@@ -16,6 +16,7 @@ import {
   modelLimit,
 } from "../src/capture-layout.ts";
 import { RecordedMinute } from "../src/contracts.ts";
+import { forecastLimit, forecastWindows } from "../src/forecast-size.ts";
 import { aggregateHistory } from "../src/history.ts";
 import { ranks, replayPosition } from "../src/reading-order.ts";
 import { makeReplay } from "../src/replay.ts";
@@ -77,6 +78,28 @@ const multi = (accounts: number, models: number) => ({
       route(`slot-${i}`, `model-${j}`, minute)
     )
   ).flat(),
+});
+
+test("legacy and compact captures give the same addition limit across model routes", () => {
+  for (const [accounts, expected] of [
+    [8, 20],
+    [14, 8],
+    [16, undefined],
+  ] as const) {
+    const legacy = multi(accounts, 2);
+    for (const sample of [legacy, reopen(legacy)]) {
+      assert.equal(forecastWindows(sample), accounts * 6);
+      assert.equal(forecastLimit(forecastWindows(sample)), expected);
+    }
+  }
+  const legacy = multi(10, 2);
+  assert.equal(planningWarning(legacy), "windows");
+  assert.equal(planningWarning(reopen(legacy)), null);
+  const changed = legacy.routes[1]?.windows[0];
+  assert.ok(changed);
+  changed.remaining -= 1;
+  assert.equal(forecastWindows(legacy), 61);
+  assert.equal(forecastWindows(reopen(legacy)), 61);
 });
 
 test("four and eight models share observations, never their tie order or counter identity", () => {
