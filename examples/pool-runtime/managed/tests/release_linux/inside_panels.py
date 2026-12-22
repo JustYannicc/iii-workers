@@ -1,0 +1,98 @@
+"""Exercise dashboard reads on a young pool and hold one during shutdown."""
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import re
+import select
+import subprocess
+import time
+
+import database
+import observe
+import sampling
+
+
+def command(project):
+    engine = observe.processes(project)["engine"]
+    pid = engine["State"]["Pid"]
+    assert isinstance(pid, int) and pid > 1 and engine["State"]["Running"]
+    return ["nsenter", "--target", str(pid), "--net", "node", Path(__file__).with_suffix(".mjs")]
+
+
+def history(host, release, task, cluster):
+    policy = json.loads((task / "watch-watch.json").read_bytes())["policy"]
+    assert policy["prices"] == [] and policy["zone"] == "UTC"
+    after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at),
+                                    since=(task / "ready").stat().st_mtime_ns // 1_000_000)
+    heartbeat = task / "watch-health/watch.json"
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        if heartbeat.is_file():
+            sample = json.loads(heartbeat.read_bytes())
+            if sample["checkedAt"] >= after and "mode" not in sample:
+                break
+        time.sleep(0.5)
+    else:
+        raise TimeoutError("No Watch tick after the verified captures")
+    assert cluster.admin("""
+        SELECT (SELECT verified FROM pool_watch.access_enrollment_status)
+          AND EXISTS (SELECT FROM pool_watch.access_enrollment WHERE enrolled > 0)
+          AND EXISTS (SELECT FROM pool_watch.watch_policy WHERE id=1);
+    """, db="managed").strip() == b"t"
+    print("Watch policy present, verified enrollment and no synthetic prices")
+    print("Watch published after the second regular capture")
+
+
+def reads(project):
+    result = subprocess.run(command(project), stdin=subprocess.DEVNULL, capture_output=True, timeout=215)
+    names = ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast", "planning-status")
+    records = []
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
+        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
+        if match and match[1] in names:
+            print(line)
+            records.append(match.groups())
+    if b"[iii] Worker registered with ID:" in result.stdout:
+        print("SDK WorkerRegistered debug")
+    expected = [(name, "learning" if name in ("gauges", "forecast") else "ok") for name in names]
+    print("Panel client exit", result.returncode, "reports", len(records))
+    assert result.returncode == 0 and records == expected
+
+
+@contextmanager
+def pending(project, cluster):
+    """Hold only the weekly tools table in this disposable PostgreSQL cluster."""
+    assert cluster.started
+    sql = ["runuser", "-u", "postgres", "--", database.PG_BIN / "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+           "-h", cluster.sockets, "-p", str(cluster.port), "-d", "managed"]
+    with subprocess.Popen(sql, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as lock:
+        try:
+            lock.stdin.write(b"BEGIN; SET LOCAL lock_timeout='3s'; SET LOCAL transaction_timeout='30s'; "
+                             b"LOCK TABLE public.ledger_tool_weeks IN ACCESS EXCLUSIVE MODE; SELECT pg_backend_pid();\n")
+            lock.stdin.flush()
+            assert select.select([lock.stdout], [], [], 5)[0]
+            owner = int(lock.stdout.readline())
+            with subprocess.Popen([*command(project), "--hold-tools"], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as panel:
+                def waiting():
+                    assert panel.poll() is None and lock.poll() is None
+                    return cluster.admin(f"""
+                        SELECT count(*) FROM pg_stat_activity
+                        WHERE datname='managed' AND usename='pool_tools' AND state='active'
+                          AND {owner} = ANY(pg_blocking_pids(pid))
+                          AND query ILIKE '%FROM ledger_tool_weeks%';
+                    """, db="managed").strip() == b"1"
+
+                try:
+                    end = time.monotonic() + 8
+                    while not waiting():
+                        if time.monotonic() >= end:
+                            raise TimeoutError("No pending tools query from the Gateway panel")
+                        time.sleep(0.05)
+                    yield waiting
+                finally:
+                    if panel.poll() is None:
+                        panel.terminate()
+        finally:
+            # Closing stdin rolls back the private transaction on every path.
+            lock.stdin.close()
