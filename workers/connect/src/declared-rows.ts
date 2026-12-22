@@ -248,8 +248,12 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
     const row: DeclaredShown = { kind, owner, readers, ...logo };
-    if (kind === "key" && !perAccount && handover.account === undefined) {
-      row.one_copy = true;
+    if (kind === "key" && !perAccount) {
+      if (handover.account === undefined) {
+        row.one_copy = true;
+      } else {
+        row.copy_account = handover.account;
+      }
     }
     Object.assign(row, oneNameShown({ blocked, unknown, unreadable }));
     if (waiting.length > 0) {

@@ -39,7 +39,7 @@ const account: AccountRow = {
   again: { input: { account: "work", service: "google" }, kind: "sign-in" },
   details: [],
   inputs: [],
-  isDefault: false,
+  isDefault: true,
   labels: [],
   named: true,
   needsPerson: true,

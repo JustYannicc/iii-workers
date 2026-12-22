@@ -667,3 +667,51 @@ test("a key that is off for the service its row is drawn from is pasted again, n
   const blocked = acme("key", { Files: BLOCKED }, ["mail"]);
   assert.equal(waitsOnKey(blocked.suite, "home"), true);
 });
+
+test("a name declared for one account is replaced for that account alone", () => {
+  const kept = {
+    copy_account: "work",
+    kept_elsewhere: true,
+    kind: "key",
+    owner: "running",
+    readers: "owner",
+  } as const;
+  // Whether or not that account waits on a sign-in of its own first.
+  for (const again of [{}, { sign_in_again_accounts: ["work"] }]) {
+    const { suite } = acme("key", { Files: { ...kept, ...again } });
+    assert.equal(waitsOnKey(suite, "work"), true);
+    assert.equal(waitsOnKey(suite, "home"), false);
+    assert.equal(waitsOnKey(suite, undefined), false);
+  }
+  const { suite } = acme("key", { Files: { ...kept, copy_account: "team" } });
+  assert.equal(waitsOnKey(suite, "team"), true);
+  assert.equal(waitsOnKey(suite, "home"), false);
+  // One given for nobody named may turn out to be that account's.
+  assert.equal(waitsOnKey(suite, undefined), true);
+});
+
+test("an account's line names only what its row offers", () => {
+  const unreadable = { ...COPIED, kept_unreadable: true } as const;
+  const signIn = acme("sign_in", { Files: unreadable });
+  const waiting = { ...signIn.home, needsPerson: true };
+  const cannot =
+    /^A key for Files is already kept on this server, and this page can't replace it\./u;
+  assert.match(declaredAccountLine(signIn.suite, waiting) ?? "", cannot);
+  const off = acme("key", { Files: unreadable }, ["mail"]);
+  assert.match(declaredAccountLine(off.suite, off.home) ?? "", cannot);
+  // Where the site refuses the account, no button on the row can finish the switch.
+  const blocked = {
+    ...acme("sign_in", { Files: COPIED }).home,
+    siteBlocked: true,
+  };
+  const { suite } = acme("sign_in", { Files: COPIED });
+  for (const stuck of [
+    { ...blocked, needsPerson: true },
+    { ...blocked, switchNeeds: "Files", turnOn: [] },
+    { ...blocked, keptElsewhere: true as const },
+  ]) {
+    const line = declaredAccountLine(suite, stuck) ?? "";
+    assert.notEqual(line, "");
+    assert.doesNotMatch(line, /\b(?:Reconnect|Turn on|Paste)\b/u);
+  }
+});

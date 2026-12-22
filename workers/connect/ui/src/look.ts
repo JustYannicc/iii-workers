@@ -5,6 +5,7 @@ import type { ConnectionStatus } from "console-blocks/blocks/settings";
 import { logoOf } from "service-logos";
 
 import {
+  canReconnect,
   declaredAccountLook,
   declaredLook,
   declaredStanding,
@@ -205,18 +206,7 @@ export const reconnectPlace = (
   suite: SuiteRow,
   row: AccountRow
 ): ReconnectPlace => {
-  // A held declared row offers nothing: its entry is not one connect can keep current. Nor does
-  // one whose copy's name holds a key connect may not read (Already kept): connect refuses every
-  // key pasted for it until whoever runs the server removes that key, and a sign-in, which would
-  // connect the account, writes no copy over it.
-  const canStart =
-    row.again !== undefined &&
-    suite.notYet === undefined &&
-    row.siteBlocked !== true &&
-    row.renewalBlocked !== true &&
-    suite.cannotStart === undefined &&
-    suite.declared?.held !== true &&
-    suite.declared?.keptUnreadable !== true;
+  const canStart = canReconnect(suite, row);
   // An account waiting on the person's allow wants the Allow page, not a sign-in.
   const wanted = row.needsPerson || waitsOnSignIn(row);
   const byKeyHere = canStart && suite.keyHere !== undefined;

@@ -20,8 +20,9 @@ import { deliveryKey } from "./delivery-rules.ts";
 
 /**
  * Whether a sign-in or key for this account would be written to the service's copy: always for a
- * copy per account, and for one of one name only when it is for the account the name follows, or
- * that one is not there yet. A key pasted for nobody named is another account's while it is.
+ * copy per account, and for one of one name only when it is for the account the declaration names
+ * or the suite's default. One given for nobody named may be that account's while it is not there,
+ * and is another's once it is. With no default yet, any account may become it.
  */
 const goesToCopy = Effect.fnUntraced(function* goesToCopy(
   service: Service,
@@ -33,6 +34,9 @@ const goesToCopy = Effect.fnUntraced(function* goesToCopy(
   }
   const suite = suiteOf(service);
   const followed = yield* accountFor(suite, handover.account);
+  if (account !== undefined && handover.account !== undefined) {
+    return account === followed;
+  }
   return (
     account === followed ||
     !(yield* accountsOf(suite)).some((record) => record.account === followed)

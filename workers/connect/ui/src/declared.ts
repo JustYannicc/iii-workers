@@ -173,6 +173,44 @@ export const declaredAccountLook = (
     : undefined;
 };
 
+/**
+ * Whether an account can be signed in again, or given a key, on its row now. A held declared row
+ * offers nothing: its entry is not one connect can keep current. Nor does one whose copy's name
+ * holds a key connect may not read (Already kept): connect refuses every key pasted for it until
+ * whoever runs the server removes that key, and a sign-in, which would connect the account,
+ * writes no copy over it.
+ */
+export const canReconnect = (suite: SuiteRow, row: AccountRow): boolean =>
+  row.again !== undefined &&
+  suite.notYet === undefined &&
+  row.siteBlocked !== true &&
+  row.renewalBlocked !== true &&
+  suite.cannotStart === undefined &&
+  suite.declared?.held !== true &&
+  suite.declared?.keptUnreadable !== true;
+
+/** What a chosen default waits for: only what its row offers is said to be the person's to do. */
+const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
+  if (row.switchBlocked !== undefined) {
+    return `A key for ${row.switchBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
+  }
+  const reconnects = canReconnect(suite, row);
+  if (row.needsPerson) {
+    return reconnects
+      ? "Reconnect this account to use it. Until then, an earlier sign-in may still be in use."
+      : "This account can't be reconnected here right now. Until it is, an earlier sign-in may still be in use.";
+  }
+  if (row.switchNeeds !== undefined) {
+    if (suite.keyHere === undefined && row.turnOn.length > 0) {
+      return `Turn on ${row.switchNeeds} for this account to finish the switch. A previous account may still be in use.`;
+    }
+    if (suite.keyHere !== undefined && reconnects) {
+      return `Paste this account's key again to use it for ${row.switchNeeds} too and finish the switch. A previous account may still be in use.`;
+    }
+  }
+  return "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it.";
+};
+
 /** Why an account is not in use yet, and what happens next. */
 export const declaredAccountLine = (
   suite: SuiteRow,
@@ -182,7 +220,9 @@ export const declaredAccountLine = (
     return undefined;
   }
   if (row.keptElsewhere === true) {
-    return `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`;
+    return canReconnect(suite, row)
+      ? `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`
+      : `Another ${suite.name} key for this account is already on this server, and this account can't be reconnected here right now.`;
   }
   if (row.signInAgain === true) {
     return `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`;
@@ -195,20 +235,7 @@ export const declaredAccountLine = (
       ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
       : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
   }
-  if (row.deliveryPending === true && row.needsPerson) {
-    return "Reconnect this account to use it. Until then, an earlier sign-in may still be in use.";
-  }
-  if (row.deliveryPending === true && row.switchNeeds !== undefined) {
-    return suite.keyHere === undefined
-      ? `Turn on ${row.switchNeeds} for this account to finish the switch. A previous account may still be in use.`
-      : `Paste this account's key again to use it for ${row.switchNeeds} too and finish the switch. A previous account may still be in use.`;
-  }
-  if (row.deliveryPending === true && row.switchBlocked !== undefined) {
-    return `A key for ${row.switchBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
-  }
-  return row.deliveryPending === true
-    ? "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it."
-    : undefined;
+  return row.deliveryPending === true ? pendingLine(suite, row) : undefined;
 };
 
 const PASTE_AGAIN = "Paste the key again.";
@@ -359,11 +386,14 @@ export const waitsOnKey = (
   if (!declared.keptElsewhere) {
     return false;
   }
-  if (declared.oneCopy === true && accounts.length > 0) {
-    return own?.isDefault === true;
+  const { copyAccount } = declared;
+  if (copyAccount !== undefined) {
+    // One nobody named may be that account while it is not there.
+    return account === undefined
+      ? !accounts.some((row) => row.account === copyAccount)
+      : account === copyAccount;
   }
-  // A name kept for one account the declaration names: that one, once the list says which.
-  return !accounts.some((row) => row.keptElsewhere === true);
+  return accounts.length === 0 || own?.isDefault === true;
 };
 
 /**

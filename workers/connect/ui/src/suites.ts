@@ -201,6 +201,8 @@ export interface DeclaredRow {
   readonly givenAt?: string;
   /** Connect cannot keep it current now (its declaration was refused, or did not read). */
   readonly held?: true;
+  /** The one account its copy is for, when the declaration names it. */
+  readonly copyAccount?: string;
   /** Its copy has one name and follows the suite's default. */
   readonly oneCopy?: true;
   /** The service whose logo the row wears, when its declaration names one the page has. */
@@ -547,6 +549,9 @@ const declaredRowOf = (
   }
   if (given.one_copy === true) {
     row.oneCopy = true;
+  }
+  if (given.copy_account !== undefined) {
+    row.copyAccount = given.copy_account;
   }
   if (given.logo !== undefined) {
     row.logo = given.logo;
