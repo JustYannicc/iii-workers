@@ -46,7 +46,7 @@ def wait_front(child, token, *, phase="serving"):
 
 
 def private_only(project, child, token):
-    wait_front(child, token, phase="checking")
+    wait_front(child, token, phase="awaiting_configuration")
     members = observe.processes(project)
     assert set(members) == {*observe.IDENTITIES, "gateway"}
     engine = members["engine"]
@@ -149,39 +149,55 @@ def stalled(project, child, token):
 def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, rollback, check):
     import inside_calls
     import inside_replacements
+    import inside_recovery
 
     release, images = candidate.directory, candidate.images
     reader = host_observer.HostObserver(release)
+    failures = []
+
     def start(task, **options):
         return supervise(host, release, task, "--sampling-inputs", supervised_front=True, **options)
 
     def serve(task, project, token):
         assert wait_front(child, token)["available"]
-        return inside_calls.exercise(host, cluster, project, images, task, panels=True)
+        return inside_calls.exercise(host, cluster)
 
     task = tasks / "unprovisioned"
     with start(task, previous=previous) as (child, log):
         project, token = wait_ready(child, task, log, supervised_front=True)
         private_only(project, child, token)
         front_loss(reader, child, task, project, token)
-    task = tasks / "replacements"
+    task = tasks / "silent"
+    with gateway.observe_case(failures, "silent HTTP and upgrade on TERM"), start(task) as (child, log):
+        project, token = wait_ready(child, task, log, supervised_front=True)
+        assert wait_front(child, token)["available"]
+        inside_calls.silent(host, cluster, project, images, task, child)
+
+    task = tasks / "recovery"
     with start(task) as (child, log):
         project, token = wait_ready(child, task, log, supervised_front=True)
-        active, project, token = inside_replacements.exercise(child, reader, cluster, task, project, token, serve)
-        assert int((active / "ready").read_text()) == token
-    assert not observe.containers(project)
-    stop_phases(host, candidate, tasks, supervise)
+        assert wait_front(child, token)["available"]
+        with gateway.observe_case(failures, "eight app panel reads"):
+            inside_calls.panel_reads(project)
+        with gateway.observe_case(failures, "database pause"):
+            inside_recovery.pause(host, cluster, child, task, project, token, snapshot)
+        with gateway.observe_case(failures, "Gateway reconnect"):
+            inside_recovery.reconnect(host, child, task, project, token, snapshot)
+
+    for code in (81, 82):
+        task = tasks / f"replacement-{code}"
+        with gateway.observe_case(failures, f"writer exit {code}"), start(task) as (child, log):
+            project, token = wait_ready(child, task, log, supervised_front=True)
+            inside_replacements.active_generation(reader, task, project, token, 0, serve)
+            active, project, token = inside_replacements.replacement(
+                child, reader, cluster, task, project, token, 0, code, serve)
+            assert int((active / "ready").read_text()) == token
+    with gateway.observe_case(failures, "startup stop phases"):
+        stop_phases(host, candidate, tasks, supervise)
     task = tasks / "stalled"
-    with start(task) as (child, log):
+    with gateway.observe_case(failures, "Gateway escalation"), start(task) as (child, log):
         project, token = wait_ready(child, task, log, supervised_front=True)
         stalled(project, child, token)
-    failures = []
-    with gateway.observe_case(failures, "silent HTTP and upgrade on TERM"):
-        task = tasks / "silent"
-        with start(task) as (child, log):
-            project, token = wait_ready(child, task, log, supervised_front=True)
-            assert wait_front(child, token)["available"]
-            inside_calls.silent(host, cluster, project, images, task, child)
     original = rollback()
     task = tasks / "rollback"
     with supervise(host, original.directory, task, "--sampling-inputs") as (child, log):
@@ -201,7 +217,9 @@ def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, 
     run("docker", "rm", *(row["Id"] for row in members.values()))
     for suffix in ("managed-socket", "inbound", "outbound"):
         run("docker", "volume", "rm", project + "_" + suffix)
-    assert not failures
+    if failures:
+        print("Failed supervised scenarios", ", ".join(failures))
+        raise AssertionError
 
 
 def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):

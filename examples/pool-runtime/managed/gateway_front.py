@@ -1,10 +1,48 @@
 """Supervise the ordinary Gateway on the task engine. The writer owns admission."""
+import http.client
+import subprocess
 import time
 
 from managed.front_control import Launch
 from managed.front_lifecycle import Front, Member
 from managed.front_peer import require
-from managed.gateway_container import GatewayContainer
+from managed.gateway_container import GatewayContainer, Reading
+
+LOSS_SECONDS = 30
+PROBE_SECONDS = 5
+
+
+class Readiness:
+    """A complete negative answer is evidence that Gateway can still answer."""
+
+    def __init__(self, startup):
+        self.deadline = startup
+        self.served = False
+        self.unready_since = None
+        self.alarmed = False
+
+    def update(self, reading, now, permitted):
+        if now >= self.deadline:
+            raise TimeoutError
+        alarm = None
+        if reading is Reading.UNCONFIGURED and not self.served:
+            self.deadline = now + 90
+        elif reading is Reading.READY and permitted:
+            self.served = True
+        if self.served and reading is not Reading.UNKNOWN:
+            self.deadline = now + LOSS_SECONDS
+        if not permitted or reading is not Reading.UNREADY:
+            self.unready_since = None
+            self.alarmed = False
+        elif self.served:
+            if self.unready_since is None:
+                self.unready_since = now
+            if not self.alarmed and now - self.unready_since >= LOSS_SECONDS:
+                self.alarmed = True
+                alarm = "prolonged_unavailability"
+        if not permitted and reading is Reading.READY:
+            return "deferred", alarm
+        return reading.value, alarm
 
 
 def supervised(driver, generation, stopping):
@@ -41,28 +79,68 @@ class Gateway(Front):
         self._record("checking")
 
     def _serve(self):
-        served = False
+        health = Readiness(self.startup)
+        pending = None
+        next_probe = 0
+        reconnecting = False
+        change = None
         while True:
             self.wake.clear()
-            self.active(float("inf") if served else self.startup)
+            self.active(health.deadline)
             require(not self.ops.fault.is_set())
-            if self.pause_at is not None:
-                with self.mutex:
-                    self.pause_at = None
+            with self.mutex:
+                paused = self.pause_at is not None
+                self.pause_at = None
+            if self.ops.change is not change:
+                change = self.ops.change
+                if not reconnecting:
+                    self.available = False
+                    self._record("reconnecting")
+                    reconnecting = True
+                    next_probe = 0
+            if paused:
                 self._record("deferred")
-            end = time.monotonic() + 5
-            if not served:
-                end = min(end, self.startup)
-            observed = self.work.read(self.ops.probe, end)
-            self.active(end)
-            require(not self.ops.fault.is_set())
-            if observed:
-                self.reason = "evidence_lost"
-                served = True
+                health.unready_since = None
+                next_probe = 0
+            now = time.monotonic()
+            if pending is None and now >= next_probe:
+                end = min(health.deadline, now + PROBE_SECONDS)
+                epoch = self.epoch
+                revision = change
+                pending = self.work.begin(self.ops.probe, end)
+            reading = candidate = None
+            if pending is not None and pending.done():
+                try:
+                    reading, candidate = pending.result()
+                except (http.client.HTTPException, OSError, subprocess.SubprocessError,
+                        ValueError, KeyError, TypeError, AttributeError):
+                    reading = Reading.UNKNOWN
+                pending = None
+                if time.monotonic() >= end:
+                    reading = Reading.UNKNOWN
+            elif pending is not None and now >= end and now >= next_probe:
+                # Do not queue another probe behind a hung one or accept its late answer.
+                reading = Reading.UNKNOWN
+            if reading is not None:
+                now = time.monotonic()
+                self.active(health.deadline)
+                require(not self.ops.fault.is_set())
+                if self.ops.change is not revision:
+                    # Do not publish an earlier in-flight result over a newer loss.
+                    reading = Reading.UNKNOWN
+                if reading is not Reading.UNKNOWN:
+                    if self.ops.worker_id and self.ops.worker_id != candidate:
+                        self._record("reconnected")
+                    self.ops.worker_id = candidate
+                    self.ops.candidate = None
+                    reconnecting = False
                 with self.mutex:
-                    self.available = self._permitted(self.epoch)
-                if self.available:
-                    self._record("serving")
-            elif served and self.restored:
-                raise ValueError
-            self.wake.wait(5 if served else 0.5)
+                    phase, alarm = health.update(reading, now, self._permitted(epoch))
+                    self.available = phase == "serving"
+                if health.served:
+                    self.reason = "evidence_lost"
+                self._record(phase, alarm)
+                next_probe = now + (5 if phase in ("serving", "awaiting_configuration") else 1)
+            delay = 0.05 if pending is not None else max(0, next_probe - time.monotonic())
+            if self.wake.wait(min(delay, 0.1, max(0, health.deadline - time.monotonic()))):
+                next_probe = 0

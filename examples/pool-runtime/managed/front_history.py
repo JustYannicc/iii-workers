@@ -8,13 +8,14 @@ from managed import host_control, host_store
 from managed.front_peer import require
 
 PHASES = frozenset({
+    "reconnecting", "reconnected", "awaiting_configuration", "probe_unknown", "unavailable",
     "core_ready", "settings_create", "settings_start", "settings_read",
     "gateway_create", "gateway_start", "hello", "checking", "opening", "serving",
     "open_ack", "resume_ack", "deferred", "pausing", "paused", "resuming", "withdrawing", "fenced", "gateway_exit",
     "gateway_removed", "settings_exit", "settings_removed", "retired", "blocked",
 })
 ALARMS = frozenset({
-    "start_failed", "evidence_lost", "control_lost", "deadline", "fence_unconfirmed",
+    "prolonged_unavailability", "start_failed", "evidence_lost", "control_lost", "deadline", "fence_unconfirmed",
     "gateway_killed", "gateway_removal_unverified", "settings_removal_unverified",
     "attachments_unverified", "mutation_unconfirmed", "history_unavailable",
 })
@@ -74,7 +75,7 @@ class History:
             self.write({"version": 1, "runSequence": self.launch.run, "launchOrdinal": self.launch.ordinal,
                         "generation": self.launch.generation, "sequence": self.number,
                         "readyAfterCoreMs": self.ready_ms, "firstAlarm": self.first,
-                        "available": phase == "serving" and self.first is None, "history": self.events})
+                        "available": phase == "serving" and self.first in (None, "prolonged_unavailability"), "history": self.events})
         except Exception:
             self.failed = True
             self.first = self.first or "history_unavailable"
