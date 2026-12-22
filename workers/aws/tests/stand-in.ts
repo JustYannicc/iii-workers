@@ -297,7 +297,7 @@ export const standIn = (
           attempt: "example-attempt",
           code: "WXYZ-1234",
           expires_at: "2030-01-01T00:00:00.000Z",
-          link: "https://example.awsapps.com/?user_code=WXYZ-1234",
+          link: "https://example.awsapps.com/start/#/device?user_code=WXYZ-1234",
         };
       })
     ),

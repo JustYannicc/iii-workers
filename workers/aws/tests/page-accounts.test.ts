@@ -43,7 +43,7 @@ test("a failed second listing cannot expose the first sign-in's controls", async
         attempt: "attempt",
         code: "WXYZ-1234",
         expires_at: "2099-01-01T00:00:00Z",
-        link: "https://example.awsapps.com/",
+        link: "https://example.awsapps.com/start/#/device",
       };
     }
     if (id === "aws::sign-in::state") {
