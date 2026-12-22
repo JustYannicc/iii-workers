@@ -198,6 +198,8 @@ The internal readiness helper groups the observations into the last 24 completed
 
 The `watch::runway` simulation uses the higher observed consumption rate over 15 and 60 minutes and simulates the next 48 hours. Each window has its own limit, remaining balance, reserved units, refill period and reset time. A refill replenishes only its bucket. Report spend and rate windows separately for metered routes. A missing reading or ambiguous reset can leave the forecast unknown. Simulation results never trigger delivery or change a subscription.
 
+For Claude simulations, supply the canonical model name and each counter’s optional `claudeWindow` name. For example, if `five_hour` and `seven_day` have capacity but `seven_day_opus` is empty, Sonnet can still have capacity. Without the counter names, Watch cannot tell which limits apply only to Opus.
+
 ## Permissions
 
 Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::planning-status`, `watch::claude-weeks`, `watch::gauges` and `watch::forecast`.

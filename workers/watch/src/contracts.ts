@@ -33,7 +33,7 @@ export const ClaudeWindow = Schema.Literals([
   "seven_day_oauth_apps",
   "seven_day_cowork",
 ]);
-const window = Schema.Struct({
+export const recordedWindow = Schema.Struct({
   bucket: label,
   cadence: Schema.optionalKey(
     Schema.Literals(["fixed", "calendar_month", "calendar_day"])
@@ -48,6 +48,7 @@ const window = Schema.Struct({
   resetAt: Schema.NullOr(count),
   shared: Schema.Boolean,
   unit: label,
+  claudeWindow: Schema.optionalKey(ClaudeWindow),
 });
 
 const route = Schema.Struct({
@@ -60,11 +61,7 @@ const route = Schema.Struct({
   observedAt: count,
   provider: label,
   streams: count,
-  windows: Schema.Array(window).check(Schema.isMaxLength(12)),
-});
-export const recordedWindow = Schema.Struct({
-  ...window.fields,
-  claudeWindow: Schema.optionalKey(ClaudeWindow),
+  windows: Schema.Array(recordedWindow).check(Schema.isMaxLength(12)),
 });
 // Future hold kinds remain unavailable to routing without turning into a
 // sign-in alarm. A known renewal always identifies exactly one occurrence.
@@ -82,7 +79,6 @@ export const recordedRoute = Schema.Struct({
   ...route.fields,
   hold: Schema.optionalKey(hold),
   unavailableReason: Schema.optionalKey(Schema.Literal("writer_unconfirmed")),
-  windows: Schema.Array(recordedWindow).check(Schema.isMaxLength(12)),
   unavailable: Schema.optionalKey(Schema.Literal(true)),
 });
 export const RecordedMinute = Schema.Struct({

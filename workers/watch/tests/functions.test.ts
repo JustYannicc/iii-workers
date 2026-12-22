@@ -8,6 +8,34 @@ import { test } from "vitest";
 import { runway } from "../src/contracts.ts";
 import { runwayLive } from "../src/functions.ts";
 import { ProjectInput } from "../src/report.ts";
+import { route, start } from "./claude-data.ts";
+
+test.each([
+  { model: "claude-sonnet-4-6", state: "learning" },
+  { model: "claude-opus-4-6", state: "exhausted" },
+])(
+  "runway applies an empty Opus week to the right family ($model)",
+  async ({ model, state }) => {
+    const reading = route(start, [1000, 1000, 10_000], "a", model);
+    const input = Schema.decodeUnknownSync(runway.json.input)({
+      history: [{ at: start, routes: [reading] }],
+      now: start,
+      provider: "claude",
+    });
+    assert.equal(
+      input.history[0]?.routes[0]?.windows[2]?.claudeWindow,
+      "seven_day_opus"
+    );
+    const worker = serve(runwayLive).pipe(
+      Layer.provideMerge(testLayer({ name: "watch" }))
+    );
+    const result = await Effect.runPromise(
+      call(runway, input).pipe(Effect.provide(worker))
+    );
+    assert.equal(result.state, state);
+    assert.equal(result.exhaustionAt, state === "exhausted" ? start : null);
+  }
+);
 
 test("an empty simulation withholds estimates and keeps labels off the wide event", async () => {
   const events: WideEvent[] = [];
