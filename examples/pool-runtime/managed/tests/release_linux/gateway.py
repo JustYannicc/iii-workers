@@ -1,5 +1,7 @@
-"""Opt-in managed Gateway exercise on a disposable host."""
+"""Opt-in exercise on a disposable host. Leave the cleanup observation until last."""
 import json
+import shlex
+import shutil
 import time
 import traceback
 from contextlib import contextmanager
@@ -9,9 +11,12 @@ import database
 import fixtures
 import gateway_cases
 import gateway_runtime as runtime
+import host_observer
 import observe
+import replacements
 import routes
 import sampling
+from build import run
 
 
 @contextmanager
@@ -47,6 +52,110 @@ def sample(release, task, since):
 
 def now():
     return time.time_ns() // 1_000_000
+
+
+@contextmanager
+def removal_diagnostic(host, project):
+    # The installed supervisor suppresses stderr. Its trusted PATH already
+    # starts with the fixture directory. Save only this one removal attempt.
+    executable = shutil.which("docker")
+    assert executable and Path(executable).is_absolute()
+    docker = shlex.quote(executable)
+    output = host / "removal.stderr"
+    wrapper = host / "bin/docker"
+    volume = shlex.quote(project + "_managed-socket")
+    script = f"""#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$1" = volume ] && [ "$2" = rm ] && [ "$3" = {volume} ]; then
+    exec {docker} "$@" 2>{shlex.quote(str(output))}
+fi
+exec {docker} "$@"
+"""
+    temporary = wrapper.with_suffix(".tmp")
+    temporary.write_text(script)
+    temporary.chmod(0o500)
+    temporary.rename(wrapper)
+    try:
+        yield output
+    finally:
+        wrapper.unlink()
+
+
+def confirm_removal_error(path, project, gateway):
+    # A changed Docker message is never copied verbatim into CI.
+    text = path.read_text().strip()
+    volume = project + "_managed-socket"
+    assert text == f"Error response from daemon: remove {volume}: volume is in use - [{gateway}]"
+    print("Docker stderr", text.replace(volume, "<socket volume>").replace(gateway, "<Gateway container>"))
+
+
+def after_removal(project, task, generation, release, gateway):
+    assert gateway not in run("docker", "ps", "-aq", "--no-trunc").splitlines()
+    previous = replacements.CONTROL.read_bytes()
+    record = json.loads(previous)
+    assert record["state"] == "blocked" and record["project"] == project
+    assert record["launchOrdinal"] == record["launches"] == 0
+    start = time.monotonic()
+    print("Removed Gateway after terminal block at ms", now())
+    while time.monotonic() - start < 45:
+        assert replacements.CONTROL.read_bytes() == previous
+        assert not (task / "ready").exists() and not task.with_name(task.name + ".restart-1").exists()
+        time.sleep(1)
+    assert replacements.CONTROL.read_bytes() == previous and not observe.containers(project)
+    assert project + "_managed-socket" in run("docker", "volume", "ls", "-q").splitlines()
+    terminal = host_observer.HostObserver(release).blocked(generation)
+    assert terminal["runSequence"] == record["runSequence"] and terminal["launchOrdinal"] == 0
+    print("No new start. Same terminal block and volume after Gateway removal, zero launches, elapsed ms",
+          round((time.monotonic() - start) * 1000))
+
+
+def attached(child, project, task, generation, release, cluster, gateway):
+    volume = project + "_managed-socket"
+    assert runtime.request("/readyz")[0] == 200
+    since = time.monotonic()
+    print("Injecting renewal failure at ms", now())
+    with replacements.reject_renewal(cluster, generation):
+        deadline = since + 95
+        first = None
+        while time.monotonic() < deadline:
+            status = runtime.request("/readyz")[0]
+            if status == 503 and first is None:
+                first = time.monotonic()
+                runtime.unavailable()
+                print("Attached Gateway withdrew readiness after ms", round((first - since) * 1000))
+            if child.poll() is not None:
+                break
+            time.sleep(1)
+    assert child.poll() == 1
+    value = host_observer.HostObserver(release).blocked(generation)
+    assert not observe.containers(project)
+    remaining = run("docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + project)
+    assert volume in remaining.splitlines()
+    assert value["launchOrdinal"] == 0 and value["launches"] == 0
+    history = value["history"]
+    assert all(row["launchOrdinal"] == row["launches"] == 0 for row in history)
+    writer, = [row for row in history if row["state"] == "writer_exit"]
+    assert writer["service"] == "pools" and writer["exitCode"] == 81 and writer["cause"] == "writer_fault"
+    cleanup, = [row for row in history if row["state"] == "failure" and row["cause"] == "cleanup_failed"]
+    terminal = history[-1]
+    assert terminal["state"] == "terminal" and terminal["cause"] == "task_blocked" and terminal["needsPerson"]
+    assert writer["eventSequence"] < cleanup["eventSequence"] < terminal["eventSequence"]
+    print("Attached volume retained, host blocked, ordinal", value["launchOrdinal"],
+          "task remains", task.exists(), "private files remain", (task / "owner").exists() or any(task.glob("*.dsn")))
+    for row in value["history"]:
+        print("Supervisor event", row["state"], row["cause"], "at ms", row["at"], "ordinal", row["launchOrdinal"])
+    probe = ("import os; print(int(os.path.ismount('/run/managed')), "
+             "int(os.path.exists('/run/managed/worker.sock')))")
+    state = run("docker", "exec", gateway, "python3", "-IBS", "-c", probe)
+    assert state in ("1 0", "1 1")
+    print("Old mount present, socket path exists", state == "1 1")
+    runtime.wait_ready(False)
+    first = first or time.monotonic()
+    for _ in range(12):
+        assert runtime.request("/readyz")[0] == 503
+        time.sleep(1)
+    runtime.unavailable()
+    print("Gateway stayed live, local text 503 Retry-After 5, unavailable for at least ms",
+          round((time.monotonic() - first) * 1000))
 
 
 def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
@@ -116,6 +225,25 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                 check(project, first)
                 sample(rollback, task, now())
                 print("Earlier archive served socket peers and sampled after rollback")
+            task = tasks / "attached"
+            with supervise(host, candidate, task, "--sampling-inputs", expected_result=1) as (child, log):
+                project, final = wait_ready(child, task, log)
+                assert final > rolled
+                observe.verify(project, images, task, 2, host / "engine", True)
+                target.write_text(runtime.engine_id(project))
+                with runtime.door(images["gateway"], project) as gateway:
+                    runtime.wait_ready(True)
+                    assert runtime.request("/access/v1/device/start", b"{}", gateway_cases.headers())[0] == 200
+                    with removal_diagnostic(host, project) as diagnostic:
+                        attached(child, project, task, final, candidate, cluster, gateway)
+                after_removal(project, task, final, candidate, gateway)
+                confirm_removal_error(diagnostic, project, gateway)
+            # Never acknowledge the blocked host. Only disposable socket volumes remain.
+            for suffix in ("managed-socket", "inbound", "outbound"):
+                name = project + "_" + suffix
+                if name in run("docker", "volume", "ls", "-q", "--filter",
+                               "label=com.docker.compose.project=" + project).splitlines():
+                    run("docker", "volume", "rm", name)
     if failures:
         print("Incomplete Gateway exercises", ", ".join(failures))
         raise AssertionError
