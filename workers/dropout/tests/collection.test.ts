@@ -80,7 +80,7 @@ test("other names in the profile picker are not current viewers", async () => {
   }
 });
 
-const next = '<a class="js-load-more-link" href="/my_list?page=2">More</a>';
+const next = '<a class="js-load-more-link" href="/my-list?page=2">More</a>';
 const broken = '<a class="js-load-more-link">More</a>';
 test.each([
   `${member}<h1 class="collection-title">My List</h1>${grid("New Releases", item).replaceAll("h1", "h2")}`,
@@ -97,7 +97,7 @@ test.each([
   grid("My List", item, next + broken),
   grid("My List", item, next + next),
   grid("My List", item, next + next.replace("page=2", "page=3")),
-  grid("My List", item, next.replace("/my_list?page=2", "")),
+  grid("My List", item, next.replace("/my-list?page=2", "")),
   grid("My List", item, next.replace("page=2", "page=2#more")),
 ])(
   "ambiguous collections and malformed pagination fail both reads (%#)",

@@ -5,9 +5,8 @@ import manifest from "../package.json" with { type: "json" };
 export const storefront = "https://watch.dropout.tv";
 export const login = "/login";
 export const browse = "/browse";
-export const myList = "/my_list";
+export const myList = "/my-list";
 export const watching = "/continue-watching";
-export const listSlug = "/my-list";
 
 const loginTargets = [
   login,
@@ -30,8 +29,8 @@ const guest = [
   `a:is(${loginSelector("href")})`,
   `form:is(${loginSelector("action")})`,
 ].join(", ");
-// Every storefront page says on its body whether the session is signed in. Browse opens for both,
-// so the answer never depends on what a viewer has saved or watched.
+// Browse and the profile picker say on their body whether the session is signed in. Browse opens
+// for a visitor too, so the answer never depends on what a viewer has saved or watched.
 const member = "body:is(.logged-in):not(.logged-out)";
 // A local storefront for integration tests. The override can never name another public host.
 const local = URL.parse(process.env.DROPOUT_SITE_ORIGIN ?? "");
