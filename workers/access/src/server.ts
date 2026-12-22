@@ -242,10 +242,18 @@ const answer = (
   res.end(json);
 };
 
-const unexpectedReply = (req: IncomingMessage, directory: boolean) =>
-  !directory &&
-  req.method === "POST" &&
-  req.url?.startsWith("/access/v1/") === true
+const mutations = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+const isWrite = ({ method, url }: IncomingMessage, directory: boolean) =>
+  directory
+    ? mutations.has(method ?? "")
+    : method === "POST" &&
+      (url?.startsWith("/access/v1/") === true ||
+        url === "/internal/keys/revoke" ||
+        url === "/internal/tools/consume");
+
+const unexpectedReply = (write: boolean) =>
+  write
     ? new DeniedError(500, "outcome_unknown")
     : new DeniedError(503, "unavailable");
 
@@ -255,11 +263,24 @@ export const dispatch = async (
   handle: Listener,
   directory: boolean
 ) => {
+  let replying = false;
   try {
-    answer(res, directory, await handle(req));
+    const reply = await handle(req);
+    replying = true;
+    answer(res, directory, reply);
   } catch (error) {
+    if (res.headersSent || res.destroyed) {
+      res.destroy();
+      return;
+    }
+    res.removeHeader("location");
+    // Only the handler can refuse a write. Building its reply can fail
+    // after the change has committed.
+    const write = isWrite(req, directory);
     const { status, code } =
-      error instanceof DeniedError ? error : unexpectedReply(req, directory);
+      error instanceof DeniedError && (!replying || !write)
+        ? error
+        : unexpectedReply(write);
     const body = {
       schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
       status: String(status),
