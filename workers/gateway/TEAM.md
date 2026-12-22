@@ -104,11 +104,32 @@ A plain vault read has five seconds in total, including admission and secret loo
 
 When Access cannot verify a key at the start of a managed inference request or after the body arrives, the caller gets HTTP 503 (`unavailable`) with `Retry-After: 1`. Keep the key and try again after a second. A rejected key still gets HTTP 401 without a retry hint. The WebSocket handshake follows the same rule.
 
+### Team request fields
+
 Team Gateway refuses a top-level `generate: false` before reserving quota or contacting a provider. A POST to `/v1/responses`, `/v1/chat/completions` or `/v1/messages` returns HTTP 400 with `error.code` set to `prepare_unsupported`. A WebSocket `response.create` gets one `error` event with status 400 and the same code. The socket stays open. To generate, skip the warmup and send a separate turn with the full input. Shared accounts cannot continue from a `previous_response_id`.
 
 Omit `generate` or set it to `true` for ordinary generation. A non-boolean value gives `invalid_request`. If the top-level `generate` key appears more than once, the last value wins.
 
 Team Gateway cannot guarantee a summary-only response. On the same three POST routes and WebSocket `response.create`, a non-null top-level `compaction` gets status 400 with `compaction_unsupported` before Gateway reserves quota or contacts a provider. The socket stays open. The last top-level value wins, and `null` means absent. A nested `compaction` in message history or a tool definition does not select this operation. Removing the field asks for ordinary generation.
+
+Other unsupported selections get the same pre-admission 400 with the field name followed by `_unsupported`, for example `n_unsupported`. Only one error is returned per turn. Existing checks for malformed requests, hosted tools and shared references still apply, including references inside fields Gateway omits.
+
+| Request | Team behavior |
+| --- | --- |
+| Choice count and output | One text choice. Gateway refuses other counts in `n`, `candidateCount` or `candidate_count`, active settings in `generationConfig` or `generation_config` beyond a count of one, non-text `modalities`, `audio` settings and legacy `output_format`. |
+| Tools | Gateway refuses nonempty legacy `functions`, forced `function_call`, `web_search_options` (even `{}` requests search), `max_tool_calls` and `max_reasoning_tokens`. Legacy `none` and `auto` without declarations are ignored. Use `tool_choice` to constrain modern `tools`. |
+| State and streaming | Send the full conversation. Gateway ignores `thread` creation and refuses continuation, other active thread references, `container` and `stream_id`. WebSocket turns always stream and refuse explicit `stream: false`. Streaming Chat requests usage even when explicitly disabled, so an extra usage chunk can arrive. Gateway drops the caller's `include_obfuscation` choice. |
+| Policy | Gateway refuses `inference_geo`, `storage_routing`, `request_country`, `billing_policy`, `fallback_credit_token`, `fallbacks`, `moderation` and `prompt_cache_retention` selections. A null `request_country` explicitly disallows inferring a country and is refused too. |
+
+**Shared-account defaults.** The pool chooses the processing tier and speed. It ignores `service_tier` and `speed`, including client presets. A caller's access programme (`access_programs`) is never transferred to a shared account. The shared subscription's own standing applies. Gateway omits all `context_management` edits. The pool gives no guarantee about caller-specified retention, summarising, pausing or clearing. Do not rely on caller-provided `safeguards` or `diagnostics` being applied.
+
+Gateway forces `store: false` on Responses and Chat, even when omitted. It refuses `store: true` and `background: true`. This limits later retrieval through the API and makes no promise about provider data retention. Foreground requests ignore `background_options`. Gateway ignores `prediction`, `image` options and `prompt_cache_options` including requested cache lifetimes. A valid `prompt_cache_key` can influence local account affinity. The raw key, `client_metadata`, `metadata`, `event_id`, `user` and `safety_identifier` stay out of the shared provider body. Do not rely on their echo, correlation or attribution.
+
+Unknown top-level fields are omitted for compatibility. See the [field policy](src/team/request-fields.ts) and [client inventories](tests/team-client-fields.ts). A field sent to the credential proxy still depends on the destination provider and its translator.
+
+**Refusal counts.** Compare `pools.fieldRefusals` on successive private `pools::status` wide events for the same writer. Each named 400 written to HTTP or WebSocket increments one field, including `generate` and `compaction`. Counts saturate at 65,535 per field and reset with the writer. Only nonzero counts appear. The snapshot excludes values, unknown field names, generic errors and authorization failures. It never appears in the status reply or readiness checks.
+
+### Stream continuity
 
 With database pause tolerance enabled, an open stream holds output while its periodic key check is pending. If Access is unavailable, the writer waits for a new confirmed heartbeat and repeats only that read, once. A rejection, a second outage or expiry of the writer’s freshness window closes the stream without releasing held output. The writer never replays a model request to check a key.
 
