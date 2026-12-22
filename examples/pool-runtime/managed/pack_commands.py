@@ -9,6 +9,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 ENTRIES = {
+    "trace-config.mjs": HERE / "trace-config.mjs",
     "database.mjs": REPO / "workers/pools/src/setup/database.ts",
     "generation.mjs": REPO / "workers/pools/src/setup/generation.ts",
     "outbox.mjs": REPO / "workers/pools/src/setup/outbox.ts",

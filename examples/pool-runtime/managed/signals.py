@@ -356,6 +356,9 @@ def check_host(directory, *, now_ms=None):
             detail = host_schema.VOLUME_CLEANUP.get(event["cause"])
             if detail:
                 event["volumeCause"], event["explanation"] = detail
+        trace = host_schema.TRACE_EVENTS.get((event["state"], event["cause"], event["stage"], event["service"]))
+        if trace:
+            event["traceCause"], event["explanation"] = trace
         if event["cause"] == "supervisor_stopped_writer":
             event["explanation"] = (
                 "Database grace expired. The writer was still running, so the supervisor stopped it. "

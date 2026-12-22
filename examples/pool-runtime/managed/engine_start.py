@@ -86,6 +86,8 @@ def main() -> None:
     environment = os.environ.copy()
     environment["HOME"] = str(RUNTIME_HOME)
     environment["III_TELEMETRY_ENABLED"] = "false"
+    # The configuration worker rewrites its entry on each registration.
+    os.umask(0o077)
     os.execve(III, command(), environment)
 
 

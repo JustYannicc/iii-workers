@@ -11,6 +11,7 @@ import database
 import grace
 import observe
 import sampling
+import trace_checks
 from build import run
 from managed.restart_stop import finished_ns
 
@@ -195,7 +196,7 @@ def first_watch(root, task, ident):
     assert type(value["checkedAt"]) is int and value["checkedAt"] <= time.time_ns() // 1_000_000
 
 
-def exercise(child, reader, cluster, root, project, container, token):
+def exercise(child, reader, cluster, root, project, container, token, host, baseline):
     """Keep the original independent readers running during both replacements."""
     readers = observe.processes(project + "-observers")
     assert set(readers) == {"pools-observer", "watch-observer"}
@@ -242,5 +243,6 @@ def exercise(child, reader, cluster, root, project, container, token):
                 if name == "watch":
                     assert "sampling" not in value and "mode" not in value
         assert held(cluster) == before_hold
+        trace_checks.verify(project, cluster, host, reader, declared=True, baseline=baseline, ordinal=ordinal + 1)
     print("Both original readers saw the replacements. Journal hold retained. Two launches, zero failed starts.")
     return task, project, token

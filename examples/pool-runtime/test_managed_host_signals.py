@@ -58,6 +58,21 @@ class HostSignals(unittest.TestCase):
                 run, self.driver, self.stopping)) as run, patch.object(self.stopping, "wait"):
             return host_task.run_locked(run, self.driver, self.stopping, 90_000, launch.supervise)
 
+    def test_trace_warnings_and_failures_are_decoded_only_by_the_reader(self):
+        def preflight():
+            for state, cause, stage, service in host_schema.TRACE_EVENTS:
+                self.driver.observer.record(state, cause, stage, service)
+            raise ValueError
+
+        self.driver.preflight = preflight
+        self.assertEqual(self.run_task(), 1)
+        value, code = self.check()
+        self.assertEqual(code, 0)
+        self.assertEqual([row["traceCause"] for row in value["history"] if "traceCause" in row],
+                         ["trace_archive_present", "trace_policy_migrated",
+                          "trace_policy_invalid", "trace_policy_unconfirmed"])
+        self.assertNotIn("traceCause", self.path.read_text())
+
     def test_heartbeat_and_terminal_history_follow_the_host_lock(self):
         advanced = Event()
         write = host_store.write
@@ -327,7 +342,7 @@ class HostSignals(unittest.TestCase):
             ("engine_layout_invalid", images, "v26.15.0", "https://example.org", limits),
         )
         for reason, pins, version, origin, settings in cases:
-            manifest = {"images": pins, "backend": "onepassword"}
+            manifest = {"images": pins, "backend": "onepassword", "engineTracePolicy": "off-v1"}
             with self.subTest(reason=reason), patch.object(sys, "argv", [*args[:-1], origin]), \
                     patch.object(installed, "read_json", side_effect=[manifest, settings]), \
                     patch.object(subprocess, "check_output", return_value=version.encode()), \

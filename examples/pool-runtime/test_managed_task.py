@@ -298,6 +298,21 @@ class TaskFiles(unittest.TestCase):
                                         "call", "engine::functions::list", "include_internal=true",
                                         "prefix=watch::", "--engine", files.MANAGER, "--no-follow")
 
+    def test_installed_admission_refuses_an_unverified_trace_policy(self):
+        self.driver.trace_policy = object()
+        self.driver.backend = "keeper"
+        roles = ("pools", "access", "ledger", "events", "events-recorder")
+        rows = [{"function_id": identity, "worker_name": role} for role in roles for identity in (
+            "events::on-log" if role == "events-recorder" else role + "::status", role + "::failure-detail")]
+        output = StringIO()
+        with patch.object(self.driver, "registered", return_value=True), \
+                patch.object(self.driver, "call", side_effect=[{"functions": rows}, {"private": "hidden"}]), \
+                redirect_stderr(output), self.assertRaises(ValueError):
+            self.driver.startup_registered()
+        self.assertEqual((self.driver.failure_cause, self.driver.failure_service), ("readiness_failed", "engine"))
+        self.assertNotIn("hidden", output.getvalue())
+        self.assertFalse((self.driver.task / "ready").exists())
+
     def test_startup_retries_partial_or_misowned_results_in_one_batch(self):
         self.driver.backend = "onepassword"
         roles = ("pools", "access", "ledger", "events", "events-recorder", "onepassword")

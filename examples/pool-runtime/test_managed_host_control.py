@@ -204,7 +204,7 @@ with host.running(sys.argv[3]):
 
         with patch.object(sys, "argv", packaged), patch.object(launch.signal, "signal"), \
                 patch.dict(os.environ, POOLS_IMAGE=images["pools"]), redirect_stdout(StringIO()), \
-                patch.object(installed, "read_json", return_value={"images": images, "backend": "test"}), \
+                patch.object(installed, "read_json", return_value={"images": images, "backend": "test", "engineTracePolicy": "off-v1"}), \
                 patch.object(installed, "base", return_value={}), \
                 patch.object(subprocess, "check_output", return_value=b"v26.15.0"), \
                 patch.object(launch, "supervise", side_effect=competing) as supervise, \

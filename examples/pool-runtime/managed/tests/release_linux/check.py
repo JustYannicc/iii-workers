@@ -26,6 +26,7 @@ import renewals
 import replacements
 import routes
 import sampling
+import trace_checks
 import volume_refusal
 from build import run
 
@@ -56,7 +57,9 @@ def install(work, host, approval, revision, step):
     observe.declared_feature(
         revision, "managed socket status producer", manifest, "managedSocketStatusProducer", 1,
         commit=approval["commit"])
-    return release, images, restart
+    traces_off = observe.declared_feature(
+        revision, "engine trace policy", manifest, "engineTracePolicy", "off-v1", commit=approval["commit"])
+    return release, images, restart, traces_off
 
 
 def wait_ready(child, task, log):
@@ -85,12 +88,15 @@ def wait_ready(child, task, log):
 
 
 @contextmanager
-def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True, timing=None):
+def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True, timing=None, previous=None):
     log = host / (task.name + ".log")
-    command = [sys.executable, "-IBSu", "managed/installed.py", "start", "--engine", host / "engine",
+    action = "upgrade" if previous else "start"
+    command = [sys.executable, "-IBSu", "managed/installed.py", action, "--engine", host / "engine",
                "--limits", host / "limits.json", "--inputs",
                inputs if inputs is not None else host / "inputs", "--task", task,
                "--pool", "proof", "--origin", "https://console.example.org", mode]
+    if previous:
+        command.extend(["--previous-archive", host / "copy-1.tar.gz", "--previous-sha256", previous["sha256"]])
     if timing is not None:
         command[2:3] = [HERE / "time_serving.py", timing]
     with log.open("xb") as output:
@@ -118,14 +124,15 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
 
 
 def generation(host, release, images, task, revision, previous, check, cluster, *,
-               phase, restart=False, check_stop=False, previous_run_sequence=None):
+               phase, declared, baseline=None, predecessor=None, restart=False, check_stop=False,
+               previous_run_sequence=None):
     replace_writer = restart and phase == "upgrade"
     held_on_start = restart and phase == "rollback"
     before = renewals.counts(cluster)
     mode = "--snapshot-only" if previous == 0 else "--sampling-inputs"
     host_reader = host_observer.HostObserver(release)
     started = time.time_ns()
-    with supervise(host, release, task, mode) as (child, log):
+    with supervise(host, release, task, mode, previous=predecessor) as (child, log):
         project, token = wait_ready(child, task, log)
         assert token > previous
         ready_ms = ((task / "ready").stat().st_mtime_ns - started) // 1_000_000
@@ -150,13 +157,16 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
                 renewals.verify_override(cluster, token, release, task, project, container, after, before)
             check(project, images)
             print("Identity and administrator routes passed over the managed socket")
+            trace_checks.verify(project, cluster, host, host_reader, declared=declared, baseline=baseline,
+                                legacy_upgrade=phase == "upgrade" and baseline is not None,
+                                stock=not declared and phase in ("initial", "enabled"))
             database.compete(task)
             assert child.poll() is None and int((task / "ready").read_text()) == token
             print("Competing writer refused with the original generation still serving")
             active = task
             if replace_writer:
                 active, project, token = replacements.exercise(
-                    child, host_reader, cluster, task, project, container, token)
+                    child, host_reader, cluster, task, project, container, token, host, baseline)
             stopping = time.monotonic_ns()
             child.terminate()
             try:
@@ -171,6 +181,8 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
             print("TERM removed readiness and drained all services")
     for volume in ("managed-socket", "inbound", "outbound"):
         assert project + "_" + volume not in run("docker", "volume", "ls", "-q").splitlines()
+    if phase in ("upgrade", "rollback") or declared:
+        assert trace_checks.archive(host) == baseline
     if check_stop:
         replacements.verify_stop(task, run_sequence, 2 if replace_writer else 0)
     if not replace_writer:
@@ -267,7 +279,7 @@ def exercise(work, host, tasks, *, with_restarts):
     ca = work / "ca"
     node_trust(host, ca)
     approved = json.loads((work / "approved.json").read_bytes())
-    release, first, original_restart = install(work, host, approved[0], 1, 1)
+    release, first, original_restart, first_off = install(work, host, approved[0], 1, 1)
     front_check.boot((work / "front-image").read_text())
     binds.check_missing_source(host, release, first)
     fixtures.reject_newline(host, first["proxy"])
@@ -285,27 +297,31 @@ def exercise(work, host, tasks, *, with_restarts):
         print("Packaged two-login outbox check passed")
         token, run_sequence = generation(
             host, release, first, tasks / "initial", 1, 0, check, cluster,
-            phase="initial", check_stop=with_restarts and original_restart,
+            phase="initial", declared=first_off, check_stop=with_restarts and original_restart,
         )
         print("Enabling sampling from the same unpacked release with a fresh task")
         token, run_sequence = generation(
             host, release, first, tasks / "enabled", 1, token, check, cluster,
-            phase="enabled", check_stop=with_restarts and original_restart, previous_run_sequence=run_sequence,
+            phase="enabled", declared=first_off, check_stop=with_restarts and original_restart, previous_run_sequence=run_sequence,
         )
-        replacement, second, _ = install(work, host, approved[1], 2, 2)
+        baseline = trace_checks.archive(host)
+        assert (baseline is None) == first_off
+        replacement, second, _, second_off = install(work, host, approved[1], 2, 2)
         assert all(second[role] != ref for role, ref in first.items())
         front_check.exercise(host, tasks, replacement, (work / "front-image").read_text(), second["gateway"])
         upgraded = tasks / "replacement"
         token, run_sequence = generation(
             host, replacement, second, upgraded, 2, token, check, cluster,
-            phase="upgrade", restart=with_restarts, check_stop=with_restarts, previous_run_sequence=run_sequence,
+            phase="upgrade", declared=second_off, baseline=baseline, predecessor=approved[0],
+            restart=with_restarts, check_stop=with_restarts, previous_run_sequence=run_sequence,
         )
         with replacements.retained(upgraded, run_sequence, cluster) if with_restarts else nullcontext():
-            rollback, previous, restart = install(work, host, approved[0], 1, 3)
-            assert previous == first and restart == original_restart
+            rollback, previous, restart, rollback_off = install(work, host, approved[0], 1, 3)
+            assert previous == first and restart == original_restart and rollback_off == first_off
             token, run_sequence = generation(
                 host, rollback, previous, tasks / "rollback", 1, token, check, cluster,
-                phase="rollback", restart=with_restarts, check_stop=with_restarts and restart,
+                phase="rollback", declared=rollback_off, baseline=baseline,
+                restart=with_restarts, check_stop=with_restarts and restart,
                 previous_run_sequence=run_sequence,
             )
         refused = writer_identity_refusal(host, replacement, tasks, run_sequence)
@@ -328,7 +344,7 @@ def exercise_grace(work, host, tasks):
     ca = work / "ca"
     node_trust(host, ca)
     approval = json.loads((work / "approved.json").read_bytes())[1]
-    release, images, _ = install(work, host, approval, 2, 1)
+    release, images, _, declared = install(work, host, approval, 2, 1)
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in images}))
     task = tasks / "grace"
@@ -342,11 +358,12 @@ def exercise_grace(work, host, tasks):
             with grace.writer_process(writer) as exited:
                 grace.pause(cluster, project, writer, child, log, timing, task, token, exited=exited, expire=False)
                 check(project, images)
+                trace_checks.verify(project, cluster, host, host_observer.HostObserver(release), declared=declared)
                 database.compete(task)
                 reason = grace.pause(cluster, project, writer, child, log, timing, task, token, exited=exited, expire=True)
                 assert child.wait(timeout=270) == 1
                 assert exited()
-        assert not observe.containers(project)
+        assert not observe.containers(project) and trace_checks.archive(host) is None
         value = host_observer.HostObserver(release).blocked(token)
         failures = [row["cause"] for row in value["history"]
                     if row["stage"] == "serving" and row["state"] == "failure"]
