@@ -53,8 +53,12 @@ test("the owner reclaims a scope after state loses the claim but keeps the journ
 
 test("legacy nulls are absent from untyped lists and can be written again", async () => {
   const disk = memoryState();
-  disk("state::set", { ...slot, value: null });
-  const journal = await journalOver(withJournalScopes(disk));
+  const journal = await journalOver(
+    withJournalScopes(disk, { keepNulls: true })
+  );
+  await Effect.runPromise(journal.create(tables.runs, slot, row));
+  await Effect.runPromise(journal.remove(slot));
+  assert.deepEqual(disk("state::list", { scope: attention })?.value, [null]);
   const raw = { codec: Schema.toCodecJson(Schema.Json) };
   assert.deepEqual(await Effect.runPromise(journal.list(raw, attention)), []);
   assert.ok(
@@ -65,6 +69,30 @@ test("legacy nulls are absent from untyped lists and can be written again", asyn
   assert.deepEqual(await Effect.runPromise(journal.list(raw, attention)), [
     row,
   ]);
+});
+
+test("a delete that loses its first comparison removes the changed record", async () => {
+  const disk = memoryState();
+  const state = withJournalScopes(disk);
+  let changed = false;
+  const journal = await journalOver((id, payload) => {
+    if (
+      !changed &&
+      id === "test::state::compare-and-set" &&
+      field(payload, "value") === null
+    ) {
+      changed = true;
+      disk("state::set", { ...slot, value: { ...row, mode: "explicit" } });
+    }
+    return state(id, payload);
+  });
+  await Effect.runPromise(journal.create(tables.runs, slot, row));
+  await Effect.runPromise(journal.remove(slot));
+  assert.ok(changed);
+  assert.deepEqual(
+    await Effect.runPromise(journal.list(tables.runs, attention)),
+    []
+  );
 });
 
 test("a lost delete answer never erases a later wake", async () => {

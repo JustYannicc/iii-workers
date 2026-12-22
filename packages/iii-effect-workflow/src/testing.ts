@@ -11,7 +11,10 @@ const claim = Schema.decodeUnknownSync(
   })
 );
 
-export const withJournalScopes = (state: MemoryState): MemoryState => {
+export const withJournalScopes = (
+  state: MemoryState,
+  { keepNulls = false } = {}
+): MemoryState => {
   const owners = new Map<string, string>();
   return (id, payload) => {
     if (id === "state::claim-namespace") {
@@ -44,6 +47,7 @@ export const withJournalScopes = (state: MemoryState): MemoryState => {
     }
     const result = Schema.decodeUnknownSync(stateSwap.output)(answer?.value);
     if (
+      !keepNulls &&
       result.swapped &&
       Predicate.hasProperty(payload, "value") &&
       payload.value === null

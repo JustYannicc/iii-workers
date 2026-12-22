@@ -501,7 +501,7 @@ A sweep reads every moving record, each on its own: one that cannot be read or f
 - **No question with fields.** Typed text arrives as `text`.
 - **A removed stage strands its records.** `get` and `list` show them as `stranded`; keep the stage until they have moved on.
 - **One flow per flushing worker was tried.** Two flows with `flush` in one worker share one private function prefix; not tried.
-- **A sweep reads every moving record.** Ended ones are in their own scope and deleted after `keepEnded`, so the cost follows what is moving, not history.
+- **A sweep reads every moving record.** Ended records move to their own scope and expire after `keepEnded`. With flush on, state 0.23.5 retains deleted keys as nulls in the live, ended and sets scopes. Lists skip these values after reading them, so reads and writes cost more as history grows. Prefer 0.24.2, which removes deleted keys and clears old nulls on claim or at startup.
 - **A start can meet an end.** A record started with the key of one ending at that very moment exists for an instant before the start sees the end and removes it; another process's sweep could try it in that instant, with its key.
 - **A timeout does not reach the callee.** A try cut off by its `timeout`, or stopped because its lease could not be renewed, stops here; the call it was making may still finish at the function it called, and the next try can overlap it there. Give a stage a `timeout` longer than the timeouts of the calls it makes, and pass `idempotencyKey` to every call that changes something.
 - **Contention is reported, not hidden.** A change to a record or a set's row that loses its compare-and-set 16 times in a row is given up with a warning on the wide event; the next sweep, timer or call looks again.
