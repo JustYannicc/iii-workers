@@ -28,13 +28,16 @@ import { allowPlace } from "./place.ts";
 const KEY = /^[0-9a-f]{64}$/u;
 const tokens = pageTokens();
 
+/** How long the page waits to learn where keys are saved, which it only says. */
+const KEEPER_WAIT = "3 seconds";
+
 type Keeper = Effect.Success<typeof keeperOfNew>;
 
 const WHERE: Readonly<Record<Keeper, string>> = {
   onepassword: "1Password",
   other: "this server's secret keeper",
   server: "this server's secret store",
-  unknown: "this server's secret store",
+  unknown: "the place this server keeps new secrets",
 };
 
 const LOST = "If you lose it, make another key and revoke this one.";
@@ -81,7 +84,7 @@ const notAdded = (why: NotAdded, keeper: Keeper, login: string) =>
       503,
       why === "not_saved"
         ? yield* notSaved(keeper)
-        : "The key was not added, and nothing of it is left. Try again.",
+        : "The key was not added, and nobody was shown it. A copy may still be saved. If it turns up on the Coding agents page, revoke it there. Then try again.",
       yield* tokens.give(login)
     );
   });
@@ -174,8 +177,14 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
     if (!(yield* tokens.take(token, login))) {
       return keyPages.answer(403, RELOAD);
     }
+    // Asked before the save, so nothing slow comes between a key that works and its answer.
+    const keeper = yield* keeperOfNew.pipe(
+      Effect.timeoutOrElse({
+        duration: KEEPER_WAIT,
+        orElse: () => Effect.succeed("unknown" as const),
+      })
+    );
     const added = yield* addClient(label, Redacted.make(key));
-    const keeper = yield* keeperOfNew;
     if ("why" in added) {
       return yield* notAdded(added.why, keeper, login);
     }

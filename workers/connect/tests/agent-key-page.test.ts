@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { call, CurrentInvocation, serve } from "iii-effect";
 import { stateList } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
@@ -184,6 +185,31 @@ test("a key that is not saved opens nothing, the page says so, and the person ca
   assert.equal(made.secrets.size, before.size + 1);
 });
 
+test("a secret keeper that never says what it is holds up no key for long, and no place is guessed", async () => {
+  const made = makeWorld(
+    { allow_logins: [PERSON], public_address: ADDRESS },
+    ({ functionId }, proceed) =>
+      functionId === "configuration::list" ? Effect.never : proceed
+  );
+  const { close, run } = open(made);
+  onTestFinished(close);
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* slowKeeper() {
+        const posted = yield* Effect.forkChild(post());
+        yield* TestClock.adjust("1 minute");
+        return yield* Fiber.join(posted);
+      })
+    ).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status_code, 200);
+  assert.match(
+    exit.value.body,
+    /Saved in the place this server keeps new secrets/u
+  );
+});
+
 const secret = Redacted.make(KEY);
 const lost = Effect.die(new Error("the answer was lost"));
 
@@ -202,7 +228,7 @@ test("a write that landed but failed leaves nothing saved, and another's value a
   }
 });
 
-test("a key is taken out again only once its client is surely gone", async () => {
+test("a key is taken out again only once its client was not kept or was undone", async () => {
   for (const { became, keep, undo } of [
     { became: "not_kept", keep: Effect.succeed(false), undo: lost },
     { became: "not_kept", keep: lost, undo: Effect.void },

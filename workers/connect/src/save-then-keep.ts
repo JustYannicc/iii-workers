@@ -1,5 +1,5 @@
 // A key a person's page made works only once it is saved: saved first, then kept as a client. When
-// it was not kept, it is taken out of the store again, but never while it may still work. The one
+// it was not kept, it is taken out of the store again, but only after its client was undone. The one
 // order for every kind of such key.
 import { Effect, Exit, Option, Redacted } from "effect";
 
@@ -19,7 +19,9 @@ export interface Keeping<R> {
  *
  * - `saved`: both held.
  * - `not_saved`: the store did not take it, so there is no client.
- * - `not_kept`: there is no client, and nothing of the key is left.
+ * - `not_kept`: no client was kept. The key was taken out of the store again, or a warning says it
+ *   may still be there. A write whose answer was lost can still land after its undo: that client is
+ *   listed and can be taken back, and its key was shown to nobody.
  * - `unclear`: the client may be there and could not be undone, so the key stays saved.
  */
 export const saveThenKeep = <R>(
