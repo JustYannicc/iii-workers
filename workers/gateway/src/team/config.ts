@@ -338,6 +338,9 @@ const healthReports = (
         env.POOLS_OPERATOR_HEALTH === undefined
           ? undefined
           : `${env.POOLS_OPERATOR_HEALTH}.availability`,
+        env.POOLS_OPERATOR_HEALTH === undefined
+          ? undefined
+          : `${env.POOLS_OPERATOR_HEALTH}.usage-shape`,
       ]) {
         if (output !== undefined) {
           separate(entry("output", output));
@@ -402,6 +405,7 @@ const healthReports = (
     reserve(name, value);
     if (name === "POOLS_OPERATOR_HEALTH" && !suffix) {
       report(name, ".availability");
+      report(name, ".usage-shape");
     }
     return value;
   };

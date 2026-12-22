@@ -8,6 +8,8 @@ import { Readable } from "node:stream";
 import { Data, Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
 
+import { rememberUsageCheck, usageHeader } from "./usage-shape.ts";
+
 export type { Route, Window } from "pool-routing";
 
 const capability = Schema.Struct({
@@ -285,6 +287,7 @@ export const proxyClient = (
           "retry-after",
           "x-pool-empty",
           refusalHeader,
+          ...(path === "/inventory" ? [usageHeader] : []),
         ]) {
           const value = res.headers[name];
           if (Schema.is(Schema.String)(value)) {
@@ -455,7 +458,10 @@ export const proxyClient = (
       return rows;
     },
     async inventory(signal?: AbortSignal): Promise<readonly Route[]> {
-      return await json(await send("/inventory", {}, "", signal), routes);
+      const response = await send("/inventory", {}, "", signal);
+      const inventory = await json(response, routes);
+      rememberUsageCheck(inventory, response.headers.get(usageHeader));
+      return inventory;
     },
     async signIn(account: string, session: string, signal?: AbortSignal) {
       const { url } = await json(

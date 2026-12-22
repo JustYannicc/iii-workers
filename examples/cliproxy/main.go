@@ -172,7 +172,9 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/inventory" {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(p.inventory(r.Context()))
+		rows := p.inventory(r.Context())
+		w.Header().Set("X-Pool-Usage-Shape", usageHeader(rows))
+		json.NewEncoder(w).Encode(rows)
 		return
 	}
 	a := p.slots[r.Header.Get("X-Pool-Account")]

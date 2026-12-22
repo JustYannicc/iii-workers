@@ -8,7 +8,9 @@ interface Snapshot {
 // A failed write by itself waits for the next heartbeat.
 export const signalPublisher = (
   file: string | undefined,
-  snapshot: () => { writer: Snapshot; availability?: string } | undefined,
+  snapshot: () =>
+    | { writer: Snapshot; availability?: string; usageCheck?: string }
+    | undefined,
   sequence: () => number,
   advanceSequence: () => void
 ) => {
@@ -39,6 +41,13 @@ export const signalPublisher = (
         await writeSignalFile(
           `${file}.availability`,
           current.availability,
+          signal
+        );
+      }
+      if (written && current.usageCheck !== undefined && !signal.aborted) {
+        await writeSignalFile(
+          `${file}.usage-shape`,
+          current.usageCheck,
           signal
         );
       }

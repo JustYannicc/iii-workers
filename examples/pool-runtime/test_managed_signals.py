@@ -75,6 +75,36 @@ class ManagedSignals(unittest.TestCase):
             now_ms=now_ms,
         )
 
+    def test_usage_shape_requires_a_closed_matching_live_companion(self):
+        writer = sample(freshnessDeadlineAt=NOW + 25_000)
+        self.write(writer)
+        companion = self.health / "operator.json.usage-shape"
+        fields = "version runSequence launchOrdinal generation startedAt sequence checkedAt".split()
+        binding = {key: writer[key] for key in fields}
+        shape = {"checked": ["claude"], "codes": ["claude_unknown_field"],
+                 "counts": {"claude_unknown_field": 2, "invalid_header": 1}}
+        empty = {"checked": [], "codes": [], "counts": {}}
+
+        def read():
+            report, code = self.check()
+            self.assertEqual(code, 0)
+            self.assertEqual(report["inventoryEvidence"]["state"], "available")
+            return report["usageShape"]
+
+        self.assertEqual(read(), empty)
+        companion.write_bytes(b'{')
+        companion.chmod(0o600)
+        self.assertEqual(read(), empty)
+        for change in [*({key: binding[key] + 1} for key in fields),
+                       {"observedAt": NOW}, {"checked": ["claude", "claude"]},
+                       {"codes": ["invalid_header"]}, {"codes": [{}]}, {"codes": ["private"]},
+                       {"counts": {"claude_unknown_field": True}}, {"counts": {"private": 1}},
+                       {"checked": ["private"]}, {"extra": "private"}, {}]:
+            companion.write_text(json.dumps({**binding, "observedAt": NOW - 1000, **shape, **change}))
+            self.assertEqual(read(), empty if change else shape)
+        self.write({**writer, "stopRequested": True})
+        self.assertEqual(read(), empty)
+
     def test_availability_joins_only_the_same_live_observation(self):
         writer = sample(freshnessDeadlineAt=NOW + 25_000)
         self.write(writer)

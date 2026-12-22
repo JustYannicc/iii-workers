@@ -299,33 +299,67 @@ def describe_snapshot(snapshot: dict[str, Any], *, now_ms: int) -> dict[str, Any
     }
 
 
-def _team_availability(directory, uid, snapshot, report, now):
-    # A reader between the two renames must never join different publications.
+USAGE_CODES = frozenset((
+    "invalid_header", "claude_invalid_usage", "claude_extra_usage_enabled",
+    "claude_unknown_field", "claude_unknown_exhausted", "claude_conflicting_windows",
+    "codex_invalid_usage", "codex_additional_limit", "codex_additional_blocked",
+))
+
+
+def _observation(directory, uid, snapshot, report, now, suffix, fields):
+    # A reader between renames must never join different publications.
     evidence = report["inventoryEvidence"]
     age = evidence["ageMs"]
-    unknown = {"verdict": "Unknown", "reason": "unverified", "ageMs": age}
     deadline = snapshot["freshnessDeadlineAt"]
     if (report["status"] != "fresh_snapshot" or report["taskStopRequested"]
             or snapshot["stopRequested"] or snapshot["firstFault"] is not None
             or deadline is None or deadline <= now
             or snapshot["runSequence"] is None or snapshot["generation"] is None):
-        return unknown
+        return None, "unverified"
     if evidence["state"] != "available":
-        return {**unknown, "reason": evidence["state"]}
+        return None, evidence["state"]
     if age is None or age >= INVENTORY_MAX_AGE_MS:
-        return {**unknown, "reason": "stale"}
+        return None, "stale"
     try:
-        data = _read_private(directory, "operator.json.availability", uid)
+        data = _read_private(directory, "operator.json." + suffix, uid)
         item = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object,
                           parse_constant=_reject_constant)
     except (OSError, ValueError, RecursionError):
-        return unknown
+        return None, "unverified"
     binding = ("version", "runSequence", "launchOrdinal", "generation",
                "startedAt", "sequence", "checkedAt")
-    if (type(item) is not dict or item.keys() != {*binding, "observedAt", "until", "reason"}
+    if (type(item) is not dict or item.keys() != {*binding, "observedAt", *fields}
             or any(type(item[k]) is not int or item[k] != snapshot[k] for k in binding)
-            or not _safe_integer(item["observedAt"]) or item["observedAt"] != now - age
-            or not _safe_integer(item["until"]) or type(item["reason"]) is not str):
+            or not _safe_integer(item["observedAt"]) or item["observedAt"] != now - age):
+        return None, "unverified"
+    return item, "unverified"
+
+
+def _usage_shape(directory, uid, snapshot, report, now):
+    unknown = {"checked": [], "codes": [], "counts": {}}
+    item, _ = _observation(directory, uid, snapshot, report, now, "usage-shape", unknown)
+    if item is None:
+        return unknown
+    counts = item["counts"]
+    if (type(counts) is not dict or not counts.keys() <= USAGE_CODES
+            or not all(_safe_integer(n) for n in counts.values())):
+        return unknown
+    for key, allowed in (("checked", {"claude", "codex"}), ("codes", counts)):
+        values = item[key]
+        if (type(values) is not list or len(values) > len(allowed)
+                or any(type(v) is not str or v not in allowed for v in values)
+                or len(values) != len(set(values))):
+            return unknown
+    if "invalid_header" in item["codes"] and (item["checked"] or len(item["codes"]) != 1):
+        return unknown
+    return {key: item[key] for key in unknown}
+
+
+def _team_availability(directory, uid, snapshot, report, now):
+    item, reason = _observation(directory, uid, snapshot, report, now, "availability", {"until", "reason"})
+    age = report["inventoryEvidence"]["ageMs"]
+    unknown = {"verdict": "Unknown", "reason": reason, "ageMs": age}
+    if item is None or not _safe_integer(item["until"]) or type(item["reason"]) is not str:
         return unknown
     if item["until"] <= now:
         return {**unknown, "reason": "stale"}
@@ -360,6 +394,7 @@ def check_writer(
     result["taskStopRequested"] = marker is not None and (
         snapshot["runSequence"] is None or marker["runSequence"] >= snapshot["runSequence"]
     )
+    result["usageShape"] = _usage_shape(health_directory, expected_uid, snapshot, result, now_ms)
     result["teamAvailability"] = _team_availability(
         health_directory, expected_uid, snapshot, result, now_ms)
     return result, (0 if result["status"] == "fresh_snapshot" else 1)
