@@ -33,11 +33,14 @@ test("a slow shared inventory cannot distinguish a blank from a timed-out slot",
     observedAt: 0,
     windows: [],
   };
-  const observe = (rows: readonly (typeof route)[], duration?: number) =>
-    teamAvailability(config, rows, empty, new Set(), now, now, duration);
+  const observe = (rows: readonly (typeof route)[], inventoryMs = Infinity) =>
+    teamAvailability(config, rows, empty, new Set(), now, { inventoryMs });
   assert.equal(observe([blank], 10)?.reason, "no_reading");
   assert.equal(observe([blank]), undefined);
-  assert.equal(observe([{ ...blank, connected: true }], 12_000), undefined);
+  assert.equal(observe([blank], 5000), undefined);
+  for (const ms of [10, 10_000, 12_000]) {
+    assert.equal(observe([{ ...blank, connected: true }], ms), undefined);
+  }
   assert.equal(observe([blank], 20_007), undefined);
   assert.equal(observe([blank, peer], 20_007)?.reason, "candidate");
   assert.equal(
@@ -51,7 +54,31 @@ const assess = (
   state: State,
   local: number,
   db: number
-) => teamAvailability(config, rows, state, new Set(), local, db, 10);
+) =>
+  teamAvailability(config, rows, state, new Set(), local, { databaseTime: db });
+
+test("a reset during journal reads and decoding invalidates the database observation", () => {
+  const databaseTime = now + 500;
+  const expiring = {
+    ...route,
+    windows: route.windows.map((w) => ({ ...w, resetAt: databaseTime + 150 })),
+  };
+  const observe = (databaseAgeMs: number) =>
+    teamAvailability(
+      config,
+      [expiring],
+      empty,
+      new Set(),
+      now + databaseAgeMs,
+      {
+        databaseTime,
+        databaseAgeMs,
+      }
+    );
+  assert.deepEqual(observe(100), { reason: "candidate", until: now + 150 });
+  assert.equal(observe(150), undefined);
+  assert.equal(observe(200), undefined);
+});
 
 test("a candidate must pass on both clocks and expires at the earlier deadline", () => {
   const cooling = {

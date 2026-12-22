@@ -71,16 +71,17 @@ const observeAt = (
       return { reason: "blocked", until: sampleDeadline };
     }
     if (!r.connected || !r.healthy || !r.windows.length) {
-      // Both a 12 s usage timeout and the 20 s inventory cutoff can leave
-      // blanks. Only a faster inventory rules out both sidecar deadlines.
-      if (!(inventoryMs >= 0 && inventoryMs < 12_000) || r.windows.length) {
-        return undefined;
-      }
-      const until =
-        r.observedAt === 0
-          ? sampleDeadline
-          : Math.min(sampleDeadline, readingDeadline(r, maxAgeMs, now));
-      return until > now ? { reason: "no_reading", until } : undefined;
+      // A connected blank can come from an already-running usage read.
+      // Even a disconnected blank can reflect the 5 s vault read deadline,
+      // earlier than the dial, TLS, usage and whole-inventory deadlines.
+      return !r.connected &&
+        !r.healthy &&
+        !r.windows.length &&
+        r.observedAt === 0 &&
+        inventoryMs >= 0 &&
+        inventoryMs < 5000
+        ? { reason: "no_reading", until: sampleDeadline }
+        : undefined;
     }
     const until = Math.min(sampleDeadline, readingDeadline(r, maxAgeMs, now));
     if (until <= now || !currentReadings(r, state)) {
@@ -120,8 +121,11 @@ export const teamAvailability = (
   stored: State,
   blocked: ReadonlySet<string>,
   now: number,
-  databaseTime = now,
-  inventoryMs = Number.POSITIVE_INFINITY
+  {
+    databaseTime = now,
+    databaseAgeMs = 0,
+    inventoryMs = Number.POSITIVE_INFINITY,
+  } = {}
 ): TeamAvailability | undefined => {
   const observe = (time: number) =>
     observeAt(config, routes, stored, blocked, time, inventoryMs);
@@ -137,10 +141,13 @@ export const teamAvailability = (
       if (!item || !other || item.reason !== other.reason) {
         return undefined;
       }
-      return {
-        reason: item.reason,
-        until: Math.min(item.until, now + (other.until - databaseTime)),
-      };
+      // The database timestamp was taken during the route query. Charge
+      // the entire round trip and subsequent work against its lifetime.
+      const until = Math.min(
+        item.until,
+        now - databaseAgeMs + (other.until - databaseTime)
+      );
+      return until > now ? { reason: item.reason, until } : undefined;
     }
   );
   return summarize(observations, now + Math.min(120_000, config.maxAgeMs));
