@@ -274,13 +274,16 @@ test.each([
 );
 
 test("a delayed timer cannot turn late evidence into a known answer", async () => {
+  let observed = false;
   const { socket, events } = await fixture({
     claim: async (_bearer, _signal, unsent) => {
       const late = Math.ceil(performance.now()) + 5001;
       vi.useFakeTimers({ toFake: ["performance"] });
       try {
         vi.advanceTimersByTime(late);
-        unsent?.();
+        assert.ok(unsent);
+        unsent();
+        observed = performance.now() >= late;
       } finally {
         vi.useRealTimers();
       }
@@ -291,6 +294,7 @@ test("a delayed timer cannot turn late evidence into a known answer", async () =
     status: 502,
     body: '{"error":"outcome_unknown"}',
   });
+  assert.equal(observed, true);
   assert.deepEqual(events, []);
 });
 
