@@ -119,6 +119,8 @@ test.each([
         assert.equal(answer?.status, 502);
       } else {
         assert.equal(bytes, 0);
+        // This proves that nothing was sent or charged. The recorded word is
+        // today's, not a requirement: a pause is an outage, not quota demand.
         assert.deepEqual(calls.slice(-2), ["never_dispatched", "denied"]);
         assert.equal(answer?.status, 503);
       }
