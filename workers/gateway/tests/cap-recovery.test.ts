@@ -30,11 +30,18 @@ const message = Schema.decodeUnknownSync(
 );
 const row = Schema.decodeUnknownSync(
   Schema.fromJsonString(
-    Schema.Struct({ pending: Schema.Array(Schema.Unknown) })
+    Schema.Struct({
+      pending: Schema.Array(
+        Schema.Struct({ charge: Schema.optionalKey(Schema.Unknown) })
+      ),
+    })
   )
 );
 
-const crash = async (state: MemoryState, committed: boolean) => {
+const crash = async (
+  state: MemoryState,
+  phase: "before pricing" | "before commit" | "after commit"
+) => {
   const child = fork(new URL("cap-crash-child.ts", import.meta.url), [], {
     execArgv: [],
     timeout: 12_000,
@@ -44,12 +51,19 @@ const crash = async (state: MemoryState, committed: boolean) => {
     const stopped = Promise.withResolvers<undefined>();
     child.on("message", (raw) => {
       const { functionId, payload } = message(raw);
-      const final =
-        functionId === "state::compare-and-set" &&
-        row(payload.value).pending.length === 0;
+      const pending =
+        functionId === "state::compare-and-set"
+          ? row(payload.value).pending
+          : undefined;
+      const stop =
+        phase === "before pricing"
+          ? pending?.[0]?.charge !== undefined
+          : pending?.length === 0;
       const result =
-        final && !committed ? undefined : state(functionId, payload);
-      if (final) {
+        stop && phase === "before commit"
+          ? undefined
+          : state(functionId, payload);
+      if (stop) {
         stopped.resolve(undefined);
         return;
       }
@@ -76,23 +90,52 @@ const post = async (port: number) => {
   await response.text();
   return response.status;
 };
-const cases = [false, true].map((committed) => ({
-  committed,
+const cases = (["before commit", "after commit"] as const).map((phase) => ({
+  phase,
   state: memoryState(),
 }));
+const unpriced = memoryState();
 beforeAll(async () => {
-  await Promise.all(
-    cases.map(async ({ state, committed }) => {
-      await crash(state, committed);
-    })
+  await Promise.all([
+    crash(unpriced, "before pricing"),
+    ...cases.map(async ({ state, phase }) => {
+      await crash(state, phase);
+    }),
+  ]);
+});
+
+test("a kill before pricing leaves a usable token allowance but closes a cost cap", async () => {
+  await withDoor(
+    unpriced,
+    async (port, _events, reached) => {
+      assert.equal(await post(port), 429);
+      assert.deepEqual(reached, []);
+      assert.partialDeepStrictEqual(await read(unpriced), {
+        pending: 0,
+        estimated: {
+          requests: 1,
+          tokens: 9,
+          costUsd: null,
+          byReason: { unknown_price: 1 },
+        },
+      });
+    },
+    [{ ...cap, costUsd: 1 }]
+  );
+  await withDoor(
+    unpriced,
+    async (port) => {
+      assert.equal(await post(port), 200);
+    },
+    [cap]
   );
 });
 
 test.each(cases)(
-  "restart accounts for a killed final write once (already committed: $committed)",
-  async ({ state, committed }) => {
+  "restart counts a turn once after a hard kill $phase",
+  async ({ state, phase }) => {
     const before = await read(state);
-    assert.equal(before.pending, committed ? 0 : 1);
+    assert.equal(before.pending, phase === "after commit" ? 0 : 1);
     await withDoor(
       state,
       async (port) => {

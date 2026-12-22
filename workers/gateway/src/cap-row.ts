@@ -56,60 +56,51 @@ export const read = (key: string) =>
     return { row, save };
   });
 
-// A restart and a normal finish consume the same marker. A lost reply can
-// leave either the marker or the updated tally, never both for one turn.
-const consume = (row: typeof Row.Type, id?: string) => {
+// The Gateway is the sole owner of these keys. A marker outside the live
+// set is either from a previous process or a turn whose final write failed.
+export const recover = (row: typeof Row.Type, live: ReadonlySet<string>) => {
   let { tally } = row;
   const pending = [];
   for (const marker of row.pending) {
-    if (id === undefined || marker.id === id) {
-      tally = addTurn(tally, marker.charge ?? unknownCharge);
-    } else {
+    if (live.has(marker.id)) {
       pending.push(marker);
+    } else {
+      tally = addTurn(tally, marker.charge ?? unknownCharge);
     }
   }
   return { day: row.day, pending, tally };
 };
 
-export const recover = (key: string, day: string) =>
-  Effect.gen(function* recoverPending() {
-    const { row, save } = yield* read(key);
-    if (row === undefined || row.day < day) {
-      return false;
-    }
-    if (row.day > day) {
-      return yield* Effect.fail(unavailable);
-    }
-    if (row.pending.length > 0) {
-      yield* save(consume(row));
-    }
-    return true;
-  });
+export type MarkerUpdate =
+  | { save: SavedCharge }
+  | { commit: SavedCharge }
+  | "release";
 
 export const updateMarker = (
   key: string,
   day: string,
   id: string,
-  action: SavedCharge | "commit" | "release"
+  action: MarkerUpdate
 ) =>
   Effect.gen(function* update() {
     const { row, save } = yield* read(key);
     if (row?.day !== day || !row.pending.some((marker) => marker.id === id)) {
       return yield* Effect.fail(unavailable);
     }
-    if (action === "commit") {
-      yield* save(consume(row, id));
-    } else if (action === "release") {
-      yield* save({
-        ...row,
-        pending: row.pending.filter((marker) => marker.id !== id),
-      });
-    } else {
+    if (action !== "release" && "save" in action) {
       yield* save({
         ...row,
         pending: row.pending.map((marker) =>
-          marker.id === id ? { ...marker, charge: action } : marker
+          marker.id === id ? { ...marker, charge: action.save } : marker
         ),
       });
+      return;
     }
+    // Always use the final reading, even if saving it on the marker failed.
+    yield* save({
+      day,
+      pending: row.pending.filter((marker) => marker.id !== id),
+      tally:
+        action === "release" ? row.tally : addTurn(row.tally, action.commit),
+    });
   });
