@@ -88,38 +88,64 @@ test("a local error labelled serialization at handoff cannot prove rejection", a
   );
 });
 
-test("cancellation during rejected COMMIT cleanup cannot return a refusal", async () => {
-  let armed = false;
-  const cancel = new AbortController();
-  const db = postgresWithLoss((response) => {
-    if (armed && response.includes("ROLLBACK\0")) {
-      armed = false;
-      cancel.abort();
+test.each(["COMMIT", "ROLLBACK"] as const)(
+  "cancelling during the %s reply withholds both success and refusal",
+  async (command) => {
+    let armed = false;
+    const cancel = new AbortController();
+    const db = postgresWithLoss((response) => {
+      if (armed && response.includes(`${command}\0`)) {
+        armed = false;
+        cancel.abort();
+      }
+      return false;
+    });
+    const result = await Effect.runPromise(
+      Effect.gen(function* cancelDuringReply() {
+        const { directory, session } = yield* prepared;
+        const before = yield* snapshot;
+        if (command === "ROLLBACK") {
+          yield* rejectAtCommit("23514");
+        }
+        const run = Effect.runPromiseExitWith(
+          yield* Effect.context<SqlClient.SqlClient>()
+        );
+        // The in-memory wire can run synchronously. Effect installs the abort
+        // listener after the first suspension, before calling onFiberStart.
+        const ready = Promise.withResolvers<undefined>();
+        const write = Effect.promise(async () => ready.promise).pipe(
+          Effect.andThen(directory.transact((tx) => logout(tx, session)))
+        );
+        armed = true;
+        const exit = yield* Effect.promise(
+          async () =>
+            await run(write, {
+              signal: cancel.signal,
+              onFiberStart: () => {
+                ready.resolve(undefined);
+              },
+            })
+        );
+        return {
+          interrupted: Exit.hasInterrupts(exit),
+          before,
+          after: yield* snapshot,
+        };
+      }).pipe(Effect.provide(db), privateSql)
+    );
+    assert.ok(cancel.signal.aborted);
+    assert.ok(result.interrupted);
+    if (command === "ROLLBACK") {
+      assert.deepEqual(result.after, result.before);
+    } else {
+      assert.notEqual(result.after.document, result.before.document);
+      assert.deepEqual(result.after.audit, [
+        ...result.before.audit,
+        { action: "logout" },
+      ]);
     }
-    return false;
-  });
-  await Effect.runPromise(
-    Effect.gen(function* cleanup() {
-      const { directory, session } = yield* prepared;
-      const before = yield* snapshot;
-      yield* rejectAtCommit("23514");
-      const run = Effect.runPromiseExitWith(
-        yield* Effect.context<SqlClient.SqlClient>()
-      );
-      armed = true;
-      const exit = yield* Effect.promise(
-        async () =>
-          await run(
-            directory.transact((tx) => logout(tx, session)),
-            { signal: cancel.signal }
-          )
-      );
-      assert.ok(cancel.signal.aborted);
-      assert.ok(Exit.hasInterrupts(exit));
-      assert.deepEqual(yield* snapshot, before);
-    }).pipe(Effect.provide(db), privateSql)
-  );
-});
+  }
+);
 
 test("a lost ROLLBACK response combined with an audit rejection stays unknown", async () => {
   let armed = false;
@@ -168,39 +194,5 @@ test("a ROLLBACK command tag at COMMIT proves the transaction aborted", async ()
       assert.equal(failure.code, "unavailable");
       assert.deepEqual(yield* snapshot, before);
     }).pipe(Effect.provide(postgres), privateSql)
-  );
-});
-
-test("cancellation while COMMIT is returning withholds the result even if the write landed", async () => {
-  const cancel = new AbortController();
-  let armed = false;
-  const db = postgresWithLoss((response) => {
-    if (armed && response.includes("COMMIT\0")) {
-      armed = false;
-      cancel.abort();
-    }
-    return false;
-  });
-  await Effect.runPromise(
-    Effect.gen(function* cancelCommit() {
-      const { directory, session, sql } = yield* prepared;
-      const run = Effect.runPromiseExitWith(
-        yield* Effect.context<SqlClient.SqlClient>()
-      );
-      armed = true;
-      const exit = yield* Effect.promise(
-        async () =>
-          await run(
-            directory.transact((tx) => logout(tx, session)),
-            { signal: cancel.signal }
-          )
-      );
-      assert.ok(cancel.signal.aborted);
-      assert.ok(Exit.hasInterrupts(exit));
-      assert.deepEqual(
-        yield* sql`SELECT action FROM access_audit WHERE action='logout'`,
-        [{ action: "logout" }]
-      );
-    }).pipe(Effect.provide(db), privateSql)
   );
 });
