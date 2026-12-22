@@ -20,11 +20,9 @@ def command(project):
     return ["nsenter", "--target", str(pid), "--net", "node", Path(__file__).with_suffix(".mjs")]
 
 
-def history(host, release, task, cluster):
-    policy = json.loads((task / "watch-watch.json").read_bytes())["policy"]
-    assert policy["prices"] == [] and policy["zone"] == "UTC"
-    after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at),
-                                    since=(task / "ready").stat().st_mtime_ns // 1_000_000)
+def wait_for_tick(task, after):
+    # Quota sampling starts at second zero. Planning status only exists
+    # after this generation of Watch publishes its own heartbeat.
     heartbeat = task / "watch-health/watch.json"
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
@@ -35,6 +33,14 @@ def history(host, release, task, cluster):
         time.sleep(0.5)
     else:
         raise TimeoutError("No Watch tick after the verified captures")
+
+
+def history(host, release, task, cluster):
+    policy = json.loads((task / "watch-watch.json").read_bytes())["policy"]
+    assert policy["prices"] == [] and policy["zone"] == "UTC"
+    after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at),
+                                    since=(task / "ready").stat().st_mtime_ns // 1_000_000)
+    wait_for_tick(task, after)
     assert cluster.admin("""
         SELECT (SELECT verified FROM pool_watch.access_enrollment_status)
           AND EXISTS (SELECT FROM pool_watch.access_enrollment WHERE enrolled > 0)

@@ -75,6 +75,7 @@ def panels(task, project, token, release, mode):
     ready = (task / "ready").stat().st_mtime_ns // 1_000_000
     at = gateway.sample(release, task, ready)
     database.check_routes(task, at)
+    inside_panels.wait_for_tick(task, at)
     print("Dashboard", mode, "generation", token)
     inside_panels.reads(project, mode)
     assert int((task / "ready").read_text()) == token and inside.snapshot(token)["available"]
