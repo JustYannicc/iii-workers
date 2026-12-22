@@ -185,7 +185,7 @@ The worker puts a page into iii's console, **Models**, the way a stock worker do
 
 On a personal Gateway, **Weekly quota remaining** shows the average share of the week left across serving accounts, with each account counting equally. Green means above the reserve, orange means at or below it, and red means empty. Weekly readings alone cannot say how many more accounts are needed, so the needle stops at the edge of red. A grey dial has no complete reading.
 
-Choose **Details → Change** or open **Gateway → Capacity forecast → Weekly reserve (%)**. The default is 10%, including on an older account list that omits `weeklyReservePercent`. Choose a whole percentage from 0 to 90. Zero removes the orange band. This setting also controls the weekly **Running low** warning and leaves routing weights alone. A projected run-out or blocked accounts can still trigger a warning when the weekly share is green.
+Choose **Details → Change** or open **Gateway → Capacity forecast → Weekly reserve (%)**. The default is 10%, including on an older account list that omits `weeklyReservePercent`. Choose a whole percentage from 0 to 90. Zero removes the orange band and reserve mark. This setting also controls the weekly **Running low** warning and leaves routing weights alone. A projected run-out or blocked accounts can still trigger a warning when the weekly share is green.
 
 Each section of the orange and green arc represents one account. The reserve boundary can split a section. Above 24 accounts the dial groups them by five, increasing the group size by five for every 120 accounts. **Details** gives the exact count and the oldest reading time.
 
