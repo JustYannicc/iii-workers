@@ -121,7 +121,7 @@ def issuer(host: Path, ca: Path, access_dsn: str):
                 if time.monotonic() >= deadline:
                     raise RuntimeError("synthetic issuer did not become ready") from None
                 time.sleep(0.1)
-        yield lambda project, images: _check(probe_dir, project, images, scim)
+        yield lambda project, images, **opts: _check(probe_dir, project, images, scim, **opts)
     finally:
         if process.poll() is None:
             process.terminate()
@@ -132,13 +132,13 @@ def issuer(host: Path, ca: Path, access_dsn: str):
                 process.wait(timeout=2)
 
 
-def _check(probe_dir: Path, project: str, images: dict[str, str], scim: str) -> None:
+def _check(probe_dir: Path, project: str, images: dict[str, str], scim: str, *, directory_only=False) -> None:
     engine = _gateway(project)
     image = images.get("gateway")
     if not isinstance(image, str) or "@sha256:" not in image:
         raise ValueError("Gateway image must be pinned by digest")
     config = probe_dir / "input.json"
-    config.write_text(json.dumps({"scim": scim}, separators=(",", ":")))
+    config.write_text(json.dumps({"scim": scim, "directoryOnly": directory_only}, separators=(",", ":")))
     config.chmod(0o444)
     result = _run(["docker", "run", "--rm", "--pull", "never", "--read-only", "--cap-drop", "ALL", "--security-opt",
           "no-new-privileges:true", "--network", f"container:{engine}", "--user", "10003:10004",
@@ -146,5 +146,6 @@ def _check(probe_dir: Path, project: str, images: dict[str, str], scim: str) -> 
           "--mount", f"type=bind,source={probe_dir},target=/proof,readonly", "--env",
           "NODE_EXTRA_CA_CERTS=/proof/ca.crt", "--entrypoint", "node", image,
           "/proof/client.mjs", "/proof/input.json"])
-    if result != "MANAGED_ROUTE_PROOF_PASS identity administrator socket":
+    expected = "Directory ready" if directory_only else "MANAGED_ROUTE_PROOF_PASS identity administrator socket"
+    if result != expected:
         raise RuntimeError("managed route client did not return its fixed success marker")
