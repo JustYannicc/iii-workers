@@ -8,7 +8,9 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { beforeEach, test, vi } from "vitest";
 
+import type { accountAttempt } from "../../src/contracts.ts";
 import {
+  attemptEnded,
   canSignInHereFn,
   leaveOutServices,
   signInEnded,
@@ -84,12 +86,23 @@ const boxes = () =>
       : [];
   });
 
+/** What connect says now: how the attempt stands, and where the next sign-in would go. */
+interface Told {
+  attempt: typeof accountAttempt.output.Type;
+  callback: string;
+  client: string;
+}
+
 /**
  * The page over a Connect whose sign-ins open in iii's browser, so what each asks for is a call
  * the test can read. The tab of a person's own is provider-tab.test.ts's.
  */
 const mount = async (accounts: readonly Account[] = []) => {
-  const now = { callback, client: "Google" };
+  const now: Told = {
+    attempt: { service: "gmail", state: "waiting" },
+    callback,
+    client: "Google",
+  };
   const inPanel: (typeof signInHereFn.input.Type)[] = [];
   const reviewed: (readonly string[] | undefined)[] = [];
   const other = answers([]);
@@ -105,7 +118,7 @@ const mount = async (accounts: readonly Account[] = []) => {
         return { services: SERVICES };
       }
       case "connect::accounts::attempt": {
-        return { service: "gmail", state: "waiting" };
+        return now.attempt;
       }
       case canSignInHereFn.id: {
         return { ready: true };
@@ -146,6 +159,17 @@ const mount = async (accounts: readonly Account[] = []) => {
   const page = await mountConnections(client, { panels: true });
   return {
     ...page,
+    /** Connect's word that the sign-in's tab came back: the page asks at once how it ended. */
+    cameBack: async (reason: string) => {
+      now.attempt = {
+        reason: { key: reason, text: "It failed." },
+        service: "gmail",
+        state: "failed",
+      };
+      await act(async () => {
+        await client.fire(attemptEnded.id, { attempt: "one-attempt" });
+      });
+    },
     /** Connect's word that the sign-in in the panel ended without connecting. */
     ended: async (outcome: "declined" | "failed", notCompleted = false) => {
       await act(async () => {
@@ -470,4 +494,40 @@ test("the choice of one account leaves another's waiting sign-in alone", async (
     );
   });
   assert.match(page.container.textContent, /likely reason/u);
+});
+
+test("a refusal is offered with less when the page learns of it before the panel's ending", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.settled(callback);
+  await page.submit();
+  await page.shows(/Finish in the/u);
+  // Connect says the attempt ended first; its row then waits for nothing any more.
+  await page.cameBack("sign-in.not-completed");
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.doesNotMatch(page.container.textContent, /Finish in the/u);
+  });
+  assert.match(page.container.textContent, /likely reason is Google Admin/u);
+  await page.ended("failed", true);
+  assert.match(page.container.textContent, /likely reason is Google Admin/u);
+});
+
+test("an ending of connect's own is no refusal in that order either", async () => {
+  const page = await mount();
+  await page.press("Connect Google");
+  await page.settled(callback);
+  await page.submit();
+  await page.shows(/likely reason/u);
+  await page.cameBack("sign-in.already-connected");
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.doesNotMatch(page.container.textContent, /likely reason/u);
+  });
+  await page.ended("failed");
+  assert.doesNotMatch(page.container.textContent, /likely reason/u);
 });
