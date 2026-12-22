@@ -75,6 +75,7 @@ it("does not deliver an ambiguous key or reference", async () => {
   badLength.headers.set("content-length", String(value.length + 1));
   const failures = [
     badLength,
+    new Response(null, { status: 404, headers: { "content-length": "0" } }),
     raw(value, 201),
     raw(value, 200, "text/plain"),
     raw(value.replace("{", '{"key":"duplicate",')),

@@ -1,6 +1,11 @@
 import { Schema } from "effect";
 
-import { NoticeError, managedBytes, request } from "./gateway-http.ts";
+import {
+  NoticeError,
+  boundedBytes,
+  managedBytes,
+  request,
+} from "./gateway-http.ts";
 import type { Runtime } from "./gateway-http.ts";
 
 const paths = {
@@ -134,6 +139,18 @@ const confirmed = (route: Route, bytes: Buffer) => {
     : undefined;
 };
 
+// A disabled administrator sign-in route has no JSON body or media type.
+const emptyReply = async (response: Response) => {
+  const empty =
+    response.body === null ||
+    (await boundedBytes(response, 0).catch(() => null)) !== null;
+  return (
+    empty &&
+    response.headers.get("content-length") === "0" &&
+    !response.headers.has("content-type")
+  );
+};
+
 export const credentialWrite = async (
   rt: Runtime,
   origin: string,
@@ -160,13 +177,18 @@ export const credentialWrite = async (
     await response.body?.cancel().catch(() => null);
     throw uncertain(route, `Gateway error (HTTP ${status}).`);
   }
+  const timely = () =>
+    !response.redirected && !signal.aborted && performance.now() < until;
+  if (route === "complete" && status === 404) {
+    if ((await emptyReply(response)) && timely()) {
+      throw new NoticeError(
+        "Administrator sign-in route unavailable (HTTP 404). No administrator session was issued by this attempt. Never resubmit the code. Check the origin and Access configuration."
+      );
+    }
+    throw uncertain(route);
+  }
   const bytes = await managedBytes(response, 16_384).catch(() => null);
-  if (
-    !bytes ||
-    response.redirected ||
-    signal.aborted ||
-    performance.now() >= until
-  ) {
+  if (!bytes || !timely()) {
     throw uncertain(route);
   }
   if (status === 200) {
@@ -176,7 +198,7 @@ export const credentialWrite = async (
     } catch {
       throw uncertain(route);
     }
-    if (!result || signal.aborted || performance.now() >= until) {
+    if (!result || !timely()) {
       throw uncertain(route);
     }
     return result;
@@ -184,7 +206,7 @@ export const credentialWrite = async (
   const pair = refusals[route].find(
     ([expected, error]) => status === expected && matches(bytes, { error })
   );
-  if (!pair || signal.aborted || performance.now() >= until) {
+  if (!pair || !timely()) {
     throw uncertain(route);
   }
   const [, code] = pair;
