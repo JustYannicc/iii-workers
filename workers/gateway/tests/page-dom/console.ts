@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 
+import type { InputProps } from "@iii-dev/console-ui";
+import { createElement } from "react";
+
 // Controls supplied by the console import map in a real tab.
 export {
   Badge,
@@ -10,7 +13,13 @@ export {
 export const PageShell = "section";
 export const PageHeader = () => null;
 export const PageMain = "main";
-export const Input = "input";
+export const Input = ({ onChange, ...props }: InputProps) =>
+  createElement("input", {
+    ...props,
+    onChange: (event) => {
+      onChange(event.currentTarget.value);
+    },
+  });
 export const Card = "section";
 export const Button = "button";
 export const StatusDot = "span";

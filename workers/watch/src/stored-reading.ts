@@ -81,7 +81,7 @@ const excess = (accounts: number, windows: number, count: number) => {
   return null;
 };
 
-export const observations = (sample: typeof RecordedMinute.Type) => {
+const observations = (sample: typeof RecordedMinute.Type) => {
   const pattern = patternOf(sample);
   return (
     pattern ?? {

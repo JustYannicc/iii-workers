@@ -5,10 +5,10 @@ import * as Schema from "effect/Schema";
 import { ForecastAdditionLimit } from "health-contract/forecast-view";
 import { GaugeRow, gaugeViewSchema } from "health-contract/gauges";
 import { ReceivedStatusView } from "health-contract/view";
-import { CallFailed } from "iii-effect/contract";
 
 import { teamUsage } from "../../../src/contracts.ts";
 import {
+  ForecastRetry,
   GaugeRetry,
   teamClaudeWeeks,
   TeamNotConfigured,
@@ -149,9 +149,7 @@ export const forecastFor = Atom.family((added: number) =>
       if (failure instanceof ForecastAdditionLimit) {
         return { maxAdded: failure.maxAdded };
       }
-      return failure instanceof CallFailed && failure.code === "ForecastBusy"
-        ? "busy"
-        : undefined;
+      return failure instanceof ForecastRetry ? failure.reason : undefined;
     }
   )
 );
