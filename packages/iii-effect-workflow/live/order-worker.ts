@@ -126,10 +126,10 @@ const journal = implement(functions.journal, ({ executionId }) =>
       tables.clocks,
       slots.clock(executionId, "cool-off")
     );
-    return {
-      approved: Option.isSome(approval),
-      ...(Option.isSome(clock) ? { wakeUp: clock.value.wakeUp } : {}),
-    };
+    const approved = Option.isSome(approval);
+    return Option.isSome(clock)
+      ? { approved, wakeUp: clock.value.wakeUp }
+      : { approved };
   }).pipe(Effect.orDie)
 );
 
