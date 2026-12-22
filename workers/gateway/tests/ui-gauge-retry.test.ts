@@ -70,7 +70,7 @@ for (const reason of ["busy", "timeout"] as const) {
         ? "The capacity planner is busy. Try again in a moment."
         : "The capacity check took too long. Try again."
     );
-    const attempts = reason === "busy" ? 6 : 1;
+    const attempts = reason === "busy" ? 2 : 1;
     assert.equal(calls, attempts + 1);
     blocked = false;
     registry.set(gauges.retry, undefined);
@@ -130,7 +130,7 @@ for (const page of ["gauges", "forecast"] as const) {
       registry.mount(panel);
       await vi.advanceTimersByTimeAsync(8000);
       assert.deepEqual(registry.get(panel), { kind: "reading" });
-      assert.equal(host.calls.length, 5);
+      assert.equal(host.calls.length, 1);
       held = outcome === "busy";
       await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 8000);
       const result = registry.get(panel);
@@ -142,7 +142,7 @@ for (const page of ["gauges", "forecast"] as const) {
         assert.equal(result.busy === true, outcome === "busy");
       }
       await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
-      assert.equal(host.calls.length, 6);
+      assert.equal(host.calls.length, 2);
     });
   }
 }

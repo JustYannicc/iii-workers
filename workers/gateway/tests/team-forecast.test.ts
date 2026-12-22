@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { forecast } from "health-contract/forecast";
-import { quotaReasons } from "health-contract/forecast-view";
+import {
+  ForecastAdditionLimit,
+  quotaReasons,
+} from "health-contract/forecast-view";
 import { call, CallFailed, eventText, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
@@ -65,10 +68,15 @@ const world = (
   read: ReadForecast<never> = ({ teamSizes }) =>
     Effect.succeed(projection(teamSizes)),
   override?: Answer,
-  events: WideEvent[] = []
+  events: WideEvent[] = [],
+  maximum?: 8 | 20
 ) => {
   const asked: string[] = [];
-  const layer = serve(teamForecastLive, forecastLive(read)).pipe(
+  const size = maximum === undefined ? undefined : Effect.succeed(maximum);
+  const layer = serve(
+    teamForecastLive,
+    forecastLive(read, undefined, undefined, size)
+  ).pipe(
     Layer.provide(pool),
     Layer.provideMerge(
       testLayer({
@@ -89,6 +97,17 @@ const world = (
   );
   return { asked, layer };
 };
+
+test("the app receives the current maximum on a read and on a rejected addition", async () => {
+  const { layer } = world(configured, undefined, undefined, [], 8);
+  const ask = (n: number) =>
+    call(teamForecast, { teamSizes: [n] }).pipe(Effect.provide(layer));
+  const answer = await Effect.runPromise(ask(8));
+  assert.equal(answer.maxAdded, 8);
+  const failure = await Effect.runPromise(Effect.flip(ask(9)));
+  assert.ok(failure instanceof ForecastAdditionLimit);
+  assert.equal(failure.maxAdded, 8);
+});
 
 test("only the gateway page reads the forecast", () => {
   assert.equal(teamForecast.id, "gateway::team::forecast");

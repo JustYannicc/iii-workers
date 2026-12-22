@@ -4,6 +4,16 @@
 // can reach iii see it, and all of them are administrators.
 import * as Schema from "effect/Schema";
 
+export const AdditionLimit = Schema.Literals([8, 20]);
+export const maxStageSize = 1000;
+export class ForecastAdditionLimit extends Schema.TaggedError<ForecastAdditionLimit>()(
+  "ForecastAdditionLimit",
+  {
+    maxAdded: AdditionLimit,
+    message: Schema.Literal("The addition exceeds this pool's forecast limit"),
+  }
+) {}
+
 const amount = Schema.NullOr(Schema.Finite);
 const time = Schema.NullOr(Schema.Int);
 
@@ -13,7 +23,7 @@ const time = Schema.NullOr(Schema.Int);
  */
 export const ForecastInput = Schema.Struct({
   teamSizes: Schema.Array(
-    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxStageSize }))
   ).check(
     Schema.isMaxLength(8),
     // Fixed words: a refusal never repeats the sizes it refused.
@@ -95,6 +105,9 @@ export const LearningSince = Schema.Int.check(
 
 /** Stage one is current enrolment; each later stage adds the next asked number of people. */
 export const ForecastView = Schema.Struct({
+  maxAdded: Schema.optionalKey(
+    Schema.Union([AdditionLimit, Schema.Literal(maxStageSize)])
+  ),
   enrollment: Schema.optionalKey(EnrollmentHold),
   learningSince: Schema.optionalKey(LearningSince),
   asOf: time,

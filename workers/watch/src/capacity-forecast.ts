@@ -10,8 +10,12 @@ import {
   ForecastRefused,
   ForecastUnavailable,
 } from "health-contract/forecast";
-import { ForecastReason } from "health-contract/forecast-view";
-import type { Forecast } from "health-contract/forecast-view";
+import {
+  ForecastAdditionLimit,
+  ForecastReason,
+  maxStageSize,
+} from "health-contract/forecast-view";
+import type { AdditionLimit, Forecast } from "health-contract/forecast-view";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
 
 import type { WatchUnavailable } from "./failure.ts";
@@ -98,7 +102,10 @@ const record = (outcome: "ok" | "refused" | "busy" | "unavailable") =>
   });
 
 const outcomeOf = (failure: { readonly _tag: string }) => {
-  if (failure._tag === "ForecastRefused") {
+  if (
+    failure._tag === "ForecastRefused" ||
+    failure._tag === "ForecastAdditionLimit"
+  ) {
     return "refused";
   }
   return failure._tag === "ForecastBusy" ? "busy" : "unavailable";
@@ -106,19 +113,35 @@ const outcomeOf = (failure: { readonly _tag: string }) => {
 
 // The wide event carries only the outcome: never the sizes asked, the
 // answer or a failure's words.
-export const forecastLive = <R = never>(
+export const forecastLive = <R = never, Size = never>(
   read: ReadForecast<R> | undefined,
   deadline: Duration.Input = DEADLINE,
-  slot = readSlot()
+  slot = readSlot(),
+  size?: Effect.Effect<
+    typeof AdditionLimit.Type | undefined,
+    WatchUnavailable,
+    Size
+  >
 ) => {
   const once = (teamSizes: readonly number[]) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
         return yield* unavailable();
       }
-      return yield* slot.page(
+      const maxAdded = size
+        ? yield* size.pipe(Effect.mapError(unavailable))
+        : undefined;
+      if (
+        maxAdded !== undefined &&
+        teamSizes.reduce((total, added) => total + added, 0) > maxAdded
+      ) {
+        return yield* new ForecastAdditionLimit({
+          maxAdded,
+          message: "The addition exceeds this pool's forecast limit",
+        });
+      }
+      const answer = yield* slot.page(
         Effect.suspend(() => read({ teamSizes })).pipe(
-          Effect.timeout(deadline),
           Effect.flatMap(published),
           Effect.mapError(unavailable)
         ),
@@ -126,6 +149,9 @@ export const forecastLive = <R = never>(
           message: "A capacity forecast is already being read",
         })
       );
+      return size
+        ? ({ ...answer, maxAdded: maxAdded ?? maxStageSize } satisfies Forecast)
+        : answer;
     });
   return implement(forecast, ({ teamSizes }) =>
     Effect.gen(function* readForPage() {
@@ -135,7 +161,12 @@ export const forecastLive = <R = never>(
           message: "watch::forecast answers the gateway only",
         });
       }
-      return yield* once(teamSizes);
+      return yield* once(teamSizes).pipe(
+        Effect.timeoutOrElse({
+          duration: deadline,
+          orElse: () => Effect.fail(unavailable()),
+        })
+      );
     }).pipe(
       // Translate before iii-effect records the failure in the wide event.
       Effect.catchDefect(() => Effect.fail(unavailable())),

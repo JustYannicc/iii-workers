@@ -24,6 +24,7 @@ import {
   initialize as initializeCollector,
 } from "../src/collector.ts";
 import { forecast, gauges } from "../src/contracts.ts";
+import { readForecastLimit } from "../src/forecast-size.ts";
 import { gaugeThread, planLimits, threadRead } from "../src/forecast-thread.ts";
 import type { ForecastData } from "../src/forecast-thread.ts";
 import { gaugesLive } from "../src/gauges.ts";
@@ -53,12 +54,14 @@ const reader = connect("forecast_reader", readerSecret);
 
 const minute = 60_000;
 const week = 604_800_000;
-const monday = 4 * 86_400_000;
 const now = Date.now();
+// Even a run across UTC midnight stays well clear of the weekly reset.
+const dayMs = 86_400_000;
+const anchor = Math.floor(now / dayMs) * dayMs - 2 * dayMs;
+const weekStartsOn = new Date(anchor).getUTCDay();
 // Readings run up to the minute the seeding reaches, so the last is fresh.
 const latest = () => Math.floor(Date.now() / minute) * minute;
-const start =
-  Math.floor((now - 36 * 86_400_000 - monday) / week) * week + monday;
+const start = anchor - 5 * week;
 const tables = [
   "watch_policy",
   "watch_alias_scope",
@@ -98,7 +101,7 @@ const seedTables = Effect.gen(function* seedTables() {
     otherMonthlyUsd: 0,
     prices: [],
     zone: "UTC",
-    weekStartsOn: 1,
+    weekStartsOn,
   };
   yield* initializeCollector;
   yield* setup({ policy, token, delivery: null, healthFile: "unused" });
@@ -114,7 +117,7 @@ const appendHistory = Effect.gen(function* appendHistory() {
   const samples: { at: number; payload: string; proof: string }[] = [];
   while (nextReading <= latest()) {
     const at = nextReading;
-    const weekStart = Math.floor((at - monday) / week) * week + monday;
+    const weekStart = Math.floor((at - anchor) / week) * week + anchor;
     const routes = providers.flatMap(({ provider, rate }) =>
       accounts.map((account) => {
         const key = `${provider}/${account}`;
@@ -186,7 +189,7 @@ const seedHistory = Effect.gen(function* seedHistory() {
     failureRate: 0.05,
     annualLimit: null,
     otherMonthlyUsd: 0,
-    weekStartsOn: 1,
+    weekStartsOn,
     zone: "UTC",
     prices: providers.map(({ provider }) => ({
       provider,
@@ -237,7 +240,10 @@ const asGateway = (
           via === "thread"
             ? threadRead(readerUrl, spawn)
             : (input) =>
-                readProject(input).pipe(Effect.provide(Layer.orDie(reader)))
+                readProject(input).pipe(Effect.provide(Layer.orDie(reader))),
+          undefined,
+          undefined,
+          readForecastLimit.pipe(Effect.provide(Layer.orDie(reader)))
         )
       ).pipe(
         Layer.provideMerge(
@@ -250,7 +256,7 @@ const asGateway = (
 const expected = (teamSizes: readonly number[]) =>
   readProject({ teamSizes }).pipe(
     Effect.flatMap(published),
-    Effect.map((value) => JSON.stringify(value)),
+    Effect.map((value) => JSON.stringify({ maxAdded: 20, ...value })),
     Effect.provide(owner)
   );
 
@@ -260,7 +266,8 @@ const sameAsPlanner = (teamSizes: readonly number[]) =>
   Effect.gen(function* compare() {
     const before = yield* expected(teamSizes);
     const value = yield* asGateway(teamSizes);
-    const answer = JSON.stringify(value);
+    const { maxAdded, ...projection } = value;
+    const answer = JSON.stringify({ maxAdded, ...projection });
     const after = yield* expected(teamSizes);
     assert.ok(answer === before || answer === after);
     return value;
