@@ -7,12 +7,14 @@ import {
   createMessage,
   ending,
   interrupt,
+  interruptHttpTurn,
   interrupted,
   rejected,
   relay,
   warmup,
 } from "./responses-peer.ts";
 import { sockets } from "./socket-fixture.ts";
+import { twoInterrupts } from "./socket-sequences.ts";
 
 const refusal = (status: number, responseId?: string) =>
   JSON.stringify({
@@ -122,3 +124,67 @@ test.for(["completed", "overloaded"])(
     assert.equal(facts.at(-1)?.tokens?.total, 55);
   }
 );
+
+test.for([400, 429, 503, "competing"] as const)(
+  "an HTTP interrupt echo leaves later %s refusals attributable",
+  async (status, ctx) => {
+    const { open, facts } = await sockets(ctx);
+    const pair = await open();
+    await (status === "competing" ? twoInterrupts : interruptHttpTurn)(pair);
+    const { client, upstream } = pair;
+    await relay(client, upstream, warmup);
+    await relay(
+      upstream,
+      client,
+      refusal(status === "competing" ? 400 : status)
+    );
+    await relay(client, upstream, createMessage("retry"));
+    await relay(
+      upstream,
+      client,
+      '{"type":"response.completed","response":{"id":"total","usage":{"total_tokens":55}}}'
+    );
+    assert.equal(facts.at(-1)?.requestAttribution, "unknown");
+    assert.equal(facts.at(-1)?.tokens?.total, 55);
+    await relay(
+      upstream,
+      client,
+      ending(status === "competing" ? "http-first" : "http", 8, 3)
+    );
+    assert.equal(facts.at(-1)?.tokens?.input, 8);
+  }
+);
+
+test("an interrupt sent just before completion expires when another generation starts", async (ctx) => {
+  const { open, facts } = await sockets(ctx);
+  const { client, upstream } = await open();
+  await relay(client, upstream, createMessage("first"));
+  await relay(upstream, client, created("r1"));
+  await relay(client, upstream, interrupt("r1"));
+  await relay(upstream, client, ending("r1", 2, 1));
+  await relay(client, upstream, createMessage("next"));
+  await relay(upstream, client, ending("next", 4, 1));
+  await relay(client, upstream, warmup);
+  await relay(upstream, client, refusal(400));
+  await relay(client, upstream, createMessage("retry"));
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.completed","response":{"id":"total","usage":{"total_tokens":55}}}'
+  );
+  assert.equal(facts.at(-1)?.requestAttribution, "unknown");
+  assert.equal(facts.at(-1)?.tokens?.total, 55);
+});
+
+test("an unrelated interruption cannot retire an active generation as an error source", async (ctx) => {
+  const { open, preparations } = await sockets(ctx);
+  const { client, upstream } = await open();
+  await relay(client, upstream, createMessage("first"));
+  await relay(upstream, client, created("r1"));
+  await relay(client, upstream, interrupt("bad"));
+  await relay(upstream, client, interrupted("other"));
+  await relay(client, upstream, warmup);
+  await relay(upstream, client, refusal(429));
+  await relay(upstream, client, ending("native", 7, 0));
+  assert.equal(preparations[0]?.tokens?.input, 7);
+});
