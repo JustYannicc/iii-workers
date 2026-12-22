@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
-import { call } from "iii-effect";
-import { test } from "vitest";
+import { call, CallFailed } from "iii-effect";
+import { test, vi } from "vitest";
 
 import {
   fields,
@@ -23,6 +23,27 @@ import {
 } from "./harness.ts";
 
 const target = onLog("events::on-log");
+
+test("a redacted search failure with no detail withholds the invalid time", async (t) => {
+  const file = temporaryFile((remove) => {
+    t.onTestFinished(remove);
+  });
+  vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", "redacted");
+  try {
+    const result = await runOn(
+      workerOn(file),
+      call(search, { from: "synthetic-slot" })
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof CallFailed
+    );
+    assert.equal(result.failure.code, "redacted_failure");
+    assert.match(result.failure.message, /InvalidSearch/u);
+    assert.equal(result.failure.message.includes("synthetic-slot"), false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 /** Deliver events as the engine's observer does, then let the recorder write them. */
 const deliver = (
