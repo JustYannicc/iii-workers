@@ -8,7 +8,12 @@
 import { Effect, Option, Redacted, Schema } from "effect";
 import { raise } from "iii-effect";
 
-import { accountsOf, modifyAccount, updateAccount } from "./accounts.ts";
+import {
+  accountsOf,
+  modifyAccount,
+  sameAccount,
+  updateAccount,
+} from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { DEFAULT_INPUT_BYTES, inputChanged } from "./contracts.ts";
 import type { Service, ServiceInput } from "./contracts.ts";
@@ -20,7 +25,7 @@ import {
 } from "./input-names.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
-import { sharedBeyondConnect, TokenStore } from "./token-store.ts";
+import { TokenStore } from "./token-store.ts";
 
 export { inputSecret } from "./input-names.ts";
 
@@ -71,6 +76,13 @@ export const withInput = (
   inputs: [...new Set([...(current.inputs ?? []), given])],
 });
 
+/** Whether an account is asked for an input already, for a request to this path. */
+const isAsked = (
+  asked: AccountRecord["inputs_asked"],
+  input: string,
+  path: string
+) => (asked ?? []).some((each) => each.input === input && each.path === path);
+
 /**
  * Keeps on the account what a refused request wanted of the person, by its declared path, and tells
  * an open page. A request refused again for the same thing changes nothing.
@@ -82,6 +94,10 @@ const askFor = Effect.fnUntraced(function* askFor(
   path: string
 ) {
   const written = yield* modifyAccount(record, (current) => {
+    // Another account made under the name since was asked for nothing.
+    if (!sameAccount(current, record)) {
+      return Option.none();
+    }
     const asked = current.inputs_asked ?? [];
     // One the person gave after this request read the account is there now: not asked for.
     const wanted = names.flatMap((name) => {
@@ -89,11 +105,9 @@ const askFor = Effect.fnUntraced(function* askFor(
       const givenSince =
         (current.inputs ?? []).includes(input) &&
         !(record.inputs ?? []).includes(input);
-      return givenSince ? [] : [{ input, path }];
+      return givenSince || isAsked(asked, input, path) ? [] : [{ input, path }];
     });
-    const isAsked = ({ input }: { readonly input: string }) =>
-      asked.some((each) => each.input === input && each.path === path);
-    return wanted.every(isAsked)
+    return wanted.length === 0
       ? Option.none()
       : Option.some({
           ...current,
@@ -105,12 +119,18 @@ const askFor = Effect.fnUntraced(function* askFor(
           ],
         });
   });
-  if (Option.isSome(written)) {
-    yield* Effect.forEach(
-      names,
-      (name) => tellInput(record, service.id, name, "asked"),
-      { discard: true }
-    );
+  if (Option.isNone(written)) {
+    return;
+  }
+  const { after, before } = written.value;
+  for (const name of names) {
+    const input = givenKey(service.id, name);
+    if (
+      isAsked(after.inputs_asked, input, path) &&
+      !isAsked(before.inputs_asked, input, path)
+    ) {
+      yield* tellInput(record, service.id, name, "asked");
+    }
   }
 });
 
@@ -258,17 +278,24 @@ const valueOf = Effect.fnUntraced(function* valueOf(
     return missing(say("inputs.not-given"));
   }
   const kept = inputSecret(service.id, record.account, name);
-  if (yield* sharedBeyondConnect(kept)) {
+  // A store that cannot say is no reason to ask the person for what they gave.
+  const store = yield* TokenStore;
+  const { sole, value } = yield* Effect.gen(function* look() {
+    if (Option.isNone(yield* store.readersOf(kept))) {
+      return { sole: true, value: Option.none<Redacted.Redacted>() };
+    }
+    // Read only while it is connect's alone.
+    return (yield* store.soleReader(kept))
+      ? { sole: true, value: yield* store.read(kept) }
+      : { sole: false, value: Option.none<Redacted.Redacted>() };
+  }).pipe(
+    Effect.catchTag("TokenStoreFailed", () =>
+      refuse(service, say("inputs.store-silent"))
+    )
+  );
+  if (!sole) {
     return missing(say("inputs.no-longer-alone"));
   }
-  // A store that cannot say is no reason to ask the person for what they gave.
-  const value = yield* (yield* TokenStore)
-    .read(kept)
-    .pipe(
-      Effect.catchTag("TokenStoreFailed", () =>
-        refuse(service, say("inputs.store-silent"))
-      )
-    );
   if (Option.isNone(value)) {
     return missing(say("inputs.not-given"));
   }
