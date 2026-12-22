@@ -103,10 +103,15 @@ export interface AccountRow {
   readonly isDefault: boolean;
   readonly delivers?: true;
   readonly deliveryPending?: true;
-  /** The services a pending switch waits for the person to turn on: the only ones with a copy. */
-  readonly switchNeeds?: string;
-  /** A service a pending switch cannot finish: a key this page cannot replace is kept there. */
-  readonly switchBlocked?: string;
+  /**
+   * The services with a copy a pending switch waits for, while the account has none of them on:
+   * the names of those the person can turn on now.
+   */
+  readonly switchNeeds?: readonly string[];
+  /** A service whose copy waits on a key kept there that this page cannot replace for it. */
+  readonly copyBlocked?: string;
+  /** Every service whose copy for this account waits on a key connect did not write. */
+  readonly keptAt?: readonly string[];
   readonly needsPerson: boolean;
   readonly siteBlocked?: boolean;
   /** Every service this account has on is waiting to allow sign-in. */
@@ -445,15 +450,17 @@ const accountRow = (
   }
   if (account.delivery_pending === true) {
     row.deliveryPending = true;
-    // While one of them is on, the next check finishes the switch by itself.
     const copied = members.filter(
       (member) => member.declared?.one_copy === true
     );
+    // While one of them is on, the next check finishes the switch by itself.
     if (
       copied.length > 0 &&
       copied.every((member) => !account.services.includes(member.id))
     ) {
-      row.switchNeeds = copied.map((member) => member.name).join(" or ");
+      row.switchNeeds = copied.flatMap((member) =>
+        canConnect(member) ? [member.name] : []
+      );
     }
   }
   return row;
@@ -601,40 +608,46 @@ const waitingRow = (
   }
   const [drawn] = members;
   const byKey = drawn?.takes === "key";
+  const kept = members.filter((member) =>
+    (member.declared?.kept_elsewhere_accounts ?? []).includes(row.account)
+  );
+  const waits: Mutable<AccountRow> = { ...row };
+  if (kept.length > 0) {
+    waits.keptAt = kept.map((member) => member.id);
+  }
   // A copy is kept for a service the account has on. One that is off is turned on first, which a
   // key pasted for the service the row is drawn from does by itself.
   const has = (member: ServiceEntry) =>
     account === undefined ||
     account.services.includes(member.id) ||
     (byKey && member === drawn);
-  const kept = members.filter(
-    (member) =>
-      has(member) &&
-      (member.declared?.kept_elsewhere_accounts ?? []).includes(row.account)
-  );
+  const waiting = kept.filter(has);
   // Reconnect replaces the key of the very service it blocks. A pasted key always goes to the
   // service the row is drawn from, which says whose it is, so it replaces only that one's.
   // While the row offers nothing (reconnectPlace), nothing here says to reconnect.
   const offers =
     drawn?.declared?.held !== true && drawn?.declared?.kept_unreadable !== true;
-  const replaceable = kept.find(
+  const replaceable = waiting.find(
     (member) => offers && (byKey ? member === drawn : canConnect(member))
   );
   if (replaceable !== undefined) {
-    const again =
-      account === undefined || row.again === undefined
-        ? row.again
-        : againOf(account, replaceable);
-    return { ...row, again, keptElsewhere: true };
+    if (account !== undefined && row.again !== undefined) {
+      waits.again = againOf(account, replaceable);
+    }
+    return { ...waits, keptElsewhere: true };
   }
-  const blocked =
-    kept[0] ??
-    members.find(
-      (member) => has(member) && member.declared?.kept_unreadable === true
-    );
-  return row.deliveryPending === true && blocked !== undefined
-    ? { ...row, switchBlocked: blocked.name }
-    : row;
+  // One name kept for the default account, which a pending switch cannot take.
+  const unreadable = members.find(
+    (member) =>
+      row.deliveryPending === true &&
+      (has(member) || row.switchNeeds !== undefined) &&
+      member.declared?.one_copy === true &&
+      member.declared.kept_unreadable === true
+  );
+  const blocked = waiting[0] ?? unreadable;
+  return blocked === undefined
+    ? waits
+    : { ...waits, copyBlocked: blocked.name };
 };
 
 /**

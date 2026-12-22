@@ -320,7 +320,7 @@ const drawAdder = (
 test("a key pasted from one account's row is sent with that account: Reconnect and Replace key; a first key is not", async () => {
   const kept = cloudflare({ oneCopy: true });
   const waiting = cloudflare({ readers: "owner" }, [
-    { ...ACCOUNT, keptElsewhere: true },
+    { ...ACCOUNT, keptAt: ["cloudflare-dns"], keptElsewhere: true },
   ]);
   const replace = drawAdder(kept, "replace", ACCOUNT.account);
   await pasteThrough(replace.container, "Replace key");

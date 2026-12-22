@@ -184,7 +184,7 @@ export const KeyAdderView = ({
       suite,
       key,
       ask,
-      async (whose) => await give.consent(suite, whose),
+      async (whose, service) => await give.consent(suite, whose, service),
       async (sent) => {
         await give.linkKey(suite, sentFor(label, account, sent));
       },
