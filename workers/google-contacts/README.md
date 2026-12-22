@@ -33,7 +33,7 @@ No settings.
 
 ### Connect an account
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **People API** in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. If Google Contacts is still off, choose **Turn on Google Contacts** beside the account and approve access at Google.
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **People API** in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. Every service starts ticked in the list that opens. If Google Contacts is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-contacts","account":"work"}'   # the link to open
@@ -47,7 +47,7 @@ The worker registers two services of the Google suite, each with its own scopes,
 |  | `https://www.googleapis.com/auth/contacts.other.readonly` | Other contacts, people the person exchanged mail with but never saved: search, list, copy into saved contacts. `contacts` does not cover them |
 | `google-contacts-directory` (Google Contacts directory) | `https://www.googleapis.com/auth/directory.readonly` | The Workspace directory of the person's organization: `google-contacts::directory::search`, `::directory::list`, and `google-contacts::people::get` / `::get-many` of a directory person (`people/` and digits) |
 
-A personal Google account has no Workspace directory. For a work or school account that needs it, choose **Turn on Google Contacts directory** beside the account in **Connections**. You can also request a sign-in link with this command.
+A personal Google account has no Workspace directory. For a work or school account that needs it, leave **Google Contacts directory** ticked when connecting, or tick it later under **Choose services** in the account's menu in **Connections**. You can also request a sign-in link with this command.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-contacts-directory","account":"work"}'

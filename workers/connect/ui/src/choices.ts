@@ -1,0 +1,195 @@
+// What the checklist of a suite's services starts with, and the sign-in its ticks amount to: plain
+// functions of the rows, so the rules are tested without drawing them. Everything the suite offers
+// is ticked, but what the person left out before, a service whose description says why it is not,
+// and one that would send the account's access outside the provider, which any worker can add.
+import type {
+  AccountRow,
+  Action,
+  Mutable,
+  ServiceChoice,
+  SignInInput,
+  SuiteRow,
+} from "./suites.ts";
+
+/** The services a person can tick or untick for an account: those not already on. */
+const open = (suite: SuiteRow, row?: AccountRow): readonly ServiceChoice[] =>
+  (suite.choices ?? []).filter(
+    ({ id }) => row?.choice?.on.includes(id) !== true
+  );
+
+/** What the checklist has ticked when it opens, services already on aside. */
+export const startsTicked = (
+  suite: SuiteRow,
+  row?: AccountRow
+): ReadonlySet<string> =>
+  new Set(
+    open(suite, row)
+      .filter(
+        ({ id, sendsTo, untickedBecause }) =>
+          sendsTo === undefined &&
+          untickedBecause === undefined &&
+          row?.choice?.leftOut.includes(id) !== true
+      )
+      .map(({ id }) => id)
+  );
+
+/** A sign-in that asked for several services, kept so that trying again starts from its ticks. */
+export const askedSeveral = (
+  action: Action | undefined
+): SignInInput | undefined =>
+  (action?.input.services?.length ?? 0) > 1 ? action?.input : undefined;
+
+/** The asked-for services only some accounts can use: the likely reason for a refusal. */
+export const likelyRefused = (
+  suite: SuiteRow,
+  asked: SignInInput
+): readonly ServiceChoice[] =>
+  (suite.choices ?? []).filter(
+    ({ id, limitedTo }) =>
+      limitedTo !== undefined && asked.services?.includes(id) === true
+  );
+
+/**
+ * What the checklist starts with when it is opened again after a sign-in that came to nothing: the
+ * ticks of that sign-in, for its account alone, and only while none of them is on.
+ */
+export const ticksAgain = (
+  asked: SignInInput | undefined,
+  account?: string,
+  row?: AccountRow
+): ReadonlySet<string> | undefined => {
+  const services = asked?.services ?? [];
+  return services.length === 0 ||
+    asked?.account !== account ||
+    services.some((id) => row?.choice?.on.includes(id) === true)
+    ? undefined
+    : new Set(services);
+};
+
+/** The same sign-in without some of its services, which the account then leaves out. */
+export const without = (
+  asked: SignInInput,
+  dropped: readonly ServiceChoice[]
+): SignInInput | undefined => {
+  const gone = dropped.map(({ id }) => id);
+  const services = (asked.services ?? []).filter((id) => !gone.includes(id));
+  const [service] = services;
+  return service === undefined
+    ? undefined
+    : {
+        ...asked,
+        left_out: [...(asked.left_out ?? []), ...gone],
+        service,
+        services,
+      };
+};
+
+/** The services an account lacks that nobody left out: what its one button adds. */
+export const missingFrom = (
+  suite: SuiteRow,
+  row: AccountRow
+): readonly ServiceChoice[] => {
+  // A row that cannot sign in now offers nothing to turn on.
+  const offered = new Set(row.turnOn.map(({ service }) => service));
+  const ticked = startsTicked(suite, row);
+  return open(suite, row).filter(({ id }) => offered.has(id) && ticked.has(id));
+};
+
+/**
+ * What the account leaves out: everything left unticked, and what was left out before and is not
+ * in the list now, such as a service whose worker is stopped.
+ */
+export const leftOutOf = (
+  suite: SuiteRow,
+  ticked: ReadonlySet<string>,
+  row?: AccountRow
+): readonly string[] => {
+  const listed = new Set((suite.choices ?? []).map(({ id }) => id));
+  return [
+    ...open(suite, row).flatMap(({ id }) => (ticked.has(id) ? [] : [id])),
+    ...(row?.choice?.leftOut ?? []).filter((id) => !listed.has(id)),
+  ];
+};
+
+/** The one sign-in that asks for everything ticked, or none when nothing new is. */
+export const chosenInput = (
+  suite: SuiteRow,
+  ticked: ReadonlySet<string>,
+  base: Omit<SignInInput, "service" | "services" | "left_out">,
+  row?: AccountRow
+): SignInInput | undefined => {
+  const services = open(suite, row).flatMap(({ id }) =>
+    ticked.has(id) ? [id] : []
+  );
+  const [service] = services;
+  if (service === undefined) {
+    return undefined;
+  }
+  const input: Mutable<SignInInput> = {
+    ...base,
+    left_out: [...leftOutOf(suite, ticked, row)],
+    service,
+    services,
+  };
+  return input;
+};
+
+/** The most names a sentence lists: past it, the first ones and how many more. */
+const MOST_NAMED = 4;
+
+/** Names as a sentence has them: Drive, or Drive and Docs, or Drive, Docs, Sheets and 5 more. */
+export const namesIn = (names: readonly string[]): string => {
+  const shown =
+    names.length > MOST_NAMED
+      ? [
+          ...names.slice(0, MOST_NAMED - 1),
+          `${names.length - MOST_NAMED + 1} more`,
+        ]
+      : names;
+  return shown.length < 2
+    ? shown.join("")
+    : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`;
+};
+
+/** What the provider did not grant at the last sign-in, said on the account's row. */
+export const withheldLine = (
+  suite: SuiteRow,
+  row: AccountRow
+): string | undefined => {
+  const names = (suite.choices ?? [])
+    .filter(({ id }) => row.choice?.withheld.includes(id) === true)
+    .map(({ name }) => name);
+  if (names.length === 0) {
+    return undefined;
+  }
+  const [them, are] = names.length === 1 ? ["it", "is"] : ["them", "are"];
+  const off = `${suite.name} didn't grant access to ${namesIn(names)}, so ${names.length === 1 ? "it" : "they"} ${are} off.`;
+  // The menu entry is there only while something can be turned on.
+  return row.turnOn.length === 0
+    ? off
+    : `${off} To add ${them}, open Choose services in this account's menu and tick every box on ${suite.name}'s page. You can also leave ${them} out there.`;
+};
+
+/** What may keep services that are on from working, each limit said once. */
+export const limitLines = (
+  suite: SuiteRow,
+  row: AccountRow
+): readonly string[] => {
+  const on = (suite.choices ?? []).filter(
+    ({ id }) => row.choice?.on.includes(id) === true
+  );
+  return [...Map.groupBy(on, ({ knownLimit }) => knownLimit)].flatMap(
+    ([limit, services]) =>
+      limit === undefined
+        ? []
+        : [
+            `${namesIn(services.map(({ name }) => name))} may not work yet. ${limit}.`,
+          ]
+  );
+};
+
+/** What the button that adds the missing services says. */
+export const addLabel = (missing: readonly ServiceChoice[]): string =>
+  missing.length === 1
+    ? `Add ${missing[0]?.name ?? "it"}`
+    : `Add ${missing.length} services`;

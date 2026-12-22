@@ -49,7 +49,7 @@ Google allows 300 requests a minute per person by default, and 2.5 a second (150
 
 ### Connecting
 
-Google Health is several services of the Google suite in connect. `google-health` reads the everyday data and each additional service is opt-in. Turn on only the ones the account needs. Connect turns a service on only when all its scopes were granted, so an account is read without ever granting a write, an ECG or a cycle. Scopes below are under `https://www.googleapis.com/auth/googlehealth.`:
+Google Health is several services of the Google suite in connect. `google-health` reads the everyday data and each additional service is opt-in. The list a person connects from has each of them ticked, to untick what the account does not need. Connect turns a service on only when all its scopes were granted, so an account is read without ever granting a write, an ECG or a cycle. Scopes below are under `https://www.googleapis.com/auth/googlehealth.`:
 
 | Service (shown as) | Scopes | Functions |
 | --- | --- | --- |
@@ -63,6 +63,8 @@ Google Health is several services of the Google suite in connect. `google-health
 
 No service asks for a scope that logs or changes settings (the other `.writeonly` scopes): the ten logs and `google-health::settings::set` refuse, so nobody is asked to grant a scope nothing uses.
 
+**Beside other Google services it may be refused.** Google Health has been reported to answer 403 `DISALLOWED_OAUTH_SCOPES` to a token that also carries another Google API's scopes. An account with Gmail or Drive on has such a token, so **Connections** says that Health may not work yet there.
+
 Google keeps one token per account with every scope granted so far, so a request through one service carries the scopes of the others turned on too; the service a request names is what connect checks is on. A function whose service is not on fails with connect's `SignInRequired` and the link that turns it on.
 
 Whoever runs the engine uses the suite's one Google OAuth app ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and, once, in its Google Cloud project:
@@ -73,7 +75,7 @@ Whoever runs the engine uses the suite's one Google OAuth app ([connect's README
 
 Most Google Health scopes are restricted ([Google Health API, "App verification"](https://developers.google.com/health/app-verification)). Google says an app it has not verified shows a warning at consent, which a person passes through **Advanced**, and "will be limited to 100 new users until it is verified" ([Google Cloud Help, "Unverified apps"](https://support.google.com/cloud/answer/7454865)). How that cap counts the people of one suite app that also serves Gmail, Drive and the rest is not established here; whoever runs the engine reads Google's page and decides whether to have the app verified.
 
-Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. Choose **Turn on Google Health** if it is off, then approve the health scopes at Google. Turn on each additional service separately.
+Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has every service ticked, Google Health's additional ones included: untick what the account should not hand over. **Choose services** in the account's menu adds one later.
 
 A Google account that has never set up Google Health (or the Fitbit app on it) has no health data: every function fails with `HealthNotSetUp` and the link where the person sets it up.
 

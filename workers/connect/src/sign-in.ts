@@ -43,6 +43,7 @@ import type { Tokens } from "./oauth.ts";
 import { reviewExtras } from "./review-scopes.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { choiceAfter, keptOut } from "./service-choice.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { reviewTab, signInPlan } from "./sign-in-plan.ts";
@@ -94,6 +95,8 @@ interface Attempt {
   readonly replace: boolean;
   /** Whether it began on connect's page: the account it makes carries the page's mark. */
   readonly onPage: boolean;
+  /** The services the person left out, when they were asked. */
+  readonly leftOut: readonly string[] | undefined;
 }
 
 /**
@@ -146,6 +149,7 @@ const renewedBy = (
   existing: AccountRecord | undefined,
   registered: readonly string[]
 ): Renewed => ({
+  asked: attempt.services.map(({ id }) => id),
   services: [
     ...new Set([
       ...attempt.services.map(({ id }) => id),
@@ -236,7 +240,9 @@ export interface SignInsShape {
      * suite's default client.
      */
     clientRef?: string,
-    confirmed?: string
+    confirmed?: string,
+    /** The services the person left out for this account, kept once it finishes. */
+    leftOut?: readonly string[]
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Forget a sign-in that was started and will not be finished: its consent page never opened. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -324,7 +330,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         renew?: boolean,
         replace?: boolean | Effect.Effect<boolean, never, AccountsEnv>,
         givenClient?: string,
-        confirmed?: string
+        confirmed?: string,
+        leftOut?: readonly string[]
       ) {
         yield* mayStart(given);
         const named = givenNamed === true;
@@ -431,6 +438,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           clientRef: started.clientRef,
           named,
           expiresAt,
+          leftOut,
           redirectUri,
           scopes,
           service,
@@ -602,6 +610,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           on: Object.fromEntries(
             on.map((member) => [member.id, boundOf(member)])
           ),
+          ...choiceAfter(existing, {
+            asked: attempt.services.map(({ id }) => id),
+            leftOut: keptOut(existing, attempt.leftOut, registered),
+            on: on.map(({ id }) => id),
+          }),
           renewed_at: connectedNow,
           scopes: granted,
           service: suite,

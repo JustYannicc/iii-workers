@@ -67,6 +67,7 @@ export const SCOPES: readonly string[] = [
 ];
 
 const description = atlassian({
+  about: "Read, write and search pages",
   id: "confluence",
   name: "Confluence",
   scopes: SCOPES,

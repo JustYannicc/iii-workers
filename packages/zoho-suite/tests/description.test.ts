@@ -10,6 +10,7 @@ import { atSite, isSite } from "../../../workers/connect/src/sites.ts";
 import { DATA_CENTRES, zoho } from "../src/index.ts";
 
 const people = zoho({
+  about: "Attendance, time logs and leave",
   host: "people",
   id: "zoho-people",
   name: "Zoho People",

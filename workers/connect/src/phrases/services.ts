@@ -6,6 +6,8 @@ export const servicesPhrases = {
     "Withings requires its OAuth endpoints, a confidential app, rotating grants and body.userid.",
   "services.bad-id":
     "a service id needs 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit",
+  "services.words":
+    "about, limited_to, known_limit and unticked_because are plain words, 120 characters at most, with no address in them and so no dot inside a word",
   "services.bad-name":
     "name is 1 to 48 letters, digits, spaces and .&'+()-, so connect can say it",
   "services.bad-suite-name":

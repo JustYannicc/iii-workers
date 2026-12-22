@@ -12,6 +12,7 @@ import { call } from "iii-effect";
 export const service = defineService(
   suites.google({
     base_url: "https://people.googleapis.com",
+    about: "Look up and change saved contacts",
     id: "google-contacts",
     name: "Google Contacts",
     // contacts: read and change saved contacts and groups (it covers contacts.readonly).
@@ -27,9 +28,11 @@ export const service = defineService(
 export const directory = defineService(
   suites.google({
     base_url: "https://people.googleapis.com",
+    about: "Look up colleagues",
+    limited_to: "Only for Google Workspace accounts",
     id: "google-contacts-directory",
     name: "Google Contacts directory",
-    // Left unticked on connect's page: only a Workspace account has a directory.
+    // An import turns it on only when it names it.
     opt_in: true,
     // people.searchDirectoryPeople, people.listDirectoryPeople, and people.get of a directory
     // person: https://developers.google.com/people/api/rest/v1/people/searchDirectoryPeople

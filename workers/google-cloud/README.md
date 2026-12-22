@@ -34,7 +34,7 @@ pnpm call google-cloud::projects::list '{"query":"state:ACTIVE","limit":10}'
 
 `pageSize` sets the default number of results per page for both lists. It defaults to 50 and accepts 1 through 200. Change it with `configuration::set` on `default-google-cloud` in the default Compose namespace, or `google-cloud` when running directly.
 
-Enable Cloud Resource Manager and Service Usage in the Google OAuth app's project. On the Connections page, turn on only the Google services the account needs. All four are off by default. Each has one API origin and one additional scope beyond Google's sign-in scopes. Connect shares the Google grant across the account's enabled services.
+Enable Cloud Resource Manager and Service Usage in the Google OAuth app's project. On the Connections page all four start unticked. A Google Workspace can limit how long an app that holds a Google Cloud scope stays signed in ([Set session length for Google Cloud services](https://knowledge.workspace.google.com/admin/security/set-session-length-for-google-cloud-services)), to between 1 and 24 hours. Connect has one sign-in per account, so when it ends Gmail, Calendar and the rest wait for a new one too. Unticking a service later may not take its scope back: remove the app in the Google account and connect again. Each has one API origin and one additional scope beyond Google's sign-in scopes. Connect shares the Google grant across the account's enabled services.
 
 | Connect service | Use | Scope under `https://www.googleapis.com/auth/` |
 | --- | --- | --- |

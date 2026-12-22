@@ -67,6 +67,7 @@ import {
   openingNow,
   importHere,
   labelHere,
+  leaveOutHere,
   consentHere,
   linkKeyHere,
   makeDefault,
@@ -550,6 +551,7 @@ export const AccountsPage = ({
   const setDefault = useAtomSet(makeDefault);
   const rename = useAtomSet(renameHere);
   const label = useAtomSet(labelHere);
+  const leaveOut = useAtomSet(leaveOutHere);
   const remove = useAtomSet(removeHere);
   const check = useAtomSet(checkImportHere, { mode: "promise" });
   const bringIn = useAtomSet(importHere, { mode: "promise" });
@@ -563,6 +565,14 @@ export const AccountsPage = ({
         label({
           account: row.account,
           labels,
+          suite,
+          who: accountTitle(row).title,
+        });
+      },
+      leaveOut: (suite, row, services) => {
+        leaveOut({
+          account: row.account,
+          leftOut: services,
           suite,
           who: accountTitle(row).title,
         });
@@ -581,7 +591,7 @@ export const AccountsPage = ({
         rename(renameInput(suite, row, to));
       },
     }),
-    [bringIn, check, label, remove, rename, setDefault]
+    [bringIn, check, label, leaveOut, remove, rename, setDefault]
   );
 
   const onStart = useCallback<Start>(

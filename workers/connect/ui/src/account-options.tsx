@@ -22,6 +22,7 @@ export const AccountOptions = ({
   ask,
   reconnect,
   onReplaceKey,
+  onChoose,
 }: {
   row: AccountRow;
   suite: SuiteRow;
@@ -29,6 +30,7 @@ export const AccountOptions = ({
   ask: (which: "extras" | "labels" | "remove") => void;
   onReplaceKey?: (() => void) | undefined;
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
+  onChoose?: (() => void) | undefined;
 }) => {
   const readiness = useContext(ReadinessContext);
   const named = accountAt(suite, row);
@@ -73,6 +75,11 @@ export const AccountOptions = ({
             {suite.keyHere?.labels === undefined
               ? "Replace key…"
               : "Replace secret…"}
+          </DropdownMenuItem>
+        )}
+        {onChoose !== undefined && (
+          <DropdownMenuItem onClick={onChoose}>
+            Choose services…
           </DropdownMenuItem>
         )}
         {!row.isDefault && (

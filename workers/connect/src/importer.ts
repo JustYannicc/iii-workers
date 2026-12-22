@@ -42,6 +42,7 @@ import { reviewExtras } from "./review-scopes.ts";
 import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { IMPORT_PREFIX } from "./secret-names.ts";
+import { choiceAfter } from "./service-choice.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { mayStart } from "./start-service.ts";
 import {
@@ -372,6 +373,8 @@ export const importLive = implement(importAccount, (input) =>
         on: Object.fromEntries(
           on.map((member) => [member.id, boundOf(member)])
         ),
+        // What the person left out before stays so, unless the import turned it on.
+        ...choiceAfter(current, { asked: [], on: on.map(({ id }) => id) }),
         renewed_at: at,
         scopes: granted ?? first.auth.scopes,
         service: suite,

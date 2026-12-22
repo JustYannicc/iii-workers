@@ -6,6 +6,7 @@ import { defineService, suites } from "connect/service";
 export const service = defineService(
   suites.google({
     // Calendar v3 lives under /calendar/v3 on this origin.
+    about: "See and change events and calendars",
     base_url: "https://www.googleapis.com",
     id: "google-calendar",
     name: "Google Calendar",

@@ -40,7 +40,7 @@ Change it with `configuration::set` on the entry `default-google-drive` in the d
 
 ### Connect an account
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)), with the **Google Drive API** enabled in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. If Google Drive is still off, choose **Turn on Google Drive** beside the account and approve access at Google.
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)), with the **Google Drive API** enabled in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. Every service starts ticked in the list that opens. If Google Drive is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google.
 
 Drive asks Google for two scopes, besides who signed in (`openid`, `userinfo.email`):
 

@@ -2,7 +2,7 @@
 
 A Google Workspace's administration as functions on the engine, for the Google account that administers it, connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): users, groups and members, org units, domains, admin roles, custom user fields, sign-in security, the Workspace account itself, ChromeOS and mobile devices, printers, rooms and buildings, the audit log and usage reports, and data transfers. Every function goes through Google's Admin SDK (Directory, Reports and Data Transfer APIs).
 
-Google Admin is an opt-in service of the Google suite (`opt_in`). Run the worker only where needed and turn on **Google Admin** only for a Workspace administrator account. The worker holds no token and has no settings.
+Google Admin works only for a Workspace administrator. The Connections page says so and leaves it unticked: tick it for an administrator's account. An imported account turns it on only when the import names it (`opt_in`). The worker holds no token and has no settings.
 
 iii has no layer for a Workspace directory (no stock worker manages users or groups), so this is a service of its own.
 
@@ -31,7 +31,7 @@ No settings.
 
 ### Connect an account
 
-Whoever runs the engine has set up the Google OAuth app ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) with the **Admin SDK API** enabled; it carries the Directory, Reports and Data Transfer APIs. Then the administrator opens the Connections page in iii's console and, on their Google account, presses **Turn on Google Admin**, or:
+Whoever runs the engine has set up the Google OAuth app ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) with the **Admin SDK API** enabled; it carries the Directory, Reports and Data Transfer APIs. Then the administrator opens the Connections page in iii's console and, on their Google account, ticks **Google Admin** under **Choose services** in the account's menu, or:
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-admin","account":"<the admin account>"}'

@@ -63,6 +63,18 @@ export interface HereNotes {
   readonly instead: Action | undefined;
 }
 
+/**
+ * A sign-in to start again later, without what the person confirmed on the checklist: where it
+ * goes may have changed since, so it is asked about again.
+ */
+const asksAgain = (action: Action): Action => {
+  if (action.confirmed !== true) {
+    return action;
+  }
+  const { confirmed: _confirmed, first: _first, ...again } = action;
+  return again;
+};
+
 export const hereNotes = (
   readiness: Readiness,
   suite: SuiteRow,
@@ -78,7 +90,8 @@ export const hereNotes = (
     suite.needsApp === undefined &&
     suite.cannotStart === undefined;
   return {
-    instead: fallen ? clickedHere : undefined,
+    instead:
+      fallen && clickedHere !== undefined ? asksAgain(clickedHere) : undefined,
     why: signsIn && why !== problem ? why : undefined,
   };
 };

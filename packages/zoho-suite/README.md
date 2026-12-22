@@ -2,7 +2,7 @@
 
 What every Zoho service worker shares beyond [connect's kit](../../workers/connect/README.md#adding-a-service): Zoho's sign-in, so one Zoho account serves Zoho People today and Mail, CRM, Projects or Desk when their workers are added, the way one Google account serves Gmail and Drive.
 
-## `zoho({ id, name, host, scopes, opt_in? })`
+## `zoho({ id, name, about, host, scopes, opt_in? })`
 
 A Zoho product's description for `defineService`, with Zoho's sign-in filled in:
 

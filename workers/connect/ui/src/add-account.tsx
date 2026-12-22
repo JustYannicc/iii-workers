@@ -6,23 +6,27 @@ import { FormSheet } from "console-blocks/blocks/forms";
 import { Button } from "console-blocks/ui/button";
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
-import { useContext, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import type { Give, Start } from "./actions.ts";
-import { ReadinessContext, goesHere } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { AddButton, KeyAdderView } from "./key-sheet.tsx";
 import type { KeyAdderProps } from "./key-sheet.tsx";
 import type { Manage } from "./manage.tsx";
 import { OAuthClientPicker, useClientChoice } from "./oauth-client-picker.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
-import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
+import {
+  ContinueButtons,
+  NewTab,
+  PrivateTab,
+  sentPrivately,
+} from "./sign-in-buttons.tsx";
 import { whyNotSite } from "./site.ts";
 import { tidyName } from "./suites.ts";
 import type { Action, Mutable, SignInInput, SuiteRow } from "./suites.ts";
 
 /** Why a name typed for another account cannot be used, if it cannot. */
-const whyNotName = (suite: SuiteRow, account: string) => {
+export const whyNotName = (suite: SuiteRow, account: string) => {
   if (account === "") {
     return "Give it a name, such as work or personal.";
   }
@@ -67,7 +71,6 @@ export const NameAnother = ({
           "aria-describedby": `${field}-problem`,
         } as const)
       : {};
-  const readiness = useContext(ReadinessContext);
   const asks = suite.asksSite;
   const action = (account: string): Action => {
     const input: Mutable<SignInInput> = {
@@ -116,20 +119,7 @@ export const NameAnother = ({
       <FormSheet
         footer={
           <>
-            <Button type="submit">
-              <NewTab action={typed} suite={suite} />
-              Connect
-            </Button>
-            {goesHere(readiness, suite, typed, "private") && (
-              <Button
-                name="way"
-                type="submit"
-                value="private"
-                variant="secondary"
-              >
-                Use a private tab
-              </Button>
-            )}
+            <ContinueButtons action={typed} label="Connect" suite={suite} />
             <Button onClick={close} type="button" variant="outline">
               Cancel
             </Button>
@@ -161,15 +151,10 @@ export const NameAnother = ({
           setProblem(null);
           setOpen(false);
           // Inside the submit, so the browser lets the sign-in's tab open.
-          // Which button sent it: the private tab, or Connect (as Enter does).
-          const sent = event.nativeEvent;
-          const privately =
-            sent instanceof SubmitEvent &&
-            sent.submitter?.getAttribute("value") === "private";
           onStart(
             suite,
             choice.take(suite, typed),
-            privately ? "private" : "here"
+            sentPrivately(event.nativeEvent) ? "private" : "here"
           );
         }}
         open={open}
@@ -267,18 +252,29 @@ export const AddAccount = ({
   give,
   manage,
   onStart,
+  onChoose,
   problem,
 }: {
   suite: SuiteRow;
   give: Give;
   manage: Manage;
   onStart: Start;
+  /** Opens the checklist of a suite of several services, which asks for the name too. */
+  onChoose: () => void;
   problem: string | null;
 }) => {
   const bringIn = <ImportAccount manage={manage} suite={suite} />;
   if (suite.keyHere !== undefined) {
     return (
       <KeyAdder give={give} label="another" problem={problem} suite={suite} />
+    );
+  }
+  if (suite.choices !== undefined) {
+    return (
+      <>
+        <AddButton onClick={onChoose} suite={suite} />
+        {bringIn}
+      </>
     );
   }
   if (suite.canName) {

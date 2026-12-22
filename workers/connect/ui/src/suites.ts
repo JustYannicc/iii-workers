@@ -10,6 +10,7 @@ import type {
   listClients,
   listServices,
   signIn,
+  signInTab,
 } from "../../src/contracts.ts";
 import { accountNames, readable } from "./account-name.ts";
 import { appOf } from "./oauth-client-rows.ts";
@@ -26,8 +27,9 @@ export type Unserved = NonNullable<
   (typeof listServices.output.Type)["unserved"]
 >[number];
 
-/** What connect::accounts::sign-in takes. */
-export type SignInInput = typeof signIn.input.Type;
+/** What connect::accounts::sign-in takes, and what the person chose of a suite's services. */
+export type SignInInput = typeof signIn.input.Type &
+  Pick<typeof signInTab.input.Type, "left_out" | "services">;
 
 /** One sign-in's OAuth app, as connect::clients::list says. */
 export type ClientEntry = (typeof listClients.output.Type)["clients"][number];
@@ -53,6 +55,8 @@ export type ProviderReview = NonNullable<ClientEntry["first_sign_ins"]>[number];
  */
 export interface Action {
   readonly first?: ProviderReview;
+  /** The person saw where `first` goes before pressing the button: nothing more is asked. */
+  readonly confirmed?: true;
   /** Consume the picker choice only once its sign-in opens. */
   readonly onClientUsed?: () => void;
   readonly origin?: string;
@@ -72,7 +76,28 @@ export interface TurnOn {
   readonly action: Action;
 }
 
+/** One service of a suite as the checklist shows it before a sign-in. */
+export interface ServiceChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly about?: string;
+  /** Which accounts can use it, when not every one can. */
+  readonly limitedTo?: string;
+  /** What may keep it from working though it is on. */
+  readonly knownLimit?: string;
+  /** Why it does not start ticked. */
+  readonly untickedBecause?: string;
+  /** A host outside the provider's own the account's access would go to. */
+  readonly sendsTo?: string;
+}
+
 export interface AccountRow {
+  /** For a suite with a checklist: its services by id, on, left out by the person, or withheld. */
+  readonly choice?: {
+    readonly on: readonly string[];
+    readonly leftOut: readonly string[];
+    readonly withheld: readonly string[];
+  };
   readonly displayName?: string | undefined;
   readonly serviceName?: string;
   readonly account: string;
@@ -277,6 +302,11 @@ export interface OAuthApp {
 }
 
 export interface SuiteRow {
+  /**
+   * The services one consent can cover, for the person to choose from: only where the suite signs
+   * in at a provider that is asked per service and has several.
+   */
+  readonly choices?: readonly ServiceChoice[];
   readonly providerTab?: true;
   readonly clients?: readonly OAuthApp[];
   /** Separate sign-ins on this row, each keeping its own accounts and actions. */
@@ -505,6 +535,47 @@ const accountRow = (
     }
   }
   return row;
+};
+
+/** The suite's services as a checklist, when one consent can cover several of them. */
+const choicesOf = (
+  row: SuiteRow,
+  members: readonly ServiceEntry[]
+): readonly ServiceChoice[] | undefined => {
+  // A declared copy may ask its own yes for each service, and a site is asked for in a form of its
+  // own: those keep one button per service.
+  if (
+    row.takes !== "sign_in" ||
+    row.providerTab !== true ||
+    members.some(
+      (member) => member.declared !== undefined || member.site !== undefined
+    )
+  ) {
+    return undefined;
+  }
+  const offered = members.flatMap((member) => {
+    if (!canConnect(member)) {
+      return [];
+    }
+    const choice: Mutable<ServiceChoice> = { id: member.id, name: member.name };
+    if (member.about !== undefined) {
+      choice.about = member.about;
+    }
+    if (member.limited_to !== undefined) {
+      choice.limitedTo = member.limited_to;
+    }
+    if (member.known_limit !== undefined) {
+      choice.knownLimit = member.known_limit;
+    }
+    if (member.unticked_because !== undefined) {
+      choice.untickedBecause = member.unticked_because;
+    }
+    if (member.sends_to !== undefined) {
+      choice.sendsTo = member.sends_to;
+    }
+    return [choice];
+  });
+  return offered.length > 1 ? offered : undefined;
 };
 
 /** Site-scoped apps are offered only after the person gives the site, or on its own account. */
@@ -810,6 +881,21 @@ export const signInsOf = (
           asks.region = first.site_region;
         }
         row.asksSite = asks;
+      }
+      const choices = choicesOf(row, sorted);
+      if (choices !== undefined) {
+        row.choices = choices;
+        row.accounts = row.accounts.map((account) => {
+          const peer = peers.find((each) => each.account === account.account);
+          return {
+            ...account,
+            choice: {
+              leftOut: peer?.left_out ?? [],
+              on: peer?.services ?? [],
+              withheld: peer?.withheld ?? [],
+            },
+          };
+        });
       }
       if (first.read_by_owner !== undefined) {
         row.readBy = first.read_by_owner;

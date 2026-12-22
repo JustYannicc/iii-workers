@@ -30,8 +30,11 @@ export type Product = "jira" | "confluence";
 export const atlassian = (product: {
   readonly id: string;
   readonly name: string;
+  /** What it is for, in a few words, for connect's list of the suite's services. */
+  readonly about: string;
   readonly scopes: readonly string[];
 }): Service => ({
+  about: product.about,
   api: { base_url: api },
   auth: {
     authorization_endpoint: `${auth}/authorize`,

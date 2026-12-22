@@ -801,8 +801,13 @@ export const callbackPageLive = implement(
             refusedRedirect(finished.failure) === undefined
               ? undefined
               : { redirect_mismatch: true as const };
+          const unfinished =
+            finished.failure.said?.id === "sign-in.not-completed"
+              ? { not_completed: true as const }
+              : undefined;
           yield* raise(signInEnded, {
             ...mismatch,
+            ...unfinished,
             account: ended.value.account,
             tab: ended.value.tab,
             outcome:

@@ -344,6 +344,10 @@
     "why": "Labels and the scheduled check of every account change what a person sees and when connect asks the services: the person's page and connect's own cron, not an agent."
   },
   {
+    "glob": "connect::accounts::leave-out",
+    "why": "Which services an account leaves out is the person's own choice, made on the Connections page."
+  },
+  {
     "glob": "connect::accounts::check-all",
     "why": "Labels and the scheduled check of every account change what a person sees and when connect asks the services: the person's page and connect's own cron, not an agent."
   },

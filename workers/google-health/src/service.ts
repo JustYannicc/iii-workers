@@ -19,9 +19,18 @@ import { defineService, suites } from "connect/service";
 export const SCOPE = "https://www.googleapis.com/auth/googlehealth";
 const BASE_URL = "https://health.googleapis.com";
 
+/**
+ * Google Health answers 403 DISALLOWED_OAUTH_SCOPES to a token that also carries another Google
+ * API's scopes, and one Google sign-in has one token for every service that is on.
+ */
+const KNOWN_LIMIT =
+  "Google may refuse health data while the account also has other Google services on";
+
 export const service = defineService(
   suites.google({
     base_url: BASE_URL,
+    known_limit: KNOWN_LIMIT,
+    about: "Read activity, sleep and body measurements",
     id: "google-health",
     name: "Google Health",
     // Read only. Google says most of its health scopes are restricted, and an app it has not
@@ -40,11 +49,18 @@ export const service = defineService(
   })
 );
 
-/** A service of Google Health that a person turns on by itself; the page leaves it unticked. */
-const optIn = (id: string, name: string, scopes: readonly string[]) =>
+/** A service of Google Health that a person can leave out by itself. */
+const optIn = (
+  id: string,
+  name: string,
+  about: string,
+  scopes: readonly string[]
+) =>
   defineService(
     suites.google({
+      about,
       base_url: BASE_URL,
+      known_limit: KNOWN_LIMIT,
       id,
       name,
       opt_in: true,
@@ -56,6 +72,7 @@ const optIn = (id: string, name: string, scopes: readonly string[]) =>
 export const heartRhythm = optIn(
   "google-health-heart-rhythm",
   "Google Health (ECG and irregular rhythm)",
+  "Read heart rhythm results",
   ["ecg.readonly", "irn.readonly"]
 );
 
@@ -66,6 +83,7 @@ export const heartRhythm = optIn(
 export const location = optIn(
   "google-health-location",
   "Google Health (workout routes)",
+  "Read where a workout went",
   ["activity_and_fitness.readonly", "location.readonly"]
 );
 
@@ -76,18 +94,23 @@ export const location = optIn(
 export const nutrition = optIn(
   "google-health-nutrition",
   "Google Health (food and water)",
+  "Read food and water logged here",
   ["nutrition.writeonly"]
 );
 
 /** Periods and ovulation tests, read. */
-export const cycle = optIn("google-health-cycle", "Google Health (cycle)", [
-  "reproductive_health.readonly",
-]);
+export const cycle = optIn(
+  "google-health-cycle",
+  "Google Health (cycle)",
+  "Read periods and ovulation tests",
+  ["reproductive_health.readonly"]
+);
 
 /** Moods, symptoms and mindfulness sessions, read. */
 export const mind = optIn(
   "google-health-mind",
   "Google Health (mind and symptoms)",
+  "Read moods, symptoms and mindfulness",
   ["mindfulness.readonly", "logged_symptoms.readonly"]
 );
 
@@ -95,6 +118,7 @@ export const mind = optIn(
 export const profile = optIn(
   "google-health-profile",
   "Google Health (profile)",
+  "Read age and stride length",
   ["profile.readonly"]
 );
 
