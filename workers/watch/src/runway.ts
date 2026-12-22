@@ -635,7 +635,7 @@ const emptyQuota = (r: RouteReading) =>
 
 // A Claude fallback may omit a different family's zero. Like admission,
 // runway still needs spendable capacity in every positive window.
-const spendableAlternative = (r: RouteReading) =>
+const spendableFallback = (r: RouteReading) =>
   r.windows.every((w) => w.remaining === 0 || w.remaining > w.reserved);
 
 const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
@@ -660,13 +660,13 @@ const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
       (r) =>
         r.billing === "quota" &&
         r.windows.every(verified) &&
-        (emptyQuota(r) || !spendableAlternative(r))
+        r.windows.some((w) => w.remaining <= w.reserved)
     )
   ) {
     return false;
   }
   for (const group of Map.groupBy(available, (r) => r.account).values()) {
-    if (claudeAlternatives(group, at, now).some(spendableAlternative)) {
+    if (claudeAlternatives(group, at, now).some(spendableFallback)) {
       return false;
     }
   }

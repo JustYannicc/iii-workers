@@ -8,7 +8,16 @@ import { test } from "vitest";
 import { runway } from "../src/contracts.ts";
 import { runwayLive } from "../src/functions.ts";
 import { ProjectInput } from "../src/report.ts";
-import { route, start } from "./claude-data.ts";
+import { minute, route, start } from "./claude-data.ts";
+
+const simulate = async (input: typeof runway.json.input.Type) =>
+  Effect.runPromise(
+    call(runway, input).pipe(
+      Effect.provide(
+        serve(runwayLive).pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+      )
+    )
+  );
 
 test.each([
   { model: "claude-sonnet-4-6", state: "learning" },
@@ -26,14 +35,54 @@ test.each([
       input.history[0]?.routes[0]?.windows[2]?.claudeWindow,
       "seven_day_opus"
     );
-    const worker = serve(runwayLive).pipe(
-      Layer.provideMerge(testLayer({ name: "watch" }))
-    );
-    const result = await Effect.runPromise(
-      call(runway, input).pipe(Effect.provide(worker))
-    );
+    const result = await simulate(input);
     assert.equal(result.state, state);
     assert.equal(result.exhaustionAt, state === "exhausted" ? start : null);
+  }
+);
+
+const subscription = (
+  account: string,
+  quota: number,
+  rate: number,
+  held: number
+) => ({
+  ...route(start, [], account),
+  provider: "example",
+  model: "model",
+  windows: [
+    { kind: "quota", unit: "tokens", remaining: quota, reserved: 0 },
+    { kind: "rate", unit: "requests", remaining: rate, reserved: held },
+  ].map((w) => ({
+    ...w,
+    bucket: `${account}-${w.kind}`,
+    cadence: "fixed",
+    limit: 100,
+    observedAt: start,
+    periodMs: minute,
+    resetAt: start + minute,
+    shared: false,
+  })),
+});
+
+test.each([
+  { requests: 0, reserved: 0, state: "exhausted" },
+  { requests: 1, reserved: 1, state: "exhausted" },
+  { requests: 1, reserved: 0, state: "learning" },
+])(
+  "runway checks a peer's rate window with $requests requests left and $reserved reserved",
+  async ({ requests, reserved, state }) => {
+    const routes = [
+      subscription("a", 0, 100, 0),
+      subscription("b", 100, requests, reserved),
+    ];
+    const input = Schema.decodeUnknownSync(runway.json.input)({
+      history: [{ at: start, routes }],
+      now: start,
+      provider: "example",
+    });
+    const result = await simulate(input);
+    assert.equal(result.state, state);
   }
 );
 
