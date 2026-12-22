@@ -372,6 +372,7 @@ def exercise_grace(work, host, tasks):
 
 HOST_MODES = {
     "--build": "--host",
+    "--build-stops": "--host-stops",
     "--build-with-grace": "--host",
     "--build-with-restarts": "--host-restarts",
     "--build-with-gateway": "--host-gateway",
@@ -382,7 +383,10 @@ HOST_MODES = {
 
 
 def exercise_host(mode, work, host, tasks):
-    if mode == "--grace":
+    if mode == "--host-stops":
+        import planned
+        planned.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
+    elif mode == "--grace":
         exercise_grace(work, host, tasks)
     elif mode.startswith("--host-watch-"):
         import watch_stop

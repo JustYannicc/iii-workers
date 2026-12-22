@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -142,6 +142,18 @@ const admin = await post("/access/v1/admin/complete", {
 assert.equal(admin.status, 200);
 const policy = await post("/pool/v1/models/policy", {}, admin.body.session);
 assert.equal(policy.status, 200);
+if (existsSync("/proof/turn-at")) {
+  const turnAt = Number(readFileSync("/proof/turn-at", "ascii"));
+  assert.ok(Date.now() < turnAt);
+  await delay(turnAt - Date.now());
+  const reply = await post(
+    "/v1/responses",
+    { model: "gpt-5", input: "hello", stream: false },
+    issued.body.key
+  );
+  assert.equal(reply.status, 200);
+  assert.equal(reply.body.status, "completed");
+}
 process.stdout.write(
   "MANAGED_ROUTE_PROOF_PASS identity administrator socket\n"
 );

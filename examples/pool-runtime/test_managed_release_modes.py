@@ -13,6 +13,7 @@ import gateway
 import installation
 import inside
 import watch_stop
+import planned
 
 
 def images(revision):
@@ -52,6 +53,7 @@ class ReleaseModes(unittest.TestCase):
         for code in (81, 82):
             modes[f"--host-watch-before-{code}"] = [1]
             modes[f"--host-watch-after-{code}"] = [2]
+        modes["--host-stops"] = [2]
         self.assertEqual(set(modes), {*check.HOST_MODES.values(), "--grace"})
         for mode, revisions in modes.items():
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
@@ -77,7 +79,9 @@ class ReleaseModes(unittest.TestCase):
         stub(check, "run", return_value="Both logins reach public.events_admin_outbox.")
         for name in ("node_trust", "check_private_ca", "writer_identity_refusal", "isolate_grace"):
             stub(check, name)
-        stub(check.database, "provision", return_value=nullcontext(("dsn", Mock())))
+        cluster = Mock()
+        cluster.admin.return_value = b"t"
+        stub(check.database, "provision", return_value=nullcontext(("dsn", cluster)))
         stub(check.database, "compete")
         stub(check.routes, "issuer", return_value=nullcontext(Mock()))
         stub(check.fixtures, "prepare")
@@ -137,6 +141,11 @@ class ReleaseModes(unittest.TestCase):
         child.wait.return_value = 0
         launches = stub(check, "supervise", return_value=nullcontext((child, "log")))
         stub(check, "wait_ready", side_effect=ready)
+        if mode == "--host-stops":
+            stub(planned, "capture")
+            overlap = stub(planned, "overlap", side_effect=lambda child, *args: child.terminate())
+            stub(check.host_observer, "writer_stop_detail",
+                 return_value="marker_recorded=yes child_exit=0 firstFault=none")
         if mode == "--grace":
             trace.side_effect = GraceChecked
         with self.assertRaises(GraceChecked) if mode == "--grace" else nullcontext():
@@ -144,7 +153,10 @@ class ReleaseModes(unittest.TestCase):
         self.assertEqual([call.args[2:] for call in installs.call_args_list],
                          [(approvals[n - 1], n, step) for step, n in enumerate(revisions, 1)])
         self.assertEqual(restart.call_count, int(mode == "--host-restarts"))
-        if mode.startswith("--host-watch-"):
+        if mode == "--host-stops":
+            self.assertEqual(launches.call_count, 21)
+            self.assertEqual(overlap.call_count, 4)
+        elif mode.startswith("--host-watch-"):
             watch.assert_called_once()
             revision, = revisions
             self.assertEqual(watch.call_args.args[1:4], (host / "unpacked-1", images(revision), revision))
