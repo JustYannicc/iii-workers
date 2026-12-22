@@ -2194,6 +2194,12 @@ export const accountAttempt = defineFunction({
       state: Schema.Literal("done"),
     }),
     Schema.Struct({
+      account: Schema.optionalKey(
+        AccountLabel.annotate({
+          description:
+            "Only for an MCP server's account: which one the sign-in was for.",
+        })
+      ),
       reason: Schema.Struct({ key: Schema.String, text: SaidReason }),
       redirect_uri: Schema.optionalKey(
         Schema.String.annotate({
@@ -3077,6 +3083,12 @@ const McpLabel = Schema.String.check(Schema.isMaxLength(64)).annotate({
 
 const McpAccountRef = Schema.Struct({ label: McpLabel, service: ServiceId });
 
+/** Starting an account's sign-in: also where its tab goes back to. */
+const McpSignInInput = Schema.Struct({
+  ...McpAccountRef.fields,
+  console: Schema.optionalKey(ConsoleAddress),
+});
+
 export const McpGeneration = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{32}$/u)
 );
@@ -3280,12 +3292,16 @@ export const mcpAccountsAdd = defineFunction({
     "For connect's own page: adds an account of a declared MCP server as an entry mcp-client keeps for connect, approves exactly that entry once agent-guard denies agents its tools, and answers the address where the person signs it in. Trying again after it stopped picks up where it was.",
   error: Schema.Union([UnknownService, McpAccountRefused, SignInFailed]),
   id: "connect::mcp-accounts::add",
-  input: McpAccountRef,
+  input: McpSignInInput,
   internal: true,
   // The person's own setup: an entry in mcp-client for their account, reaching nobody else.
   onBehalf: "nobody_else",
   observable: false,
-  output: Schema.Struct({ authorize_url: Schema.String, label: Schema.String }),
+  output: Schema.Struct({
+    attempt: AttemptId,
+    authorize_url: Schema.String,
+    label: Schema.String,
+  }),
   visibility: ["app"],
 });
 
@@ -3296,12 +3312,12 @@ export const mcpAccountsSignIn = defineFunction({
     "For connect's own page: starts mcp-client's sign-in for an account connect added, and answers its address.",
   error: Schema.Union([UnknownService, McpAccountRefused, SignInFailed]),
   id: "connect::mcp-accounts::sign-in-again",
-  input: McpAccountRef,
+  input: McpSignInInput,
   internal: true,
   // Starts the person's own sign-in in mcp-client; reaches nobody else.
   onBehalf: "nobody_else",
   observable: false,
-  output: Schema.Struct({ authorize_url: Schema.String }),
+  output: Schema.Struct({ attempt: AttemptId, authorize_url: Schema.String }),
   visibility: ["app"],
 });
 

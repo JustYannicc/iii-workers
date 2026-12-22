@@ -78,6 +78,8 @@ export interface McpClientWorld {
   readonly breaks: Map<string, Break>;
   /** Where login::start sends the person; the entry's own origin when unset. */
   authorizeOrigin?: string;
+  /** Where each server's sign-in was told to send its tab back to (return_to). */
+  readonly returns: Map<string, string>;
   /** Every function connect called, in order, besides iii's state worker. */
   readonly calls: string[];
   /** Every approval asked, as `<server> <fingerprint>`. */
@@ -304,6 +306,9 @@ const handlers = (world: McpClientWorld) =>
       if (url === undefined) {
         return Effect.die(new Error("Sign-in refused by mcp-client"));
       }
+      if ("return_to" in input && input.return_to !== undefined) {
+        world.returns.set(server, input.return_to);
+      }
       return Effect.succeed({
         authorize_url: url,
         expires_at: 600_000,
@@ -349,6 +354,7 @@ export const mcpClientStandIn = (
 ) => {
   const world: McpClientWorld = {
     approvals: [],
+    returns: new Map(),
     breaks: new Map(),
     calls: [],
     conflicts: new Set(),

@@ -87,6 +87,11 @@ const checkMeant = (meant: Saying | undefined): string => {
 
 /** The page's sentence for each phrase that needs nothing of the failure. */
 const PLAIN = new Map<string, string>([
+  // The service's description changed between this page's read and the click.
+  [
+    "connecting.not-yet",
+    "This sign-in can't start yet. Reload the page to see why.",
+  ],
   // A key given on the page (link-new-key, link).
   [
     "keys.not-found",
@@ -286,11 +291,6 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       "AWS refused to start the sign-in without saying why. Try again in a moment.",
   ],
   ["check.offline", codeOffline],
-  // The service's description changed between this page's read and the click.
-  [
-    "connecting.not-yet",
-    (name) => `${name} cannot be connected yet. Reload the page to see why.`,
-  ],
   [
     "service-owners.kept",
     (name) =>
@@ -752,6 +752,14 @@ export const signInExpired = (name: string) =>
 export const signInLost = (name: string) =>
   `iii lost track of this ${name} sign-in. The account is still connected. If you did not approve it, use Reconnect again.`;
 
+/** A sign-in connect no longer knows, whose account could not be read either. */
+export const signInUnread = (name: string) =>
+  `iii lost track of this ${name} sign-in and couldn't check the account. Reload the page to see where it stands.`;
+
+/** An MCP server's sign-in connect heard nothing more of. Nothing says whether it finished. */
+export const mcpSignInOver = (name: string) =>
+  `This ${name} sign-in is no longer open. The list shows where each account stands.`;
+
 /** connect's failures that carry no phrase, each said in the page's own words. */
 const WITHOUT_PHRASE = new Map<string, string>([
   [
@@ -865,6 +873,10 @@ const ATTEMPT = new Map<string, string>([
     "{{suite}} could not confirm which account signed in. Nothing was saved.",
   ],
   [
+    "sign-in.unconfirmed",
+    "You signed in to {{suite}}, but the connection isn't confirmed yet. Check the account in a moment. If it isn't connected, sign in again.",
+  ],
+  [
     "sign-in.not-completed",
     "{{suite}} did not complete the sign-in. Try again.",
   ],
@@ -906,11 +918,7 @@ const ATTEMPT = new Map<string, string>([
   ["steps.refused", "{{suite}} did not finish the sign-in. Start again."],
 ]);
 
-/** Whether a sentence says that an account's session from before still works. */
-export const saysOldWorks = (problem: string) =>
-  problem === webAccountsPhrases["web-accounts.reason.not-confirmed-connected"];
-
-export const attemptWords = (key: string, name: string) => {
+const sentenceOf = (key: string, name: string) => {
   if (key === "sign-in.expired") {
     return signInExpired(name);
   }
@@ -928,3 +936,17 @@ export const attemptWords = (key: string, name: string) => {
     PLAIN.get(key) ?? NAMED.get(key)?.(name, { args: {}, id: key }) ?? GENERIC
   );
 };
+
+/** Whether a sentence says that an account's session from before still works. */
+export const saysOldWorks = (problem: string) =>
+  problem === webAccountsPhrases["web-accounts.reason.not-confirmed-connected"];
+
+export const attemptWords = (
+  key: string,
+  name: string,
+  /** Which of the row's accounts it was for, where the row has several and connect says. */
+  account?: string
+) =>
+  account === undefined
+    ? sentenceOf(key, name)
+    : `${account} · ${sentenceOf(key, name)}`;

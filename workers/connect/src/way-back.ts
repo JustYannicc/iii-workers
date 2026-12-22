@@ -10,9 +10,10 @@ import { EvlogLogger, raise } from "iii-effect";
 
 import { publicUrl } from "./accounts.ts";
 import { Attempts } from "./attempts.ts";
-import { callbackUri } from "./callback.ts";
+import { attemptUri, callbackUri } from "./callback.ts";
 import { connectionsAt } from "./consoles.ts";
 import { attemptEnded } from "./contracts.ts";
+import { endedAtMcpClient } from "./mcp-way-back.ts";
 import { Operator } from "./operator.ts";
 import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
@@ -47,10 +48,11 @@ export const tellPage = Effect.fnUntraced(function* tellPage(attempt: string) {
   );
 });
 
+/** An empty fragment at the end keeps a browser from carrying over what a provider put after a #. */
+const withoutFragment = (address: string) => `${address}#`;
+
 const toBack = Effect.fnUntraced(function* toBack(attempt: string) {
-  const url = new URL(callbackUri(yield* publicUrl));
-  url.searchParams.set("attempt", attempt);
-  return pages.redirect(url.href);
+  return pages.redirect(withoutFragment(attemptUri(yield* publicUrl, attempt)));
 });
 
 /** The way back for a sign-in that ended, or `page` when connect knows none. */
@@ -84,7 +86,7 @@ export const leaveCallback = Effect.fnUntraced(function* leaveCallback(
     "outcome",
     page.status_code < 400 ? "connected" : EXPIRED
   );
-  return pages.redirect(url.href);
+  return pages.redirect(withoutFragment(url.href));
 });
 
 /** Whether a request to the callback carries a provider's answer, which no page may stay at. */
@@ -109,6 +111,7 @@ export const comeBack = Effect.fnUntraced(function* comeBack({
 }: Readonly<Record<string, string>>) {
   const log = yield* EvlogLogger;
   const attempts = yield* Attempts;
+  yield* endedAtMcpClient(attempt, outcome);
   const back = yield* attempts.backTo(attempt);
   if (attempt === undefined || Option.isNone(back)) {
     const kept = yield* attempts.pageOf(attempt);

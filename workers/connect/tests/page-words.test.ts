@@ -342,6 +342,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "sign-in.redirect-mismatch",
       "sign-in.renew-no-store",
       "sign-in.renewal-lost",
+      "sign-in.unconfirmed",
       "sign-in.withheld",
       "sign-in.wrong-person",
     ],
@@ -393,7 +394,7 @@ test("every phrase that can reach the page has page words of its own, never the 
 });
 
 test("a service that cannot be connected yet is said in the page's words when a code sign-in is refused", () => {
-  assert.match(pageWords("connecting.not-yet"), /cannot be connected yet/u);
+  assert.match(pageWords("connecting.not-yet"), /can't start yet/u);
 });
 
 test("every exception names a phrase or a table there is, and one the page has no words for", async () => {

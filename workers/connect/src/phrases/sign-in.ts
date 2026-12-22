@@ -41,6 +41,8 @@ export const signInPhrases = {
     "{{suite}} refused the redirect URI. Check the allowed addresses for this client.",
   "sign-in.not-completed":
     "{{suite}} did not complete the sign-in. Try again in a moment.",
+  "sign-in.unconfirmed":
+    "The {{suite}} sign-in went through, but the connection is not confirmed yet.",
   "sign-in.withheld":
     "{{suite}} was not connected: it was not given the access {{services}} {{need}}. Try again and allow it.",
   "sign-in.needs": "needs",

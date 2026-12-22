@@ -368,8 +368,10 @@ const Body = ({
                 onStart={onMcpStart}
                 confirm={confirm}
                 openTab={openTab}
+                problem={problems[service.id]}
                 row={service.row}
                 service={service}
+                wait={waiting.find((each) => each.suite === service.id)}
               />
             ) : (
               <ManualMcpConnection

@@ -17,12 +17,19 @@ import { RowDialogs } from "../../ui/src/row-dialogs.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+let requests = 0;
+
 export const mountConnections = async (
   client: ReturnType<typeof fakeConsole>,
-  options: { readonly panels?: boolean } = {}
+  options: {
+    readonly panels?: boolean;
+    /** What opened Connections, when something did: a sign-in's tab that came back. */
+    readonly context?: Readonly<Record<string, string>> | undefined;
+  } = {}
 ) => {
   const tabs: { opener: string | null; closed: boolean; sent: string[] }[] = [];
   const openTab = () => ({
+    console: "https://console.example.com/",
     host: "console.example.com",
     open: (url: string, target: string) => {
       assert.equal(url, "");
@@ -101,20 +108,25 @@ export const mountConnections = async (
     });
     container.remove();
   });
-  const open = async (id: string, worker?: string) => {
+  const open = async (
+    id: string,
+    context?: Readonly<Record<string, string>>
+  ) => {
     const page = pages.get(id);
     assert.ok(page);
     await act(async () => {
       const props: PageRenderProps = { panelSide: "left", tabId: id };
-      if (worker !== undefined) {
-        props.panelContext = { id: 1, pageId: id, context: { worker } };
+      if (context !== undefined) {
+        // The console numbers each request, and a page takes each one once.
+        requests += 1;
+        props.panelContext = { id: requests, pageId: id, context };
       }
       root.render(createElement(page.render, props));
       await Promise.resolve();
     });
     assert.equal(container.querySelector("h1")?.textContent, page.title);
   };
-  await open("connect-accounts");
+  await open("connect-accounts", options.context);
   const button = (label: string) => {
     const item = [...container.querySelectorAll("button")].find(
       (entry) =>

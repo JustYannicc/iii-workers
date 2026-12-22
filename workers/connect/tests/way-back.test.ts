@@ -54,6 +54,8 @@ const followBack = (page: PageResponse) => {
     `${PUBLIC_URL}/connect/callback`
   );
   assert.deepEqual([...url.searchParams.keys()], ["attempt"]);
+  // Without its own fragment the browser would carry the provider's over.
+  assert.ok(url.href.endsWith("#"), url.href);
   return callbackPageLive.handler({
     headers: {},
     query_params: Object.fromEntries(url.searchParams),
@@ -342,7 +344,7 @@ for (const { name, change } of [
     );
     assert.equal(
       locationOf(first),
-      `${PUBLIC_URL}/connect/callback?outcome=expired`
+      `${PUBLIC_URL}/connect/callback?outcome=expired#`
     );
     assert.equal(shown.status_code, 400);
     assert.match(shown.body, /Not connected/u);

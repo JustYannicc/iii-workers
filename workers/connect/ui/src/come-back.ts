@@ -72,6 +72,15 @@ export const waitForAttempt = (
     return;
   }
   const { attempt, service } = context;
+  const mcp = services.find(
+    ({ id, takes }) => id === service && takes === "mcp_client"
+  );
+  if (mcp !== undefined) {
+    return {
+      entry: { attempt, mcp: {}, name: mcp.name, suite: mcp.id },
+      type: "start",
+    };
+  }
   const suite = signInsOf(services, accounts, clients).find((row) =>
     row.services.some(({ id }) => id === service)
   );

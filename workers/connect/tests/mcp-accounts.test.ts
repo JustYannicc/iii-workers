@@ -42,6 +42,7 @@ test("an account is put, approved by name and its checked fingerprint, and its s
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { answer, record } = exit.value;
   assert.deepEqual(answer, {
+    attempt: answer.attempt,
     authorize_url:
       "https://mcp.cloudflare.com/authorize?server=cloudflare-work",
     label: "work",

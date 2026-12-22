@@ -14,6 +14,7 @@ import { SaidHere } from "./failure-words.ts";
 import type { Tab } from "./look.ts";
 import type { Opener } from "./sign-in-tab.ts";
 import type { ServiceEntry } from "./suites.ts";
+import type { McpWait } from "./waiting.ts";
 
 /** One MCP server's row as connect::mcp-accounts::list answers it. */
 export type McpRow = (typeof mcpAccountsList.output.Type)["services"][number];
@@ -56,6 +57,16 @@ export const stateWords = (row: McpAccountRow): string => {
     ? STATE_WORDS[row.state]
     : "Removal incomplete: press Remove again";
 };
+
+/**
+ * Whether an account's sign-in started here has finished: it is connected and was not at the
+ * click. A renewal of a connected one cannot be told this way.
+ */
+export const finishedSignIn = (
+  wait: McpWait | undefined,
+  { server, state }: Pick<McpAccountRow, "server" | "state">
+): boolean =>
+  wait?.server === server && wait.connected === false && state === "connected";
 
 /** Whether the page offers anything for an account: only for one connect added, without a clash. */
 export const actsOn = (row: McpAccountRow): boolean => row.by === "connect";

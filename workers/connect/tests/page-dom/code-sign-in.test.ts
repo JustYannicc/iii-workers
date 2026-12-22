@@ -113,7 +113,7 @@ const mounted = async (before: "new" | "signed out" | "connected" = "new") => {
   }
   /** What a test holds back: connect's memory of an attempt, and each start's answer in turn. */
   const starts: Promise<undefined>[] = [];
-  const held = { forgotten: false, starts };
+  const held = { forgotten: false, starts, unread: false };
   const reply = answers([]);
   const client = fakeConsole(async (id, payload) => {
     switch (id) {
@@ -124,6 +124,9 @@ const mounted = async (before: "new" | "signed out" | "connected" = "new") => {
         return await value(listServicesLive.handler({}));
       }
       case "connect::accounts::list": {
+        if (held.unread) {
+          throw new Error("not answered");
+        }
         return await value(listAccountsLive.handler({}));
       }
       case accountAttempt.id: {
@@ -313,6 +316,16 @@ test("a sign-in connect no longer knows says it ran out, for a new account and o
   });
   await vi.waitFor(() => {
     assert.match(signedOut.text(), /sign-in expired before it was finished/u);
+  });
+});
+
+test("a sign-in connect no longer knows is said even when the account cannot be read", async () => {
+  const page = await mounted();
+  page.held.forgotten = true;
+  page.held.unread = true;
+  await page.start();
+  await vi.waitFor(() => {
+    assert.match(page.text(), /couldn't check the account\. Reload the page/u);
   });
 });
 

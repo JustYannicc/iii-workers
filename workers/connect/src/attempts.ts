@@ -15,6 +15,8 @@ import type { WebOpening } from "./web-openings.ts";
 
 type Status = typeof accountAttempt.output.Type;
 const TEN_MINUTES = 10 * 60_000;
+/** mcp-client keeps a sign-in for ten minutes, then waits up to 30 seconds for the server. */
+const MCP_SIGN_IN = 11 * 60_000;
 const MOST = 2000;
 
 /** How long a tab coming back waits for the page that started its sign-in to ask how it ended. */
@@ -32,6 +34,8 @@ interface Entry {
   seen?: true;
   /** Connect's own page for how it ended, shown when no console is known to go back to. */
   page?: PageResponse;
+  /** A sign-in mcp-client runs: the account, by its label and its entry's full name there. */
+  mcp?: { readonly label: string; readonly server: string };
   web?: {
     accountId: string;
     site: string;
@@ -132,7 +136,7 @@ const make = () => {
     service: string,
     until: number,
     id: string = crypto.randomUUID(),
-    extra: Pick<Entry, "link" | "web" | "timeout"> = {},
+    extra: Pick<Entry, "link" | "mcp" | "web" | "timeout"> = {},
     opening?: WebOpening
   ) =>
     Clock.currentTimeMillis.pipe(
@@ -214,6 +218,52 @@ const make = () => {
       Effect.sync(() => {
         cameFrom(id, console);
       }),
+    /** Forgets a sign-in that did not start. */
+    forget: (id: string) =>
+      Effect.sync(() => {
+        entries.delete(id);
+      }),
+    /**
+     * A sign-in mcp-client runs. It has no sentence for running out: a client that does not send
+     * its tab back says nothing here, so the account may be connected by then.
+     */
+    mcp: (service: string, account: NonNullable<Entry["mcp"]>) =>
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap((at) =>
+          start(service, at + MCP_SIGN_IN, undefined, { mcp: account })
+        ),
+        Effect.map(({ id }) => id)
+      ),
+    /** A sign-in mcp-client still runs, and how to end it: connected without a reason. */
+    waitingMcp: (id = "") =>
+      Clock.currentTimeMillis.pipe(
+        Effect.map((at) => {
+          const entry = entries.get(id)?.entry;
+          if (
+            entry?.mcp === undefined ||
+            expired(entry, at) ||
+            entry.status.state !== "waiting"
+          ) {
+            return Option.none();
+          }
+          const { label, server } = entry.mcp;
+          const { service } = entry.status;
+          return Option.some({
+            end: (reason: Said | undefined) =>
+              Effect.gen(function* endMcp() {
+                finish(
+                  entry,
+                  reason === undefined
+                    ? { account: label, service, state: "done" }
+                    : { ...failure(service, reason), account: label },
+                  yield* Clock.currentTimeMillis
+                );
+              }),
+            server,
+            service,
+          });
+        })
+      ),
     /** Keeps the first page made for a sign-in that ended; false for one no longer known. */
     keepPage: (id: string, page: PageResponse) =>
       Effect.sync(() => {
