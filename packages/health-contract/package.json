@@ -7,6 +7,8 @@
   "exports": {
     "./claude-weeks": "./src/claude-weeks.ts",
     "./claude-weeks-source": "./src/claude-weeks-source.ts",
+    "./planning-status": "./src/planning-status.ts",
+    "./planning-status-source": "./src/planning-status-source.ts",
     "./status": "./src/status.ts",
     "./dashboard-input": "./src/dashboard-input.ts",
     "./gauge-source": "./src/gauge-source.ts",

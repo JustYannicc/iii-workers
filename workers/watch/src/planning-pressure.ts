@@ -1,3 +1,13 @@
+import {
+  currentPlanningStatus,
+  planningLifetimeMs,
+  planningText,
+} from "health-contract/planning-status";
+import type {
+  PlanningAdvice,
+  PlanningReport,
+} from "health-contract/planning-status";
+
 import { forecastLimit } from "./forecast-size.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 
@@ -49,24 +59,9 @@ const observation = (
   slow: !timing.deadline && timing.elapsed >= sustained ? timing.elapsed : 0,
 });
 
-const sizeNote =
-  "At this pool size, gauges and forecasts may time out. Run the timing check in Watch's guide on this machine.";
-const storageNote =
-  "At this size, the pool’s history may stop fitting in Watch. Reduce accounts or quota windows.";
-const remedy = "Give Watch more CPU or reduce the number of accounts.";
-
-const timingNote = (seconds: number | "deadline" | "unconfirmed") => {
-  if (seconds === "deadline") {
-    return `Planning this pool hit Watch’s 25 s limit on this machine. ${remedy}`;
-  }
-  if (seconds === "unconfirmed") {
-    return "Planning was slow on this machine. Watch needs fresh readings to confirm recovery. Check the monitor and its database.";
-  }
-  return `Planning this pool took ${seconds} s of Watch’s 25 s budget on this machine. Gauges and forecasts may time out. ${remedy}`;
-};
-
 // One record for the life of a monitor. Nothing here votes on health.
 export const planningPressure = () => {
+  let report: PlanningReport | undefined;
   let latest = -1;
   let lastCapture = -1;
   let current: Inventory | undefined;
@@ -88,6 +83,7 @@ export const planningPressure = () => {
       return;
     }
     current = undefined;
+    report = undefined;
     lastCapture = -1;
     samples = [];
     proven = 0;
@@ -160,24 +156,30 @@ export const planningPressure = () => {
     } else {
       recover();
     }
+    // A completed plan updates the advice but cannot extend its lifetime.
+    if (report?.expiresAt === now + planningLifetimeMs) {
+      report = { ...advice(now), expiresAt: report.expiresAt };
+    }
   };
 
-  const warning = (now: number) => {
-    const parts = [];
-    if (trigger) {
-      // The pre-plan heartbeat still describes the last completed minute.
-      // Keep the trigger through the third opportunity to confirm recovery.
-      const at = Math.floor(now / minute);
-      const through = samples.at(-1)?.at === at ? at : at - 1;
-      const recent = through - trigger.at < history;
-      parts.push(timingNote(recent ? trigger.seconds : "unconfirmed"));
-    } else if (oversized) {
-      parts.push(sizeNote);
+  const advice = (now: number): PlanningAdvice => {
+    if (!trigger) {
+      return { timing: oversized ? "size" : "clear", storage };
     }
-    if (storage) {
-      parts.push(storageNote);
-    }
-    return parts.length ? parts.join(" ") : undefined;
+    // The pre-plan heartbeat still describes the last completed minute.
+    // Keep the trigger through the third opportunity to confirm recovery.
+    const at = Math.floor(now / minute);
+    const through = samples.at(-1)?.at === at ? at : at - 1;
+    const recent = through - trigger.at < history;
+    return { timing: recent ? trigger.seconds : "unconfirmed", storage };
   };
-  return { begin, off, inventory, record, warning };
+  const warning = (now: number) => planningText(advice(now));
+  const published = (now: number) => {
+    if (now === latest) {
+      report = { ...advice(now), expiresAt: now + planningLifetimeMs };
+    }
+  };
+  const status = (now: number) =>
+    report && currentPlanningStatus(report, now) ? report : undefined;
+  return { begin, off, inventory, record, warning, published, status };
 };

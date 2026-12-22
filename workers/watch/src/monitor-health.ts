@@ -51,6 +51,7 @@ export const monitorHealth = (
         Effect.sync(() => {
           latest = sample;
           publishedHealthy = healthy;
+          pressure.published(sample.checkedAt);
         })
       )
     );

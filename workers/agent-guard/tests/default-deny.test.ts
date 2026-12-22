@@ -193,6 +193,7 @@ test("a reviewed worker named with a version is trusted at that version only", (
 test.each([
   fn("watch::status", "watch", { readOnly: true }),
   fn("watch::claude-weeks", "watch", { readOnly: true }),
+  fn("watch::planning-status", "watch", { readOnly: true }),
   fn("watch::forecast", "watch", { readOnly: true }),
   fn("watch::gauges", "watch", { readOnly: true }),
   fn("ledger::usage::report", "ledger", { readOnly: true }),
@@ -205,6 +206,7 @@ test.each([
   fn("gateway::pool::mode", "gateway", { readOnly: true }),
   fn("gateway::team::health", "gateway", { readOnly: true }),
   fn("gateway::team::claude-weeks", "gateway", { readOnly: true }),
+  fn("gateway::team::planning-status", "gateway", { readOnly: true }),
   fn("gateway::team::forecast", "gateway", { readOnly: true }),
   fn("gateway::team::gauges", "gateway", { readOnly: true }),
   fn("gateway::team::pool", "gateway", { readOnly: true }),

@@ -9,6 +9,7 @@ rules:
   - "!gateway::pool::mode"
   - "!gateway::team::health"
   - "!gateway::team::claude-weeks"
+  - "!gateway::team::planning-status"
   - "!gateway::team::pool"
   - "!gateway::team::tools"
   - "!gateway::team::usage"

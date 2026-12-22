@@ -2,10 +2,10 @@ import { readFileSync, statSync } from "node:fs";
 import { connect } from "node:net";
 
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Layer, Redacted, Schedule } from "effect";
+import { Clock, Effect, Layer, Redacted, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { serve } from "iii-effect";
-import { LeaseLost, lookup } from "iii-effect-adapters/generation";
+import { check, LeaseLost, lookup } from "iii-effect-adapters/generation";
 // Monitoring is opt-in. No engine argument can choose a database, an
 // operator destination, a generation owner, or the file read by the alarm.
 import { privateSql } from "iii-effect-adapters/private-sql";
@@ -20,6 +20,8 @@ import type { SpawnForecast } from "./forecast-thread.ts";
 import { gaugesLive } from "./gauges.ts";
 import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
+import { planningPressure } from "./planning-pressure.ts";
+import { planningStatusLive } from "./planning-status.ts";
 import { parseWatchConfig } from "./policy-config.ts";
 import { readPageStatus } from "./queries.ts";
 import { readSlot } from "./read-slot.ts";
@@ -183,7 +185,9 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
             ? deliveryService(token, config.options.delivery, config.healthFile)
             : null;
           const slot = readSlot();
+          const planning = planningPressure();
           const task = {
+            planning,
             observe: service?.observe,
             readPlan: monitorThread(config.database, spawn, slot),
             token,
@@ -196,6 +200,15 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
             monitor(task),
             service?.layer ?? Layer.empty,
             serve(statusLive(readPageStatus())),
+            serve(
+              planningStatusLive(
+                check(token).pipe(
+                  privateSql,
+                  Effect.andThen(Clock.currentTimeMillis),
+                  Effect.map(planning.status)
+                )
+              )
+            ),
             serve(claudeWeeksLive(latestClaudeReading)),
             // Off this thread: one read holds a thread for seconds.
             serve(

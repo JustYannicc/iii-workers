@@ -2,6 +2,7 @@
 // Safe to import into a page. These schemas carry no engine function identifiers.
 import * as Schema from "effect/Schema";
 import { EnrollmentHold, LearningSince } from "health-contract/forecast-view";
+import { PlanningStatusView } from "health-contract/planning-status";
 import type { StatusView as sharedView } from "health-contract/view";
 import { Incident } from "health-contract/view";
 
@@ -57,6 +58,7 @@ export const Readiness = Schema.Struct({
 export type Readiness = typeof Readiness.Type;
 
 export const Status = Schema.Struct({
+  planning: Schema.optionalKey(PlanningStatusView),
   readiness: Schema.optionalKey(Readiness),
   asOf: time,
   incidents: Schema.Array(Incident),

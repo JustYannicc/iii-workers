@@ -13,6 +13,7 @@ import {
   ForecastView as forecastView,
 } from "health-contract/forecast-view";
 import { GaugeView } from "health-contract/gauges";
+import { PlanningStatusView } from "health-contract/planning-status";
 import { ToolsView } from "health-contract/tools";
 import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
@@ -54,6 +55,19 @@ export const teamClaudeWeeks = defineFunction({
   internal: true,
   observable: false,
   output: ClaudeWeeksView,
+  readOnly: true,
+});
+
+export const teamPlanningStatus = defineFunction({
+  callers: "app",
+  description:
+    "Read Watch planning time and history warnings for the administrator dashboard.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::planning-status",
+  input: EmptyDashboardInput,
+  internal: true,
+  observable: false,
+  output: PlanningStatusView,
   readOnly: true,
 });
 
