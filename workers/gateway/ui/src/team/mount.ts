@@ -22,6 +22,7 @@ export const teamPanelsFor = (
 ): readonly (
   | "pool"
   | "planning"
+  | "limits"
   | "gauges"
   | "health"
   | "weeks"
@@ -33,6 +34,7 @@ export const teamPanelsFor = (
     ? [
         "pool",
         "planning",
+        "limits",
         "gauges",
         "health",
         "weeks",

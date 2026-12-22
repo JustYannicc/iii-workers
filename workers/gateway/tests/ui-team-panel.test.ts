@@ -175,6 +175,7 @@ test("only a gateway reporting team mode mounts a team panel", () => {
   assert.deepEqual(teamPanelsFor(team), [
     "pool",
     "planning",
+    "limits",
     "gauges",
     "health",
     "weeks",
@@ -202,6 +203,7 @@ test("the personal page's own source names no team panel", () => {
   const personal = page.slice(start, end);
   for (const name of [
     "PlanningPanel",
+    "TeamLimits",
     "GaugePanel",
     "HealthPanel",
     "PoolStatus",

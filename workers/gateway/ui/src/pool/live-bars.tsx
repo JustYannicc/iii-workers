@@ -1,29 +1,17 @@
 import { useAtomValue } from "iii-effect-ui/react";
-import { useId, useState } from "react";
 
-import { agoText, providerName } from "../format.ts";
+import { agoText } from "../format.ts";
 import { durationText, READING_OLD_MS, readAgeText } from "../limits.ts";
-import { weeklyPosition } from "../verdict.ts";
-import { LabMark } from "./lab.tsx";
+import {
+  amount,
+  LimitButton,
+  LimitSection,
+  ProviderLimits,
+  tone,
+} from "./limit-parts.tsx";
 import { liveLimits } from "./limit-state.ts";
 import type { LiveGroup, LiveRow } from "./live-limits.ts";
 import { formatMoment } from "./moments.ts";
-
-const amount = (percent: number) => {
-  if (percent > 0 && percent < 1) {
-    return "<1%";
-  }
-  return percent > 99 && percent < 100 ? ">99%" : `${Math.round(percent)}%`;
-};
-
-const tone = (percent: number, reserve: number) => {
-  if (percent === 0) {
-    return "empty";
-  }
-  return weeklyPosition(percent / 100, reserve) === "above"
-    ? "good"
-    : "reserve";
-};
 
 interface BarProps {
   readonly row: LiveRow;
@@ -118,8 +106,6 @@ const LimitBar = ({
   reserve,
   groupAge,
 }: BarProps & { groupAge: string | null }) => {
-  const id = useId();
-  const [open, setOpen] = useState(false);
   const { balance, name, segments, measured } = row;
   const delay = balance ? balance.reset - now : 0;
   const age = rowAge(row, now);
@@ -134,52 +120,22 @@ const LimitBar = ({
   const missing = refilled ? "Refilled, not read yet" : "No reading";
   const countdown = delay < 60_000 ? "<1m" : durationText(delay);
   return (
-    <div className="pool-live-row">
-      <button
-        type="button"
-        aria-describedby={id}
-        aria-expanded={open}
-        onMouseEnter={() => {
-          setOpen(true);
-        }}
-        onMouseLeave={() => {
-          setOpen(false);
-        }}
-        onFocus={() => {
-          setOpen(true);
-        }}
-        onBlur={() => {
-          setOpen(false);
-        }}
-        onClick={(event) => {
-          event.currentTarget.focus();
-          setOpen(true);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            setOpen(false);
-          }
-        }}
-      >
-        <span className="pool-live-caption">
-          <span>{name}</span>
-          <strong>{balance ? amount(balance.percent) : "—"}</strong>
-          {balance && measured < segments.length && (
-            <span className="pool-caption">
-              {measured}/{segments.length} read
-            </span>
-          )}
-          <span className="pool-caption pool-live-reset">
-            {balance ? `${prefix} ${countdown}` : missing}
+    <LimitButton detail={<Detail row={row} now={now} reserve={reserve} />}>
+      <span className="pool-live-caption">
+        <span>{name}</span>
+        <strong>{balance ? amount(balance.percent) : "—"}</strong>
+        {balance && measured < segments.length && (
+          <span className="pool-caption">
+            {measured}/{segments.length} read
           </span>
+        )}
+        <span className="pool-caption pool-live-reset">
+          {balance ? `${prefix} ${countdown}` : missing}
         </span>
-        <Track row={row} reserve={reserve} now={now} />
-        {note !== "" && <span className="pool-caption">{note}</span>}
-      </button>
-      <span role="tooltip" id={id} hidden={!open} className="pool-live-detail">
-        <Detail row={row} now={now} reserve={reserve} />
       </span>
-    </div>
+      <Track row={row} reserve={reserve} now={now} />
+      {note !== "" && <span className="pool-caption">{note}</span>}
+    </LimitButton>
   );
 };
 
@@ -193,44 +149,25 @@ export const LiveBars = ({
   reserve: number;
 }) =>
   groups.length ? (
-    <section
-      aria-label="Left right now"
-      className="gateway-ui-section pool-live"
-    >
-      <div className="gateway-ui-section-head">
-        <h2>Left right now</h2>
-      </div>
-      <ul className="pool-live-groups">
-        {groups.map(({ provider, rows }) => {
-          const groupAge = sharedAge(rows, at);
-          return (
-            <li key={provider}>
-              <h3 className="pool-lab-title">
-                <LabMark
-                  provider={provider}
-                  identity={{ name: providerName(provider) }}
-                  size="small"
-                />
-                {providerName(provider)}
-                {groupAge !== null && (
-                  <span className="pool-caption">{groupAge}</span>
-                )}
-              </h3>
-              {rows.length === 0 && <p className="pool-caption">No reading</p>}
-              {rows.map((row) => (
-                <LimitBar
-                  key={row.name}
-                  groupAge={groupAge}
-                  row={row}
-                  now={at}
-                  reserve={reserve}
-                />
-              ))}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <LimitSection>
+      {groups.map(({ provider, rows }) => {
+        const groupAge = sharedAge(rows, at);
+        return (
+          <ProviderLimits key={provider} provider={provider} age={groupAge}>
+            {rows.length === 0 && <p className="pool-caption">No reading</p>}
+            {rows.map((row) => (
+              <LimitBar
+                key={row.name}
+                groupAge={groupAge}
+                row={row}
+                now={at}
+                reserve={reserve}
+              />
+            ))}
+          </ProviderLimits>
+        );
+      })}
+    </LimitSection>
   ) : null;
 
 export const PersonalBars = ({ reserve }: { reserve: number }) => {
