@@ -15,7 +15,15 @@ import { parseInference } from "../src/team/request.ts";
 import { fixture, route } from "./team-dispatch-fixture.ts";
 import { directory } from "./team-socket-fixture.ts";
 
-test.each(["before connect", "at connect", "lost reply"])(
+// A completed pause leaves the writer fresh. Only the count of pauses the
+// final check started from can stop the send.
+test.each([
+  "before connect",
+  "at connect",
+  "completed pause before connect",
+  "completed pause at connect",
+  "lost reply",
+])(
   "a proxy send settles according to what could have left the socket (%s)",
   async (phase) => {
     const socket = path.join(directory(), "dispatch.sock");
@@ -40,6 +48,14 @@ test.each(["before connect", "at connect", "lost reply"])(
     try {
       let current = true;
       let connected = false;
+      let pauses = 0;
+      const lapse = () => {
+        if (phase.startsWith("completed pause")) {
+          pauses += 1;
+        } else {
+          current = false;
+        }
+      };
       const client = proxyClient(
         socket,
         randomBytes(32).toString("hex"),
@@ -56,14 +72,15 @@ test.each(["before connect", "at connect", "lost reply"])(
         if (isClient(event)) {
           event.socket.once("connect", () => {
             connected = true;
-            if (phase === "at connect") {
-              current = false;
+            if (phase.endsWith("at connect")) {
+              lapse();
             }
           });
         }
       };
       const { authorize, calls, holds } = fixture(undefined, undefined, {
         fresh: () => true,
+        completedPauses: () => pauses,
         dispatch: async (...args) => {
           created.subscribe(watch);
           let pending: Promise<Response>;
@@ -72,9 +89,9 @@ test.each(["before connect", "at connect", "lost reply"])(
           } finally {
             created.unsubscribe(watch);
           }
-          if (phase === "before connect") {
+          if (phase.endsWith("before connect")) {
             assert.equal(connected, false);
-            current = false;
+            lapse();
           }
           return await pending;
         },

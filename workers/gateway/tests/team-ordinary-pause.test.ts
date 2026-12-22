@@ -37,8 +37,8 @@ interface Stored {
 
 // An ordinary sidecar stand-in with two healthy Claude subscriptions. Every
 // request other than the private reads counts as an inference. Once the
-// final check has started, account two has the larger balance, so ranking
-// by balance again would leave account one. The stored state is read at each of the
+// final check has started, account two has the larger balance, so a ranking
+// that ignored the session pin would leave account one. The stored state is read at each of the
 // final check's inventory reads and at the inference.
 const sidecar = (
   config: TeamConfig,
@@ -49,6 +49,7 @@ const sidecar = (
     const sql = yield* SqlClient.SqlClient;
     const calls: unknown[] = [];
     const seen: Stored[] = [];
+    const probed = Promise.withResolvers<undefined>();
     const record = async () => {
       seen.push(
         ...(await Effect.runPromise(sql<Stored>`SELECT
@@ -86,6 +87,9 @@ const sidecar = (
           res.end(JSON.stringify(accounts.map(reading)));
         };
         if (!checking()) {
+          res.once("finish", () => {
+            probed.resolve(undefined);
+          });
           reply();
           return;
         }
@@ -117,7 +121,7 @@ const sidecar = (
     yield* Effect.promise(async () => {
       await once(server, "listening");
     });
-    return { calls, seen };
+    return { calls, seen, probed: probed.promise };
   });
 
 const cases = [
@@ -159,7 +163,7 @@ test.each(cases)(
           let arrived = Promise.withResolvers<undefined>();
           // Armed once the final check has started, not for admission.
           const held = { remaining: 0, checks: () => 0 };
-          const { calls, seen } = yield* sidecar(
+          const { calls, seen, probed } = yield* sidecar(
             config,
             () => held.checks() > 0,
             (reply) => {
@@ -180,6 +184,12 @@ test.each(cases)(
             undefined,
             revocation
           );
+          // The writer reads the inventory once on its own at startup. Let
+          // that read finish, so every later one belongs to the request.
+          yield* active.scheduler.adjust(100);
+          yield* Effect.promise(async () => {
+            await probed;
+          });
           const services = observed.mock.calls[0]?.[0];
           assert.ok(services);
           const admissions = vi.spyOn(services.router, "admit");
