@@ -25,6 +25,7 @@ import renewals
 import replacements
 import routes
 import sampling
+import volume_refusal
 from build import run
 
 
@@ -209,6 +210,7 @@ def writer_identity_refusal(host, release, tasks, previous_run_sequence):
         observer = host_observer.HostObserver(release)
         observer.writer_refusal(72, "writer_identity_refused", previous_run_sequence, marker)
         print("Malformed synthetic routing key produced only writer identity refusal 72")
+        return project
     finally:
         shutil.rmtree(inputs, ignore_errors=True)
         shutil.rmtree(task, ignore_errors=True)
@@ -295,7 +297,11 @@ def exercise(work, host, tasks, *, with_restarts):
                 phase="rollback", restart=with_restarts, check_stop=with_restarts and restart,
                 previous_run_sequence=run_sequence,
             )
-        writer_identity_refusal(host, replacement, tasks, run_sequence)
+        refused = writer_identity_refusal(host, replacement, tasks, run_sequence)
+        # The synthetic startup refusal was verified above with no surviving task.
+        run(sys.executable, "-IBS", "managed/host_control.py", "--acknowledge-stopped", refused, cwd=replacement)
+        volume_refusal.exercise(host, replacement, rollback, second["watch"], tasks / "held-volume",
+                                cluster, supervise, wait_ready)
 
 
 def exercise_grace(work, host, tasks):

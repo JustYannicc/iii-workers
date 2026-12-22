@@ -71,6 +71,14 @@ SNAPSHOT = COUNTERS | set("""
 """.split())
 MAX_HISTORY = 64  # Separate reservations for task events and restart decisions.
 
+# Keep the previous reader's v1 vocabulary on disk. These combinations are
+# specific to socket volume cleanup. Only the checker adds the explanation.
+VOLUME_CLEANUP = {
+    "host_not_empty": ("volume_attached", "A task socket volume is still attached. Check running and stopped containers."),
+    "command_failed": ("volume_removal_failed", "Socket volume removal failed. Check Docker and the remaining task volumes."),
+    "host_state_unverified": ("volume_inspection_unavailable", "Cannot verify socket volumes. Restore Docker access and check attachments."),
+}
+
 
 def require(valid):
     if not valid:

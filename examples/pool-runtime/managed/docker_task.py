@@ -1,4 +1,5 @@
 """Control a fresh Compose project from the host. No container gets Docker access."""
+from functools import partial
 import json
 import math
 import os
@@ -10,7 +11,7 @@ import sys
 import time
 
 from managed import supervision
-from managed.check_layout import BindLayoutError, LayoutError
+from managed.check_layout import BindLayoutError, LayoutError, SocketMonitor, volume_holders
 from managed.failure_modes import check_children, label
 from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES
 from managed.task_files import (
@@ -42,6 +43,12 @@ class GenerationUnavailable(Exception):
     def __init__(self, database_unavailable):
         super().__init__()
         self.database_unavailable = database_unavailable
+
+
+class SocketCleanupError(RuntimeError):
+    def __init__(self, cause):
+        self.cause = cause
+        super().__init__(cause)
 
 
 def command(*args, env=None, timeout=5, stopping=None):
@@ -86,6 +93,7 @@ class DockerTask:
         self.startup_deadline = None
         self.pool, self.drain_ms = pool, drain_ms
         self.started = {}
+        self.socket_monitor = None
         self.created = False
         self.release_blocked = False
         self.watchdog_reported = False
@@ -411,6 +419,9 @@ class DockerTask:
             except (OSError, subprocess.SubprocessError, KeyError):
                 self.fail("sockets_unverified", role)
                 raise
+        if self.socket_monitor is None:
+            self.socket_monitor = SocketMonitor(self.project, self.started)
+            self.socket_monitor.start(partial(command, "docker", env=self.host, stopping=self.socket_monitor.done))
         self.clear_failure()
         return True
 
@@ -470,6 +481,8 @@ class DockerTask:
         return code, match[2] == b"true"
 
     def close_admission(self):
+        if self.socket_monitor:
+            self.socket_monitor.done.set()
         if self.recovery:
             self.recovery.closing()
         self.startup_deadline = None
@@ -546,7 +559,30 @@ class DockerTask:
             raise RuntimeError
         self.release_blocked = False
 
+    def remove_socket_volume(self, volume):
+        name = self.project + "_" + volume
+        try:
+            found = self.docker("volume", "ls", "-q", "--filter", "name=^" + name + "$",
+                                "--filter", "label=com.docker.compose.project=" + self.project)
+            if not found:
+                return
+            if found != name.encode("ascii"):
+                raise ValueError
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise SocketCleanupError("host_state_unverified") from None
+        try:
+            self.docker("volume", "rm", name)
+        except (OSError, subprocess.SubprocessError):
+            # Inspect after refusal. A previous warning may already be stale.
+            try:
+                attached = volume_holders(self.docker, name, 1)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                raise SocketCleanupError("host_state_unverified") from None
+            raise SocketCleanupError("host_not_empty" if attached else "command_failed") from None
+
     def cleanup(self):
+        if self.socket_monitor:
+            self.socket_monitor.stop()
         if self.release_blocked:
             # Compose down would send TERM to the writer first.
             raise RuntimeError
@@ -555,7 +591,4 @@ class DockerTask:
             # three ephemeral socket volumes can be retired automatically.
             self.dc("down", "--timeout", "1", timeout=20)
             for volume in ("managed-socket", "inbound", "outbound"):
-                name = self.project + "_" + volume
-                if self.docker("volume", "ls", "-q", "--filter", "name=^" + name + "$",
-                               "--filter", "label=com.docker.compose.project=" + self.project):
-                    self.docker("volume", "rm", name)
+                self.remove_socket_volume(volume)

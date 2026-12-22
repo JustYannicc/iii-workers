@@ -1,8 +1,10 @@
-"""Check the rendered Docker Compose profile before creating resources. Never echo its values."""
+"""Check the rendered Compose profile and its socket volumes. Never echo private values."""
 import json
 from pathlib import PurePosixPath
 import re
+import subprocess
 import sys
+from threading import Event, Thread
 
 SOCKET = "managed-socket"
 PEERS = {"gateway": "10003:10004", "pools": "10002:10004"}
@@ -50,6 +52,68 @@ def writer_file(services):
             if mount.get("type") == "bind":
                 root = PurePosixPath(mount["source"])
                 require(root != source and root not in source.parents, "shared writer file")
+
+
+def volume_holders(docker, name, limit):
+    # Ask the daemon for one more than the allowed count, including stopped containers.
+    rows = docker("ps", "-aq", "--no-trunc", "--last", str(limit), "--filter", "volume=" + name,
+                  timeout=1).splitlines()
+    if (len(rows) > limit or len(set(rows)) != len(rows)
+            or any(not re.fullmatch(rb"[0-9a-f]{64}", row) for row in rows)):
+        raise ValueError
+    return set(rows)
+
+
+class SocketMonitor:
+    """Report unexpected users without putting Docker queries on the writer's clock."""
+
+    def __init__(self, project, started):
+        writer = started["pools"].encode("ascii")
+        both = {writer, started["proxy"].encode("ascii")}
+        self.expected = {project + "_" + key: both for key in SIDE}
+        self.expected[project + "_" + SOCKET] = {writer}
+        self.done = Event()
+        self.thread = None
+
+    def check(self, docker):
+        uncertain = False
+        for name, allowed in self.expected.items():
+            if self.done.is_set():
+                return None
+            try:
+                holders = volume_holders(docker, name, len(allowed) + 1)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                uncertain = True
+                continue
+            if holders - allowed:
+                return "Unexpected socket volume holder. Check all task volumes before replacement."
+            if holders != allowed:
+                uncertain = True
+        if uncertain:
+            return "Socket volume inspection unavailable. Verify attachments before replacement."
+        return None
+
+    def watch(self, docker):
+        previous = None
+        while not self.done.is_set():
+            warning = self.check(docker)
+            if warning and warning != previous and not self.done.is_set():
+                print(warning, file=sys.stderr, flush=True)
+            previous = warning
+            self.done.wait(5)
+
+    def start(self, docker):
+        worker = Thread(target=self.watch, args=(docker,), name="socket-volumes")
+        try:
+            worker.start()
+            self.thread = worker
+        except RuntimeError:
+            print("Socket volume monitor unavailable. Verify attachments manually.", file=sys.stderr)
+
+    def stop(self):
+        self.done.set()
+        if self.thread:
+            self.thread.join()
 
 
 SIDE = {"inbound": ("/run/pool/in", "proxy"), "outbound": ("/run/pool/out", "pools")}
