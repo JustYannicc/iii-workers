@@ -10,7 +10,9 @@ import {
   ExactAccountRefused,
   getAccountById,
   requestExact,
+  signsIn,
 } from "./contracts.ts";
+import type { Service } from "./contracts.ts";
 import { requestRefused } from "./failures.ts";
 import { shownTemplate } from "./path-template.ts";
 import { wrongDoor } from "./secret-answers.ts";
@@ -23,6 +25,16 @@ const refuse = Effect.fnUntraced(function* refuse(why: string) {
   log.set({ connect: { refused: why } });
   return yield* new ExactAccountRefused();
 });
+
+/**
+ * Whether connect can hold a request of this service to one account and one address. Not a key's:
+ * nothing kept with a key says whose it is. Not a service's that lists its own addresses. Nor a
+ * path whose answer connect keeps a part of under the account's name.
+ */
+const holds = (service: Service, path: string) =>
+  signsIn(service) &&
+  service.api.discovered === undefined &&
+  !(service.api.captures ?? []).some((capture) => capture.path === path);
 
 /**
  * The account is read by its id here, and again with its sign-in before each try, a renewed one's
@@ -43,8 +55,7 @@ export const requestExactLive = implement(requestExact, (input) =>
     if (wrong !== undefined) {
       return yield* requestRefused(wrong);
     }
-    // A service that lists its own addresses has none to hold the caller's host against.
-    if (found.api.discovered !== undefined) {
+    if (!holds(found, input.path)) {
       return yield* refuse("not_exact");
     }
     const { account_id: accountId, host } = account;

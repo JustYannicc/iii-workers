@@ -210,6 +210,9 @@ const aimedAt = <A extends object>(input: AccountCall, sent: A) => {
     : { ...stored, media: { origin: input.media.origin } };
 };
 
+/** A writable copy of a read-only shape, filled one field at a time. */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
 const PLAIN_GET_ONLY =
   "an exact account is for a plain GET: no other method, body, target, site or media";
 
@@ -236,16 +239,25 @@ export const defineService = (service: Service) => {
     if (method !== "GET" || more.some((each) => each !== undefined)) {
       return yield* Effect.die(new Error(PLAIN_GET_ONLY));
     }
-    const response = yield* call(requestExact, {
+    const asked: Mutable<typeof requestExact.input.Type> = {
       account,
       answer,
-      ...(accept === undefined ? {} : { accept }),
-      ...(headers === undefined ? {} : { headers }),
-      ...(params === undefined ? {} : { params: queryOf(params) }),
       path,
-      ...(query === undefined ? {} : { query: queryOf(query) }),
       service: service.id,
-    }).pipe(
+    };
+    if (accept !== undefined) {
+      asked.accept = accept;
+    }
+    if (headers !== undefined) {
+      asked.headers = headers;
+    }
+    if (params !== undefined) {
+      asked.params = queryOf(params);
+    }
+    if (query !== undefined) {
+      asked.query = queryOf(query);
+    }
+    const response = yield* call(requestExact, asked).pipe(
       Effect.catchTags({
         CallFailed: () =>
           Effect.fail(unavailable(service.id, say("kit.connect-silent"))),

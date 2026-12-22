@@ -898,7 +898,7 @@ export const saveAccount = Effect.fnUntraced(function* saveAccount(
 });
 
 /** Whether the account stored now is the one a sign-in read: its id, or for a record from before ids its connected_at. */
-const sameAccount = (stored: AccountRecord, checked: AccountRecord) =>
+export const sameAccount = (stored: AccountRecord, checked: AccountRecord) =>
   checked.account_id === undefined
     ? stored.connected_at === checked.connected_at
     : stored.account_id === checked.account_id;
