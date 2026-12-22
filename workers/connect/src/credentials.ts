@@ -219,6 +219,19 @@ export interface CredentialsShape {
     service: string,
     account: string
   ) => Effect.Effect<Option.Option<DeviceFacts>, ServiceUnavailable>;
+  /**
+   * Whether a credential handed out before is still the one the account holds: its key as kept now,
+   * or the token of its last renewal. Asks no service and renews nothing.
+   */
+  readonly holds: (
+    service: Service,
+    record: AccountRecord,
+    credential: Redacted.Redacted
+  ) => Effect.Effect<
+    boolean,
+    SignInRequired | ServiceUnavailable,
+    AccountsEnv | CurrentSettings
+  >;
   /** The current grant's scopes for the Allow page, never its tokens. */
   readonly reviewScopes: (
     record: AccountRecord
@@ -1245,6 +1258,24 @@ const credentialsOnly: Layer.Layer<
             Effect.mapError(unavailable(service))
           );
       },
+      holds: Effect.fnUntraced(function* holds(service, record, credential) {
+        if (!signsIn(service)) {
+          const kept = yield* key(service, record, undefined, true);
+          return Redacted.value(kept) === Redacted.value(credential);
+        }
+        const name = tokenName(record.service, record.account);
+        const latest =
+          unsaved.get(name) ??
+          remembered.get(name) ??
+          Option.getOrUndefined(
+            (yield* store
+              .read(name)
+              .pipe(Effect.mapError(unavailable(record.service)))).pipe(
+              Option.flatMap((value) => decodeGrant(Redacted.value(value)))
+            )
+          );
+        return latest?.access_token === Redacted.value(credential);
+      }),
       reviewScopes: (record) => {
         const name = tokenName(record.service, record.account);
         const latest = unsaved.get(name) ?? remembered.get(name);

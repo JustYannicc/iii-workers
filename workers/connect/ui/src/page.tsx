@@ -31,6 +31,7 @@ import type { ReactNode } from "react";
 import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { useInstallations } from "./app-settings.ts";
+import { replacesAt } from "./declared.ts";
 import { OpenTailscale, usePanelReturn } from "./exit-route.tsx";
 import type { SecretField } from "./give.tsx";
 import {
@@ -482,11 +483,7 @@ export const AccountsPage = ({
       pending: (key) => sends.has(key),
       // The service whose copy it is: a key's, or the one the row's sign-in starts with.
       consent: async (suite, account) => {
-        const service =
-          suite.keyHere?.service ??
-          (suite.connect.kind === "sign-in"
-            ? suite.connect.input.service
-            : suite.id);
+        const service = replacesAt(suite, account);
         return Option.getOrUndefined(
           await askConsent(
             account === undefined

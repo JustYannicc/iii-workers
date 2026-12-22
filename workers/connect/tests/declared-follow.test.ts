@@ -8,6 +8,7 @@ import { Deferred, Effect, Exit, Fiber, Redacted } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import { findAccount, updateAccount } from "../src/accounts.ts";
+import type { Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
 import { copies, grantOf } from "../src/declared-copy-records.ts";
@@ -20,7 +21,9 @@ import {
   renameAccountLive,
   setDefaultAccountLive,
 } from "../src/functions.ts";
-import { linkNewKeyLive } from "../src/keys.ts";
+import { bindKey } from "../src/key-bindings-store.ts";
+import { destinationsOf } from "../src/key-bindings.ts";
+import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
 import {
   accessOf,
   allow,
@@ -408,6 +411,69 @@ test("a token renewed while the copy cannot be read is pending until a check wri
   );
 });
 
+test("a token that is always due for renewal still reaches its copy, and its person's Allow", async () => {
+  const { lifetime } = provider;
+  onTestFinished(() => {
+    provider.lifetime = lifetime;
+  });
+  // Shorter than connect renews ahead, so every fetch renews it.
+  provider.lifetime = 100;
+  const plain = world();
+  await passes(
+    plain.run(
+      Effect.gen(function* short() {
+        yield* setup;
+        assert.equal(
+          plain.made.secrets.get(FIXED),
+          accessOf(plain.made, "work")
+        );
+        yield* syncDeclared();
+        assert.equal(
+          plain.made.secrets.get(FIXED),
+          accessOf(plain.made, "work")
+        );
+        yield* choose("home");
+        assert.equal(
+          plain.made.secrets.get(FIXED),
+          accessOf(plain.made, "home")
+        );
+      }).pipe(under(team))
+    )
+  );
+  const reviewed = world();
+  await passes(
+    reviewed.run(
+      Effect.gen(function* allowed() {
+        yield* setup;
+        assert.equal((yield* allow("work")).status_code, 200);
+        yield* syncDeclared();
+        assert.equal(
+          reviewed.made.secrets.get(FIXED),
+          accessOf(reviewed.made, "work")
+        );
+      }).pipe(under(readOf(onAllow(FIXED))))
+    )
+  );
+});
+
+test("a suite left without a stored default keeps the account its copy is for", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* keepsHolder() {
+        yield* setup;
+        yield* choose("home");
+        const held = made.secrets.get(FIXED);
+        // As an earlier connect left it: the default removed, and nobody promoted.
+        made.lose("connect.defaults");
+        yield* syncDeclared();
+        assert.equal(made.secrets.get(FIXED), held);
+        assert.deepEqual(yield* status, { active: ["home"], pending: [] });
+      }).pipe(under(team))
+    )
+  );
+});
+
 test("a copy moved to another name and back before its write was read is kept current where it is", async () => {
   const { made, run } = world();
   const other = "SLACK_OTHER_COPY";
@@ -489,11 +555,14 @@ test("renaming an account keeps the Allow its copy was handed over with", async 
           record,
           ({ begun_on_page: _mark, ...account }) => account
         );
+        unreadAfterWrite(made, FIXED);
         yield* renameAccountLive.handler({
           account: "work",
           service: "slack",
           to: "office",
         });
+        readsAgain(made, FIXED);
+        yield* syncDeclared();
         yield* renew(made, "office");
         yield* syncDeclared();
         assert.equal(made.secrets.get(FIXED), accessOf(made, "office"));
@@ -650,6 +719,102 @@ test("signing the chosen account in again moves every copy of its suite at once"
         assert.equal(made.secrets.get(FILES), accessOf(made, "home"));
         assert.deepEqual(yield* status, { active: ["home"], pending: [] });
       }).pipe(under(both))
+    )
+  );
+});
+
+test("a service turned off loses the copy it can no longer renew, and leaves the account active", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* turnedOff() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        yield* signInToBoth("work");
+        assert.ok(made.secrets.has(FILES));
+        yield* updateAccount(
+          yield* findAccount("slack", "work"),
+          (account) => ({
+            ...account,
+            on: Object.fromEntries(
+              Object.entries(account.on ?? {}).filter(([id]) => id === "slack")
+            ),
+          })
+        );
+        yield* syncDeclared();
+        assert.equal(made.secrets.has(FILES), false);
+        assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+      }).pipe(under(both))
+    )
+  );
+});
+
+const keyService: Service = {
+  api: { base_url: provider.service.api.base_url },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  connecting: { key_from: { url: "https://example.com/keys" } },
+  id: "slack",
+  name: "Slack",
+};
+const keyed = readOf({ ...keptAs(FIXED), description: keyService });
+/** A key the person keeps in the store, linked by its reference on the page. */
+const linkKept = (account: string) =>
+  Effect.gen(function* links() {
+    const name = `KEPT_${account.toUpperCase()}`;
+    yield* bindKey(name, "slack", undefined, destinationsOf(keyService));
+    yield* linkKeyLive.handler({
+      account,
+      secret: `secret://${name}`,
+      service: "slack",
+    });
+  });
+
+test("a check overtaken by a rotated key at any step never puts the older key back", async () => {
+  const { made, overtake, run } = overtakenWorld();
+  const steps = await passes(
+    run(
+      Effect.gen(function* everyStep() {
+        yield* registerDeclared;
+        made.secrets.set("KEPT_WORK", "key-0");
+        yield* linkKept("work");
+        let at = 1;
+        for (;;) {
+          const rotated = `key-${at}`;
+          const reached = yield* overtake(
+            at,
+            syncDeclared(),
+            Effect.sync(() => {
+              made.secrets.set("KEPT_WORK", rotated);
+            }).pipe(Effect.andThen(syncDeclared()))
+          );
+          if (!reached) {
+            return at;
+          }
+          assert.equal(made.secrets.get(FIXED), rotated, `${at}`);
+          assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+          at += 1;
+        }
+      }).pipe(under(keyed))
+    )
+  );
+  assert.ok(steps > 10, `${steps} steps`);
+});
+
+test("linking another key by reference to a suite with no stored default keeps the account it had", async () => {
+  const { made, run } = world();
+  made.secrets.set("KEPT_WORK", "key-work");
+  made.secrets.set("KEPT_HOME", "key-home");
+  await passes(
+    run(
+      Effect.gen(function* linked() {
+        yield* registerDeclared;
+        yield* linkKept("work");
+        yield* syncDeclared();
+        made.lose("connect.defaults");
+        yield* linkKept("home");
+        assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+        assert.equal(made.secrets.get(FIXED), "key-work");
+      }).pipe(under(keyed))
     )
   );
 });

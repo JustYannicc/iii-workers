@@ -201,8 +201,11 @@ export const declaredAccountLine = (
   if (row.deliveryPending === true && row.switchNeeds !== undefined) {
     return `Turn on ${row.switchNeeds} for this account to finish the switch. A previous account may still be in use.`;
   }
+  if (row.deliveryPending === true && row.switchBlocked !== undefined) {
+    return `A key for ${row.switchBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
+  }
   return row.deliveryPending === true
-    ? "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check."
+    ? "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it."
     : undefined;
 };
 
@@ -350,6 +353,24 @@ export const waitsOnKey = (
     suite.accounts.some(
       (row) => row.keptElsewhere === true && row.account === account
     ));
+
+/**
+ * The service whose copy a replacement for this account is for: the one a key kept elsewhere
+ * blocks, which its Reconnect or its key goes to, else the one the row is drawn from.
+ */
+export const replacesAt = (
+  suite: SuiteRow,
+  account: string | undefined
+): string => {
+  if (suite.keyHere !== undefined) {
+    return suite.keyHere.service;
+  }
+  const again = suite.accounts.find(
+    (row) => row.keptElsewhere === true && row.account === account
+  )?.again;
+  const { input } = again ?? suite.connect;
+  return input.service;
+};
 
 /**
  * After the person's yes, a consent for exactly this account's copy; nothing on a no, or when

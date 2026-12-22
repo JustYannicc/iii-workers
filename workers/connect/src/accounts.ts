@@ -1284,29 +1284,31 @@ const oldestFirst = (service: string) =>
   );
 
 /**
- * Stores the oldest account as the default of a suite that has none, or whose default is gone, so
- * that adding another account changes nothing of which one its copies follow.
+ * Stores a default for a suite that has none, or whose default is gone, so that adding another
+ * account changes nothing of which one its copies follow: `prefer`, when it is one of its
+ * accounts, else the oldest.
  */
 export const settleDefault = Effect.fnUntraced(function* settleDefault(
-  service: string
+  service: string,
+  prefer?: string
 ) {
   const chosen = yield* chosenDefault(service);
   const records = yield* oldestFirst(service);
-  const [oldest] = records;
+  const next = records.find(({ account }) => account === prefer) ?? records[0];
   if (
-    oldest === undefined ||
+    next === undefined ||
     records.some(({ account }) => Option.contains(chosen, account))
   ) {
     return;
   }
   if (Option.isNone(chosen)) {
-    yield* defaults.create(service, { account: oldest.account, service });
+    yield* defaults.create(service, { account: next.account, service });
     return;
   }
   // Only over the default that was read: another the person chose meanwhile stays.
   yield* defaults.modify(service, (stored) =>
     stored.account === chosen.value
-      ? Option.some({ ...stored, account: oldest.account })
+      ? Option.some({ ...stored, account: next.account })
       : Option.none()
   );
 });

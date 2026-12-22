@@ -345,6 +345,7 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
     discard: () => Effect.die("not used"),
     device: () => Effect.die("not used"),
     forget: () => Effect.die("not used"),
+    holds: () => Effect.die("not used"),
     machineHeld: () => Effect.succeed(Option.none()),
     move: () => Effect.die("not used"),
     pendingGrants: Effect.die("not used"),

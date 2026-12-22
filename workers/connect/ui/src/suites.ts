@@ -105,6 +105,8 @@ export interface AccountRow {
   readonly deliveryPending?: true;
   /** The services a pending switch waits for the person to turn on: the only ones with a copy. */
   readonly switchNeeds?: string;
+  /** A service a pending switch cannot finish: a key this page cannot replace is kept there. */
+  readonly switchBlocked?: string;
   readonly needsPerson: boolean;
   readonly siteBlocked?: boolean;
   /** Every service this account has on is waiting to allow sign-in. */
@@ -559,6 +561,83 @@ const declaredRowOf = (
 };
 
 /**
+ * An account of a declared sign-in with what its copies wait on the person for. Any service of the
+ * sign-in the account has on may be the one that waits; `members` has the one the row is drawn
+ * from first.
+ */
+const waitingRow = (
+  row: AccountRow,
+  account: Account | undefined,
+  members: readonly ServiceEntry[]
+): AccountRow => {
+  const on = members.filter(
+    (member, index) =>
+      member.declared !== undefined &&
+      (index === 0 || (account?.services ?? []).includes(member.id))
+  );
+  const namedIn = (
+    list:
+      | "kept_elsewhere_accounts"
+      | "review_unknown_accounts"
+      | "sign_in_again_accounts"
+  ) =>
+    on.find((member) => (member.declared?.[list] ?? []).includes(row.account));
+  if (namedIn("sign_in_again_accounts") !== undefined) {
+    return { ...row, signInAgain: true };
+  }
+  if (namedIn("review_unknown_accounts") !== undefined) {
+    return { ...row, reviewUnknown: true };
+  }
+  const review = on
+    .flatMap((member) => member.declared?.review_accounts ?? [])
+    .find((each) => each.account === row.account);
+  if (review !== undefined) {
+    return {
+      ...row,
+      review: review.url === undefined ? {} : { url: review.url },
+    };
+  }
+  const kept = namedIn("kept_elsewhere_accounts");
+  if (kept !== undefined) {
+    // Reconnect replaces the key of the very service it blocks.
+    const again =
+      account === undefined || row.again === undefined || !canConnect(kept)
+        ? row.again
+        : againOf(account, kept);
+    return { ...row, again, keptElsewhere: true };
+  }
+  const unreadable = on.find(
+    (member) => member.declared?.kept_unreadable === true
+  );
+  return row.deliveryPending === true && unreadable !== undefined
+    ? { ...row, switchBlocked: unreadable.name }
+    : row;
+};
+
+/** A declared row's accounts with what each waits for, and where a key pasted on it goes. */
+const waitingOn = (
+  row: Pick<SuiteRow, "accounts" | "keyHere">,
+  peers: readonly Account[],
+  first: ServiceEntry,
+  own: readonly ServiceEntry[]
+): Pick<SuiteRow, "accounts" | "keyHere"> => {
+  const members = [first, ...own.filter((member) => member !== first)];
+  const accounts = row.accounts.map((account) =>
+    waitingRow(
+      account,
+      peers.find((peer) => peer.account === account.account),
+      members
+    )
+  );
+  // A key's paste goes to the service whose copy another key blocks.
+  const blocked = accounts.find(({ keptElsewhere }) => keptElsewhere === true)
+    ?.again?.input.service;
+  return row.keyHere === undefined || blocked === undefined
+    ? { accounts }
+    : { accounts, keyHere: { ...row.keyHere, service: blocked } };
+};
+
+/**
  * The suites to show, by name, each with its accounts: the default first, then by name. A web
  * suite that is not ready says why its sign-in cannot start now.
  */
@@ -651,42 +730,7 @@ export const signInsOf = (
       }
       if (first.declared !== undefined) {
         row.declared = declaredRowOf(first.declared);
-        // Any service of the sign-in may be the one that waits for the person.
-        const declared = own.flatMap((member) => member.declared ?? []);
-        const named = (
-          list:
-            | "kept_elsewhere_accounts"
-            | "review_unknown_accounts"
-            | "sign_in_again_accounts"
-        ) => new Set(declared.flatMap((each) => each[list] ?? []));
-        const waiting = named("kept_elsewhere_accounts");
-        const again = named("sign_in_again_accounts");
-        const unchecked = named("review_unknown_accounts");
-        const review = new Map(
-          declared
-            .flatMap((each) => each.review_accounts ?? [])
-            // The first service's own comes last, so it is the one shown.
-            .toReversed()
-            .map(({ account, url }) => [
-              account,
-              url === undefined ? {} : { url },
-            ])
-        );
-        row.accounts = row.accounts.map((account) => {
-          if (again.has(account.account)) {
-            return { ...account, signInAgain: true as const };
-          }
-          if (unchecked.has(account.account)) {
-            return { ...account, reviewUnknown: true as const };
-          }
-          const reviewed = review.get(account.account);
-          if (reviewed !== undefined) {
-            return { ...account, review: reviewed };
-          }
-          return waiting.has(account.account)
-            ? { ...account, keptElsewhere: true as const }
-            : account;
-        });
+        Object.assign(row, waitingOn(row, peers, first, own));
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
       const site = readiness?.get(id);
