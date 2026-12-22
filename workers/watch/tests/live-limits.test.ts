@@ -246,3 +246,40 @@ test.each(["gateway", "browser:console", "mcp-apps", "other"])(
     );
   }
 );
+
+test("five Claude rows fit alongside both Codex rows and Fable keeps its own clock", () => {
+  const a = route(start, [0, 0, 0, 0, 0, 0, 8600], "private");
+  const account = {
+    ...a,
+    windows: a.windows.map((w) =>
+      w.claudeWindow === "seven_day_fable"
+        ? { ...w, resetAt: start + 195 * minute }
+        : w
+    ),
+  };
+  const codex = { ...route(start, [0, 0], "second"), provider: "codex" };
+  const report = live([account, codex]);
+  assert.ok(Schema.is(LiveLimitsView)(report));
+  assert.equal(report.rows.length, 7);
+  const fable = report.rows.find((r) => r.name === "Fable");
+  assert.ok(fable?.cadence === "live");
+  assert.equal(fable.percent, 14);
+  assert.equal(fable.nextReset, start + 195 * minute);
+  const closing = sample(start, [account]);
+  const rough = limitReport({
+    closing,
+    latest: closing,
+    close: start,
+    now: start,
+    since: undefined,
+    reserve: 0.2,
+  });
+  assert.deepEqual(rough?.rows.at(-1), {
+    provider: "claude",
+    name: "Fable",
+    total: 1,
+    measured: 1,
+    upper: 20,
+    cadence: "quarter",
+  });
+});

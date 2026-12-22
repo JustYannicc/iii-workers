@@ -76,6 +76,10 @@ test("the administrator read keeps unconfigured pools and provider failures priv
   const answer = await read(report);
   assert.ok(answer._tag === "Success");
   assert.deepEqual(answer.success, report);
+  const fable = { ...report, rows: [{ ...row, name: "Fable" }] };
+  const shown = await read(fable);
+  assert.ok(shown._tag === "Success");
+  assert.deepEqual(shown.success, fable);
   const absent = await read(report, notConfigured);
   assert.ok(
     absent._tag === "Failure" && absent.failure instanceof TeamNotConfigured
@@ -111,7 +115,8 @@ test("the relay rejects individual, overprecise and conflicting balances", async
       { bucket: "planted" },
       { nextReset: 3_600_001 },
       { provider: "planted" },
-      { name: "Fable" },
+      { name: "Unknown" },
+      { name: "Fable", provider: "codex" },
       { name: "Sonnet", provider: "codex" },
     ].map((field) => ({ rows: [{ ...row, ...field }] })),
   ];

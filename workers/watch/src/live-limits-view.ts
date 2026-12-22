@@ -12,12 +12,13 @@ import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 type Name = LimitRow["name"];
 type Provider = LimitRow["provider"];
-const order: readonly Name[] = ["Session", "Weekly", "Opus", "Sonnet"];
+const order: readonly Name[] = ["Session", "Weekly", "Opus", "Sonnet", "Fable"];
 const claude = new Map<string, Name>([
   ["five_hour", "Session"],
   ["seven_day", "Weekly"],
   ["seven_day_opus", "Opus"],
   ["seven_day_sonnet", "Sonnet"],
+  ["seven_day_fable", "Fable"],
 ]);
 
 const limitName = (provider: Provider, window: WindowReading) => {

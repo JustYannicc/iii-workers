@@ -8,7 +8,7 @@ const time = Schema.Int.check(
 const count = Schema.Int.check(Schema.isGreaterThan(0));
 const fields = {
   provider: Schema.Literals(["claude", "codex"]),
-  name: Schema.Literals(["Session", "Weekly", "Opus", "Sonnet"]),
+  name: Schema.Literals(["Session", "Weekly", "Opus", "Sonnet", "Fable"]),
   total: count,
   measured: count,
 };
@@ -63,7 +63,7 @@ export const LiveLimitsView = Schema.Struct({
   reservePercent: Schema.Int.check(
     Schema.isBetween({ minimum: 0, maximum: 99 })
   ),
-  rows: Schema.Array(row).check(Schema.isMaxLength(6)),
+  rows: Schema.Array(row).check(Schema.isMaxLength(7)),
 }).check(
   Schema.makeFilter(({ asOf, expiresAt, rows }) => {
     const keys = new Set(rows.map((r) => `${r.provider}/${r.name}`));
