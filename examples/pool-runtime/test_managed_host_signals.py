@@ -147,7 +147,7 @@ class HostSignals(unittest.TestCase):
             "writer_clean", "writer_config_refused", "writer_files_refused", "writer_identity_refused",
             "writer_database_refused", "writer_lease_refused", "writer_schema_refused",
             "writer_recovery_refused", "writer_listener_refused", "writer_database_config_refused",
-            "writer_fault", "freshness_expired", "shutdown_timeout", "forced_stop",
+            "writer_fault", "freshness_expired", "shutdown_timeout", "task_stop_requested", "forced_stop",
             "unclassified_exit", "unclassified_exit", "oom",
         ])
         self.assertEqual(value["history"][-2]["cause"], "stop_unverified")

@@ -22,9 +22,11 @@ WRITER_EXITS = {
     72: "writer_identity_refused", 73: "writer_database_refused", 74: "writer_lease_refused",
     75: "writer_schema_refused", 76: "writer_recovery_refused", 77: "writer_listener_refused",
     78: "writer_database_config_refused", 81: "writer_fault", 82: "freshness_expired",
-    83: "shutdown_timeout", 130: "forced_stop",
+    83: "shutdown_timeout", 84: "task_stop_requested", 130: "forced_stop",
 }
-TRIGGERS = (FAULT_CODES - {"lease_lost", "writer_defect"}) | {"own_expired", "database_grace_expired"}
+TRIGGERS = (FAULT_CODES - {"lease_lost", "writer_defect"}) | {
+    "own_expired", "database_grace_expired", "freshness_deadline_declared",
+}
 PROBES = {"lease_wait", "database_unavailable", "lock_busy"}
 RESTART = {
     "restart_waiting": TRIGGERS | PROBES,

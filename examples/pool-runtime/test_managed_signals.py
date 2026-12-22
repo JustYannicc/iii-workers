@@ -93,6 +93,22 @@ class ManagedSignals(unittest.TestCase):
         self.assertEqual(value["freshnessDeadlineAt"], NOW + 25_000)
         self.assertEqual(value["firstFault"], "first_fault_unknown")
 
+    def test_task_stop_is_independent_of_writer_stop_and_gated_by_run(self):
+        self.write(sample())
+        path = self.health / "stop.json"
+        self.assertFalse(self.check()[0]["taskStopRequested"])
+        for run, expected in ((3, False), (4, True), (5, True)):
+            path.write_text(json.dumps(dict(version=1, runSequence=run, launchOrdinal=0, stopRequested=True)))
+            path.chmod(0o600)
+            value, code = self.check()
+            self.assertEqual(code, 0)
+            self.assertEqual(value["taskStopRequested"], expected)
+            self.assertFalse(value["stopRequested"])
+        path.write_text('{"stopRequested":"private"}')
+        value, code = self.check()
+        self.assertEqual((value["reason"], code), ("invalid_stop_marker", 1))
+        self.assertNotIn("private", json.dumps(value))
+
     def test_fresh_snapshot_is_canonical_and_does_not_claim_health(self):
         self.write(sample())
         value, code = self.check()

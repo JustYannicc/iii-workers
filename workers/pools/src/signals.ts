@@ -29,6 +29,7 @@ interface Snapshot {
   readonly sequence: number;
   readonly firstFault: FirstFault | null;
   readonly stopRequested: boolean;
+  readonly freshnessDeadlineAt: number | null;
   readonly rows: readonly Row[];
 }
 
@@ -86,6 +87,11 @@ const validSupervision = (
 const increment = (value: number) =>
   value < Number.MAX_SAFE_INTEGER ? value + 1 : value;
 
+// Wall time can step independently of the watchdog. An inconsistent
+// projection stays unknown until a new confirmation.
+const clocksAgree = (at: number) =>
+  Math.abs(at - (performance.timeOrigin + performance.now())) <= 1000;
+
 /** Records a bounded private status snapshot without doing I/O in callers. */
 export const writerSignals = (
   file: string | undefined,
@@ -108,6 +114,7 @@ export const writerSignals = (
   let generation: number | null = null;
   let firstFault: FirstFault | null = null;
   let stopRequested = false;
+  let freshnessDeadlineAt: number | null = null;
   let sequence = 1;
   let lastClock = startedAt;
   let clockReversed = !validPositiveInteger(startedAt);
@@ -130,6 +137,9 @@ export const writerSignals = (
     if (clockReversed) {
       return;
     }
+    if (freshnessDeadlineAt !== null && !clocksAgree(checkedAt)) {
+      freshnessDeadlineAt = null;
+    }
     return {
       version: 1,
       source: "writer",
@@ -141,6 +151,7 @@ export const writerSignals = (
       sequence,
       firstFault,
       stopRequested,
+      freshnessDeadlineAt,
       rows: [...rows.values()].filter((row) => row.count > 0),
     };
   };
@@ -163,6 +174,16 @@ export const writerSignals = (
         return;
       }
       generation = value;
+      changed();
+    },
+    declare: (deadlineAt: number) => {
+      if (closePromise) {
+        return;
+      }
+      freshnessDeadlineAt =
+        validPositiveInteger(deadlineAt) && clocksAgree(time())
+          ? deadlineAt
+          : null;
       changed();
     },
     faulted: () => firstFault !== null,

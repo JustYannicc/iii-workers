@@ -71,7 +71,7 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
     except (UnicodeDecodeError, json.JSONDecodeError, InvalidSnapshot, RecursionError):
         raise InvalidSnapshot() from None
 
-    if type(value) is not dict or set(value) != TOP_FIELDS:
+    if type(value) is not dict or value.keys() - {"freshnessDeadlineAt"} != TOP_FIELDS:
         raise InvalidSnapshot()
     if type(value["version"]) is not int or value["version"] != 1:
         raise InvalidSnapshot()
@@ -100,6 +100,10 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
         raise InvalidSnapshot()
     if type(value["stopRequested"]) is not bool:
         raise InvalidSnapshot()
+
+    deadline = value.get("freshnessDeadlineAt")
+    if not _safe_integer(deadline) or deadline < started_at:
+        deadline = None
 
     first_fault = value["firstFault"]
     if first_fault is not None:
@@ -153,12 +157,13 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
         "checkedAt": checked_at,
         "sequence": sequence,
         "firstFault": first_fault,
+        "freshnessDeadlineAt": deadline,
         "stopRequested": value["stopRequested"],
         "rows": output_rows,
     }
 
 
-def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
+def _read_private(health_directory, name, expected_uid):
     path = Path(health_directory)
     if not path.is_absolute():
         raise InvalidSnapshot()
@@ -180,11 +185,12 @@ def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
             or stat.S_IMODE(directory_stat.st_mode) != 0o700
         ):
             raise InvalidSnapshot()
-        file_fd = os.open(
-            "operator.json",
-            flags | getattr(os, "O_NONBLOCK", 0),
-            dir_fd=directory_fd,
-        )
+        try:
+            file_fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=directory_fd)
+        except FileNotFoundError:
+            if name == "stop.json":
+                return None
+            raise
         try:
             before = os.fstat(file_fd)
             if (
@@ -221,6 +227,32 @@ def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
         os.close(directory_fd)
 
 
+def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
+    return _read_private(health_directory, "operator.json", expected_uid)
+
+
+def read_stop_marker(health_directory, *, expected_uid=WRITER_UID):
+    data = _read_private(health_directory, "stop.json", expected_uid)
+    if data is None:
+        return None
+    marker = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object)
+    if (type(marker) is not dict or marker.keys() != {"version", "runSequence", "launchOrdinal", "stopRequested"}
+            or type(marker["version"]) is not int or marker["version"] != 1
+            or not _safe_integer(marker["runSequence"]) or not _safe_integer(marker["launchOrdinal"], minimum=0)
+            or marker["stopRequested"] is not True):
+        raise InvalidSnapshot()
+    return marker
+
+
+def task_stop_requested(health_directory, attempt, *, expected_uid=WRITER_UID):
+    try:
+        marker = read_stop_marker(health_directory, expected_uid=expected_uid)
+    except (OSError, ValueError, RecursionError):
+        return True
+    # Only an earlier explicit run can be ignored. A future run is inconsistent.
+    return marker is not None and marker["runSequence"] >= attempt.run_sequence
+
+
 def describe_snapshot(snapshot: dict[str, Any], *, now_ms: int) -> dict[str, Any]:
     checked_at = snapshot["checkedAt"]
     if checked_at > now_ms:
@@ -255,6 +287,7 @@ def describe_snapshot(snapshot: dict[str, Any], *, now_ms: int) -> dict[str, Any
         "launchOrdinal": snapshot["launchOrdinal"],
         "generation": snapshot["generation"],
         "sequence": snapshot["sequence"],
+        "freshnessDeadlineAt": snapshot["freshnessDeadlineAt"],
         "stopRequested": snapshot["stopRequested"],
         "firstFault": snapshot["firstFault"] if snapshot["firstFault"] is not None else "first_fault_unknown",
         "firstFaultStatus": (
@@ -277,7 +310,14 @@ def check_writer(
         return _alarm("unreadable_snapshot")
     except (OSError, InvalidSnapshot, ValueError):
         return _alarm("invalid_snapshot")
+    try:
+        marker = read_stop_marker(health_directory, expected_uid=expected_uid)
+    except (OSError, ValueError, RecursionError):
+        return _alarm("invalid_stop_marker")
     result = describe_snapshot(snapshot, now_ms=now_ms)
+    result["taskStopRequested"] = marker is not None and (
+        snapshot["runSequence"] is None or marker["runSequence"] >= snapshot["runSequence"]
+    )
     return result, (0 if result["status"] == "fresh_snapshot" else 1)
 
 

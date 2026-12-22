@@ -29,6 +29,7 @@ const snapshotSchema = Schema.fromJsonString(
       Schema.Struct({ code: Schema.Literals(writerFaults), at: timestamp })
     ),
     stopRequested: Schema.Boolean,
+    freshnessDeadlineAt: Schema.NullOr(timestamp),
     rows: Schema.Array(
       Schema.Struct({
         code: Schema.Literals(writerConditions),
@@ -86,6 +87,7 @@ test("writes one closed atomic snapshot with a first fault and state transitions
         at: now.getTime() + 3000,
       },
       stopRequested: true,
+      freshnessDeadlineAt: null,
       rows: [
         {
           code: "scheduled_inventory_available",
@@ -352,6 +354,7 @@ test("ignores runtime values outside the closed lists in a file-backed recorder"
       sequence: 1,
       firstFault: null,
       stopRequested: false,
+      freshnessDeadlineAt: null,
       rows: [],
     });
   } finally {
@@ -364,4 +367,23 @@ test("latches fault and stop synchronously when publication is disabled", async 
   assert.equal(signals.fault("writer_defect"), true);
   signals.requestStop();
   await signals.close();
+});
+
+test("a wall clock step suppresses an earlier deadline without inventing a fault", async () => {
+  const root = await directory();
+  const file = path.join(root, "operator.json");
+  const now = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const signals = writerSignals(file);
+  try {
+    signals.declare(now + 25_000);
+    vi.setSystemTime(now + 5000);
+    await signals.close();
+    const snapshot = await readSnapshot(file);
+    assert.equal(snapshot.freshnessDeadlineAt, null);
+    assert.equal(snapshot.firstFault, null);
+  } finally {
+    vi.useRealTimers();
+    await rm(root, { recursive: true, force: true });
+  }
 });

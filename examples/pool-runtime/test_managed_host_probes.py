@@ -10,7 +10,7 @@ from io import StringIO
 from typing import Optional
 from unittest.mock import patch
 
-from managed import docker_task, run_socket
+from managed import docker_task, run_socket, supervision
 
 IMAGE = "example@sha256:" + "a" * 64
 
@@ -180,6 +180,9 @@ class ManagedHostProbes(unittest.TestCase):
     def test_writer_exit_130_survives_after_a_stop_request(self):
         callbacks = {}
         process = Process(None)
+        handoff = self.root / "supervision.json"
+        handoff.write_bytes(supervision.Attempt(1, 0).encode())
+        handoff.chmod(0o400)
 
         def terminate(*_):
             callbacks[signal.SIGTERM](signal.SIGTERM, None)
@@ -191,8 +194,9 @@ class ManagedHostProbes(unittest.TestCase):
             patch.object(run_socket.socket_access, "check_side"),
         ):
             result = run_socket.launch(
-                "pools", {"POOL_DRAIN_MS": "6000"}, spawn=lambda *_a, **_k: process,
-                sleeper=terminate,
+                "pools", {"POOL_DRAIN_MS": "6000", "POOL_SUPERVISION_FILE": str(handoff),
+                          "POOLS_OPERATOR_HEALTH": str(self.root / "operator.json")},
+                spawn=lambda *_a, **_k: process, sleeper=terminate,
                 register=lambda event, callback: callbacks.__setitem__(event, callback),
             )
         self.assertEqual(result, 130)
