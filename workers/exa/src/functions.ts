@@ -5,7 +5,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { answer, readPages, search } from "./contracts.ts";
+import { answer, readPages, search, TooManyPages } from "./contracts.ts";
 import type { Page } from "./contracts.ts";
 import { exa } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -103,12 +103,22 @@ const contentsOf = (contents: typeof Contents.Type, maxCharacters: number) =>
     text: { text: { maxCharacters } },
   })[contents];
 
+/** Fail with `TooManyPages` when a call asks for more pages than the settings allow. */
+const atMost = (asked: number, most: number) =>
+  asked > most
+    ? Effect.fail(new TooManyPages({ asked, most }))
+    : Effect.succeed(asked);
+
 export const searchLive = implement(search, (input) =>
   Effect.gen(function* searchHandler() {
     const log = yield* EvlogLogger;
     const current = yield* settings.get;
     const type = input.type ?? current.searchType;
     const contents = input.contents ?? current.searchContents;
+    const results = yield* atMost(
+      input.results ?? Math.min(current.results, current.pagesMost),
+      current.pagesMost
+    );
     const found = yield* exa
       .send({
         account: input.account,
@@ -121,7 +131,7 @@ export const searchLive = implement(search, (input) =>
           endPublishedDate: momentOf(input.published_before),
           excludeDomains: input.exclude_domains,
           includeDomains: input.include_domains,
-          numResults: input.results ?? current.results,
+          numResults: results,
           query: input.query,
           startPublishedDate: momentOf(input.published_after),
           type,
@@ -200,6 +210,7 @@ export const readPagesLive = implement(readPages, (input) =>
   Effect.gen(function* readPagesHandler() {
     const log = yield* EvlogLogger;
     const current = yield* settings.get;
+    yield* atMost(input.urls.length, current.pagesMost);
     const found = yield* exa
       .send({
         account: input.account,

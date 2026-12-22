@@ -19,6 +19,19 @@ export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 /** What any Exa function can fail with. The first two say what a person has to do. */
 export const { Failure } = exa;
 const { account } = exa;
+
+/** A call asks for more pages than the `pagesMost` setting allows. Nothing was sent or spent. */
+export class TooManyPages extends Schema.TaggedError<TooManyPages>()(
+  "TooManyPages",
+  { asked: Schema.Int, most: Schema.Int }
+) {
+  override get message() {
+    return `One call may ask for at most ${this.most} pages (the pagesMost setting); this asks for ${this.asked}. Ask for fewer.`;
+  }
+}
+
+/** What a call that is charged by the page can fail with. */
+const Costly = Schema.Union([...Failure.members, TooManyPages]);
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
   Schema.optionalKey(schema.annotate({ description }));
 
@@ -77,7 +90,7 @@ export type Page = typeof Page.Type;
 export const search = defineFunction({
   description:
     "Searches the web with Exa, by meaning rather than keywords, and returns the matching pages, each with the passages that answer the query, its text, or neither (contents). Use it to find pages; to read a page whose address you already have, use web::fetch with format markdown and offset 0 (the reader's skill says when reader::read reads it instead).",
-  error: Failure,
+  error: Costly,
   id: "exa::web::search",
   input: Schema.Struct({
     account,
@@ -114,7 +127,10 @@ export const search = defineFunction({
       description:
         "What to find, written as a description of the page you want, such as 'blog posts comparing vector databases'.",
     }),
-    results: optional(resultCount, "How many pages to return."),
+    results: optional(
+      resultCount,
+      "How many pages to return, never above the pagesMost setting."
+    ),
     type: Schema.optionalKey(SearchType),
   }).check(
     Schema.makeFilter((input) => {
@@ -189,15 +205,17 @@ export const Missed = Schema.Struct({
 
 export const readPages = defineFunction({
   description:
-    "Deprecated: a second way to read a link; read one with web::fetch, and for the text of what a search found, ask the search for it. The text of up to 100 pages at once from Exa's stored copy of the web. Nothing fetches the sites themselves, so it reads pages that block automated visitors, at the age Exa last saw them; a page Exa never stored is listed as missed. To read a page as it is now, use web::fetch with format markdown and offset 0, or reader::read as the reader's skill says.",
-  error: Failure,
+    "Deprecated: a second way to read a link; read one with web::fetch, and for the text of what a search found, ask the search for it. The text of several pages at once from Exa's stored copy of the web. Nothing fetches the sites themselves, so it reads pages that block automated visitors, at the age Exa last saw them; a page Exa never stored is listed as missed. To read a page as it is now, use web::fetch with format markdown and offset 0, or reader::read as the reader's skill says.",
+  error: Costly,
   id: "exa::pages::read",
   input: Schema.Struct({
     account,
     max_characters: optional(characters, "Most characters of text per page."),
     urls: Schema.Array(Url)
       .check(Schema.isMinLength(1), Schema.isMaxLength(100))
-      .annotate({ description: "The pages, at most 100." }),
+      .annotate({
+        description: "The pages, never more than the pagesMost setting.",
+      }),
   }),
   output: Schema.Struct({
     cost_dollars: Schema.optionalKey(Cost),

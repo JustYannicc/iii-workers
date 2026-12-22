@@ -30,7 +30,7 @@ import {
 } from "./google-routes.ts";
 import { mapsUrl } from "./links.ts";
 import { routes } from "./service.ts";
-import { localeFor } from "./settings.ts";
+import { localeFor, settings } from "./settings.ts";
 
 // Google allows 625 trips in a matrix, and 100 by transit.
 const MOST_TRANSIT_TRIPS = 100;
@@ -181,8 +181,13 @@ export const routeMatrixLive = implement(routeMatrix, (input) =>
     const { language, units } = yield* localeFor(input);
     const mode = input.mode ?? "DRIVE";
     const asked = input.origins.length * input.destinations.length;
-    if (mode === "TRANSIT" && asked > MOST_TRANSIT_TRIPS) {
-      return yield* new TooManyTrips({ asked, most: MOST_TRANSIT_TRIPS });
+    const { matrixTripsMost } = yield* settings.get;
+    const most =
+      mode === "TRANSIT"
+        ? Math.min(matrixTripsMost, MOST_TRANSIT_TRIPS)
+        : matrixTripsMost;
+    if (asked > most) {
+      return yield* new TooManyTrips({ asked, most });
     }
     const answer = yield* routes
       .send({

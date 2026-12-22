@@ -353,6 +353,27 @@ test("a transit matrix over 100 trips is refused before anything is sent", async
   );
 });
 
+test("a drive matrix over the setting's trips is refused before anything is sent, and one at it goes out", async () => {
+  for (const { destinations, over } of [
+    { destinations: 11, over: true },
+    { destinations: 10, over: false },
+  ]) {
+    const { run, sent } = maps({ body: [], status: 200 });
+    // oxlint-disable-next-line no-await-in-loop -- one stand-in after the other
+    const result = await run(
+      call(routeMatrix, {
+        destinations: many(destinations),
+        origins: many(10),
+      })
+    );
+    assert.equal(sent.length, over ? 0 : 1);
+    assert.equal(
+      result._tag === "Failure" && result.failure instanceof TooManyTrips,
+      over
+    );
+  }
+});
+
 test("nearby refuses a radius of 0, which Google would refuse", async () => {
   const { run, sent } = maps({ body: {}, status: 200 });
   const result = await run(

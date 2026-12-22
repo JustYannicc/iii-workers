@@ -31,6 +31,7 @@ Entry `default-google-maps` in the default Compose namespace (`google-maps` when
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `language` | `en` | The language of names, addresses, directions and weather. Empty leaves it to Google |
+| `matrixTripsMost` | `100` | Most trips one matrix may ask for, origins times destinations, 1 to 250. Google charges for each |
 | `region` | empty | The region results lean towards, such as `fr` |
 | `units` | `METRIC` | Units of route instructions and weather; numbers in the output are always meters and seconds |
 
@@ -158,7 +159,7 @@ The 18 planned and 6 not-possible functions are listed above. Places and Routes 
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | Report it |
 | `NeedsAnotherRoute` | A planned function: the Platform API does not offer it | Tell the person; do it in Google Maps meanwhile |
 | `NotPossible` | It happens on the person's phone; no route reaches it | Its `reason` says what to use instead |
-| `TooManyTrips` | A transit matrix of more than 100 trips | Split it |
+| `TooManyTrips` | A matrix of more trips than `matrixTripsMost` allows, or by transit of more than 100. Nothing was sent or charged | Ask for fewer places |
 | `CannotCombine` | A fuel-efficient route asked for on foot, by bike or transit, or with stops | Drop the stops, or ask by car |
 
 ## Permissions

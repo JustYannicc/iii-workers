@@ -32,7 +32,7 @@ export const AnswerModel = Schema.Literals(["exa", "exa-pro"]).annotate({
 export const characters = Schema.Int.check(
   Schema.isBetween({ maximum: 1_000_000, minimum: 100 })
 );
-/** How many results one search returns; Exa's public limit is 100. */
+/** How many pages one call takes; Exa's public limit is 100. */
 export const resultCount = Schema.Int.check(
   Schema.isBetween({ maximum: 100, minimum: 1 })
 );
@@ -42,6 +42,14 @@ export const settings = defineSettings({
     "What exa::web::search, exa::web::answer and exa::pages::read do when the caller does not say.",
   schema: Schema.Struct({
     answerModel: withDefault(AnswerModel, "exa"),
+    pagesMost: withDefault(
+      resultCount.annotate({
+        description:
+          "The most pages one call may ask for, as search results or as pages to read. Exa charges for each, so a call asking more is refused before Exa is called.",
+        title: "Most pages per call",
+      }),
+      10
+    ),
     pageCharacters: withDefault(
       characters.annotate({
         description:

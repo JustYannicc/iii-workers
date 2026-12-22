@@ -44,7 +44,7 @@ A key cannot reach a person's own Maps data (saved places, lists, labels, their 
 - `google-maps::addresses::geocode` — where an address or place name is.
 - `google-maps::addresses::reverse` — the addresses at a point.
 - `google-maps::routes::compute` — a route with distance, time and a Google Maps link; steps, transit lines, tolls, fares and the fuel-efficient route when asked.
-- `google-maps::routes::matrix` — times and distances from each origin to each destination; at most 100 trips by transit.
+- `google-maps::routes::matrix` — times and distances from each origin to each destination; at most 100 trips (origins times destinations) unless the person set another limit, and never more by transit.
 - `google-maps::street-view::link` — a link that opens Street View at a point.
 - `google-maps::weather::current` — the weather at a point now.
 - `google-maps::air-quality::current` — the air quality at a point now.
