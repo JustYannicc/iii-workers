@@ -4,14 +4,12 @@
 // needing a person) connect raises connect::accounts::on-changed with the suite and the account.
 // The page also follows the attempt itself, including failures that raise no account event.
 import type { AccountEvent } from "../../src/contracts.ts";
+import type { RedirectConfirmation } from "./redirect-confirmation.ts";
 import type { Action } from "./suites.ts";
 
 export interface Waiting {
   readonly attempt?: string;
-  readonly registration?: {
-    readonly client: string;
-    readonly callback: string;
-  };
+  readonly registration?: RedirectConfirmation;
   /** A check started before Reconnect can still announce the old account's status. */
   readonly webReconnect?: true;
   readonly retry?: Action;

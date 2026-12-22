@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // A sign-in in iii's browser on the Connections page (ui/src/state.ts) over an in-memory console:
 // the page asks before the click whether a suite's sign-in can open there; a click that can asks
 // connect, opens the Browser panel on the tab connect answers and no tab of the browser's own, and
@@ -656,7 +657,7 @@ test("an ending that comes while the tab opens, after the person stopped waiting
   assert.deepEqual(registry.get(waitState).waiting, []);
 });
 
-test("the panel remembers only the confirmed client and callback, and a mismatch asks again", async () => {
+test("a reload remembers only the confirmed client and callback, and a mismatch asks again", async () => {
   let callback = "http://127.0.0.1:3111/connect/callback";
   let client = "first";
   let mismatch = false;
@@ -689,7 +690,7 @@ test("the panel remembers only the confirmed client and callback, and a mismatch
       }),
     })
   );
-  const registry = await ready(host);
+  let registry = await ready(host);
   onTestFinished(() => {
     registry.dispose();
   });
@@ -728,6 +729,8 @@ test("the panel remembers only the confirmed client and callback, and a mismatch
   assert.deepEqual(registry.get(waitState).waiting, []);
   accepted = true;
   await start();
+  registry.dispose();
+  registry = await ready(host);
   await start();
   assert.equal(prompts.length, 2);
   assert.ok(prompts[1]?.includes(callback) === true);
