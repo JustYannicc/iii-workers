@@ -17,6 +17,8 @@ export const consumeReceipt = defineFunction({
     session_id: Schema.String,
     /** Only a signed answer is taken: a gate that cannot sign refuses as `unsigned`, keeping the receipt. */
     signed_only: Schema.optionalKey(Schema.Boolean),
+    /** Only an allow by someone shown the arguments whole is taken; another refuses, keeping it. */
+    shown_whole: Schema.optionalKey(Schema.Literal(true)),
   }),
   output: Schema.Struct({
     approved: Schema.Boolean,
@@ -24,8 +26,16 @@ export const consumeReceipt = defineFunction({
     consumed_at: Schema.optionalKey(Schema.Int),
     decided_at: Schema.optionalKey(Schema.Int),
     refused: Schema.optionalKey(
-      Schema.Literals(["no_allow", "used", "arguments_changed", "unsigned"])
+      Schema.Literals([
+        "no_allow",
+        "used",
+        "arguments_changed",
+        "unsigned",
+        "not_shown_whole",
+      ])
     ),
+    /** True on an approved answer to a consume that asked it; part of what the gate signs then. */
+    shown_whole: Schema.optionalKey(Schema.Boolean),
     /** Standard base64 of the gate's Ed25519 signature over the approved answer. */
     signature: Schema.optionalKey(Schema.String),
   }),

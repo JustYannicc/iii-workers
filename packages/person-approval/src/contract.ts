@@ -15,8 +15,9 @@ import type { FunctionSpec } from "iii-effect/contract";
  *   carries the name.
  * - `arguments_unreadable`: its arguments as they arrived cannot be compared.
  * - `not_shown_in_full`: approval-gate's card cannot have shown the person all of it (a string
- *   past its clip, nesting past its depth, a value under a key it masks), so an allow would cover
- *   what they never saw.
+ *   past its clip, nesting past its depth, a value under a key it masks), and no allow says they
+ *   were shown the call whole, so it would cover what they never saw. Without the deployment's
+ *   receipt key no answer can say so.
  * - `no_gate`: no approval-gate runs on this engine.
  * - `gate_without_receipts`: approval-gate runs but keeps no receipts (stock, before the change).
  * - `gate_unavailable`: approval-gate did not answer; trying again may work.

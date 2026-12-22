@@ -40,6 +40,7 @@ export interface SignedAnswer {
   readonly decided_at: number;
   readonly consumed_at?: number;
   readonly signature?: string;
+  readonly shown_whole?: boolean;
 }
 
 /** What the gate did with an agent's call of a function. */
@@ -62,6 +63,9 @@ export class GateStandIn {
    * sign; false stands in for a gate from before, which spends the receipt and answers unsigned.
    */
   readsSignedOnly = true;
+  /** Whether it reads `shown_whole`; false stands in for a gate from before, which ignores it. */
+  readsShownWhole = true;
+  private readonly wholes = new Set<string>();
   private readonly receipts = new Map<string, number>();
   private readonly spent = new Set<string>();
 
@@ -70,6 +74,8 @@ export class GateStandIn {
     this.nonces.length = 0;
     this.signing = undefined;
     this.readsSignedOnly = true;
+    this.readsShownWhole = true;
+    this.wholes.clear();
     this.receipts.clear();
     this.spent.clear();
   }
@@ -85,6 +91,22 @@ export class GateStandIn {
       spec.id,
       Schema.encodeSync(spec.json.input)(input)
     );
+  }
+
+  /**
+   * The same, where the person was shown the arguments whole and nothing was hidden: the only
+   * allow that covers a call holding more than the gate's card shows.
+   */
+  allowShownWhole<I>(
+    spec: FunctionSpec<I, unknown, unknown>,
+    input: I,
+    session: string
+  ) {
+    this.allow(spec, input, session);
+    const args = Schema.decodeUnknownSync(Schema.Json)(
+      Schema.encodeSync(spec.json.input)(input)
+    );
+    this.wholes.add(`${session}/${spec.id}/${argumentsDigest(args)}`);
   }
 
   /**
@@ -108,7 +130,15 @@ export class GateStandIn {
 
   /** An approved answer, signed over exactly what the gate signs when `signing` is set. */
   private signed(input: typeof consumeReceipt.input.Type, decided: number) {
-    const answer: SignedAnswer = { approved: true, decided_at: decided };
+    const whole: { readonly shown_whole?: true } =
+      input.shown_whole === true && this.readsShownWhole
+        ? { shown_whole: true }
+        : {};
+    const answer: SignedAnswer = {
+      approved: true,
+      decided_at: decided,
+      ...whole,
+    };
     if (this.signing === undefined) {
       return answer;
     }
@@ -125,6 +155,7 @@ export class GateStandIn {
         namespace: input.namespace,
         nonce: input.nonce ?? "",
         session_id: input.session_id,
+        ...whole,
       })
     );
     return answers({
@@ -147,6 +178,13 @@ export class GateStandIn {
       const prefix = `${input.session_id}/${input.function_id}/`;
       const key = `${prefix}${argumentsDigest(input.arguments)}`;
       const decided = this.receipts.get(key);
+      const lesser =
+        input.shown_whole === true &&
+        this.readsShownWhole &&
+        !this.wholes.has(key);
+      if (decided !== undefined && lesser) {
+        return { approved: false, refused: "not_shown_whole" as const };
+      }
       if (decided !== undefined) {
         this.receipts.delete(key);
         this.spent.add(key);

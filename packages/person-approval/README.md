@@ -76,7 +76,7 @@ A quote store's `spend` returns the offer with the same proof as `approval`, han
 | `not_through_harness` | Not made through the agent harness (another worker, a schedule, a program), or by any caller but the harness, even with its session stamp | Only the harness's own call was held for the person. The caller's name is the one the engine gives its connection, which a worker chooses, so this is defence in depth, not a boundary |
 | `caller_unnamed` | Carries the harness's session stamp but arrived without a caller name | The engine can deliver a connection's first call without it; it proves nothing either way, so nothing is approved. Calling again usually carries the name |
 | `arguments_unreadable` | Its payload is not JSON | It cannot be compared with what the person allowed |
-| `not_shown_in_full` | Its arguments hold more than approval-gate's card shows (below) | The person could not have seen what they would allow |
+| `not_shown_in_full` | Its arguments hold more than approval-gate's card shows (below) | No allow says the person was shown all of it |
 | `gate_without_receipts` | approval-gate runs, but keeps no receipts | Stock approval-gate, before the change above |
 | `no_gate` | No approval-gate runs on the engine | Nothing asked a person |
 | `gate_unavailable` | approval-gate did not answer | Nothing is approved without it; trying again may work |
@@ -105,7 +105,7 @@ What it does not cover: the state worker. Records there can be rewritten by anyt
 
 ## What the person sees
 
-approval-gate's card shows an excerpt of a call: strings up to 256 characters, objects and arrays up to 64 levels deep, and values under keys it reads as credentials (`password`, `token`, `api_key`, `secret`, `auth`, …, or ending in `_` and one of them) hidden. The receipt covers the whole arguments. So until the card shows a call whole, `requirePersonApproval` refuses a call whose arguments hold more than the card shows (`not_shown_in_full`), before it takes the receipt: a person never allows a message whose end they did not see. Keep what matters in short, plain arguments (an amount, an id, a slot) and let the describe line say it. This check copies the gate's own rule for what its card shows (its limit in code points, its depth, the keys it hides); if the gate's rule changes, the copy must follow, and the tests hold the gate's own examples.
+approval-gate's card shows an excerpt of a call: strings up to 256 characters, objects and arrays up to 64 levels deep, and values under keys it reads as credentials (`password`, `token`, `api_key`, `secret`, `auth`, …, or ending in `_` and one of them) hidden. The receipt covers the whole arguments. So for a call whose arguments hold more than the card shows, `requirePersonApproval` asks the gate for an allow by someone who was shown the call whole (`shown_whole`): the surface they decided on read the whole arguments, named exactly those in its decision, and nothing of them was hidden. Any other allow refuses as `not_shown_in_full`, and so does a gate that does not know the question. So does a worker without the deployment's [receipt key](#signed-receipts), before it asks, since anyone could then answer that the call was shown whole: a person never allows a message whose end they did not see. Short, plain arguments (an amount, an id, a slot) can be allowed anywhere, so keep what matters in them and let the describe line say it. This check copies the gate's own rule for what its card shows (its limit in code points, its depth, the keys it hides); if the gate's rule changes, the copy must follow, and the tests hold the gate's own examples.
 
 ## Saying what the call would do
 
@@ -176,10 +176,12 @@ Each consume sends a fresh `nonce` (16 random bytes as 32 lowercase hex characte
 {"v":1,"nonce":…,"session_id":…,"function_id":…,"namespace":… or null,"arguments_digest":"sha256:…","approved":true,"consumed_at":…}
 ```
 
+For a call that had to be shown whole the text also holds `"shown_whole":true`, after `session_id`.
+
 The worker rebuilds that text from what it sent, the digest included (`sha256:` and the hex SHA-256 of the arguments' canonical JSON, the engine's top-level `_caller_worker_id` left out), and takes only `consumed_at` from the answer. `decided_at` is not signed, so the proof's `decidedAt` is the answerer's word. Canonical JSON is the gate's `receipts::canonical_json`: keys sorted by their UTF-8 bytes, no whitespace, strings escaped as serde_json escapes them, an integral number within ±2^53 as an integer, a larger one as the plain digits JavaScript sends while they fit a 64-bit integer (`10000000000000000`), and any other number in serde_json's layout (`1e+21`, `1e-6`, `0.00001`).
 
 - **With the key file:** an approved answer approves only with both fields and a signature that verifies. Anything else is refused as `receipt_unsigned`. A refusal (`approved: false`) needs no signature. The consume also says `signed_only`, so a gate that cannot sign (started without its key) refuses as `unsigned` before it takes the receipt, and the person's allow is kept; a gate from before `signed_only` takes it and answers unsigned, which is refused the same.
-- **Without it** (no `APPROVAL_RECEIPT_KEY_FILE`, and no `approval-receipt.pub` in the working directory): answers are taken unsigned, as before signed receipts, and the wide event says `personApproval.receiptKey: "none"`, so a deployment without the key can be found.
+- **Without it** (no `APPROVAL_RECEIPT_KEY_FILE`, and no `approval-receipt.pub` in the working directory): answers are taken unsigned, as before signed receipts, and the wide event says `personApproval.receiptKey: "none"`, so a deployment without the key can be found. Only a call that has to be shown whole is refused, as `not_shown_in_full`, with its receipt kept.
 - **With a file that is not an Ed25519 public key in SPKI PEM, cannot be read, or is named by `APPROVAL_RECEIPT_KEY_FILE` and not there:** every call is refused as `receipt_unsigned`, before the receipt is spent.
 
 ## Tests

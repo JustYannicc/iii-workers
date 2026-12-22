@@ -27,7 +27,7 @@ const WORDS: Record<Reason, string> = {
   arguments_unreadable:
     "Its arguments as they arrived cannot be compared with what the person approved.",
   not_shown_in_full:
-    "approval-gate shows a person an excerpt of a call (strings up to 256 characters, 64 levels deep, values under credential names hidden), and this call holds more than it shows, so the person could not have seen what they would allow. Ask with shorter, plainer arguments.",
+    "This call holds more than approval-gate's excerpt shows (strings up to 256 characters, 64 levels deep, values under credential names hidden), and no allow says the person was shown all of it. It has to be allowed where the whole call is shown, with nothing hidden, in a deployment that gives this worker the gate's receipt key, or asked again with shorter, plainer arguments.",
   gate_unavailable:
     "approval-gate did not answer, so nothing is approved; try again.",
   receipt_unsigned:
@@ -118,8 +118,8 @@ const masked = (key: string) => {
 
 /**
  * Whether approval-gate's card shows all of `value` (its `redact` rule): no string past its clip,
- * no object or array past its depth, no value under a key it hides. Until the gate shows a call
- * whole, an allow of anything more would cover what the person never saw.
+ * no object or array past its depth, no value under a key it hides. An allow of anything more
+ * counts only when the gate says the person was shown the call whole (`shown_whole`).
  */
 export const shownInFull = (value: unknown, depth = 0): boolean => {
   if (typeof value === "string") {
@@ -146,12 +146,40 @@ export const shownInFull = (value: unknown, depth = 0): boolean => {
   return true;
 };
 
+/** What a consume adds for a call that holds more than the gate's card shows. */
+const askedWhole = (value: Schema.Json): { readonly shown_whole?: true } =>
+  shownInFull(value) ? {} : { shown_whole: true };
+
+/** Whether an approved answer covers what was asked: a gate that does not know says nothing. */
+const coversWhole = (
+  asked: { readonly shown_whole?: true },
+  answer: typeof consumeReceipt.output.Type
+) => asked.shown_whole !== true || answer.shown_whole === true;
+
+/**
+ * Why a worker without the gate's key to check with cannot take an answer. With no key file,
+ * unsigned answers are taken as before, except that the person was shown the call whole: then
+ * anyone who answers could say so.
+ */
+const withoutKey = (
+  key: "key" | "none" | "unusable",
+  asked: { readonly shown_whole?: true }
+): Reason | undefined => {
+  if (key === "unusable") {
+    return "receipt_unsigned";
+  }
+  return key === "none" && asked.shown_whole === true
+    ? "not_shown_in_full"
+    : undefined;
+};
+
 const REFUSED: Record<
-  "no_allow" | "used" | "arguments_changed" | "unsigned",
+  "no_allow" | "used" | "arguments_changed" | "unsigned" | "not_shown_whole",
   Reason
 > = {
   arguments_changed: "arguments_changed",
   no_allow: "not_allowed",
+  not_shown_whole: "not_shown_in_full",
   unsigned: "receipt_unsigned",
   used: "allow_used",
 };
@@ -209,10 +237,8 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     if (Option.isNone(payload)) {
       return yield* refuse("arguments_unreadable");
     }
-    // Checked before the receipt is taken, so a refusal here spends nothing.
-    if (!shownInFull(payload.value)) {
-      return yield* refuse("not_shown_in_full");
-    }
+    // More than the card shows: only an allow by someone shown the call whole covers it.
+    const whole = askedWhole(payload.value);
     // The handler was given the same payload decoded, so this decode only fails on a contract
     // passed by mistake; it refuses before the receipt is taken.
     const approved = approvedArguments(spec, payload.value);
@@ -221,13 +247,12 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     }
     // Read before the receipt is taken, so a key file that cannot be used spends nothing.
     const key = yield* receiptKey;
-    if (key._tag === "unusable") {
-      log.set({ personApproval: { receiptKey: "unusable" } });
-      return yield* refuse("receipt_unsigned");
+    if (key._tag !== "key") {
+      log.set({ personApproval: { receiptKey: key._tag } });
     }
-    if (key._tag === "none") {
-      // Unsigned answers are taken as before; the event says so, so it can be seen.
-      log.set({ personApproval: { receiptKey: "none" } });
+    const unprovable = withoutKey(key._tag, whole);
+    if (unprovable !== undefined) {
+      return yield* refuse(unprovable);
     }
     const nonce = yield* freshNonce;
     const answer = yield* call(
@@ -238,6 +263,7 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
         nonce,
         session_id: session,
         signed_only: key._tag === "key",
+        ...whole,
       },
       { timeout: "2 seconds" }
     ).pipe(
@@ -256,6 +282,10 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
       // A gate that says nothing more answered "no allow".
       return yield* refuse(REFUSED[answer.refused ?? "no_allow"]);
     }
+    // A gate that does not know the question answers without it: that allow covers an excerpt.
+    if (!coversWhole(whole, answer)) {
+      return yield* refuse("not_shown_in_full");
+    }
     if (key._tag === "key") {
       // Rebuilt from what this call sent, never from the answer: only the consumed time is the
       // gate's, and it is signed too.
@@ -271,6 +301,7 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
             namespace: undefined,
             nonce,
             session_id: session,
+            ...whole,
           },
           answer.signature
         ));

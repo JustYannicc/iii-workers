@@ -97,11 +97,13 @@ export interface Signed {
   readonly namespace: string | undefined;
   readonly arguments: Schema.Json;
   readonly consumed_at: number;
+  /** Set when the consume asked for an allow of the call shown whole. */
+  readonly shown_whole?: true;
 }
 
 /** The exact text the gate signs for an approved consume. */
-export const signedText = (signed: Signed): string =>
-  canonicalJson({
+export const signedText = (signed: Signed): string => {
+  const text = {
     approved: true,
     arguments_digest: argumentsDigest(signed.arguments),
     consumed_at: signed.consumed_at,
@@ -110,7 +112,12 @@ export const signedText = (signed: Signed): string =>
     nonce: signed.nonce,
     session_id: signed.session_id,
     v: 1,
-  });
+  };
+  // Only when it was asked: the text of every other answer is as it always was.
+  return canonicalJson(
+    signed.shown_whole === true ? { ...text, shown_whole: true } : text
+  );
+};
 
 /**
  * Whether `signature` (standard base64 of 64 bytes) is the key's Ed25519 signature over the text
