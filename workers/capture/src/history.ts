@@ -32,14 +32,23 @@ export const displayTitle = (text: string, audio: Item["audio"]) => {
   return `${space > 12 ? start.slice(0, space) : start}…`;
 };
 
-export const putDerived = (
-  bucket: string,
+export const derivedText = (
   id: string,
   kind: "sample" | "title" | "transcript",
   value: string
 ) => {
   const bytes = new TextEncoder().encode(value);
   const ref = refOf(`${id}/${kind}`, "text", bytes);
+  return { bytes, ref };
+};
+
+export const putDerived = (
+  bucket: string,
+  id: string,
+  kind: "sample" | "title" | "transcript",
+  value: string
+) => {
+  const { bytes, ref } = derivedText(id, kind, value);
   return putObject(bucket, "text", ref, bytes).pipe(Effect.as(ref));
 };
 

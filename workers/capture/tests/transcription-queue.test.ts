@@ -274,9 +274,13 @@ test("a crashing recognizer or expired final reservation cannot retry forever", 
   );
 });
 
-test.each([true, false])(
-  "a waiting transcription preserves the title result (success %s)",
-  async (success) => {
+test.each([
+  { before: true, success: true },
+  { before: false, success: true },
+  { before: false, success: false },
+])(
+  "waiting preserves the title result (before reservation $before, success $success)",
+  async ({ before, success }) => {
     const { world, run } = await setup();
     await run(
       save(
@@ -293,6 +297,9 @@ test.each([true, false])(
     await run(request);
     const original = world.records.get(id);
     assert.ok(original);
+    if (before) {
+      await run(fillTranscripts);
+    }
     await run(
       titleOne(original, () =>
         fillTranscripts.pipe(
@@ -314,6 +321,25 @@ test.each([true, false])(
       assert.ok(record?.title);
     } else {
       assert.equal(record?.titleAttempts, 1);
+    }
+  }
+);
+
+test.each(["before", "after"])(
+  "a timeout %s the index write retains only referenced transcript data",
+  async (when) => {
+    const { world, storage, run, state } = await setup();
+    state.installed = true;
+    await run(recording(id));
+    await run(request);
+    world.transcriptWrite.timeout = when;
+    await run(fillTranscripts);
+    assert.equal(storage.objects.size, when === "before" ? 1 : 2);
+    const result = await run(detail(id));
+    if (when === "before") {
+      assert.equal(result.transcription, "retrying");
+    } else {
+      assert.equal(result.transcript, "Train");
     }
   }
 );

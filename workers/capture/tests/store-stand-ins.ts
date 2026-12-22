@@ -88,6 +88,7 @@ export const storeWorld = (
   title?: string
 ) => {
   const failures = new Map<string, string>();
+  const transcriptWrite = { timeout: "none" };
   const claims = new Set<string>();
   const records = new Map<string, CaptureRecord>();
   const sent: Sent[] = [];
@@ -132,6 +133,23 @@ export const storeWorld = (
         caller: { worker: "capture" },
         intercept: ({ functionId, payload }, proceed) => {
           sent.push({ functionId, payload });
+          if (
+            functionId === privateSwap.id &&
+            transcriptWrite.timeout !== "none" &&
+            Schema.decodeUnknownSync(privateSwap.input)(payload).value
+              .transcript !== undefined
+          ) {
+            const lostReply = transcriptWrite.timeout === "after";
+            transcriptWrite.timeout = "none";
+            const timeout = Effect.fail(
+              new CallFailed({
+                code: "TIMEOUT",
+                functionId,
+                message: "index timed out",
+              })
+            );
+            return lostReply ? proceed.pipe(Effect.andThen(timeout)) : timeout;
+          }
           const code = failures.get(functionId);
           if (code !== undefined) {
             return Effect.fail(
@@ -173,5 +191,5 @@ export const storeWorld = (
       })
     )
   );
-  return { claims, layer, records, sent, failures };
+  return { claims, layer, records, sent, failures, transcriptWrite };
 };

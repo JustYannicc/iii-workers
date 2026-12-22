@@ -10,10 +10,12 @@ import {
   transcriptFor,
   voiceRecord,
 } from "./enrichment.ts";
+import { derivedText } from "./history.ts";
+import { removeObject } from "./store-objects.ts";
 import { requested } from "./store-record.ts";
 import type { CaptureRecord, Transcription } from "./store-record.ts";
 import { enrich, listRefs } from "./store-state.ts";
-import { audioBytes } from "./store.ts";
+import { audioBytes, StoreBucket } from "./store.ts";
 import { validId } from "./validation.ts";
 
 export const voice = defineFunction({
@@ -136,10 +138,38 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
     if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
       return "";
     }
-    return yield* rememberTranscript(id, answer.success.text, lease).pipe(
+    const saved = yield* rememberTranscript(
+      id,
+      answer.success.text,
+      lease
+    ).pipe(
       sayingChanges("saving a transcript", { say: "kind" }),
-      Effect.catch(() => fail("unreadable"))
+      Effect.result
     );
+    if (Result.isSuccess(saved)) {
+      return saved.success;
+    }
+
+    // The state write may have succeeded despite a timeout. End this lease
+    // first so a delayed write cannot publish a file we are about to remove.
+    yield* fail("unreadable");
+    const current = yield* voiceRecord(id);
+    const { ref } = derivedText(
+      `${id}/${lease}`,
+      "transcript",
+      answer.success.text
+    );
+    if (current.transcript?.key === ref.key) {
+      return answer.success.text;
+    }
+    if (current.transcription?.lease !== lease) {
+      yield* removeObject(yield* StoreBucket, ref.key).pipe(
+        Effect.catch(() =>
+          Effect.logWarning("Could not remove an unreferenced transcript.")
+        )
+      );
+    }
+    return "";
   });
 
 const waiting: TranscriptionStatus = "waiting";
