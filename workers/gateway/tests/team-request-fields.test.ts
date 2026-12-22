@@ -118,7 +118,7 @@ const copied = `
   .split(/\s+/u);
 
 test.each(copied)("the parser keeps %s on the outgoing body", (key) => {
-  const value = key === "tools" ? [] : "kept";
+  const value = key === "tools" ? [] : "auto";
   assert.deepEqual(
     parse(key, value)?.body("canonical"),
     Buffer.from(JSON.stringify({ [key]: value, model: "canonical" }))
@@ -133,10 +133,12 @@ const references = `
   .split(/\s+/u);
 
 test.each(references)(
-  "shared references still reject %s even in omitted fields",
+  "shared reference %s is only data in an omitted field",
   (key) => {
     assert.equal(parse(key, "prior"), undefined);
-    assert.equal(parse("metadata", { [key]: "prior" }), undefined);
+    for (const field of omitted) {
+      assert.ok(parse(field, { [key]: "prior" }));
+    }
     assert.ok(parse(key, null));
   }
 );
