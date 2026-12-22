@@ -1,0 +1,70 @@
+name: Ordinary admission on later evidence
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  sidecar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/cliproxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Prepare dependencies
+        run: |
+          git rev-parse HEAD
+          go version
+          go mod download
+          go mod verify
+      - name: Vet sidecar
+        run: GOPROXY=off go vet ./...
+      - name: Ordinary admission after a later observation
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          GOPROXY=off go test -race -count=1 -v -run '^TestOrdinaryAdmissionAfterLaterObservation$' ./... > ordinary.log 2>&1 || status=$?
+          cat ordinary.log
+          echo "::group::summary"
+          grep -E 'RESULT|--- (FAIL|PASS)' ordinary.log || true
+          echo "::endgroup::"
+          exit "$status"
+      - name: Existing sidecar suite with race detection
+        if: ${{ !cancelled() }}
+        run: GOPROXY=off go test -race -count=1 -skip '^TestOrdinaryAdmissionAfterLaterObservation$' ./...
+  gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Ordinary dispatch after a completed pause
+        if: ${{ !cancelled() }}
+        working-directory: workers/gateway
+        env:
+          VITEST_FS_MODULE_CACHE: "false"
+        run: pnpm exec vitest run --config vitest.gateway.config.ts tests/team-ordinary-pause.test.ts
+      - name: Existing last-resort and pause tests
+        if: ${{ !cancelled() }}
+        working-directory: workers/gateway
+        env:
+          VITEST_FS_MODULE_CACHE: "false"
+        run: pnpm exec vitest run --config vitest.gateway.config.ts tests/team-claude.test.ts tests/claude-continuity.test.ts tests/team-pause-send.test.ts
