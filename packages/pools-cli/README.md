@@ -51,7 +51,7 @@ Run `pools undo codex`, `pools undo claude` or `pools undo t3` when removing or 
 - Only for clients without a helper, pipe `pools key --static --url <origin>` directly into a trusted secret importer. The key lasts at most 90 days. Pipe `pools rotate --static` the same way to revoke and replace all static keys for this session. Keep pipes out of command tracing, logs and files.
 - `pools logout` revokes the session and its keys before clearing the keychain. Logout leaves the profiles available for a later login to the same origin.
 
-The CLI reports which operation was refused when it receives the exact refusal for that request. A device sign-in refusal means this attempt issued no session. The code may already be spent. Never reuse it. The CLI polls again only when Access says to wait or slow down.
+The CLI reports which operation was refused when it receives the exact refusal for that request. A device sign-in refusal means this attempt issued no session. The code may already be spent. Never reuse it. The CLI polls again only when Access says to wait or slow down, or when the Gateway rate limits a poll and the CLI adds five seconds to the polling interval.
 
 A server error, including HTTP 503, a lost response or an unexpected reply can leave a credential change unconfirmed. Stop automatic helper invocations and ask an administrator to check the private audit log before trying again. For a key, check credential metadata too and have any lost key revoked. The key list does not show sign-in sessions. The CLI never repeats an unconfirmed write.
 

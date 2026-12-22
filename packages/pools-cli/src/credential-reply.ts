@@ -111,6 +111,20 @@ const decode = Schema.decodeUnknownSync(
 const matches = (bytes: Buffer, expected: Schema.Json) =>
   bytes.equals(Buffer.from(JSON.stringify(expected)));
 
+const refusalCode = (route: Route, status: number, bytes: Buffer) => {
+  // The gateway limits this poll before handing it to the writer.
+  if (
+    route === "poll" &&
+    status === 400 &&
+    matches(bytes, { source: "gateway", error: "slow_down" })
+  ) {
+    return "slow_down";
+  }
+  return refusals[route].find(
+    ([expected, error]) => status === expected && matches(bytes, { error })
+  )?.[1];
+};
+
 // Rebuild the writer's object in wire order. Parsing alone hides duplicate
 // fields, and comparing parsed objects cannot catch a truncated stream.
 const confirmed = (route: Route, bytes: Buffer) => {
@@ -203,13 +217,10 @@ export const credentialWrite = async (
     }
     return result;
   }
-  const pair = refusals[route].find(
-    ([expected, error]) => status === expected && matches(bytes, { error })
-  );
-  if (!pair || !timely()) {
+  const code = refusalCode(route, status, bytes);
+  if (!code || !timely()) {
     throw uncertain(route);
   }
-  const [, code] = pair;
   if (code === "authorization_pending" || code === "slow_down") {
     return { error: code };
   }
