@@ -141,7 +141,7 @@ Alarm on `Unexpected socket volume holder`, `Socket volume inspection unavailabl
 For a blocked cleanup, check the failure at stage `cleanup` immediately before `cleanup_failed`. The previous checker reads the same history using the cause in the first column. The current checker also reports `volumeCause` and an explanation.
 
 | Stored cause at cleanup | volumeCause | Action |
-|---|---|---|
+| --- | --- | --- |
 | `host_not_empty` | `volume_attached` | Inspect running and stopped holders of the three socket volumes. |
 | `command_failed` | `volume_removal_failed` | Removal failed and a fresh listing found no holder. Check Docker and verify remaining volumes. |
 | `host_state_unverified` | `volume_inspection_unavailable` | Restore Docker access and check attachments and volume ownership. |

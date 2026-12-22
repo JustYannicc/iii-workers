@@ -19,6 +19,7 @@ class ServingDriver(Driver):
         super().__init__()
         self.task = task
         self.created = True
+        self.socket_monitor = None
         self.writer_evidence = None
         self.snapshot_only = False
         self.pause_enabled = True
