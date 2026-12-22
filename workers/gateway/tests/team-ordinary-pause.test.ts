@@ -17,24 +17,59 @@ import { postgres } from "./team-postgres.ts";
 import { accepting } from "./team-socket-fixture.ts";
 import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
 
-// An ordinary sidecar stand-in with one healthy Claude subscription. Every
-// request other than the private reads counts as an inference.
+const accounts = ["one", "two"];
+
+// What admission stored for the one request: its hold, its session pin and
+// its turn. A second admission or a new ranking would change one of them.
+interface Stored {
+  readonly active: readonly {
+    readonly id: string;
+    readonly account: string;
+    readonly attempt: number;
+    readonly estimates: readonly unknown[];
+  }[];
+  readonly pins: readonly {
+    readonly account: string;
+    readonly pending?: string;
+  }[];
+  readonly turns: number;
+}
+
+// An ordinary sidecar stand-in with two healthy Claude subscriptions. Every
+// request other than the private reads counts as an inference. Once the
+// final check has started, account two has the larger balance, so ranking
+// by balance again would leave account one. The stored state is read at each of the
+// final check's inventory reads and at the inference.
 const sidecar = (
   config: TeamConfig,
+  checking: () => boolean,
   beforeInventory: (reply: () => void) => void
 ) =>
   Effect.gen(function* listen() {
+    const sql = yield* SqlClient.SqlClient;
     const calls: unknown[] = [];
+    const seen: Stored[] = [];
+    const record = async () => {
+      seen.push(
+        ...(await Effect.runPromise(sql<Stored>`SELECT
+          body::jsonb->'active' AS active, body::jsonb->'pins' AS pins,
+          (SELECT count(*)::int FROM gateway_outbox) AS turns
+          FROM gateway_route_state`))
+      );
+    };
     const observedAt = Date.now() - 100;
-    const row = route(sonnet, "one", []);
-    const reading = {
-      ...row,
-      observedAt,
-      windows: row.windows.map((w) => ({
-        ...w,
+    const reading = (account: string) => {
+      const larger = checking() && account === "two";
+      const row = route(sonnet, account, [], larger ? 10_000 : 9000);
+      return {
+        ...row,
         observedAt,
-        resetAt: observedAt + 3_600_000,
-      })),
+        windows: row.windows.map((w) => ({
+          ...w,
+          observedAt,
+          resetAt: observedAt + 3_600_000,
+        })),
+      };
     };
     const server = createServer((req, res) => {
       req.resume();
@@ -47,16 +82,30 @@ const sidecar = (
         return;
       }
       if (req.url === "/inventory") {
-        beforeInventory(() => {
-          res.end(JSON.stringify([reading]));
-        });
+        const reply = () => {
+          res.end(JSON.stringify(accounts.map(reading)));
+        };
+        if (!checking()) {
+          reply();
+          return;
+        }
+        record()
+          .then(() => {
+            beforeInventory(reply);
+            return res;
+          })
+          .catch(() => res.destroy());
         return;
       }
       calls.push(req.headers["x-pool-account"]);
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        '{"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":2,"output_tokens":1}}'
-      );
+      record()
+        .then(() => {
+          res.writeHead(200, { "content-type": "application/json" });
+          return res.end(
+            '{"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":2,"output_tokens":1}}'
+          );
+        })
+        .catch(() => res.destroy());
     });
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -68,7 +117,7 @@ const sidecar = (
     yield* Effect.promise(async () => {
       await once(server, "listening");
     });
-    return calls;
+    return { calls, seen };
   });
 
 const cases = [
@@ -98,29 +147,31 @@ test.each(cases)(
             ttlMs: 30_000,
             renewMs: 5000,
             pauseMs: 10_000,
-            accounts: ["one"],
-            slots: [
-              {
-                account: "one",
-                provider: "claude",
-                service: false,
-                inactive: false,
-              },
-            ],
+            accounts,
+            slots: accounts.map((account) => ({
+              account,
+              provider: "claude",
+              service: false,
+              inactive: false,
+            })),
           };
           const parked: (() => void)[] = [];
           let arrived = Promise.withResolvers<undefined>();
           // Armed once the final check has started, not for admission.
           const held = { remaining: 0, checks: () => 0 };
-          const calls = yield* sidecar(config, (reply) => {
-            if (held.remaining > 0 && held.checks() > 0) {
-              held.remaining -= 1;
-              parked.push(reply);
-              arrived.resolve(undefined);
-            } else {
-              reply();
+          const { calls, seen } = yield* sidecar(
+            config,
+            () => held.checks() > 0,
+            (reply) => {
+              if (held.remaining > 0) {
+                held.remaining -= 1;
+                parked.push(reply);
+                arrived.resolve(undefined);
+              } else {
+                reply();
+              }
             }
-          });
+          );
           const revocation = { revoked: false };
           const active = yield* owner(
             config,
@@ -131,6 +182,7 @@ test.each(cases)(
           );
           const services = observed.mock.calls[0]?.[0];
           assert.ok(services);
+          const admissions = vi.spyOn(services.router, "admit");
           const decisions = vi.spyOn(services.router, "checkDispatch");
           held.checks = () => decisions.mock.calls.length;
           const pause = Effect.gen(function* pauseAndRenew() {
@@ -166,20 +218,47 @@ test.each(cases)(
           const response = yield* Fiber.join(pending);
           assert.equal(services.proxy.completedPauses?.(), want.pauses);
           assert.equal(decisions.mock.calls.length, want.checks);
+          // The recheck is for the ticket admission made: the same hold, pin
+          // and turn, on the account admission ranked first.
+          assert.equal(admissions.mock.calls.length, 1);
+          const [before] = seen;
+          const hold = before?.active[0];
+          assert.ok(before && hold);
+          assert.equal(before.active.length, 1);
+          assert.equal(before.turns, 1);
+          assert.equal(hold.account, "one");
+          assert.equal(hold.attempt, 1);
+          assert.deepEqual(
+            before.pins.map((pin) => [pin.account, pin.pending]),
+            [["one", hold.id]]
+          );
+          assert.deepEqual(
+            decisions.mock.calls.map(([ticket]) => ticket.id),
+            Array.from({ length: want.checks }, () => hold.id)
+          );
+          assert.deepEqual(
+            seen,
+            Array.from(
+              { length: want.checks + (want.sent ? 1 : 0) },
+              () => before
+            )
+          );
           const sql = yield* SqlClient.SqlClient;
           const [state] = yield* sql<{
             active: string;
-            settled: string;
-          }>`SELECT body::jsonb->>'active' AS active, body::jsonb->>'settled' AS settled FROM gateway_route_state`;
+            settled: number;
+          }>`SELECT body::jsonb->>'active' AS active, jsonb_array_length(body::jsonb->'settled') AS settled FROM gateway_route_state`;
           assert.equal(state?.active, "[]");
           if (want.sent) {
             assert.deepEqual(calls, ["one"]);
             assert.equal(response.status, 200);
+            // One charge for each limit of that one hold.
+            assert.equal(state?.settled, hold.estimates.length);
           } else {
             // Never dispatched: no inference and nothing charged.
             assert.deepEqual(calls, []);
             assert.notEqual(response.status, 200);
-            assert.equal(state?.settled, "[]");
+            assert.equal(state?.settled, 0);
           }
           yield* Fiber.interrupt(active.service);
         }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(10_000))
