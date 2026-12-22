@@ -835,6 +835,24 @@ Status: **pr** to iii-hq/workers (`tailscale`), on the fork's `tailscale/whois-c
 
 `tailscale::whois` takes an app capability name and returns the policy's grants of it to the calling machine, which the stock worker drops with the rest of the capability map. A service on the node can then decide what a caller may do from the tailnet policy alone.
 
+### `rbac-proxy`: run several proxies on one engine
+
+Status: **filed** [iii-hq/workers#2514](https://github.com/iii-hq/workers/pull/2514), open.
+
+The proposed `--instance <name>` option gives each proxy its own status and event handler IDs so it can apply changes to its own configuration. An unnamed proxy keeps the existing IDs.
+
+### `rbac-proxy`: limit the lifetime of authenticated sessions
+
+Status: **filed** [iii-hq/workers#2515](https://github.com/iii-hq/workers/pull/2515), open.
+
+The proposed `rbac.session_max_age_ms` setting closes worker and telemetry connections after a set time. Clients authenticate again when they reconnect, so changes to their grants take effect.
+
+### `rbac-proxy`: include the peer port in authentication requests
+
+Status: **filed** [iii-hq/workers#2516](https://github.com/iii-hq/workers/pull/2516), open.
+
+The proposed `peer_address` field gives the auth function the TCP peer's IP address and port. A local forwarder can use that pair to identify the connection. The existing `ip_address` field still contains just the IP address.
+
 ### `mesh`: a machine on the hub's tailnet joins without a code
 
 Status: **pr** to iii-hq/workers (`mesh`), on the fork's `mesh/tailnet-join`; it uses the `whois` change above.
