@@ -29,7 +29,7 @@ const retryRound = (wake: Wake) =>
 export const retryMissedChecks = Effect.gen(function* retryMissedChecks() {
   const store = yield* TokenStore;
   yield* retryRound("start");
-  yield* store.resumed.pipe(
+  return yield* store.resumed.pipe(
     Effect.timeoutOption("1 minute"),
     Effect.flatMap((answer) =>
       retryRound(Option.isSome(answer) ? "store" : "timer")
