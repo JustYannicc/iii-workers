@@ -12,7 +12,7 @@ const arc = "M 12 76 A 64 64 0 0 1 140 76";
 const Face = ({ dial }: { dial?: Dial | undefined }) => (
   <div aria-hidden="true" className="pool-gauge-face">
     {/* lint-allow no-inline-svg — the arcs and needle plot quota readings. */}
-    <svg viewBox="0 0 152 92" fill="none" data-tone={dial?.tone}>
+    <svg viewBox="-6 -6 164 98" fill="none" data-tone={dial?.tone}>
       {dial ? (
         <>
           <path
@@ -34,10 +34,10 @@ const Face = ({ dial }: { dial?: Dial | undefined }) => (
           <path
             className="pool-gauge-notch"
             transform={rotate(dial.reserve)}
-            d="M72 1h8l-4 5z"
+            d="M70 -5h12l-6 8z"
           />
           <g className="pool-gauge-needle" transform={rotate(dial.percent)}>
-            <path d="M76 8l4 68h-8z" />
+            <path d="M76 12l4 64h-8z" />
             <circle cx={76} cy={76} r={6} />
           </g>
         </>
@@ -71,6 +71,7 @@ export const GaugeCard = ({
   dial,
   label,
   status,
+  warning,
   children,
   onOpen,
   link,
@@ -81,8 +82,8 @@ export const GaugeCard = ({
   onOpen: (element: HTMLButtonElement) => void;
   link: string;
 } & (
-  | { dial: Dial; status: string }
-  | { dial?: undefined; status?: undefined }
+  | { dial: Dial; status: string; warning?: string | undefined }
+  | { dial?: undefined; status?: undefined; warning?: undefined }
 )) => (
   <li className="pool-gauge">
     <h3 className="pool-lab-title">{name}</h3>
@@ -92,19 +93,32 @@ export const GaugeCard = ({
         <strong className="gateway-meter pool-gauge-value">
           <meter
             aria-label={`${name} remaining`}
-            aria-valuetext={`${valueText(dial)} remaining. ${status}. ${label}.`}
+            aria-valuetext={[
+              `${valueText(dial).replace("<", "Less than ").replace(">", "More than ")} remaining`,
+              warning,
+              status,
+              label,
+            ]
+              .filter((part) => part !== undefined)
+              .join(". ")}
             min={0}
             max={100}
             value={dial.percent}
           />
           <span aria-hidden="true">{valueText(dial)}</span>
         </strong>
-        <strong className="pool-gauge-status" data-tone={dial.tone}>
-          {status}
+        <strong
+          className="pool-gauge-status"
+          data-tone={warning === undefined ? dial.tone : "warn"}
+        >
+          {warning ?? status}
         </strong>
       </>
     )}
-    <div>{label}</div>
+    <div className={warning === undefined ? undefined : "pool-caption"}>
+      {warning !== undefined && `${status} · `}
+      {label}
+    </div>
     <div className="pool-caption">{children}</div>
     <button
       type="button"
