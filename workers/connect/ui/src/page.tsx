@@ -431,10 +431,19 @@ export const AccountsPage = ({
   const leaving = usePanelReturn(rootRef, useAtomRefresh(webReadiness));
   const openingMcp = usePanelReturn(rootRef, useAtomRefresh(mcpAccountRows));
   const checkedSites = useAtomValue(webReadiness);
-  const sites: WebReadiness =
-    AsyncResult.isSuccess(checkedSites) && !checkedSites.waiting
-      ? checkedSites.value
-      : new Map();
+  // Keep the last answer during a refresh so an open account form stays mounted.
+  // A failed list read leaves the old rows visible, but cannot confirm readiness.
+  const sites: WebReadiness = AsyncResult.isFailure(checkedSites)
+    ? new Map(
+        data?.services.map(({ suite }) => [
+          suite,
+          {
+            message:
+              "Couldn't check website sign-in. Try reading the list again.",
+          },
+        ])
+      )
+    : AsyncResult.getOrElse(checkedSites, () => new Map());
   const pressContinue = useAtomSet(continueSignIn);
   const announcement = useAtomValue(said);
   const start = useAtomSet(startSignIn);
