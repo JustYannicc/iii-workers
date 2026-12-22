@@ -2,7 +2,11 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
-import { ForecastInput, ForecastView } from "./forecast-view.ts";
+import {
+  ForecastAdditionLimit,
+  ForecastInput,
+  ForecastView,
+} from "./forecast-view.ts";
 
 // Fixed text: none names the caller, the sizes asked or anything read.
 export class ForecastUnavailable extends Schema.TaggedError<ForecastUnavailable>()(
@@ -24,7 +28,12 @@ export class ForecastBusy extends Schema.TaggedError<ForecastBusy>()(
 export const forecast = defineFunction({
   description:
     "The pool's capacity forecast from Watch's planner: per provider, the accounts current enrolment needs and what each asked addition of people would need, with cost. For the gateway's dashboard.",
-  error: Schema.Union([ForecastUnavailable, ForecastRefused, ForecastBusy]),
+  error: Schema.Union([
+    ForecastUnavailable,
+    ForecastRefused,
+    ForecastBusy,
+    ForecastAdditionLimit,
+  ]),
   id: "watch::forecast",
   input: ForecastInput,
   internal: true,

@@ -26,10 +26,17 @@ const SOURCE_FAILED = "The pool's health source did not answer";
  * page. A failure stays a failure of the same code, under a fixed message. Nothing is called
  * unless the gateway serves a team pool.
  */
-export const passThrough = <I, O, E extends { readonly _tag: string }, A>(
+export const passThrough = <
+  I,
+  O,
+  E extends { readonly _tag: string },
+  A,
+  Refusal extends { readonly _tag: string } = never,
+>(
   source: FunctionSpec<I, O, E>,
   input: I,
-  shown: Schema.Codec<A, unknown>
+  shown: Schema.Codec<A, unknown>,
+  refusal?: (failure: E | CallFailed) => Refusal | undefined
 ) =>
   Effect.gen(function* readSource() {
     const log = yield* EvlogLogger;
@@ -47,6 +54,7 @@ export const passThrough = <I, O, E extends { readonly _tag: string }, A>(
       // source's own failure tag) under a fixed message, never its words.
       Effect.mapError(
         (failure) =>
+          refusal?.(failure) ??
           new CallFailed({
             code: failure instanceof CallFailed ? failure.code : failure._tag,
             functionId: source.id,
@@ -55,7 +63,12 @@ export const passThrough = <I, O, E extends { readonly _tag: string }, A>(
       ),
       Effect.tapError((failure) =>
         Effect.sync(() => {
-          log.set({ team: { failed: failure.code } });
+          log.set({
+            team: {
+              failed:
+                failure instanceof CallFailed ? failure.code : failure._tag,
+            },
+          });
         })
       )
     );

@@ -14,16 +14,18 @@ import { addedPeople, forecastModel } from "./forecast-words.ts";
 import { forecastAdded, forecastFor, gauges } from "./panels-state.ts";
 
 // Plan waits while a read runs: Watch reads one forecast at a time, so a second would be busy.
-const AddPeople = ({ reading }: { reading: boolean }) => {
+const AddPeople = ({ maximum }: { maximum: number | undefined }) => {
   const [added, setAdded] = useAtom(forecastAdded);
   const [text, setText] = useState(added === 0 ? "" : String(added));
-  const people = addedPeople(text);
+  const people = maximum === undefined ? null : addedPeople(text, maximum);
   return (
     <form
       className="pool-section-heading"
       onSubmit={(event) => {
         event.preventDefault();
-        setAdded(people ?? 0);
+        if (people !== null) {
+          setAdded(people);
+        }
       }}
     >
       <label className="gateway-ui-field">
@@ -32,13 +34,18 @@ const AddPeople = ({ reading }: { reading: boolean }) => {
           autoComplete="off"
           inputMode="numeric"
           onChange={setText}
-          placeholder="1 to 1000"
+          placeholder={maximum === undefined ? "" : `1 to ${maximum}`}
           value={text}
         />
       </label>
-      <Button disabled={people === null || reading} size="sm" type="submit">
+      <Button disabled={people === null} size="sm" type="submit">
         Plan
       </Button>
+      {maximum !== undefined && (
+        <output>
+          For this pool, enter up to {maximum} additional people per forecast.
+        </output>
+      )}
       {added !== 0 && (
         <Button
           onClick={() => {
@@ -63,7 +70,9 @@ const ForecastResults = () => {
   if (panel.kind === "unavailable") {
     return null;
   }
-  const model = panel.kind === "shown" ? forecastModel(panel.value) : null;
+  const view = panel.kind === "shown" ? panel.value : null;
+  const model = view ? forecastModel(view) : null;
+  const maximum = panel.kind === "failed" ? panel.maxAdded : view?.maxAdded;
   if (model && model.enrollmentNotice !== null) {
     return (
       <>
@@ -82,9 +91,9 @@ const ForecastResults = () => {
   return (
     <>
       {model && model.learning !== null && <p>{model.learning}</p>}
-      <AddPeople reading={panel.kind === "reading"} />
+      <AddPeople maximum={maximum} />
       {panel.kind === "reading" && <p>Reading the forecast…</p>}
-      {panel.kind === "failed" && (
+      {panel.kind === "failed" && panel.maxAdded === undefined && (
         <div role="alert">
           <InlineError
             message={

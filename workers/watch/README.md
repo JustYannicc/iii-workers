@@ -264,7 +264,8 @@ Average draw per millisecond is `(limit − remaining) / (end − last reset)`. 
 The internal, read-only `watch::forecast` answers the gateway only, the same way `watch::status` does, for the gateway's dashboard. Only administrators can reach iii. Team members reach only the model endpoint, which carries no iii function. Other callers get `ForecastRefused`, and agents are denied it.
 
 - **Input:** `{teamSizes}`, the people to add beyond current enrolment, one stage each: `[8, 12]` plans for current enrolment plus 8, then plus 20. They must be ascending and distinct, at most eight, each from 1 to 1000. Any other input is refused before anything is read, and the refusal does not repeat the values.
-- **Answer:** the planner's projection from `readProject`. The first stage is current enrolment and each later stage adds the next size. Per provider it gives `paid`, `healthy`, `quality` (`learning`, `ready` or `review`), the planner's fixed `reason`, `required`, `additional` and `monthlyUsd`. Per stage it gives the headcount and costs.
+- **Pool limit** — Watch checks the latest verified capture after checking the caller and before taking the shared slot. The sum of additions can be at most 20 through 68 windows or 8 from 69 through 94. A larger request returns `ForecastAdditionLimit` with `maxAdded`. Above 94 windows the existing per-stage input range remains available without a timing guarantee.
+- **Answer:** `maxAdded` gives the page's maximum single addition. The rest is the planner's projection from `readProject`. The first stage is current enrolment and each later stage adds the next size. Per provider it gives `paid`, `healthy`, `quality` (`learning`, `ready` or `review`), the planner's fixed `reason`, `required`, `additional` and `monthlyUsd`. Per stage it gives the headcount and costs.
 - **Held back:** the figures derived from measured usage (`baseline`, `demand`, `weeklyGap`, `peakGap`, `bindingAt`) are null. Next to the usage report's totals, an exact figure can let a reader work out what one or two people used. The one switch is `EXACT_FIGURES` in `src/capacity-forecast.ts`. It holds back the figures, not everything they shape: `required` at sizes the caller chooses steps where demand crosses an account, so an administrator asking many sizes can narrow the demand per person.
 - **Withheld evidence:** stale, incomplete or missing evidence reads as the planner's own `learning` state with its reason.
 - **Failures:** a failed read, an unexpected answer or a read past 20 seconds is `ForecastUnavailable` with fixed text. One read runs at a time: another request meanwhile gets `ForecastBusy`. Without `POOL_WATCH_CONFIG_FILE` every request is `ForecastUnavailable`.
@@ -272,13 +273,13 @@ The internal, read-only `watch::forecast` answers the gateway only, the same way
 
 ### Planning resources
 
-The capacity forecast, spare capacity gauges and minute monitor share one planning slot in the Watch process. Before asking for the slot, the monitor writes its capacity sample to the heartbeat file or hands it to the independent sender. The sender writes the file on its own five-second cycle. The plan uses the same time bound and regular capture as that sample. It gets the next turn after any running read, even if an administrator keeps asking. Page requests never queue. A competing forecast gets `ForecastBusy` and a competing gauge gets `GaugeFailure` with reason `busy`. Retry after the current read.
+The capacity forecast, spare capacity gauges and minute monitor share one planning slot in the Watch process. Before asking for the slot, the monitor writes its capacity sample to the heartbeat file or hands it to the independent sender. The sender writes the file on its own five-second cycle. The plan uses the same time bound and regular capture as that sample. It gets the next turn after any running read, even if an administrator keeps asking. Page requests never queue. A competing forecast gets `ForecastBusy` and a competing gauge gets `GaugeFailure` with reason `busy`. Gateway waits ten seconds and retries once within the original 25-second page deadline.
 
-An admitted page read has 20 seconds. The monitor has 25 seconds once admitted, so it can spend up to 20 seconds waiting for a page and 25 seconds planning, plus thread shutdown and other tick work. Each plan reads a fresh snapshot in a new thread. Watch waits for that thread to exit before admitting another. The thread gets only `POOL_NAME` and `POOL_WATCH_ALIAS_FILE` in its environment and opens one read-only connection with a 15-second statement timeout. Watch allows 14 seconds each for the enrollment and Ledger readers so their failures can be reported before the database timeout. Each additional forecast stage can replay a provider's history for several account counts, up to 256 added accounts. Try fewer stages if a forecast times out.
+Watch allows 20 seconds per page read, including the forecast size check. The monitor has 25 seconds once admitted, so it can spend up to 20 seconds waiting for a page and 25 seconds planning, plus thread shutdown and other tick work. Each plan reads a fresh snapshot in a new thread. Watch waits for that thread to exit before admitting another. The thread gets only `POOL_NAME` and `POOL_WATCH_ALIAS_FILE` in its environment and opens one read-only connection with a 15-second statement timeout. Watch allows 14 seconds each for the enrollment and Ledger readers so their failures can be reported before the database timeout. Each additional forecast stage can replay a provider's history for several account counts, up to 256 added accounts. Try fewer stages if a forecast times out.
 
 Watch starts 36 days before the most recent UTC quarter-hour boundary and reads through the current partial quarter. It verifies every capture, including extra samples at resets, in timestamp order in pages of 128. It keeps the last observations per counter and compares adjacent minutes. Replay uses the original routes, reservations, occupancy and verified selector order. It never drops a minute to fit a limit.
 
-**Before setup, count each provider account once and add its distinct quota windows.** At one capture per minute the 36-day budget fits up to 40 accounts and 108 windows. Count identical windows once across models of the same account. Ten accounts with six windows and four with two use 68. With 16 six-window accounts and six two-window accounts the total is 108. Nineteen six-window accounts exceed it (114). Thirty use 180 and exceed the budget.
+**Before setup, count each provider account once and add its distinct quota windows.** The 36-day storage budget fits up to 40 accounts and 108 windows at one capture per minute. The measured Linux timing limit below is lower. Count identical windows once across models of the same account. Ten accounts with six windows and four with two use 68. With 16 six-window accounts and six two-window accounts the total is 108. Nineteen six-window accounts exceed it (114). Thirty use 180 and exceed the budget.
 
 The minute tick reports `planningWarning` as `windows` or `accounts` from the first measured inventory above that budget. Planning continues while the actual history fits. The warning projects the current inventory at the regular cadence. Additional captures, changes to the inventory and earlier history still count against the actual read. An unavailable account cannot tell Watch how many windows it will have when it reconnects.
 
@@ -303,7 +304,28 @@ For repeated size refusals, check the number of captures, accounts and windows, 
 
 ### Sizing Watch
 
-Allow **2 GiB for Watch** plus memory for other processes. At 108 windows peak resident memory was 1,282 MiB, leaving 766 MiB of that allowance. Provide at least two cores for the pool at this size. Performance under a one-core limit is unmeasured.
+### Sizing Watch on Linux
+
+Give Watch **two schedulable vCPUs on distinct cores and 2,048 MiB**. Budget separately for PostgreSQL and every other service. A forecast can take about ten seconds because each read starts a new thread and replays the history. Larger additions can require more trial account counts, so Watch limits the total people added per read.
+
+These times in seconds are for Node 26 and PostgreSQL 18 on Ubuntu 24.04 with 36 days of synthetic minute captures plus the current partial quarter. Opening Models reads gauges alongside status. Show forecast reads current enrolment. Plan adds the maximum for that row in a single stage. The monitor time starts at admission. At 68 windows the table uses the slowest repeated forecast reads. Each 94-window row is a sizing sample.
+
+| CPU | Windows | Maximum addition | First gauges | Show forecast | Plan | Monitor |
+| --- | --: | --: | --: | --: | --: | --: |
+| Xeon 6975P-C | 68 | 20 | 7.60 | 6.08 | 9.05 | 6.39 |
+| EPYC 7763 | 68 | 20 | 11.25 | 9.38 | 13.59 | 9.99 |
+| Xeon 8573C | 68 | 20 | 9.38 | 7.58 | 11.59 | 8.09 |
+| Xeon 6975P-C | 94 | 8 | 8.89 | 7.11 | 8.79 | 7.69 |
+| EPYC 7763 | 94 | 8 | 13.71 | 11.01 | 14.00 | 12.55 |
+| Xeon 8573C | 94 | 8 | 12.50 | 9.67 | 12.58 | 10.73 |
+
+Ten Claude accounts sharing six counters each across two models, plus four Codex accounts with two each, use 68 windows. Fourteen plus five use 94. Count distinct windows on your own accounts. A one-vCPU trial on an EPYC 9V45 with the earlier planner at 68 windows took 11.4 seconds for gauges, 9.4 for Show and 12.6 for eight more people. Leave room for simultaneous service work.
+
+**After setup**, time opening Models until gauges appear, then time **Show forecast** and **Plan** separately. Repeat after a restart with full history and fresh readings. A learning result skips work. If any ready read takes over 15 seconds with the slot free, give Watch more CPU or use a smaller pool.
+
+### Storage measurements on a larger host
+
+At 108 windows peak resident memory was 1,282 MiB. These measurements illustrate storage capacity on a different machine.
 
 These cold reads used Node 26 and PostgreSQL 18 on a shared 18-core host. Each read covered 36 days of synthetic minute captures plus the current partial quarter. The weekly rows had three providers, one model and one independent weekly window per account, with weekday demand. The weekly measurements used a compact prototype with a numeric timestamp array. The mixed measurements include the field names needed for rollback. The mixed rows combined six-window Claude accounts with two-window Codex accounts. They incurred debits every minute and every other minute respectively. The forecast used current enrollment only.
 
@@ -344,7 +366,7 @@ Administrators who know who was active can narrow what one person or a pair used
 
 ### Claude subscription counters
 
-With Claude planning enabled, the largest supported mixed pool used **888 MiB of worker heap** (about 69% of the 1,280 MiB old-generation limit). Its slowest page took **12.44 seconds** of the 20 available. At 68 counters those figures were 42% and under 6 seconds.
+On the larger test host with Claude planning enabled, the 108-window mixed pool used **888 MiB of worker heap** (about 69% of the 1,280 MiB old-generation limit). Its slowest page took **12.44 seconds** of the 20 available. At 68 counters those figures were 42% and under 6 seconds.
 
 Each synthetic Claude account shared six counters across its models. Each Codex account offered one model with two counters. Both Claude families spent quota together. Watch read 36 days of history and replayed four closed weeks. All forecasts and gauges were ready with the expected account counts and whole spare shares (24% for Claude and 74% for Codex).
 

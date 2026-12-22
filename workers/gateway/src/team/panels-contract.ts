@@ -7,6 +7,7 @@ import {
   EmptyDashboardInput,
 } from "health-contract/dashboard-input";
 import {
+  ForecastAdditionLimit,
   ForecastInput,
   ForecastView as forecastView,
 } from "health-contract/forecast-view";
@@ -126,7 +127,12 @@ export const teamForecast = defineFunction({
   callers: "app",
   description:
     "The team pool's capacity forecast as the Watch worker publishes it, handed on unchanged: per provider, the accounts current enrolment needs and what each asked addition of people would need, with cost. Reads only.",
-  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  error: Schema.Union([
+    TeamNotConfigured,
+    UnexpectedTeamAnswer,
+    ForecastAdditionLimit,
+    CallFailed,
+  ]),
   id: "gateway::team::forecast",
   input: forecastInput,
   internal: true,
