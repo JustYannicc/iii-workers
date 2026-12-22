@@ -1,56 +1,23 @@
-// A single row per key and time zone. The state worker publishes the row key on changes,
-// so derive a separate id and never send it the client's digest or label.
 import { randomUUID } from "node:crypto";
 
-import { Clock, Effect, Schema, Semaphore } from "effect";
-import { call } from "iii-effect";
-import { make } from "iii-effect-adapters/key-value-store";
-import { stateSwap } from "iii-effect/state";
+import { Clock, Effect, Semaphore } from "effect";
 
 import { CapReadFailure } from "./cap-contract.ts";
 import type { CapSummary } from "./cap-contract.ts";
 import { turnPrices } from "./cap-prices.ts";
 import type { UsageBound } from "./cap-request.ts";
+import { keyOf, read, recover, unavailable, updateMarker } from "./cap-row.ts";
 import type { KeyCap } from "./cap-settings.ts";
-import {
-  addTurn,
-  emptyTally,
-  reached,
-  splitSpend,
-  Tally,
-} from "./cap-tally.ts";
+import { chargeOf, emptyTally, reached, splitSpend } from "./cap-tally.ts";
+import type { SavedCharge } from "./cap-tally.ts";
 import { readTurn } from "./cap-usage.ts";
-import type { Reading } from "./cap-usage.ts";
 import { present } from "./fields.ts";
 import { settings } from "./settings.ts";
 import type { TurnFacts } from "./turn-contract.ts";
-import {
-  addUsageDays,
-  usageDay,
-  usageDayStart,
-  validUsageDay,
-} from "./usage/calendar.ts";
-import { digest } from "./usage/history-ids.ts";
+import { addUsageDays, usageDay, usageDayStart } from "./usage/calendar.ts";
 
-export const CAP_SCOPE = "gateway.caps";
-const keyOf = (cap: KeyCap) =>
-  digest(CAP_SCOPE, cap.sha256.toLowerCase(), cap.timeZone);
-const Marker = Schema.Struct({ id: Schema.String, expiresAt: Schema.Int });
-const Row = Schema.fromJsonString(
-  Schema.Struct({
-    day: Schema.String.check(Schema.makeFilter(validUsageDay)),
-    pending: Schema.Array(Marker),
-    tally: Tally,
-  })
-);
-const decode = Schema.decodeEffect(Row);
-const encode = Schema.encodeEffect(Row);
-const storage = make({ scope: CAP_SCOPE });
-const unavailable = {
-  code: "cap_unavailable",
-  retryAfter: 10,
-  status: 503,
-} as const;
+export { CAP_SCOPE } from "./cap-row.ts";
+
 const resetAt = (day: string, zone: string) =>
   usageDayStart(addUsageDays(day, 1), zone);
 const exhausted = (day: string, zone: string, now: number) =>
@@ -59,28 +26,6 @@ const exhausted = (day: string, zone: string, now: number) =>
     retryAfter: Math.max(1, Math.ceil((resetAt(day, zone) - now) / 1000)),
     status: 429,
   }) as const;
-
-const read = (key: string) =>
-  Effect.gen(function* readRow() {
-    const store = yield* storage;
-    const expected = yield* store.get(key);
-    const row = expected === undefined ? undefined : yield* decode(expected);
-    // Compare creation as well as updates. A late write must never undo a newer tally.
-    const save = (next: typeof Row.Type) =>
-      Effect.gen(function* saveRow() {
-        const value = yield* encode(next);
-        const { swapped } = yield* call(stateSwap, {
-          expected,
-          scope: CAP_SCOPE,
-          key,
-          value,
-        });
-        if (!swapped) {
-          return yield* Effect.fail(unavailable);
-        }
-      });
-    return { row, save };
-  });
 
 const today = (cap: KeyCap) =>
   Effect.gen(function* currentRow() {
@@ -130,22 +75,55 @@ export const capSummary = (cap: KeyCap) =>
 interface Activity {
   readonly lock: Semaphore.Semaphore;
   day: string;
+  started: boolean;
   readonly live: Map<string, number>;
 }
 
 export const makeCaps = Effect.gen(function* makeCaps() {
   const prices = yield* turnPrices;
   const active = new Map<string, Activity>();
-  return (cap: KeyCap) => {
-    const key = keyOf(cap);
+  const activityFor = (key: string) => {
     const activity = active.get(key) ?? {
       lock: Semaphore.makeUnsafe(1),
       day: "",
+      started: false,
       live: new Map<string, number>(),
     };
     active.set(key, activity);
+    return activity;
+  };
 
+  // One personal Gateway owns the configured keys. Run only once per key
+  // in this process, under the admission lock, including hot configuration.
+  const start = (cap: KeyCap, activity: Activity) =>
+    Effect.gen(function* startKey() {
+      if (activity.started) {
+        return;
+      }
+      const day = usageDay(yield* Clock.currentTimeMillis, cap.timeZone);
+      if (yield* recover(keyOf(cap), day)) {
+        activity.day = day;
+      }
+      activity.started = true;
+    });
+
+  const activate = (cap: KeyCap) => {
+    const activity = activityFor(keyOf(cap));
+    return start(cap, activity).pipe(
+      Semaphore.withPermit(activity.lock),
+      Effect.catchCause(() =>
+        Effect.logWarning("The gateway could not recover a daily cap.", {
+          label: cap.label,
+        })
+      )
+    );
+  };
+
+  const reserve = (cap: KeyCap) => {
+    const key = keyOf(cap);
+    const activity = activityFor(key);
     return Effect.gen(function* admit() {
+      yield* start(cap, activity);
       const { day, now, save, pending, tally, missing } = yield* today(cap);
       if (activity.day !== day) {
         activity.live.clear();
@@ -181,26 +159,15 @@ export const makeCaps = Effect.gen(function* makeCaps() {
       activity.day = day;
       activity.live.set(id, expiresAt);
 
-      const commit = (turn: Reading | undefined) =>
-        Effect.gen(function* commitTurn() {
-          activity.live.delete(id);
+      const update = (action: SavedCharge | "commit" | "release") =>
+        Effect.gen(function* write() {
           if (activity.day !== day) {
             return;
           }
-          const latest = yield* read(key);
-          const { row } = latest;
-          if (
-            row?.day !== day ||
-            !row.pending.some((marker) => marker.id === id)
-          ) {
-            return yield* Effect.fail(unavailable);
+          yield* updateMarker(key, day, id, action);
+          if (action === "commit" || action === "release") {
+            activity.live.delete(id);
           }
-          // A caller that left during admission never reached the proxy.
-          yield* latest.save({
-            day,
-            pending: row.pending.filter((marker) => marker.id !== id),
-            tally: turn === undefined ? row.tally : addTurn(row.tally, turn),
-          });
         }).pipe(Semaphore.withPermit(activity.lock));
 
       const finish = (
@@ -209,15 +176,25 @@ export const makeCaps = Effect.gen(function* makeCaps() {
         record?: (turn: TurnFacts) => void
       ) =>
         Effect.gen(function* settle() {
-          // The reservation remains live while the price catalogue is in flight.
-          const turn =
-            facts === undefined
-              ? undefined
-              : yield* readTurn(facts, bound, prices);
-          if (turn !== undefined) {
-            record?.(turn.facts);
+          if (facts === undefined) {
+            yield* update("release");
+            return;
           }
-          yield* commit(turn);
+          // Preserve reported counts even if a cold catalogue never answers.
+          // Never hold the admission lock while waiting for prices.
+          const provisional = yield* readTurn(
+            facts,
+            bound,
+            Effect.succeed(undefined)
+          );
+          yield* update(chargeOf(provisional)).pipe(
+            // A state outage cannot take the provider's usage off the live event.
+            Effect.tapCause(() => Effect.sync(() => record?.(facts)))
+          );
+          const turn = yield* readTurn(facts, bound, prices);
+          record?.(turn.facts);
+          yield* update(chargeOf(turn));
+          yield* update("commit");
         }).pipe(
           Effect.catchCause(() => {
             activity.live.delete(id);
@@ -237,4 +214,5 @@ export const makeCaps = Effect.gen(function* makeCaps() {
       )
     );
   };
+  return Object.assign(reserve, { activate });
 });

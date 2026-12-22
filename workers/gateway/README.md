@@ -373,7 +373,11 @@ A turn priced this way carries `pricesStale: true` and `pricesSince`, the UTC ti
 
 If a tally row disappears while the gateway keeps running, new requests for that key get HTTP 503 until the row is restored or the next local midnight. Restarting the gateway while the row is missing reopens the key with an empty tally. Restore the row before restarting to retain that day's charges.
 
-An unreadable tally or failed admission write returns HTTP 503, `cap_unavailable` and `Retry-After: 10`. A pending marker holds each slot until settlement. Shutdown drains open connections and waits for the final writes. A crash or failed settlement can leave an orphan marker. New turns then get 503 until the marker expires, three minutes after the configured maximum stream duration from admission, or the day resets. The last saved totals remain. An interrupted turn whose final write was lost cannot be reconstructed.
+An unreadable tally or failed admission write returns HTTP 503, `cap_unavailable` and `Retry-After: 10`. Each pending marker holds one request slot. Run one personal Gateway per cap store and stop it before starting its replacement. On startup, the Gateway settles the current day's leftover markers when the key is configured, before admitting a new turn for it. A settings refresh in the same process leaves active turns alone. A failed recovery is retried at admission. If state still cannot be read or saved, that key gets HTTP 503.
+
+The Gateway saves the token charge before a price lookup and the priced charge before the final write. That write adds the charge and removes the marker together. Recovery uses the last saved charge, so losing the reply to a successful write does not add it twice. The marker holds no request, answer, key or model name.
+
+If the process dies before saving usage, including for markers from older versions, recovery counts one estimated request under `usage_unreadable` with unknown tokens and cost. If token counts were saved but the price is unknown, only the cost stays unknown. A request-only key can continue while it has requests left. An unknown amount exhausts the corresponding token or cost allowance if configured, so that key gets HTTP 429 until reset. A previous day's marker never spends today's allowance.
 
 ### The pool's limits for a client: `GET /v1/iii/limits`
 

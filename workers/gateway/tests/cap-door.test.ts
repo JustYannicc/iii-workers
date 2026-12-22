@@ -120,7 +120,8 @@ test("a state outage fails closed only for capped callers and leaves the reserve
     assert.equal(reserved.status, 405);
     const uncapped = await raw(port, path, bearer(KEYS.wide), "POST");
     assert.equal(uncapped.status, 200);
-    assert.equal(reads, 1);
+    // Startup recovery checks once, then admission retries the failed read.
+    assert.equal(reads, 2);
     assert.deepEqual(reached, ["POST"]);
   });
 });

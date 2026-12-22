@@ -66,6 +66,7 @@ export const capDoor = (record: RecordTurn) =>
         caps.clear();
         for (const entry of entries) {
           caps.set(entry.sha256.toLowerCase(), entry);
+          run(admit.activate(entry));
         }
       },
       relay: (
