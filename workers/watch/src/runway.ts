@@ -630,23 +630,31 @@ const marked = <T extends object>(
 
 // A flat zero has no projected demand. It still prevents a turn, even
 // during the first hour. Keep a measured forecast's earlier diagnosis.
+const emptyQuota = (r: RouteReading) =>
+  r.windows.some((w) => w.kind === "quota" && w.remaining === 0);
+
+// A Claude fallback may omit a different family's zero. Like admission,
+// runway still needs spendable capacity in every positive window.
+const spendableAlternative = (r: RouteReading) =>
+  r.windows.every((w) => w.remaining === 0 || w.remaining > w.reserved);
+
 const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
   const available = routes.filter(
     (r) => r.connected && r.healthy && r.streams < r.maxStreams
   );
   if (
-    !available.length ||
+    !available.some(emptyQuota) ||
     !available.every(
       (r) =>
         r.billing === "quota" &&
         r.windows.every(verified) &&
-        r.windows.some((w) => w.kind === "quota" && w.remaining === 0)
+        (emptyQuota(r) || !spendableAlternative(r))
     )
   ) {
     return false;
   }
   for (const group of Map.groupBy(available, (r) => r.account).values()) {
-    if (claudeAlternatives(group, at, now).length) {
+    if (claudeAlternatives(group, at, now).some(spendableAlternative)) {
       return false;
     }
   }
