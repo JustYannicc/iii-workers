@@ -4,7 +4,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { status } from "health-contract/status";
-import { StatusView } from "health-contract/view";
+import { ReceivedStatusView } from "health-contract/view";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -72,5 +72,5 @@ export const passThrough = <I, O, E extends { readonly _tag: string }, A>(
   });
 
 export const teamHealthLive = implement(teamHealth, () =>
-  passThrough(status, {}, StatusView)
+  passThrough(status, {}, ReceivedStatusView)
 );

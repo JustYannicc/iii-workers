@@ -2,75 +2,18 @@ import { createHash } from "node:crypto";
 
 import { Redacted } from "effect";
 import { select } from "pool-routing";
-import type { Route, Selection, Window } from "pool-routing";
+import type { Route, Selection } from "pool-routing";
+import {
+  claudeWindowApplies,
+  positiveClaudeWindows,
+} from "pool-routing/claude-windows";
 
-// Exact canonical IDs from CLIProxyAPI v8.1.29's Claude catalog. A new
-// spelling keeps both family limits until its scope is established.
-const family = new Map<string, "opus" | "sonnet" | "other">([
-  ["claude-3-5-haiku-20241022", "other"],
-  ["claude-3-7-sonnet-20250219", "sonnet"],
-  ["claude-fable-5", "other"],
-  ["claude-fable-5-1", "other"],
-  ["claude-fable-5-2", "other"],
-  ["claude-haiku-4-5-20251001", "other"],
-  ["claude-haiku-5-5", "other"],
-  ["claude-opus-4-20250514", "opus"],
-  ["claude-opus-4-1-20250805", "opus"],
-  ["claude-opus-4-5-20251101", "opus"],
-  ["claude-opus-4-6", "opus"],
-  ["claude-opus-4-7", "opus"],
-  ["claude-opus-4-8", "opus"],
-  ["claude-opus-5", "opus"],
-  ["claude-opus-5-5", "opus"],
-  ["claude-sonnet-4-20250514", "sonnet"],
-  ["claude-sonnet-4-5-20250929", "sonnet"],
-  ["claude-sonnet-4-6", "sonnet"],
-  ["claude-sonnet-5", "sonnet"],
-  ["claude-sonnet-5-5", "sonnet"],
-]);
+export { claudeWindowApplies } from "pool-routing/claude-windows";
 
-// Apply only to an already validated set of reported counters.
-export const claudeWindowApplies = (model: string, name: string) => {
-  const known = family.get(model);
-  if (known && name === "seven_day_opus") {
-    return known === "opus";
-  }
-  if (known && name === "seven_day_sonnet") {
-    return known === "sonnet";
-  }
-  return true;
-};
-
-const names = new Set([
-  "five_hour",
-  "seven_day",
-  "seven_day_opus",
-  "seven_day_sonnet",
-  "seven_day_oauth_apps",
-  "seven_day_cowork",
-]);
 const slug = /^[a-z][a-z0-9-]{0,47}$/u;
 const suffix = (bucket: string) => bucket.slice(bucket.lastIndexOf("-") + 1);
 
 type Limits = Pick<Selection, "now" | "maxAgeMs" | "snapshot" | "estimate">;
-
-const invalidTerms = (
-  w: Window,
-  name: string,
-  observedAt: number,
-  now: number
-) =>
-  w.shared ||
-  w.cadence !== "fixed" ||
-  w.timeZone !== undefined ||
-  w.kind !== "quota" ||
-  w.unit !== "basis_points" ||
-  w.limit !== 10_000 ||
-  w.observedAt !== observedAt ||
-  w.periodMs !== (name === "five_hour" ? 18_000_000 : 604_800_000) ||
-  !Number.isSafeInteger(w.resetAt) ||
-  w.resetAt <= now ||
-  w.resetAt - w.observedAt > w.periodMs;
 
 // Only a provider zero can unlock this path. Check the complete reading,
 // including every limit that will be omitted from the reservation.
@@ -78,40 +21,17 @@ export const fallbackRoute = (
   route: Route,
   input: Limits
 ): Route | undefined => {
-  if (
-    route.provider !== "claude" ||
-    route.billing !== "quota" ||
-    route.quotaScope !== undefined ||
-    !family.has(route.model) ||
-    !slug.test(route.account) ||
-    route.windows.length > names.size
-  ) {
+  if (!slug.test(route.account)) {
     return;
   }
-  const seen = new Set<string>();
   let scope: string | undefined;
-  for (const w of route.windows) {
-    const name = suffix(w.bucket);
+  const positive = positiveClaudeWindows(route, input.now, (w) => {
     const prefix = w.bucket.slice(0, w.bucket.lastIndexOf("-"));
     scope ??= prefix;
-    if (
-      !names.has(name) ||
-      seen.has(name) ||
-      scope !== prefix ||
-      !slug.test(prefix) ||
-      invalidTerms(w, name, route.observedAt, input.now) ||
-      (w.remaining === 0 && claudeWindowApplies(route.model, name))
-    ) {
-      return;
-    }
-    seen.add(name);
-  }
-  if (!seen.has("five_hour") || !seen.has("seven_day")) {
-    return;
-  }
-  const positive = route.windows.filter((w) => w.remaining !== 0);
+    return scope === prefix && slug.test(prefix) ? suffix(w.bucket) : undefined;
+  });
   if (
-    positive.length === route.windows.length ||
+    !positive ||
     !select({
       ...input,
       pin: undefined,

@@ -11,12 +11,23 @@ import type { StatusView } from "../src/team/panels-contract.ts";
 import {
   healthModel,
   incidentText,
+  levelOf,
   providerLines,
 } from "../ui/src/team/health-words.ts";
 import { pageFor, teamPanelsFor } from "../ui/src/team/mount.ts";
 
 const AT = Date.UTC(2026, 11, 14, 12, 0);
 const UTC = { locale: "en-GB", timeZone: "UTC" };
+
+test("a limited provider explains the exception without naming a family", () => {
+  assert.deepEqual(levelOf("limited"), {
+    label: "Limited",
+    tone: "warn",
+    detail: "Some Claude models may still work as a last resort.",
+  });
+  assert.deepEqual(levelOf("constructor"), levelOf("unknown"));
+  assert.deepEqual(levelOf("future"), levelOf("unknown"));
+});
 
 const view: StatusView = {
   asOf: AT,

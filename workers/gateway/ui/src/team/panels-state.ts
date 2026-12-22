@@ -3,6 +3,7 @@
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { GaugeRow, gaugeViewSchema } from "health-contract/gauges";
+import { ReceivedStatusView } from "health-contract/view";
 
 import { teamUsage } from "../../../src/contracts.ts";
 import {
@@ -53,7 +54,11 @@ export const gaugeRetryText = (
 };
 
 export const health = freshRead(
-  teamHealth,
+  {
+    ...teamHealth,
+    output: ReceivedStatusView,
+    json: { ...teamHealth.json, output: ReceivedStatusView },
+  },
   {},
   (failure) => failure instanceof TeamNotConfigured
 );

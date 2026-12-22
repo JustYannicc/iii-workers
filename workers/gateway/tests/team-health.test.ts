@@ -198,7 +198,7 @@ const LooseProvider = Schema.Struct({
   exactAt: Schema.NullOr(Schema.Int),
   exhaustionAt: Schema.NullOr(Schema.Int),
   healthy: Schema.Int,
-  level: Schema.Literals(["ok", "tight", "exhausted", "unknown"]),
+  level: Schema.String,
   nextResetAt: Schema.NullOr(Schema.Int),
   paid: Schema.Int,
   provider: Schema.String,
@@ -227,6 +227,24 @@ const refusedFrom = async (answer: typeof looser.output.Type) => {
   );
   return await Effect.runPromise(Effect.flip(world.health()));
 };
+
+test.each([
+  ["limited", "limited"],
+  ["future level", "unknown"],
+  ["constructor", "unknown"],
+])("the relay publishes %s as %s", async (level, expected) => {
+  const [provider] = tight.providers;
+  assert.ok(provider);
+  const input = { ...provider, nextResetAt: null, level };
+  const world = await worldOf(
+    implement(looser, () => Effect.succeed({ ...tight, providers: [input] })),
+    configured
+  );
+  assert.deepEqual(await Effect.runPromise(world.healthSent()), {
+    ...tight,
+    providers: [{ ...input, level: expected }],
+  });
+});
 
 for (const [field, value] of [
   ["deficit", 0],

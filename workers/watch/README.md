@@ -227,12 +227,16 @@ The same freshness rule applies to every route and window, idle or active. Each 
 | Window candidate | Rule in priority order |
 | --- | --- |
 | `exhausted` | Zero remaining at the close, or a shortfall with `T` at most 60,000 ms |
-| `tight` | A shortfall with `T` at most 48 hours. While the provider’s confirmed level is `tight` or `exhausted`, also keep this candidate until `T > 1.25 × R` or `T > 60 hours`. |
+| `tight` | A shortfall with `T` at most 48 hours. While the provider’s confirmed level is `tight`, `limited` or `exhausted`, also keep this candidate until `T > 1.25 × R` or `T > 60 hours`. |
 | `ok` | Any other valid projection |
 
 Each account takes its worst window, in order from `exhausted` to `tight`, `unknown` and `ok`. A stale or invalid window, a missing window set or a disconnected route contributes `unknown`. A `tight` or `exhausted` sibling wins over that uncertainty. A shared limit constrains every account it covers.
 
-Every account participates in the provider ranking. The provider prefers `ok`, then `tight`, then `unknown`, then `exhausted`. For example, spending the last request on one account while another is disconnected gives an `unknown` candidate.
+Every account participates in the provider ranking. The provider prefers `ok`, then `tight`, then `limited`, then `unknown`, then `exhausted`. For example, spending the last request on one account while another is disconnected gives an `unknown` candidate.
+
+For Claude, `limited` means an exhausted account still has a configured model that may work as a [last resort](../gateway/src/routing/README.md#claude-subscriptions). Its empty weeks must all belong to other model families. Shared subscriptions, unnamed counters, unrecognised models and a projected shortfall alone cannot establish this. When both the Opus and Sonnet weeks are empty, a known model outside both families can still qualify. The level never says whether a request took this path.
+
+Watch uses spendable quota after settled charges. A week can reach zero here while the provider still reports a positive balance. Until the provider reports zero the Gateway refuses the exception. A request can also exceed the remaining balance. The level is a quota estimate.
 
 The level changes only at a completed quarter. Each replay starts at `unknown`.
 
@@ -243,7 +247,7 @@ Separately, a failed minute capture can cause the provider list to disappear if 
 
 ### What this leaks
 
-A change between known levels can reflect a change in which accounts are available even if draw stays constant. Recovery from `tight` or `exhausted` to `ok` after expiry can reveal when a window began to the quarter hour if the reader knows which window constrained the provider, its duration and the confirmation delay. Provider aggregation can hide that recovery. This disclosure falls under the level exception and still needs the owner’s confirmation.
+A change between known levels can reflect a change in which accounts are available even if draw stays constant. Recovery from `tight`, `limited` or `exhausted` to `ok` after expiry can reveal when a window began to the quarter hour if the reader knows which window constrained the provider, its duration and the confirmation delay. Provider aggregation can hide that recovery. This disclosure falls under the level exception and still needs the owner’s confirmation.
 
 Version 1 accepts a separate limit of the 192-close replay. If the provider’s candidate alternates for more than 46 hours without two consecutive closes agreeing, the last confirming pair can eventually fall outside the replay. When it does, the newest close may decide the result on its own. Agreement with the preceding close can preserve the previous level. Disagreement can leave no confirming pair and publish `unknown`, even if every candidate was known. This can reveal a single threshold crossing at one close without the usual two-close confirmation.
 
