@@ -21,6 +21,7 @@ import type { Declarations } from "../src/declared-entries.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
 import { confirmDelivery } from "../src/deliver.ts";
 import { checkBasics } from "../src/delivery-rules.ts";
+import { requestExactLive } from "../src/exact-account.ts";
 import {
   listAccountsLive,
   removeAccountLive,
@@ -687,6 +688,39 @@ test("an allowed service's accounts go through no other door, for any caller, th
   }
   assert.ok(Option.isSome(exit.value.delivery));
   assert.match(exit.value.delivery.value, /used only through the copy/u);
+});
+
+test("an allowed service's account is not used as an exact account either", async () => {
+  const opened = await allowedWorld(PER_ACCOUNT, "u-quin");
+  const exit = await opened.run(
+    Effect.gen(function* exact() {
+      const seen: string[] = [];
+      for (const who of Object.values(callers)) {
+        seen.push(
+          yield* outcome(
+            requestExactLive
+              .handler({
+                account: {
+                  account_id: "00000000-0000-4000-8000-000000000000",
+                  follow_redirects: false,
+                  host: new URL(slack.api.base_url).host,
+                },
+                path: "/api/me",
+                service: "slack",
+              })
+              .pipe(as(who))
+          )
+        );
+      }
+      return seen;
+    }).pipe(under(readOf(onAllow(PER_ACCOUNT))))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  // Refused as copy-only before any account is looked for: not as an id nobody has.
+  assert.deepEqual(
+    new Set(exit.value),
+    new Set(["RequestRefused:declared.copy-only"])
+  );
 });
 
 test("each account has its own Review and a one-time answer bound to the login", async () => {

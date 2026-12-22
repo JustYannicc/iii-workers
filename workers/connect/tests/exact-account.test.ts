@@ -28,15 +28,18 @@ import {
   getAccountById,
   request,
   requestExact,
+  SignInRequired,
 } from "../src/contracts.ts";
-import type { Service } from "../src/contracts.ts";
+import type { OAuthService, Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { getAccountByIdLive, requestExactLive } from "../src/exact-account.ts";
 import { renameAccountLive, requestLive } from "../src/functions.ts";
 import { decodeGrant, encodeGrant } from "../src/grant.ts";
 import type { Grant } from "../src/grant.ts";
 import { defineService } from "../src/kit.ts";
+import { SignIns } from "../src/sign-in.ts";
 import { withConnect } from "../src/testing.ts";
+import type { Answer } from "../src/testing.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, inScope, makeWorld } from "./harness.ts";
 import type { World } from "./harness.ts";
@@ -51,6 +54,7 @@ beforeEach(() => {
   provider.apiCalls.length = 0;
   provider.onRefresh = undefined;
   provider.revoked = false;
+  provider.down = false;
 });
 
 /** Runs once, as the service next notes something in `list` and before it answers. */
@@ -451,6 +455,16 @@ test("a key's service, a captured answer and a secret one are refused before any
         },
         "/api/me"
       );
+      const portal = yield* as(
+        {
+          ...provider.service,
+          auth: {
+            scopes: ["sso:account:access"],
+            type: "aws_identity_center",
+          },
+        },
+        "/api/me"
+      );
       const captured = yield* as(
         {
           ...provider.service,
@@ -476,11 +490,13 @@ test("a key's service, a captured answer and a secret one are refused before any
         },
         "/api/mint"
       );
-      return { captured, key, secret };
+      return { captured, key, portal, secret };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { captured, key, secret } = exit.value;
+  const { captured, key, portal, secret } = exit.value;
+  assertRefused(portal, "a portal, not a person");
+  assert.ok(portal.why.includes("not_exact"), portal.why);
   assertRefused(key, "a key");
   assert.ok(key.why.includes("not_exact"), key.why);
   assertRefused(captured, "a captured answer");
@@ -745,6 +761,199 @@ test("a refused token is never tried at an identity address on another host", as
   assert.equal(exact, 0);
   assert.equal(named.status, 200);
   assert.ok(others >= 1, `asked ${others} times`);
+});
+
+/** The holder of `other`'s name after it went to main's account while the token endpoint answered. */
+const renewedWhileTaken = async (down: boolean) => {
+  const state = memoryState();
+  const { made, run } = world(state);
+  const exit = await run(
+    Effect.gen(function* taken() {
+      yield* two;
+      const main = yield* findAccount(SERVICE, "main");
+      const token = decodeGrant(made.secrets.get(tokenName(SERVICE, "other")));
+      provider.expire(Option.getOrThrow(token).access_token);
+      provider.down = down;
+      once(provider.clientIds, () => {
+        giveName(state, made, "other", main);
+      });
+      yield* Effect.exit(get(exactly(yield* idOf("other"))));
+      provider.down = false;
+      const holder = yield* findAccount(SERVICE, "other");
+      return { holder, main };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  return exit.value;
+};
+
+test("a renewal writes nothing on the record of an account that took the name", async () => {
+  const renewed = await renewedWhileTaken(false);
+  assert.deepEqual(renewed.holder, { ...renewed.main, account: "other" });
+  const failed = await renewedWhileTaken(true);
+  assert.deepEqual(failed.holder, { ...failed.main, account: "other" });
+});
+
+test("an account of another suite is not found by its id", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* suites() {
+      const ids = yield* two;
+      yield* services.set("second", { ...provider.service, id: "second" });
+      const sent = yield* refusal(
+        call(requestExact, {
+          account: exactly(ids.main),
+          path: "/api/me",
+          service: "second",
+        })
+      );
+      const read = yield* refusal(
+        call(getAccountById, { account_id: ids.main, service: "second" })
+      );
+      return { read, sent };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assertRefused(exit.value.sent, "a request");
+  assertRefused(exit.value.read, "a read");
+});
+
+test("the host is the account's own, at a service with an address for each", async () => {
+  const { run } = world();
+  const { port } = new URL(provider.service.api.base_url);
+  const at = "http://localhost:{site}";
+  const desk: OAuthService = {
+    ...provider.service,
+    api: { base_url: at },
+    auth: { ...provider.service.auth, issuer: at },
+    id: "desk",
+    name: "Desk",
+    site: { example: port, kind: "label", name: "port" },
+  };
+  const exit = await run(
+    Effect.gen(function* perAccount() {
+      yield* services.set("desk", desk);
+      const signIns = yield* SignIns;
+      const url = yield* signIns.begin(desk, "main", [], port);
+      yield* signIns.finish(provider.consent(url));
+      const { account_id: id } = yield* findAccount("desk", "main");
+      const ask = (host: string) =>
+        call(requestExact, {
+          account: exactly(id ?? "", host),
+          path: "/api/me",
+          service: "desk",
+        });
+      const own = yield* ask(`localhost:${port}`);
+      const other = yield* refusal(ask("localhost:1"));
+      return { other, own };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.own.status, 200);
+  assertRefused(exit.value.other, "another account's address");
+});
+
+test("the kit passes every field of an exact read on", async () => {
+  const { account_id } = exactly("33333333-3333-4333-8333-333333333333");
+  const service = {
+    ...provider.service,
+    api: { ...provider.service.api, send_headers: ["range"] },
+  };
+  const kit = defineService(service);
+  const read = defineFunction({
+    description: "Downloads as one exact account.",
+    id: "test::download",
+    input: Schema.Struct({}),
+    output: Schema.Unknown,
+    readOnly: true,
+  });
+  const live = serve(
+    implement(read, () =>
+      kit
+        .download({
+          accept: "text/plain",
+          account: exactly(account_id),
+          headers: { range: "bytes=0-9" },
+          method: "GET",
+          params: { item: "a/b" },
+          path: "/api/items/{item}",
+          query: { page: 2 },
+        })
+        .pipe(Effect.orDie)
+    )
+  );
+  const { run, sent } = withConnect(
+    live,
+    { body: Buffer.from("x").toString("base64"), status: 200 },
+    { account: { account: "named", account_id }, service }
+  );
+  assert.ok(Result.isSuccess(await run(call(read, {}))));
+  const [one] = sent;
+  assert.deepEqual(
+    {
+      accept: one?.accept,
+      answer: one?.answer,
+      headers: one?.headers,
+      path: one?.path,
+      query: one?.query,
+    },
+    {
+      accept: "text/plain",
+      answer: "base64",
+      headers: { range: "bytes=0-9" },
+      path: "/api/items/a%2Fb",
+      query: { page: "2" },
+    }
+  );
+});
+
+test("connect's stand-in refuses what connect refuses of an exact account", async () => {
+  const { account_id } = exactly("33333333-3333-4333-8333-333333333333");
+  const ask = async (service: Service, reply: Answer | SignInRequired) => {
+    const { run, sent } = withConnect(Layer.empty, reply, {
+      account: { account: "named", account_id },
+      service,
+    });
+    const answered = await run(
+      call(requestExact, {
+        account: exactly(account_id),
+        path: "/api/me",
+        service: SERVICE,
+      })
+    );
+    assert.ok(
+      Result.isFailure(answered) &&
+        answered.failure instanceof ExactAccountRefused,
+      String(answered)
+    );
+    return { run, sent };
+  };
+  const fine = { body: {}, status: 200 };
+  const key = await ask(
+    {
+      ...provider.service,
+      auth: { in: "header", name: "x-api-key", type: "api_key" },
+    },
+    fine
+  );
+  assert.deepEqual(key.sent, []);
+  const { run } = await ask(
+    provider.service,
+    new SignInRequired({
+      account: "named",
+      reason: "it ended",
+      service: SERVICE,
+      sign_in_url: "https://example.com",
+    })
+  );
+  const read = async (id: string) =>
+    await run(call(getAccountById, { account_id: id, service: SERVICE }));
+  const own = await read(account_id);
+  assert.ok(Result.isSuccess(own) && own.success.account === "named");
+  const other = await read("44444444-4444-4444-8444-444444444444");
+  assert.ok(
+    Result.isFailure(other) && other.failure instanceof ExactAccountRefused
+  );
 });
 
 test("connect's stand-in holds a worker to the one account and host it stands in for", async () => {

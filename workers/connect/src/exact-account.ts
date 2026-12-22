@@ -9,6 +9,7 @@ import { sendAs } from "./api.ts";
 import {
   ExactAccountRefused,
   getAccountById,
+  isCenter,
   requestExact,
   signsIn,
 } from "./contracts.ts";
@@ -28,11 +29,13 @@ const refuse = Effect.fnUntraced(function* refuse(why: string) {
 
 /**
  * Whether connect can hold a request of this service to one account and one address. Not a key's:
- * nothing kept with a key says whose it is. Not a service's that lists its own addresses. Nor a
- * path whose answer connect keeps a part of under the account's name.
+ * nothing kept with a key says whose it is. Not an AWS Identity Center sign-in's, whose account is
+ * the portal and not the person. Not a service's that lists its own addresses. Nor a path whose
+ * answer connect keeps a part of under the account's name.
  */
-const holds = (service: Service, path: string) =>
+export const holds = (service: Service, path: string) =>
   signsIn(service) &&
+  !isCenter(service) &&
   service.api.discovered === undefined &&
   !(service.api.captures ?? []).some((capture) => capture.path === path);
 

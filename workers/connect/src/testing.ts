@@ -41,6 +41,7 @@ import type {
   RequestFailure,
   Service,
 } from "./contracts.ts";
+import { holds } from "./exact-account.ts";
 import { notOwner, requestRefused } from "./failures.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { atMediaOrigin, whyNotMedia } from "./media.ts";
@@ -363,7 +364,9 @@ export const withConnect = (
     Effect.gen(function* exactlyAsked() {
       const { account: exact, ...asked } = input;
       const elsewhere =
-        at !== undefined && new URL(at.api.base_url).host !== exact.host;
+        at !== undefined &&
+        (new URL(at.api.base_url).host !== exact.host ||
+          !holds(at, input.path));
       if (exact.account_id !== ownId || elsewhere) {
         return yield* new ExactAccountRefused();
       }
