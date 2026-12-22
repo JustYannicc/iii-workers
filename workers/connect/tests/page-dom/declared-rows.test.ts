@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // A declared service's row drawn with the kit in a DOM, as the person uses it: a key's sheet closes
 // once connect took the key, a key given once included, and stays open with why when it refused;
-// a copy of one name offers Replace key on its account's row and no other account, while a copy
-// per account keeps Add another account; a key saved before is offered as on any key row; and the
+// a copy of one name offers Replace key on its account's row and Add another account, as a copy
+// per account does; a key saved before is offered as on any key row; and the
 // row wears the logo its declaration names. The confirm a paste over a key kept elsewhere asks is
 // iii's console's own and is not drawn here: the button, the sheet and its state are.
 import assert from "node:assert/strict";
@@ -206,7 +206,7 @@ test("a refused key leaves its sheet open, saying why", async () => {
 
 test("Replace key opens a sheet that replaces that account's key, and closes once the key was taken", async () => {
   const kept = cloudflare({ oneCopy: true });
-  assert.equal(rowOffers(kept), "none", "no other account is offered");
+  assert.equal(rowOffers(kept), "another");
   const { container, sent } = draw(kept, "replace");
   const said = await pasteThrough(container, "Replace key");
   assert.match(said.text ?? "", /Replace the Cloudflare DNS key/u);
@@ -320,7 +320,7 @@ const drawAdder = (
 test("a key pasted from one account's row is sent with that account: Reconnect and Replace key; a first key is not", async () => {
   const kept = cloudflare({ oneCopy: true });
   const waiting = cloudflare({ readers: "owner" }, [
-    { ...ACCOUNT, keptElsewhere: true },
+    { ...ACCOUNT, keptAt: ["cloudflare-dns"], keptElsewhere: true },
   ]);
   const replace = drawAdder(kept, "replace", ACCOUNT.account);
   await pasteThrough(replace.container, "Replace key");

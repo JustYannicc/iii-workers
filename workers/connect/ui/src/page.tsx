@@ -480,21 +480,14 @@ export const AccountsPage = ({
       // A pasted key, an input's reference or a file's bytes go in a holder the call empties, as
       // an app's secret does, so the atom keeps nothing of them.
       pending: (key) => sends.has(key),
-      // The service whose copy it is: a key's, or the one the row's sign-in starts with.
-      consent: async (suite, account) => {
-        const service =
-          suite.keyHere?.service ??
-          (suite.connect.kind === "sign-in"
-            ? suite.connect.input.service
-            : suite.id);
-        return Option.getOrUndefined(
+      consent: async (suite, account, service) =>
+        Option.getOrUndefined(
           await askConsent(
             account === undefined
               ? { service, suite }
               : { account, service, suite }
           )
-        );
-      },
+        ),
       // Each send runs once per key at a time on the page, whatever is drawn again meanwhile.
       linkKey: async (suite, given) => {
         await sends.run(keySend(suite), async () => {

@@ -1876,10 +1876,16 @@ export const listServices = defineFunction({
                   "For a one_time key: when it was given, while the copy is still what connect wrote.",
               })
             ),
+            copy_account: Schema.optionalKey(
+              AccountLabel.annotate({
+                description:
+                  "The label of the one account a fixed name is kept for, when the declaration names it. No other account is written there.",
+              })
+            ),
             one_copy: Schema.optionalKey(
               Schema.Literal(true).annotate({
                 description:
-                  "For a key: its copy has one name, whatever the account, and holds the suite's default account alone. A second account would never be read, so the page offers to replace the key instead.",
+                  "One fixed name holds the suite's default account. Choose another default to switch the copy.",
               })
             ),
             logo: Schema.optionalKey(
@@ -1939,6 +1945,24 @@ export const listServices = defineFunction({
   readOnly: true,
 });
 
+/** An account in a list, with whether the suite's fixed-name copies hold its credential. */
+const ServiceAccountRow = Schema.Struct({
+  ...Account.fields,
+  delivers: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Only on the default account when connect has confirmed its credential in every declared copy that follows the suite's default. The page marks that account Active.",
+    })
+  ),
+  delivery_pending: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The default is chosen but connect has not confirmed the switch for every fixed-name copy. The next check tries again.",
+    })
+  ),
+});
+export type ServiceAccountRow = typeof ServiceAccountRow.Type;
+
 /** General account reads must not disclose the login a worker keeps, such as a phone number. */
 const StepRow = Schema.Struct({
   account: Account.fields.account,
@@ -1953,16 +1977,19 @@ const StepRow = Schema.Struct({
 // fields can be set on a step row, and none is part of its wire schema.
 export type StepAccountRow = typeof StepRow.Type & {
   readonly [
-    K in Exclude<keyof AccountWithId, keyof typeof StepRow.Type>
+    K in Exclude<
+      keyof AccountWithId | keyof ServiceAccountRow,
+      keyof typeof StepRow.Type
+    >
   ]?: never;
 };
 const StepAccountRow: Schema.Codec<StepAccountRow> = StepRow;
 
-export const ListedAccount = Schema.Union([Account, StepAccountRow]);
+export const ListedAccount = Schema.Union([ServiceAccountRow, StepAccountRow]);
 
 export const isServiceAccount = (
   row: typeof ListedAccount.Type
-): row is Account => row.services !== undefined;
+): row is ServiceAccountRow => row.services !== undefined;
 
 export const listAccounts = defineFunction({
   description:
@@ -2136,7 +2163,7 @@ export const checkAccounts = defineFunction({
 
 export const setDefaultAccount = defineFunction({
   description:
-    "Makes one account the service's default: the one calls use when they name no account.",
+    "Makes one account the default for calls that name none and immediately tries to move the suite's fixed-name copies. A failed move leaves the new default in place for the next check.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::set-default",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.

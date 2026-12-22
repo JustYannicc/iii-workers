@@ -8,9 +8,12 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { test } from "vitest";
 
+import { AccountLabels } from "../../ui/src/account-services.tsx";
 import type { Give } from "../../ui/src/actions.ts";
+import { declaredAccountLine } from "../../ui/src/declared.ts";
 import { KeyAdderView } from "../../ui/src/key-sheet.tsx";
 import { accountTitle } from "../../ui/src/look.ts";
+import { rowOffers } from "../../ui/src/next-step.ts";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { Account, AccountRow, ServiceEntry } from "../../ui/src/suites.ts";
 
@@ -148,4 +151,66 @@ test("Reconnect names the account whose key will change in each sheet", () => {
       said.sheet
     );
   }
+});
+
+test("a fixed-name copy offers another account and marks only the account delivering as Active", () => {
+  const declared = {
+    kind: "key",
+    one_copy: true,
+    owner: "running",
+    readers: "none",
+  } as const;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const draw = (home: Account) => {
+    const [suite] = suitesOf(
+      [{ ...EXA, declared }],
+      [home, exaAccount("work")]
+    );
+    assert.ok(suite);
+    const label = rowOffers(suite);
+    assert.equal(label, "another");
+    act(() => {
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(KeyAdderView, {
+            suite,
+            give,
+            problem: null,
+            label,
+            ask: async () => await Promise.resolve(true),
+          }),
+          createElement(
+            "ul",
+            null,
+            suite.accounts.map((row) =>
+              createElement(
+                "li",
+                { key: row.account },
+                row.account,
+                createElement(AccountLabels, { row, suite }),
+                declaredAccountLine(suite, row)
+              )
+            )
+          )
+        )
+      );
+    });
+  };
+  draw({ ...exaAccount("home"), delivers: true });
+  assert.ok(
+    container.querySelector('button[aria-label="Add another Exa account"]')
+  );
+  const rows = [...container.querySelectorAll("ul > li")];
+  assert.equal(rows.length, 2);
+  assert.match(rows[0]?.textContent ?? "", /home.*Active/u);
+  assert.doesNotMatch(rows[1]?.textContent ?? "", /Active/u);
+  draw({ ...exaAccount("home"), delivery_pending: true });
+  assert.doesNotMatch(container.textContent ?? "", /Active/u);
+  assert.match(container.textContent ?? "", /couldn't confirm.*next check/u);
+  act(() => {
+    root.unmount();
+  });
 });

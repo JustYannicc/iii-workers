@@ -19,7 +19,7 @@ import manifest from "../package.json" with { type: "json" };
 import * as contracts from "../src/contracts.ts";
 import { web } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
-import { collectionSteps, dropout, storefront, listSlug } from "../src/site.ts";
+import { collectionSteps, dropout, storefront } from "../src/site.ts";
 
 /** Dropout's own public website: the one host a reader may see named. */
 const SITE = "dropout.tv";
@@ -115,7 +115,6 @@ test("the public contracts, settings, docs and refusals keep site details privat
   const siteData = new Set([
     storefront,
     ...dropout.site.pages,
-    listSlug,
     cards.each,
     ...counts.map(({ each }) => each),
     ...Object.values(page.fields).map(({ css }) => css),

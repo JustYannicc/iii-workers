@@ -392,7 +392,7 @@ test("a fixed name is the default account's alone: Review only for it, and taken
         ({ id }) => id === "slack"
       );
       assert.ok(suite);
-      assert.equal(rowOffers(suite), "none");
+      assert.equal(rowOffers(suite), "another");
       const stale = yield* ask("work");
       const home = yield* ask("home");
       const done = yield* allow("work");
@@ -427,6 +427,49 @@ test("a fixed name is the default account's alone: Review only for it, and taken
   assert.equal(made.secrets.has(FIXED), false);
   assert.equal(allowed, 0);
   assert.deepEqual(moved?.review_accounts, [reviewFor("home")]);
+});
+
+test("a fixed name waits for the selected account's own Allow after a switch or scope change", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* selected() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      provider.person = { id: "u-work", email: "work@example.com" };
+      yield* signInOnPage("work");
+      provider.person = { id: "u-home", email: "home@example.com" };
+      yield* signInOnPage("home");
+      assert.equal((yield* allow("work")).status_code, 200);
+      const state = Effect.gen(function* state() {
+        const { accounts } = yield* listAccountsLive.handler({});
+        return {
+          active: accounts.filter((a) => a.delivers).map((a) => a.account),
+          pending: accounts
+            .filter((a) => a.delivery_pending)
+            .map((a) => a.account),
+        };
+      });
+      assert.deepEqual(yield* state, { active: ["work"], pending: [] });
+      yield* setDefaultAccountLive.handler({
+        service: "slack",
+        account: "home",
+      });
+      yield* syncDeclared();
+      assert.equal(made.secrets.has(FIXED), false);
+      assert.deepEqual(yield* state, { active: [], pending: ["home"] });
+      assert.deepEqual((yield* rowOf)?.review_accounts, [reviewFor("home")]);
+      assert.equal((yield* allow("home")).status_code, 200);
+      assert.deepEqual(yield* state, { active: ["home"], pending: [] });
+      provider.grantExtra = ["extra:write"];
+      yield* signInOnPage("home");
+      assert.deepEqual(yield* state, { active: [], pending: ["home"] });
+      assert.equal(made.secrets.has(FIXED), false);
+      assert.equal((yield* allow("home")).status_code, 200);
+      assert.deepEqual(yield* state, { active: ["home"], pending: [] });
+    }).pipe(under(readOf(onAllow(FIXED))))
+  );
+  provider.grantExtra = [];
+  assert.ok(Exit.isSuccess(result), String(result));
 });
 
 test("Review links and the Allow form are on tailnet_url when set, and the answer is taken only from there", async () => {

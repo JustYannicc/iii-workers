@@ -40,7 +40,12 @@ import {
   deliveries,
   deliveryStates,
 } from "../src/deliver.ts";
-import { listAccountsLive, setDefaultAccountLive } from "../src/functions.ts";
+import {
+  checkAccountsLive,
+  listAccountsLive,
+  removeAccountLive,
+  setDefaultAccountLive,
+} from "../src/functions.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
@@ -915,6 +920,207 @@ const declaredAs = (owner: string, secret: string) =>
     store_as: { readers: [owner], secret },
   });
 
+const TEAM = "SLACK_TEAM_COPY";
+const chooseHome = setDefaultAccountLive.handler({
+  account: "home",
+  service: "slack",
+});
+
+const twoSignIns = Effect.gen(function* twoSignIns() {
+  yield* operatorApp;
+  yield* registerDeclared;
+  provider.person = { email: "work@example.com", id: "u-work" };
+  yield* signInOnPage("work");
+  provider.person = { email: "home@example.com", id: "u-home" };
+  yield* signInOnPage("home");
+});
+
+const expectActive = (name: string) =>
+  Effect.gen(function* checkActive() {
+    const { accounts } = yield* listAccountsLive.handler({});
+    assert.deepEqual(
+      accounts.filter((row) => row.default === true).map((row) => row.account),
+      [name]
+    );
+    assert.deepEqual(
+      accounts.filter((row) => row.delivers).map((row) => row.account),
+      [name]
+    );
+    assert.ok(accounts.every((row) => row.delivery_pending === undefined));
+  });
+
+test("one copy follows the chosen account immediately and the other sign-in still renews", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* switchAccount() {
+      yield* twoSignIns;
+      const offered = yield* listServicesLive.handler({});
+      const listed = offered.services.find((service) => service.id === "slack");
+      assert.equal(listed?.takes, "sign_in");
+      assert.equal(listed.declared?.one_copy, true);
+      const first = accessOf(made, "work");
+      assert.ok(first !== undefined);
+      assert.equal(made.secrets.get(TEAM), first);
+      yield* expectActive("work");
+      yield* chooseHome;
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "home"));
+      assert.notEqual(made.secrets.get(TEAM), first);
+      yield* expectActive("home");
+      yield* refreshWork(made);
+      assert.notEqual(accessOf(made, "work"), first);
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "home"));
+      assert.deepEqual(made.readersOf.get(TEAM), ["slack"]);
+    }).pipe(under(declaredAs("slack", TEAM)))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a failed switch keeps the previous copy until the next check", async () => {
+  const { made, run } = world();
+  const entry = readOf({
+    description: { ...slack, deliver: { secret: TEAM, worker: "slack" } },
+    owner: "slack",
+  });
+  const exit = await run(
+    Effect.gen(function* retrySwitch() {
+      yield* twoSignIns;
+      made.failNextWrite = true;
+      yield* chooseHome;
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "work"));
+      const { accounts } = yield* listAccountsLive.handler({});
+      const home = accounts.find((row) => row.default === true);
+      assert.equal(home?.account, "home");
+      assert.equal(home?.delivery_pending, true);
+      assert.ok(accounts.every((row) => row.delivers === undefined));
+      yield* checkAccountsLive.handler({});
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "home"));
+      yield* expectActive("home");
+    }).pipe(under(entry))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a switch never replaces a value changed during the write", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* changedMeanwhile() {
+      yield* twoSignIns;
+      made.beforeWrite = (name) => {
+        if (name === TEAM) {
+          made.secrets.set(name, "kept-elsewhere");
+        }
+      };
+      yield* chooseHome;
+      made.beforeWrite = undefined;
+      assert.equal(made.secrets.get(TEAM), "kept-elsewhere");
+      yield* syncDeclared();
+      assert.equal(made.secrets.get(TEAM), "kept-elsewhere");
+      const { accounts } = yield* listAccountsLive.handler({});
+      assert.ok(accounts.every((row) => row.delivers === undefined));
+    }).pipe(under(declaredAs("slack", TEAM)))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+const remove = (account: string) =>
+  removeAccountLive.handler({ account, service: "slack" });
+
+test("removal promotes the oldest remaining account and withdraws the removed copy even when promotion fails", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* removeActive() {
+      yield* twoSignIns;
+      yield* chooseHome;
+      provider.person = { email: "extra@example.com", id: "u-extra" };
+      yield* signInOnPage("extra");
+      made.changeAccount("slack", "work", (record) => ({
+        ...record,
+        connected_at: "2020-01-01T00:00:00.000Z",
+      }));
+      yield* remove("home");
+      yield* expectActive("work");
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "work"));
+      made.afterWrite = (name) => {
+        if (name === tokenName("slack", "work")) {
+          made.failNextWrite = true;
+        }
+      };
+      yield* remove("work");
+      made.afterWrite = undefined;
+      assert.equal(made.secrets.has(TEAM), false);
+      const { accounts } = yield* listAccountsLive.handler({});
+      const promoted = accounts.find((row) => row.default === true);
+      assert.equal(promoted?.account, "extra");
+      assert.equal(promoted.delivery_pending, true);
+      assert.ok(accounts.every((row) => row.delivers === undefined));
+      yield* checkAccountsLive.handler({});
+      yield* expectActive("extra");
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "extra"));
+      yield* remove("extra");
+      assert.equal(made.secrets.has(TEAM), false);
+    }).pipe(under(declaredAs("slack", TEAM)))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an explicitly named copy never follows the chosen default", async () => {
+  const { made, run } = world();
+  const entry = readOf({
+    description: {
+      ...slack,
+      deliver: { account: "work", secret: TEAM, worker: "slack" },
+    },
+    owner: "slack",
+  });
+  const exit = await run(
+    Effect.gen(function* explicitCopy() {
+      yield* twoSignIns;
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "work"));
+      assert.ok(made.secrets.has(TEAM));
+      yield* chooseHome;
+      yield* checkAccountsLive.handler({});
+      const { accounts } = yield* listAccountsLive.handler({});
+      assert.equal(
+        accounts.find((row) => row.default === true)?.account,
+        "home"
+      );
+      assert.ok(
+        accounts.every((row) => !row.delivers && !row.delivery_pending)
+      );
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "work"));
+      const listed = yield* listServicesLive.handler({});
+      assert.equal(
+        listed.services.find((service) => service.id === "slack")?.declared
+          ?.one_copy,
+        undefined
+      );
+    }).pipe(under(entry))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("choosing a default leaves both per-account copies alone", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* perAccount() {
+      yield* twoSignIns;
+      const before = made.writes;
+      yield* chooseHome;
+      assert.equal(made.writes, before);
+      const { accounts } = yield* listAccountsLive.handler({});
+      for (const row of accounts) {
+        assert.equal(row.delivers, undefined);
+        assert.equal(row.delivery_pending, undefined);
+        assert.equal(
+          made.secrets.get(`SLACK_${row.account.toUpperCase()}_COPY`),
+          accessOf(made, row.account)
+        );
+      }
+    }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_COPY")))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 const LATER_FILES = [
   ["another name", declaredAs("slack", "SLACK_{ACCOUNT}_MOVED")],
   ["another reader", declaredAs("slack-two", "SLACK_{ACCOUNT}_USER_TOKEN")],
@@ -1162,57 +1368,78 @@ test("no new Allow is given for an id while connect cannot read whether a declar
   assert.deepEqual(exit.value.delivered, []);
 });
 
-test("moving a fixed-name copy's default to an account without the mark ends its allow for good", async () => {
-  provider.person = { email: "zed@example.com", id: "u-zed" };
-  const { made, run } = world();
-  const fixed: OAuthService = {
-    ...slack,
-    deliver: { secret: "SLACK_TEAM_TOKEN", worker: "slack" },
-  };
-  const first = await run(
-    Effect.gen(function* allowedFixed() {
-      yield* operatorApp;
-      yield* registerServiceLive.handler(fixed).pipe(as("slack"));
-      yield* connect(provider, "work", fixed);
-      provider.person = { email: "zed.home@example.com", id: "u-zed-home" };
-      yield* connect(provider, "home", fixed);
-      const refused = yield* confirmDelivery(
-        fixed,
-        { ...SHOWN, secret: "SLACK_TEAM_TOKEN" },
-        []
-      );
-      assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
-    }).pipe(under(nothing()))
-  );
-  assert.ok(Exit.isSuccess(first), String(first));
-  const entry = readOf({ description: fixed, owner: "slack" });
-  const exit = await run(
-    Effect.gen(function* moved() {
-      yield* registerDeclared;
-      yield* refreshWork(made);
-      yield* syncDeclared();
-      const followed = made.secrets.get("SLACK_TEAM_TOKEN");
-      yield* setDefaultAccountLive.handler({
-        account: "home",
-        service: "slack",
-      });
-      yield* syncDeclared();
-      yield* setDefaultAccountLive.handler({
-        account: "work",
-        service: "slack",
-      });
-      yield* refreshWork(made);
-      yield* syncDeclared();
-      return followed;
-    }).pipe(under(entry))
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  // Kept current from the allow while work was the default...
-  assert.notEqual(exit.value, undefined);
-  // ...and not after the default went to home and came back.
-  assert.equal(made.secrets.get("SLACK_TEAM_TOKEN"), exit.value);
-  assert.notEqual(made.secrets.get("SLACK_TEAM_TOKEN"), accessOf(made, "work"));
-});
+test.each(["off page", "on page", "on page before upgrade"])(
+  "a fixed copy loses its handed-over Allow when the default changes to an account signed in %s",
+  async (scenario) => {
+    const onPage = scenario !== "off page";
+    provider.person = { email: "zed@example.com", id: "u-zed" };
+    const { made, run } = world();
+    const fixed: OAuthService = {
+      ...slack,
+      deliver: { secret: "SLACK_TEAM_TOKEN", worker: "slack" },
+    };
+    const first = await run(
+      Effect.gen(function* allowedFixed() {
+        yield* operatorApp;
+        yield* registerServiceLive.handler(fixed).pipe(as("slack"));
+        yield* connect(provider, "work", fixed);
+        provider.person = { email: "zed.home@example.com", id: "u-zed-home" };
+        yield* onPage ? signInOnPage("home") : connect(provider, "home", fixed);
+        const refused = yield* confirmDelivery(
+          fixed,
+          { ...SHOWN, secret: "SLACK_TEAM_TOKEN" },
+          []
+        );
+        assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
+      }).pipe(under(nothing()))
+    );
+    assert.ok(Exit.isSuccess(first), String(first));
+    const entry = readOf({ description: fixed, owner: "slack" });
+    const exit = await run(
+      Effect.gen(function* moved() {
+        yield* registerDeclared;
+        yield* refreshWork(made);
+        yield* syncDeclared();
+        assert.equal(
+          made.secrets.get("SLACK_TEAM_TOKEN"),
+          accessOf(made, "work")
+        );
+        const [original] = yield* copies.list;
+        assert.ok(original?.allowed !== undefined);
+        yield* setDefaultAccountLive.handler({
+          account: "home",
+          service: "slack",
+        });
+        yield* syncDeclared();
+        const afterSwitch = made.secrets.get("SLACK_TEAM_TOKEN");
+        assert.equal(afterSwitch, accessOf(made, onPage ? "home" : "work"));
+        const [switched] = yield* copies.list;
+        assert.ok(switched !== undefined);
+        if (scenario === "on page before upgrade") {
+          // An older version copied work's Allow onto home's record.
+          yield* copies.set(switched.key, {
+            ...switched,
+            allowed: original.allowed,
+          });
+        }
+        yield* setDefaultAccountLive.handler({
+          account: "work",
+          service: "slack",
+        });
+        yield* refreshWork(made);
+        yield* syncDeclared();
+        return { afterSwitch, switched };
+      }).pipe(under(entry))
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(made.secrets.get("SLACK_TEAM_TOKEN"), exit.value.afterSwitch);
+    assert.notEqual(
+      made.secrets.get("SLACK_TEAM_TOKEN"),
+      accessOf(made, "work")
+    );
+    assert.equal(exit.value.switched?.allowed, undefined);
+  }
+);
 
 const WAITING_MOVES = [
   ["another name", declaredAs("slack", "SLACK_{ACCOUNT}_WAITING_MOVED")],

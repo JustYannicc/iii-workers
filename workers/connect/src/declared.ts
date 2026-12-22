@@ -21,6 +21,7 @@ import {
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { syncDeclared } from "./declared-copies.ts";
 import { copies, leftOf } from "./declared-copy-records.ts";
+import { oneChange } from "./declared-copy-writes.ts";
 import { deliveriesFor, takeOverDeliveries } from "./declared-deliveries.ts";
 import { Declared, declaredOwners, Declaring } from "./declared-entries.ts";
 import type { Judged, Outcome, Taken } from "./declared-entries.ts";
@@ -104,11 +105,8 @@ const registerTaken = Effect.fnUntraced(function* registerTaken(taken: Taken) {
   }
   const outcome = yield* registerOne(taken);
   if (outcome.reason === undefined && taken.handover !== undefined) {
-    yield* takeOverDeliveries(
-      taken.id,
-      taken.handover,
-      found.handed,
-      found.done
+    yield* oneChange(
+      takeOverDeliveries(taken.id, taken.handover, found.handed, found.done)
     );
   }
   return outcome;

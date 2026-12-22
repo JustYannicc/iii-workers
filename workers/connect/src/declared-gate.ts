@@ -4,7 +4,7 @@
 import { Context, Effect, Option } from "effect";
 import { sayOnChange } from "iii-effect";
 
-import { accountFor, services, suiteOf } from "./accounts.ts";
+import { accountFor, accountsOf, services, suiteOf } from "./accounts.ts";
 import type { DeclaredEntry, Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { keptElsewhere } from "./declared-copies.ts";
@@ -15,7 +15,33 @@ import {
   declaredOwners,
   perAccountCopy,
 } from "./declared-entries.ts";
+import type { Handover } from "./declared-entries.ts";
 import { deliveryKey } from "./delivery-rules.ts";
+
+/**
+ * Whether a sign-in or key for this account would be written to the service's copy: always for a
+ * copy per account, and for one of one name only when it is for the account the declaration names
+ * or the suite's default. One given for nobody named may be that account's while it is not there,
+ * and is another's once it is. With no default yet, any account may become it.
+ */
+const goesToCopy = Effect.fnUntraced(function* goesToCopy(
+  service: Service,
+  handover: Handover,
+  account: string | undefined
+) {
+  if (perAccountCopy(handover)) {
+    return true;
+  }
+  const suite = suiteOf(service);
+  const followed = yield* accountFor(suite, handover.account);
+  if (account !== undefined && handover.account !== undefined) {
+    return account === followed;
+  }
+  return (
+    account === followed ||
+    !(yield* accountsOf(suite)).some((record) => record.account === followed)
+  );
+});
 
 /**
  * Whether a key connect did not write is kept where this account's declared copy would go: a
@@ -24,7 +50,10 @@ import { deliveryKey } from "./delivery-rules.ts";
 export const keptElsewhereFor = Effect.fn("connect.declared.keptElsewhereFor")(
   function* keptElsewhereFor(service: Service, account: string) {
     const handover = (yield* acceptedFor(service.id))?.handover;
-    if (handover === undefined) {
+    if (
+      handover === undefined ||
+      !(yield* goesToCopy(service, handover, account))
+    ) {
       return false;
     }
     return yield* keptElsewhere(
@@ -36,17 +65,25 @@ export const keptElsewhereFor = Effect.fn("connect.declared.keptElsewhereFor")(
 
 /**
  * Before a pasted key is kept: refused when its copy's one name holds a secret connect did not
- * write and the person did not confirm replacing it. A copy per account is judged once the
+ * write and the person did not confirm replacing it. A key for another account than the one that
+ * name follows replaces nothing, so it is kept unasked. A copy per account is judged once the
  * account is named, after the key's check.
  */
 export const mayPaste = Effect.fn("connect.declared.mayPaste")(
-  function* mayPaste(service: Service, consent: string | undefined) {
+  function* mayPaste(
+    service: Service,
+    account: string | undefined,
+    consent: string | undefined
+  ) {
     const declared = yield* acceptedFor(service.id);
     const handover = declared?.handover;
     if (handover === undefined || perAccountCopy(handover)) {
       return true;
     }
-    if (!(yield* keptElsewhere(service.id, handover.secret))) {
+    if (
+      !(yield* goesToCopy(service, handover, account)) ||
+      !(yield* keptElsewhere(service.id, handover.secret))
+    ) {
       return true;
     }
     // Only a live consent for exactly this name; it is used when the copy is written.

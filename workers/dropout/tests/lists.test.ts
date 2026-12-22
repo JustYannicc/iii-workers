@@ -193,11 +193,11 @@ test("list edits declare why they refuse and never open the site", async () => {
 
 test.each([
   guest,
-  '<form action="/login?next=/my_list"></form>',
-  '<form action="https://watch.dropout.tv/login?next=/my_list"></form>',
+  '<form action="/login?next=/my-list"></form>',
+  '<form action="https://watch.dropout.tv/login?next=/my-list"></form>',
   '<form action="https://watch.dropout.tv/login"></form>',
-  '<a href="/login?next=/my_list">Sign in</a>',
-  '<a href="https://watch.dropout.tv/login?next=/my_list">Sign in</a>',
+  '<a href="/login?next=/my-list">Sign in</a>',
+  '<a href="https://watch.dropout.tv/login?next=/my-list">Sign in</a>',
   '<form action="/login"><input type="email"></form>',
   '<form id="login-form-email"><input id="signin-email-input"></form>',
   '<input id="signin-password-input" type="password">',

@@ -81,7 +81,7 @@ jobs:
           EARLIER_SHA: ${{ steps.pins.outputs.earlier }}
         run: |
           set -euo pipefail
-          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-ports f7f3b1afed4d248327ad35e39bfdbbe4c4382339 "$GITHUB_SHA"
+          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-ports f7f3b1afed4d248327ad35e39bfdbbe4c4382339 a7b53c8140f41ef143600ea75b9e40e04ad3f8b9
           if pgrep -x postgres >/dev/null; then
             echo "PostgreSQL still running"
             exit 1

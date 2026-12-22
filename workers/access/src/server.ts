@@ -27,6 +27,7 @@ import {
 import type { Transaction } from "./keys.ts";
 import { provision as applyProvisioning } from "./provision.ts";
 import { challengeHeader, proofFor } from "./ready.ts";
+import { bindRefusal, StartupRefusalError } from "./startup.ts";
 import { store as createStore } from "./store.ts";
 import type { Purpose } from "./store.ts";
 import type { Settings } from "./trust.ts";
@@ -325,7 +326,7 @@ const listen = (port: number, directory: boolean, handle: Listener) =>
       server.listen(port, "127.0.0.1");
       await once(server, "listening");
       return server;
-    }),
+    }).pipe(Effect.mapError(bindRefusal(directory))),
     (server) =>
       Effect.sync(() => {
         server.close();
@@ -368,7 +369,9 @@ export const listeners = (
           .transact(operation, purpose)
           .pipe(Effect.provideService(SqlClient.SqlClient, sql))
       );
-    yield* store.initialize;
+    yield* store.initialize.pipe(
+      Effect.mapError(() => new StartupRefusalError("directory"))
+    );
     const flow = devices(settings.policy);
     const admin = adminSignIn(settings.policy);
     const api = yield* listen(

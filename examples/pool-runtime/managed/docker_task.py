@@ -13,9 +13,9 @@ import time
 from managed import supervision, trace_admission
 from managed.check_layout import BindLayoutError, LayoutError, SocketMonitor, volume_holders
 from managed.failure_modes import check_children, label
-from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES
+from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES, SERVICE_EXITS
 from managed.task_files import (
-    MANAGER, WORKERS, FailureModeError, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError,
+    MANAGER, RESERVED_PORTS, WORKERS, FailureModeError, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError,
     check_plan, check_worker_modes, prepare,
 )
 from supervise import unique_fields, validate_report_zone
@@ -97,6 +97,7 @@ class DockerTask:
         self.startup_deadline = None
         self.pool, self.drain_ms = pool, drain_ms
         self.started = {}
+        self.exited = None
         self.socket_monitor = None
         self.created = False
         self.release_blocked = False
@@ -251,6 +252,15 @@ class DockerTask:
             self.fail("service_start_failed", name)
             raise
         self.started[name] = self.container(name)
+        if name == "engine" and self.release_backend is not None:
+            try:
+                ports = self.docker("exec", self.started[name], "cat", "/proc/sys/net/ipv4/ip_local_reserved_ports")
+                if ports != RESERVED_PORTS.encode():
+                    raise ValueError
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.fail("service_layout_invalid", name)
+                print("Managed engine port reservations unverified.", file=sys.stderr, flush=True)
+                raise
         if name == "pools":
             self.writer_evidence = supervision.WriterEvidence(
                 self.supervision, (self.run_files.root if self.run_files else self.task) / "pools-health",
@@ -291,6 +301,7 @@ class DockerTask:
             elif match[1] == b"running" and match[2] != b"0":
                 self.fail("service_restarted", name)
             elif match[1] == b"exited":
+                self.exited = name
                 self.fail("service_exited", name)
             else:
                 self.fail("service_state_unverified", name)
@@ -553,6 +564,15 @@ class DockerTask:
                 self.report_writer_exit(result, ident)
             stopped = result == b"exited 0 false"
             state = self.verified_exit(result)
+            if (state is not None and name in SERVICES and self.exited == name
+                    and not (name == "pools" and result in WRITER_EXITS)):
+                code, oom = state
+                reason = SERVICE_EXITS.get(name, {}).get(code, "unclassified_exit")
+                if oom:
+                    reason = "oom"
+                elif not code:
+                    reason = "unexpected_stop"
+                print(f"Managed service exit {name} {reason}", file=sys.stderr, flush=True)
             if name == "proxy" and state is not None and not state[1]:
                 cause = PROXY_EXITS.get(state[0])
                 observer = getattr(self, "observer", None)

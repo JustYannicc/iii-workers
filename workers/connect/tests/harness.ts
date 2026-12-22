@@ -104,6 +104,8 @@ export interface World {
   readsDown: boolean;
   /** Names the token store refuses to read, as a store failing on one would. */
   readonly refuseReads: Set<string>;
+  /** Names the store refuses to write, as it does when it cannot answer. */
+  readonly refuseWrites: Set<string>;
   /**
    * Names the store keeps for other workers only: it refuses connect their value as iii's secrets
    * worker does, SECRET_FORBIDDEN, which access tells apart from a store that could not answer.
@@ -166,6 +168,7 @@ type StoreWorld = Pick<
   | "storeDown"
   | "readsDown"
   | "refuseReads"
+  | "refuseWrites"
   | "forbidden"
   | "listsDown"
   | "writes"
@@ -283,7 +286,11 @@ const makeLayer = (
       }),
     write: (name, value, expected, readers = []) =>
       Effect.suspend(() => {
-        if (world.storeDown || world.failNextWrite) {
+        if (
+          world.storeDown ||
+          world.failNextWrite ||
+          world.refuseWrites.has(name)
+        ) {
           world.failNextWrite = false;
           return Effect.fail(
             new TokenStoreFailed({
@@ -452,6 +459,7 @@ export const makeWorld = (
     storeDown: false,
     readsDown: false,
     refuseReads: new Set<string>(),
+    refuseWrites: new Set<string>(),
     forbidden: new Set<string>(),
     listsDown: false,
     writes: 0,

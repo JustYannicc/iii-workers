@@ -1,8 +1,34 @@
 // A single service already has its logo on the suite. For a shared sign-in, identify
 // each enabled service and the service asking for each input beside its name.
+import { Tag } from "console-blocks/blocks/tag";
+
 import { ConnectionLogo } from "./connection-logo.tsx";
-import { servicesOn } from "./look.ts";
+import { accountTags, servicesOn } from "./look.ts";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
+
+/** The fixed copy follows the default, but only a confirmed switch earns Active. */
+export const AccountLabels = ({
+  row,
+  suite,
+}: {
+  row: AccountRow;
+  suite: SuiteRow;
+}) => {
+  const { isDefault, labels } = accountTags(suite, row);
+  if (row.delivers !== true && !isDefault && labels.length === 0) {
+    return null;
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {(row.delivers === true || isDefault) && (
+        <Tag tone="info">{row.delivers === true ? "Active" : "Default"}</Tag>
+      )}
+      {labels.map((label) => (
+        <Tag key={label}>{label}</Tag>
+      ))}
+    </span>
+  );
+};
 
 export const AccountServices = ({
   row,

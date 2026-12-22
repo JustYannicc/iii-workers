@@ -39,12 +39,16 @@ def allocate():
             assert error.errno == errno.EADDRINUSE and 39872 in ports
         else:
             assert 39872 not in ports
+    if sys.argv[2] == "port-explicit":
+        busy = socket.socket()
+        busy.bind(("127.0.0.1", 39872))
+        busy.listen()
     print("SCIM allocated" if 39872 in ports else "SCIM reserved", flush=True)
     sys.stdin.read()
 
 
 def launch():
-    sys.argv.pop(1)
+    task = sys.argv.pop(1)
     installed = Path.cwd() / "managed" / "installed.py"
     source = str(installed.with_name("docker_task.py"))
     held = None
@@ -57,7 +61,7 @@ def launch():
         sys.setprofile(None)
         engine = frame.f_locals["self"].started["engine"]
         held = subprocess.Popen(["docker", "exec", "-i", engine, "python3", "-IBSu", "-c",
-                                 Path(__file__).read_text(), "--allocate"],
+                                 Path(__file__).read_text(), "--allocate", task],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         result = held.stdout.readline()
         assert result in (b"SCIM allocated\n", b"SCIM reserved\n")
@@ -82,8 +86,8 @@ def exercise(work, host, tasks, supervise, wait_ready, node_trust):
 
     ca = work / "ca"
     node_trust(host, ca)
-    approval = json.loads((work / "approved.json").read_bytes())[0]
-    first = install(work, host, approval, 1, 1)
+    approval = json.loads((work / "approved.json").read_bytes())[1]
+    first = install(work, host, approval, 2, 1)
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first.images}))
     with database.provision(host, first.directory, ca) as (dsn, _), routes.issuer(host, ca, dsn):
@@ -96,7 +100,26 @@ def exercise(work, host, tasks, supervise, wait_ready, node_trust):
             database.compete(task)
         assert not observe.containers(project)
         print("Initial start and clean stop passed", token)
-        task = tasks / "port-baseline"
+        import host_observer
+        reader = host_observer.HostObserver(first.directory)
+        reader.terminal(token, 1)
+        for cycle in range(1, 11):
+            task = tasks / f"port-{cycle}"
+            with supervise(host, first.directory, task, "--sampling-inputs") as (child, log):
+                project, current = wait_ready(child, task, log)
+                assert current == token + 1 and "SCIM reserved" in log.read_text().splitlines()
+                token = current
+                members = observe.processes(project)
+                assert set(members) == set(observe.IDENTITIES)
+                assert all(row["State"]["Running"] and not row["RestartCount"] for row in members.values())
+                assert members["engine"]["HostConfig"]["Sysctls"]["net.ipv4.ip_local_reserved_ports"] == "8317,39869,39871-39872,39874"
+                assert all(row["HostConfig"]["LogConfig"]["Type"] == "none" for row in members.values())
+                database.compete(task)
+                assert child.poll() is None and int((task / "ready").read_text()) == token
+            assert not observe.containers(project)
+            reader.terminal(token, cycle + 1)
+            print("Restart cycle", cycle, "generation", token, "SCIM reserved, competitor refused, clean TERM")
+        task = tasks / "port-explicit"
         with supervise(host, first.directory, task, "--sampling-inputs", expected_result=1) as (child, log):
             observed = set()
             end = time.monotonic() + 90
@@ -112,13 +135,14 @@ def exercise(work, host, tasks, supervise, wait_ready, node_trust):
                             print("Supervisor service access", *row)
                             observed.add(row)
                 time.sleep(0.1)
-            assert child.poll() == 1 and ("exited", 1) in observed
+            assert child.poll() == 1 and ("exited", 105) in observed
             assert not observe.containers(project)
             lines = log.read_text().splitlines()
-            assert "SCIM allocated" in lines
+            assert "SCIM reserved" in lines
+            assert "Managed service exit access scim_port_in_use" in lines
             assert "Managed task failed during Access and Pools readiness: a managed service exited" in lines
             assert "Managed task did not stop cleanly. Verify every service is down." in lines
-            print("Linux assigned the SCIM port to an outbound client before Access started")
+            print("Explicit conflicting listener produced the expected content-free startup refusal")
 
 
 if __name__ == "__main__":

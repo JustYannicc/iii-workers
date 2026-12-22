@@ -5,7 +5,7 @@
 import { canConnect, notYetOf } from "../../src/connection-status.ts";
 import { isServiceAccount } from "../../src/contracts.ts";
 import type {
-  Account,
+  ServiceAccountRow as Account,
   listAccounts,
   listClients,
   listServices,
@@ -16,7 +16,7 @@ import { appOf } from "./oauth-client-rows.ts";
 import type { Installation } from "./page-lists.ts";
 import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
 
-export type { Account } from "../../src/contracts.ts";
+export type { ServiceAccountRow as Account } from "../../src/contracts.ts";
 
 /** One service connect offers: an entry of what connect::services::list returns. */
 export type ServiceEntry =
@@ -101,6 +101,17 @@ export interface AccountRow {
    */
   readonly unchecked?: boolean;
   readonly isDefault: boolean;
+  readonly delivers?: true;
+  readonly deliveryPending?: true;
+  /**
+   * The services with a copy a pending switch waits for, while the account has none of them on:
+   * the names of those the person can turn on now.
+   */
+  readonly switchNeeds?: readonly string[];
+  /** A service whose copy waits on a key kept there that this page cannot replace for it. */
+  readonly copyBlocked?: string;
+  /** Every service whose copy for this account waits on a key connect did not write. */
+  readonly keptAt?: readonly string[];
   readonly needsPerson: boolean;
   readonly siteBlocked?: boolean;
   /** Every service this account has on is waiting to allow sign-in. */
@@ -195,10 +206,9 @@ export interface DeclaredRow {
   readonly givenAt?: string;
   /** Connect cannot keep it current now (its declaration was refused, or did not read). */
   readonly held?: true;
-  /**
-   * Its copy has one name, whatever the account: it holds the default account alone, so the row
-   * offers no other account, only to replace the key.
-   */
+  /** The one account its copy is for, when the declaration names it. */
+  readonly copyAccount?: string;
+  /** Its copy has one name and follows the suite's default. */
   readonly oneCopy?: true;
   /** The service whose logo the row wears, when its declaration names one the page has. */
   readonly logo?: string;
@@ -435,6 +445,24 @@ const accountRow = (
   if (waiting !== undefined) {
     row.renewalBlocked = true;
   }
+  if (account.delivers === true) {
+    row.delivers = true;
+  }
+  if (account.delivery_pending === true) {
+    row.deliveryPending = true;
+    const copied = members.filter(
+      (member) => member.declared?.one_copy === true
+    );
+    // While one of them is on, the next check finishes the switch by itself.
+    if (
+      copied.length > 0 &&
+      copied.every((member) => !account.services.includes(member.id))
+    ) {
+      row.switchNeeds = copied.flatMap((member) =>
+        canConnect(member) ? [member.name] : []
+      );
+    }
+  }
   return row;
 };
 
@@ -529,6 +557,9 @@ const declaredRowOf = (
   if (given.one_copy === true) {
     row.oneCopy = true;
   }
+  if (given.copy_account !== undefined) {
+    row.copyAccount = given.copy_account;
+  }
   if (given.logo !== undefined) {
     row.logo = given.logo;
   }
@@ -539,6 +570,119 @@ const declaredRowOf = (
     row.keptUnknown = true;
   }
   return row;
+};
+
+/**
+ * An account with the service whose copy no reconnect of its own can free, when there is one:
+ * `waiting` has those that wait on a key kept there, and `isOn` says which connect lists as on.
+ */
+const blockedRow = (
+  row: AccountRow,
+  members: readonly ServiceEntry[],
+  waiting: readonly ServiceEntry[],
+  byKey: boolean,
+  isOn: (member: ServiceEntry) => boolean
+): AccountRow => {
+  // Names connect may not read: one declared for this account, whose service it has on, and those
+  // a pending switch may wait for.
+  const unreadable = members.filter(
+    (member) => member.declared?.kept_unreadable === true
+  );
+  const own = unreadable.find(
+    (member) => member.declared?.copy_account === row.account && isOn(member)
+  );
+  const switching = unreadable.filter(
+    (member) =>
+      row.deliveryPending === true && member.declared?.one_copy === true
+  );
+  // A switch that waits for a service to be turned on needs only one whose name is free. A key
+  // turns on all that can take it now, a stuck one too.
+  const stuck = new Set(switching.map((member) => member.name));
+  const needs = row.switchNeeds?.filter((name) => !stuck.has(name));
+  const noneFree = needs?.length === 0;
+  const reached =
+    needs !== undefined && (byKey || noneFree)
+      ? switching.find(canConnect)
+      : undefined;
+  const blocked =
+    waiting[0] ??
+    own ??
+    switching.find(isOn) ??
+    reached ??
+    (noneFree ? switching[0] : undefined);
+  const waits = needs === undefined ? row : { ...row, switchNeeds: needs };
+  return blocked === undefined
+    ? waits
+    : { ...waits, copyBlocked: blocked.name };
+};
+
+/**
+ * An account of a declared sign-in with what its copies wait on the person for. Any service of the
+ * sign-in the account has on may be the one that waits; `members` has the one the row is drawn
+ * from first.
+ */
+const waitingRow = (
+  drawnRow: AccountRow,
+  account: Account | undefined,
+  members: readonly ServiceEntry[]
+): AccountRow => {
+  // Known whatever else the row waits for: turning one of these on asks to replace its key.
+  const kept = members.filter((member) =>
+    (member.declared?.kept_elsewhere_accounts ?? []).includes(drawnRow.account)
+  );
+  const row: AccountRow =
+    kept.length === 0
+      ? drawnRow
+      : { ...drawnRow, keptAt: kept.map((member) => member.id) };
+  const on = members.filter(
+    (member, index) =>
+      member.declared !== undefined &&
+      (index === 0 || (account?.services ?? []).includes(member.id))
+  );
+  const namedIn = (
+    list: "review_unknown_accounts" | "sign_in_again_accounts"
+  ) =>
+    on.find((member) => (member.declared?.[list] ?? []).includes(row.account));
+  if (namedIn("sign_in_again_accounts") !== undefined) {
+    return { ...row, signInAgain: true };
+  }
+  if (namedIn("review_unknown_accounts") !== undefined) {
+    return { ...row, reviewUnknown: true };
+  }
+  const review = on
+    .flatMap((member) => member.declared?.review_accounts ?? [])
+    .find((each) => each.account === row.account);
+  if (review !== undefined) {
+    return {
+      ...row,
+      review: review.url === undefined ? {} : { url: review.url },
+    };
+  }
+  const [drawn] = members;
+  const byKey = drawn?.takes === "key";
+  // A copy is kept for a service the account has on. One that is off is turned on first, which a
+  // key pasted for the service the row is drawn from does by itself.
+  const isOn = (member: ServiceEntry) =>
+    account === undefined || account.services.includes(member.id);
+  const has = (member: ServiceEntry) =>
+    isOn(member) || (byKey && member === drawn);
+  const waiting = kept.filter(has);
+  // Reconnect replaces the key of the very service it blocks. A pasted key always goes to the
+  // service the row is drawn from, which says whose it is, so it replaces only that one's.
+  // While the row offers nothing (reconnectPlace), nothing here says to reconnect.
+  const offers =
+    drawn?.declared?.held !== true && drawn?.declared?.kept_unreadable !== true;
+  const replaceable = waiting.find(
+    (member) => offers && (byKey ? member === drawn : canConnect(member))
+  );
+  if (replaceable !== undefined) {
+    const again =
+      account === undefined || row.again === undefined
+        ? row.again
+        : againOf(account, replaceable);
+    return { ...row, again, keptElsewhere: true };
+  }
+  return blockedRow(row, members, waiting, byKey, isOn);
 };
 
 /**
@@ -634,30 +778,14 @@ export const signInsOf = (
       }
       if (first.declared !== undefined) {
         row.declared = declaredRowOf(first.declared);
-        const waiting = new Set(first.declared.kept_elsewhere_accounts);
-        const again = new Set(first.declared.sign_in_again_accounts);
-        const unchecked = new Set(first.declared.review_unknown_accounts);
-        const review = new Map(
-          (first.declared.review_accounts ?? []).map(({ account, url }) => [
+        const others = own.filter((member) => member !== first);
+        row.accounts = row.accounts.map((account) =>
+          waitingRow(
             account,
-            url === undefined ? {} : { url },
-          ])
+            peers.find((peer) => peer.account === account.account),
+            [first, ...others]
+          )
         );
-        row.accounts = row.accounts.map((account) => {
-          if (again.has(account.account)) {
-            return { ...account, signInAgain: true as const };
-          }
-          if (unchecked.has(account.account)) {
-            return { ...account, reviewUnknown: true as const };
-          }
-          const reviewed = review.get(account.account);
-          if (reviewed !== undefined) {
-            return { ...account, review: reviewed };
-          }
-          return waiting.has(account.account)
-            ? { ...account, keptElsewhere: true as const }
-            : account;
-        });
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
       const site = readiness?.get(id);

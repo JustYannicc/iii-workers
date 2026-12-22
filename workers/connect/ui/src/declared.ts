@@ -64,11 +64,13 @@ export const waitsOnSignIn = (row: AccountRow): boolean =>
   row.keptElsewhere === true || row.signInAgain === true;
 
 /**
- * Whether a declared account's credential is not in use until the person acts: a sign-in or key
- * on this page, or their allow on the Allow page.
+ * Whether a declared account's credential is not in use until somebody acts: a sign-in or key on
+ * this page, the person's allow on the Allow page, or whoever can remove a key kept in its place.
  */
 export const waitsOnPage = (row: AccountRow): boolean =>
-  waitsOnSignIn(row) || row.review !== undefined;
+  waitsOnSignIn(row) ||
+  row.review !== undefined ||
+  row.copyBlocked !== undefined;
 
 /** A declared row's status, or none for a row that is not declared or reads as any other. */
 export const declaredLook = (
@@ -95,7 +97,10 @@ export const declaredLook = (
   }
   if (
     working.length === 0 &&
-    suite.accounts.some((row) => waitsOnPage(row) && !row.needsPerson)
+    suite.accounts.some(
+      (row) =>
+        (waitsOnPage(row) || row.deliveryPending === true) && !row.needsPerson
+    )
   ) {
     return NOT_IN_USE;
   }
@@ -134,7 +139,10 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
     declared.held === true ||
     declared.keptUnreadable === true ||
     suite.needsApp !== undefined ||
-    suite.accounts.some((row) => row.needsPerson || waitsOnPage(row))
+    suite.accounts.some(
+      (row) =>
+        row.needsPerson || waitsOnPage(row) || row.deliveryPending === true
+    )
   ) {
     return "attention";
   }
@@ -159,7 +167,7 @@ export const declaredAccountLook = (
   if (row.reviewUnknown === true) {
     return CANT_CHECK;
   }
-  if (waitsOnPage(row)) {
+  if (waitsOnPage(row) || row.deliveryPending === true) {
     return NOT_IN_USE;
   }
   return declared.readers === "none"
@@ -167,7 +175,43 @@ export const declaredAccountLook = (
     : undefined;
 };
 
-/** What an account says under it when its copy waits on a key kept elsewhere; none otherwise. */
+/**
+ * Whether an account can be signed in again, or given a key, on its row now. A held declared row
+ * offers nothing: its entry is not one connect can keep current. Nor does one whose copy's name
+ * holds a key connect may not read (Already kept): connect refuses every key pasted for it until
+ * whoever runs the server removes that key, and a sign-in, which would connect the account,
+ * writes no copy over it.
+ */
+export const canReconnect = (suite: SuiteRow, row: AccountRow): boolean =>
+  row.again !== undefined &&
+  suite.notYet === undefined &&
+  row.siteBlocked !== true &&
+  row.renewalBlocked !== true &&
+  suite.cannotStart === undefined &&
+  suite.declared?.held !== true &&
+  suite.declared?.keptUnreadable !== true;
+
+/** What a chosen default waits for: only what its row offers is said to be the person's to do. */
+const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
+  const reconnects = canReconnect(suite, row);
+  if (row.needsPerson) {
+    return reconnects
+      ? "Reconnect this account to use it. Until then, an earlier sign-in may still be in use."
+      : "This account can't be reconnected here right now. Until it is, an earlier sign-in may still be in use.";
+  }
+  const needs = row.switchNeeds ?? [];
+  if (suite.keyHere !== undefined && reconnects && needs.length > 0) {
+    return `Paste this account's key again to turn on ${needs.join(" or ")} for it and finish the switch. If that doesn't change this, whoever runs this server needs to look at it.`;
+  }
+  const offered = needs.filter((name) =>
+    row.turnOn.some((each) => each.name === name)
+  );
+  return offered.length > 0
+    ? `Turn on ${offered.join(" or ")} for this account to finish the switch. A previous account may still be in use.`
+    : "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it.";
+};
+
+/** Why an account is not in use yet, and what happens next. */
 export const declaredAccountLine = (
   suite: SuiteRow,
   row: AccountRow
@@ -176,7 +220,9 @@ export const declaredAccountLine = (
     return undefined;
   }
   if (row.keptElsewhere === true) {
-    return `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`;
+    return canReconnect(suite, row)
+      ? `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`
+      : `Another ${suite.name} key for this account is already on this server, and this account can't be reconnected here right now.`;
   }
   if (row.signInAgain === true) {
     return `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`;
@@ -184,12 +230,15 @@ export const declaredAccountLine = (
   if (row.reviewUnknown === true) {
     return "Your previous approval couldn’t be checked. This account may still be in use. Try again later.";
   }
-  if (row.review === undefined) {
-    return undefined;
+  if (row.review !== undefined) {
+    return row.review.url === undefined
+      ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
+      : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
   }
-  return row.review.url === undefined
-    ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
-    : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
+  if (row.copyBlocked !== undefined) {
+    return `A key for ${row.copyBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
+  }
+  return row.deliveryPending === true ? pendingLine(suite, row) : undefined;
 };
 
 const PASTE_AGAIN = "Paste the key again.";
@@ -320,22 +369,41 @@ export type AskReplace = (question: string) => Promise<boolean>;
  * to that copy's name, used once. Undefined when connect gave none; the row says why.
  */
 export type GetConsent = (
-  account: string | undefined
+  account: string | undefined,
+  service: string
 ) => Promise<string | undefined>;
 
+/** The service a row's paste, or its sign-in of nobody yet, is for. */
+const drawnAt = (suite: SuiteRow): string =>
+  suite.keyHere?.service ?? suite.connect.input.service;
+
 /**
- * Whether a copy for this account would go where a key connect did not write is kept: the row's
- * one name, or the account's own.
+ * Whether this account's copy for `service` would go where a key connect did not write is kept:
+ * the account's own, or the row's one name when that is for this account. A yes for any other
+ * account or service, or for an account being added beside it, would replace nothing.
  */
 export const waitsOnKey = (
   suite: SuiteRow,
-  account: string | undefined
-): boolean =>
-  suite.declared !== undefined &&
-  (suite.declared.keptElsewhere ||
-    suite.accounts.some(
-      (row) => row.keptElsewhere === true && row.account === account
-    ));
+  account: string | undefined,
+  service: string = drawnAt(suite)
+): boolean => {
+  const { accounts, declared } = suite;
+  const own = accounts.find((row) => row.account === account);
+  if (own?.keptAt?.includes(service) === true) {
+    return true;
+  }
+  if (declared?.keptElsewhere !== true || service !== drawnAt(suite)) {
+    return false;
+  }
+  const { copyAccount } = declared;
+  if (copyAccount !== undefined) {
+    // One nobody named may be that account while it is not there.
+    return account === undefined
+      ? !accounts.some((row) => row.account === copyAccount)
+      : account === copyAccount;
+  }
+  return accounts.length === 0 || own?.isDefault === true;
+};
 
 /**
  * After the person's yes, a consent for exactly this account's copy; nothing on a no, or when
@@ -344,9 +412,10 @@ export const waitsOnKey = (
 const consentAfterYes = async (
   ask: AskReplace,
   consent: GetConsent,
-  account: string | undefined
+  account: string | undefined,
+  service: string
 ): Promise<string | undefined> =>
-  (await ask(REPLACE_IT)) ? await consent(account) : undefined;
+  (await ask(REPLACE_IT)) ? await consent(account, service) : undefined;
 
 /**
  * Sends a pasted key: over a key kept where a declared copy goes that connect did not write, only
@@ -365,7 +434,7 @@ export const pasteKey = async <K extends object>(
     await send(key);
     return;
   }
-  const given = await consentAfterYes(ask, consent, account);
+  const given = await consentAfterYes(ask, consent, account, drawnAt(suite));
   if (given !== undefined) {
     await send({ ...key, replace: given });
   }
@@ -387,13 +456,14 @@ export const startReplacing = async (
 ): Promise<void> => {
   if (
     action.kind !== "sign-in" ||
-    !waitsOnKey(suite, action.input.account) ||
+    !waitsOnKey(suite, action.input.account, action.input.service) ||
     !onPage
   ) {
     start(action);
     return;
   }
-  const given = await consentAfterYes(ask, consent, action.input.account);
+  const { account, service } = action.input;
+  const given = await consentAfterYes(ask, consent, account, service);
   if (given !== undefined) {
     start({ ...action, replace: given });
   }

@@ -1296,14 +1296,64 @@ export const updateAccount = (
 export const forgetAccount = (record: AccountRecord) =>
   accounts.remove(keyOf(record.service, record.account));
 
-/** Forget the account. Removing the default leaves the service without one: nothing is promoted. */
+/** A suite's accounts, the one connected first at the front. */
+const oldestFirst = (service: string) =>
+  accountsOf(service).pipe(
+    Effect.map((records) =>
+      records.toSorted((a, b) => a.connected_at.localeCompare(b.connected_at))
+    )
+  );
+
+/**
+ * Stores a default for a suite that has none, or whose default is gone, so that adding another
+ * account changes nothing of which one its copies follow: `prefer`, when it is one of its
+ * accounts, else the oldest.
+ */
+export const settleDefault = Effect.fnUntraced(function* settleDefault(
+  service: string,
+  prefer?: string
+) {
+  const chosen = yield* chosenDefault(service);
+  const records = yield* oldestFirst(service);
+  const next = records.find(({ account }) => account === prefer) ?? records[0];
+  if (
+    next === undefined ||
+    records.some(({ account }) => Option.contains(chosen, account))
+  ) {
+    return;
+  }
+  if (Option.isNone(chosen)) {
+    yield* defaults.create(service, { account: next.account, service });
+    return;
+  }
+  // Only over the default that was read: another the person chose meanwhile stays.
+  yield* defaults.modify(service, (stored) =>
+    stored.account === chosen.value
+      ? Option.some({ ...stored, account: next.account })
+      : Option.none()
+  );
+});
+
+/** Only suites with a copy that follows the default promote another account. */
 export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
-  record: AccountRecord
+  record: AccountRecord,
+  promoteOldest?: boolean
 ) {
   yield* accounts.remove(keyOf(record.service, record.account));
-  if (Option.contains(yield* chosenDefault(record.service), record.account)) {
-    yield* defaults.remove(record.service);
+  const [oldest] =
+    promoteOldest === true ? yield* oldestFirst(record.service) : [];
+  // Only while it is still the default: another the person chose meanwhile stays.
+  const wasDefault = (chosen: { readonly account: string }) =>
+    chosen.account === record.account;
+  if (oldest === undefined) {
+    yield* defaults.takeIf(record.service, wasDefault);
+    return;
   }
+  yield* defaults.modify(record.service, (chosen) =>
+    wasDefault(chosen)
+      ? Option.some({ ...chosen, account: oldest.account })
+      : Option.none()
+  );
 });
 
 /**

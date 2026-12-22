@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import type { Entry } from "watching/backend";
 
 import { web } from "./service.ts";
-import { dropout, listSlug, storefront } from "./site.ts";
+import { dropout, storefront } from "./site.ts";
 
 const nullable = Schema.NullOr(Schema.String);
 export const Card = Schema.Struct({
@@ -26,8 +26,7 @@ export const entry = (
     link.username ||
     link.password ||
     !card.title.trim() ||
-    dropout.site.pages.includes(link.pathname) ||
-    link.pathname === listSlug
+    dropout.site.pages.includes(link.pathname)
   ) {
     return undefined;
   }
