@@ -19,7 +19,7 @@ import type { ReactNode, SubmitEvent } from "react";
 import { ServiceLogo } from "service-logos/react";
 
 import { serverName } from "../../src/mcp-names.ts";
-import { GENERIC, SaidHere } from "./failure-words.ts";
+import { attemptWords, GENERIC, SaidHere } from "./failure-words.ts";
 import { QUIET } from "./look.ts";
 import {
   actsOn,
@@ -132,6 +132,12 @@ const SignInState = ({
   const waits =
     wait !== undefined &&
     !accounts.some((account) => finishedSignIn(wait.mcp, account));
+  // What it said was not confirmed yet is, once the list shows that account connected.
+  const confirmed = accounts.some(
+    ({ label, state }) =>
+      state === "connected" &&
+      problem === attemptWords("sign-in.unconfirmed", service.name, label)
+  );
   return (
     <>
       {waits && (
@@ -151,7 +157,7 @@ const SignInState = ({
           </Button>
         </div>
       )}
-      {problem !== undefined && (
+      {problem !== undefined && !confirmed && (
         <p className="text-destructive text-sm" role="alert">
           {problem}
         </p>

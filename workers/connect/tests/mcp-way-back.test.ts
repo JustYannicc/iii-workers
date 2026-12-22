@@ -9,7 +9,7 @@ import { TestClock } from "effect/testing";
 import { implement, serve } from "iii-effect";
 import { test } from "vitest";
 
-import { accountAttemptLive } from "../src/attempts.ts";
+import { accountAttemptLive, Attempts } from "../src/attempts.ts";
 import { attemptEnded } from "../src/contracts.ts";
 import type { mcpAccountsAdd } from "../src/contracts.ts";
 import {
@@ -121,7 +121,7 @@ for (const [outcome, state, key] of [
   });
 }
 
-test("the first word counts, and a sign-in that is not mcp-client's takes none", async () => {
+test("the first word counts, and without one the sign-in keeps waiting", async () => {
   await inWorld((mcp) =>
     Effect.gen(function* twice() {
       const { attempt } = yield* added();
@@ -135,7 +135,6 @@ test("the first word counts, and a sign-in that is not mcp-client's takes none",
       }
       const status = yield* accountAttemptLive.handler({ attempt });
       assert.equal(status.state, "failed");
-      // Without its word the sign-in keeps waiting.
       const next = yield* mcpAccountsSignInLive.handler({
         label: "work",
         service: "cloudflare",
@@ -145,6 +144,68 @@ test("the first word counts, and a sign-in that is not mcp-client's takes none",
         attempt: next.attempt,
       });
       assert.equal(waits.state, "waiting");
+    })
+  );
+});
+
+test("the word ends no sign-in but mcp-client's", async () => {
+  await inWorld(() =>
+    Effect.gen(function* other() {
+      const attempts = yield* Attempts;
+      const { id } = yield* attempts.start("todoist", Number.MAX_SAFE_INTEGER);
+      for (const outcome of ["connected", "denied", "failed"]) {
+        yield* back({ attempt: id, outcome });
+        assert.deepEqual(yield* accountAttemptLive.handler({ attempt: id }), {
+          service: "todoist",
+          state: "waiting",
+        });
+      }
+    })
+  );
+});
+
+test("connected is not taken on its word when mcp-client's list cannot be read", async () => {
+  await inWorld((mcp) =>
+    Effect.gen(function* unread() {
+      const { attempt } = yield* added();
+      const entry = mcp.servers.get(SERVER);
+      assert.ok(entry);
+      entry.state = "ready";
+      mcp.breaks.set("mcp-client::servers::list", "down");
+      const page = yield* back({ attempt, outcome: "connected" }).pipe(
+        Effect.forkChild
+      );
+      yield* TestClock.adjust("3 seconds");
+      yield* Fiber.join(page);
+      const status = yield* accountAttemptLive.handler({ attempt });
+      assert.ok(status.state === "failed", JSON.stringify(status));
+      assert.equal(status.reason.key, "sign-in.unconfirmed");
+    })
+  );
+});
+
+test("a word after the sign-in ran out ends nothing, and an unlisted console is never gone to", async () => {
+  await inWorld((mcp) =>
+    Effect.gen(function* late() {
+      const { attempt } = yield* added();
+      yield* TestClock.adjust("12 minutes");
+      const page = yield* back({ attempt, outcome: "connected" });
+      assert.equal(page.headers.location, `${MAIN}#/connect-accounts`);
+      const status = yield* accountAttemptLive.handler({ attempt });
+      assert.equal(status.state, "gone");
+      const again = yield* mcpAccountsSignInLive.handler({
+        console: "https://evil.example.com/",
+        label: "work",
+        service: "cloudflare",
+      });
+      const entry = mcp.servers.get(SERVER);
+      assert.ok(entry);
+      entry.state = "ready";
+      const unlisted = yield* back({
+        attempt: again.attempt,
+        outcome: "connected",
+      });
+      assert.equal(unlisted.headers.location, `${MAIN}#/connect-accounts`);
     })
   );
 });

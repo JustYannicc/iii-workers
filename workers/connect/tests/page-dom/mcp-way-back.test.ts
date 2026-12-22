@@ -3,7 +3,7 @@
 // what it says when the tab came back, from connect's attempt and mcp-client's list.
 import assert from "node:assert/strict";
 
-import { fakeConsole } from "iii-effect-ui/testing";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
@@ -67,6 +67,12 @@ const mounted = async (
           ? { attempt: ATTEMPT, authorize_url: AUTHORIZE }
           : await Promise.withResolvers<never>().promise;
       }
+      case "connect::mcp-accounts::add": {
+        throw typedFailure(id, {
+          _tag: "McpAccountRefused",
+          code: "label_taken",
+        });
+      }
       case "connect::mcp-accounts::sign-out": {
         return { state: "sign_in_again" };
       }
@@ -92,13 +98,21 @@ const mounted = async (
       await ended.promise;
     });
   };
+  /** The list changes on mcp-client's side: the page reads it again when it is looked at. */
+  const listed = async (state: McpAccountRow["state"]) => {
+    accounts = [row(state), ...accounts.slice(1)];
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      await Promise.resolve();
+    });
+  };
   const start = async () => {
     await page.press(AGAIN);
     await vi.waitFor(() => {
       assert.match(text(), /Finish signing in to work in the new tab\./u);
     });
   };
-  return { ...page, alert, end, start, text };
+  return { ...page, alert, end, listed, start, text };
 };
 
 const failed = (key: string): Attempt => ({
@@ -144,7 +158,7 @@ for (const [key, words] of [
   test(`${key} is said on the row, with the account it was for`, async () => {
     const page = await mounted("connected");
     await page.start();
-    await page.end(failed(key), "connected");
+    await page.end(failed(key), "sign_in_again");
     await vi.waitFor(() => {
       assert.match(page.alert() ?? "", words);
     });
@@ -205,4 +219,54 @@ test("a console opened by the sign-in's tab says at the service how it ended", a
     );
   });
   assert.equal(document.activeElement?.tagName, "LI");
+});
+
+test("signing an account out ends the wait for its sign-in, and no other account's", async () => {
+  const page = await mounted("sign_in_again");
+  await page.start();
+  await page.press("Sign out of work-two");
+  await vi.waitFor(() => {
+    assert.match(page.text(), /Signed out of work-two\./u);
+  });
+  assert.match(page.text(), /Finish signing in to work in/u);
+  await page.press("Sign out of work");
+  await vi.waitFor(() => {
+    assert.match(page.text(), /Signed out of work\./u);
+  });
+  assert.doesNotMatch(page.text(), /Finish signing in/u);
+});
+
+test("a refused Add leaves another account's sign-in waiting", async () => {
+  const page = await mounted("sign_in_again");
+  await page.start();
+  const input = page.container.querySelector<HTMLInputElement>(
+    "form input:not([type=search])"
+  );
+  assert.ok(input);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, "home");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  await page.press("Add account");
+  await vi.waitFor(() => {
+    assert.match(page.alert() ?? "", /That name is taken/u);
+  });
+  assert.match(page.text(), /Finish signing in to work in/u);
+});
+
+test("not confirmed yet goes once the list shows the account connected", async () => {
+  const page = await mounted("sign_in_again");
+  await page.start();
+  await page.end(failed("sign-in.unconfirmed"), "connecting");
+  await vi.waitFor(() => {
+    assert.match(page.alert() ?? "", /isn't confirmed yet/u);
+  });
+  await page.listed("connected");
+  await vi.waitFor(() => {
+    assert.equal(page.alert(), undefined);
+  });
 });
