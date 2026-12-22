@@ -33,7 +33,8 @@
     "./tool-gate": "./src/tool-gate.ts",
     "./tools": "./src/tools.ts",
     "./transcription-profile": "./src/transcription-profile.ts",
-    "./transcription-session": "./src/transcription-session.ts"
+    "./transcription-session": "./src/transcription-session.ts",
+    "./wyoming": "./src/wyoming.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
