@@ -31,19 +31,24 @@ const reconnect = () => menu().find((item) => item.textContent === "Reconnect");
 
 const draw = async (again: boolean, readiness: Promise<object>) => {
   const other = answers([]);
+  let unavailable = false;
+  let check = readiness;
   const client = fakeConsole((id, payload) => {
     switch (id) {
       case "connect::mcp-accounts::list": {
         return { services: [] };
       }
       case "connect::services::list": {
+        if (unavailable) {
+          throw new Error("unavailable");
+        }
         return { services: [{ ...network, accounts: again ? ["home"] : [] }] };
       }
       case "connect::accounts::list": {
         return { accounts: again ? [home] : [] };
       }
       case "connect::accounts::web-can-sign-in": {
-        return readiness;
+        return check;
       }
       case "connect::accounts::web-sign-in": {
         return {
@@ -109,7 +114,20 @@ const draw = async (again: boolean, readiness: Promise<object>) => {
     ]);
     assert.equal(page.button("Continue the Network sign-in").disabled, false);
   };
-  return { blocked, start };
+  const refresh = async (answer?: Promise<object>) => {
+    unavailable = answer === undefined;
+    check = answer ?? readiness;
+    await act(async () => {
+      await client.fire("connect::accounts::on-changed", {
+        account: "main",
+        service: "tasks",
+        status: "connected",
+        message: "",
+        at: home.connected_at,
+      });
+    });
+  };
+  return { blocked, start, refresh, press: page.press, calls: page.calls };
 };
 
 for (const again of [false, true]) {
@@ -137,3 +155,49 @@ for (const again of [false, true]) {
     });
   }
 }
+
+const accountName = () =>
+  document.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[placeholder="work"]'
+  );
+
+test("refreshing another service keeps the name in an open website form", async () => {
+  const page = await draw(true, Promise.resolve({ ready: true }));
+  await page.press("Add another Network account");
+  const field = accountName();
+  assert.ok(field);
+  const native:
+    | { set?: (this: HTMLInputElement, value: string) => void }
+    | undefined = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  );
+  const setValue = native?.set;
+  assert.ok(setValue);
+  act(() => {
+    setValue.call(field, "second");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const next = Promise.withResolvers<object>();
+  await page.refresh(next.promise);
+  await vi.waitFor(() => {
+    assert.equal(
+      page.calls.filter(
+        (call) => call.functionId === "connect::accounts::web-can-sign-in"
+      ).length,
+      2
+    );
+  });
+  assert.equal(accountName()?.value, "second");
+  await act(async () => {
+    next.resolve({ ready: true });
+    await Promise.resolve();
+  });
+  assert.equal(accountName()?.value, "second");
+});
+
+test("a failed refresh explains why the previously ready website is blocked", async () => {
+  const page = await draw(true, Promise.resolve({ ready: true }));
+  await page.refresh();
+  await page.blocked(/couldn't check website sign-in/iu);
+});
