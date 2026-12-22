@@ -1,0 +1,189 @@
+// The four functions. Every refusal is the same NotAllowed, whatever its reason; the reason goes
+// on the invocation's wide event as a word, never the key, its digest or a header.
+import { engineClientsList } from "connect/contracts";
+import { Effect, Option } from "effect";
+import {
+  call,
+  CallFailed,
+  CurrentInvocation,
+  EvlogLogger,
+  implement,
+} from "iii-effect";
+
+import { workersList } from "./callees.ts";
+import type { Client } from "./clients.ts";
+import {
+  digestOf,
+  isProxied,
+  matching,
+  pinnedIn,
+  prefixOf,
+  sort,
+} from "./clients.ts";
+import { authenticate, check, NotAllowed, self, status } from "./contracts.ts";
+import { Deployment, grantableOn } from "./deployment.ts";
+import { ALWAYS } from "./grantable.ts";
+
+/** connect's engine clients, sorted, read fresh: nothing here is cached. */
+const clientsNow = Effect.gen(function* readClients() {
+  const deployment = yield* Deployment;
+  const listed = yield* call(engineClientsList, {
+    supports_functions: true,
+  }).pipe(
+    // Keep the CallFailed code callers received before Connect's refusal was typed here.
+    Effect.mapError((error) =>
+      error._tag === "NotOwnerOf"
+        ? new CallFailed({
+            code: "undecodable_failure",
+            functionId: engineClientsList.id,
+            message: "Connect refused the engine client list.",
+          })
+        : error
+    )
+  );
+  return sort(listed.clients, grantableOn(deployment));
+});
+
+/** The name of the connection with this id, read fresh from the engine. */
+const nameOf = (workerId: string | undefined) =>
+  Effect.gen(function* readName() {
+    const id = workerId?.trim() ?? "";
+    if (id === "") {
+      return Option.none<string>();
+    }
+    const { workers } = yield* call(workersList, {});
+    const name = workers.find((worker) => worker.id === id)?.name?.trim();
+    return name === undefined || name === ""
+      ? Option.none()
+      : Option.some(name);
+  });
+
+/** The admitted client a connection's name pins, with the same key it signed in with. */
+const pinnedClient = (workerId: string | undefined) =>
+  Effect.gen(function* findPinned() {
+    const name = yield* nameOf(workerId);
+    const pinned = name.pipe(
+      Option.flatMap((named) => Option.fromNullishOr(pinnedIn(named)))
+    );
+    if (Option.isNone(pinned)) {
+      return Option.none();
+    }
+    const { admitted } = yield* clientsNow;
+    return Option.fromNullishOr(
+      admitted.find(
+        (client) =>
+          client.id === pinned.value.id &&
+          client.generation === pinned.value.generation
+      )
+    );
+  });
+
+const hasOrigin = (headers: Readonly<Record<string, string>>) =>
+  Object.keys(headers).some((name) => name.toLowerCase() === "origin");
+
+/** Why a connection is refused, as one word for the wide event; undefined when it is admitted. */
+const refusalOf = (
+  input: {
+    readonly endpoint?: string;
+    readonly headers: Readonly<Record<string, string>>;
+  },
+  keyed: boolean,
+  found: Client | undefined
+) => {
+  if (input.endpoint !== "/") {
+    return "endpoint";
+  }
+  if (hasOrigin(input.headers)) {
+    return "origin";
+  }
+  return keyed && found !== undefined ? undefined : "key";
+};
+
+export const authenticateLive = implement(authenticate, (input) =>
+  Effect.gen(function* authenticateClient() {
+    const log = yield* EvlogLogger;
+    const deployment = yield* Deployment;
+    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    if (deployment.proxy === undefined || caller !== deployment.proxy) {
+      log.set({ client_auth: { refused: "caller" } });
+      return yield* new NotAllowed();
+    }
+    // The same work for every key: the digest, the list, a comparison with every client.
+    const { digest, keyed } = digestOf(input.headers.authorization);
+    const sorted = yield* clientsNow.pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          log.set({ client_auth: { list: "unavailable" } });
+        })
+      ),
+      Effect.orElseSucceed(() => ({ admitted: [], refused: [] }))
+    );
+    const found = matching(sorted.admitted, digest);
+    const refused = refusalOf(input, keyed, found);
+    if (refused !== undefined || found === undefined) {
+      log.set({ client_auth: { refused: refused ?? "key" } });
+      return yield* new NotAllowed();
+    }
+    log.set({ client_auth: { client: found.id } });
+    return {
+      allow_function_registration: false,
+      allowed_functions: [...found.functions, ...ALWAYS],
+      context: { client: found.id },
+      forbidden_functions: [],
+      function_registration_prefix: prefixOf(found),
+      namespaces: { default: [] },
+    };
+  })
+);
+
+export const selfLive = implement(self, (input) =>
+  Effect.gen(function* ownGrant() {
+    const log = yield* EvlogLogger;
+    const client = yield* pinnedClient(input._caller_worker_id);
+    if (Option.isNone(client)) {
+      log.set({ client_auth: { refused: "not_a_client" } });
+      return yield* new NotAllowed();
+    }
+    log.set({ client_auth: { client: client.value.id } });
+    return {
+      client: client.value.id,
+      functions: [...client.value.functions, ...ALWAYS],
+    };
+  })
+);
+
+export const checkLive = implement(check, (input) =>
+  Effect.gen(function* checkClient() {
+    const log = yield* EvlogLogger;
+    // Asked by a worker that serves clients, never by a client itself.
+    const asking = yield* nameOf(input._caller_worker_id);
+    if (Option.isNone(asking) || isProxied(asking.value)) {
+      log.set({ client_auth: { refused: "asker" } });
+      return yield* new NotAllowed();
+    }
+    const client = yield* pinnedClient(input.worker_id);
+    if (
+      Option.isNone(client) ||
+      !client.value.functions.includes(input.function_id)
+    ) {
+      log.set({
+        client_auth: { asker: asking.value, refused: "not_allowed_now" },
+      });
+      return yield* new NotAllowed();
+    }
+    log.set({ client_auth: { asker: asking.value, client: client.value.id } });
+    return { client: client.value.id };
+  })
+);
+
+export const statusLive = implement(status, () =>
+  Effect.gen(function* statusNow() {
+    const deployment = yield* Deployment;
+    const { refused } = yield* clientsNow;
+    return {
+      grantable: deployment.grantable.size,
+      proxy: deployment.proxy !== undefined,
+      refused,
+    };
+  })
+);
