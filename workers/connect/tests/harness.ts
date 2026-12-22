@@ -53,7 +53,7 @@ import { rolesLive } from "../src/signed.ts";
 import { stepSignInsLayer } from "../src/steps-sign-ins.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
 import { TokenStoreFailed } from "../src/token-store-failed.ts";
-import { TokenStore } from "../src/token-store.ts";
+import { tokenStoreLayer } from "../src/token-store.ts";
 import { tailscaleConfigurationLayer } from "../src/web-sign-in.ts";
 import type { Provider } from "./provider.ts";
 
@@ -190,7 +190,7 @@ const makeLayer = (
       reason: "down",
     })
   );
-  const store = Layer.succeed(TokenStore, {
+  const store = tokenStoreLayer({
     changes: Stream.fromPubSub(changes),
     read: (name) =>
       Effect.suspend(() => {

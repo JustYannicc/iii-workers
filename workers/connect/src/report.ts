@@ -119,7 +119,7 @@ export const reportAccountLive = implement(reportAccount, (input) =>
       const changed = yield* modifyAccount(record, (current) =>
         checked(current)
           ? Option.some({
-              ...Struct.omit(current, ["reason", "last_error"]),
+              ...Struct.omit(current, ["reason", "last_error", "check_retry"]),
               checked_at: at,
               ...workedAt(current, at),
               status: "connected" as const,

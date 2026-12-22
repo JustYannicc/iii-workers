@@ -24,6 +24,7 @@ import {
 } from "../src/callees.ts";
 import { keeperStatus } from "../src/contracts.ts";
 import { keeperStatusLive } from "../src/keeper.ts";
+import { engineTokenStore } from "../src/token-store.ts";
 
 type Reason = typeof StatusReason.Type;
 
@@ -154,7 +155,7 @@ const keeperOn = async (engine: Engine, input: { fresh?: boolean } = {}) => {
           })
         );
   const worker = Layer.mergeAll(
-    serve(keeperStatusLive),
+    serve(keeperStatusLive).pipe(Layer.provide(engineTokenStore)),
     standIns,
     onePasswordLayer
   ).pipe(

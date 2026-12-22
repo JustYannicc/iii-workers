@@ -38,6 +38,7 @@ const CHANGES = [
   "connect::accounts::check",
   "connect::accounts::check-all",
   "connect::accounts::on-changed",
+  "connect::accounts::on-checks-finished",
   "connect::accounts::set-default",
   "connect::accounts::rename",
   "connect::accounts::label",

@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+
+import { Deferred, Effect, Exit } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
+import { onTestFinished, test } from "vitest";
+
+import { findAccount, services } from "../src/accounts.ts";
+import { retryMissedChecks } from "../src/check-recovery.ts";
+import { checkAll, retryChecks } from "../src/check.ts";
+import { checksFinished } from "../src/contracts.ts";
+import type { Service } from "../src/contracts.ts";
+import { listAccountsLive } from "../src/functions.ts";
+import { linkNewKeyLive } from "../src/keys.ts";
+import { say, sayingOf } from "../src/said.ts";
+import { TokenStore } from "../src/token-store.ts";
+import { makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+const service: Service = {
+  api: { base_url: provider.service.api.base_url },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  id: "search",
+  identity: { id: "id", name: "email", path: "/api/me" },
+  name: "Search",
+};
+const key = "synthetic-search-key";
+const setup = (intercept?: Parameters<typeof makeWorld>[1]) => {
+  provider.keys.set(key, { email: "reader@example.com", id: "reader" });
+  const world = makeWorld({}, intercept);
+  const { run, close } = open(world);
+  onTestFinished(close);
+  return { world, run };
+};
+
+const linked = Effect.gen(function* linked() {
+  yield* services.set(service.id, service);
+  yield* linkNewKeyLive.handler({ key, service: service.id });
+  return yield* findAccount(service.id, "reader-example-com");
+});
+
+test("a missed daily check keeps the last result and retries after one minute, then two", async () => {
+  const { world, run } = setup();
+  const exit = await run(
+    Effect.gen(function* missed() {
+      const before = yield* linked;
+      yield* TestClock.adjust("24 hours");
+      world.readsDown = true;
+      assert.deepEqual((yield* checkAll(false)).unreachable, [
+        "search:reader-example-com",
+      ]);
+      const [row] = (yield* listAccountsLive.handler({})).accounts;
+      assert.ok(row);
+      assert.equal(row.status, "connected");
+      assert.equal(row.checked_at, before.checked_at);
+      assert.equal(row.last_error, undefined);
+      assert.equal(row.check_pending, true);
+      yield* TestClock.adjust("59 seconds");
+      assert.deepEqual((yield* checkAll(false)).unreachable, []);
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual((yield* checkAll(false)).unreachable, [
+        "search:reader-example-com",
+      ]);
+      world.readsDown = false;
+      yield* TestClock.adjust("119 seconds");
+      assert.deepEqual((yield* checkAll(false)).checked, []);
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual((yield* checkAll(false)).checked, [
+        "search:reader-example-com",
+      ]);
+      assert.deepEqual((yield* checkAll(false)).checked, []);
+      const after = yield* findAccount(service.id, "reader-example-com");
+      assert.equal(after.last_error, undefined);
+      assert.equal(after.check_retry, undefined);
+      assert.notEqual(after.checked_at, before.checked_at);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a successful read wakes the running worker and tells the open page once", async () => {
+  const finished = Effect.runSync(Deferred.make<undefined>());
+  let notices = 0;
+  const { world, run } = setup(({ functionId }, proceed) => {
+    if (functionId !== checksFinished.id) {
+      return proceed;
+    }
+    notices += 1;
+    return Deferred.succeed(finished, undefined).pipe(Effect.as({}));
+  });
+  const exit = await run(
+    Effect.gen(function* resumed() {
+      yield* linked;
+      yield* Effect.forkScoped(retryMissedChecks, { startImmediately: true });
+      world.readsDown = true;
+      assert.deepEqual((yield* checkAll(true)).unreachable, [
+        "search:reader-example-com",
+      ]);
+      const calls = provider.apiCalls.length;
+      world.readsDown = false;
+      const store = yield* TokenStore;
+      world.secrets.set("OTHER", "synthetic");
+      yield* store.read("OTHER");
+      yield* store.read("ANOTHER");
+      yield* Deferred.await(finished);
+      const [row] = (yield* listAccountsLive.handler({})).accounts;
+      assert.ok(row);
+      assert.equal(row.check_pending, undefined);
+      assert.equal(row.last_error, undefined);
+      assert.equal(provider.apiCalls.length - calls, 1);
+      assert.equal(notices, 1);
+      assert.equal(world.events.length, 1, "no second sign-in announcement");
+    }).pipe(Effect.scoped)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a restart and recovery together clear an older store error only once", async () => {
+  const { world, run } = setup();
+  const exit = await run(
+    Effect.gen(function* restart() {
+      const before = yield* linked;
+      world.changeAccount(service.id, before.account, (record) => ({
+        ...record,
+        last_error: sayingOf(say("credentials.store-silent")),
+      }));
+      const [row] = (yield* listAccountsLive.handler({})).accounts;
+      assert.ok(row);
+      assert.equal(row.check_pending, true);
+      assert.equal(row.last_error, undefined);
+      assert.equal(row.checked_at, undefined);
+      const calls = provider.apiCalls.length;
+      const results = yield* Effect.all(
+        [retryChecks("start"), retryChecks("store"), checkAll(false)],
+        { concurrency: "unbounded" }
+      );
+      assert.deepEqual(
+        results.flatMap((result) => result.checked),
+        ["search:reader-example-com"]
+      );
+      assert.equal(provider.apiCalls.length - calls, 1);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a server without a route retries, a service error waits for tomorrow", async () => {
+  const { run } = setup();
+  const exit = await run(
+    Effect.gen(function* network() {
+      const before = yield* linked;
+      const missed = yield* checkAll(true).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, async () => {
+          await Promise.resolve();
+          throw new TypeError("fetch failed", {
+            cause: Object.assign(new Error("no route"), {
+              code: "ENETUNREACH",
+            }),
+          });
+        })
+      );
+      assert.deepEqual(missed.unreachable, ["search:reader-example-com"]);
+      assert.ok((yield* findAccount(service.id, before.account)).check_retry);
+      assert.deepEqual((yield* retryChecks("store")).checked, []);
+      yield* TestClock.adjust("1 minute");
+      provider.wantsClientId = true;
+      const refused = yield* retryChecks("timer");
+      provider.wantsClientId = false;
+      assert.deepEqual(refused.unreachable, ["search:reader-example-com"]);
+      const failed = yield* findAccount(service.id, before.account);
+      assert.equal(failed.check_retry, undefined);
+      assert.equal(failed.last_error?.id, "check.answered");
+      yield* TestClock.adjust("23 hours");
+      const calls = provider.apiCalls.length;
+      yield* retryChecks("start");
+      yield* retryChecks("store");
+      yield* checkAll(false);
+      assert.equal(provider.apiCalls.length, calls);
+      yield* TestClock.adjust("1 hour");
+      assert.deepEqual((yield* checkAll(false)).checked, [
+        "search:reader-example-com",
+      ]);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a real refusal on recovery needs a person and stops retries", async () => {
+  const { world, run } = setup();
+  const exit = await run(
+    Effect.gen(function* refused() {
+      yield* linked;
+      world.readsDown = true;
+      yield* checkAll(true);
+      world.readsDown = false;
+      provider.keys.delete(key);
+      assert.deepEqual((yield* retryChecks("start")).needs_sign_in, [
+        "search:reader-example-com",
+      ]);
+      const [row] = (yield* listAccountsLive.handler({})).accounts;
+      assert.equal(row?.status, "needs_sign_in");
+      assert.equal(row.check_pending, undefined);
+      assert.equal(row.reason, "Search refused the key.");
+      const calls = provider.apiCalls.length;
+      yield* retryChecks("store");
+      yield* checkAll(false);
+      assert.equal(provider.apiCalls.length, calls);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});

@@ -18,6 +18,7 @@ rules:
   - "!connect::on-config-change"
   # The account event; only connect calls it, others observe it.
   - "!connect::accounts::on-changed"
+  - "!connect::accounts::on-checks-finished"
   # A sign-in in iii's browser that ended without connecting: connect raises it, the page observes it.
   - "!connect::accounts::on-sign-in-ended"
   # iii's credential slot: an account's token, only to a worker a person allowed it to. Never an

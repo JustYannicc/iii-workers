@@ -11,7 +11,7 @@ import { AskedInputs } from "./account-inputs.tsx";
 import { AccountLabels, AccountServices } from "./account-services.tsx";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
-import { declaredAccountLine } from "./declared.ts";
+import { dayOf, declaredAccountLine } from "./declared.ts";
 import { AccountLimits } from "./limits.tsx";
 import { QUIET, accountLook, accountTitle, reconnectPlace } from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
@@ -181,6 +181,13 @@ export const AccountItem = ({
         {declaredAccountLine(suite, row) !== undefined && (
           <p className={`text-sm text-pretty ${statusToneClasses.bad}`}>
             {declaredAccountLine(suite, row)}
+          </p>
+        )}
+        {row.pendingCheck !== undefined && (
+          <p className={QUIET}>
+            {row.pendingCheck.checkedAt !== undefined &&
+              `Last checked on ${dayOf(row.pendingCheck.checkedAt)}. `}
+            Couldn&apos;t check just now. We&apos;ll try again shortly.
           </p>
         )}
         {row.note !== undefined && (

@@ -14,6 +14,7 @@ import { keyWorked } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
+import { offline } from "./check-retry.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { RequestRefused, Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -1242,13 +1243,18 @@ export const send = Effect.fn("connect.send")(function* send(
   // A failure's message names the URL it was sent to, a redirect's included: only the service
   // and the kind of failure are said, never an origin, a method, a path, a query or the
   // transport's text. connect's own failures are said again from the phrase they carry.
-  const shown = (failure: { readonly _tag: string }): Said =>
-    failure._tag === "ServiceUnavailable" || failure._tag === "RequestRefused"
+  const shown = (failure: { readonly _tag: string }): Said => {
+    if (offline(failure)) {
+      return say("check.offline");
+    }
+    return failure._tag === "ServiceUnavailable" ||
+      failure._tag === "RequestRefused"
       ? fromSaid(failure)
       : say("api.not-answered", {
           kind: kindOf(failure),
           service: nameOf(service),
         });
+  };
   const exchanged = Effect.gen(function* exchange() {
     // Identity checks and requests carrying a person's input stop at the first response.
     const { at, redirected, response } =
