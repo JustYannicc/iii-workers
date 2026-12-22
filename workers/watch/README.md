@@ -338,6 +338,17 @@ On the EPYC 7763 at 68 windows, adding 20 people in two stages (`[8, 12]`) took 
 
 **After setup**, time opening Models until gauges appear, then time **Show forecast** and **Plan** separately with the largest allowed addition. Repeat after a restart with full history and fresh readings. A learning result skips work. If a plan runs close to the deadline, ask about fewer people at a time. If even the gauges or current forecast are slow with the slot free, give Watch more CPU or use a smaller pool.
 
+#### Planning warnings on this machine
+
+Read the optional `planningWarning` text in the private Watch health file. Keep this file with administrators. A warning is advice. It never changes `healthy`, sends a notice, opens an incident or refuses a forecast. Keep checking the heartbeat independently, including the 120-second freshness limit. The minute tick reports before planning, so a new timing result normally appears in the next minute's file. The delivery service can take another five seconds to write it.
+
+- Above the last [forecast size tier](#capacity-forecast) (94 distinct quota windows), run the **After setup** check above. Watch shows a sizing note before planning. Three consecutive ready plans below 12.5 seconds at that size or larger retire it. Growth beyond the size demonstrated on this machine brings the note back. Restarting Watch or turning off sampling discards this evidence.
+- At **any size**, Watch warns when two plans in three minutes take at least 15 seconds each, one takes at least 17.5 seconds, or one reaches its 25-second deadline. The message gives a rounded time from the triggering plans. Give Watch more CPU or reduce the number of accounts. If the timing is old and Watch cannot confirm recovery, check the monitor and database.
+- Watch measures elapsed time from admission through the scheduled read. Waiting for a page, reading the gauges and asking for a forecast do not count. Three consecutive fresh, complete, ready plans under 12.5 seconds clear a timing warning. A skipped minute, repeated reading, failure or learning result cannot prove recovery.
+- A separate note warns when the inventory would outgrow the [history budget](#planning-resources) at one capture per minute. More CPU cannot make that history fit. Reduce accounts or quota windows. Three complete readings within budget clear this note.
+
+These readings cannot guarantee page speed. A larger forecast, a busy machine or a slow database can cause a timeout before Watch sees a pattern.
+
 ### Storage measurements on a larger host
 
 At 108 windows peak resident memory was 1,282 MiB. These measurements illustrate storage capacity on a different machine.

@@ -142,6 +142,10 @@ Pools writes `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json`. Its reader see
 
 Watch writes `POOL_WATCH_HEALTH` at `/run/pool/state/watch.json` on a separate mount. After the initial task or an automatic replacement becomes ready, the first reading at `/health/watch.json` can take up to a minute because Watch checks at second 15. The freshness limit allows for this delay. Alarm after 120 seconds without a fresh Watch reading. Count from the last valid `checkedAt`, or from the start of monitoring if there has been no reading. A missing file never resets that clock. Alarm immediately on malformed or future readings, `healthy: false` or `deliveryFailed: true`. The supervisor does not interpret these files. A healthy sample does not prove receipt.
 
+Show the optional `planningWarning` in Watch's private file to administrators only. Follow [Watch's timing check](../../../workers/watch/README.md#sizing-watch-on-linux) on this machine. A slow plan can call for more CPU or fewer accounts. A history warning calls for fewer accounts or quota windows. The advice can lag by one tick. Never page or restart a task on this field. Keep the existing alarm if no fresh Watch reading arrives for 120 seconds.
+
+On rollback, the previous release's observer and the example supervisor ignore the extra field and still check the original flags and timestamp. An older Watch omits the field. Its absence gives no assurance about planning speed.
+
 Poll the [private writer snapshot](README.md#read-the-writer-with-service-logs-off) every five seconds. Its 30-second freshness limit is independent of the last completed inventory read. A recent snapshot alone cannot confirm readiness.
 
 In `pools-observer` also check `/health/usage.json`. Alarm on `expiredPending=true` or a missing, malformed, future or older-than-90-second reading. Investigate expired deliveries across replacements. Never replay them.
