@@ -13,8 +13,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from contextlib import contextmanager, nullcontext
 
+import grace
 import observe
 from build import run
 from gateway_runtime import HERE, container, door, request, response, wait_ready
@@ -54,13 +56,27 @@ with socket.socket(socket.AF_UNIX) as s:
 def identity_outage(access):
     # Hold only this task's disposable Access process past the five-second
     # verification deadline. Keep the pause below the supervisor grace.
-    pid = access["State"]["Pid"]
-    assert pid > 1 and access["Config"]["Entrypoint"] == ["node", "/opt/pool/worker/dist/index.js"]
+    # The installed task uses init: true. State.Pid belongs to the init
+    # process. Pin and verify its one worker child before touching it.
+    init = access["State"]["Pid"]
+    assert init > 1 and access["HostConfig"]["Init"] is True
+    assert access["Config"]["Entrypoint"] == ["node", "/opt/pool/worker/dist/index.js"]
+    children = Path(f"/proc/{init}/task/{init}/children")
+    pid, = map(int, children.read_text().split())
     fd = os.pidfd_open(pid)
     try:
-        assert int(run("docker", "inspect", "-f", "{{.State.Pid}}", access["Id"], timeout=3)) == pid
+        proc = Path(f"/proc/{pid}")
+        assert (proc / "exe").readlink().name == "node"
+        assert (proc / "cmdline").read_bytes().split(b"\0")[1:] == [b"/opt/pool/worker/dist/index.js", b""]
+        assert int(run("docker", "inspect", "-f", "{{.State.Pid}}", access["Id"], timeout=3)) == init
+        assert children.read_text().split() == [str(pid)]
         signal.pidfd_send_signal(fd, signal.SIGSTOP)
         try:
+            until = time.monotonic() + 1
+            while grace.process_state(pid) != "T":
+                assert time.monotonic() < until
+                time.sleep(0.005)
+            print("Confirmed the disposable Access worker paused before verification")
             yield
         finally:
             signal.pidfd_send_signal(fd, signal.SIGCONT)
