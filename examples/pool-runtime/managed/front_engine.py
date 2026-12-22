@@ -87,7 +87,8 @@ def inspect_store(row, store, writable):
 def inspect_engine(ident, image, store, writable, status):
     row, = json.loads(docker("container", "inspect", ident))
     config, host = row["Config"], row["HostConfig"]
-    require(row["Id"] == ident and config["Image"] == image and row["State"]["Status"] == status
+    require(row["State"]["Status"] == status)
+    require(row["Id"] == ident and config["Image"] == image
             and not row["RestartCount"] and config["User"] == USER and not host["GroupAdd"]
             and row["Image"] == docker("image", "inspect", "--format", "{{.Id}}", image))
     require(host["NetworkMode"] == "none" and not host["PortBindings"] and not host["Privileged"]
@@ -95,9 +96,10 @@ def inspect_engine(ident, image, store, writable, status):
             and host["Tmpfs"] == {HOME: TMPFS} and host["RestartPolicy"]["Name"] == "no"
             and set(host["SecurityOpt"]) & {"no-new-privileges:true", "no-new-privileges"})
     env = dict(item.split("=", 1) for item in config["Env"])
-    require(env.get("HOME") == HOME and env.get("III_DISABLE_TRACE_PAYLOADS") == "1"
+    require(env.get("HOME") == HOME and env.get("TMPDIR") == HOME
+            and env.get("III_DISABLE_TRACE_PAYLOADS") == "1"
             and env.get("III_TELEMETRY_ENABLED") == "false"
-            and env.keys() <= {"PATH", "HOME", "III_DISABLE_TRACE_PAYLOADS",
+            and env.keys() <= {"PATH", "HOME", "TMPDIR", "III_DISABLE_TRACE_PAYLOADS",
                                "III_TELEMETRY_ENABLED", "NODE_EXTRA_CA_CERTS"})
     inspect_store(row, store, writable)
     if status == "running":
@@ -139,7 +141,8 @@ def wait_manager(ident):
             if "configuration::get" in names:
                 return
         except subprocess.CalledProcessError:
-            pass
+            status = docker("inspect", "--format", "{{.State.Status}}", ident)
+            require(status in ("created", "running"))
         if time.monotonic() >= deadline:
             raise TimeoutError
         time.sleep(0.1)

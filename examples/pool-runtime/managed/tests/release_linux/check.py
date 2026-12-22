@@ -260,6 +260,7 @@ def exercise(work, host, tasks, *, with_restarts):
     node_trust(host, ca)
     approved = json.loads((work / "approved.json").read_bytes())
     release, first, original_restart = install(work, host, approved[0], 1, 1)
+    front_check.boot((work / "front-image").read_text())
     binds.check_missing_source(host, release, first)
     fixtures.reject_newline(host, first["proxy"])
     (host / "limits.json").write_text(json.dumps(
