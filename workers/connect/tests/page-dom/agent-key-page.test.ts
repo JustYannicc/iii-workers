@@ -230,6 +230,22 @@ test("an answer that is not connect's shows no key and says it may work", async 
   }
 });
 
+test("when connect lost track of the key, its warning stays and the button is off", async () => {
+  const reason = "It may or may not work. Look for it.";
+  const page = openPage(
+    async () =>
+      await Promise.resolve(
+        Response.json({ over: true, reason }, { status: 500 })
+      )
+  );
+  await create("Laptop");
+  assert.equal(at("said").textContent, reason);
+  assert.equal(document.activeElement, at("said"));
+  const button = document.querySelector<HTMLButtonElement>("#make button");
+  assert.equal(button?.disabled, true);
+  assert.equal(page.sent.length, 1);
+});
+
 test("no label sends nothing", async () => {
   const page = openPage(kept);
   await create("  ");

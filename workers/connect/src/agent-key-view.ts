@@ -32,6 +32,7 @@ form.addEventListener("submit", async (event) => {
     answer = await response.json();
     // Only connect's own answers say what became of the key: iii's http worker answers a timeout itself.
     if (typeof (response.ok ? answer.saved : answer.reason) !== "string") throw new Error("not connect's answer");
+    if (answer.over) { say(answer.reason); said.focus(); return; }
     if (!response.ok) { say(answer.reason); if (answer.token) byId("token").value = answer.token; button.disabled = false; button.focus(); return; }
   } catch {
     say("No answer came back, so the key may or may not have been added. Look for " + label + " on the Coding agents page, revoke it there if it is listed, then reload this page.");
@@ -110,7 +111,11 @@ export const noKeyPage = (status: number, reason: string): PageResponse =>
 const json = (
   status: number,
   said:
-    | { readonly reason: string; readonly token?: string }
+    | {
+        readonly reason: string;
+        readonly token?: string;
+        readonly over?: true;
+      }
     | { readonly saved: string }
 ): PageResponse => ({
   body: JSON.stringify(said),
@@ -125,6 +130,9 @@ const json = (
 /** What the page's own script reads back when no key was added: why, and a token to try again. */
 export const answer = (status: number, reason: string, token?: string) =>
   json(status, token === undefined ? { reason } : { reason, token });
+
+/** The same when the key may work all the same: pressing the button again would only hide that. */
+export const mayWork = (reason: string) => json(500, { over: true, reason });
 
 /** What it reads back once the key is saved and works: where it is saved, never the key. */
 export const saved = (where: string) => json(200, { saved: where });

@@ -303,7 +303,7 @@ const Body = ({
           headline={
             data.warning.code === "http_exposed"
               ? "The sign-in pages here can be reached without the check of who you are. That's closed in the server's own setup."
-              : "Handing sign-ins to other parts of this server is off. It's turned back on in the server's own setup."
+              : "Handing sign-ins to other parts of this server and making keys for coding agents are off. They're turned back on in the server's own setup."
           }
           tone={data.warning.code === "http_exposed" ? "bad" : "warning"}
         />
