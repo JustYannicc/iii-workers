@@ -118,7 +118,7 @@ export const authorizationDigest = (
 // An older balance may predate usage already folded into a newer reading.
 // Compare every participant in a shared bucket before excluding this ticket
 // from the spendable calculation. An active sibling may have seen a lower balance.
-const currentReadings = (route: Route, state: State) => {
+export const currentReadings = (route: Route, state: State) => {
   const metered = route.billing === "metered";
   if (metered && !validMeter(route)) {
     return false;
@@ -138,7 +138,7 @@ const currentReadings = (route: Route, state: State) => {
   });
 };
 
-const chooseRoute = (selection: Selection) => {
+export const chooseRoute = (selection: Selection) => {
   const ordinary = select(selection);
   if (ordinary) {
     return { route: ordinary, full: ordinary, fallback: false };

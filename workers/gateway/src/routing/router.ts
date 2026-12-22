@@ -145,7 +145,7 @@ const validated = (read: RouterOptions["inventory"]) =>
     )
   );
 
-const inventoryValid = (
+export const inventoryValid = (
   routes: readonly Route[],
   now: number,
   maxAgeMs: number,

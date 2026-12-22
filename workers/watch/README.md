@@ -123,6 +123,10 @@ The monitor writes `checkedAt`, `healthy` and `deliveryFailed` to the alarm file
 
 Watch opens an incident when a provider’s readings are two minutes old, even if the sampler has stopped. An expired inventory also raises the pool heartbeat alarm. Rechecking the same capture cannot advance warning or recovery counts. Watch opens a warning the first time it observes a provider’s failure rate above the configured threshold for the last completed 15-minute interval. Other warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. With `delivery: null`, the monitor records pending incident events and sends no notifications.
 
+A fresh zero subscription limit on every otherwise usable route is **exhausted** even with no recorded demand. A usable Claude family alternative prevents that conclusion. Watch can open a critical capacity incident on the first check. The team Health panel confirms Exhausted at two consecutive quarter ends and can still count a connected account as healthy. Missing or stale readings do not establish a zero balance.
+
+For a pool-wide check even with sampling off, read `teamAvailability` in the [private writer report](../../examples/pool-runtime/managed/supervisor.md#monitor-the-task-and-stop-it). **No usable team account observed** calls for checking sign-in, holds or limits. **Unknown** means the evidence is insufficient. **Team account observed** describes the last inventory and minimum reservation, without authorizing a caller.
+
 ### Operations channel
 
 A pool warning **No usage quarters sealed since …** gives the UTC start of the gap. Usage reports are incomplete for requests in that period. Check the [private writer snapshot and usage health file](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/supervisor.md#4-observe-and-stop). A fresh file alone cannot prove that sealing is advancing. Never replay expired deliveries. This warning goes only to the configured administrator destination and private incident records. It does not change team Health or trigger a restart.

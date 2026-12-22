@@ -65,7 +65,22 @@ export const writerConditions = [
 ] as const;
 export type WriterCondition = (typeof writerConditions)[number];
 
+export interface TeamAvailability {
+  readonly reason:
+    | "candidate"
+    | "no_reading"
+    | "no_route"
+    | "blocked"
+    | "restricted"
+    | "limits";
+  readonly until: number;
+}
+
 export interface WriterRecorder {
+  /** The returned callback belongs to this inventory observation only. */
+  readonly beginAvailability?: (
+    current: () => boolean
+  ) => (sample: TeamAvailability) => void;
   readonly generation: (value: number) => void;
   readonly fault: (phase: WriterFault) => boolean;
   readonly record: (code: WriterCondition) => void;

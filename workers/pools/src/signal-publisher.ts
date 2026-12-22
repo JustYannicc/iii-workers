@@ -8,7 +8,7 @@ interface Snapshot {
 // A failed write by itself waits for the next heartbeat.
 export const signalPublisher = (
   file: string | undefined,
-  snapshot: () => Snapshot | undefined,
+  snapshot: () => { writer: Snapshot; availability?: string } | undefined,
   sequence: () => number,
   advanceSequence: () => void
 ) => {
@@ -30,10 +30,19 @@ export const signalPublisher = (
       }
       const written = await writeSignalFile(
         file,
-        JSON.stringify(current),
+        JSON.stringify(current.writer),
         signal
       );
-      dirty = !written || sequence() !== current.sequence;
+      // The legacy reader accepts only its exact schema. An incomplete
+      // pair is unknown to the new reader and harmless to the old one.
+      if (written && current.availability !== undefined && !signal.aborted) {
+        await writeSignalFile(
+          `${file}.availability`,
+          current.availability,
+          signal
+        );
+      }
+      dirty = !written || sequence() !== current.writer.sequence;
     } catch {
       // The last complete snapshot ages out if publication keeps failing.
       dirty = true;

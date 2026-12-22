@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import { pageStatus } from "../src/page-status.ts";
+import { forecast } from "../src/runway.ts";
+import { minute, route, start } from "./claude-data.ts";
+
+const week = (decreasing = false) =>
+  Array.from({ length: 61 }, (_, i) => {
+    const at = start + i * minute;
+    return {
+      at,
+      regular: true,
+      routes: [
+        route(
+          at,
+          [1000, decreasing ? 9940 + i : 10_000],
+          "a",
+          "claude-opus-4-6"
+        ),
+      ],
+    };
+  });
+
+test("a fresh empty week is exhausted before and after learning, even with flat demand", () => {
+  const history = week();
+  const now = start + 60 * minute;
+  assert.equal(
+    forecast("claude", history.slice(0, 1), start).state,
+    "exhausted"
+  );
+  const row = forecast("claude", history, now);
+  assert.equal(row.state, "exhausted");
+  assert.equal(row.exhaustionAt, now);
+  assert.equal(forecast("claude", history, now + 2 * minute).state, "stale");
+  assert.equal(forecast("claude", week(true), now).state, "exhausted");
+  const [view] = pageStatus({ history, now, incidents: [] }).providers;
+  assert.equal(view?.healthy, 1);
+  assert.equal(view?.level, "exhausted");
+});
+
+test("a live peer or a valid family alternative prevents an all-empty verdict", () => {
+  const empty = route(start, [1000, 10_000]);
+  const peer = route(start, [1000, 1000], "b");
+  const family = route(start, [1000, 1000, 10_000], "a", "claude-sonnet-4-6");
+  for (const routes of [[empty, peer], [family]]) {
+    assert.equal(
+      forecast("claude", [{ at: start, routes }], start).state,
+      "learning"
+    );
+  }
+  assert.equal(
+    forecast(
+      "claude",
+      [{ at: start, routes: [empty, { ...peer, unavailable: true }] }],
+      start
+    ).state,
+    "stale"
+  );
+  assert.equal(
+    forecast(
+      "claude",
+      [
+        {
+          at: start,
+          routes: [{ ...empty, hold: { kind: "admin_disconnected" } }],
+        },
+      ],
+      start
+    ).state,
+    "disconnected"
+  );
+});

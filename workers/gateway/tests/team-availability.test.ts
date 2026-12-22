@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { test } from "vitest";
+import { drainGrantAttempt } from "watch/grants";
+
+import type { State } from "../src/routing/store.ts";
+import { readAvailability } from "../src/team/availability-read.ts";
+import { idleProbe } from "../src/team/idle-probe.ts";
+import { teamAvailability } from "../src/team/team-availability.ts";
+import { WriterSignals } from "../src/team/writer-signals.ts";
+import { route } from "./team-dispatch-fixture.ts";
+import { arrange, grantInput, run } from "./team-grant-fixture.ts";
+import { configFor } from "./team-vault-fixture.ts";
+import { collectSignals } from "./writer-signals.ts";
+
+const empty: State = {
+  keyId: "unused",
+  revision: 0,
+  generation: 1,
+  active: [],
+  settled: [],
+  pins: [],
+  exclusions: [],
+  cooldowns: [],
+};
+const now = route.observedAt;
+const config = configFor("fixture");
+const cold = {
+  ...route,
+  connected: false,
+  healthy: false,
+  observedAt: 0,
+  windows: [],
+};
+const exhausted = {
+  ...route,
+  windows: route.windows.map((w) => ({ ...w, remaining: 0 })),
+};
+
+test("only a current enabled team route supplies a candidate", () => {
+  const assess = (rows: readonly (typeof route)[], state = empty) =>
+    teamAvailability(config, rows, state, new Set(), now);
+  assert.deepEqual(assess([route]), {
+    reason: "candidate",
+    until: now + 60_000,
+  });
+  assert.equal(assess([cold])?.reason, "no_reading");
+  assert.equal(assess([exhausted])?.reason, "limits");
+  assert.equal(
+    assess([cold, { ...route, account: "two" }])?.reason,
+    "candidate"
+  );
+  assert.equal(assess([{ ...route, observedAt: now - 61_000 }]), undefined);
+  assert.equal(assess([route, route]), undefined);
+  assert.equal(
+    assess([route], { ...empty, exclusions: [route] })?.reason,
+    "no_route"
+  );
+  assert.equal(
+    assess([
+      {
+        ...route,
+        restriction: {
+          organization: "org",
+          workspace: "group",
+          project: "project",
+          product: "test",
+          group: "test",
+          expiresAt: now + 1000,
+        },
+      },
+    ])?.reason,
+    "restricted"
+  );
+  assert.deepEqual(
+    assess([route], {
+      ...empty,
+      cooldowns: [{ ...route, retryAt: now + 100 }],
+    }),
+    { reason: "blocked", until: now + 100 }
+  );
+});
+
+test("a Claude model that can use the other family's remaining balance still counts", () => {
+  const claude = {
+    ...route,
+    provider: "claude",
+    model: "claude-sonnet-4-6",
+    windows: ["five_hour", "seven_day", "seven_day_opus"].map((name) => ({
+      bucket: `one-${name}`,
+      unit: "basis_points" as const,
+      kind: "quota" as const,
+      cadence: "fixed" as const,
+      shared: false,
+      limit: 10_000,
+      remaining: name === "seven_day_opus" ? 0 : 5000,
+      observedAt: now,
+      resetAt: now + 50_000,
+      periodMs: name === "five_hour" ? 18_000_000 : 604_800_000,
+    })),
+  };
+  assert.equal(
+    teamAvailability(config, [claude], empty, new Set(), now)?.reason,
+    "candidate"
+  );
+  assert.equal(
+    teamAvailability(
+      config,
+      [{ ...claude, model: "claude-opus-4-6" }],
+      empty,
+      new Set(),
+      now
+    )?.reason,
+    "limits"
+  );
+});
+
+test.each([true, false])(
+  "read-only snapshot checks the lease, journal and grant store (%s)",
+  async (store) => {
+    await run(
+      Effect.gen(function* inspect() {
+        const {
+          pool,
+          token,
+          key,
+          route: slot,
+          grants,
+          sql,
+          holds,
+        } = yield* arrange(store);
+        const input = { ...config, pool, routing: key };
+        const observe = () =>
+          TestClock.setTime(Date.now()).pipe(
+            Effect.andThen(readAvailability(input, token, store, [slot]))
+          );
+        assert.equal((yield* observe()).reason, "candidate");
+        assert.equal(yield* holds, 0);
+        if (grants.drain) {
+          const attempt = yield* drainGrantAttempt(
+            token,
+            grants.drain,
+            grantInput("proof"),
+            Date.now
+          );
+          assert.equal(attempt.kind, "prepared");
+        } else {
+          yield* sql`INSERT INTO pool_account_audit(id,pool,generation,account,operation,phase)
+        VALUES(gen_random_uuid(),${pool},${token.generation},${slot.account},'refresh','draining')`;
+        }
+        assert.equal((yield* observe()).reason, "blocked");
+        yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp()`;
+        assert.equal(yield* Effect.isFailure(observe()), true);
+      })
+    );
+  }
+);
+
+test("a timed out assessment cannot hold the scheduler or fault the writer", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* observe() {
+      const { events, signals, faults } = collectSignals();
+      let published = 0;
+      let calls = 0;
+      const runtime = {
+        isStopped: () => false,
+        fresh: () => true,
+        run: <A, E, R>(work: Effect.Effect<A, E, R>) => work,
+      };
+      const probe = yield* Effect.forkChild(
+        idleProbe(
+          runtime,
+          {
+            read: Effect.succeed([route]),
+            assess: () => {
+              calls += 1;
+              return calls === 1
+                ? Effect.never
+                : Effect.succeed({
+                    reason: "candidate" as const,
+                    until: 60_000,
+                  });
+            },
+          },
+          () => false,
+          { healthy: true },
+          new Set()
+        ).pipe(
+          Effect.provideService(WriterSignals, {
+            ...signals,
+            beginAvailability: () => () => {
+              published += 1;
+            },
+          })
+        ),
+        { startImmediately: true }
+      );
+      yield* TestClock.adjust(1001);
+      assert.deepEqual(events, ["scheduled_inventory_available"]);
+      assert.equal(published, 0);
+      yield* TestClock.setTime(35_001);
+      assert.equal(published, 1);
+      assert.deepEqual(faults, []);
+      yield* Fiber.interrupt(probe);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
