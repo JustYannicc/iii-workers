@@ -1,7 +1,5 @@
-// What the team Forecast panel draws: per provider, a verdict for current enrolment in the words
-// and chips of "Do we have enough accounts?", the accounts that enrolment needs, and the same for
-// the people the administrator asked to add. No figure derived from measured usage is drawn: the
-// model has no field for one, whatever the view carries.
+// The page shows verified counts or a weekly lower bound for each provider.
+// Raw usage and timing figures never enter the model.
 import type {
   ForecastProviderView,
   ForecastView,
@@ -9,7 +7,7 @@ import type {
 import { providerName } from "../format.ts";
 import type { LabVerdict } from "../pool/enough-verdict.ts";
 import { formatMoment } from "../pool/moments.ts";
-import { plural } from "../pool/summary-format.ts";
+import { formatCount, plural } from "../pool/summary-format.ts";
 
 export const enrollmentMessage = {
   empty: "No team members are enrolled yet.",
@@ -27,6 +25,7 @@ export interface ForecastRow {
   readonly accounts: string;
   readonly now: string;
   readonly added: string | null;
+  readonly review: boolean;
   readonly verdict: LabVerdict;
 }
 
@@ -51,6 +50,11 @@ const money = (value: number | null) =>
   value === null ? null : `${usd.format(value)} a month`;
 
 const needs = (row: ForecastProviderView) => {
+  if (row.quality === "review" && row.exactNotComputed === true) {
+    return row.minimumAccounts === undefined
+      ? "No weekly minimum available. The exact count was not computed."
+      : `Weekly limits alone require at least ${formatCount(row.minimumAccounts)} accounts in total. The exact count was not computed.`;
+  }
   if (row.quality !== "ready" || row.required === null) {
     return "Not sized yet";
   }
@@ -111,8 +115,14 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
       view.enrolled === null
         ? null
         : plural(view.enrolled, "person enrolled", "people enrolled"),
-    monthAdded: added === undefined ? null : money(added.monthEndUsd),
-    monthNow: now === undefined ? null : money(now.monthEndUsd),
+    monthAdded:
+      !added || added.providers.some((row) => row.exactNotComputed === true)
+        ? null
+        : money(added.monthEndUsd),
+    monthNow:
+      !now || now.providers.some((row) => row.exactNotComputed === true)
+        ? null
+        : money(now.monthEndUsd),
     rows: providers.map((row) => {
       const later = added?.providers.find(
         (entry) => entry.provider === row.provider
@@ -123,6 +133,9 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
         key: row.provider,
         name: providerName(row.provider),
         now: needs(row),
+        review:
+          (row.quality === "review" && row.exactNotComputed === true) ||
+          (later?.quality === "review" && later.exactNotComputed === true),
         verdict: forecastVerdict(row),
       };
     }),

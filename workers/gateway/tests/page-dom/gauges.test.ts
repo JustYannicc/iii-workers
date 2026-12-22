@@ -89,7 +89,20 @@ const mount = async (
     assert.ok(element, container.textContent ?? "");
     return element;
   };
-  return { click, reads, panel, container, button };
+  return { click, reads, panel, container, button, host };
+};
+
+const changeAddition = async (input: HTMLInputElement, value: number) => {
+  await act(async () => {
+    Reflect.set(
+      window.HTMLInputElement.prototype,
+      "value",
+      String(value),
+      input
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
 };
 
 for (const maxAdded of [8, 20, 35, 50] as const) {
@@ -107,23 +120,11 @@ for (const maxAdded of [8, 20, 35, 50] as const) {
     assert.ok(
       container.textContent?.includes(`up to ${maxAdded} additional people`)
     );
-    const change = async (value: number) => {
-      await act(async () => {
-        Reflect.set(
-          window.HTMLInputElement.prototype,
-          "value",
-          String(value),
-          input
-        );
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        await Promise.resolve();
-      });
-    };
-    await change(maxAdded + 1);
+    await changeAddition(input, maxAdded + 1);
     assert.equal(button("Plan").disabled, true);
     await click("Plan");
     assert.deepEqual(reads(), [teamGauges.id, teamForecast.id]);
-    await change(maxAdded);
+    await changeAddition(input, maxAdded);
     assert.equal(button("Plan").disabled, false);
     await click("Plan");
     assert.deepEqual(reads(), [
@@ -133,6 +134,89 @@ for (const maxAdded of [8, 20, 35, 50] as const) {
     ]);
   });
 }
+
+test("the forecast opts into minimums and explains the exact and weekly-only limits", async () => {
+  const review = {
+    provider: "codex",
+    paid: 3,
+    healthy: 3,
+    quality: "review",
+    reason: "No feasible account count was verified within the replay bound",
+    required: null,
+    additional: null,
+    monthlyUsd: null,
+    baseline: null,
+    demand: null,
+    weeklyGap: null,
+    peakGap: null,
+    bindingAt: null,
+    exactNotComputed: true,
+  } as const;
+  const { click, container, host, button } = await mount(
+    () => ({ providers: [estimate] }),
+    {
+      asOf: at,
+      enrolled: 5,
+      maxAdded: 50,
+      maxWithMinimum: 1000,
+      stages: [
+        {
+          headcount: 5,
+          monthEndUsd: null,
+          incrementalMonthlyUsd: null,
+          annualUsd: null,
+          providers: [{ ...review, minimumAccounts: 137 }],
+        },
+        {
+          headcount: 1005,
+          monthEndUsd: null,
+          incrementalMonthlyUsd: null,
+          annualUsd: null,
+          providers: [review],
+        },
+      ],
+    }
+  );
+  await click("Show forecast");
+
+  const forecast = container.querySelector('[data-gateway-team="forecast"]');
+  assert.ok(forecast);
+  const input = forecast.querySelector<HTMLInputElement>("input");
+  assert.ok(input);
+  assert.equal(input.placeholder, "1 to 1000");
+  assert.match(forecast.textContent ?? "", /Exact forecasts allow up to 50/u);
+  assert.match(forecast.textContent ?? "", /requests above 50 and up to 1000/u);
+  assert.match(
+    forecast.textContent ?? "",
+    /Exact placement and cost are not computed/u
+  );
+  assert.match(
+    forecast.textContent ?? "",
+    /Weekly limits alone require at least 137 accounts in total\. The exact count was not computed\./u
+  );
+  assert.match(
+    forecast.textContent ?? "",
+    /No weekly minimum available\. The exact count was not computed\./u
+  );
+  assert.match(forecast.textContent ?? "", /Review/u);
+  assert.doesNotMatch(forecast.textContent ?? "", /\$\d/u);
+
+  await changeAddition(input, 1001);
+  assert.equal(button("Plan").disabled, true);
+  await changeAddition(input, 1000);
+  assert.equal(button("Plan").disabled, false);
+  await click("Plan");
+  const forecastCalls = host.calls.filter(
+    ({ functionId }) => functionId === teamForecast.id
+  );
+  assert.deepEqual(
+    forecastCalls.map(({ payload }) => payload),
+    [
+      { minimumAccounts: true, singleAddition: true, teamSizes: [] },
+      { minimumAccounts: true, singleAddition: true, teamSizes: [1000] },
+    ]
+  );
+});
 
 test("Models reads gauges once, expires the needle in place and only starts the forecast on request", async () => {
   const { click, reads, panel, container } = await mount(() => ({

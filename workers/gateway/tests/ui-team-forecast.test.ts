@@ -132,6 +132,59 @@ test("the panel's model draws no figure derived from measured usage, whatever th
   );
 });
 
+test("an exact-not-computed review shows only its provider's weekly minimum", () => {
+  const current = {
+    ...provider("codex", "review", null, null),
+    exactNotComputed: true as const,
+    minimumAccounts: 137,
+  };
+  const added = {
+    ...provider("codex", "review", null, null),
+    exactNotComputed: true as const,
+  };
+  const [currentStage, addedStage] = view.stages;
+  assert.ok(currentStage);
+  assert.ok(addedStage);
+  const model = forecastModel({
+    ...view,
+    maxWithMinimum: 1000,
+    stages: [
+      { ...currentStage, providers: [current] },
+      { ...addedStage, providers: [added] },
+    ],
+  });
+  assert.deepEqual(
+    model.rows[0] && [
+      model.rows[0].now,
+      model.rows[0].added,
+      model.rows[0].review,
+    ],
+    [
+      "Weekly limits alone require at least 137 accounts in total. The exact count was not computed.",
+      "No weekly minimum available. The exact count was not computed.",
+      true,
+    ]
+  );
+  assert.equal(model.monthNow, null);
+  assert.equal(model.monthAdded, null);
+});
+
+test("learning evidence never draws an exact-not-computed minimum", () => {
+  const learning = {
+    ...provider("xai", "learning", null, null),
+    exactNotComputed: true as const,
+  };
+  const [currentStage] = view.stages;
+  assert.ok(currentStage);
+  const model = forecastModel({
+    ...view,
+    maxWithMinimum: 1000,
+    stages: [{ ...currentStage, providers: [learning] }],
+  });
+  assert.equal(model.rows[0]?.now, "Not sized yet");
+  assert.equal(model.rows[0]?.review, false);
+});
+
 test("a whole addition must fit the maximum returned by Watch", () => {
   assert.equal(addedPeople("8", 8), 8);
   assert.equal(addedPeople(" 20 ", 20), 20);
@@ -150,6 +203,7 @@ test("the shown table draws only the model, with the Enough section's chip", () 
   );
   assert.match(table, /from "\.\.\/pool\/enough-accounts-view\.tsx"/u);
   assert.match(table, /<Verdict verdict=\{row\.verdict\} \/>/u);
+  assert.match(table, /row\.review/u);
   assert.doesNotMatch(
     table,
     /panel\.value|baseline|demand|weeklyGap|peakGap|bindingAt|<progress|<meter/u
@@ -163,6 +217,9 @@ test("the panel's component reads the answer only through its model", () => {
   );
   assert.equal(panel.split("panel.value").length - 1, 1);
   assert.match(panel, /forecastModel\(view\)/u);
+  assert.match(panel, /view\?\.maxWithMinimum \?\? view\?\.maxAdded/u);
+  assert.match(panel, /Exact forecasts allow up to \{exactMaximum\}/u);
+  assert.match(panel, /Exact placement and cost are not computed/u);
   assert.doesNotMatch(
     panel,
     /baseline|demand|weeklyGap|peakGap|bindingAt|<progress|<meter/u
@@ -208,8 +265,8 @@ test("the panel asks for current enrolment alone, or with the people added", asy
   assert.deepEqual(
     [...none.host.calls, ...eight.host.calls].map((entry) => entry.payload),
     [
-      { singleAddition: true, teamSizes: [] },
-      { singleAddition: true, teamSizes: [8] },
+      { minimumAccounts: true, singleAddition: true, teamSizes: [] },
+      { minimumAccounts: true, singleAddition: true, teamSizes: [8] },
     ]
   );
 });

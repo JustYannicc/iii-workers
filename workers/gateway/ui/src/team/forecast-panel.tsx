@@ -14,7 +14,13 @@ import { addedPeople, forecastModel } from "./forecast-words.ts";
 import { forecastAdded, forecastFor, gauges } from "./panels-state.ts";
 
 // Plan waits while a read runs: Watch reads one forecast at a time, so a second would be busy.
-const AddPeople = ({ maximum }: { maximum: number | undefined }) => {
+const AddPeople = ({
+  exactMaximum,
+  maximum,
+}: {
+  exactMaximum: number | undefined;
+  maximum: number | undefined;
+}) => {
   const [added, setAdded] = useAtom(forecastAdded);
   const [text, setText] = useState(added === 0 ? "" : String(added));
   const people = maximum === undefined ? null : addedPeople(text, maximum);
@@ -41,7 +47,20 @@ const AddPeople = ({ maximum }: { maximum: number | undefined }) => {
       <Button disabled={people === null} size="sm" type="submit">
         Plan
       </Button>
-      {maximum !== undefined && (
+      {maximum !== undefined && exactMaximum !== undefined && (
+        <output>
+          Exact forecasts allow up to {exactMaximum} additional people.
+          {exactMaximum < maximum && (
+            <>
+              {" "}
+              For requests above {exactMaximum} and up to {maximum}, the answer
+              may include weekly minimums only. Exact placement and cost are not
+              computed.
+            </>
+          )}
+        </output>
+      )}
+      {maximum !== undefined && exactMaximum === undefined && (
         <output>
           For this pool, enter up to {maximum} additional people per forecast.
         </output>
@@ -72,7 +91,12 @@ const ForecastResults = () => {
   }
   const view = panel.kind === "shown" ? panel.value : null;
   const model = view ? forecastModel(view) : null;
-  const maximum = panel.kind === "failed" ? panel.maxAdded : view?.maxAdded;
+  const maximum =
+    panel.kind === "failed"
+      ? panel.maxAdded
+      : (view?.maxWithMinimum ?? view?.maxAdded);
+  const exactMaximum =
+    view?.maxWithMinimum === undefined ? undefined : view.maxAdded;
   if (model && model.enrollmentNotice !== null) {
     return (
       <>
@@ -91,7 +115,7 @@ const ForecastResults = () => {
   return (
     <>
       {model && model.learning !== null && <p>{model.learning}</p>}
-      <AddPeople maximum={maximum} />
+      <AddPeople exactMaximum={exactMaximum} maximum={maximum} />
       {panel.kind === "reading" && <p>Reading the forecast…</p>}
       {panel.kind === "failed" && panel.maxAdded === undefined && (
         <div role="alert">

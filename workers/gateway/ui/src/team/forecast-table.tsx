@@ -22,18 +22,40 @@ const Rows = ({ model }: { model: ForecastModel }) => (
       {model.rows.map((row, index) => (
         <li
           aria-labelledby={`forecast-provider-${row.key}`}
-          className={`${columns} pool-capacity-row ${index === 0 ? "" : "pool-rule-above"}`}
+          className={`pool-capacity-row ${index === 0 ? "" : "pool-rule-above"}`}
           key={row.key}
         >
-          <span className="pool-lab-title" id={`forecast-provider-${row.key}`}>
-            {row.name}
-          </span>
-          <span className="pool-lab-detail">{row.accounts}</span>
-          <span>{row.now}</span>
-          <span>{row.added ?? "—"}</span>
-          <div className="pool-phone-full">
-            <Verdict verdict={row.verdict} />
+          <div className={columns}>
+            <span
+              className="pool-lab-title"
+              id={`forecast-provider-${row.key}`}
+            >
+              {row.name}
+            </span>
+            <span className="pool-lab-detail">{row.accounts}</span>
+            <span>{row.review ? "—" : row.now}</span>
+            <span>{row.review ? "—" : (row.added ?? "—")}</span>
+            <div className="pool-phone-full">
+              {row.review ? (
+                <span className="pool-capacity-chip pool-chip-muted">
+                  <span aria-hidden="true" className="pool-chip-dot" />
+                  Review
+                </span>
+              ) : (
+                <Verdict verdict={row.verdict} />
+              )}
+            </div>
           </div>
+          {row.review && (
+            <div className="pool-quiet-body">
+              <p>Current enrolment · {row.now}</p>
+              {row.added !== null && (
+                <p>
+                  At {model.addedHeadcount} people · {row.added}
+                </p>
+              )}
+            </div>
+          )}
         </li>
       ))}
     </ul>
