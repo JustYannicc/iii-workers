@@ -14,7 +14,7 @@ import { forecastLive } from "./capacity-forecast.ts";
 import { claudeWeeksLive, latestClaudeReading } from "./claude-weeks-source.ts";
 import { deliveryService } from "./dispatch.ts";
 import { WatchUnavailable } from "./failure.ts";
-import { readForecastLimit } from "./forecast-size.ts";
+import { readForecastTier } from "./forecast-size.ts";
 import { monitorThread, gaugeThread, threadRead } from "./forecast-thread.ts";
 import type { SpawnForecast } from "./forecast-thread.ts";
 import { gaugesLive } from "./gauges.ts";
@@ -235,7 +235,7 @@ export const monitoring = (
                 threadRead(config.database, spawn),
                 undefined,
                 slot,
-                readForecastLimit
+                readForecastTier
               )
             )
           );

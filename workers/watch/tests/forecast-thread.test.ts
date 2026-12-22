@@ -39,7 +39,7 @@ test("only a forecast thread's data starts one", () => {
     {},
     { ...data, role: "events-recorder" },
     { ...data, teamSizes: ["8"] },
-    { ...data, admittedMax: "20" },
+    { ...data, admittedThrough: "68" },
   ]) {
     assert.ok(!isForecastData(other));
   }
@@ -68,16 +68,16 @@ test("through the worker's own entry, a failed read is WatchUnavailable with fix
   assert.equal(started.length, 1);
 });
 
-test("the admitted maximum accompanies the request into the planning thread", async () => {
+test("the admitted window cutoff accompanies the request into the planning thread", async () => {
   const started: ForecastData[] = [];
   const read = threadRead(unreachable, (request) => {
     started.push(request);
     throw new Error("Stop before connecting");
   });
   await Effect.runPromise(
-    Effect.flip(read({ teamSizes: [8], admittedMax: 20 }))
+    Effect.flip(read({ teamSizes: [8], admittedThrough: 68 }))
   );
-  assert.deepEqual(started, [{ ...data, admittedMax: 20 }]);
+  assert.deepEqual(started, [{ ...data, admittedThrough: 68 }]);
 });
 
 test("a thread that cannot start, or stops before answering, is WatchUnavailable", async () => {

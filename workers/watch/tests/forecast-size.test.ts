@@ -9,7 +9,7 @@ import { forecastLive } from "../src/capacity-forecast.ts";
 import type { ReadForecast } from "../src/capacity-forecast.ts";
 import { forecast } from "../src/contracts.ts";
 import { WatchUnavailable } from "../src/failure.ts";
-import { forecastLimit } from "../src/forecast-size.ts";
+import { forecastTier } from "../src/forecast-size.ts";
 import { readSlot } from "../src/read-slot.ts";
 
 const fixture = (windows: number, caller = "gateway") => {
@@ -20,12 +20,12 @@ const fixture = (windows: number, caller = "gateway") => {
     if (windows < 0) {
       return yield* new WatchUnavailable({ message: "Unreadable capture" });
     }
-    return forecastLimit(windows);
+    return forecastTier(windows);
   });
-  const read: ReadForecast<never> = ({ admittedMax }) =>
+  const read: ReadForecast<never> = ({ admittedThrough }) =>
     Effect.sync(() => {
       work.reads += 1;
-      assert.equal(admittedMax, forecastLimit(windows) ?? 1000);
+      assert.equal(admittedThrough, forecastTier(windows)?.windows ?? null);
       return { asOf: null, enrolled: null, stages: [] };
     });
   const layer = serve(forecastLive(read, undefined, slot, size)).pipe(

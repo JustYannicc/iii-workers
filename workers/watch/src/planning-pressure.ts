@@ -8,7 +8,7 @@ import type {
   PlanningReport,
 } from "health-contract/planning-status";
 
-import { forecastLimit } from "./forecast-size.ts";
+import { forecastTier } from "./forecast-size.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 
 export const planBudgetMs = 25_000;
@@ -45,7 +45,7 @@ interface Observation {
 }
 
 const needsTiming = (windows: number, proven: number) =>
-  windows > proven && forecastLimit(windows) === undefined;
+  windows > proven && forecastTier(windows) === undefined;
 
 const observation = (
   at: number,

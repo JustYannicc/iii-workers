@@ -50,7 +50,7 @@ const ThreadData = Schema.Union([
     database: Schema.String,
     stopping: Schema.optionalKey(StopFlag),
     teamSizes: Schema.Array(Schema.Int),
-    admittedMax: Schema.optionalKey(Schema.Int),
+    admittedThrough: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   }),
   Schema.Struct({
     role: Schema.Literal("watch-gauges"),
@@ -102,8 +102,8 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
       }
       return yield* readProject({
         teamSizes: data.teamSizes,
-        ...(data.admittedMax !== undefined && {
-          admittedMax: data.admittedMax,
+        ...(data.admittedThrough !== undefined && {
+          admittedThrough: data.admittedThrough,
         }),
       }).pipe(Effect.flatMap(published));
     }).pipe(
@@ -257,13 +257,13 @@ export const monitorThread =
 
 export const threadRead =
   (database: Redacted.Redacted, spawn: SpawnForecast): ReadForecast<never> =>
-  ({ teamSizes, admittedMax }) =>
+  ({ teamSizes, admittedThrough }) =>
     readOnThread(
       {
         role: ROLE,
         database: Redacted.value(database),
         teamSizes: [...teamSizes],
-        ...(admittedMax !== undefined && { admittedMax }),
+        ...(admittedThrough !== undefined && { admittedThrough }),
       },
       spawn,
       ForecastView

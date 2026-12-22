@@ -17,12 +17,17 @@ const sizes = [
   { windows: 94, cumulative: 8, single: 35 },
 ] as const;
 
-// The cumulative limit also identifies the tier checked again in the snapshot.
-export const forecastLimit = (windows: number) =>
-  sizes.find((size) => windows <= size.windows)?.cumulative;
+type Size = (typeof sizes)[number];
+export interface ForecastTier {
+  readonly windows: number;
+  readonly cumulative: Size["cumulative"];
+  readonly single: Size["single"];
+}
 
-export const singleLimit = (tier: ReturnType<typeof forecastLimit>) =>
-  sizes.find((size) => size.cumulative === tier)?.single ?? tier;
+export const forecastTier = (
+  windows: number,
+  tiers: readonly ForecastTier[] = sizes
+) => tiers.find((tier) => windows <= tier.windows);
 
 // A legacy capture pays storage cost per route. For sizing, apply the
 // writer's identity rule across models of the same provider account.
@@ -43,7 +48,7 @@ export const forecastWindows = (sample: typeof RecordedMinute.Type) => {
 const unavailable = () =>
   new WatchUnavailable({ message: "Forecast size unavailable" });
 
-export const forecastLimitAt = (now: number) =>
+export const forecastTierAt = (now: number) =>
   Effect.gen(function* latestSize() {
     const sql = yield* SqlClient.SqlClient;
     const names = yield* aliases;
@@ -57,7 +62,7 @@ export const forecastLimitAt = (now: number) =>
       FROM watch_readings WHERE at_ms <= ${now}
       ORDER BY at_ms DESC LIMIT 1`;
     if (!row) {
-      return forecastLimit(0);
+      return forecastTier(0);
     }
     const { at_ms, payload, proof } = row;
     if (payload === null || proof === null) {
@@ -65,13 +70,13 @@ export const forecastLimitAt = (now: number) =>
     }
     return yield* Effect.try({
       try: () =>
-        forecastLimit(
+        forecastTier(
           forecastWindows(verifyReading(names, { at_ms, payload, proof }))
         ),
       catch: unavailable,
     });
   }).pipe(privateSql, Effect.mapError(unavailable));
 
-export const readForecastLimit = Clock.currentTimeMillis.pipe(
-  Effect.flatMap(forecastLimitAt)
+export const readForecastTier = Clock.currentTimeMillis.pipe(
+  Effect.flatMap(forecastTierAt)
 );

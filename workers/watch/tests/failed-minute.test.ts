@@ -11,7 +11,7 @@ import { afterAll, onTestFinished, test } from "vitest";
 import { aliases, initializeHistory } from "../src/aliases.ts";
 import { encodeCapture } from "../src/capture-layout.ts";
 import { capture, captureUnavailable, readings } from "../src/collector.ts";
-import { readForecastLimit } from "../src/forecast-size.ts";
+import { readForecastTier } from "../src/forecast-size.ts";
 import { setup } from "../src/monitor.ts";
 import {
   plan,
@@ -227,21 +227,23 @@ test("a 68-window admission cannot project against a new 94-window snapshot", as
   // The first monitor tick persists the policy used by page reads.
   await check(15_000);
   const admittedAt = at(0) + 15_000;
-  const admittedMax = await run(timed(admittedAt, readForecastLimit));
-  assert.equal(admittedMax, 20);
+  const tier = await run(timed(admittedAt, readForecastTier));
+  const admittedThrough = tier?.windows;
+  assert.equal(admittedThrough, 68);
   const original = await run(
-    timed(admittedAt, readProject({ teamSizes: [20], admittedMax }))
+    timed(admittedAt, readProject({ teamSizes: [50], admittedThrough }))
   );
   assert.equal(original.asOf, at(0));
   await run(recordInventory(at(1), 94));
-  const current = await run(timed(at(1), readForecastLimit));
-  assert.equal(current, 8);
+  const latest = await run(timed(at(1), readForecastTier));
+  const current = latest?.windows;
+  assert.equal(current, 94);
   const failure = await run(
-    timed(at(1), Effect.flip(readProject({ teamSizes: [20], admittedMax })))
+    timed(at(1), Effect.flip(readProject({ teamSizes: [50], admittedThrough })))
   );
   assert.equal(failure._tag, "WatchUnavailable");
   const valid = await run(
-    timed(at(1), readProject({ teamSizes: [8], admittedMax: current }))
+    timed(at(1), readProject({ teamSizes: [35], admittedThrough: current }))
   );
   assert.equal(valid.asOf, at(1));
 });

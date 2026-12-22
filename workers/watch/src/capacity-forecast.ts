@@ -19,8 +19,7 @@ import type { Forecast } from "health-contract/forecast-view";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
 
 import type { WatchUnavailable } from "./failure.ts";
-import { singleLimit } from "./forecast-size.ts";
-import type { forecastLimit } from "./forecast-size.ts";
+import type { ForecastTier } from "./forecast-size.ts";
 import { readSlot } from "./read-slot.ts";
 import type { Projection } from "./report.ts";
 
@@ -40,7 +39,8 @@ const DEADLINE: Duration.Input = "20 seconds";
 
 export interface ForecastRequest {
   readonly teamSizes: readonly number[];
-  readonly admittedMax?: number;
+  // Window cutoff for the admitted tier. Null is above the last tier.
+  readonly admittedThrough?: number | null;
 }
 
 export type ReadForecast<R> = (
@@ -124,7 +124,7 @@ export const forecastLive = <R = never, Size = never>(
   read: ReadForecast<R> | undefined,
   deadline: Duration.Input = DEADLINE,
   slot = readSlot(),
-  size?: Effect.Effect<ReturnType<typeof forecastLimit>, WatchUnavailable, Size>
+  size?: Effect.Effect<ForecastTier | undefined, WatchUnavailable, Size>
 ) => {
   const once = (teamSizes: readonly number[], singleAddition = false) =>
     Effect.gen(function* readOnce() {
@@ -135,7 +135,9 @@ export const forecastLive = <R = never, Size = never>(
         ? yield* size.pipe(Effect.mapError(unavailable))
         : undefined;
       const maxAdded =
-        singleAddition && teamSizes.length <= 1 ? singleLimit(tier) : tier;
+        singleAddition && teamSizes.length <= 1
+          ? tier?.single
+          : tier?.cumulative;
       if (
         maxAdded !== undefined &&
         teamSizes.reduce((total, added) => total + added, 0) > maxAdded
@@ -150,7 +152,7 @@ export const forecastLive = <R = never, Size = never>(
         Effect.suspend(() =>
           read({
             teamSizes,
-            ...(size && { admittedMax: tier ?? maxStageSize }),
+            ...(size && { admittedThrough: tier?.windows ?? null }),
           })
         ).pipe(Effect.flatMap(published), Effect.mapError(unavailable)),
         new ForecastBusy({
