@@ -285,7 +285,11 @@ export interface SuiteRow {
   readonly id: string;
   readonly name: string;
   readonly takes: ServiceEntry["takes"];
-  readonly services: readonly { readonly id: string; readonly name: string }[];
+  readonly services: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly plansUrl?: string;
+  }[];
   readonly accounts: readonly AccountRow[];
   /**
    * Connects the first account, or another one: always a sign-in the page starts, never connect's
@@ -767,10 +771,12 @@ export const signInsOf = (
         connect: actionFor(first),
         id,
         name: first.suite_name,
-        services: sorted.map(({ id: service, name }) => ({
-          id: service,
-          name,
-        })),
+        services: sorted.map(({ id: service, name, connecting }) => {
+          const plansUrl = connecting?.plans_url;
+          return plansUrl === undefined
+            ? { id: service, name }
+            : { id: service, name, plansUrl };
+        }),
         takes: first.takes,
       };
       if (row.needsApp !== undefined) {

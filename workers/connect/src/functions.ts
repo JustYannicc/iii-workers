@@ -67,6 +67,7 @@ import {
   signInFailed,
 } from "./failures.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
+import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -485,6 +486,9 @@ const routed = (
   });
 };
 
+const limitLabel = (scope: string | undefined) =>
+  scope === undefined ? {} : { limit_scope: scope };
+
 /**
  * connect::request and connect::request-secret, one body: `secret` is the door it serves, and a
  * path the description's api.secret_answers selects goes through that door alone.
@@ -515,7 +519,8 @@ const requestBody = (
       return yield* requestRefused(refused);
     }
     const { discovered } = carried.api;
-    const { record, service } = yield* resolve(input);
+    const { record: account, service } = yield* resolve(input);
+    const record = yield* beginObservation(account);
     // A store a request names is one of the fixed list, checked before any token is read.
     const store =
       input.site === undefined || !isAmazon(service)
@@ -538,6 +543,12 @@ const requestBody = (
       discovered,
       store?.origin
     );
+    const scope = yield* observeAnswer(
+      record,
+      service.id,
+      response,
+      input.report_limits === true && !secret
+    );
     log.set({ connect: { status: response.status } });
     if (input.target !== undefined) {
       log.set({ connect: { target: input.target } });
@@ -552,6 +563,7 @@ const requestBody = (
     return {
       account: record.account,
       body: response.body,
+      ...limitLabel(scope),
       content_type: response.content_type,
       headers: response.headers,
       labels: record.labels ?? [],

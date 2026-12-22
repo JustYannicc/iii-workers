@@ -3,7 +3,11 @@
 // Schemas derived from these, and a service worker imports this file to call `connect::request`.
 import { constUndefined } from "effect/Function";
 import * as Schema from "effect/Schema";
-import { ConnectionDeclaration, defineFunction } from "iii-effect/contract";
+import {
+  ConnectionDeclaration,
+  defineFunction,
+  LimitReading,
+} from "iii-effect/contract";
 
 import { KeptSchema } from "./answer-kept.ts";
 import { SaidReason, SaidSpec } from "./said-spec.ts";
@@ -86,6 +90,15 @@ export const GetIt = Schema.Struct({
  * for comes from, that it cannot be connected yet and why, or the service whose row it belongs on.
  */
 export const Connecting = Schema.Struct({
+  plans_url: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isMaxLength(MOST_CONNECTING_TEXT),
+      Schema.isPattern(/^https:\/\/[a-z0-9.-]+(?:\/[a-zA-Z0-9._~/-]*)?$/u)
+    ).annotate({
+      description:
+        "Public HTTPS page for comparing plans, with no account details or query.",
+    })
+  ),
   app_from: Schema.optionalKey(
     GetIt.annotate({
       description:
@@ -1400,6 +1413,40 @@ export class ExactAccountRefused extends Schema.TaggedError<ExactAccountRefused>
   "ExactAccountRefused",
   {}
 ) {}
+
+export const listLimits = defineFunction({
+  callers: "app",
+  description:
+    "Recent rate refusals and cached service limits for the Connections page. All times are Unix milliseconds.",
+  id: "connect::limits",
+  input: Schema.Struct({}),
+  internal: true,
+  observable: false,
+  output: Schema.Struct({
+    accounts: Schema.Array(
+      Schema.Struct({
+        suite: ServiceId,
+        service: ServiceId,
+        account: AccountLabel,
+        refused_at: Schema.optionalKey(Schema.Int),
+        retry_at: Schema.optionalKey(Schema.Int),
+        readings: Schema.Array(LimitReading),
+      })
+    ),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
+export const limitsChanged = defineFunction({
+  description:
+    "Refresh cached limits on the Connections page. Carries no account or request data.",
+  id: "connect::limits::on-changed",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({}),
+  private: true,
+});
 
 export const listSiteIcons = defineFunction({
   callers: "app",
@@ -3919,6 +3966,12 @@ export const request = defineFunction({
   error: Schema.Union([...RequestFailure.members, NotOwner]),
   id: "connect::request",
   input: Schema.Struct({
+    report_limits: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Ask for an opaque cache label for a service worker reporting limits from this response.",
+      })
+    ),
     account: Schema.optionalKey(AccountLabel),
     accept: Schema.optionalKey(
       Schema.String.annotate({
@@ -4010,6 +4063,12 @@ export const request = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    limit_scope: Schema.optionalKey(
+      Schema.String.check(Schema.isUUID()).annotate({
+        description:
+          "A random label for this response. Connect discards it when the account signs in again or gets a new balance.",
+      })
+    ),
     account: AccountLabel.annotate({
       description: "The account the request was made as.",
     }),

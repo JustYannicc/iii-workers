@@ -197,7 +197,10 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     } else if (rest === "federation/credentials") {
       const role = url.searchParams.get("role_name") ?? "";
       stand.roleAsks.push(role);
-      if (role === "NotAssigned") {
+      if (role === "Throttled") {
+        response.setHeader("Retry-After", "90");
+        json(response, 429, { message: "Portal busy" });
+      } else if (role === "NotAssigned") {
         json(response, 403, { message: "No access" });
       } else {
         json(response, 200, {
@@ -221,6 +224,11 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
       headers,
       verified: verify(method, url, headers, body),
     };
+    if (url.pathname === "/throttled") {
+      response.setHeader("Retry-After", "90");
+      json(response, 429, { message: "Origin busy" });
+      return;
+    }
     if (url.pathname === "/refusal") {
       response.writeHead(200, { "content-type": headers.accept });
       response.end('{"error":"invalid_auth"}');
@@ -275,7 +283,11 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
         headers["x-amz-sso_bearer_token"] ?? "",
         response
       );
-    } else if (url.pathname === "/mcp" || url.pathname === "/refusal") {
+    } else if (
+      url.pathname === "/mcp" ||
+      url.pathname === "/refusal" ||
+      url.pathname === "/throttled"
+    ) {
       signedOrigin(url, request.method ?? "GET", headers, body, response);
     } else {
       json(response, 404, { message: "not here" });

@@ -50,6 +50,8 @@ import {
 import { IdentityCenter } from "./identity-center.ts";
 import type { RoleKeys } from "./identity-center.ts";
 import { namedInputs } from "./inputs.ts";
+import { observeRefusal, rateLimitObserver } from "./limits.ts";
+import type { RateLimitObserver } from "./limits.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
@@ -164,10 +166,17 @@ export const rolesLive: Layer.Layer<
       service: Service,
       token: Redacted.Redacted,
       accountId: string,
-      role: string
+      role: string,
+      onRateLimit: RateLimitObserver
     ) {
       return yield* center
-        .role({ accountId, portal: service.api.base_url, role, token })
+        .role({
+          accountId,
+          portal: service.api.base_url,
+          role,
+          token,
+          onRateLimit,
+        })
         .pipe(
           // The portal's failure is connect's own (identity-center.ts), in its words.
           Effect.mapError((failure) =>
@@ -214,10 +223,11 @@ export const rolesLive: Layer.Layer<
         held.delete(name);
         // A refused token is renewed once, as for any request; refused again, the sign-in is gone.
         const token = yield* credentials.token(service, record);
-        let answer = yield* ask(service, token, accountId, role);
+        const onRateLimit = yield* rateLimitObserver(record, service.id);
+        let answer = yield* ask(service, token, accountId, role, onRateLimit);
         if (answer._tag === "Refused" && answer.status === 401) {
           const renewed = yield* credentials.token(service, record, token);
-          answer = yield* ask(service, renewed, accountId, role);
+          answer = yield* ask(service, renewed, accountId, role, onRateLimit);
         }
         if (answer._tag === "Refused" && answer.status === 401) {
           const reason = say("signed.renewed-refused", {
@@ -355,6 +365,11 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
       undefined,
       client.execute(outgoing)
     );
+    const returned = passedOn(service, response.headers, secrets);
+    yield* observeRefusal(record, service.id, {
+      status: response.status,
+      headers: returned,
+    });
     const type = contentTypeOf(response.headers["content-type"]);
     const bytes = scrubAll(
       yield* readCapped(response, most, tooLarge),
@@ -376,7 +391,7 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
           ? (read.rewritten ?? bytes).toString("base64")
           : read.body,
       content_type: type,
-      headers: passedOn(service, response.headers, secrets),
+      headers: returned,
       status: statusOf(
         service,
         read.judged,

@@ -8,6 +8,7 @@ export {
   connectionsContract,
   Need,
 } from "./connections-contract.ts";
+export { LimitReading, limitsContract } from "./limits-contract.ts";
 export type {
   AnySpec,
   Callers,

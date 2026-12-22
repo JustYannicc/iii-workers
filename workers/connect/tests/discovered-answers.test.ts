@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -11,6 +12,7 @@ import { services } from "../src/accounts.ts";
 import type { Kept } from "../src/answer-kept.ts";
 import type { Discovered, Service, Withheld } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
+import { listLimitsLive } from "../src/limits.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
@@ -220,6 +222,36 @@ const reachedNobody = (exit: Exit.Exit<unknown, unknown>, value: string) => {
 const listReads = (stand: { readonly seen: readonly { what: string }[] }) =>
   stand.seen.filter(({ what }) => what.startsWith("GET /api/v2/resources"))
     .length;
+
+test("a rate refusal while listing targets reaches the account before discovery fails", async () => {
+  const { run, signIn } = await signedIn();
+  const exit = await run(
+    Effect.gen(function* refusedList() {
+      yield* signIn;
+      const failed = yield* devicesList.pipe(
+        Effect.provideService(FetchHttpClient.Fetch, async (input) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input)
+          );
+          assert.equal(url.pathname, "/api/v2/resources");
+          await Promise.resolve();
+          return Response.json(
+            {},
+            { status: 429, headers: { "Retry-After": "90" } }
+          );
+        }),
+        Effect.flip
+      );
+      assert.equal(failed._tag, "ServiceUnavailable");
+      return yield* listLimitsLive.handler({});
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [entry] = exit.value.accounts;
+  assert.ok(entry?.refused_at !== undefined);
+  assert.equal(entry.account, "home");
+  assert.equal(entry.retry_at, entry.refused_at + 90_000);
+});
 
 test("a server added inside the cache window has its token blanked: its answer makes connect read the list again", async () => {
   const { run, signIn, stand } = await signedIn();
@@ -882,6 +914,41 @@ test("a declaration as Plex makes keeps every field the worker reads of plex.tv,
     user: { uuid: "plex-person-1" },
   });
 });
+
+test.each([true, false])(
+  "the account keeps the retry date before discovery filters the answer (declared %s)",
+  async (declared) => {
+    const { run, signIn, stand } = await signedIn(
+      [],
+      [],
+      declared ? DISCOVERED.answers : []
+    );
+    const retry = new Date(Date.now() + 120_000).toUTCString();
+    stand.olderStatus = 429;
+    Object.assign(stand.olderHeaders, { "retry-after": retry });
+    stand.olderBody = JSON.stringify({ message: ADDED_TOKEN });
+    const exit = await run(
+      Effect.gen(function* filteredRefusal() {
+        yield* signIn;
+        if (declared) {
+          const answer = yield* devicesList;
+          assert.equal(answer.status, 429);
+          assert.deepEqual(answer.headers, {});
+          assert.equal(answer.body, null);
+        } else {
+          const failure = yield* Effect.flip(devicesList);
+          assert.equal(failure._tag, "ServiceUnavailable");
+        }
+        return yield* listLimitsLive.handler({});
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    reachedNobody(exit, ADDED_TOKEN);
+    const [entry] = exit.value.accounts;
+    assert.equal(entry?.retry_at, Date.parse(retry));
+    assert.equal(entry?.account, "home");
+  }
+);
 
 test("a refusal whose body is not what was declared comes back as its status and counts", async () => {
   const { run, signIn, stand } = await signedIn();

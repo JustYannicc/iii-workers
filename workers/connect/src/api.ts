@@ -26,6 +26,8 @@ import {
 } from "./failures.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs } from "./inputs.ts";
+import { rateLimitObserver } from "./limits.ts";
+import type { RateLimitObserver } from "./limits.ts";
 import { allowsMediaOrigin, atMediaOrigin } from "./media.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
@@ -1217,7 +1219,8 @@ export const send = Effect.fn("connect.send")(function* send(
    * How the answer is judged (statusOf), on the body as it was read, JSON whatever its content
    * type: "request" for a caller, "identity-check" for Connect, "confirmation" for HTTP status alone.
    */
-  from: "request" | "identity-check" | "confirmation" = "request"
+  from: "request" | "identity-check" | "confirmation" = "request",
+  onRateLimit?: RateLimitObserver
 ) {
   const secrets = [token];
   const client = yield* HttpClient.HttpClient;
@@ -1265,6 +1268,10 @@ export const send = Effect.fn("connect.send")(function* send(
     if (from !== "request" && !direct) {
       return yield* untrustedAnswer(service);
     }
+    const headers = passedOn(service, response.headers, secrets, filled);
+    if (response.status === 429 && onRateLimit !== undefined) {
+      yield* onRateLimit(headers["retry-after"]);
+    }
     const type = contentTypeOf(response.headers["content-type"]);
     // A size the service announces is refused before anything is read.
     const announced = Number(response.headers["content-length"] ?? Number.NaN);
@@ -1304,7 +1311,7 @@ export const send = Effect.fn("connect.send")(function* send(
           ? (read.rewritten ?? bytes).toString("base64")
           : read.body,
       content_type: type,
-      headers: passedOn(service, response.headers, secrets, filled),
+      headers,
       // Only a direct answer, which a redirect never is, speaks for the credential.
       credentialed: direct,
       ...evidence,
@@ -1430,6 +1437,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   // refusal of this key. Where the service has an identity endpoint, only that endpoint refusing
   // the very same credential confirms it; a healthy or unreadable answer there leaves the account
   // as it was and hands the caller the original refusal.
+  const onRateLimit = yield* rateLimitObserver(record, service.id);
   const attempt = Effect.fnUntraced(function* attempt(used: Redacted.Redacted) {
     const response = yield* send(
       target,
@@ -1438,7 +1446,8 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       secrets,
       following,
       destination,
-      from
+      from,
+      onRateLimit
     );
     const keyRefused = response.keyCheck === "refused";
     const tokenRefused = response.status === 401 && response.credentialed;
@@ -1476,7 +1485,8 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       undefined,
       undefined,
       destination,
-      service.identity?.from === "id_token" ? "confirmation" : "identity-check"
+      service.identity?.from === "id_token" ? "confirmation" : "identity-check",
+      onRateLimit
     ).pipe(Effect.option);
     const confirmed = Option.isSome(check) && check.value.status === 401;
     return {

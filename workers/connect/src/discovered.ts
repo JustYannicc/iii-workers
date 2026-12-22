@@ -37,6 +37,7 @@ import {
   unavailable as serviceUnavailable,
 } from "./failures.ts";
 import { namedInputs } from "./inputs.ts";
+import { observeRefusal, rateLimitObserver } from "./limits.ts";
 import { kindSaid, nameOf, say, statusSaid } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
@@ -128,6 +129,7 @@ export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
 const readItems = Effect.fnUntraced(function* readItems(
   service: Service,
   discovered: Discovered,
+  record: AccountRecord,
   token: Redacted.Redacted
 ) {
   const client = yield* HttpClient.HttpClient;
@@ -168,6 +170,7 @@ const readItems = Effect.fnUntraced(function* readItems(
     return "refused" as const;
   }
   if (response.status < 200 || response.status >= 300) {
+    yield* observeRefusal(record, service.id, response);
     return yield* unavailable(statusSaid(response.status));
   }
   const bytes = yield* readCapped(
@@ -235,12 +238,12 @@ export const readList = Effect.fn("connect.readList")(function* readList(
         };
       }
       const token = yield* credentials.token(service, record);
-      const first = yield* readItems(service, discovered, token);
+      const first = yield* readItems(service, discovered, record, token);
       if (first !== "refused") {
         return { items: yield* discovery.keep(key, first, forced), token };
       }
       const renewed = yield* credentials.token(service, record, token);
-      const second = yield* readItems(service, discovered, renewed);
+      const second = yield* readItems(service, discovered, record, renewed);
       if (second !== "refused") {
         return {
           items: yield* discovery.keep(key, second, forced),
@@ -334,6 +337,7 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
     const discovery = yield* Discovery;
     const key = discoveryKey(service, record);
 
+    const onRateLimit = yield* rateLimitObserver(record, service.id);
     const fresh = readList(service, discovered, record);
 
     const attempt = (items: readonly Item[], accountToken: Redacted.Redacted) =>
@@ -375,7 +379,9 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
             request,
             [accountToken, ...others],
             false,
-            "listed"
+            "listed",
+            "request",
+            onRateLimit
           ).pipe(
             // send's own failure, in connect's words.
             Effect.catchTag("ServiceUnavailable", (failure) =>

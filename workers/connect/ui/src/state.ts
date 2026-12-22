@@ -34,6 +34,8 @@ import {
   addClient,
   listClients,
   listConnections,
+  limitsChanged,
+  listLimits,
   keeperSettingsChanged,
   stepsWorkersChanged,
   listSiteIcons,
@@ -131,6 +133,16 @@ import type {
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState, Waiting } from "./waiting.ts";
 import { webBlock } from "./web-readiness.ts";
+
+const onReturn = consoleRuntime.atom(changes([]));
+export const serviceLimits = query(
+  listLimits,
+  (get) => {
+    get(onReturn);
+    return {};
+  },
+  [limitsChanged, accountChanged]
+);
 
 export const siteIcons = query(listSiteIcons, {}, [
   registerService,

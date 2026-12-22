@@ -189,6 +189,9 @@ export const answers =
       case "connect::accounts::list": {
         return { accounts: listed.accounts };
       }
+      case "connect::limits": {
+        return { accounts: [] };
+      }
       case "connect::site-icons::list": {
         return { icons: [] };
       }

@@ -3,16 +3,21 @@ import { Button } from "console-blocks/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "console-blocks/ui/dropdown-menu";
+import { useAtomRefresh } from "iii-effect-ui/react";
 import { Ellipsis, ExternalLink } from "lucide-react";
 import { useContext } from "react";
 
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
+import { AccountLimits } from "./limits.tsx";
 import { accountAt, EXTRAS } from "./look.ts";
+import { serviceLimits } from "./state.ts";
 import type { Action, AccountRow, SuiteRow } from "./suites.ts";
 
 export const AccountOptions = ({
@@ -31,9 +36,16 @@ export const AccountOptions = ({
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
 }) => {
   const readiness = useContext(ReadinessContext);
+  const refreshLimits = useAtomRefresh(serviceLimits);
   const named = accountAt(suite, row);
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) {
+          refreshLimits();
+        }
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button
@@ -46,6 +58,11 @@ export const AccountOptions = ({
         <Ellipsis aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="max-w-72 whitespace-normal">
+            <AccountLimits opened row={row} suite={suite} />
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
         {reconnect !== undefined && (
           <DropdownMenuItem
             onClick={() => {

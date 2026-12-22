@@ -520,6 +520,16 @@ test("a function marked refuses whose handler still sends fails", () => {
   assert.match(problems[1] ?? "", /reaches out: call\(/u);
 });
 
+test("a refusing handler cannot send a request that reports limits", () => {
+  const problems = onBehalfProblems(
+    [refusing],
+    handler(
+      "    return yield* service.sendForLimits({ method: 'POST', path: '/orders' });"
+    )
+  );
+  assert.match(problems.join("\n"), /reaches out: a backend request/u);
+});
+
 test("a refusing function is served only by refusing(), every handler of it", () => {
   const [problem, ...rest] = onBehalfProblems(
     [refusing],

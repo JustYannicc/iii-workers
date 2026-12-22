@@ -39,6 +39,8 @@ rules:
   # For whoever runs the engine: where each service it declared stands. It names the workers they
   # belong to, which an agent has no need of.
   - "!connect::declared::status"
+  - "!connect::limits"
+  - "!connect::limits::on-changed"
   # Only the Connections page reads the icons. Connect announces a change and cron refreshes them.
   - "!connect::site-icons::list"
   - "!connect::site-icons::on-changed"
