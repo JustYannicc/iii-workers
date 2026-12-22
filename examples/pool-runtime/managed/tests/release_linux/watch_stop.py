@@ -165,8 +165,10 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, phas
     node_trust(host, ca)
     revision = 1 if phase == "before" else 2
     approval = json.loads((work / "approved.json").read_bytes())[revision - 1]
-    release, images, restart = install(work, host, approval, revision, 1)
-    assert restart
+    installed = install(work, host, approval, revision, 1)
+    assert installed.restart
+    release = installed.directory
+    images = installed.images
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in images}))
     with database.provision(host, release, ca) as (dsn, cluster), routes.issuer(host, ca, dsn):

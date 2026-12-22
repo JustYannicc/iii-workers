@@ -29,37 +29,7 @@ import sampling
 import trace_checks
 import volume_refusal
 from build import run
-
-
-def install(work, host, approval, revision, step):
-    print("Installing verified release", revision, "from", approval["commit"], "in fresh host directory", step)
-    archive = host / f"copy-{step}.tar.gz"
-    shutil.copyfile(work / f"release-{revision}.tar.gz", archive)
-    digest = run("sha256sum", archive).split()[0]
-    assert digest == approval["sha256"]
-    release = host / f"unpacked-{step}"
-    release.mkdir(mode=0o700)
-    run("tar", "-xzf", archive, "--no-same-owner", "-C", release)
-    assert run("node", "--version", cwd=release) == "v26.15.0"
-    manifest = json.loads((release / "release.json").read_bytes())
-    assert manifest["stage"] == approval["stage"] and manifest["runtime"] == approval["runtime"]
-    images = manifest["images"]
-    assert set(images) == {*observe.IDENTITIES, "gateway"}
-    for role, ref in images.items():
-        assert re.fullmatch(re.escape(build.PREFIX + "/" + role) + "@sha256:[0-9a-f]{64}", ref)
-    run(sys.executable, "-IBS", "managed/installed.py", "pull", cwd=release)
-    for name, ref in images.items():
-        row, = json.loads(run("docker", "image", "inspect", ref))
-        assert ref in row["RepoDigests"] and (row["Os"], row["Architecture"]) == ("linux", "arm64")
-        print("Pinned", name, ref.split("@")[1])
-    restart = observe.declared_feature(
-        revision, "restart", manifest, "automaticWriterRestart", True, commit=approval["commit"])
-    observe.declared_feature(
-        revision, "managed socket status producer", manifest, "managedSocketStatusProducer", 1,
-        commit=approval["commit"])
-    traces_off = observe.declared_feature(
-        revision, "engine trace policy", manifest, "engineTracePolicy", "off-v1", commit=approval["commit"])
-    return release, images, restart, traces_off
+from installation import install
 
 
 def wait_ready(child, task, log):
@@ -123,9 +93,12 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
             assert result == expected_result and not (task / "ready").exists()
 
 
-def generation(host, release, images, task, revision, previous, check, cluster, *,
-               phase, declared, baseline=None, predecessor=None, restart=False, check_stop=False,
+def generation(host, installed, task, revision, previous, check, cluster, *,
+               phase, baseline=None, predecessor=None, restart=False, check_stop=False,
                previous_run_sequence=None):
+    release = installed.directory
+    images = installed.images
+    declared = installed.traces_off
     replace_writer = restart and phase == "upgrade"
     held_on_start = restart and phase == "rollback"
     before = renewals.counts(cluster)
@@ -279,59 +252,60 @@ def exercise(work, host, tasks, *, with_restarts):
     ca = work / "ca"
     node_trust(host, ca)
     approved = json.loads((work / "approved.json").read_bytes())
-    release, first, original_restart, first_off = install(work, host, approved[0], 1, 1)
+    first = install(work, host, approved[0], 1, 1)
     front_check.boot((work / "front-image").read_text())
-    binds.check_missing_source(host, release, first)
-    fixtures.reject_newline(host, first["proxy"])
+    binds.check_missing_source(host, first.directory, first.images)
+    fixtures.reject_newline(host, first.images["proxy"])
     (host / "limits.json").write_text(json.dumps(
-        {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
-    with database.provision(host, release, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
+        {name: {"cpus": 2, "memoryMiB": 2048} for name in first.images}))
+    with database.provision(host, first.directory, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
         print("Packaged database init passed with restricted PostgreSQL 18 logins")
         fixtures.prepare(host, ca)
-        check_private_ca(host, release, tasks)
+        check_private_ca(host, first.directory, tasks)
         inputs = host / "inputs"
-        result = run("node", "commands/outbox.mjs", cwd=release, env={
+        result = run("node", "commands/outbox.mjs", cwd=first.directory, env={
             "PATH": os.environ["PATH"], "POOL_DATABASE_URL_FILE": str(inputs / "writer.dsn"),
             "ACCESS_CONFIG_FILE": str(inputs / "access.json")})
         assert "Both logins reach public.events_admin_outbox." in result
         print("Packaged two-login outbox check passed")
         token, run_sequence = generation(
-            host, release, first, tasks / "initial", 1, 0, check, cluster,
-            phase="initial", declared=first_off, check_stop=with_restarts and original_restart,
+            host, first, tasks / "initial", 1, 0, check, cluster,
+            phase="initial", check_stop=with_restarts and first.restart,
         )
         print("Enabling sampling from the same unpacked release with a fresh task")
         token, run_sequence = generation(
-            host, release, first, tasks / "enabled", 1, token, check, cluster,
-            phase="enabled", declared=first_off, check_stop=with_restarts and original_restart, previous_run_sequence=run_sequence,
+            host, first, tasks / "enabled", 1, token, check, cluster,
+            phase="enabled", check_stop=with_restarts and first.restart, previous_run_sequence=run_sequence,
         )
         baseline = trace_checks.archive(host)
-        assert (baseline is None) == first_off
-        replacement, second, _, second_off = install(work, host, approved[1], 2, 2)
-        assert all(second[role] != ref for role, ref in first.items())
-        front_check.exercise(host, tasks, replacement, (work / "front-image").read_text(), second["gateway"])
+        assert (baseline is None) == first.traces_off
+        second = install(work, host, approved[1], 2, 2)
+        assert all(second.images[role] != ref for role, ref in first.images.items())
+        front_check.exercise(host, tasks, second.directory, (work / "front-image").read_text(), second.images["gateway"])
         upgraded = tasks / "replacement"
         token, run_sequence = generation(
-            host, replacement, second, upgraded, 2, token, check, cluster,
-            phase="upgrade", declared=second_off, baseline=baseline, predecessor=approved[0],
+            host, second, upgraded, 2, token, check, cluster,
+            phase="upgrade", baseline=baseline, predecessor=approved[0],
             restart=with_restarts, check_stop=with_restarts, previous_run_sequence=run_sequence,
         )
         with replacements.retained(upgraded, run_sequence, cluster) if with_restarts else nullcontext():
-            rollback, previous, restart, rollback_off = install(work, host, approved[0], 1, 3)
-            assert previous == first and restart == original_restart and rollback_off == first_off
+            rollback = install(work, host, approved[0], 1, 3)
+            assert rollback.images == first.images and rollback.restart == first.restart
+            assert rollback.traces_off == first.traces_off
             token, run_sequence = generation(
-                host, rollback, previous, tasks / "rollback", 1, token, check, cluster,
-                phase="rollback", declared=rollback_off, baseline=baseline,
-                restart=with_restarts, check_stop=with_restarts and restart,
+                host, rollback, tasks / "rollback", 1, token, check, cluster,
+                phase="rollback", baseline=baseline,
+                restart=with_restarts, check_stop=with_restarts and rollback.restart,
                 previous_run_sequence=run_sequence,
             )
-        refused = writer_identity_refusal(host, replacement, tasks, run_sequence)
+        refused = writer_identity_refusal(host, second.directory, tasks, run_sequence)
         # The synthetic startup refusal was verified above with no surviving task.
-        run(sys.executable, "-IBS", "managed/host_control.py", "--acknowledge-stopped", refused, cwd=replacement)
-        volume_refusal.exercise(host, replacement, rollback, second["watch"], tasks / "held-volume",
-                                cluster, supervise, wait_ready)
+        run(sys.executable, "-IBS", "managed/host_control.py", "--acknowledge-stopped", refused, cwd=second.directory)
+        volume_refusal.exercise(host, second.directory, rollback.directory, second.images["watch"],
+                                tasks / "held-volume", cluster, supervise, wait_ready)
 
 
-def exercise_grace(work, host, tasks):
+def isolate_grace():
     # This process is in its own private mount namespace. The first host's
     # block must still be present outside it after this exercise returns.
     control = Path("/var/lib/managed-pool")
@@ -341,10 +315,16 @@ def exercise_grace(work, host, tasks):
     assert isolated.is_dir() and not list(isolated.iterdir())
     run("mount", "--bind", isolated, control)
     assert control.samefile(isolated) and not list(control.iterdir())
+
+
+def exercise_grace(work, host, tasks):
+    isolate_grace()
     ca = work / "ca"
     node_trust(host, ca)
     approval = json.loads((work / "approved.json").read_bytes())[1]
-    release, images, _, declared = install(work, host, approval, 2, 1)
+    candidate = install(work, host, approval, 2, 1)
+    release = candidate.directory
+    images = candidate.images
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in images}))
     task = tasks / "grace"
@@ -358,7 +338,8 @@ def exercise_grace(work, host, tasks):
             with grace.writer_process(writer) as exited:
                 grace.pause(cluster, project, writer, child, log, timing, task, token, exited=exited, expire=False)
                 check(project, images)
-                trace_checks.verify(project, cluster, host, host_observer.HostObserver(release), declared=declared)
+                trace_checks.verify(project, cluster, host, host_observer.HostObserver(release),
+                                    declared=candidate.traces_off)
                 database.compete(task)
                 reason = grace.pause(cluster, project, writer, child, log, timing, task, token, exited=exited, expire=True)
                 assert child.wait(timeout=270) == 1
@@ -380,21 +361,41 @@ def exercise_grace(work, host, tasks):
         print("The wrapper stop vetoed replacement without spending a launch")
 
 
+HOST_MODES = {
+    "--build": "--host",
+    "--build-with-grace": "--host",
+    "--build-with-restarts": "--host-restarts",
+    "--build-with-gateway": "--host-gateway",
+    **{f"--build-watch-{phase}-{code}": f"--host-watch-{phase}-{code}"
+       for phase in ("before", "after") for code in (81, 82)},
+}
+
+
+def exercise_host(mode, work, host, tasks):
+    if mode == "--grace":
+        exercise_grace(work, host, tasks)
+    elif mode.startswith("--host-watch-"):
+        import watch_stop
+        phase, code = mode.split("-")[-2:]
+        watch_stop.exercise(work, host, tasks, install, node_trust,
+                            supervise, wait_ready, phase, int(code))
+    elif mode == "--host-gateway":
+        import gateway
+        gateway.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
+    else:
+        assert mode in ("--host", "--host-restarts")
+        exercise(work, host, tasks, with_restarts=mode == "--host-restarts")
+
+
 def main():
     if not (__debug__ and sys.platform == "linux" and platform.machine() == "aarch64"
             and os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"):
         sys.exit("Requires a disposable GitHub-hosted Linux ARM64 runner")
     os.umask(0o077)
-    modes = ("--build", "--build-with-grace", "--build-with-restarts", "--build-with-gateway")
-    watch_modes = {f"--build-watch-{phase}-{code}": f"--host-watch-{phase}-{code}"
-                   for phase in ("before", "after") for code in (81, 82)}
-    if len(sys.argv) == 4 and sys.argv[1] in (*modes, *watch_modes) and os.geteuid() != 0:
+    if len(sys.argv) == 4 and sys.argv[1] in HOST_MODES and os.geteuid() != 0:
         started = time.monotonic()
-        host_mode = "--host-restarts" if sys.argv[1] == "--build-with-restarts" else "--host"
-        if sys.argv[1] == "--build-with-gateway":
-            host_mode = "--host-gateway"
-        host_mode = watch_modes.get(sys.argv[1], host_mode)
+        host_mode = HOST_MODES[sys.argv[1]]
         pins = build.revisions(*sys.argv[2:])
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder).resolve()
@@ -422,22 +423,11 @@ def main():
             assert json.loads((Path(isolated) / "control.json").read_bytes())["state"] == "blocked"
             assert control.read_bytes() == original
             print("Both independent hosts remain blocked")
-    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] in ("--host", "--host-restarts", "--host-gateway", *watch_modes.values()))
+    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] in HOST_MODES.values())
                                 or (len(sys.argv) == 4 and sys.argv[1] == "--grace")):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
             assert run("stat", "-f", "-c", "%T", tmp) == "tmpfs"
-            if sys.argv[1] == "--grace":
-                exercise_grace(Path(sys.argv[2]), Path(root), Path(tmp))
-            elif sys.argv[1] in watch_modes.values():
-                import watch_stop
-                phase, code = sys.argv[1].split("-")[-2:]
-                watch_stop.exercise(Path(sys.argv[2]), Path(root), Path(tmp), install, node_trust,
-                                    supervise, wait_ready, phase, int(code))
-            elif sys.argv[1] == "--host-gateway":
-                import gateway
-                gateway.exercise(Path(sys.argv[2]), Path(root), Path(tmp), install, node_trust, supervise, wait_ready)
-            else:
-                exercise(Path(sys.argv[2]), Path(root), Path(tmp), with_restarts=sys.argv[1] == "--host-restarts")
+            exercise_host(sys.argv[1], Path(sys.argv[2]), Path(root), Path(tmp))
     else:
         sys.exit("Run as the unprivileged builder with --build EARLIER_SHA LATER_SHA")
 

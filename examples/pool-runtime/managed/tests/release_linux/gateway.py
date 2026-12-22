@@ -54,13 +54,15 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
     ca = work / "ca"
     node_trust(host, ca)
     one, two = json.loads((work / "approved.json").read_bytes())
-    original, first, _, _ = install(work, host, one, 1, 1)
-    earlier = declared(original, one, 1)
-    candidate, images, _, _ = install(work, host, two, 2, 2)
-    assert declared(candidate, two, 2)
+    original = install(work, host, one, 1, 1)
+    first = original.images
+    earlier = declared(original.directory, one, 1)
+    candidate = install(work, host, two, 2, 2)
+    images = candidate.images
+    assert declared(candidate.directory, two, 2)
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
-    with database.provision(host, original, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
+    with database.provision(host, original.directory, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
         fixtures.prepare(host, ca)
         with runtime.manager(host, images) as (engine, target, reads):
             empty = host / "empty"
@@ -70,10 +72,10 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                 runtime.unavailable()
                 print("Gateway started first, live with no writer and no handover")
             initial = tasks / "initial"
-            with supervise(host, original, initial, "--snapshot-only") as (child, log):
+            with supervise(host, original.directory, initial, "--snapshot-only") as (child, log):
                 project, previous = wait_ready(child, initial, log)
                 writer = observe.verify(project, first, initial, 1, host / "engine", False)
-                sampling.bootstrap(host, original, project, initial, writer)
+                sampling.bootstrap(host, original.directory, project, initial, writer)
                 check(project, first, directory_only=True)
                 if earlier:
                     target.write_text(runtime.engine_id(project))
@@ -81,7 +83,7 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                         runtime.wait_ready(True)
                         assert runtime.request("/access/v1/device/start", b"{}", gateway_cases.headers())[0] == 200
             upgrade = tasks / "upgrade"
-            with supervise(host, candidate, upgrade, "--sampling-inputs", previous=one) as (child, log):
+            with supervise(host, candidate.directory, upgrade, "--sampling-inputs", previous=one) as (child, log):
                 project, token = wait_ready(child, upgrade, log)
                 assert token > previous
                 writer = observe.verify(project, images, upgrade, 2, host / "engine", True)
@@ -94,27 +96,27 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                     with observe_case(failures, "direct CLI"):
                         sampling.observations(writer, "complete")
                         gateway_cases.direct_login(host, cluster)
-                sample(candidate, upgrade, now())
+                sample(candidate.directory, upgrade, now())
                 with observe_case(failures, "writer exchanges"), gateway_cases.instrumented(images, project) as wire:
                     gateway_cases.controls(host, wire, cluster, lambda name: observe_case(failures, name))
                 with observe_case(failures, "CLI failures"), gateway_cases.instrumented(images, project) as wire:
                     gateway_cases.failures(host, wire)
-                sample(candidate, upgrade, now())
+                sample(candidate.directory, upgrade, now())
                 with observe_case(failures, "status and panels"):
                     runtime.direct(images, project, engine, target)
                 check(project, images)
                 database.compete(upgrade)
                 assert child.poll() is None and int((upgrade / "ready").read_text()) == token
                 print("Gateway stopped, same generation still serves direct identity and administrator peers")
-            rollback, previous_images, _, _ = install(work, host, one, 1, 3)
-            assert previous_images == first and declared(rollback, one, 1) == earlier
+            rollback = install(work, host, one, 1, 3)
+            assert rollback.images == first and declared(rollback.directory, one, 1) == earlier
             task = tasks / "rollback"
-            with supervise(host, rollback, task, "--sampling-inputs") as (child, log):
+            with supervise(host, rollback.directory, task, "--sampling-inputs") as (child, log):
                 project, rolled = wait_ready(child, task, log)
                 assert rolled > token
                 observe.verify(project, first, task, 1, host / "engine", True)
                 check(project, first)
-                sample(rollback, task, now())
+                sample(rollback.directory, task, now())
                 print("Earlier archive served socket peers and sampled after rollback")
     if failures:
         print("Incomplete Gateway exercises", ", ".join(failures))
