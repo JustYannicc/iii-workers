@@ -48,6 +48,7 @@ import { serveSite, SESSION_COOKIE } from "./testing/scripted-site.ts";
 import type { Pages, SiteRequest } from "./testing/scripted-site.ts";
 import { fakeSecrets } from "./testing/secrets.ts";
 import { forgetTokens } from "./tokens.ts";
+import { discardLive } from "./unconfirmed-functions.ts";
 
 export { signInResultsLayer } from "./sign-in-results.ts";
 export type { Answer, Pages, SiteRequest } from "./testing/scripted-site.ts";
@@ -192,6 +193,7 @@ export const withWebSessions = async (
     continueSignInLive,
     checkLive,
     forgetLive,
+    discardLive,
     changedLive,
     discoverLive,
     discoveriesLive

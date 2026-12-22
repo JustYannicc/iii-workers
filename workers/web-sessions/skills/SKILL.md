@@ -14,7 +14,7 @@ The site's owner can start a one-use hand-over when a bridge needs cookies from 
 
 ## When to Use
 
-- A service worker failed with `NeedsPerson`: read its `why` and `fix`, and tell the person what to do. For `account_not_found`, ask the person to add the account on Connect’s page. For `sign_in_incomplete`, ask them to sign in again and press Continue. If the button is gone, tell them to press Continue beside the account in Connections. For `check_refused`, give the HTTP `check_status` if present and try later. For `sign_in_unavailable`, ask the server operator for help if another attempt fails.
+- A service worker failed with `NeedsPerson`: read its `why` and `fix`, and tell the person what to do. For `account_not_found`, ask the person to add the account on Connect’s page. For `sign_in_incomplete`, ask them to sign in again and press Continue. If the button is gone, tell them to press Continue beside the account in Connections. For `check_refused`, give the HTTP `check_status` if present and try later. For `sign_in_unavailable`, ask the server operator for help if another attempt fails. For `not_confirmed`, the sign-in is kept: the person presses Check again beside the account in Connections and need not sign in again.
 - A write came back with `stopped: "preview"`: show the person the preview the service worker returns, and let them approve it before the service worker runs it again.
 - A service worker failed with `NotAsAgreed`: the page no longer shows what the person approved (another price, another item); show them the new preview, never run it again unchanged.
 - A service worker failed with `MaybeDone`: the step that commits had acted when the run stopped, so the order or message may exist. Read it back (the service worker's list of orders or sent items) before anything else; never run the write again blind.
@@ -73,8 +73,9 @@ The site's owner can start a one-use hand-over when a bridge needs cookies from 
 - `web-sessions::accounts::list` — for Connect and service workers: accounts with their state (`connected`, `needs_person` with `why`, `signing_in`) and each site's `origins`; never a session.
 - `web-sessions::accounts::sign-in` — for Connect and service workers: sign an account in, from the vault when a login reference is given, else in a private tab the person finishes in iii's Browser app. Tell them to press Continue on the banner or beside the account in Connections. `origin` picks which of the site's origins it is for.
 - `web-sessions::accounts::can-sign-in` — for Connect: whether a sign-in to a site can start now; when not, `why` (`unknown_site`, `route_unavailable`, `browser_unavailable`), a reason in words, and for a route that is not available a `route_state` code and the `route`'s name.
-- `web-sessions::accounts::continue` — for Connect: presses Continue on the account's waiting sign-in tab, as its banner does; `continued: false` when none waits.
-- `web-sessions::accounts::check` — for Connect and service workers: open the site as the account to see whether it is still signed in; renews the saved session.
+- `web-sessions::accounts::continue` — for Connect: presses Continue on the account's waiting sign-in tab, as its banner does; `continued: false` when none waits, with `checking: true` while the sign-in still goes on.
+- `web-sessions::accounts::check` — for Connect and service workers: open the site as the account to see whether it is still signed in; renews the saved session. On a `not_confirmed` account it checks the kept sign-in, once a minute at most.
+- `web-sessions::accounts::discard` — for Connect: drop the sign-in kept as `not_confirmed`; the account's own session stays, and is checked on the site.
 - `web-sessions::accounts::forget` — for Connect and service workers: forget an account's saved session.
 - `web-sessions::discover` — for Connect and service workers: open a site for the person in iii's Browser app and record which endpoints its pages call, to write a site's description.
 - `web-sessions::discoveries::get` — for Connect and service workers: the endpoints the last discovery saw, as method, host and path pattern.

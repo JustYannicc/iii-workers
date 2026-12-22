@@ -293,11 +293,12 @@ test("Continue pressed without signing in leaves the account needing its person,
 });
 
 for (const [feedRedirect, why] of [
-  ["/uas/login", "signed_out"],
+  // The page it lands on shows no sign-in form, so the sign-in is kept to check again.
+  ["/uas/login", "not_confirmed"],
   ["/checkpoint/challenge/abc", "confirm_identity"],
   ["/security/challenge", "confirm_identity"],
   ["/consent/", "consent"],
-  ["/unrecognized", "unexpected_redirect"],
+  ["/unrecognized", "not_confirmed"],
 ] as const) {
   test(`a feed redirect to ${feedRedirect} explains what stopped sign-in`, async ({
     onTestFinished,
@@ -310,14 +311,13 @@ for (const [feedRedirect, why] of [
   });
 }
 
-test("an unavailable feed does not say the member signed out", async ({
+test("an unavailable feed keeps the sign-in instead of saying the member signed out", async ({
   onTestFinished,
 }) => {
   const other = await startStandIn({ feedUnavailable: true });
   onTestFinished(other.close);
   const account = await signedInByPerson(true, other.origin);
-  assert.equal(account?.why, "check_refused");
-  assert.equal(account.check_status, 503);
+  assert.equal(account?.why, "not_confirmed");
 });
 
 for (const feedFetch of [302, 403, 429, 999, 0]) {
@@ -363,11 +363,11 @@ for (const [feedPage, why] of [
   });
 }
 
-test("a browser failure after submitting the form reports a server problem without the error text", async () => {
+test("a browser failure after submitting the form keeps the sign-in without the error text", async () => {
   const account = await signedInByPerson(true, site.origin, {
     brokenBrowser: true,
   });
-  assert.equal(account?.why, "sign_in_unavailable");
+  assert.equal(account?.why, "not_confirmed");
   assert.doesNotMatch(JSON.stringify(account), /private browser failure/u);
 });
 

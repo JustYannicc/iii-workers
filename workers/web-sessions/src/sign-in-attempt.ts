@@ -3,7 +3,6 @@
 import { Effect, Option } from "effect";
 
 import { now } from "./account-of.ts";
-import { withSessionLock } from "./accounts.ts";
 import { NotAllowed } from "./contracts.ts";
 import type { Login, Site } from "./contracts.ts";
 import { loginAllowed, releaseUnused } from "./logins.ts";
@@ -15,6 +14,7 @@ import {
 } from "./records.ts";
 import type { Account } from "./records.ts";
 import { noteAccount } from "./registry.ts";
+import { withSessionLock } from "./session-lock.ts";
 import { FIX } from "./session.ts";
 import { retireWait } from "./sign-in-ready.ts";
 import { Sessions } from "./store.ts";

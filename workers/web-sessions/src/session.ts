@@ -94,6 +94,8 @@ export const FIX: Record<Why, string> = {
     "The site refused the sign-in check. Wait and try again later.",
   sign_in_unavailable:
     "This server could not check or save the sign-in. Try again, and ask the operator for help if it keeps happening.",
+  not_confirmed:
+    "The sign-in is kept but could not be confirmed. Check the account again with web-sessions::accounts::check, or sign in again.",
   sign_in_failed:
     "the sign-in did not leave the account signed in: sign in again with web-sessions::accounts::sign-in, and finish it in iii's Browser app (without a login, to type it yourself)",
   signed_out:

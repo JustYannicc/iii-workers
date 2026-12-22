@@ -31,6 +31,7 @@ import { settings } from "./settings.ts";
 import { canSignInLive, continueSignInLive } from "./sign-in-ready.ts";
 import { signInResultsLayer } from "./sign-in-results.ts";
 import { siteHostsLive } from "./site-hosts.ts";
+import { discardLive } from "./unconfirmed-functions.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -54,6 +55,7 @@ runMain(
       continueSignInLive,
       checkLive,
       forgetLive,
+      discardLive,
       changedLive,
       discoverLive,
       discoveriesLive,

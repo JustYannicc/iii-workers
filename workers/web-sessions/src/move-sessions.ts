@@ -10,7 +10,7 @@ import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import { GUEST } from "./account-of.ts";
 import { webSession } from "./connect-contracts.ts";
-import { EMPTY } from "./connect-store.ts";
+import { movedInto } from "./connect-store.ts";
 import { listAccounts } from "./records.ts";
 import { compareAndSet } from "./registry.ts";
 import { secretDelete, sessionName } from "./store.ts";
@@ -49,12 +49,13 @@ const moveOne = (site: string, account: string) =>
     if (Option.isNone(theirs)) {
       return false;
     }
-    if (theirs.value === EMPTY) {
+    const value = movedInto(theirs.value, ours.value);
+    if (Option.isSome(value)) {
       const { swapped } = yield* call(compareAndSet, {
         consumers: place.consumers,
-        expected: EMPTY,
+        expected: theirs.value,
         name: place.secret.replace(/^secret:\/\//iu, ""),
-        value: ours.value,
+        value: value.value,
       });
       if (!swapped) {
         return false;

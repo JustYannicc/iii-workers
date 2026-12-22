@@ -9,14 +9,14 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { canSignIn, continueSignIn } from "./account-contracts.ts";
 import { siteFor } from "./account-of.ts";
-import { withSessionLock } from "./accounts.ts";
 import type { BrowserFailed } from "./browser.ts";
 import type { UnknownSite } from "./contracts.ts";
 import { browserAnswers, tabRoute } from "./gate.ts";
 import { atOrigin } from "./origin.ts";
 import { isManager } from "./owners.ts";
-import { findAccount, stillCurrent } from "./records.ts";
+import { activeSignIn, findAccount, stillCurrent } from "./records.ts";
 import type { Account } from "./records.ts";
+import { withSessionLock } from "./session-lock.ts";
 
 // A tab may open after a later call has already started or even finished.
 // Look up Continue by the persisted attempt, never by tab opening order.
@@ -140,15 +140,19 @@ export const continueSignInLive = implement(
       const log = yield* EvlogLogger;
       log.set({ web: { account, site: id } });
       yield* siteFor(id, "account");
-      const continued = yield* Effect.gen(function* press() {
+      const answer = yield* Effect.gen(function* press() {
         const rec = yield* findAccount(id, account);
         const attempt = Option.getOrUndefined(rec)?.attempt;
         const tab = attempt === undefined ? undefined : waiting.get(attempt);
-        return tab === undefined
-          ? false
-          : yield* tab.confirm.pipe(Effect.orElseSucceed(() => false));
+        const continued =
+          tab !== undefined &&
+          (yield* tab.confirm.pipe(Effect.orElseSucceed(() => false)));
+        // Pressed already, or not open yet: the sign-in goes on without this press.
+        return !continued && Option.exists(rec, activeSignIn)
+          ? { checking: true, continued }
+          : { continued };
       }).pipe(withSessionLock(id, account));
-      log.set({ web: { continued } });
-      return { continued };
+      log.set({ web: answer });
+      return answer;
     })
 );

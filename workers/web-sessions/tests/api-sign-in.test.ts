@@ -50,6 +50,7 @@ const memberApp = async (
   answer: (request: SiteRequest) => Answer = () => ({ json: profile })
 ) => {
   let firstVisit = true;
+  let presses = 0;
   return await withWebSessions(
     asvz,
     {
@@ -72,7 +73,14 @@ const memberApp = async (
         return answer(request);
       },
     },
-    { accounts: [], person: async () => await Promise.resolve(true) }
+    {
+      accounts: [],
+      // Pressed once. Asked again, the person gives up.
+      person: async () => {
+        presses += 1;
+        return await Promise.resolve(presses === 1);
+      },
+    }
   );
 };
 
@@ -195,7 +203,7 @@ test("a refused member read keeps the credential out of failures and events", as
   );
 });
 
-test("ASVZ Continue and the profile read both report signed_out without the member token", async ({
+test("ASVZ without the member token keeps nothing, and a profile read reports signed_out", async ({
   onTestFinished,
 }) => {
   const h = await memberApp(false);
@@ -203,15 +211,17 @@ test("ASVZ Continue and the profile read both report signed_out without the memb
   const finished = await h.run(byHand);
   assert.ok(finished._tag === "Success");
   assert.equal(finished.success.current?.state, "needs_person");
-  assert.equal(finished.success.current.why, "signed_out");
-  assert.equal(h.seen.filter((r) => r.path === member).length, 1);
+  assert.equal(finished.success.current.why, "sign_in_incomplete");
+  // Once for each time the wait ended: after Continue, and when the person gave up.
+  const checks = h.seen.filter((r) => r.path === member).length;
+  assert.equal(checks, 2);
   // Give the read a session without the token so it reaches the site independently.
   await h.connect(account);
   const read = await h.run(readProfile);
   assert.ok(read._tag === "Failure");
   assert.equal(read.failure._tag, "NeedsPerson");
   assert.equal(read.failure.why, "signed_out");
-  assert.ok(h.seen.filter((r) => r.path === member).length > 1);
+  assert.ok(h.seen.filter((r) => r.path === member).length > checks);
 });
 
 test("ASVZ never follows a profile redirect, even on the member origin", async ({
@@ -221,21 +231,20 @@ test("ASVZ never follows a profile redirect, even on the member origin", async (
   onTestFinished(h.close);
   const finished = await h.run(byHand);
   assert.ok(finished._tag === "Success");
-  assert.equal(finished.success.current?.why, "signed_out");
+  assert.equal(finished.success.current?.why, "not_confirmed");
   assert.ok(!h.seen.some((r) => r.path === "/tn"));
   await assertPrivate(h, finished.success);
 });
 
 for (const status of [429, 503]) {
-  test(`ASVZ reports a refused authenticated check with its ${status} status`, async ({
+  test(`ASVZ keeps the sign-in when its check is refused with ${status}`, async ({
     onTestFinished,
   }) => {
     const h = await memberApp(true, () => ({ json: { error: token }, status }));
     onTestFinished(h.close);
     const finished = await h.run(byHand);
     assert.ok(finished._tag === "Success");
-    assert.equal(finished.success.current?.why, "check_refused");
-    assert.equal(finished.success.current.check_status, status);
+    assert.equal(finished.success.current?.why, "not_confirmed");
     await assertPrivate(h, finished.success);
   });
 }

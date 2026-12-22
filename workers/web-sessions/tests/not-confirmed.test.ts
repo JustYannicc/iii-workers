@@ -1,0 +1,558 @@
+// A person pressed Continue and the site's check gave no yes: what is kept, what is a real no, and
+// when the person is asked to press again.
+import assert from "node:assert/strict";
+
+import { Effect, Predicate, Tracer } from "effect";
+import { call } from "iii-effect";
+import { test } from "vitest";
+
+import { BrowserFailed } from "../src/browser.ts";
+import type { Tab } from "../src/browser.ts";
+import {
+  check,
+  continueSignIn,
+  CONTRACT,
+  json,
+  listAccounts,
+  register,
+  run,
+  signIn,
+} from "../src/contracts.ts";
+import { fakeBrowser } from "../src/testing/fake-browser.ts";
+import { harness, until } from "./harness.ts";
+import { app, key, shop, SHOWS, who, world } from "./unconfirmed-world.ts";
+
+test("a check that finds neither sign keeps the whole sign-in and connects nothing", async () => {
+  const w = world();
+  const result = await w.h.run(
+    Effect.gen(function* keep() {
+      yield* w.registered;
+      return yield* w.signedInOnce();
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { account, started } = result.success;
+  assert.equal(account?.state, "needs_person");
+  assert.equal(account.why, "not_confirmed");
+  assert.deepEqual(account.sign_ins, [
+    { id: started.sign_in_id, state: "needs_person", why: "not_confirmed" },
+  ]);
+  assert.equal(w.h.kept.size, 0);
+  const kept = w.h.unconfirmed.get(key);
+  assert.equal(kept?.session.cookies[0]?.value, "first");
+  assert.equal(kept.session.storage[app]?.token, "token-first");
+  assert.deepEqual(kept.session.hosts, [app, app]);
+});
+
+for (const [shows, why] of [
+  ["form", "signed_out"],
+  ["visitor", "signed_out"],
+  ["captcha", "captcha"],
+  ["code", "second_factor"],
+  ["identity", "confirm_identity"],
+] as const) {
+  test(`a page showing ${shows} is a real no and nothing is kept`, async () => {
+    const w = world();
+    w.site.shows = SHOWS[shows];
+    const result = await w.h.run(
+      Effect.gen(function* refuse() {
+        yield* w.registered;
+        return yield* w.signedInOnce();
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.account?.why, why);
+    assert.equal(w.h.unconfirmed.size, 0);
+  });
+}
+
+for (const [what, answer] of [
+  ["refuses the check", () => new Response("No", { status: 403 })],
+  [
+    "answers the check with nothing useful",
+    () => new Response("", { status: 304 }),
+  ],
+  ["sends the check somewhere else", () => Response.redirect(`${app}/hello`)],
+] as const) {
+  test(`a site that ${what} leaves the sign-in kept`, async () => {
+    const browser = fakeBrowser({
+      send: async (url) =>
+        await Promise.resolve(
+          url.pathname === "/member" ? answer() : new Response("Welcome")
+        ),
+    });
+    browser.person = async () => await Promise.resolve(true);
+    const h = harness({ browser });
+    const result = await h.run(
+      Effect.gen(function* unsure() {
+        yield* call(register, {
+          ...shop,
+          apis: [],
+          pages: ["/member"],
+          signed_in: { endpoint: "/member" },
+        });
+        yield* call(signIn, who);
+        return yield* until(
+          "the check",
+          call(listAccounts, {}),
+          (out) => out.accounts[0]?.state === "needs_person"
+        );
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.accounts[0]?.why, "not_confirmed");
+    assert.equal(h.unconfirmed.size, 1);
+  });
+}
+
+for (const [what, after, lost] of [
+  ["", "Welcome", false],
+  [", though the page then shows a visitor", SHOWS.visitor, false],
+  [", though the tab's answer to that was lost", SHOWS.visitor, true],
+] as const) {
+  test(`the token the check took out of the tab is still in what is kept${what}`, async () => {
+    const w = world();
+    let home = "Welcome";
+    // The app writes its token once, as the person signs in, and never again.
+    const browser = fakeBrowser({
+      send: async (url) => {
+        await Promise.resolve();
+        if (url.pathname === "/member") {
+          home = after;
+          return Response.json({}, { status: 401 });
+        }
+        return new Response(
+          url.pathname === "/login"
+            ? '<script>localStorage.setItem("token", "the-persons")</script>'
+            : home
+        );
+      },
+    });
+    browser.person = async (tab) => {
+      const { removeCheckStorage } = tab;
+      if (lost) {
+        Object.assign(tab, {
+          removeCheckStorage: (
+            ...given: Parameters<Tab["removeCheckStorage"]>
+          ) =>
+            removeCheckStorage(...given).pipe(
+              // The app draws itself again without its key.
+              Effect.andThen(tab.go(`${app}/`)),
+              Effect.andThen(
+                Effect.fail(new BrowserFailed({ reason: "no answer" }))
+              )
+            ),
+        });
+      }
+      return await Promise.resolve(true);
+    };
+    const h = harness({ browser, settings: { pace_ms: 0 }, testClock: true });
+    const result = await h.run(
+      Effect.gen(function* takenAway() {
+        yield* call(register, {
+          ...shop,
+          contract: CONTRACT,
+          pages: [],
+          signed_in: { endpoint: "/member", signed_out: ".visitor" },
+        });
+        yield* call(signIn, who);
+        return yield* w.wait(
+          "the check",
+          call(listAccounts, {}),
+          (out) => out.accounts[0]?.state === "needs_person"
+        );
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.accounts[0]?.why, "not_confirmed");
+    assert.equal(
+      h.unconfirmed.get(key)?.session.storage[app]?.token,
+      "the-persons"
+    );
+  });
+}
+
+test("a key the site refused is never what is kept once the app has a new one", async () => {
+  const w = world();
+  let home = "Welcome";
+  let accepted = false;
+  let asked = 0;
+  const browser = fakeBrowser({
+    // The app leaves as it is read, until the person presses Continue again.
+    beforeStorage: (area) =>
+      accepted && asked === 1 && area === "session"
+        ? "https://elsewhere.example.com/"
+        : undefined,
+    send: async (url, init) => {
+      await Promise.resolve();
+      if (url.pathname === "/member") {
+        accepted = new Headers(init.headers).get("authorization") === "new";
+        home = '<script>localStorage.setItem("token", "new")</script>';
+        return Response.json({}, { status: accepted ? 200 : 401 });
+      }
+      return new Response(
+        url.pathname === "/login"
+          ? '<script>localStorage.setItem("token", "refused")</script>'
+          : home
+      );
+    },
+  });
+  browser.person = async () => {
+    asked += 1;
+    return await Promise.resolve(true);
+  };
+  const h = harness({ browser, settings: { pace_ms: 0 }, testClock: true });
+  const result = await h.run(
+    Effect.gen(function* newKey() {
+      yield* call(register, {
+        ...shop,
+        contract: CONTRACT,
+        pages: [],
+        signed_in: { endpoint: "/member", signed_out: ".visitor" },
+      });
+      yield* call(signIn, who);
+      return yield* w.wait(
+        "the sign-in to end",
+        call(listAccounts, {}),
+        (out) => out.accounts[0]?.state !== "signing_in"
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(h.unconfirmed.size, 0);
+  assert.equal(result.success.accounts[0]?.state, "connected");
+  assert.equal(h.kept.get(key)?.storage[app]?.token, "new");
+  assert.equal(asked, 2);
+});
+
+test("a page that was not ready is asked about again, and the second Continue connects", async () => {
+  const w = world();
+  w.site.ready = false;
+  const result = await w.h.run(
+    Effect.gen(function* twice() {
+      yield* w.registered;
+      yield* w.passing("the tab", call(signIn, who));
+      yield* w.press(1);
+      yield* w.askedTimes(2);
+      const between = yield* w.row;
+      assert.equal(w.h.unconfirmed.size, 0);
+      w.site.ready = true;
+      w.site.shows = SHOWS.member;
+      yield* w.press(2);
+      return { after: yield* w.settled, between };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.between?.state, "signing_in");
+  assert.equal(
+    w.asked[1],
+    "The page wasn't ready yet. Wait until it has loaded, then press Continue."
+  );
+  assert.equal(result.success.after?.state, "connected");
+  assert.equal(w.h.kept.get(key)?.storage[app]?.token, "token-first");
+});
+
+test("a page that never gets ready ends at the first time limit with nothing saved", async () => {
+  const w = world(2);
+  w.site.ready = false;
+  const result = await w.h.run(
+    Effect.gen(function* never() {
+      yield* w.registered;
+      yield* w.passing("the tab", call(signIn, who));
+      yield* w.askedTimes(1);
+      const start = yield* w.time;
+      // Pressing again and again buys no more time.
+      const pressing = yield* Effect.forkChild(
+        Effect.gen(function* insist() {
+          for (let n = 1; ; n += 1) {
+            yield* w.wait(
+              "half a minute",
+              w.time,
+              (now) => now >= start + n * 30_000
+            );
+            yield* w.press(n);
+          }
+        })
+      );
+      const account = yield* w.settled;
+      const elapsed = (yield* w.time) - start;
+      pressing.interruptUnsafe();
+      return { account, elapsed };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { account, elapsed } = result.success;
+  assert.equal(account?.why, "sign_in_incomplete");
+  assert.ok(elapsed > 118_000 && elapsed < 135_000, String(elapsed));
+  assert.ok(w.asked.length > 2);
+  assert.equal(w.h.kept.size + w.h.unconfirmed.size, 0);
+});
+
+test("a sign-in that only reached the site's login host is asked about again, never kept", async () => {
+  const w = world();
+  const loginHost = "https://login.example.com";
+  const words: string[] = [];
+  const browser = fakeBrowser({
+    send: async (url) =>
+      await Promise.resolve(
+        url.origin === app
+          ? Response.redirect(`${loginHost}/wait`)
+          : new Response("One moment")
+      ),
+  });
+  browser.person = async (_tab, asked) => {
+    words.push(asked);
+    return await Promise.resolve(words.length === 1);
+  };
+  const h = harness({ browser, settings: { pace_ms: 0 }, testClock: true });
+  const result = await h.run(
+    Effect.gen(function* halfway() {
+      yield* call(register, { ...shop, apis: [], origins: [app, loginHost] });
+      yield* w.passing("the tab", call(signIn, who));
+      return yield* w.settled;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success?.why, "sign_in_incomplete");
+  assert.equal(words.length, 2);
+  assert.equal(h.unconfirmed.size, 0);
+});
+
+test("a newer sign-in replaces one waiting for its second Continue, and the row keeps signing in", async () => {
+  const w = world();
+  w.site.ready = false;
+  const result = await w.h.run(
+    Effect.gen(function* replace() {
+      yield* w.registered;
+      const first = yield* w.passing("the first tab", call(signIn, who));
+      yield* w.press(1);
+      yield* w.askedTimes(2);
+      const second = yield* w.passing("the second tab", call(signIn, who));
+      yield* w.askedTimes(3);
+      yield* w.wait(
+        "the first tab to close",
+        Effect.sync(() => w.h.browser.opened.open),
+        (open) => open === 1
+      );
+      const during = yield* w.row;
+      w.site.ready = true;
+      yield* w.press(3);
+      return { after: yield* w.settled, during, first, second };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { after, during, first, second } = result.success;
+  assert.equal(during?.state, "signing_in");
+  assert.equal(during.active_sign_in, second.sign_in_id);
+  assert.deepEqual(after?.sign_ins, [
+    {
+      id: first.sign_in_id,
+      state: "needs_person",
+      why: "sign_in_incomplete",
+    },
+    { id: second.sign_in_id, state: "needs_person", why: "not_confirmed" },
+  ]);
+});
+
+test("a sign-in replaced while its check runs keeps nothing", async () => {
+  const w = world();
+  const checking = Promise.withResolvers<true>();
+  const answer = Promise.withResolvers<true>();
+  w.hooks.onAccount = async () => {
+    checking.resolve(true);
+    await answer.promise;
+  };
+  const result = await w.h.run(
+    Effect.gen(function* replace() {
+      yield* w.registered;
+      yield* w.passing("the first tab", call(signIn, who));
+      yield* w.press(1);
+      yield* w.wait(
+        "the first check",
+        Effect.sync(() => w.sent.some(({ path }) => path === "/account")),
+        Boolean
+      );
+      yield* Effect.promise(async () => await checking.promise);
+      yield* w.passing("the second tab", call(signIn, who));
+      yield* w.askedTimes(2);
+      answer.resolve(true);
+      yield* w.wait(
+        "the first tab to close",
+        Effect.sync(() => w.h.browser.opened.open),
+        (open) => open === 1
+      );
+      return yield* w.row;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success?.state, "signing_in");
+  assert.equal(w.h.unconfirmed.size, 0);
+});
+
+test("a Reconnect that is not confirmed leaves the account on its old session", async () => {
+  const w = world();
+  w.site.shows = SHOWS.member;
+  const result = await w.h.run(
+    Effect.gen(function* reconnect() {
+      yield* w.registered;
+      yield* w.signedInOnce();
+      const old = structuredClone(w.h.kept.get(key));
+      w.site.sid = "second";
+      w.site.shows = SHOWS.unsure;
+      const { account, started } = yield* w.signedInOnce(true);
+      assert.deepEqual(w.h.kept.get(key), old);
+      assert.equal(
+        w.h.unconfirmed.get(key)?.session.cookies[0]?.value,
+        "second"
+      );
+      w.site.shows = SHOWS.member;
+      w.sent.length = 0;
+      yield* w.passing(
+        "a json call",
+        call(json, { ...who, method: "GET", path: "/api/cart" })
+      );
+      yield* w.passing(
+        "a run",
+        call(run, {
+          ...who,
+          intent: "read",
+          steps: [{ do: "go", path: "/account" }],
+        })
+      );
+      const checked = yield* w.passing("a check", call(check, who));
+      return { account, checked, started };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { account, checked, started } = result.success;
+  assert.equal(account?.state, "connected");
+  assert.deepEqual(account.sign_ins?.at(-1), {
+    id: started.sign_in_id,
+    state: "needs_person",
+    why: "not_confirmed",
+  });
+  assert.equal(checked.state, "connected");
+  assert.ok(w.sent.length > 2);
+  assert.ok(w.sent.every(({ cookie }) => !cookie.includes("second")));
+  // The kept one is still there for later.
+  assert.equal(w.h.unconfirmed.size, 1);
+});
+
+test("no call of a service worker opens a sign-in that is not confirmed", async () => {
+  const w = world();
+  const result = await w.h.run(
+    Effect.gen(function* refuse() {
+      yield* w.registered;
+      yield* w.signedInOnce();
+      w.site.shows = SHOWS.member;
+      w.sent.length = 0;
+      const tabs = w.h.browser.opened.count;
+      const failures = [
+        yield* w.passing(
+          "a json call",
+          Effect.flip(call(json, { ...who, method: "GET", path: "/api/cart" }))
+        ),
+        yield* w.passing(
+          "a run",
+          Effect.flip(
+            call(run, {
+              ...who,
+              intent: "read",
+              steps: [{ do: "go", path: "/account" }],
+            })
+          )
+        ),
+      ];
+      return { failures, opened: w.h.browser.opened.count - tabs };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  for (const failure of result.success.failures) {
+    assert.ok(failure._tag === "NeedsPerson");
+    assert.equal(failure.why, "not_confirmed");
+  }
+  assert.equal(result.success.opened, 0);
+  assert.deepEqual(w.sent, []);
+});
+
+test("Continue pressed again during the check says it is checking, and after it that nothing waits", async () => {
+  const checking = Promise.withResolvers<true>();
+  const answer = Promise.withResolvers<true>();
+  const browser = fakeBrowser({
+    send: async (url) => {
+      if (url.pathname === "/account") {
+        checking.resolve(true);
+        await answer.promise;
+      }
+      return new Response(SHOWS.member);
+    },
+  });
+  browser.person = async () => await Promise.resolve(true);
+  const h = harness({ browser });
+  const result = await h.run(
+    Effect.gen(function* twice() {
+      yield* call(register, { ...shop, apis: [] });
+      yield* call(signIn, who);
+      yield* Effect.promise(async () => await checking.promise);
+      const during = yield* call(continueSignIn, who);
+      answer.resolve(true);
+      yield* until(
+        "the sign-in to end",
+        call(listAccounts, { include_active: true }),
+        (out) => out.accounts[0]?.active_sign_in === null
+      );
+      return { after: yield* call(continueSignIn, who), during };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.during, { checking: true, continued: false });
+  assert.deepEqual(result.success.after, { continued: false });
+});
+
+test("the check's event says yes or no to what our code looks for, and no span carries it", async () => {
+  const spans: string[] = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      span.attribute = (name, value) => {
+        spans.push(`${name}=${JSON.stringify(value)}`);
+      };
+      span.event = (name, _at, attributes) => {
+        spans.push(`${name} ${JSON.stringify(attributes)}`);
+      };
+      spans.push(options.name);
+      return span;
+    },
+  });
+  const w = world();
+  const result = await w.h.run(
+    Effect.gen(function* record() {
+      yield* w.registered;
+      yield* w.signedInOnce();
+      yield* w.wait(
+        "the sign-in's event",
+        Effect.sync(() =>
+          w.h.events.find((e) => e.action === `${signIn.id}#person`)
+        ),
+        (event) => event !== undefined
+      );
+    }).pipe(Effect.withTracer(tracer))
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const event = w.h.events.find((e) => e.action === `${signIn.id}#person`);
+  assert.ok(Predicate.hasProperty(event?.web, "check"));
+  assert.deepEqual(event.web.check, {
+    on_expected_path: true,
+    on_site: true,
+    sign_in_form: false,
+    signed_in_element: false,
+    signed_out_element: false,
+  });
+  const events = JSON.stringify(w.h.events);
+  assert.doesNotMatch(events, /token-first|Welcome|"first"|\/account/u);
+  assert.ok(spans.length > 0);
+  assert.doesNotMatch(
+    spans.join("\n"),
+    /signed_in_element|signed_out_element|sign_in_form|on_expected_path|on_site/u
+  );
+});

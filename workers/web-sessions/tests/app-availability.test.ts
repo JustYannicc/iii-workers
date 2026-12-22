@@ -210,7 +210,12 @@ const byPerson = async (answers: readonly number[], delay = 0) => {
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  return { ...result.success, checks, stored: h.kept.get(key) };
+  return {
+    ...result.success,
+    checks,
+    kept: h.unconfirmed.get(key),
+    stored: h.kept.get(key),
+  };
 };
 
 for (const delay of [0, 14]) {
@@ -241,9 +246,14 @@ for (const status of [503, 429, 0]) {
   });
 }
 
-test("a person's sign-in stops after two 503s", async () => {
+test("a person's sign-in is kept as not confirmed after two 503s", async () => {
   const r = await byPerson([503, 503]);
   assert.deepEqual(r.checks, [token, token]);
-  assert.equal(r.account?.why, "sign_in_unavailable");
+  assert.equal(r.account?.why, "not_confirmed");
   assert.equal(r.stored, undefined);
+  assert.equal(r.kept?.session.storage[app]?.token, token);
+  assert.equal(
+    r.kept.session.cookies.find((c) => c.name === "login")?.value,
+    "remembered"
+  );
 });

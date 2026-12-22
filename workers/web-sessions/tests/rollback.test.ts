@@ -55,6 +55,7 @@ for (const [why, sentence] of [
   ["account_not_found", "Connect could not find this account."],
   ["sign_in_incomplete", "Sign-in did not finish."],
   ["sign_in_unavailable", "Sign-in is unavailable."],
+  ["not_confirmed", "The sign-in could not be confirmed."],
   [
     "check_refused",
     "The account could not be verified. The site returned HTTP 429.",

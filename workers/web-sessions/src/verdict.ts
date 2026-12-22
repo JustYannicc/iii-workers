@@ -1,0 +1,138 @@
+// What the site's own check says of a tab, and what its page shows when the answer is not a yes.
+// A page that shows a sign-in form, a security check or the site's own signed-out element is a
+// real no. Anything else may be our check that is wrong, not the sign-in.
+import { Effect, Option, Schedule } from "effect";
+import { constUndefined } from "effect/Function";
+import { EvlogLogger } from "iii-effect";
+
+import { challenge, renewalWindow } from "./app-check.ts";
+import type { RenewalWindow } from "./app-check.ts";
+import type { Probe, Tab } from "./browser.ts";
+import type { Site, Why } from "./contracts.ts";
+import { apiSignIn, hostsOf, ownPage } from "./rules.ts";
+import { checksFor } from "./session.ts";
+import { isSignedIn } from "./signing.ts";
+import type { Turn } from "./steps.ts";
+
+/** Why a check gave no yes, as the account's record says it. */
+interface Reason {
+  readonly why: Why;
+  readonly fix: string | undefined;
+  readonly status: number | undefined;
+}
+
+const reasonFor = (why: Why, fix?: string, status?: number): Reason => ({
+  fix,
+  status,
+  why,
+});
+
+export type Verdict =
+  | { readonly answer: "yes"; readonly renewal: RenewalWindow }
+  | { readonly answer: "no" | "unknown"; readonly reason: Reason };
+
+/** Reasons that can be our check's fault. Every other one is the page asking for the person. */
+const UNSURE: ReadonlySet<Why> = new Set<Why>([
+  "check_refused",
+  "sign_in_unavailable",
+  "signed_out",
+  "unexpected_redirect",
+]);
+
+/** The page the check ends on when nothing is wrong. */
+const expectedPath = (site: Site) => {
+  if ("css" in site.signed_in) {
+    return ownPage(site, site.signed_in.path);
+  }
+  return apiSignIn(site) === undefined
+    ? ownPage(site, site.signed_in.endpoint)
+    : `${site.origins[0]}/`;
+};
+
+/** The page says by itself, by what it shows, what this code asks of it. */
+const seenOn = (site: Site, { matched, origin, path }: Probe) => {
+  const known = hostsOf(site).includes(origin);
+  // A form that asks for the user first has no password field yet.
+  const form =
+    matched.includes("sign_in_form") ||
+    (matched.includes("sign_in_user") && matched.includes("sign_in_next"));
+  return {
+    on_expected_path: path === URL.parse(expectedPath(site) ?? "")?.pathname,
+    on_site: site.origins.includes(origin),
+    sign_in_form: known && form,
+    signed_in_element: matched.includes("signed_in"),
+    signed_out_element: known && matched.includes("signed_out"),
+  };
+};
+
+/** What the page shows that is a real no: what it asks of the person, or that nobody is signed in. */
+const lookAt = (tab: Tab, site: Site, renewal: RenewalWindow) => {
+  const { next, username } = site.sign_in ?? {};
+  const { signed_out: marker } = site.signed_in;
+  const checks = {
+    ...checksFor(site),
+    sign_in_next: next === undefined ? [] : [next],
+    sign_in_user: username === undefined ? [] : [username],
+    signed_out: marker === undefined ? [] : [marker],
+  };
+  return Effect.gen(function* look() {
+    const probed = yield* tab.probe(checks);
+    const seen = seenOn(site, probed);
+    // Only these yes and no answers go on the check's wide event, never what the page holds.
+    const log = yield* Effect.serviceOption(EvlogLogger);
+    if (Option.isSome(log)) {
+      log.value.set({ web: { check: seen } });
+    }
+    const asks = challenge(probed);
+    if (asks !== undefined) {
+      return asks;
+    }
+    // A check that took the app's key away signed the page out itself.
+    if (renewal?.took.key === true) {
+      return;
+    }
+    return seen.signed_out_element ||
+      (seen.sign_in_form && !seen.signed_in_element)
+      ? ("signed_out" as const)
+      : undefined;
+  }).pipe(
+    // A script can be cut off as the page moves on. A closed tab keeps failing.
+    Effect.retry({ schedule: Schedule.spaced(250), times: 2 }),
+    Effect.orElseSucceed(constUndefined)
+  );
+};
+
+/** Runs the site's test in the tab after a person signed in there. Never fails. */
+export const verdictOf = (tab: Tab, site: Site, account: string, turn: Turn) =>
+  Effect.gen(function* verdict() {
+    const renewal = renewalWindow(site);
+    const reason = yield* isSignedIn(
+      tab,
+      site,
+      account,
+      turn,
+      renewal,
+      true
+    ).pipe(
+      Effect.map((yes) => (yes ? undefined : reasonFor("signed_out"))),
+      Effect.catchTag("NeedsPerson", ({ check_status: status, fix, why }) =>
+        Effect.succeed(reasonFor(why, fix, status))
+      ),
+      Effect.catch(() => Effect.succeed(reasonFor("sign_in_unavailable")))
+    );
+    if (reason === undefined) {
+      return { answer: "yes", renewal } satisfies Verdict;
+    }
+    const shown = yield* lookAt(tab, site, renewal);
+    if (!UNSURE.has(reason.why)) {
+      return { answer: "no", reason } satisfies Verdict;
+    }
+    if (shown === undefined) {
+      return { answer: "unknown", reason } satisfies Verdict;
+    }
+    // What the page asks for can come up after the check gave its reason.
+    return {
+      answer: "no",
+      reason: shown === "signed_out" ? reason : reasonFor(shown),
+    } satisfies Verdict;
+  });

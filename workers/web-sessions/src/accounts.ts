@@ -1,7 +1,7 @@
 // A tab signed in as an account: restored from the store, handed to the work, and read back into
 // the store afterwards; and signing in again, from the vault or by revisiting the site's pages.
 // Which account a call means and whether it may run is account-of.ts.
-import { Cause, Effect, Exit, Option, Predicate, Semaphore } from "effect";
+import { Cause, Effect, Exit, Option, Predicate } from "effect";
 
 import {
   GUEST,
@@ -21,6 +21,7 @@ import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import type { Account, SignInFinished } from "./records.ts";
 import { boundTo, differs, empty, rebased, strayHosts } from "./saved.ts";
+import { withSessionLock } from "./session-lock.ts";
 import { capture, needsPerson, restore } from "./session.ts";
 import { settings } from "./settings.ts";
 import { isSignedIn, vaultSignIn } from "./signing.ts";
@@ -29,7 +30,7 @@ import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 
-const TAB_MS = 10 * 60_000;
+export const TAB_MS = 10 * 60_000;
 
 /** What an answer needs of the sessions behind it. */
 interface Kept {
@@ -106,7 +107,7 @@ const inTab = <A, E, R>(
           ? savedOrLogged(changes).pipe(Effect.as(after.value))
           : changes;
         const written = checking
-          ? saveIfCurrent(site, rec, saved, after.value, false)
+          ? saveIfCurrent(site, rec, saved, after.value)
           : unchecked;
         if (Exit.isSuccess(result)) {
           latest = yield* written;
@@ -142,24 +143,13 @@ export const checkSession = (
     { checking: true }
   );
 
-/** One lock per account around a session's read and write: one worker serves an engine's sessions. */
-const locks = new Map<string, Semaphore.Semaphore>();
-const saving = (key: string): Semaphore.Semaphore => {
-  const held = locks.get(key) ?? Semaphore.makeUnsafe(1);
-  locks.set(key, held);
-  return held;
-};
-
-export const withSessionLock = (site: string, account: string) =>
-  Semaphore.withPermit(saving(`${site}/${account}`));
-
 /** Called under the account's lock, rebasing any captured changes. */
 const persist = (
   site: Site,
   account: string,
   before: Saved,
   after: Saved,
-  fresh: boolean,
+  signIn: boolean,
   tried: readonly Saved[] = []
 ) =>
   Effect.gen(function* writeSession() {
@@ -177,12 +167,10 @@ const persist = (
         return session;
       },
     });
-    yield* sessions.write(
-      site.id,
-      account,
-      next,
-      fresh && Option.isNone(stored) ? { fresh: true } : undefined
-    );
+    yield* sessions.write(site.id, account, next, {
+      fresh: signIn && Option.isNone(stored),
+      signedIn: signIn,
+    });
     return next;
   });
 
@@ -228,27 +216,49 @@ export const saveSignIn = (
     withSessionLock(site.id, account)
   );
 
+/** What a sign-in leaves behind besides its session. */
+interface SignedIn {
+  readonly finished?: SignInFinished | undefined;
+  /** The kept sign-in this session comes from: one discarded or replaced meanwhile connects nothing. */
+  readonly kept?: string;
+}
+
 /** Checks and renewals can outlive their account. A new start takes the same lock. */
 const saveIfCurrent = (
   site: Site,
   rec: Account,
   before: Saved,
   saved: Saved,
-  signIn: boolean,
-  finished?: SignInFinished
+  signedIn?: SignedIn
 ) =>
   Effect.gen(function* finish() {
     const current = yield* ownRecord(rec, "save");
-    if (Option.isNone(current)) {
+    const sessions = yield* Sessions;
+    const still =
+      signedIn?.kept === undefined ||
+      Option.exists(
+        yield* sessions.readUnconfirmed(site.id, rec.account),
+        ({ id }) => id === signedIn.kept
+      );
+    if (Option.isNone(current) || !still) {
       return yield* new SiteUnavailable({
         site: site.id,
         reason: "The account changed during sign-in.",
       });
     }
-    const next = yield* persist(site, rec.account, before, saved, signIn);
-    if (signIn) {
+    const next = yield* persist(
+      site,
+      rec.account,
+      before,
+      saved,
+      signedIn !== undefined
+    );
+    if (signedIn !== undefined) {
       forgetTokens(site.id, rec.account);
-      yield* markConnected(rec, { expected: current.value, finished });
+      yield* markConnected(rec, {
+        expected: current.value,
+        finished: signedIn.finished,
+      });
     }
     return next;
   }).pipe(withSessionLock(site.id, rec.account));
@@ -258,8 +268,8 @@ export const finishSignIn = (
   rec: Account,
   before: Saved,
   saved: Saved,
-  finished?: SignInFinished
-) => saveIfCurrent(site, rec, before, saved, true, finished);
+  signedIn: SignedIn = {}
+) => saveIfCurrent(site, rec, before, saved, signedIn);
 
 /** Signs in from the vault in a tab of its own and saves the session. */
 export const renew = (site: Site, rec: Account, turn: Turn) =>

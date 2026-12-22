@@ -69,7 +69,13 @@ export const renewalWindow = (site: Site) => {
       homes += 1;
       return yield* tab.go(`${origin}/`);
     });
-  return { keys, open, within: siteTime(site, RENEWAL_MS) };
+  return {
+    keys,
+    open,
+    /** Whether the check took the app's key away: the page may show a visitor for that alone. */
+    took: { key: false },
+    within: siteTime(site, RENEWAL_MS),
+  };
 };
 export type RenewalWindow = ReturnType<typeof renewalWindow>;
 
@@ -250,11 +256,21 @@ export const checkApp = (
   );
   const replace = (window: NonNullable<RenewalWindow>, answer: Answer) =>
     Effect.gen(function* replaceRefused() {
-      const clear = window.within(
-        tab
-          .removeCheckStorage(window.keys, answer.checkDigest)
-          .pipe(Effect.catchTag("BrowserFailed", () => Effect.succeed(false)))
-      );
+      const clear = Effect.suspend(() => {
+        const had = window.took.key;
+        // Until the tab says otherwise: it can remove the key and its answer be lost.
+        window.took.key = true;
+        return window.within(
+          tab.removeCheckStorage(window.keys, answer.checkDigest).pipe(
+            Effect.tap((removed) =>
+              Effect.sync(() => {
+                window.took.key = had || removed === true;
+              })
+            ),
+            Effect.catchTag("BrowserFailed", () => Effect.succeed(false))
+          )
+        );
+      });
       const first = yield* clear;
       if (first === "changed") {
         return yield* back;

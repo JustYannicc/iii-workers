@@ -55,7 +55,7 @@ export const dropout = defineSite({
     submit: "#signin-password-submit",
     username: "#signin-email-input",
   },
-  signed_in: { css: member, path: browse },
+  signed_in: { css: member, path: browse, signed_out: "body.logged-out" },
 });
 
 const viewer = ".user-dropdown .user-profile-name:not(.user-profiles-list *)";

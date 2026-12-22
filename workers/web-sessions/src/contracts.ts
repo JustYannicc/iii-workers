@@ -36,6 +36,7 @@ export {
   changed,
   continueSignIn,
   check,
+  discard,
   discover,
   discoveries,
   listAccounts,
