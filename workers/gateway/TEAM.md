@@ -28,6 +28,8 @@ Both the Gateway read and `watch::planning-status` refuse observers and are deni
 
 On a team Gateway, the Models overview calls `gateway::team::gauges {}` once on opening and again on **Refresh**. It shows [Watch’s projection](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#projected-spare-capacity) for the people enrolled now. The needle shows the whole percentage of quota that could have been held back while serving past demand. The mark shows the reserve. Each gauge gives the extra accounts needed and, for a shortfall, how many would still be needed without a reserve. A limiting minute or reset window belongs to the replayed history.
 
+The thicker part of the dial shows the current state. Green means above the reserve. Orange means at or below it. The red cap at empty means demand exceeds capacity even with no reserve. Its width marks the endpoint only. A rounded 0% can still be orange when demand fits. A grey dial has no estimate.
+
 Two or three complete weeks give a limited estimate. Four give the full history. A provider waiting for its first reading, still learning, missing quota or past its first reset or two-minute deadline has no needle. If a reading is incomplete, the page shows how many accounts lack measurements when Watch can tell. Dropping those accounts could overstate spare quota. Returning to the tab checks gauge expiry without requesting another projection.
 
 The app-only read counts measured, unsupported and temporarily unreadable accounts separately when Watch can identify them. Administrators who know who was active may infer usage in a small pool by comparing projections with usage totals. The read exposes no individual or request records. Agents cannot call it.

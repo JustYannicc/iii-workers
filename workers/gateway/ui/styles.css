@@ -38,6 +38,13 @@
   --pool-accent-dark: #1a1a1a;
   --pool-danger: #b4261a;
   --pool-danger-dark: #e0726a;
+  --pool-dial-green: #008449;
+  --pool-dial-orange: #cf5900;
+  --pool-dial-red: #cf1837;
+  --pool-dial-warning: #af4900;
+  --pool-dial-green-dark: #36dd91;
+  --pool-dial-orange-dark: #ffa333;
+  --pool-dial-red-dark: #ff5367;
   --pool-warning: #99651a;
   --pool-warning-dark: #d6aa65;
   --pool-white: #fff;
@@ -82,6 +89,10 @@
   --pool-border: var(--pool-border-dark);
   --pool-accent: var(--pool-accent-dark);
   --pool-danger: var(--pool-danger-dark);
+  --pool-dial-green: var(--pool-dial-green-dark);
+  --pool-dial-orange: var(--pool-dial-orange-dark);
+  --pool-dial-red: var(--pool-dial-red-dark);
+  --pool-dial-warning: var(--pool-dial-orange);
   --pool-warning: var(--pool-warning-dark);
   --lab-codex: var(--lab-codex-dark);
   --lab-claude: var(--lab-claude-dark);

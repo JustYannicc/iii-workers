@@ -58,6 +58,16 @@ const relation = (row: Estimate) => {
   return `${distance} ${row.relation} the reserve`;
 };
 
+const status = (row: Estimate) => {
+  if (row.additionalAtZero > 0) {
+    return "Not enough";
+  }
+  if (row.relation === "at") {
+    return "At reserve";
+  }
+  return row.relation === "above" ? "Enough" : "Using the reserve";
+};
+
 const limit = (row: Estimate) => {
   if (row.window === "week") {
     return "Weekly allowance";
@@ -104,6 +114,7 @@ export const ProviderGauge = ({ row, now }: { row: Row; now: number }) => {
     <GaugeCard
       {...shared}
       label={relation(row)}
+      status={status(row)}
       dial={{ percent: row.sparePercent, reserve: row.reservePercent, tone }}
     >
       <div>
@@ -170,7 +181,8 @@ export const GaugePanel = () => {
           <>
             <p className="pool-caption">
               The needle shows how much quota past demand would leave for the
-              people enrolled now. The mark shows the reserve.
+              people enrolled now. The mark shows the reserve. Red means demand
+              exceeds capacity even without a reserve.
             </p>
             <ul className="pool-gauge-list">
               {rows.map((row) => (

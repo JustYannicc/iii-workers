@@ -2,6 +2,7 @@ import { uiClasses } from "@iii-dev/console-ui";
 
 import { Button } from "./controls.tsx";
 import { EnoughAccounts } from "./enough-accounts-view.tsx";
+import { enoughRows } from "./enough-accounts.ts";
 import { labIdentity } from "./lab-name.ts";
 import type { PoolView, Provider, SummaryControls } from "./pool-types.ts";
 import { SummaryBreakdown } from "./summary-breakdown.tsx";
@@ -17,6 +18,9 @@ import type { Breakdown } from "./summary-model.ts";
 import { summaryLabName } from "./summary-names.ts";
 import { sinceOption } from "./summary-range.ts";
 import { WeeklyGauges } from "./weekly-gauges.tsx";
+
+const availableSummary = (summary: SummaryState["summary"] | undefined) =>
+  summary?.ok === true ? summary.value : undefined;
 
 export const SummaryOverview = function SummaryOverview({
   accountsCurrent,
@@ -52,6 +56,16 @@ export const SummaryOverview = function SummaryOverview({
   showIncidents: boolean;
 }) {
   const summary = state?.summary;
+  const rows =
+    view &&
+    enoughRows(
+      view,
+      state?.capacity,
+      availableSummary(summary),
+      now,
+      readError !== null,
+      noHistory
+    );
   const name = (provider: string | null) => summaryLabName(providers, provider);
   return (
     <>
@@ -94,6 +108,7 @@ export const SummaryOverview = function SummaryOverview({
       {view && (
         <WeeklyGauges
           current={accountsCurrent}
+          rows={rows}
           view={view}
           now={now}
           onOpenLab={onOpenLab}
@@ -144,12 +159,9 @@ export const SummaryOverview = function SummaryOverview({
       )}
       <EnoughAccounts
         onOpenLab={onOpenLab}
-        noHistory={noHistory}
+        rows={rows}
         onOpenAdd={onOpenAdd}
         view={view}
-        capacity={state?.capacity}
-        summary={summary?.ok === true ? summary.value : undefined}
-        failed={readError !== null}
         now={now}
       />
     </>
