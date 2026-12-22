@@ -14,6 +14,7 @@ import { callbackPageLive } from "../src/routes.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { signsInAlike } from "../src/suite-replaced.ts";
+import { landed } from "./attempt-checks.ts";
 import { makeWorld, SCOPES } from "./harness.ts";
 import {
   clientId,
@@ -80,7 +81,7 @@ const signIn = async (
       const page = yield* call(callbackPage, {
         headers: {},
         query_params: { code: "example-code", state },
-      });
+      }).pipe(Effect.flatMap(landed));
       const checks = [];
       for (const _renewal of renewals) {
         const [record] = yield* accountsOf();
@@ -118,7 +119,8 @@ test("sign-in uses the ID token, and health checks renew with or without one", a
     undefined,
   ]);
   assert.equal(result.page.status_code, 200);
-  assert.match(result.page.body, /person@example.com/u);
+  // The page is kept under an id a link carries, so it does not say who signed in.
+  assert.doesNotMatch(result.page.body, /person@example.com/u);
   assert.deepEqual(result.checks, ["connected", "connected"]);
   assert.deepEqual(result.accounts[0]?.identity, {
     id: "user-42",

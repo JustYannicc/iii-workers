@@ -21,7 +21,18 @@ export { whyNotOpen } from "../../src/sign-in-link.ts";
 export interface Opener {
   readonly open: (url: string, target: string) => SignInTab | null;
   readonly host: string;
+  /** The console's own address, where the sign-in's tab goes back to when connect lists it. */
+  readonly console?: string;
 }
+
+/** The address of the console a page runs in: no query, no hash. */
+export const consoleOf = ({
+  origin,
+  pathname,
+}: {
+  readonly origin: string;
+  readonly pathname: string;
+}) => `${origin}${pathname}`;
 
 export interface SignInTab {
   opener: unknown;
@@ -53,7 +64,11 @@ export const openSignIn = async (
   }
   tab.opener = null;
   try {
-    const link = await api.signIn(action.input);
+    const link = await api.signIn(
+      browser.console === undefined
+        ? action.input
+        : { ...action.input, console: browser.console }
+    );
     const where =
       destination === undefined
         ? whyNotOpen(link.url, browser.host)

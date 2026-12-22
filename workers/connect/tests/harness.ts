@@ -343,6 +343,7 @@ const makeLayer = (
     }),
     Layer.succeed(Operator, {
       allowLogins: changed.allow_logins ?? [],
+      consoles: changed.consoles ?? [],
       deliverTo: changed.deliver_to ?? {},
       httpAddress: "http://127.0.0.1:3111",
       httpWorker: "http",
@@ -420,6 +421,8 @@ export type Intercept = NonNullable<
 export type WorldOptions = Partial<Settings> & {
   readonly deliver_to?: Readonly<Record<string, readonly string[]>>;
   readonly allow_logins?: readonly string[];
+  /** The addresses iii's console is opened at (CONNECT_CONSOLE_URLS), as consolesFrom reads them. */
+  readonly consoles?: readonly string[];
   /** The key services whose own worker may read their key (CONNECT_OWNER_READS). */
   readonly owner_reads?: readonly string[];
   /** CONNECT_SIGN_IN_HERE_LOOPBACK: an http public_url on this machine may carry a sign-in. */

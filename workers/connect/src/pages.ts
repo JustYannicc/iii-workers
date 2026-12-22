@@ -1,6 +1,8 @@
-// The pages a person clicks through: plain HTML. Only the agent key page has a script
-// (agent-key-view.ts). Shapes are ordered dither: every cell comes from one Bayer matrix compared
-// with a density, so density carries form and state.
+// The pages a person clicks through, in iii's own look: the console's light and dark values, one
+// card, one main button. Plain HTML; only the page that closes its own tab runs a script, and the
+// agent key page (agent-key-view.ts).
+import { createHash } from "node:crypto";
+
 import type { Account } from "./contracts.ts";
 
 /** What a page function returns to iii's http worker. */
@@ -10,32 +12,6 @@ export interface PageResponse {
   readonly body: string;
 }
 
-const BAYER = [
-  [0, 8, 2, 10],
-  [12, 4, 14, 6],
-  [3, 11, 1, 9],
-  [15, 7, 13, 5],
-];
-
-/** One SVG path of the cells whose density beats their Bayer threshold. `u` and `v` run 0 to 1. */
-export const dither = (
-  columns: number,
-  rows: number,
-  cell: number,
-  density: (u: number, v: number) => number
-): string => {
-  const parts: string[] = [];
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const threshold = ((BAYER[row % 4]?.[column % 4] ?? 0) + 0.5) / 16;
-      if (density((column + 0.5) / columns, (row + 0.5) / rows) > threshold) {
-        parts.push(`M${column * cell} ${row * cell}h${cell}v${cell}h-${cell}z`);
-      }
-    }
-  }
-  return parts.join("");
-};
-
 export const escape = (text: string): string =>
   text
     .replaceAll("&", "&amp;")
@@ -44,65 +20,38 @@ export const escape = (text: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-const svg = (width: number, height: number, path: string, fill: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" shape-rendering="crispEdges"><path fill="${fill}" d="${path}"/></svg>`;
-
-const asBackground = (image: string) =>
-  `url("data:image/svg+xml,${encodeURIComponent(image)}")`;
-
-const CELL = 6;
-const ACCENT = "#7fe3b5";
-
-// A mass that is densest off-axis on the left and recedes to nothing on the right.
-const field = svg(
-  720,
-  96,
-  dither(
-    120,
-    16,
-    CELL,
-    (u, v) =>
-      Math.max(0, 1 - u * 1.3) * (0.55 + 0.45 * Math.cos((v - 0.35) * Math.PI))
-  ),
-  "#d9d6cf"
-);
-// A control's edge: cells get denser toward the side that is pressed.
-const edge = (fill: string, reach: number) =>
-  asBackground(
-    svg(
-      48,
-      48,
-      dither(8, 8, CELL, (u) => Math.max(0, reach - u * reach * 1.15)),
-      fill
-    )
-  );
-
+// iii's console's own values (its index.css), light and dark, and shadcn's card and button.
 const STYLE = `
-:root{color-scheme:dark;--ink:#e8e6e1;--muted:#9a978f;--ground:#0c0c0d;--line:#2a2a2c;--edge:#77757a;--accent:${ACCENT}}
+:root{color-scheme:light dark;--background:oklch(.99 0 0);--foreground:oklch(0 0 0);--card:oklch(1 0 0);--primary:oklch(0 0 0);--primary-foreground:oklch(1 0 0);--muted:oklch(.97 0 0);--muted-foreground:oklch(.44 0 0);--border:oklch(.92 0 0);--input:oklch(.87 0 0);--ring:oklch(0 0 0);--radius:.9rem}
+@media (prefers-color-scheme:dark){:root{--background:oklch(0 0 0);--foreground:oklch(1 0 0);--card:oklch(.14 0 0);--primary:oklch(1 0 0);--primary-foreground:oklch(0 0 0);--muted:oklch(.23 0 0);--muted-foreground:oklch(.72 0 0);--border:oklch(.26 0 0);--input:oklch(.36 0 0);--ring:oklch(.72 0 0)}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-.field{display:block;width:100%;height:96px;overflow:hidden;border-bottom:1px solid var(--line)}
-.field svg{display:block;height:96px;width:auto}
-main{max-width:44rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
-h1{font-size:1.75rem;line-height:1.2;margin:0 0 .5rem;font-weight:600;text-wrap:balance}
-p{margin:0 0 1rem;max-width:68ch}
-.muted{color:var(--muted)}
-ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-li{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;padding:.875rem 0;border-bottom:1px solid var(--line)}
-.note{border:1px solid var(--edge);padding:.75rem 1rem;margin:1.25rem 0 0}
-.actions{display:flex;flex-wrap:wrap;gap:.75rem}
-form{display:flex;flex-wrap:wrap;align-items:end;gap:.75rem;margin-top:1.25rem}
-label{display:grid;gap:.375rem;font-size:.9375rem;color:var(--muted);flex:1 1 12rem}
-label.check{display:flex;align-items:center;gap:.5rem;flex:none;color:var(--ink);min-height:44px}
-label.check input{width:1.25rem;min-height:0;height:1.25rem;accent-color:var(--accent)}
-input{font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:transparent;border:1px solid var(--edge);padding:.6875rem .75rem;min-height:44px;width:100%}
-input:focus-visible,.button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.button{display:inline-flex;align-items:center;min-height:44px;padding:0 1.125rem 0 3.75rem;border:1px solid var(--accent);color:var(--ink);background:${edge(ACCENT, 0.9)} left center/48px 48px no-repeat;font:600 1rem/1 system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none;cursor:pointer}
-.button:hover{background-image:${edge(ACCENT, 1.5)}}
-.button:active{background-image:${edge(ACCENT, 4)}}
-a{color:var(--ink)}
-code{font:.9375rem ui-monospace,SFMono-Regular,Menlo,monospace}
-.code code{font-size:2rem;letter-spacing:.2em}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:1rem;background:var(--background);color:var(--foreground);font:.875rem/1.5 Inter,ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{width:100%;max-width:28rem;background:var(--card);border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);padding:1.25rem;overflow-wrap:anywhere}
+h1{font-size:1rem;line-height:1.375;margin:0 0 .375rem;font-weight:500;text-wrap:balance}
+p{margin:0 0 .75rem;text-wrap:pretty}
+main>:last-child{margin-bottom:0}
+.muted,details{color:var(--muted-foreground)}
+details{margin:0 0 .75rem}
+ul{list-style:none;margin:0 0 .75rem;padding:0;border-top:1px solid var(--border)}
+li{padding:.625rem 0;border-bottom:1px solid var(--border)}
+.note{background:var(--muted);border-radius:calc(var(--radius) - 4px);padding:.625rem .75rem}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin:1rem 0 .75rem}
+form{margin:0 0 .75rem}
+label:not(.check){display:grid;gap:.375rem;margin:0 0 .75rem;font-weight:500}
+input:not([type=checkbox],[type=radio],[type=hidden]),textarea{width:100%;min-height:2.25rem;padding:.375rem .75rem;border:1px solid var(--input);border-radius:var(--radius);background:transparent;color:inherit;font-family:inherit;font-size:.875rem;line-height:1.5}
+@media (pointer:coarse){input:not([type=checkbox],[type=radio],[type=hidden]),textarea{font-size:1rem}}
+label.check{display:flex;align-items:center;gap:.5rem;min-height:2.75rem}
+label.check input{width:1rem;height:1rem;flex:none;accent-color:var(--primary)}
+.button{display:inline-flex;align-items:center;justify-content:center;min-height:2.25rem;padding:.375rem .875rem;border:1px solid transparent;border-radius:var(--radius);background:var(--primary);color:var(--primary-foreground);font-family:inherit;font-size:.875rem;font-weight:500;line-height:1.25;text-decoration:none;cursor:pointer}
+.button:hover{background:color-mix(in oklab,var(--primary) 80%,transparent)}
+.button:active{translate:0 1px}
+@media (pointer:coarse){.button{min-height:2.75rem}}
+a{color:inherit;text-underline-offset:4px}
+a:focus-visible,.button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid color-mix(in oklab,var(--ring) 50%,transparent);outline-offset:2px}
+code{font:.8125rem "Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+.code code{font-size:1.75rem;letter-spacing:.15em}
+.later{animation:later 0s 1.5s both}
+@keyframes later{from{visibility:hidden}to{visibility:visible}}
 `;
 
 const HEADERS = {
@@ -123,22 +72,78 @@ export const page = (
   /** Headers beside the page's own, such as a refresh while it waits for something. */
   extra: Readonly<Record<string, string>> = {}
 ): PageResponse => ({
-  body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${STYLE}</style></head><body><div class="field" aria-hidden="true">${field}</div><main>${body}</main></body></html>`,
+  body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`,
   headers: { ...extra, ...HEADERS },
   status_code: status,
 });
 
 export const redirect = (location: string): PageResponse => ({
   body: "",
-  headers: { "cache-control": "no-store", location },
+  headers: {
+    "cache-control": "no-store",
+    location,
+    // Where the browser was, a provider's answer among it, is told to nobody.
+    "referrer-policy": "no-referrer",
+  },
   status_code: 302,
 });
 
-// Connect does not know where iii's console is, so its pages say where to go next in words, with
-// no link: there is no page of connect's own that lists accounts.
-/** What a page that finished says to do next. */
+/** What a page that finished says to do next, while connect knows no console to link to. */
 const NEXT =
-  "You can close this tab and go back to the Connections page in iii's console.";
+  "<span>You can close this tab and go back to the Connections page in iii's console.</span>";
+
+/**
+ * A page that finished, with a link to Connections in place of the directions: the page's one
+ * button, or beside it when the page has a button of its own (Try again).
+ */
+export const withConsole = (
+  response: PageResponse,
+  connections: string | undefined
+): PageResponse => {
+  if (connections === undefined || !response.body.includes(NEXT)) {
+    return response;
+  }
+  const link = (style: string) =>
+    `<a${style} href="${escape(connections)}">Back to Connections</a>`;
+  const body = response.body.replace(NEXT, "");
+  const row = '<p class="actions">';
+  const [before, own] = body.split(row);
+  // Beside the page's own button (Try again) the way back is a plain link.
+  return {
+    ...response,
+    body:
+      before === undefined || own === undefined
+        ? body.replace(
+            "</main>",
+            () => `${row}${link(' class="button"')}</p></main>`
+          )
+        : `${before}${row}${own.replace("</p>", () => `${link("")}</p>`)}`,
+  };
+};
+
+const CLOSE = "window.close()";
+const CLOSE_HASH = createHash("sha256").update(CLOSE).digest("base64");
+
+/**
+ * The end of a sign-in whose page is still open in another tab: this tab closes itself, which
+ * leaves the person on that page. A browser that does not let it close goes to Connections a
+ * second later, and the link is there for one that does neither.
+ */
+export const closingPage = (connections: string): PageResponse => {
+  const shown = page(
+    200,
+    "Back to Connections",
+    `<div class="later"><h1>Back to Connections</h1><p class="actions"><a class="button" href="${escape(connections)}">Back to Connections</a></p></div><script>${CLOSE}</script>`,
+    { refresh: `1; url=${connections}` }
+  );
+  return {
+    ...shown,
+    headers: {
+      ...shown.headers,
+      "content-security-policy": `${HEADERS["content-security-policy"]}; script-src 'sha256-${CLOSE_HASH}'`,
+    },
+  };
+};
 
 /** Beside a form's button: leaving without pressing it changes nothing. */
 const NOT_MEANT = '<p class="muted">To cancel, close this tab.</p>';
@@ -365,6 +370,17 @@ export const movedPage = (
       )}<p class="actions"><button class="button" type="submit">Continue</button></p></form>${NOT_MEANT}`
   );
 };
+
+/**
+ * The end of a sign-in in iii's browser, whose tab connect closes at once: nothing is shown
+ * unless the browser leaves it open.
+ */
+export const finishedHerePage = (): PageResponse =>
+  page(
+    200,
+    "Back to Connections",
+    '<div class="later"><h1>Back to Connections</h1><p>You can close this tab.</p></div>'
+  );
 
 /** A plain page that says something finished. */
 export const donePage = (title: string, said: string): PageResponse =>

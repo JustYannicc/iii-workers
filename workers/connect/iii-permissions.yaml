@@ -20,6 +20,8 @@ rules:
   - "!connect::accounts::on-changed"
   # A sign-in in iii's browser that ended without connecting: connect raises it, the page observes it.
   - "!connect::accounts::on-sign-in-ended"
+  # A sign-in's tab that came back: connect raises it, the page that waits for it observes it.
+  - "!connect::accounts::on-attempt-ended"
   # iii's credential slot: an account's token, only to a worker a person allowed it to. Never an
   # agent's, whatever the worker asking for it.
   - "!auth::get_token"

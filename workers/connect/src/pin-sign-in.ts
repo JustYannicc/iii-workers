@@ -191,6 +191,9 @@ export class PinSignIns extends Context.Service<PinSignIns, PinSignInsCalls>()(
 
 const refused = signInFailed;
 
+/** How long the code page outlives its code, so that its next reload still finds how it ended. */
+const PAGE_OUTLIVES_MS = 60_000;
+
 /** The longest wait between asks when the service says to slow down. */
 const MOST_WAIT_SECONDS = 60;
 
@@ -492,19 +495,31 @@ export const pinSignInsLive: Layer.Layer<
           const token =
             json === undefined ? undefined : textAt(json, auth.token);
           if (status >= 200 && status < 300 && token !== undefined) {
-            return yield* save(
-              service,
-              account,
-              named,
-              client,
-              Redacted.make(token),
-              attempt.renew,
-              attempt.startedOn
-            );
+            return Redacted.make(token);
           }
         }
       }).pipe(
         Effect.timeout(`${seconds} seconds`),
+        // The code's time limits the asking. A code confirmed in time is saved, however long it takes.
+        Effect.flatMap((token) =>
+          save(
+            service,
+            account,
+            named,
+            client,
+            token,
+            attempt.renew,
+            attempt.startedOn
+          )
+        ),
+        // A save that crashed (the state worker away) ends the sign-in too, not only its deadline.
+        Effect.catchDefect(() =>
+          Effect.logError("a sign-in by code crashed while it was saved").pipe(
+            Effect.andThen(
+              Effect.fail(refused("store", say("pin-sign-in.not-saved")))
+            )
+          )
+        ),
         Effect.matchEffect({
           onFailure: (failure) =>
             Effect.gen(function* failed() {
@@ -617,11 +632,15 @@ export const pinSignInsLive: Layer.Layer<
         back.searchParams.set("pin", attemptId);
         // The account it starts on: a consent for it never signs in another made since.
         const startedOn = yield* accountStartedOn(suiteOf(given), account);
-        // The code page stays available until the original deadline. The result has its own lifetime.
-        const expiresAt = moment + Math.max(minutes * 60, seconds) * 1000;
+        // Counted from the code, as the wait for it is: the service may have taken a while to give it.
+        const codeAt = yield* Clock.currentTimeMillis;
+        const expiresAt =
+          codeAt + Math.max(minutes * 60, seconds) * 1000 + PAGE_OUTLIVES_MS;
         const attempt: Attempt = {
           expiresAt,
-          progress: yield* states.start(given.id, expiresAt, attemptId),
+          progress: yield* states.start(given.id, expiresAt, attemptId, {
+            timeout: say("pin-sign-in.expired", { suite: suiteNameOf(given) }),
+          }),
           startedOn,
           renew,
           key,

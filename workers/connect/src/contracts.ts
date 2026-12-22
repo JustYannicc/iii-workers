@@ -2152,6 +2152,11 @@ const SignInInput = Schema.Struct({
   ),
 });
 
+const ConsoleAddress = Schema.String.check(Schema.isMaxLength(2048)).annotate({
+  description:
+    "The address of the console the sign-in is started in. When whoever runs the engine listed it (CONNECT_CONSOLE_URLS), the sign-in's tab goes back there; otherwise it is ignored and the sign-in ends on connect's own page.",
+});
+
 export const signIn = defineFunction({
   description:
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
@@ -2165,6 +2170,7 @@ export const signIn = defineFunction({
   onBehalf: "nobody_else",
   input: Schema.Struct({
     ...SignInInput.fields,
+    console: Schema.optionalKey(ConsoleAddress),
     region: Schema.optionalKey(
       Schema.String.check(Schema.isMaxLength(32)).annotate({
         description:
@@ -2213,6 +2219,7 @@ export const signInTab = defineFunction({
   input: Schema.Struct({
     ...SignInInput.fields,
     confirm: Schema.optionalKey(Schema.String),
+    console: Schema.optionalKey(ConsoleAddress),
     replace: Schema.optionalKey(ConsentId),
   }),
   internal: true,
@@ -3982,6 +3989,17 @@ export const signInEnded = defineFunction({
   private: true,
 });
 
+const AttemptEnded = Schema.Struct({ attempt: AttemptId });
+
+export const attemptEnded = defineFunction({
+  description:
+    "Called by connect when the tab of a sign-in started on Connections comes back, connected or not. It names the attempt alone. Only connect calls it; the Connections page observes it to ask how its sign-in ended.",
+  id: "connect::accounts::on-attempt-ended",
+  input: AttemptEnded,
+  output: AttemptEnded,
+  private: true,
+});
+
 export const accountChanged = defineFunction({
   description:
     "Called by connect when an account is connected, needs a person, or is removed. Observe it and filter on input.status to react, for example needs_sign_in. Only connect calls it.",
@@ -4289,7 +4307,7 @@ export const markerPage = page(
 );
 export const callbackPage = page(
   "connect::pages::callback",
-  "Where the service sends the browser back; finishes the sign-in (GET /connect/callback)."
+  "Where the service sends the browser back; finishes the sign-in, then, at the same path with the attempt alone, closes its tab or returns it to the console it was started in (GET /connect/callback)."
 );
 
 export class NotAKeeper extends Schema.TaggedError<NotAKeeper>()("NotAKeeper", {

@@ -12,6 +12,7 @@ import { amazonDomain } from "./contracts.ts";
 import type { AmazonService } from "./contracts.ts";
 import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
+import { backOr } from "./way-back.ts";
 
 /** Seconds between the waiting page's own reloads. */
 const RELOAD_SECONDS = 3;
@@ -50,19 +51,25 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   };
   const state = yield* (yield* AmazonSignIns).state(id);
   if (state === undefined) {
-    return pages.failedPage(
-      410,
-      "This sign-in is over or was never started here. Start it again.",
-      again
+    return yield* backOr(
+      id,
+      pages.failedPage(
+        410,
+        "This sign-in is over or was never started here. Start it again.",
+        again
+      )
     );
   }
   if (state._tag === "Waiting") {
     return waitingPage(state);
   }
   if (state._tag === "Failed") {
-    return pages.failedPage(400, state.reason, again);
+    return yield* backOr(id, pages.failedPage(400, state.reason, again));
   }
-  return pages.connectedPage(state.name, yield* publicAccount(state.record));
+  return yield* backOr(
+    id,
+    pages.connectedPage(state.name, yield* publicAccount(state.record))
+  );
 });
 
 /** Start an Amazon device sign-in, or show the one an `amazon` id names. */

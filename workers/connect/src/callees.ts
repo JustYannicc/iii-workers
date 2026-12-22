@@ -534,6 +534,34 @@ export const browserCanStart = defineFunction({
   }),
 });
 
+/** iii's console: its tabs and the screens each shows, as far as connect reads them. */
+export const workspaceList = defineFunction({
+  description: "Lists what iii's console shows.",
+  id: "ade::workspace::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    tabs: Schema.Array(
+      Schema.Struct({ screens: Schema.Array(Schema.NullOr(Schema.String)) })
+    ),
+  }),
+});
+
+/** iii's console: show a screen, where it is already open or beside the chat. */
+export const workspaceOpen = defineFunction({
+  description: "Shows a screen in iii's console.",
+  id: "ade::workspace::open",
+  input: Schema.Struct({ screen: Schema.String }),
+  output: Schema.Struct({ tab_id: Schema.String }),
+});
+
+/** iii's console: take a screen away wherever it is shown. */
+export const workspaceClose = defineFunction({
+  description: "Closes a screen in iii's console.",
+  id: "ade::workspace::close",
+  input: Schema.Struct({ screen: Schema.String }),
+  output: Schema.Struct({ tab_ids: Schema.Array(Schema.String) }),
+});
+
 /** iii's stock browser: its open tabs, as far as connect reads them. */
 export const browserSessions = defineFunction({
   description: "Lists iii's browser's tabs.",

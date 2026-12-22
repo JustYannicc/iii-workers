@@ -13,7 +13,6 @@ import {
   connectWebPage,
   deliverPage,
   donePage,
-  dither,
   freeName,
   tidyName,
   failedPage,
@@ -63,15 +62,6 @@ test("names for new accounts do not collide, and typed names are tidied", () => 
   assert.equal(tidyName("  My Work "), "my-work");
   assert.equal(tidyName("Ünïcode!"), "n-code");
   assert.equal(tidyName("---"), "");
-});
-
-test("dither turns density into Bayer cells", () => {
-  assert.equal(
-    dither(4, 4, 1, () => 0),
-    ""
-  );
-  assert.equal(dither(4, 4, 1, () => 1).split("M").length - 1, 16);
-  assert.equal(dither(4, 4, 1, () => 0.5).split("M").length - 1, 8);
 });
 
 test("a linked key says it is linked and promises no renewal; a sign-in says it renews", () => {

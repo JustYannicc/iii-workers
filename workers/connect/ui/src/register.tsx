@@ -4,6 +4,7 @@ import { ConsolePage } from "iii-effect-ui/react";
 import type { ComponentType, ReactNode } from "react";
 
 import { AgentsPage } from "./agents-page.tsx";
+import { CONNECTIONS_PAGE, openWhenBack } from "./come-back.ts";
 import type { OpenTab } from "./mcp-accounts-view.tsx";
 import { AccountsPage } from "./page.tsx";
 
@@ -22,7 +23,7 @@ export const registerPages = (
   host.pages.register({
     configurationId: "connect",
     // Page ids are one namespace across every worker's pages: gateway's Models page is "accounts".
-    id: "connect-accounts",
+    id: CONNECTIONS_PAGE,
     render: (props) => (
       <ConsolePage host={host}>
         <ui.Confirmation>
@@ -43,4 +44,5 @@ export const registerPages = (
     ),
     title: "Coding agents",
   });
+  openWhenBack(window, host.panels);
 };

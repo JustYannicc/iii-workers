@@ -1,12 +1,13 @@
 // A link exists before the person posts its form. Once posted it follows one sign-in, even
 // when two links reach the same waiting code. Keep only what the page may read, separately
 // from OAuth state, codes, browser tabs and the answers to a worker's steps.
-import { Clock, Context, Effect, Layer } from "effect";
+import { Clock, Context, Effect, Layer, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { accountAttempt } from "./contracts.ts";
 import type { SignInFailed } from "./contracts.ts";
 import { fromSaid } from "./failures.ts";
+import type { PageResponse } from "./pages.ts";
 import { say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { webOpenings } from "./web-openings.ts";
@@ -16,11 +17,21 @@ type Status = typeof accountAttempt.output.Type;
 const TEN_MINUTES = 10 * 60_000;
 const MOST = 2000;
 
+/** How long a tab coming back waits for the page that started its sign-in to ask how it ended. */
+const ASKS_WITHIN_MS = 2000;
+const LOOK_EVERY_MS = 50;
+
 interface Entry {
   until: number;
   status: Exclude<Status, { state: "gone" }>;
   timeout?: Said;
   link?: { account: string; declared: boolean };
+  /** The listed console it was started in, where its tab goes back to (consoles.ts). */
+  console?: string;
+  /** A page read how it ended. */
+  seen?: true;
+  /** Connect's own page for how it ended, shown when no console is known to go back to. */
+  page?: PageResponse;
   web?: {
     accountId: string;
     site: string;
@@ -164,9 +175,24 @@ const make = () => {
       })
     );
 
+  const cameFrom = (id: string, console: string | undefined) => {
+    const entry = entries.get(id)?.entry;
+    if (entry !== undefined && console !== undefined) {
+      // Two links can share one waiting code: the console it was asked for in first stays.
+      entry.console ??= console;
+    }
+  };
+
+  const seen = (id: string) => entries.get(id)?.entry.seen === true;
+
   return {
     start,
-    link: (service: string, account: string, declaredId?: string) =>
+    link: (
+      service: string,
+      account: string,
+      declaredId?: string,
+      console?: string
+    ) =>
       Clock.currentTimeMillis.pipe(
         Effect.flatMap((at) =>
           start(
@@ -178,8 +204,77 @@ const make = () => {
             }
           )
         ),
-        Effect.map(({ id }) => id)
+        Effect.map(({ id }) => {
+          cameFrom(id, console);
+          return id;
+        })
       ),
+    /** The listed console a sign-in was started in. Its tab goes back there and nowhere else. */
+    cameFrom: (id: string, console: string | undefined) =>
+      Effect.sync(() => {
+        cameFrom(id, console);
+      }),
+    /** Keeps the first page made for a sign-in that ended; false for one no longer known. */
+    keepPage: (id: string, page: PageResponse) =>
+      Effect.sync(() => {
+        const entry = entries.get(id)?.entry;
+        if (entry === undefined || entry.status.state === "waiting") {
+          return false;
+        }
+        entry.page ??= page;
+        return true;
+      }),
+    pageOf: (id = "") =>
+      Clock.currentTimeMillis.pipe(
+        Effect.map((at) => {
+          const entry = entries.get(id)?.entry;
+          return Option.fromNullishOr(
+            entry === undefined || expired(entry, at) ? undefined : entry.page
+          );
+        })
+      ),
+    /** Where a finished sign-in's tab goes: its console and service, when the console is known. */
+    backTo: (id = "") =>
+      Clock.currentTimeMillis.pipe(
+        Effect.map((at) =>
+          Option.fromNullishOr(entries.get(id)).pipe(
+            Option.filter(
+              ({ entry }) =>
+                !expired(entry, at) && entry.status.state !== "waiting"
+            ),
+            Option.flatMap(({ entry, service }) =>
+              Option.fromNullishOr(entry.console).pipe(
+                Option.map((console) => ({ console, service }))
+              )
+            )
+          )
+        )
+      ),
+    /**
+     * Whether an open page has the result of a sign-in that ended: it read it already, or reads
+     * it as soon as `tell` says so. A page that was closed, or cannot ask, does not.
+     */
+    followed: <E, R>(id: string, tell: Effect.Effect<unknown, E, R>) =>
+      Effect.gen(function* followed() {
+        if (seen(id)) {
+          return true;
+        }
+        const from = yield* Clock.currentTimeMillis;
+        const told = yield* tell.pipe(
+          Effect.timeout(ASKS_WITHIN_MS),
+          Effect.option
+        );
+        if (Option.isNone(told)) {
+          return seen(id);
+        }
+        while (!seen(id)) {
+          if ((yield* Clock.currentTimeMillis) - from >= ASKS_WITHIN_MS) {
+            return false;
+          }
+          yield* Effect.sleep(LOOK_EVERY_MS);
+        }
+        return true;
+      }),
     // Claim only the original link. A reload, a changed account or a query naming a store's
     // own id cannot redirect a page already following another sign-in.
     claim: (
@@ -211,6 +306,7 @@ const make = () => {
             Effect.sync(() => {
               const started = entries.get(target)?.entry;
               if (started !== undefined && entries.get(id)?.entry === entry) {
+                cameFrom(target, entry.console);
                 entries.set(id, { service, entry: started });
               }
             }),
@@ -272,6 +368,9 @@ const make = () => {
           if (found === undefined || expired(found.entry, at)) {
             entries.delete(id);
             return { service: "", state: "gone" };
+          }
+          if (found.entry.status.state !== "waiting") {
+            found.entry.seen = true;
           }
           return { ...found.entry.status, service: found.service };
         })
