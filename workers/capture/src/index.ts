@@ -9,13 +9,13 @@ import {
   putLive,
   savedLive,
   statusLive,
-  transcribeLive,
 } from "./handlers.ts";
 import { deviceListener } from "./listener.ts";
 import { responseStore } from "./response-store.ts";
 import { admission, settings } from "./settings.ts";
 import { StoreBucket } from "./store.ts";
 import { titleWorker } from "./title-worker.ts";
+import { transcribeLive, transcriptionWorker } from "./transcription.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -29,6 +29,7 @@ runMain(
     consolePage(new URL("../ui/dist/", import.meta.url)),
     deviceListener
   ).pipe(
+    Layer.provide(transcriptionWorker),
     Layer.provide(titleWorker),
     Layer.provide(admission),
     Layer.provide(settings.layer),

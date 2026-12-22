@@ -17,10 +17,29 @@ export const PreviewSchema = Schema.Struct({
 });
 export type Preview = typeof PreviewSchema.Type;
 
+export const TranscriptionStatusSchema = Schema.Literals([
+  "queued",
+  "waiting",
+  "running",
+  "retrying",
+  "silent",
+  "unreadable",
+  "too_large",
+  "voice_error",
+]);
+export type TranscriptionStatus = typeof TranscriptionStatusSchema.Type;
+
+export const isPending = (status: TranscriptionStatus | undefined) =>
+  status === "queued" ||
+  status === "waiting" ||
+  status === "running" ||
+  status === "retrying";
+
 export const DetailSchema = Schema.Struct({
   ...ItemSchema.fields,
   title: Schema.optionalKey(Schema.String),
   transcript: Schema.optionalKey(Schema.String),
+  transcription: Schema.optionalKey(TranscriptionStatusSchema),
 });
 export type Detail = typeof DetailSchema.Type;
 
@@ -80,12 +99,18 @@ export const list = defineFunction({
 export const transcribe = defineFunction({
   callers: "app",
   description:
-    "Transcribe one short saved WAV using the configured voice worker. The original stays unchanged.",
+    "Request transcription of one short saved WAV, queue it without waiting, or cancel its pending request. The original stays unchanged.",
   error: CaptureError,
   id: "capture::transcribe",
-  input: Reference,
+  input: Schema.Struct({
+    ...Reference.fields,
+    action: Schema.optionalKey(Schema.Literals(["queue", "cancel"])),
+  }),
   onBehalf: "nobody_else",
-  output: Schema.Struct({ text: Schema.String }),
+  output: Schema.Struct({
+    text: Schema.String,
+    transcription: Schema.optionalKey(TranscriptionStatusSchema),
+  }),
 });
 
 export const saved = defineFunction({

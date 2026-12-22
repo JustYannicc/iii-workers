@@ -20,7 +20,7 @@ import { savePolicy } from "./settings.ts";
 import type { Recording } from "./spool.ts";
 import { getObject, putObject, refOf, removeObject } from "./store-objects.ts";
 import type { TransferFailed } from "./store-objects.ts";
-import { keysOf, sameRecord } from "./store-record.ts";
+import { keysOf, requested, sameRecord } from "./store-record.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { createRef, getRef, listRefs } from "./store-state.ts";
 
@@ -145,8 +145,13 @@ export const save = (
       }
       return yield* conflict;
     }
-    const { titleEnabledAtSave } = yield* checkCapacity(sizeOf(original));
-    const mine = { ...original, titleEnabledAtSave };
+    const { titleEnabledAtSave, transcribeNewRecordings } =
+      yield* checkCapacity(sizeOf(original));
+    const indexedOriginal = { ...original, titleEnabledAtSave };
+    const mine =
+      transcribeNewRecordings && original.wav
+        ? { ...indexedOriginal, transcription: requested(original.wav.bytes) }
+        : indexedOriginal;
     const bucket = yield* StoreBucket;
     if (mine.text !== null) {
       const text = new TextEncoder().encode(item.text);
@@ -261,7 +266,13 @@ export const detail = (
       ...item,
       title: title || displayTitle(item.text || transcript, item.audio),
     };
-    return transcript ? { ...original, transcript } : original;
+    if (transcript) {
+      return { ...original, transcript };
+    }
+    if (found.value.transcription) {
+      return { ...original, transcription: found.value.transcription.status };
+    }
+    return original;
   }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
 
 const newestFirst = (a: CaptureRecord, b: CaptureRecord) =>

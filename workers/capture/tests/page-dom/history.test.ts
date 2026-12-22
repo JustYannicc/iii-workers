@@ -7,8 +7,8 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
-import { get, list } from "../../src/contracts.ts";
-import type { Preview } from "../../src/contracts.ts";
+import { get, list, transcribe } from "../../src/contracts.ts";
+import type { Preview, TranscriptionStatus } from "../../src/contracts.ts";
 import { History } from "../../ui/src/history.tsx";
 
 declare global {
@@ -26,14 +26,25 @@ const note: Preview = {
   truncated: false,
 };
 
-const pane = async () => {
+const pane = async (recording = false, initial?: TranscriptionStatus) => {
+  let status = initial;
+  const item = recording ? { ...note, audio: "wav" } : note;
   const host = fakeConsole((id, input) => {
     if (id === list.id) {
-      return [{ ...note, id: "first", title: "Bag" }, note];
+      return [{ ...note, id: "first", title: "Bag" }, item];
+    }
+    if (id === transcribe.id) {
+      const cancelling = status === "waiting";
+      assert.deepEqual(input, {
+        id: note.id,
+        action: cancelling ? "cancel" : "queue",
+      });
+      status = cancelling ? undefined : "waiting";
+      return { text: "" };
     }
     assert.equal(id, get.id);
     assert.deepEqual(input, { id: note.id });
-    return note;
+    return status ? { ...item, transcription: status } : item;
   });
   const container = document.createElement("div");
   document.body.append(container);
@@ -91,4 +102,31 @@ test("Back restores the row in the pane that opened it when both panes list the 
     "focus returns to the right pane's Keys row"
   );
   assert.ok(opener(left) === other);
+});
+
+const click = async (button: Element | null) => {
+  assert.ok(button instanceof HTMLButtonElement);
+  await act(async () => {
+    button.click();
+    await Promise.resolve();
+  });
+};
+
+test("requesting and cancelling from detail reflects the durable state", async () => {
+  const page = await pane(true);
+  await click(opener(page));
+  const action = () => page.querySelector(".capture-detail-transcribe button");
+  assert.equal(action()?.textContent, "Transcribe with Voice");
+  await click(action());
+  assert.match(page.textContent, /Waiting for the speech model/u);
+  assert.equal(action()?.textContent, "Cancel transcription");
+  await click(action());
+  assert.match(page.textContent, /No transcript yet/u);
+});
+
+test("a failed recording shows its reason and a retry", async () => {
+  const page = await pane(true, "silent");
+  await click(opener(page));
+  assert.match(page.textContent, /Voice returned no speech/u);
+  assert.match(page.textContent, /Retry transcription/u);
 });

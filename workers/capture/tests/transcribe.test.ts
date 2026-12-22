@@ -5,8 +5,8 @@ import { call, implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { transcribe } from "../src/contracts.ts";
-import { transcribeLive, voice } from "../src/handlers.ts";
 import { save } from "../src/store.ts";
+import { doctor, transcribeLive, voice } from "../src/transcription.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
 test("silence returns empty text and a later transcription can still succeed", async () => {
@@ -20,9 +20,13 @@ test("silence returns empty text and a later transcription can still succeed", a
       return { text: calls === 1 ? "" : "A train to Chur" };
     })
   );
-  const worker = serve(transcribeLive, speech).pipe(
-    Layer.provideMerge(world.layer)
-  );
+  const worker = serve(
+    transcribeLive,
+    speech,
+    implement(doctor, () =>
+      Effect.succeed({ stt: { backend: "whisper_cpp", installed: true } })
+    )
+  ).pipe(Layer.provideMerge(world.layer));
   const id = "12345678-aaaa-4321-8000-000000000000";
   await Effect.runPromise(
     Effect.gen(function* captureSilence() {

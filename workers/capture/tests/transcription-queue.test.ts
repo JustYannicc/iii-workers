@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+
+import { Effect, Exit, Layer, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
+import { call, implement, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import { transcribe } from "../src/contracts.ts";
+import { admission, settings } from "../src/settings.ts";
+import { detail, save } from "../src/store.ts";
+import {
+  doctor,
+  fillTranscripts,
+  transcribeLive,
+  voice,
+} from "../src/transcription.ts";
+import { storageServer, storeWorld } from "./store-stand-ins.ts";
+
+const id = "12345678-aaaa-4321-8000-000000000000";
+const second = "12345678-aaaa-4321-8000-000000000001";
+const recording = (key: string, createdAt = 1) =>
+  save(
+    { audio: "wav", id: key, createdAt, source: "mac", text: "" },
+    new Uint8Array([1, 2])
+  );
+const request = call(transcribe, { id, action: "queue" });
+const cancel = call(transcribe, { id, action: "cancel" });
+
+interface SpeechFixture {
+  installed: boolean;
+  text: string;
+  calls: number;
+  beforeReply: Effect.Effect<void, unknown, IIIWorker>;
+}
+
+const setup = async () => {
+  const storage = await storageServer();
+  onTestFinished(storage.close);
+  const world = storeWorld(storage.base, storage.objects);
+  const state: SpeechFixture = {
+    installed: false,
+    text: "Train",
+    calls: 0,
+    beforeReply: Effect.void,
+  };
+  const fake = serve(
+    transcribeLive,
+    implement(doctor, () =>
+      Effect.succeed({
+        stt: { backend: "whisper_cpp", installed: state.installed },
+      })
+    ),
+    implement(voice, () =>
+      Effect.gen(function* answer() {
+        state.calls += 1;
+        yield* state.beforeReply.pipe(Effect.orDie);
+        return { text: state.text };
+      })
+    )
+  ).pipe(Layer.provideMerge(world.layer));
+  const scope = Effect.runSync(Scope.make());
+  onTestFinished(async () => {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+  });
+  const context = await Effect.runPromise(
+    Layer.buildWithScope(Layer.merge(fake, TestClock.layer()), scope)
+  );
+  const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+    await Effect.runPromise(effect.pipe(Effect.provide(context)));
+  return { world, state, run, storage };
+};
+
+test("a missing model spends no attempts, reads no WAV and a later pass needs no new request", async () => {
+  const { run, state, world } = await setup();
+  await run(recording(id));
+  await run(recording(second));
+  await run(request);
+  const start = world.sent.length;
+  await run(fillTranscripts);
+  assert.equal(world.records.get(id)?.transcription?.status, "waiting");
+  await run(request);
+  await run(fillTranscripts);
+  assert.equal(world.records.get(id)?.transcription?.failures, 0);
+  assert.equal(
+    world.sent.slice(start).some((c) => c.functionId.startsWith("storage::")),
+    false
+  );
+  const transcription = await run(detail(id));
+  assert.equal(transcription.transcription, "waiting");
+  state.installed = true;
+  await run(fillTranscripts);
+  await run(fillTranscripts);
+  assert.equal(state.calls, 1);
+  const transcript = await run(detail(id));
+  assert.equal(transcript.transcript, "Train");
+  assert.equal(world.records.get(second)?.transcript, undefined);
+  assert.equal(world.records.get(id)?.transcription, undefined);
+});
+
+test("cancelling stops retries and a late answer cannot finish a newer request", async () => {
+  const { run, state, world, storage } = await setup();
+  await run(recording(id));
+  await run(request);
+  await run(fillTranscripts);
+  await run(cancel);
+  state.installed = true;
+  await run(fillTranscripts);
+  assert.equal(state.calls, 0);
+  await run(request);
+  state.beforeReply = cancel.pipe(Effect.andThen(request), Effect.asVoid);
+  await run(fillTranscripts);
+  assert.equal(world.records.get(id)?.transcription?.status, "queued");
+  assert.equal(storage.objects.size, 1);
+  state.beforeReply = Effect.void;
+  state.text = "New transcript";
+  await run(fillTranscripts);
+  const transcript = await run(detail(id));
+  assert.equal(transcript.transcript, "New transcript");
+});
+
+test("three empty replies stop automatic retries until explicitly requested again", async () => {
+  const { run, state } = await setup();
+  state.installed = true;
+  state.text = "  ";
+  await run(recording(id));
+  await run(request);
+  await run(
+    Effect.forEach([1, 2, 3, 4, 5], () =>
+      fillTranscripts.pipe(Effect.andThen(TestClock.adjust("10 minutes")))
+    )
+  );
+  assert.equal(state.calls, 3);
+  const transcription = await run(detail(id));
+  assert.equal(transcription.transcription, "silent");
+  state.text = "Later";
+  await run(request);
+  await run(fillTranscripts);
+  const transcript = await run(detail(id));
+  assert.equal(transcript.transcript, "Later");
+});
+
+test("only new saves under the enabled setting opt in, even across retries and backdated captures", async () => {
+  const { run, state, world } = await setup();
+  assert.equal(
+    Schema.decodeUnknownSync(settings.schema)({}).transcribeNewRecordings,
+    false
+  );
+  const on = admission.pipe(
+    Layer.provide(
+      settings.of({
+        maxStoredMib: 1024,
+        titleModel: "",
+        titleOlderNotes: false,
+        transcribeNewRecordings: true,
+      })
+    )
+  );
+  await run(recording(id, 500));
+  await run(recording(id, 500).pipe(Effect.provide(on)));
+  await run(recording(second, 1).pipe(Effect.provide(on)));
+  assert.equal(world.records.get(id)?.transcription, undefined);
+  assert.equal(world.records.get(second)?.transcription?.status, "queued");
+  state.installed = true;
+  await run(fillTranscripts);
+  const transcript = await run(detail(second));
+  assert.equal(transcript.transcript, "Train");
+  assert.equal(state.calls, 1);
+});
+
+test("a worker restart recovers an expired lease without duplicating an active attempt", async () => {
+  const { run, state, world } = await setup();
+  await run(recording(id));
+  const original = world.records.get(id);
+  assert.ok(original);
+  world.records.set(id, {
+    ...original,
+    transcription: {
+      status: "running",
+      lease: "previous",
+      failures: 1,
+      nextAt: 60_000,
+    },
+  });
+  state.installed = true;
+  await run(fillTranscripts);
+  assert.equal(state.calls, 0);
+  await run(TestClock.adjust("1 minute"));
+  await run(Effect.all([fillTranscripts, fillTranscripts], { concurrency: 2 }));
+  assert.equal(state.calls, 1);
+  assert.equal(world.records.get(id)?.transcription, undefined);
+});
+
+test("an unreadable file exhausts its own attempts without blocking a different recording", async () => {
+  const { run, state, world, storage } = await setup();
+  await run(recording(id));
+  await run(recording(second));
+  await run(request);
+  await run(call(transcribe, { id: second, action: "queue" }));
+  const ref = world.records.get(id)?.wav;
+  assert.ok(ref);
+  storage.objects.delete(ref.key);
+  state.installed = true;
+  await run(
+    Effect.forEach([1, 2, 3, 4], () =>
+      fillTranscripts.pipe(Effect.andThen(TestClock.adjust("10 minutes")))
+    )
+  );
+  assert.equal(state.calls, 1);
+  assert.equal(world.records.get(id)?.transcription?.status, "unreadable");
+  assert.ok(world.records.get(second)?.transcript);
+});

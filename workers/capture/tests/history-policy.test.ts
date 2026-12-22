@@ -22,11 +22,13 @@ const note: Item = {
 };
 const olderId = "f39440d4-146c-42dc-bc2d-86fe069f5573";
 const configured = settings.of({
+  transcribeNewRecordings: false,
   maxStoredMib: 65_536,
   titleModel: "test",
   titleOlderNotes: false,
 });
 const withOlder = settings.of({
+  transcribeNewRecordings: false,
   maxStoredMib: 65_536,
   titleModel: "test",
   titleOlderNotes: true,
@@ -191,6 +193,7 @@ test("only a new transcript resets an exhausted title budget", async () => {
 test("enabling a model admits only new notes, even after retries and late transcripts", async () => {
   const { run, storage, sent, turns, records } = await setup("Winter drive");
   const disabled = settings.of({
+    transcribeNewRecordings: false,
     maxStoredMib: 65_536,
     titleModel: "",
     titleOlderNotes: false,
@@ -233,6 +236,7 @@ test("enabling a model admits only new notes, even after retries and late transc
     fillTitles.pipe(
       Effect.provide(
         settings.of({
+          transcribeNewRecordings: false,
           maxStoredMib: 65_536,
           titleModel: "other",
           titleOlderNotes: false,

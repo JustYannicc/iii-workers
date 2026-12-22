@@ -24,7 +24,7 @@ export const WakeTitles = Context.Reference<Effect.Effect<void>>(
 const missing = new CaptureError({ reason: "missing" });
 const unavailable = new CaptureError({ reason: "unavailable" });
 
-const voiceRecord = (id: string) =>
+export const voiceRecord = (id: string) =>
   Effect.gen(function* voiceRecordFor() {
     const current = yield* getRef(id);
     if (
@@ -50,20 +50,35 @@ export const transcriptFor = (id: string) =>
     })
   );
 
-export const rememberTranscript = (id: string, text: string) =>
+export const rememberTranscript = (id: string, text: string, lease?: string) =>
   Effect.gen(function* keepTranscript() {
     if (!text.trim()) {
       return yield* new CaptureError({ reason: "voice_unavailable" });
     }
     const bucket = yield* StoreBucket;
-    const transcript = yield* putDerived(bucket, id, "transcript", text);
+    // An obsolete attempt can only clean up its own object.
+    const transcript = yield* putDerived(
+      bucket,
+      lease === undefined ? id : `${id}/${lease}`,
+      "transcript",
+      text
+    );
     // One title may win just as the transcript arrives. Re-read before retrying.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const record = yield* voiceRecord(id);
+      if (lease !== undefined && record.transcription?.lease !== lease) {
+        yield* removeObject(bucket, transcript.key).pipe(
+          Effect.catch(() =>
+            Effect.logWarning("Could not remove a cancelled transcript.")
+          )
+        );
+        return "";
+      }
       if (record.transcript !== undefined) {
         return yield* readText(bucket, record.transcript);
       }
       const {
+        transcription: _job,
         title: _oldTitle,
         titleAttempts: _oldAttempts,
         titleFailures: _oldFailures,

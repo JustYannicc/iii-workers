@@ -7,7 +7,7 @@ const MIB = 1024 * 1024;
 
 export const settings = defineSettings({
   description:
-    "Limit stored originals and choose whether iii generates titles for saved captures.",
+    "Limit stored originals and choose whether to transcribe recordings or generate titles.",
   chatModels: { titleModel: "Capture titles off" },
   schema: Schema.Struct({
     maxStoredMib: Schema.Int.check(
@@ -19,6 +19,11 @@ export const settings = defineSettings({
           "Refuse new captures above this total for original text and recordings without removing existing captures.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_MIB))),
+    transcribeNewRecordings: Schema.Boolean.annotate({
+      title: "Transcribe new recordings automatically",
+      description:
+        "Queue new WAVs up to 10 MiB through Voice, which may send audio to its configured provider. Older recordings stay untouched. Turning this off keeps pending requests.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     titleOlderNotes: Schema.Boolean.annotate({
       title: "Also title older notes",
       description:
@@ -34,6 +39,7 @@ export const settings = defineSettings({
 
 interface SavePolicy {
   readonly maxBytes: number;
+  readonly transcribeNewRecordings: boolean;
   readonly titleEnabledAtSave: boolean;
 }
 
@@ -42,7 +48,11 @@ export const savePolicy = Context.Reference<
   Effect.Effect<SavePolicy | undefined>
 >("capture/SavePolicy", {
   defaultValue: () =>
-    Effect.succeed({ maxBytes: DEFAULT_MIB * MIB, titleEnabledAtSave: false }),
+    Effect.succeed({
+      maxBytes: DEFAULT_MIB * MIB,
+      titleEnabledAtSave: false,
+      transcribeNewRecordings: false,
+    }),
 });
 
 export const admission = Layer.effect(
@@ -54,9 +64,11 @@ export const admission = Layer.effect(
       if (!(yield* settings.loaded)) {
         return;
       }
-      const { maxStoredMib, titleModel } = yield* settings.get;
+      const { maxStoredMib, titleModel, transcribeNewRecordings } =
+        yield* settings.get;
       return {
         maxBytes: maxStoredMib * MIB,
+        transcribeNewRecordings,
         titleEnabledAtSave: titleModel.trim() !== "",
       };
     }).pipe(Effect.provide(services));
