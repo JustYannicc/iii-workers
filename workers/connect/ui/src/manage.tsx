@@ -39,6 +39,9 @@ export interface Manage {
     services: readonly string[]
   ) => void;
   readonly remove: (suite: SuiteRow, row: AccountRow) => void;
+  /** Checks a web account's unconfirmed sign-in again; settles when connect has answered. */
+  readonly checkAgain: (suite: SuiteRow, row: AccountRow) => Promise<void>;
+  readonly discard: (suite: SuiteRow, row: AccountRow) => Promise<void>;
   readonly checkImport: (given: ImportGiven) => Promise<ImportChecked>;
   readonly bringIn: (given: ImportGiven) => Promise<void>;
 }

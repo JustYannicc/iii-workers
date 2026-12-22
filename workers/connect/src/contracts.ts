@@ -1198,6 +1198,12 @@ export const Account = Schema.Struct({
         "A saved key that neither a declared key check nor its own worker has confirmed yet. Absent once the key works, and for every other account.",
     })
   ),
+  not_confirmed: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The person signed in on the site and it could not be confirmed. The sign-in is kept, so connect's page can check it again without another one.",
+    })
+  ),
   last_error: Schema.optionalKey(
     Schema.String.annotate({
       description:
@@ -1320,6 +1326,12 @@ export const AccountEvent = Schema.Struct({
   message: Schema.String.annotate({
     description: "One sentence a person can act on.",
   }),
+  not_confirmed: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "With needs_sign_in: the person may well be signed in, and connect's page can check it again.",
+    })
+  ),
   reason: Schema.optionalKey(Schema.String),
   service: ServiceId,
   sign_in_url: Schema.optionalKey(Schema.String),
@@ -3943,8 +3955,70 @@ export const webContinueFn = defineFunction({
   // Ends the person's own sign-in; it reaches nobody else.
   onBehalf: "nobody_else",
   output: Schema.Struct({
+    checking: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Nothing waited for Continue because the sign-in is still being checked: its result is on its way.",
+      })
+    ),
     continued: Schema.Boolean.annotate({
       description: "False when no sign-in of that account was waiting.",
+    }),
+  }),
+  visibility: ["app"],
+});
+
+/** One web account, as its row on the Connections page names it. */
+export const AccountAt = Schema.Struct({
+  account: AccountLabel,
+  service: ServiceId,
+});
+
+/**
+ * `connect::accounts::web-check`: Check again on the row of a web account whose sign-in could not
+ * be confirmed.
+ */
+export const webCheckFn = defineFunction({
+  callers: "app",
+  description:
+    "Checks again a web account's sign-in that could not be confirmed, in a tab of its own: the account turns connected, still cannot be confirmed, or needs a new sign-in. Nothing is checked while another sign-in of the account is open. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::web-check",
+  input: AccountAt,
+  internal: true,
+  // Looks at the person's own sign-in; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    retry_after_s: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: "With too_soon, the seconds until it can be checked.",
+      })
+    ),
+    state: Schema.Literals([
+      "connected",
+      "not_confirmed",
+      "needs_sign_in",
+      "signing_in",
+      "too_soon",
+    ]),
+  }),
+  visibility: ["app"],
+});
+
+/** `connect::accounts::web-discard`: Discard beside Check again. */
+export const webDiscardFn = defineFunction({
+  callers: "app",
+  description:
+    "Discards a web account's sign-in that could not be confirmed. The account is connected on an older session where that still works. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::web-discard",
+  input: AccountAt,
+  internal: true,
+  // Drops the person's own unfinished sign-in; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    discarded: Schema.Boolean.annotate({
+      description: "False when no such sign-in was kept.",
     }),
   }),
   visibility: ["app"],

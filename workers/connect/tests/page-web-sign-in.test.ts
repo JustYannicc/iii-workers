@@ -20,6 +20,7 @@ import {
   announcement,
   webReadiness,
   continueSignIn,
+  discardSignIn,
   problems,
   snapshot,
   startSignIn,
@@ -383,6 +384,92 @@ test("Continue on the row goes to connect for the waiting account", async () => 
   );
   assert.deepEqual(registry.get(problems), {});
 });
+
+test("Continue pressed while the sign-in is being checked keeps waiting for its result", async () => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::web-continue": () => ({
+        checking: true,
+        continued: false,
+      }),
+    })
+  );
+  const registry = console.registry();
+  registry.mount(waitState);
+  const web = suite("network");
+  await click(registry, web, web.connect, { panels: panelsSeen() });
+  registry.set(continueSignIn, {
+    account: "home",
+    service: "network",
+    suite: web,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, continueSignIn, {
+      suspendOnWaiting: true,
+    })
+  );
+  const [wait] = registry.get(waitState).waiting;
+  assert.equal(wait?.checking, true);
+  assert.deepEqual(registry.get(problems), {});
+  // Its result ends the wait as ever.
+  registry.set(waitState, {
+    event: {
+      account: "home",
+      at: home.connected_at,
+      message: "",
+      not_confirmed: true,
+      service: web.id,
+      status: "needs_sign_in",
+    },
+    type: "event",
+  });
+  assert.deepEqual(registry.get(waitState).waiting, []);
+  assert.equal(
+    registry.get(waitState).said?.text,
+    "Network: the sign-in could not be confirmed."
+  );
+});
+
+for (const account of ["home", "work"]) {
+  test(`Discard of ${account} leaves ${account === "home" ? "nothing" : "home"} to reopen`, async () => {
+    const console = fakeConsole(
+      connect({
+        "connect::accounts::web-continue": () => ({ continued: true }),
+        "connect::accounts::web-discard": () => ({ discarded: true }),
+      })
+    );
+    const registry = console.registry();
+    registry.mount(waitState);
+    const web = suite("network");
+    await click(registry, web, web.connect, { panels: panelsSeen() });
+    registry.set(continueSignIn, {
+      account: "home",
+      service: "network",
+      suite: web,
+    });
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, continueSignIn, {
+        suspendOnWaiting: true,
+      })
+    );
+    assert.equal(registry.get(waitState).undo.length, 1);
+    registry.set(discardSignIn, {
+      account,
+      service: "network",
+      suite: web,
+      who: account,
+    });
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, discardSignIn, {
+        suspendOnWaiting: true,
+      })
+    );
+    assert.equal(
+      registry.get(waitState).undo.length,
+      account === "home" ? 0 : 1
+    );
+  });
+}
 
 test("Continue with no sign-in waiting any more stops waiting and says to connect again", async () => {
   const console = fakeConsole(

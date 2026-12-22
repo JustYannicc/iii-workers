@@ -107,6 +107,7 @@ const RecordFields = {
     "key_unchecked",
     "inputs_asked",
     "check_pending",
+    "not_confirmed",
   ]),
   // The inputs a request was refused for want of, each as service:name with the declared path that
   // request went to, until the person gives it or lets it go. An older connect ignores it, and
@@ -1548,6 +1549,15 @@ const keyShown = (
     : { identity_unknown: true };
 };
 
+/** Whether web-sessions kept a sign-in of the account that the site's check could not confirm. */
+const unconfirmedShown = (
+  record: AccountRecord
+): Pick<Account, "not_confirmed"> =>
+  record.status === "needs_sign_in" &&
+  record.last_error?.id === "web-accounts.why.not-confirmed"
+    ? { not_confirmed: true }
+    : {};
+
 /** Where connect is, from public_url and tailnet_url, as place.ts's ownPlace reads them. */
 const placeHere = (base: string) =>
   tailnetUrl.pipe(Effect.map((tailnet) => placeOf(base, tailnet)));
@@ -1666,6 +1676,7 @@ const shown = (
     ...reasonsShown(record, status),
     ...keyShown({ ...record, status }),
     ...askedShown(record, registered),
+    ...unconfirmedShown(record),
     status,
     default: isDefault,
     display_name: displayName(record, peers, suite, placeholder),

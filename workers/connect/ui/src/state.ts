@@ -71,7 +71,9 @@ import {
   canSignInHereFn,
   signInHereFn,
   webCanSignInFn,
+  webCheckFn,
   webContinueFn,
+  webDiscardFn,
   webSignInFn,
 } from "../../src/contracts.ts";
 import { identityName } from "./account-name.ts";
@@ -805,7 +807,11 @@ const followAttempt = Atom.family((attempt: string) =>
         const answer = yield* untilEnded(attempt, (available) => {
           get.set(fallback, !available);
         });
-        if (!get.once(currentWaits).waiting.includes(wait)) {
+        // The same attempt, not the same entry: Continue marks the entry as being checked.
+        const current = get
+          .once(currentWaits)
+          .waiting.find((entry) => entry.attempt === attempt);
+        if (current === undefined) {
           return;
         }
         if (answer.state === "gone") {
@@ -816,11 +822,15 @@ const followAttempt = Atom.family((attempt: string) =>
                 get.set(atom, value);
               },
             },
-            wait
+            current
           );
           get.refresh(snapshot);
           // Another sign-in may have started while the account was read: its wait is not this one's.
-          if (!get.once(currentWaits).waiting.includes(wait)) {
+          if (
+            !get
+              .once(currentWaits)
+              .waiting.some((entry) => entry.attempt === attempt)
+          ) {
             return;
           }
         }
@@ -828,8 +838,8 @@ const followAttempt = Atom.family((attempt: string) =>
           if (MAYBE_REFUSED.has(answer.reason.key)) {
             get.set(askedLast, markRefused(get.once(askedLast), suite));
           }
-          if (wait.inBrowser !== undefined) {
-            get.set(waitState, { type: "continued", wait });
+          if (current.inBrowser !== undefined) {
+            get.set(waitState, { type: "continued", wait: current });
           }
           const message =
             answer.reason.key === "sign-in.redirect-mismatch" &&
@@ -1502,7 +1512,8 @@ const CONTINUE_TIMEOUT = "30 seconds";
 
 /**
  * Continue on a web account's row (connect::accounts::web-continue), as the banner in its tab: the
- * account event that follows ends the wait. When no sign-in of it was waiting any more, the wait
+ * account event that follows ends the wait. While the sign-in is still being checked the row goes on
+ * waiting for its result. When no sign-in of it was waiting any more, the wait
  * ends here and the row says to connect it again.
  */
 export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
@@ -1524,7 +1535,14 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
           { account, service },
           { timeout: CONTINUE_TIMEOUT }
         ).pipe(
-          Effect.flatMap(({ continued: went }) => {
+          Effect.flatMap(({ checking, continued: went }) => {
+            // Never end a sign-in that is about to finish.
+            if (checking === true) {
+              if (wait !== undefined) {
+                registry.set(waitState, { type: "checking", wait });
+              }
+              return Effect.void;
+            }
             if (wait !== undefined) {
               if (!registry.get(waitState).waiting.includes(wait)) {
                 return Effect.void;
@@ -1988,6 +2006,98 @@ const forgetAsked = (suite: SuiteRow, account: string) =>
       registry.set(askedLast, withoutAsked(before, suite.id));
     }
   });
+
+/** A web account whose sign-in could not be confirmed, and the service its row asks for. */
+export interface UnconfirmedAt extends AccountAt {
+  readonly service: string;
+}
+
+/** What a check that did not connect the account says on its row, in the page's words. */
+const checkedWords = ({
+  retry_after_s: seconds,
+  state,
+}: typeof webCheckFn.output.Type) => {
+  switch (state) {
+    case "connected": {
+      return "It is connected.";
+    }
+    case "not_confirmed": {
+      return "We still couldn't confirm the sign-in. Check again later, or sign in again.";
+    }
+    case "signing_in": {
+      return "A sign-in is open. Finish it there first, then press Continue.";
+    }
+    case "too_soon": {
+      const left = seconds ?? 60;
+      return `That was checked a moment ago. Try again in ${left} ${left === 1 ? "second" : "seconds"}.`;
+    }
+    case "needs_sign_in": {
+      return "This sign-in can't be used any more. Sign in again.";
+    }
+    default: {
+      return state satisfies never;
+    }
+  }
+};
+
+/** Connect has read the account again when it answers: the row follows, event or not. */
+const thenRead = <A, E, R>(write: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* read() {
+    yield* write;
+    (yield* AtomRegistry).refresh(snapshot);
+  });
+
+/** Check again on a web account's row (connect::accounts::web-check). */
+export const checkAgain = consoleRuntime.fn<UnconfirmedAt>()(
+  ({ account, service, suite, who }) =>
+    thenRead(
+      forSuite(
+        suite,
+        call(
+          webCheckFn,
+          { account, service },
+          // It opens the site in a tab, at a person's pace.
+          { timeout: "150 seconds" }
+        ).pipe(
+          Effect.flatMap((answer) =>
+            answer.state === "connected"
+              ? Effect.void
+              : Effect.fail(new SaidHere({ message: checkedWords(answer) }))
+          )
+        ),
+        `${suite.name}: ${personOf(suite, who)} is connected.`
+      )
+    ),
+  { concurrent: true }
+);
+
+/** Discard on a web account's row (connect::accounts::web-discard): nothing is left to reopen. */
+export const discardSignIn = consoleRuntime.fn<UnconfirmedAt>()(
+  ({ account, service, suite }) =>
+    thenRead(
+      forSuite(
+        suite,
+        call(
+          webDiscardFn,
+          { account, service },
+          // It opens the site in a tab where an older session is left to try.
+          { timeout: "150 seconds" }
+        ).pipe(
+          Effect.tap(
+            Effect.gen(function* nothingToReopen() {
+              (yield* AtomRegistry).set(waitState, {
+                account,
+                suite: suite.id,
+                type: "discarded",
+              });
+            })
+          )
+        ),
+        `The ${suite.name} sign-in is discarded.`
+      )
+    ),
+  { concurrent: true }
+);
 
 /** Makes one account the suite's default (connect::accounts::set-default). */
 export const makeDefault = consoleRuntime.fn<AccountAt>()(

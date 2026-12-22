@@ -173,6 +173,7 @@ import {
   webContinueLive,
   webSignInLive,
 } from "./web-sign-in.ts";
+import { webCheckLive, webDiscardLive } from "./web-unconfirmed.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -316,6 +317,8 @@ const functions = serve(
   canSignInHereLive,
   signInHereLive,
   webContinueLive,
+  webCheckLive,
+  webDiscardLive,
   authGetTokenLive,
   mcpCallbackPageLive,
   pickPageLive,

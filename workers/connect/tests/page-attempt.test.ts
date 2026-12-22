@@ -124,6 +124,18 @@ test("gone stops waiting quietly, including an MCP handoff", async () => {
   assert.equal(registry.get(announcement), null);
 });
 
+test("an attempt connect forgets ends its wait, though Continue marked it as being checked", async () => {
+  const answer = Promise.withResolvers<Outcome>();
+  const { registry, start, settled } = page(async () => await answer.promise);
+  start("first");
+  const [wait] = registry.get(waitState).waiting;
+  assert.ok(wait !== undefined);
+  registry.set(waitState, { type: "checking", wait });
+  answer.resolve({ service: "", state: "gone" });
+  await settled();
+  assert.deepEqual(registry.get(problems), {});
+});
+
 test("a retry ignores the previous attempt and refreshes accounts on success", async () => {
   const old = Promise.withResolvers<typeof failed>();
   const requests: (typeof accountAttempt.input.Type)[] = [];

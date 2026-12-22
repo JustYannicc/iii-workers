@@ -323,6 +323,16 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `${name}'s sign-in could not be started: signing in to websites is not running on this machine. Nothing for you to do; try again once it runs.`,
   ],
   [
+    "web-sign-in.not-checked",
+    (name) =>
+      `${name}'s sign-in could not be checked: signing in to websites did not answer. Try again in a moment.`,
+  ],
+  [
+    "web-sign-in.not-discarded",
+    (name) =>
+      `${name}'s sign-in could not be discarded: signing in to websites did not answer. Try again in a moment.`,
+  ],
+  [
     "web-sign-in.not-kept",
     (name) =>
       `${name} was not connected: the account could not be kept. Try again.`,
@@ -871,6 +881,10 @@ const ATTEMPT = new Map<string, string>([
   ["steps.removed", "The {{suite}} account was removed."],
   ["steps.refused", "{{suite}} did not finish the sign-in. Start again."],
 ]);
+
+/** Whether a sentence says that an account's session from before still works. */
+export const saysOldWorks = (problem: string) =>
+  problem === webAccountsPhrases["web-accounts.reason.not-confirmed-connected"];
 
 export const attemptWords = (key: string, name: string) => {
   if (key === "sign-in.expired") {

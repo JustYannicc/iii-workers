@@ -17,6 +17,7 @@ import { ticksAgain } from "./choices.ts";
 import { AfterRefusal, OpenChecklist } from "./choose-services.tsx";
 import type { Choosing } from "./choose-services.tsx";
 import { declaredLines, startReplacing, waitsOnKey } from "./declared.ts";
+import { saysOldWorks } from "./failure-words.ts";
 import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
@@ -234,6 +235,8 @@ const useAsked = (suite: SuiteRow, waiting: boolean) => {
   };
 };
 
+type AskedSignIn = ReturnType<typeof useAsked>["asked"];
+
 const suiteHeading = (suite: SuiteRow, secondary = false) =>
   secondary ? (
     "Another way to connect"
@@ -244,10 +247,33 @@ const suiteHeading = (suite: SuiteRow, secondary = false) =>
 const reopenFor = (suite: SuiteRow, undo: Action | undefined) =>
   suite.cannotStart !== undefined ||
   suite.accounts.some(
-    (row) => row.account === undo?.input.account && !row.needsPerson
+    (row) =>
+      row.account === undo?.input.account &&
+      (!row.needsPerson || row.unconfirmed !== undefined)
   )
     ? undefined
     : undo;
+
+/**
+ * Whether an account's own row says this already, beside what can be done about it, or by now says
+ * otherwise: that session has ended since.
+ */
+const saidOnRow = (suite: SuiteRow, problem: string) =>
+  suite.accounts.some(
+    (row) =>
+      (row.unconfirmed !== undefined && row.note === problem) ||
+      (row.needsPerson && saysOldWorks(problem))
+  );
+
+/** The rows while a sign-in is being checked: none of them starts another, which would end it. */
+const settling = (suite: SuiteRow): SuiteRow => ({
+  ...suite,
+  accounts: suite.accounts.map(({ unconfirmed: _kept, ...row }) => ({
+    ...row,
+    again: undefined,
+    turnOn: [],
+  })),
+});
 
 const connectionStatus = (suite: SuiteRow) => {
   const { status, label } = suiteLook(suite);
@@ -289,6 +315,128 @@ const consentLine = (first: ReturnType<typeof firstConsent>) =>
     </p>
   );
 
+/** Under a suite's row: the sign-in it waits for, its accounts, and what went wrong. */
+const SuiteAccounts = ({
+  another,
+  asked,
+  checking,
+  give,
+  here,
+  instead,
+  manage,
+  offered,
+  onChoose,
+  onContinue,
+  onStopWaiting,
+  prepare,
+  problem,
+  retry,
+  start,
+  suite,
+  undo,
+  waiting,
+}: {
+  /** Whether another account can be added under the ones there. */
+  another: boolean;
+  /** The suite's last sign-in for several services, and the same while it is offered with less. */
+  asked: AskedSignIn;
+  offered: AskedSignIn;
+  checking: boolean;
+  give: Give;
+  /** Whether the suite's last sign-in opened in iii's browser. */
+  here: boolean;
+  instead: Action | undefined;
+  manage: Manage;
+  onChoose: (choosing: Choosing) => void;
+  onContinue: (() => void) | undefined;
+  onStopWaiting: (suite: SuiteRow) => void;
+  prepare: (action: Action) => Action;
+  problem: string | null;
+  retry: Action | undefined;
+  start: Start;
+  suite: SuiteRow;
+  undo: Action | undefined;
+  waiting: boolean;
+}) => {
+  // While the tab still waits, the row offers its Continue, never another sign-in in its place.
+  const reopen =
+    waiting && onContinue !== undefined ? undefined : reopenFor(suite, undo);
+  const shown = checking ? settling(suite) : suite;
+  const progress = waiting || reopen !== undefined;
+  if (suite.accounts.length === 0 && !progress && problem === null) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-2 pb-4 @md:pl-13">
+      {progress && (
+        <SignInProgress
+          checking={checking}
+          retry={checking ? undefined : retry}
+          undo={reopen}
+          onStart={start}
+          here={here}
+          onContinue={onContinue}
+          onStopWaiting={onStopWaiting}
+          suite={suite}
+        />
+      )}
+      {!checking && (
+        <AfterRefusal
+          asked={offered}
+          onChoose={onChoose}
+          onStart={start}
+          prepare={prepare}
+          suite={suite}
+        />
+      )}
+      {suite.accounts.length > 0 && (
+        <ul className="flex flex-col divide-y rounded-lg border">
+          {shown.accounts.map((row) => (
+            <AccountItem
+              asked={asked}
+              give={give}
+              key={row.account}
+              manage={manage}
+              onStart={start}
+              prepare={prepare}
+              problem={problem}
+              row={row}
+              suite={suite}
+            />
+          ))}
+        </ul>
+      )}
+      {!checking && another && (
+        <div className="flex flex-wrap items-center gap-2">
+          <AddAccount
+            give={give}
+            manage={manage}
+            onChoose={() => {
+              onChoose({ base: {}, naming: true });
+            }}
+            onStart={start}
+            problem={problem}
+            suite={suite}
+          />
+        </div>
+      )}
+      {suite.cannotStart !== undefined && suite.accounts.length > 0 && (
+        <p className={QUIET}>
+          Cannot sign in right now. {suite.cannotStart.message}
+        </p>
+      )}
+      {problem !== null && !saidOnRow(suite, problem) && (
+        <HereProblem
+          instead={instead}
+          onStart={start}
+          problem={problem}
+          suite={suite}
+        />
+      )}
+    </div>
+  );
+};
+
 export const SuiteView = ({
   routeAction,
   secondary,
@@ -305,6 +453,7 @@ export const SuiteView = ({
   onStart,
   onStopWaiting,
   onContinue,
+  checking = false,
 }: {
   suite: SuiteRow;
   secondary?: boolean;
@@ -324,6 +473,8 @@ export const SuiteView = ({
   onStopWaiting: (suite: SuiteRow) => void;
   /** For a web account signing in in iii's Browser panel: Continue, as the panel's banner. */
   onContinue?: (() => void) | undefined;
+  /** Whether that sign-in is being checked, after Continue was pressed. */
+  checking?: boolean;
 }) => {
   const choices = useWebChoices(suite);
   const [settingUp, setSettingUp] = useState(false);
@@ -393,12 +544,10 @@ export const SuiteView = ({
         start,
         suite,
       });
-  const reopen = reopenFor(suite, undo);
-  const progress = waiting || reopen !== undefined;
   return (
     <>
       <ConnectionRow
-        actions={routeAction ?? actions}
+        actions={checking ? null : (routeAction ?? actions)}
         className="pt-4 pb-3"
         description={servicesText(suite)}
         logo={<SuiteLogo suite={suite} />}
@@ -434,72 +583,26 @@ export const SuiteView = ({
         problem={problem}
         renderWay={renderWay}
       />
-      {(suite.accounts.length > 0 || progress || problem !== null) && (
-        <div className="flex flex-col gap-2 pb-4 @md:pl-13">
-          {progress && (
-            <SignInProgress
-              retry={retry}
-              undo={reopen}
-              onStart={start}
-              here={clickedHere !== undefined}
-              onContinue={onContinue}
-              onStopWaiting={onStopWaiting}
-              suite={suite}
-            />
-          )}
-          <AfterRefusal
-            asked={offered}
-            onChoose={setChoosing}
-            onStart={start}
-            prepare={prepare}
-            suite={suite}
-          />
-          {suite.accounts.length > 0 && (
-            <ul className="flex flex-col divide-y rounded-lg border">
-              {suite.accounts.map((row) => (
-                <AccountItem
-                  asked={asked}
-                  give={give}
-                  key={row.account}
-                  manage={manage}
-                  onStart={start}
-                  prepare={prepare}
-                  problem={problem}
-                  row={row}
-                  suite={suite}
-                />
-              ))}
-            </ul>
-          )}
-          {offersAnother(suite, choices.paired) && (
-            <div className="flex flex-wrap items-center gap-2">
-              <AddAccount
-                give={give}
-                manage={manage}
-                onChoose={() => {
-                  setChoosing({ base: {}, naming: true });
-                }}
-                onStart={start}
-                problem={problem}
-                suite={suite}
-              />
-            </div>
-          )}
-          {suite.cannotStart !== undefined && suite.accounts.length > 0 && (
-            <p className={QUIET}>
-              Cannot sign in right now. {suite.cannotStart.message}
-            </p>
-          )}
-          {problem !== null && (
-            <HereProblem
-              instead={instead}
-              onStart={start}
-              problem={problem}
-              suite={suite}
-            />
-          )}
-        </div>
-      )}
+      <SuiteAccounts
+        another={offersAnother(suite, choices.paired)}
+        asked={asked}
+        checking={checking}
+        give={give}
+        here={clickedHere !== undefined}
+        instead={instead}
+        manage={manage}
+        offered={offered}
+        onChoose={setChoosing}
+        onContinue={onContinue}
+        onStopWaiting={onStopWaiting}
+        prepare={prepare}
+        problem={problem}
+        retry={retry}
+        start={start}
+        suite={suite}
+        undo={undo}
+        waiting={waiting}
+      />
       <OpenChecklist
         choosing={choosing}
         manage={manage}

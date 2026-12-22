@@ -22,6 +22,10 @@ export const webSignInPhrases = {
     "{{suite}}'s sign-in could not be started: signing in to websites did not answer. Try again in a moment.",
   "web-sign-in.not-continued":
     "{{suite}}'s sign-in could not go on: signing in to websites did not answer. Try again in a moment.",
+  "web-sign-in.not-checked":
+    "{{suite}}'s sign-in could not be checked: signing in to websites did not answer. Try again in a moment.",
+  "web-sign-in.not-discarded":
+    "{{suite}}'s sign-in could not be discarded: signing in to websites did not answer. Try again in a moment.",
   "web-sign-in.why.unknown-site":
     "This site's worker is not running on this machine, so its sign-in is not set up here.",
   "web-sign-in.why.route-unavailable":

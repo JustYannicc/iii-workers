@@ -12,6 +12,7 @@ import { AskedInputs } from "./account-inputs.tsx";
 import { AccountLabels, AccountServices } from "./account-services.tsx";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
+import { CheckAgain } from "./check-again.tsx";
 import {
   addLabel,
   limitLines,
@@ -79,6 +80,7 @@ const AccountActions = ({
   // One button for everything the account lacks; a suite without a checklist has one per service.
   const missing = missingFrom(suite, row);
   const single = suite.choices === undefined ? row.turnOn : [];
+  const signIn = <AccountSignIn row={row} suite={suite} onStart={onStart} />;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2">
       {reviewAt !== undefined && (
@@ -128,7 +130,13 @@ const AccountActions = ({
           title={title}
         />
       )}
-      <AccountSignIn row={row} suite={suite} onStart={onStart} />
+      {row.unconfirmed === undefined ? (
+        signIn
+      ) : (
+        <CheckAgain manage={manage} row={row} suite={suite}>
+          {signIn}
+        </CheckAgain>
+      )}
       {/* A key suite's menu stays inside its key sheet whether or not Replace key is offered now, so
           a sheet the menu opened is not lost when the account's state changes. */}
       {suite.keyHere === undefined ? (

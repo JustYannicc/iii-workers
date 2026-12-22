@@ -29,7 +29,7 @@ import { Attempts } from "./attempts.ts";
 import type { WebState } from "./callees.ts";
 import { canConnect } from "./connection-status.ts";
 import { AccountLabel } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import type { AccountEvent, Service } from "./contracts.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import {
@@ -98,6 +98,13 @@ const REASONS = new Map<string, { readonly code: Said; readonly reason: Said }>(
       {
         code: say("web-accounts.why.check-refused"),
         reason: say("web-accounts.reason.check-refused"),
+      },
+    ],
+    [
+      "not_confirmed",
+      {
+        code: say("web-accounts.why.not-confirmed"),
+        reason: say("web-accounts.reason.not-confirmed"),
       },
     ],
     [
@@ -267,6 +274,19 @@ const waitingFor = (
   );
 };
 
+/** What an account that needs its person asks for: a check of a kept sign-in, or a new one. */
+const askingFor = (
+  who: string,
+  state: WebState,
+  reason: Said
+): Pick<AccountEvent, "message" | "not_confirmed"> =>
+  state.why === "not_confirmed"
+    ? {
+        message: `${who}: ${reason.text} Check it again on the Connections page.`,
+        not_confirmed: true,
+      }
+    : { message: `${who} needs you to sign in again. ${reason.text}` };
+
 // The keeper can report several completed tabs in one read, including while
 // another is opening. Only an older keeper reports solely by account.
 const finishTabs = (state: WebState, record: AccountRecord) =>
@@ -280,7 +300,13 @@ const finishTabs = (state: WebState, record: AccountRecord) =>
     }
     for (const result of state.sign_ins ?? []) {
       if (result.state === "needs_person") {
-        results.set(result.id, reasonOf(result.why));
+        results.set(
+          result.id,
+          // An account that works needs nothing of its person.
+          result.why === "not_confirmed" && state.state === "connected"
+            ? say("web-accounts.reason.not-confirmed-connected")
+            : reasonOf(result.why)
+        );
       } else if (record.web_session_at !== undefined) {
         results.set(result.id, undefined);
       }
@@ -414,7 +440,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       yield* (yield* Announce).send({
         account: state.account,
         at,
-        message: `${suiteName(first)} (${state.account}) needs you to sign in again. ${reason.text}`,
+        ...askingFor(`${suiteName(first)} (${state.account})`, state, reason),
         reason: reason.text,
         service: suite,
         sign_in_url: renewalFor(yield* publicUrl, written.value.after, members)

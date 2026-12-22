@@ -29,6 +29,7 @@ export interface Look {
 }
 
 const NEEDS_ATTENTION: Look = { label: "Needs attention", status: "error" };
+const NOT_CONFIRMED: Look = { label: "Not confirmed", status: "error" };
 const NEEDS_SIGN_IN: Look = { label: "Needs sign-in", status: "error" };
 
 /**
@@ -44,6 +45,17 @@ export const accountTags = (suite: SuiteRow, row: AccountRow): AccountTags => ({
   isDefault: row.isDefault && suite.accounts.length > 1,
   labels: row.labels,
 });
+
+/** What Check again and Discard ask for: nothing on an account that has no such sign-in. */
+export const unconfirmedAt = (suite: SuiteRow, row: AccountRow) =>
+  row.unconfirmed === undefined
+    ? undefined
+    : {
+        account: row.account,
+        service: row.unconfirmed.service,
+        suite,
+        who: accountTitle(row).title,
+      };
 
 /**
  * How an account is titled on its row: the name the person gave it, with who it is at the service
@@ -123,6 +135,9 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
   if (declared !== undefined) {
     return declared;
   }
+  if (row.unconfirmed !== undefined) {
+    return NOT_CONFIRMED;
+  }
   if (row.needsPerson) {
     return row.siteBlocked === true ? NEEDS_ATTENTION : NEEDS_SIGN_IN;
   }
@@ -192,6 +207,12 @@ export const suiteLook = (suite: SuiteRow): Look => {
     !suite.accounts.some((row) => row.needsPerson || waitsOnPage(row))
   ) {
     return KEY_UNCHECKED;
+  }
+  if (
+    suite.accounts.length > 0 &&
+    suite.accounts.every((row) => row.unconfirmed !== undefined)
+  ) {
+    return NOT_CONFIRMED;
   }
   if (suite.accounts.length > 0) {
     return suite.accounts.some(

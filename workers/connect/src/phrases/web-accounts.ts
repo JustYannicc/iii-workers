@@ -8,6 +8,11 @@ export const webAccountsPhrases = {
   "web-accounts.why.check-refused": "check_refused",
   "web-accounts.why.sign-in-incomplete": "sign_in_incomplete",
   "web-accounts.why.sign-in-unavailable": "sign_in_unavailable",
+  "web-accounts.why.not-confirmed": "not_confirmed",
+  "web-accounts.reason.not-confirmed":
+    "We couldn't confirm the sign-in. You don't have to sign in again.",
+  "web-accounts.reason.not-confirmed-connected":
+    "We couldn't confirm the new sign-in. The one from before still works.",
   "web-accounts.reason.check-refused":
     "The site refused the sign-in check. Try signing in again later.",
   "web-accounts.reason.check-status":

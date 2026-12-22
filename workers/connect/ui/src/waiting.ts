@@ -22,6 +22,8 @@ export interface Waiting {
    * (connect::accounts::web-continue), with the account.
    */
   readonly inBrowser?: { readonly service: string };
+  /** The site is being asked whether this sign-in worked: its result is on its way. */
+  readonly checking?: true;
 }
 
 export const startWaiting = (
@@ -100,8 +102,11 @@ export const settle = (
   return {
     done: over.map((each) => {
       const whom = named === undefined ? each.name : `${each.name}: ${named}`;
-      return event.status === "connected"
-        ? `${whom} is connected.`
+      if (event.status === "connected") {
+        return `${whom} is connected.`;
+      }
+      return event.not_confirmed === true
+        ? `${whom}: the sign-in could not be confirmed.`
         : `${whom} still needs a sign-in.`;
     }),
     left: waiting.filter((each) => !over.includes(each)),
@@ -132,7 +137,13 @@ export type WaitAction =
       readonly service: string;
     }
   | { readonly type: "continued"; readonly wait: Waiting }
+  | { readonly type: "checking"; readonly wait: Waiting }
   | { readonly type: "done"; readonly suite: string }
+  | {
+      readonly type: "discarded";
+      readonly suite: string;
+      readonly account: string;
+    }
   | { readonly type: "stop"; readonly suite: string }
   | {
       readonly type: "event";
@@ -163,6 +174,13 @@ const withUndo = (state: WaitState, wait: Waiting | undefined): WaitState => {
     undo: [...withoutUndo(state, wait.suite), { action, suite: wait.suite }],
   };
 };
+
+const beingChecked = (state: WaitState, wait: Waiting): WaitState => ({
+  ...state,
+  waiting: state.waiting.map((each) =>
+    each === wait ? { ...each, checking: true } : each
+  ),
+});
 
 const withoutUndo = (state: WaitState, suite: string) =>
   state.undo.filter((entry) => entry.suite !== suite);
@@ -202,7 +220,20 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
       };
     }
     case "continued": {
-      return withUndo(state, action.wait);
+      // Continue stays on the row: the tab asks again when its page was not ready.
+      return beingChecked(withUndo(state, action.wait), action.wait);
+    }
+    case "checking": {
+      return beingChecked(state, action.wait);
+    }
+    case "discarded": {
+      return {
+        ...state,
+        undo: state.undo.filter(
+          ({ action: { input }, suite }) =>
+            suite !== action.suite || input.account !== action.account
+        ),
+      };
     }
     case "done": {
       return {
