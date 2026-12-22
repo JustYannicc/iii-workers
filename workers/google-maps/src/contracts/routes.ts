@@ -216,7 +216,7 @@ export const routeMatrix = defineFunction({
       .check(Schema.isMinLength(1), Schema.isMaxLength(25))
       .annotate({
         description:
-          "Where to, at most 25. By transit, origins times destinations is at most 100.",
+          "Where to, at most 25. Origins times destinations is at most the matrixTripsMost setting, and by transit at most 100.",
       }),
     language,
     mode,

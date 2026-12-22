@@ -9,7 +9,13 @@ import { Layer, Schema } from "effect";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
-import { answer, readPages, search, ServiceRefused } from "../src/contracts.ts";
+import {
+  answer,
+  readPages,
+  search,
+  ServiceRefused,
+  TooManyPages,
+} from "../src/contracts.ts";
 import { answerLive, readPagesLive, searchLive } from "../src/functions.ts";
 import { exa } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
@@ -344,4 +350,47 @@ test("an answer that is not Exa's shape is a typed failure, not a guess", async 
   const result = await run(call(answer, { query: "anything" }));
   assert.ok(result._tag === "Failure");
   assert.equal(result.failure._tag, "UnexpectedAnswer");
+});
+
+test("a call asking for more pages than the setting allows sends nothing, and one at the limit goes out", async () => {
+  const urls = Array.from(
+    { length: 4 },
+    (_, index) => `https://example.com/${index}`
+  );
+  for (const { asked, over } of [
+    { asked: 4, over: true },
+    { asked: 3, over: false },
+  ]) {
+    const { run, sent } = exaWith(
+      { body: { results: [] }, status: 200 },
+      { pagesMost: 3 }
+    );
+    for (const result of [
+      // oxlint-disable-next-line no-await-in-loop -- one stand-in after the other
+      await run(call(search, { query: "posts", results: asked })),
+      // oxlint-disable-next-line no-await-in-loop -- one stand-in after the other
+      await run(call(readPages, { urls: urls.slice(0, asked) })),
+    ]) {
+      assert.equal(
+        result._tag === "Failure" && result.failure instanceof TooManyPages,
+        over
+      );
+    }
+    assert.equal(sent.length, over ? 0 : 2);
+  }
+});
+
+test("a search that names no number stays under the limit instead of failing", async () => {
+  const { run, sent } = exaWith(
+    { body: { results: [] }, status: 200 },
+    { pagesMost: 3 }
+  );
+  const result = await run(call(search, { query: "posts" }));
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(
+    sent.map(({ body }) =>
+      Schema.decodeUnknownSync(Schema.Struct({ numResults: Schema.Int }))(body)
+    ),
+    [{ numResults: 3 }]
+  );
 });

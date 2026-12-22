@@ -5,12 +5,21 @@ import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
   description:
-    "The language, region and units google-maps answers in unless a call names its own.",
+    "The language, region and units google-maps answers in unless a call names its own, and how large a matrix may be.",
   schema: Schema.Struct({
     language: Schema.String.annotate({
       description:
         "The language of names, addresses and directions, as a language code such as en or fr-FR. Empty leaves it to Google.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("en"))),
+    matrixTripsMost: Schema.Int.check(
+      Schema.isBetween({ maximum: 250, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "The most trips one matrix may ask for, origins times destinations. Google charges for each, so a matrix asking more is refused before Google is called.",
+        title: "Most trips per matrix",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(100))),
     region: Schema.String.annotate({
       description:
         "The region results lean towards and addresses are written for, as a two-letter code such as fr or us. Empty for none.",

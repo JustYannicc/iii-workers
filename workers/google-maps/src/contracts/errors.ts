@@ -26,13 +26,16 @@ export class CannotCombine extends Schema.TaggedError<CannotCombine>()(
   }
 }
 
-/** A transit matrix asks for more trips than Google computes at once. */
+/**
+ * A matrix asks for more trips than the `matrixTripsMost` setting allows, or by transit for more
+ * than Google computes at once. Nothing was sent or spent.
+ */
 export class TooManyTrips extends Schema.TaggedError<TooManyTrips>()(
   "TooManyTrips",
   { asked: Schema.Int, most: Schema.Int }
 ) {
   override get message() {
-    return `A transit matrix can have at most ${this.most} trips (origins times destinations); this asks for ${this.asked}. Split it.`;
+    return `This matrix can have at most ${this.most} trips (origins times destinations); it asks for ${this.asked}. Ask for fewer places.`;
   }
 }
 
