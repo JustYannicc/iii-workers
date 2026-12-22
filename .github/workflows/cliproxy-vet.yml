@@ -1,0 +1,58 @@
+name: CLIProxy vet and tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - "examples/cliproxy/**"
+      - ".github/workflows/cliproxy-vet.yml"
+  pull_request:
+    paths:
+      - "examples/cliproxy/**"
+      - ".github/workflows/cliproxy-vet.yml"
+permissions:
+  contents: read
+jobs:
+  cliproxy-vet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: examples/cliproxy/go.sum
+      - name: Vet the CLIProxy sidecar
+        working-directory: examples/cliproxy
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          go version
+          go env GOMOD
+          go vet ./...
+
+  cliproxy-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Test the CLIProxy sidecar with race detection
+        working-directory: examples/cliproxy
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          go version
+          go env GOMOD
+          go mod download
+          go mod verify
+          GOPROXY=off go test -race -count=1 ./...

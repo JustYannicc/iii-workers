@@ -129,8 +129,9 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
   };
 };
 
-/** People an administrator may ask to add: a whole number from 1 to 1000, else nothing. */
-export const addedPeople = (text: string): number | null => {
+export const addedPeople = (text: string, maximum: number): number | null => {
   const value = Number(text.trim());
-  return Number.isInteger(value) && value >= 1 && value <= 1000 ? value : null;
+  return Number.isInteger(value) && value >= 1 && value <= maximum
+    ? value
+    : null;
 };

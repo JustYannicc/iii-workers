@@ -15,6 +15,8 @@ import { DeniedError } from "./error.ts";
 import { digest } from "./keys.ts";
 import type { State, Transaction } from "./keys.ts";
 import type { Policy } from "./trust.ts";
+import { writeTransaction } from "./write-transaction.ts";
+import type { WritePurpose } from "./write-transaction.ts";
 
 interface Snapshot {
   document: string;
@@ -94,6 +96,43 @@ const prepare = (issuer: string) =>
   });
 
 export type Fence = Effect.Effect<void, unknown, SqlClient.SqlClient>;
+export type Purpose = WritePurpose | "read";
+
+const missingUpdate = (purpose: Purpose) =>
+  purpose === "read"
+    ? new DeniedError(500, "outcome_unknown")
+    : new DeniedError(503, "unavailable");
+
+const transaction = <A>(
+  purpose: Purpose,
+  writing: () => boolean,
+  body: Effect.Effect<A, unknown, SqlClient.SqlClient>
+) => {
+  if (purpose !== "read") {
+    return writeTransaction(body, purpose);
+  }
+  // Startup and reads (including verification) keep their original handling
+  // of incidental writes such as expiry cleanup.
+  return privateTransaction(body).pipe(
+    Effect.timeout("8 seconds"),
+    Effect.mapError((failure) => {
+      if (failure instanceof DeniedError) {
+        return failure;
+      }
+      if (
+        writing() &&
+        !(
+          failure instanceof PrivateSqlError &&
+          failure.outcome === "rolled_back"
+        )
+      ) {
+        return new DeniedError(500, "outcome_unknown");
+      }
+      return new DeniedError(503, "unavailable");
+    })
+  );
+};
+
 export const store = (policy: Policy, fence: Fence) => {
   const fingerprint = digest(JSON.stringify(policy));
   // Track only our own row writes while holding its lock. A different writer,
@@ -131,11 +170,17 @@ export const store = (policy: Policy, fence: Fence) => {
   );
   // A single row is the serialization point for a small directory. A membership edit,
   // revocation, count change and audit cannot be observed separately, even across processes.
-  const run = <A>(body: (tx: Transaction) => A, initialize: boolean) =>
-    Effect.gen(function* transaction() {
+  const run = <A>(
+    body: (tx: Transaction) => A,
+    initialize: boolean,
+    purpose: Purpose
+  ) =>
+    Effect.gen(function* execute() {
       const sql = yield* SqlClient.SqlClient;
       let writing = initialize;
-      return yield* privateTransaction(
+      return yield* transaction(
+        purpose,
+        () => writing,
         Effect.gen(function* locked() {
           yield* fence;
           if (initialize) {
@@ -215,9 +260,7 @@ export const store = (policy: Policy, fence: Fence) => {
               !updated ||
               !Schema.is(Schema.NonEmptyString)(updated.version)
             ) {
-              return yield* Effect.fail(
-                new DeniedError(500, "outcome_unknown")
-              );
+              return yield* Effect.fail(missingUpdate(purpose));
             }
             writtenRow = updated.version;
           }
@@ -234,29 +277,13 @@ export const store = (policy: Policy, fence: Fence) => {
           yield* fence;
           return result;
         })
-      ).pipe(
-        Effect.timeout("8 seconds"),
-        Effect.mapError((failure) => {
-          if (failure instanceof DeniedError) {
-            return failure;
-          }
-          if (
-            writing &&
-            !(
-              failure instanceof PrivateSqlError &&
-              failure.outcome === "rolled_back"
-            )
-          ) {
-            return new DeniedError(500, "outcome_unknown");
-          }
-          return new DeniedError(503, "unavailable");
-        })
       );
     });
   return {
     ready,
-    initialize: run(() => true, true),
-    transact: <A>(body: (tx: Transaction) => A) => run(body, false),
+    initialize: run(() => true, true, "read"),
+    transact: <A>(body: (tx: Transaction) => A, purpose: Purpose = "write") =>
+      run(body, false, purpose),
   };
 };
 export type Store = ReturnType<typeof store>;

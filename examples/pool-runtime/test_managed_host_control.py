@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from managed import docker_task, host_control as host, installed, launch, release, task_files
+from managed import docker_task, host_control as host, installed, launch, release, signals, task_files
 
 FIRST = "managed-" + "a" * 24
 NEXT = "managed-" + "b" * 24
@@ -107,6 +107,27 @@ with host.running(sys.argv[3]):
                 self.blocked()
                 host.acknowledge(FIRST)
 
+    def test_locked_refusal_is_visible_before_any_task_is_started(self):
+        base = self.root / "base"
+        base.touch()
+        args = ["--base", str(base), "--pool", "example", "--inputs", str(self.root / "inputs"),
+                "--task", str(self.root / "task")]
+        for reply, expected in ((CONTAINER, "host_not_empty"), (b"invalid", "host_state_unverified"),
+                                (subprocess.TimeoutExpired("docker", 5), "host_state_unverified")):
+            with self.subTest(expected=expected), patch.dict(os.environ, POOLS_IMAGE="synthetic"), \
+                    patch.object(launch.signal, "signal"), patch.object(launch, "supervise") as supervise:
+                self.command.side_effect = [reply]
+                with self.assertRaises(SystemExit):
+                    launch.main(args)
+                supervise.assert_not_called()
+                value, status = signals.check_host(self.control / "operator")
+                self.assertEqual((status, value["lifecycle"]), (0, "blocked"))
+                self.assertEqual([row["cause"] for row in value["history"]],
+                                 ["checking", expected, "task_blocked"])
+                self.assertNotIn(FIRST, json.dumps(value))
+                self.command.side_effect = None
+                host.acknowledge(self.state()["project"])
+
     def test_failed_cleanup_or_missing_exit_confirmation_stays_blocked(self):
         with self.assertRaises(host.Refused), host.running(FIRST) as run:
             self.command.return_value = CONTAINER
@@ -183,7 +204,7 @@ with host.running(sys.argv[3]):
 
         with patch.object(sys, "argv", packaged), patch.object(launch.signal, "signal"), \
                 patch.dict(os.environ, POOLS_IMAGE=images["pools"]), redirect_stdout(StringIO()), \
-                patch.object(installed, "read_json", return_value={"images": images, "backend": "test"}), \
+                patch.object(installed, "read_json", return_value={"images": images, "backend": "test", "engineTracePolicy": "off-v1"}), \
                 patch.object(installed, "base", return_value={}), \
                 patch.object(subprocess, "check_output", return_value=b"v26.15.0"), \
                 patch.object(launch, "supervise", side_effect=competing) as supervise, \

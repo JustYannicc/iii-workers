@@ -8,6 +8,7 @@ import { schedule } from "iii-effect-adapters/schedule";
 import { operations } from "ledger/queries";
 
 import { alerts, pausedRecoveries, timeAlerts } from "./alarms.ts";
+import type { HealthSample } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { expire } from "./collector.ts";
 import { queueWeek } from "./digest.ts";
@@ -32,15 +33,18 @@ import { sampleCapacity } from "./monitor-sample.ts";
 import { Publishing } from "./notice.ts";
 import type { Target } from "./notice.ts";
 import { PlanTimeout } from "./planning-inputs.ts";
+import { planningPressure } from "./planning-pressure.ts";
 import { initializePolicy, savePolicy } from "./policy.ts";
 import type { PolicyValues } from "./policy.ts";
 import { exceedsFailureRate } from "./projection.ts";
 import { plan } from "./queries.ts";
 import { collectReadiness, initializeReadiness } from "./readiness.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { whenSamplingExpected, inactiveSampling } from "./sampling-mode.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
 import { PlanTooLarge } from "./stored-reading.ts";
+import { checkUsageSeals } from "./usage-seals.ts";
 
 const minute = 60_000;
 const day = 1440 * minute;
@@ -48,13 +52,12 @@ const quarter = 15 * minute;
 export interface Monitor {
   readonly token: Generation;
   readonly readPlan?: MonitorRead;
+  readonly planning?: ReturnType<typeof planningPressure>;
   readonly policy: Omit<PolicyValues, "reserve" | "failureRate">;
   readonly healthFile: string;
   readonly availabilityFile?: string | undefined;
   readonly delivery: Target | null;
-  readonly observe?:
-    | ((sample: { healthy: boolean; checkedAt: number }) => void)
-    | undefined;
+  readonly observe?: ((sample: HealthSample) => void) | undefined;
   readonly inventory?: Effect.Effect<InventoryInput> | undefined;
 }
 
@@ -110,7 +113,8 @@ const emptyPlan = {
 const evaluateMinute = (
   config: Monitor,
   now: number,
-  report: ReturnType<typeof monitorHealth>["report"]
+  report: ReturnType<typeof monitorHealth>["report"],
+  pressure: ReturnType<typeof planningPressure>
 ) =>
   Effect.gen(function* checkReadings() {
     const log = yield* EvlogLogger;
@@ -121,9 +125,26 @@ const evaluateMinute = (
     yield* collectReadiness(token, config.availabilityFile, retentionDays);
     const policy = { ...config.policy, reserve, failureRate };
     yield* fenced(token, savePolicy(policy));
+    const finish = Effect.gen(function* maintainHistory() {
+      if (config.delivery) {
+        yield* queueWeek(token, config.delivery, policy.zone, now);
+      }
+      yield* fenced(token, expire(now - retentionDays * day));
+    });
+    const mode = yield* inactiveSampling(token);
+    if (mode) {
+      // A running monitor is not a successful quota capture. Do not plan,
+      // advance the quota clock or replay a previous generation's rows.
+      pressure.off(now);
+      yield* report({ checkedAt: now, healthy: true, mode });
+      yield* checkUsageSeals(token, at, config.delivery !== null);
+      yield* finish;
+      return true;
+    }
     const {
       status,
       planningWarning,
+      planningInventory,
       unconfirmed,
       routes,
       current,
@@ -133,6 +154,7 @@ const evaluateMinute = (
       cutoff,
       healthy,
     } = yield* sampleCapacity(config, now);
+    pressure.inventory(now, planningInventory);
     yield* report({ checkedAt: now, healthy });
     if (planningWarning !== null) {
       log.set({ planningWarning });
@@ -141,9 +163,14 @@ const evaluateMinute = (
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
     );
+    if (!missing && unconfirmed.size === 0 && failures !== null) {
+      yield* checkUsageSeals(token, at, config.delivery !== null);
+    }
     const read = Effect.gen(function* readScheduledPlan() {
       if (config.readPlan) {
-        return yield* config.readPlan(policy.annualLimit, cutoff);
+        return yield* config.readPlan(policy.annualLimit, cutoff, (timing) => {
+          pressure.record(now, timing);
+        });
       }
       return yield* plan({ teamSizes: [] }, "scheduled", cutoff);
     });
@@ -226,7 +253,7 @@ const evaluateMinute = (
       "pool",
       ...status.providers.map((p) => p.provider),
     ];
-    yield* fenced(
+    yield* whenSamplingExpected(
       token,
       Effect.gen(function* recordObservations() {
         yield* aliases;
@@ -301,9 +328,7 @@ const evaluateMinute = (
         )
       )
     );
-    if (config.delivery) {
-      yield* queueWeek(token, config.delivery, policy.zone, now);
-    }
+    yield* finish;
     // Any worker can read this event. Open incidents come from Ledger's
     // uncertified failure counts, and `healthy` from stream saturation, so
     // one person's requests can move either. The operator reads both in the
@@ -314,29 +339,41 @@ const evaluateMinute = (
         planningAvailable: forecast !== emptyPlan,
       },
     });
-    yield* fenced(token, expire(now - retentionDays * day));
     return forecast !== emptyPlan && failures !== null;
   });
 
 export const checkMinute = (config: Monitor) => {
-  const health = monitorHealth(config);
+  const pressure = config.planning ?? planningPressure();
+  const health = monitorHealth(config, pressure);
   const sampleOnly = (now: number) =>
     Effect.gen(function* overlappingMinute() {
       const log = yield* EvlogLogger;
       log.set({ watch: { skipped: "previous run still running" } });
-      const { healthy } = yield* sampleCapacity(config, now);
-      yield* health.report({ checkedAt: now, healthy });
+      const mode = yield* inactiveSampling(config.token);
+      if (mode) {
+        pressure.off(now);
+        yield* health.report({ checkedAt: now, healthy: true, mode });
+      } else {
+        const { healthy, planningInventory } = yield* sampleCapacity(
+          config,
+          now
+        );
+        pressure.inventory(now, planningInventory);
+        yield* health.report({ checkedAt: now, healthy });
+      }
       return false;
     });
   return Effect.acquireUseRelease(
     Clock.currentTimeMillis.pipe(
-      Effect.map((now) => ({
-        now,
-        overlap: health.begin(),
-      }))
+      Effect.map((now) => {
+        pressure.begin(now);
+        return { now, overlap: health.begin() };
+      })
     ),
     ({ now, overlap }) =>
-      overlap ? sampleOnly(now) : evaluateMinute(config, now, health.report),
+      overlap
+        ? sampleOnly(now)
+        : evaluateMinute(config, now, health.report, pressure),
     ({ overlap }, exit) => health.finish(overlap, exit)
   ).pipe(Effect.asVoid);
 };

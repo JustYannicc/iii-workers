@@ -6,6 +6,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schedule from "effect/Schedule";
 import { changes, consoleRuntime } from "iii-effect-ui";
 import type { Source } from "iii-effect-ui";
 import { call } from "iii-effect/client";
@@ -13,6 +14,12 @@ import type { CallFailed, FunctionSpec } from "iii-effect/contract";
 
 /** How long a read may take before its panel says it failed. */
 export const READ_TIMEOUT_MS = 25_000;
+
+type FailureReason =
+  | "busy"
+  | "timeout"
+  | { readonly maxAdded: number }
+  | undefined;
 
 export type Panel<A> =
   | { readonly kind: "reading" }
@@ -22,13 +29,14 @@ export type Panel<A> =
       readonly kind: "failed";
       readonly timedOut: boolean;
       readonly busy?: true;
+      readonly maxAdded?: number;
     };
 
 /** What a panel shows for a read's state: only a settled success carries a value. */
 export const panelOf = <A, E>(
   result: AsyncResult.AsyncResult<A, E>,
   unavailable: (failure: E) => boolean,
-  reason?: (failure: E) => "busy" | "timeout" | undefined
+  reason?: (failure: E) => FailureReason
 ): Panel<A> => {
   if (result.waiting || AsyncResult.isInitial(result)) {
     return { kind: "reading" };
@@ -44,6 +52,10 @@ export const panelOf = <A, E>(
   return {
     kind: "failed",
     ...(retry === "busy" && { busy: true }),
+    ...(retry !== undefined &&
+      retry !== "busy" &&
+      retry !== "timeout" &&
+      retry),
     timedOut:
       retry === "timeout" ||
       (failure._tag === "Some" && Cause.isTimeoutError(failure.value)),
@@ -61,9 +73,7 @@ export const freshRead = <I, O, E>(
   input: I,
   unavailable: (failure: E | CallFailed | Cause.TimeoutError) => boolean,
   refreshOn: readonly Source[] | "manual" = [],
-  reason?: (
-    failure: E | CallFailed | Cause.TimeoutError
-  ) => "busy" | "timeout" | undefined
+  reason?: (failure: E | CallFailed | Cause.TimeoutError) => FailureReason
 ) => {
   const changed =
     refreshOn === "manual" ? null : consoleRuntime.atom(changes(refreshOn));
@@ -72,6 +82,11 @@ export const freshRead = <I, O, E>(
       get(changed);
     }
     return call(contract, input, { timeout: READ_TIMEOUT_MS }).pipe(
+      Effect.retry({
+        while: (failure) => reason?.(failure) === "busy",
+        times: 1,
+        schedule: Schedule.spaced("10 seconds"),
+      }),
       Effect.timeout(Duration.millis(READ_TIMEOUT_MS))
     );
   });

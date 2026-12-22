@@ -160,6 +160,14 @@
     "why": "Watch updates incidents and queues events. Only the schedule should start this check."
   },
   {
+    "glob": "watch::planning-status",
+    "why": "Only the gateway reads planning time and history warnings from Watch."
+  },
+  {
+    "glob": "watch::claude-weeks",
+    "why": "Only the gateway reads grouped weekly limits and resets from Watch."
+  },
+  {
     "glob": "watch::status",
     "why": "Only the gateway reads shared provider availability and incidents from Watch."
   },
@@ -538,6 +546,14 @@
   {
     "glob": "gateway::pool::mode",
     "why": "The Models page checks whether to show the personal or team view."
+  },
+  {
+    "glob": "gateway::team::planning-status",
+    "why": "Only the administrator dashboard reads planning time and history warnings."
+  },
+  {
+    "glob": "gateway::team::claude-weeks",
+    "why": "Only the Models page reads grouped weekly limits and resets for administrators."
   },
   {
     "glob": "gateway::team::health",

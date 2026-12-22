@@ -7,6 +7,7 @@ import { consistentBuckets } from "pool-routing";
 import type { Route } from "pool-routing";
 
 import { compatibleBudget, completeMeter } from "./budgets.ts";
+import { fallbackProof } from "./claude-fallback.ts";
 import {
   authorized,
   catalog as visible,
@@ -503,7 +504,8 @@ export const routerWithStore = (
               now,
               choices,
               { ...request, principal },
-              previous ? 2 : 1
+              previous ? 2 : 1,
+              previous?.account ?? null
             );
             if (decision instanceof RoutingError) {
               return yield* decision;
@@ -584,7 +586,7 @@ export const routerWithStore = (
             if (!validProvider(routes, ticket.provider, now)) {
               return yield* refusal("unavailable");
             }
-            const route = authorized(
+            const candidates = authorized(
               routes,
               principal,
               now,
@@ -592,14 +594,17 @@ export const routerWithStore = (
               target,
               requestedModel,
               billing
-            ).find(
-              (r) =>
-                r.account === ticket.account && advertises(r, requestedModel)
-            );
+            ).filter((r) => advertises(r, requestedModel));
+            const route = candidates.find((r) => r.account === ticket.account);
             if (
               !route ||
               hold.authorization !==
-                authorizationDigest(options, route, requestedModel)
+                authorizationDigest(
+                  options,
+                  route,
+                  requestedModel,
+                  hold.lastResort !== undefined
+                )
             ) {
               return yield* refusal("model_unavailable");
             }
@@ -609,9 +614,26 @@ export const routerWithStore = (
             ) {
               return yield* refusal("capacity");
             }
-            if (!reservationValid(route, hold, state, now, options.maxAgeMs)) {
+            const alternatives = hold.lastResort
+              ? candidates.filter(
+                  (r) =>
+                    r.account !== hold.lastResort?.previous &&
+                    !blocked.some((exclusion) => blocks(exclusion, r))
+                )
+              : [];
+            if (
+              !reservationValid(
+                route,
+                hold,
+                state,
+                now,
+                options.maxAgeMs,
+                alternatives
+              )
+            ) {
               return yield* refusal("capacity");
             }
+            return hold.lastResort ? fallbackProof(route) : undefined;
           })
         );
       }),

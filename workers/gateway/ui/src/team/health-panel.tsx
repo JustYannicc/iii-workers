@@ -18,6 +18,7 @@ const Providers = ({ model }: { model: HealthModel }) => (
           <span className="gateway-ui-account-name">{lines.name}</span>
           <ToneChip tone={lines.level.tone}>{lines.level.label}</ToneChip>
         </div>
+        {lines.level.detail !== undefined && <p>{lines.level.detail}</p>}
         <dl>
           <dt>Accounts</dt>
           <dd>{lines.accounts}</dd>

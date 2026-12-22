@@ -6,13 +6,32 @@ import { SqlClient } from "effect/sql";
 import { acquire, release } from "iii-effect-adapters/generation";
 import { quarter } from "ledger/contracts";
 import { day } from "ledger/ingest";
+import { usageAnswer, usageWindow } from "ledger/testing";
 
 import { openOutbox } from "../../gateway/src/team/outbox.ts";
-import { usageAnswer, usageWindow } from "../../ledger/src/period.ts";
 import { readUsage } from "../../ledger/src/usage-coverage.ts";
+import type { UsageSnapshot } from "../../ledger/src/usage-coverage.ts";
 import { initialize } from "../src/setup/initialize.ts";
 import { grantRestartCoverage } from "../src/setup/permissions.ts";
 import type { prepare } from "./setup-logins.ts";
+
+export const restartWindow = (now = Date.now()) => {
+  const previousUtcNoon = Math.floor(now / day) * day - day / 2;
+  return usageWindow(previousUtcNoon, 1, "UTC");
+};
+
+export const restartReport = (
+  window: ReturnType<typeof restartWindow>,
+  snapshot: Pick<UsageSnapshot, "rows" | "lost">
+) =>
+  usageAnswer({
+    ...snapshot,
+    window,
+    days: 1,
+    zone: "UTC",
+    breakdown: false,
+    enrollment: window.ranges.map((range) => ({ ...range, total: 3 })),
+  }).current;
 
 // Exercise the report with a real restricted login, including a missing
 // column grant. Keep the fixture away from the writer's current quarter.
@@ -31,23 +50,16 @@ export const checkRestartReader = async (
     database
   );
   assert.ok(claim);
-  const window = usageWindow(Date.now() - day, 1, "UTC");
+  const window = restartWindow();
   const from = window.to - day;
   const gap = window.to - quarter;
   const read = async () => {
     const snapshot = await run("pool_ledger", readUsage(window), database);
-    const report = usageAnswer({
-      ...snapshot,
-      window,
-      days: 1,
-      zone: "UTC",
-      breakdown: false,
-      enrollment: window.ranges.map((range) => ({ ...range, total: 3 })),
-    });
+    const report = restartReport(window, snapshot);
     return {
       access: snapshot.access,
-      state: report.current.state,
-      tokens: report.current.pool?.tokens,
+      state: report.state,
+      tokens: report.pool?.tokens,
     };
   };
   const owner = async (text: string) =>

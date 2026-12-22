@@ -4,10 +4,14 @@ import { SqlClient } from "effect/sql";
 import {
   check,
   current as leaseCurrent,
+  completedPauses,
   heldFor,
 } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
-import { serveEgress } from "iii-effect-adapters/pool-egress";
+import {
+  EgressUnavailable,
+  serveEgress,
+} from "iii-effect-adapters/pool-egress";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
@@ -23,6 +27,7 @@ import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
 import { makeRouter, shareInventory } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
+import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
 import { activeDispatches, inventoryDeadlineMs } from "./dispatch-attempt.ts";
 import { wireGrants } from "./grant-wiring.ts";
@@ -174,7 +179,8 @@ export const managedInventory = (
 export const recover = (
   config: TeamConfig,
   token: Generation,
-  loggers?: Loggers
+  loggers?: Loggers,
+  reportRefusal?: ManagedStartupReporter
 ) =>
   Effect.gen(function* restoreState() {
     const sql = yield* SqlClient.SqlClient;
@@ -188,6 +194,7 @@ export const recover = (
     );
     const proxy = {
       ...proxyClient(config.proxySocket, key, config.slots, fresh),
+      completedPauses: () => completedPauses(token),
       active: activeDispatches(),
     };
     const inventory = managedInventory(proxy, config.slots, local, fresh);
@@ -242,7 +249,13 @@ export const recover = (
       check: local,
       ...(fresh && { fresh }),
       socket: config.socksSocket,
-    });
+    }).pipe(
+      Effect.tapError((failure) =>
+        failure instanceof EgressUnavailable
+          ? Effect.sync(() => reportRefusal?.(77))
+          : Effect.void
+      )
+    );
     const access = boundAccessClient(config.accessPort, token, fresh);
     // Opening and maintenance own their commits. Only begin and finish
     // participate in the router's transactions.
@@ -302,6 +315,7 @@ export const recover = (
           accounts: config.accounts,
           serviceAccounts: config.serviceAccounts,
           socket: config.vaultSocket,
+          onListenerRefused: () => reportRefusal?.(77),
           // A continuation belongs to the original, already admitted claim.
           // Park it outside the journal transaction. Never replay the exchange.
           check: runtime.waitForConfirmation

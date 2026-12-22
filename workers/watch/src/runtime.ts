@@ -2,27 +2,32 @@ import { readFileSync, statSync } from "node:fs";
 import { connect } from "node:net";
 
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Layer, Redacted, Schedule } from "effect";
+import { Clock, Effect, Layer, Redacted, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { serve } from "iii-effect";
-import { LeaseLost, lookup } from "iii-effect-adapters/generation";
+import { check, LeaseLost, lookup } from "iii-effect-adapters/generation";
 // Monitoring is opt-in. No engine argument can choose a database, an
 // operator destination, a generation owner, or the file read by the alarm.
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { forecastLive } from "./capacity-forecast.ts";
+import { claudeWeeksLive, latestClaudeReading } from "./claude-weeks-source.ts";
 import { deliveryService } from "./dispatch.ts";
 import { WatchUnavailable } from "./failure.ts";
+import { readForecastTier } from "./forecast-size.ts";
 import { monitorThread, gaugeThread, threadRead } from "./forecast-thread.ts";
 import type { SpawnForecast } from "./forecast-thread.ts";
 import { gaugesLive } from "./gauges.ts";
 import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
+import { planningPressure } from "./planning-pressure.ts";
+import { planningStatusLive } from "./planning-status.ts";
 import { parseWatchConfig } from "./policy-config.ts";
 import { readPageStatus } from "./queries.ts";
 import { readSlot } from "./read-slot.ts";
 import { inventorySource } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
+import type { WatchShutdown } from "./shutdown.ts";
 import { statusLive } from "./status.ts";
 import { availabilityPath } from "./supervisor.ts";
 
@@ -128,28 +133,36 @@ export const startupGeneration = (pool: string, owner: string) =>
 
 // Delivery, health and page reads share a pool. Retire only the silent
 // transport. The driver still negotiates and verifies TLS on that socket.
-export const monitorDatabase = (url: Redacted.Redacted, silenceMs = 30_000) => {
+export const monitorDatabase = (
+  url: Redacted.Redacted,
+  silenceMs = 30_000,
+  shutdown?: WatchShutdown
+) => {
   const { hostname, port } = new URL(Redacted.value(url));
   const host = hostname.startsWith("[")
     ? hostname.slice(1, -1)
     : decodeURIComponent(hostname);
+  const open = () =>
+    connect({
+      host,
+      port: port === "" ? 5432 : Number(port),
+      noDelay: true,
+    });
   return PgClient.layer({
     url,
     acquireTimeout: "5 seconds",
     connectTimeout: "5 seconds",
     idleTimeout: "20 seconds",
     stream: () => {
-      const socket = connect({
-        host,
-        port: port === "" ? 5432 : Number(port),
-        noDelay: true,
-      });
+      const socket = shutdown ? shutdown.open(open) : open();
       socket.setTimeout(silenceMs, () => {
         socket.destroy();
       });
       return socket;
     },
     startupParameters: {
+      // The incident check needs a fresh snapshot after the mode lock.
+      default_transaction_isolation: "read committed",
       statement_timeout: "15000",
       idle_in_transaction_session_timeout: "20000",
       transaction_timeout: "30000",
@@ -157,11 +170,15 @@ export const monitorDatabase = (url: Redacted.Redacted, silenceMs = 30_000) => {
   });
 };
 
-export const monitoring = (file: string, spawn: SpawnForecast) =>
+export const monitoring = (
+  file: string,
+  spawn: SpawnForecast,
+  shutdown: WatchShutdown
+) =>
   Layer.unwrap(
     Effect.gen(function* bindPrivateTask() {
       const config = yield* Effect.try(() => load(file));
-      const db = monitorDatabase(config.database);
+      const db = monitorDatabase(config.database, 30_000, shutdown);
       return Layer.unwrap(
         Effect.gen(function* registerMonitor() {
           const token = yield* startupGeneration(
@@ -176,10 +193,17 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
             Effect.timeout("2 minutes")
           );
           const service = config.options.delivery
-            ? deliveryService(token, config.options.delivery, config.healthFile)
+            ? deliveryService(
+                token,
+                config.options.delivery,
+                config.healthFile,
+                shutdown.signal
+              )
             : null;
           const slot = readSlot();
+          const planning = planningPressure();
           const task = {
+            planning,
             observe: service?.observe,
             readPlan: monitorThread(config.database, spawn, slot),
             token,
@@ -192,12 +216,27 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
             monitor(task),
             service?.layer ?? Layer.empty,
             serve(statusLive(readPageStatus())),
+            serve(
+              planningStatusLive(
+                check(token).pipe(
+                  privateSql,
+                  Effect.andThen(Clock.currentTimeMillis),
+                  Effect.map(planning.status)
+                )
+              )
+            ),
+            serve(claudeWeeksLive(latestClaudeReading)),
             // Off this thread: one read holds a thread for seconds.
             serve(
               gaugesLive(gaugeThread(config.database, spawn), undefined, slot)
             ),
             serve(
-              forecastLive(threadRead(config.database, spawn), undefined, slot)
+              forecastLive(
+                threadRead(config.database, spawn),
+                undefined,
+                slot,
+                readForecastTier
+              )
             )
           );
         }).pipe(privateSql)

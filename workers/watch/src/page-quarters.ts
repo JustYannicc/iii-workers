@@ -1,5 +1,6 @@
 import { nextBoundary } from "./calendar.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { claudeAlternatives } from "./claude-weeks.ts";
+import { consistentOwnership, DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 export const minute = 60_000;
@@ -134,6 +135,27 @@ const pressure = (
   return activePressure(limit, remaining, end - start, resetAt - end, adverse);
 };
 
+const hasAlternative = (
+  routes: readonly RouteReading[],
+  worst: ReadonlyMap<string, Candidate>,
+  at: number,
+  end: number
+) => {
+  const accounts = routes.filter((r) => r.provider === "claude");
+  if (!consistentOwnership(accounts)) {
+    return false;
+  }
+  for (const [account, models] of Map.groupBy(accounts, (r) => r.account)) {
+    if (
+      worst.get(account) === "exhausted" &&
+      claudeAlternatives(models, at, end).length > 0
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
 // Each close owns its inventory and cycle boundaries. Replaying against
 // a later capture would reveal the minute a first-use window expired.
 export const projection = (
@@ -148,7 +170,8 @@ export const projection = (
   }
   const worst = new Map<string, Candidate>();
   let hasEvidence = false;
-  for (const r of close.routes) {
+  const { routes } = close;
+  for (const r of routes) {
     if (r.provider !== provider) {
       continue;
     }
@@ -177,6 +200,9 @@ export const projection = (
   }
   if (ranks.has("tight")) {
     return "tight";
+  }
+  if (provider === "claude" && hasAlternative(routes, worst, close.at, end)) {
+    return "limited";
   }
   return ranks.has("unknown") ? "unknown" : "exhausted";
 };

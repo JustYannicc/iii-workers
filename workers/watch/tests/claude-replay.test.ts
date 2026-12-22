@@ -17,6 +17,46 @@ const trial = (accountCount: number, reserve: number) => ({
   peaks: [],
   reserve,
 });
+
+test("each copy of a burst sees the rate after the previous debit", () => {
+  const result = minutes(2, (at, index) => [
+    route(at, [0, index * 3500], "a"),
+    route(at, [0, index * 5500], "b"),
+  ]);
+  assert.ok(!("reason" in result));
+  const doubled = { ...trial(2, 0), headcount: 2 };
+  assert.equal(replayClaude(result.steps, doubled, 0), null);
+  assert.equal(
+    replayClaude(result.steps, { ...doubled, reserve: 0.11 }, 0)?.at,
+    start + minute
+  );
+});
+
+test("a lower rate wins when a session hold blocks the faster account", () => {
+  const held = {
+    a: [9000, 0],
+    b: [8000, 5000],
+  };
+  const result = minutes(2, (at, index) =>
+    Object.entries(held).map(([account, reservations]) => {
+      const row = route(at, [account === "b" ? index * 2000 : 0, 0], account);
+      return {
+        ...row,
+        windows: row.windows.map((window, position) => ({
+          ...window,
+          reserved: reservations[position] ?? 0,
+        })),
+      };
+    })
+  );
+  assert.ok(!("reason" in result));
+  assert.equal(replayClaude(result.steps, trial(2, 0), 0), null);
+  assert.equal(
+    replayClaude(result.steps, trial(2, 0.01), 0)?.at,
+    start + minute
+  );
+});
+
 test.each([
   [45, 9, 10],
   [45, 10, 5],

@@ -1,6 +1,6 @@
 # Managed pool acceptance
 
-Run one drill at a time from the repository root on macOS or Linux. Use the pinned Node and pnpm versions and run `pnpm install --frozen-lockfile`. You need Git, OpenSSL, lsof, ps, the [scratch engine prerequisites](../../../../../README.md) and native PostgreSQL 18 binaries including `initdb`, `pg_ctl` and `postgres`. Run as an unprivileged user. The first start may download the pinned engine and stock workers.
+Run one drill at a time from the repository root on macOS or Linux. Use the pinned Node and pnpm versions and run `pnpm install --frozen-lockfile`. You need Git, OpenSSL, Python 3.10 or later, lsof, ps, the [scratch engine prerequisites](../../../../../README.md) and native PostgreSQL 18 binaries including `initdb`, `pg_ctl` and `postgres`. Run as an unprivileged user. The first start may download the pinned engine and stock workers.
 
 Set `PG_BIN` to the absolute PostgreSQL bin directory and `PROOF_EVIDENCE` to a private directory outside this checkout. For the personal drill only, set `CLI_PROXY_BIN` to an absolute CLIProxyAPI v8.1.29 server binary. Build it with `go install github.com/router-for-me/CLIProxyAPI/v8/cmd/server@v8.1.29` if needed.
 
@@ -14,6 +14,7 @@ pnpm exec node workers/gateway/tests/acceptance/managed/run.ts grant
 pnpm exec node workers/gateway/tests/acceptance/managed/run.ts d5
 pnpm exec node workers/gateway/tests/acceptance/managed/run.ts d5b
 pnpm exec node workers/gateway/tests/acceptance/managed/run.ts drain
+pnpm exec node workers/gateway/tests/acceptance/managed/run.ts renewal
 ```
 
 ## What each drill checks
@@ -29,10 +30,31 @@ pnpm exec node workers/gateway/tests/acceptance/managed/run.ts drain
 | `d5` | A 429 followed by success, failures before and after the first byte, a crash and redelivery. Count quota per consuming attempt, one final row per request and one Ledger row per delivery ID. |
 | `d5b` | Expire a lease, then repeat with a paused owner. Require interruption, no chunks after observed takeover, one interrupted row with unknown usage and no replay. Measure delays from worker name conflicts separately. |
 | `drain` | Advance only Ledger's retention clock in the disposable database across three full idle quarters. Observe the final seal on graceful shutdown and the successor's takeover record. Lease time stays real. |
+| `renewal` | Kill the writer after a refresh claim and again during readback of a durable replacement. Check recovery, routing, scheduled readings and acknowledged Watch delivery across three generations. |
+
+## Writer exits
+
+Each attempt runs `workers/pools/src/index.ts` directly. The test preload supplies a synthetic Linux identity and peer decision through the existing startup arguments on a private socket. It requires the harness environment and the scratch engine. The worker starts its own watchdog, handles signals and launches its quota sampler without the preload. These drills do not exercise the container launcher, its grace periods or its restart policy.
+
+Each explicit start gets the launcher’s first-launch record with a new `runSequence`, `launchOrdinal` zero and `previous` null. Its private `operator.json` must match both counters. The harness calls the [operator reader](../../../../../examples/pool-runtime/managed/signals.py) at readiness and on exit. With UID 10002 it runs the packaged CLI. Other native users run the same `check_writer` with the local effective UID. File ownership, modes, schema and freshness checks still apply. Proof of the packaged UID and CLI requires the hosted Linux harness.
+
+| Writer | Required outcome |
+| --- | --- |
+| Normal stop, including both `drain` generations and final successors | Exit 0 after a requested stop, fresh matching snapshot, stop recorded and no recorded fault. A forced stop always fails. |
+| Intentional crash in `d4`, `d5` or `renewal` | SIGKILL, no numeric code. The last snapshot must be fresh. The cause is unknown to the writer because it cannot publish after SIGKILL. |
+| Expired lease in `d5b` | Exit 81 and a recorded `lease_lost` fault, even when cleanup finishes before the watchdog fires. |
+| Frozen owner in `d5b` | Exit 82 on resume beyond the four-second freshness deadline. The last snapshot may be stale. No first fault was published while stopped. |
+| Refused contender in `d5b` | Exit 1 with an engine namespace conflict and unchanged lease generation. Any snapshot must show no generation and no fault. |
+
+## Interrupted renewal
+
+The `renewal` drill uses the vault socket's refresh protocol with synthetic opaque records. One rotating issuer response is lost before commit. The next writer must retain the identity-only claim, refuse ordinary reads and routing for that slot, and leave its journal entry uncertain and unreconciled. A one-use readiness probe verifies the retained record. A lost response cannot be recovered from the claim.
+
+On the other slot the backend pauses the read of the replacement after writing it. The writer dies before resolving the journal. The successor must recover the exact replacement and serve the slot without another exchange or write. The first scheduled sample after each restart must override healthy proxy input for the held slot with `needs_reconciliation`. Watch evaluates both samples with its real monitor and dispatcher and a local test receiver. Require one disconnect incident, one notice and one receipt. A receiver that loses its acknowledgement can see a retry and is outside this drill. Allow several minutes for real lease expiry and the minute schedule.
 
 ## Scope and results
 
-Each command starts the repository's scratch engine in a fresh directory, uses the [Pools secrets override](../../../../pools/README.md) for stock secrets 0.2.6 with an in-memory backend, and creates a password-protected loopback database. The Pools test entry supplies a synthetic host and accepts peers on a private Unix socket. The real Pools worker runs the router, vault, usage writer and Ledger ingestion. It calls the real Access worker with a local HTTPS issuer and synthetic SCIM provisioning. Managed requests enter the Pools socket directly. The ordinary Gateway handover and packaged Linux peer checks need separate verification.
+Each command starts the repository's scratch engine in a fresh directory, uses the [Pools secrets override](../../../../pools/README.md) for stock secrets 0.2.6 with an in-memory backend, and creates a password-protected loopback database. The real Pools worker runs the router, vault, usage writer and Ledger ingestion. It calls the real Access worker with a local HTTPS issuer and synthetic SCIM provisioning. Managed requests enter the Pools socket directly. The ordinary Gateway handover and packaged Linux peer checks need separate verification.
 
 The managed proxy, upstream services and egress status are fixtures. Only `d3` runs CLIProxyAPI, with a loopback upstream. These runs establish no vendor billing, cloud failover, real directory or network isolation guarantees. CI runs the small Vitest checks for the entry points, fixtures, canary scan and verdicts. The local drills additionally require native database tools, several worker processes, and a CLIProxyAPI binary for `d3`.
 

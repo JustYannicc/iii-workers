@@ -37,6 +37,7 @@ type account struct {
 	MaxStreams int             `json:"maxStreams"`
 }
 type slot struct {
+	quota *quotaMember
 	meter meteredProvider
 	clock *readingClock
 	account
@@ -54,8 +55,11 @@ type slot struct {
 	refused string
 	// The record version whose refresh claim last failed for another reason
 	// than a refused drain. Kept in memory only, like refused.
-	failed    string
-	rotations *rotations
+	failed string
+	// A lost write reply needs an exact match on a later vault read.
+	// The sealed replacement stays on this slot, outside the quota group.
+	unconfirmedReplacement atomic.Pointer[pendingReplacement]
+	rotations              *rotations
 	// Requests in flight and the watch over them (watch.go).
 	flight     flight
 	watchTimes watchTimes
@@ -134,14 +138,30 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 		a.reading.notRotated = held
 		return a.reading
 	}
-	order := a.beginObservation()
-	a.reading = a.observe(ctx, version, c, held)
+	// Only an independent fill can restore fallback. A rotation read
+	// starting during this call marks it stale even if it finishes first.
+	a.gate.mu.Lock()
+	a.gate.fallbackStale = len(a.gate.reads) != 0
+	order := a.beginLocked()
+	a.gate.mu.Unlock()
+	a.reading = a.observeActive(ctx, version, c, held, order)
 	// A detached rotation can finish after its caller left. An aborted
 	// follow-up is no evidence against the rotation's provider answer.
 	if ctx.Err() == nil || a.reading.Healthy || !a.reading.Connected {
 		a.rememberDuring(a.reading, nil, order)
 	}
 	return a.reading
+}
+
+// A failed claim can stop a rotation from displaying a side read.
+// Publish active quota independently while its credential is still current.
+// Scheduled observations only call observe.
+func (a *slot) observeActive(ctx context.Context, version string, c credential, held bool, order observationOrder) reading {
+	r := a.observe(ctx, version, c, held)
+	if a.quota != nil {
+		a.quota.publish(order.active, r)
+	}
+	return r
 }
 
 // observe never writes admission state. A probe may call it while a
@@ -202,9 +222,11 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	return r
 }
 
+const quotaAgeMs = 60000
+
 // Exhaustion is a valid observation. Only admission requires spare capacity.
 func (r reading) fresh(now int64) bool {
-	if !r.Healthy || !r.Connected || len(r.Windows) == 0 || now-r.ObservedAt > 60000 || now < r.ObservedAt {
+	if !r.Healthy || !r.Connected || len(r.Windows) == 0 || now-r.ObservedAt > quotaAgeMs || now < r.ObservedAt {
 		return false
 	}
 	for _, w := range r.Windows {
@@ -428,7 +450,7 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 			}
 			for j, w := range other.Windows {
 				own := &r.Windows[j]
-				if own.Bucket != w.Bucket || own.Cadence != w.Cadence || own.PeriodMs != w.PeriodMs || own.ResetAt != w.ResetAt {
+				if !sameWindow(*own, w) {
 					r.Healthy = false
 					break
 				}

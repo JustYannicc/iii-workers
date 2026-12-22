@@ -1,7 +1,11 @@
 import type { Unmeasured } from "health-contract/view";
 
+import type { ClaudeWindow } from "./contracts.ts";
+
 /** A single quota or spend limit as observed by the proxy. Times are UTC epoch milliseconds. */
 export interface WindowReading {
+  /** The provider's counter name when retained alongside the bucket alias. */
+  readonly claudeWindow?: typeof ClaudeWindow.Type;
   /** Stable provider-side quota group. Shared groups use the same bucket on every route. */
   readonly bucket: string;
   readonly unit: string;

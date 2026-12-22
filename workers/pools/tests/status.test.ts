@@ -132,6 +132,74 @@ for (const reason of [
   });
 }
 
+test("a confirmed Claude fallback stays on this writer's private status events", async () => {
+  const holder = statusHolder();
+  holder.restartTracking = false;
+  holder.claudeFallbackObserved = true;
+  holder.probe = async () => {
+    await Promise.resolve(undefined);
+  };
+  const checkEvent = async (draining: boolean) => {
+    holder.draining = draining;
+    const { result, events, logs } = await run(holder, call(status, {}));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(
+      result.success,
+      draining
+        ? { protocol: 1, ready: false, reason: "draining" }
+        : { protocol: 1, ready: true }
+    );
+    assert.deepEqual(events[0]?.pools, {
+      ready: !draining,
+      reason: draining ? "draining" : null,
+      restartTracking: false,
+      claudeFallbackObserved: true,
+    });
+    assert.doesNotMatch(JSON.stringify(logs), /claudeFallbackObserved/u);
+  };
+  await checkEvent(false);
+  await checkEvent(true);
+  const replacement = await run(statusHolder(), call(status, {}));
+  assert.deepEqual(replacement.events[0]?.pools, {
+    ready: false,
+    reason: "starting",
+  });
+});
+
+test("only the private status event snapshots this writer's field refusals", async () => {
+  const holder = statusHolder();
+  const counts = holder.fieldRefusals;
+  assert.ok(counts);
+  counts.record("generate");
+  counts.record("n");
+  counts.record("n");
+  const { result, events, logs } = await run(holder, call(status, {}));
+  counts.record("compaction");
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    protocol: 1,
+    ready: false,
+    reason: "starting",
+  });
+  assert.deepEqual(events[0]?.pools, {
+    ready: false,
+    reason: "starting",
+    fieldRefusals: { generate: 1, n: 2 },
+  });
+  assert.doesNotMatch(JSON.stringify(logs), /fieldRefusals/u);
+  const later = await run(holder, call(status, {}));
+  assert.deepEqual(later.events[0]?.pools, {
+    ready: false,
+    reason: "starting",
+    fieldRefusals: { generate: 1, n: 2, compaction: 1 },
+  });
+  const replacement = await run(statusHolder(), call(status, {}));
+  assert.deepEqual(replacement.events[0]?.pools, {
+    ready: false,
+    reason: "starting",
+  });
+});
+
 test.each([false, true])(
   "the status event alone carries restartTracking=%s",
   async (restartTracking) => {

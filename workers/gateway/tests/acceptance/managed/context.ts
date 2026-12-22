@@ -102,7 +102,16 @@ export const openRun = async (
   });
   log(`${cluster.version} on 127.0.0.1:${cluster.port}`);
 
-  const files: PoolFiles = poolFiles(runDir, sockDir, cluster.url("pools"));
+  const accounts =
+    drill === "renewal"
+      ? ACCOUNTS.map(({ account }) => ({ account, provider: "codex" }))
+      : ACCOUNTS;
+  const files: PoolFiles = poolFiles(
+    runDir,
+    sockDir,
+    cluster.url("pools"),
+    accounts
+  );
   const leaseMs = options.leaseMs ?? 30_000;
   const renewMs = options.renewMs ?? 5000;
 
@@ -160,7 +169,7 @@ export const openRun = async (
     500
   );
   await Promise.all(
-    ACCOUNTS.map(async ({ account }) => {
+    accounts.map(async ({ account }) => {
       await client.call("secrets::set", {
         name: `pool.${account}`,
         value: files.accountSecrets[account] ?? "",
@@ -173,7 +182,7 @@ export const openRun = async (
   const providerDir = path.join(runDir, "provider");
   mkdirSync(providerDir, { mode: 0o700 });
   writeFileSync(path.join(providerDir, "key"), files.proxyKey, { mode: 0o600 });
-  writeFileSync(path.join(providerDir, "slots.json"), JSON.stringify(ACCOUNTS));
+  writeFileSync(path.join(providerDir, "slots.json"), JSON.stringify(accounts));
   writeFileSync(path.join(providerDir, "faults.json"), "[]");
   const provider = await start(
     "stub-provider",
@@ -232,6 +241,7 @@ export const openRun = async (
   const launch = async (label: string) => {
     const instance = await startPools({
       label,
+      ordinal: instances.length,
       repo,
       runDir,
       sockDir,
@@ -264,6 +274,7 @@ export const openRun = async (
     await access.bind(instance.socket);
     generation = next;
     await waitReady(instance, ms);
+    instance.writer.ready(next);
     log(`pools ${instance.label} ready`);
   };
 

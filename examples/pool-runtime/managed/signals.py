@@ -16,10 +16,25 @@ WRITER_UID = 10002
 
 FAULT_CODES = frozenset("admission_unknown admission_deadline retry_unknown retry_deadline settlement_failed settlement_deadline freshness_expired renewal_unconfirmed lease_lost writer_defect".split())
 INVENTORY_CODES = frozenset("scheduled_inventory_available scheduled_inventory_unavailable scheduled_inventory_skipped".split())
-OCCURRENCE_CODES = frozenset("tracking_refused_progress tracking_refused_ranges tracking_refused_admissions tracking_refused_losses usage_coverage_gap tool_week_conflict drain_abandon_failed".split())
-SAMPLING_CODES = frozenset("sampling_off sampling_snapshot_only sampling_expected".split())
-RECONCILIATION_CODES = frozenset("reconciliation_required_codex reconciliation_required_claude reconciliation_required_gemini_api".split())
-STATE_CODES = INVENTORY_CODES | SAMPLING_CODES | RECONCILIATION_CODES
+LEGACY_OCCURRENCE_CODES = frozenset("tracking_refused_progress tracking_refused_ranges tracking_refused_admissions tracking_refused_losses usage_coverage_gap tool_week_conflict drain_abandon_failed".split())
+SAMPLING_CODES = frozenset("sampling_off sampling_snapshot_only sampling_expected sampling_mode_unconfirmed".split())
+SAMPLER_LIFECYCLE_CODES = frozenset("sampler_starting sampler_started sampler_restarted sampler_waiting sampler_sampling sampler_spawn_failed sampler_thread_stopped".split())
+SAMPLER_TICK_CODES = frozenset("snapshot_not_ready snapshot_disabled_or_unavailable inventory_unavailable capture_unconfirmed recorded".split())
+POLICY_CODES = frozenset("quota_policy_permission_denied quota_policy_authorized".split())
+DECLARATION_CODES = frozenset("current expires_soon expired not_yet_valid invalid".split())
+RECONCILIATION_GROUPS = tuple(frozenset((code,)) for code in "reconciliation_required_codex reconciliation_required_claude reconciliation_required_gemini_api".split())
+SAMPLER_OCCURRENCE_CODES = frozenset("sampler_startup_timeout sampler_tick_timeout sampler_capture_timeout renewal_too_short database_unavailable database_mismatch schema_invalid history_unavailable lease_short".split())
+STATE_GROUPS = (
+    INVENTORY_CODES,
+    SAMPLING_CODES,
+    *RECONCILIATION_GROUPS,
+    SAMPLER_LIFECYCLE_CODES,
+    SAMPLER_TICK_CODES,
+    POLICY_CODES,
+    DECLARATION_CODES,
+)
+STATE_CODES = frozenset().union(*STATE_GROUPS)
+OCCURRENCE_CODES = LEGACY_OCCURRENCE_CODES | SAMPLER_OCCURRENCE_CODES
 ROW_CODES = STATE_CODES | OCCURRENCE_CODES
 TOP_FIELDS = frozenset("version source runSequence launchOrdinal generation startedAt checkedAt sequence firstFault stopRequested rows".split())
 ROW_FIELDS = frozenset("code lastAt observedAt count current".split())
@@ -56,7 +71,7 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
     except (UnicodeDecodeError, json.JSONDecodeError, InvalidSnapshot, RecursionError):
         raise InvalidSnapshot() from None
 
-    if type(value) is not dict or set(value) != TOP_FIELDS:
+    if type(value) is not dict or value.keys() - {"freshnessDeadlineAt"} != TOP_FIELDS:
         raise InvalidSnapshot()
     if type(value["version"]) is not int or value["version"] != 1:
         raise InvalidSnapshot()
@@ -85,6 +100,10 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
         raise InvalidSnapshot()
     if type(value["stopRequested"]) is not bool:
         raise InvalidSnapshot()
+
+    deadline = value.get("freshnessDeadlineAt")
+    if not _safe_integer(deadline) or deadline < started_at:
+        deadline = None
 
     first_fault = value["firstFault"]
     if first_fault is not None:
@@ -118,7 +137,7 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
         if code in OCCURRENCE_CODES and (current or last_at != observed_at):
             raise InvalidSnapshot()
         output_rows.append({key: row[key] for key in ("code", "lastAt", "observedAt", "count", "current")})
-    for group in (INVENTORY_CODES, SAMPLING_CODES):
+    for group in STATE_GROUPS:
         history = [row for row in output_rows if row["code"] in group]
         if not history:
             continue
@@ -127,12 +146,6 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
             row["observedAt"] > active[0]["lastAt"] for row in history if not row["current"]
         ):
             raise InvalidSnapshot()
-    if any(
-        row["code"] in RECONCILIATION_CODES and not row["current"]
-        for row in output_rows
-    ):
-        raise InvalidSnapshot()
-
     output_rows.sort(key=lambda row: row["code"])
     return {
         "version": 1,
@@ -144,12 +157,13 @@ def decode_snapshot(data: bytes) -> dict[str, Any]:
         "checkedAt": checked_at,
         "sequence": sequence,
         "firstFault": first_fault,
+        "freshnessDeadlineAt": deadline,
         "stopRequested": value["stopRequested"],
         "rows": output_rows,
     }
 
 
-def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
+def _read_private(health_directory, name, expected_uid):
     path = Path(health_directory)
     if not path.is_absolute():
         raise InvalidSnapshot()
@@ -171,11 +185,12 @@ def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
             or stat.S_IMODE(directory_stat.st_mode) != 0o700
         ):
             raise InvalidSnapshot()
-        file_fd = os.open(
-            "operator.json",
-            flags | getattr(os, "O_NONBLOCK", 0),
-            dir_fd=directory_fd,
-        )
+        try:
+            file_fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=directory_fd)
+        except FileNotFoundError:
+            if name == "stop.json":
+                return None
+            raise
         try:
             before = os.fstat(file_fd)
             if (
@@ -212,6 +227,32 @@ def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
         os.close(directory_fd)
 
 
+def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
+    return _read_private(health_directory, "operator.json", expected_uid)
+
+
+def read_stop_marker(health_directory, *, expected_uid=WRITER_UID):
+    data = _read_private(health_directory, "stop.json", expected_uid)
+    if data is None:
+        return None
+    marker = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object)
+    if (type(marker) is not dict or marker.keys() != {"version", "runSequence", "launchOrdinal", "stopRequested"}
+            or type(marker["version"]) is not int or marker["version"] != 1
+            or not _safe_integer(marker["runSequence"]) or not _safe_integer(marker["launchOrdinal"], minimum=0)
+            or marker["stopRequested"] is not True):
+        raise InvalidSnapshot()
+    return marker
+
+
+def task_stop_requested(health_directory, attempt, *, expected_uid=WRITER_UID):
+    try:
+        marker = read_stop_marker(health_directory, expected_uid=expected_uid)
+    except (OSError, ValueError, RecursionError):
+        return True
+    # Only an earlier explicit run can be ignored. A future run is inconsistent.
+    return marker is not None and marker["runSequence"] >= attempt.run_sequence
+
+
 def describe_snapshot(snapshot: dict[str, Any], *, now_ms: int) -> dict[str, Any]:
     checked_at = snapshot["checkedAt"]
     if checked_at > now_ms:
@@ -246,6 +287,7 @@ def describe_snapshot(snapshot: dict[str, Any], *, now_ms: int) -> dict[str, Any
         "launchOrdinal": snapshot["launchOrdinal"],
         "generation": snapshot["generation"],
         "sequence": snapshot["sequence"],
+        "freshnessDeadlineAt": snapshot["freshnessDeadlineAt"],
         "stopRequested": snapshot["stopRequested"],
         "firstFault": snapshot["firstFault"] if snapshot["firstFault"] is not None else "first_fault_unknown",
         "firstFaultStatus": (
@@ -268,7 +310,14 @@ def check_writer(
         return _alarm("unreadable_snapshot")
     except (OSError, InvalidSnapshot, ValueError):
         return _alarm("invalid_snapshot")
+    try:
+        marker = read_stop_marker(health_directory, expected_uid=expected_uid)
+    except (OSError, ValueError, RecursionError):
+        return _alarm("invalid_stop_marker")
     result = describe_snapshot(snapshot, now_ms=now_ms)
+    result["taskStopRequested"] = marker is not None and (
+        snapshot["runSequence"] is None or marker["runSequence"] >= snapshot["runSequence"]
+    )
     return result, (0 if result["status"] == "fresh_snapshot" else 1)
 
 
@@ -281,15 +330,65 @@ def _alarm(reason):
     }, 1
 
 
+def check_host(directory, *, now_ms=None):
+    from managed import host_control, host_schema, host_store
+
+    if Path(directory) != host_control.ROOT / "operator":
+        return {"status": "alarm", "reason": "invalid_directory"}, 1
+    try:
+        snapshot = host_store.read()
+    except FileNotFoundError:
+        return {"status": "alarm", "reason": "missing_snapshot"}, 1
+    except PermissionError:
+        return {"status": "alarm", "reason": "unreadable_snapshot"}, 1
+    except (OSError, ValueError, TypeError, RecursionError, RuntimeError):
+        return {"status": "alarm", "reason": "invalid_snapshot"}, 1
+    if now_ms is None:
+        now_ms = time.time_ns() // 1_000_000
+    age = now_ms - snapshot["checkedAt"]
+    if age < 0:
+        return {"status": "alarm", "reason": "future_snapshot"}, 1
+    if snapshot["lifecycle"] == "active" and age > SNAPSHOT_MAX_AGE_MS:
+        return {"status": "alarm", "reason": "stale_snapshot"}, 1
+    snapshot["status"] = "fresh_snapshot" if snapshot["lifecycle"] == "active" else "terminal_history"
+    pending = None
+    for event in snapshot["history"]:
+        if event["state"] == "failure" and event["stage"] == "cleanup":
+            detail = host_schema.VOLUME_CLEANUP.get(event["cause"])
+            if detail:
+                event["volumeCause"], event["explanation"] = detail
+        key = (event["state"], event["cause"], event["stage"], event["service"])
+        if key == host_schema.MIGRATION_INTENT:
+            pending = event
+        elif key == host_schema.MIGRATION_DONE:
+            pending = None
+        trace = host_schema.TRACE_EVENTS.get(key)
+        if trace:
+            event["traceCause"], event["explanation"] = trace
+        if event["cause"] == "supervisor_stopped_writer":
+            event["explanation"] = (
+                "Database grace expired. The writer was still running, so the supervisor stopped it. "
+                "No automatic restart. Start manually after verification."
+            )
+    if pending is not None:
+        pending["traceCause"] = "trace_policy_migration_pending"
+        pending["explanation"] = "Upgrade started without confirmation. Verify the policy on the stopped host."
+    return snapshot, 0
+
+
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
-    if len(args) != 2 or args[0] != "--writer-health" or not Path(args[1]).is_absolute():
+    if len(args) != 2 or args[0] not in ("--writer-health", "--operator-state") or not Path(args[1]).is_absolute():
         print(json.dumps({"status": "usage", "reason": "invalid_arguments"}, separators=(",", ":")))
         return 2
-    result, code = check_writer(args[1], now_ms=time.time_ns() // 1_000_000)
+    if args[0] == "--operator-state":
+        result, code = check_host(args[1])
+    else:
+        result, code = check_writer(args[1], now_ms=time.time_ns() // 1_000_000)
     print(json.dumps(result, separators=(",", ":")))
     return code
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     raise SystemExit(main())

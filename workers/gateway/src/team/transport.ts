@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { socketStatusPath } from "managed-contract/socket-status";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
 
@@ -13,8 +14,9 @@ import { isWebSocketHandshake } from "../relay-upgrade.ts";
 import { framingOf } from "../upstream-request.ts";
 import { responsesEndings } from "./answer.ts";
 import { inferenceKey, toolUpload } from "./identity.ts";
+import type { RefusedField } from "./request-fields.ts";
 import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
-import type { Inference } from "./request.ts";
+import type { Inference, Operation } from "./request.ts";
 import { monitor, StaleOwnerError } from "./stream-guard.ts";
 import type { StreamAuthority } from "./stream-guard.ts";
 import { verifierUnavailable } from "./verification.ts";
@@ -69,6 +71,7 @@ interface Authorized extends StreamAuthority {
 type Route = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 
 export interface DoorOptions {
+  readonly onFieldRefusal?: (field: RefusedField) => void;
   readonly authorize: (key: string, signal: AbortSignal) => Promise<Authorized>;
   readonly access: Route;
   readonly console: Route;
@@ -94,15 +97,69 @@ const success = Schema.decodeUnknownOption(
 const isSuccess = (event: string) => Option.isSome(success(event));
 const upstreamFailed: Refusal = { status: 502, code: "upstream_failed" };
 
-const refusalBody = ({ code }: Refusal) =>
-  JSON.stringify({ error: { code, message: code } });
+interface FieldRefusal {
+  readonly status: 400;
+  readonly field: RefusedField;
+}
 
-const reject = (res: ServerResponse, failure: Refusal) => {
+const refusalError = (failure: Refusal | FieldRefusal) => {
+  if ("code" in failure) {
+    return { code: failure.code, message: failure.code };
+  }
+  const { field } = failure;
+  if (field === "stream") {
+    return {
+      code: "stream_unsupported",
+      message: "Team WebSocket requests do not support stream: false.",
+    };
+  }
+  return field === "generate"
+    ? {
+        code: "prepare_unsupported",
+        message: "Team requests do not support generate: false.",
+      }
+    : {
+        code: `${field}_unsupported`,
+        message: `Team requests do not support ${field}.`,
+      };
+};
+
+const refusalBody = (failure: Refusal | FieldRefusal) =>
+  JSON.stringify({ error: refusalError(failure) });
+
+const refusalEvent = (failure: Refusal | FieldRefusal) =>
+  JSON.stringify({
+    type: "error",
+    status: failure.status,
+    error: refusalError(failure),
+  });
+
+const parseTurn = (path: Operation, data: Buffer, websocket: boolean) => {
+  let refusal: FieldRefusal | undefined;
+  const request = parseInference(path, data, websocket, (field) => {
+    refusal = { status: 400, field };
+  });
+  return request ?? refusal;
+};
+
+const reject = (
+  res: ServerResponse,
+  failure: Refusal | FieldRefusal,
+  observe?: DoorOptions["onFieldRefusal"]
+) => {
   if (res.headersSent || res.destroyed) {
     res.destroy();
     return;
   }
-  if (failure.retryAfterSeconds !== undefined) {
+  if ("field" in failure && observe) {
+    res.once("finish", () => {
+      observe(failure.field);
+    });
+  }
+  if (
+    "retryAfterSeconds" in failure &&
+    failure.retryAfterSeconds !== undefined
+  ) {
     res.setHeader("retry-after", failure.retryAfterSeconds);
   }
   res.writeHead(failure.status, {
@@ -214,7 +271,7 @@ const inference = async (
   }
   const watcher = monitor(auth, stop);
   const body = await readBody(req);
-  const request = body && parseInference(path, body, false);
+  const request = body && parseTurn(path, body, false);
   if (!request || signal.aborted) {
     await watcher.beforeRefusal();
     reject(res, invalid);
@@ -231,6 +288,10 @@ const inference = async (
         ? identityUnavailable
         : unauthorized
     );
+    return;
+  }
+  if ("status" in request) {
+    reject(res, request, options.onFieldRefusal);
     return;
   }
   let failure: Refusal | undefined;
@@ -298,7 +359,7 @@ const websocket = (
   ws: WebSocket,
   auth: Authorized,
   stop: AbortController,
-  totalMs: number
+  { totalMs, onFieldRefusal }: DoorOptions
 ) => {
   const { signal } = stop;
   const lifetime = setTimeout(() => {
@@ -319,20 +380,28 @@ const websocket = (
   );
   const watcher = monitor(auth, stop);
   let busy = false;
-  const sendEvent = (data: string) => {
+  const checkOutput = () => {
     signal.throwIfAborted();
     watcher.assertCurrent();
     if (ws.bufferedAmount > bodyLimit || ws.readyState !== ws.OPEN) {
       stop.abort();
       signal.throwIfAborted();
     }
+  };
+  const sendEvent = (data: string) => {
+    checkOutput();
     ws.send(data);
   };
   // Returns the events that end the turn, held until it has settled.
-  const turn = async (data: Buffer): Promise<readonly string[]> => {
-    const request = parseInference("/v1/responses", data, true);
+  const turn = async (
+    data: Buffer
+  ): Promise<readonly string[] | FieldRefusal> => {
+    const request = parseTurn("/v1/responses", data, true);
     if (!request) {
       return [refusalBody(invalid)];
+    }
+    if ("status" in request) {
+      return request;
     }
     await watcher.recheck();
     signal.throwIfAborted();
@@ -390,15 +459,8 @@ const websocket = (
     // A turn left without an ending ends with one error. A malformed answer
     // ends with the generic one, whatever dispatch refused.
     if (endedAt < 0) {
-      const { status, code } = malformed
-        ? upstreamFailed
-        : (failure ?? upstreamFailed);
       hold(
-        JSON.stringify({
-          type: "error",
-          status,
-          error: { code, message: code },
-        })
+        refusalEvent(malformed ? upstreamFailed : (failure ?? upstreamFailed))
       );
     }
     return held;
@@ -412,6 +474,17 @@ const websocket = (
     signal.throwIfAborted();
     await watcher.beforeOutput(signal);
     busy = false;
+    if ("field" in ending) {
+      checkOutput();
+      const sent = Promise.withResolvers<Error | undefined>();
+      ws.send(refusalEvent(ending), sent.resolve);
+      const error = await sent.promise;
+      if (error) {
+        throw error;
+      }
+      onFieldRefusal?.(ending.field);
+      return;
+    }
     for (const event of ending) {
       sendEvent(event);
     }
@@ -476,7 +549,7 @@ const upgrade = async (
     return;
   }
   server.handleUpgrade(req, socket, head, (ws) => {
-    websocket(ws, auth, stop, options.totalMs);
+    websocket(ws, auth, stop, options);
     socket.resume();
   });
 };
@@ -487,6 +560,7 @@ export const teamDoor = (
   connection?: {
     readonly admit: (request: IncomingMessage) => boolean;
     readonly requireHostHeader: boolean;
+    readonly status?: Route;
   }
 ) => {
   const upgrades = new WebSocketServer({
@@ -510,6 +584,15 @@ export const teamDoor = (
         // Node's request limit only advertises close. End the socket even
         // when the client keeps sending a body that we have refused.
         res.shouldKeepAlive = false;
+        if (connection.status && req.url === socketStatusPath) {
+          res.on("error", () => {
+            res.destroy();
+          });
+          connection.status(req, res).catch(() => {
+            res.destroy();
+          });
+          return;
+        }
         res.setHeader("connection", "close");
       }
       const upload = toolUpload(req, res);
@@ -530,7 +613,11 @@ export const teamDoor = (
   // excessive headers are refused instead of hiding a duplicate credential.
   server.maxHeadersCount = 129;
   server.on("upgrade", (req, socket, head) => {
-    if (connection && !connection.admit(req)) {
+    if (
+      connection &&
+      (!connection.admit(req) ||
+        (connection.status && req.url === socketStatusPath))
+    ) {
       socket.destroy();
       return;
     }

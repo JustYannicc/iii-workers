@@ -20,7 +20,10 @@ from managed.installed import PIN, REPOSITORY, SERVICES, read_json
 from managed.pack_commands import stage_commands
 from managed.task_files import WORKERS
 
-HOST_FILES = ("supervision.py", "host_control.py", "launch.py", "installed.py", "docker_task.py", "task_files.py",
+HOST_FILES = ("restart.py", "restart_files.py", "restart_loop.py", "restart_stop.py",
+              "supervision.py", "serving.py", "host_control.py", "host_schema.py", "host_store.py", "host_signals.py", "host_task.py",
+              "launch.py", "installed.py", "docker_task.py", "task_files.py", "failure_modes.py",
+              "trace_policy.py", "trace_admission.py",
               "check_layout.py", "compose.yaml", "release.md", "README.md",
               "run_socket.py", "socket_access.py", "signals.py", "managed-engine.yaml")
 
@@ -117,7 +120,12 @@ def stage(args):
         for name in (*WORKERS, "gateway"):
             stage_worker(root / name, workers, name)
         stage_host(root / "host")
-        (root / "inputs.json").write_text(json.dumps({"runtime": args.runtime, "backend": args.backend}))
+        (root / "inputs.json").write_text(json.dumps({
+            "runtime": args.runtime, "backend": args.backend,
+            "automaticWriterRestart": True,
+            "managedSocketStatusProducer": 1,
+            "engineTracePolicy": "off-v1",
+        }))
         checksum = fingerprint(root)
         root.rename(args.output)
         return checksum

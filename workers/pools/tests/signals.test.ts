@@ -29,6 +29,7 @@ const snapshotSchema = Schema.fromJsonString(
       Schema.Struct({ code: Schema.Literals(writerFaults), at: timestamp })
     ),
     stopRequested: Schema.Boolean,
+    freshnessDeadlineAt: Schema.NullOr(timestamp),
     rows: Schema.Array(
       Schema.Struct({
         code: Schema.Literals(writerConditions),
@@ -86,6 +87,7 @@ test("writes one closed atomic snapshot with a first fault and state transitions
         at: now.getTime() + 3000,
       },
       stopRequested: true,
+      freshnessDeadlineAt: null,
       rows: [
         {
           code: "scheduled_inventory_available",
@@ -200,6 +202,83 @@ test.each(modes)(
   }
 );
 
+test("keeps sampler diagnosis, child state, declaration, and mode separate", async () => {
+  const root = await directory();
+  const file = path.join(root, "operator.json");
+  try {
+    const signals = writerSignals(file);
+    signals.record("sampling_expected");
+    signals.record("sampling_mode_unconfirmed");
+    signals.record("sampler_starting");
+    signals.record("recorded");
+    signals.record("sampler_tick_timeout");
+    signals.record("sampler_waiting");
+    signals.record("expired");
+    signals.record("quota_policy_permission_denied");
+    signals.record("lease_short");
+    await signals.close();
+
+    const snapshot = await readSnapshot(file);
+    assert.deepEqual(
+      snapshot.rows
+        .filter((row) => row.current)
+        .map((row) => row.code)
+        .toSorted(),
+      [
+        "expired",
+        "quota_policy_permission_denied",
+        "recorded",
+        "sampler_waiting",
+        "sampling_mode_unconfirmed",
+      ]
+    );
+    const states = new Map(snapshot.rows.map((row) => [row.code, row]));
+    assert.equal(states.get("sampler_starting")?.current, false);
+    assert.equal(states.get("sampler_tick_timeout")?.current, false);
+    assert.equal(states.get("lease_short")?.current, false);
+    assert.equal(states.get("sampling_expected")?.current, false);
+    assert.equal(states.get("sampling_mode_unconfirmed")?.current, true);
+    assert.equal(states.get("recorded")?.current, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("policy denial persists across unrelated readings and clears on authorization", async () => {
+  const root = await directory();
+  const beforeFile = path.join(root, "before.json");
+  const afterFile = path.join(root, "after.json");
+  try {
+    const signals = writerSignals(beforeFile);
+    signals.record("quota_policy_permission_denied");
+    signals.record("quota_policy_permission_denied");
+    signals.record("lease_short");
+    signals.record("inventory_unavailable");
+    await signals.close();
+
+    const { rows: beforeRows } = await readSnapshot(beforeFile);
+    const before = new Map(beforeRows.map((row) => [row.code, row]));
+    assert.equal(before.get("quota_policy_permission_denied")?.count, 1);
+    assert.equal(before.get("quota_policy_permission_denied")?.current, true);
+    assert.equal(before.get("inventory_unavailable")?.current, true);
+
+    const authorized = writerSignals(afterFile);
+    authorized.record("quota_policy_permission_denied");
+    authorized.record("quota_policy_authorized");
+    authorized.record("inventory_unavailable");
+    await authorized.close();
+
+    const { rows } = await readSnapshot(afterFile);
+    const state = new Map(rows.map((row) => [row.code, row]));
+    assert.equal(state.get("quota_policy_permission_denied")?.count, 1);
+    assert.equal(state.get("quota_policy_permission_denied")?.current, false);
+    assert.equal(state.get("quota_policy_authorized")?.current, true);
+    assert.equal(state.get("inventory_unavailable")?.current, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("returns from a burst of observations before starting file publication", async () => {
   const root = await directory();
   const file = path.join(root, "operator.json");
@@ -275,6 +354,7 @@ test("ignores runtime values outside the closed lists in a file-backed recorder"
       sequence: 1,
       firstFault: null,
       stopRequested: false,
+      freshnessDeadlineAt: null,
       rows: [],
     });
   } finally {
@@ -287,4 +367,23 @@ test("latches fault and stop synchronously when publication is disabled", async 
   assert.equal(signals.fault("writer_defect"), true);
   signals.requestStop();
   await signals.close();
+});
+
+test("a wall clock step suppresses an earlier deadline without inventing a fault", async () => {
+  const root = await directory();
+  const file = path.join(root, "operator.json");
+  const now = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const signals = writerSignals(file);
+  try {
+    signals.declare(now + 25_000);
+    vi.setSystemTime(now + 5000);
+    await signals.close();
+    const snapshot = await readSnapshot(file);
+    assert.equal(snapshot.freshnessDeadlineAt, null);
+    assert.equal(snapshot.firstFault, null);
+  } finally {
+    vi.useRealTimers();
+    await rm(root, { recursive: true, force: true });
+  }
 });

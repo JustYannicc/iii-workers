@@ -98,6 +98,7 @@ class ManagedCommands(unittest.TestCase):
                 "scope.mjs",
                 "draft-inventory.mjs",
                 "sampling-status.mjs",
+                "trace-config.mjs",
                 "restore.mjs",
             },
         )

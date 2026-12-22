@@ -1,7 +1,9 @@
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import type { PlanningReport } from "health-contract/planning-status";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { ForecastRequest } from "./capacity-forecast.ts";
 import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
@@ -107,8 +109,16 @@ const statusSnapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
   );
 
 // The admin read keeps the full forecast and incident timestamps.
-export const readStatus = () =>
-  statusSnapshot(latest.pipe(Effect.map(({ status }) => status)));
+export const readStatus = (
+  localPlanning?: (now: number) => PlanningReport | undefined
+) =>
+  Effect.gen(function* adminStatus() {
+    const status = yield* statusSnapshot(
+      latest.pipe(Effect.map((row) => row.status))
+    );
+    const planning = localPlanning?.(yield* Clock.currentTimeMillis);
+    return planning ? { ...status, planning } : status;
+  });
 
 // Read at most 48 hours of closing minutes and the fresh live
 // inventory from one snapshot. The two ranges never overlap.
@@ -141,7 +151,7 @@ export interface PlanningCutoff {
 }
 
 const prepare = (
-  input: ProjectInput,
+  input: ForecastRequest,
   view: View | "gauges",
   cutoffForTick?: PlanningCutoff
 ) =>
@@ -154,7 +164,9 @@ const prepare = (
       roster,
       counters,
       history: recorded,
-    } = yield* snapshot(planningEvidence(cutoffForTick?.through));
+    } = yield* snapshot(
+      planningEvidence(cutoffForTick?.through, input.admittedThrough)
+    );
     // A failed regular capture hides the gauge even when the monitor
     // can still use the preceding minute. Extra samples only aid replay.
     const gauge = view === "gauges";
@@ -220,13 +232,17 @@ export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
   privateSql
 );
 
-export const plan = (
-  input: ProjectInput,
-  view: View = "latest",
+const buildPlan = (
+  input: ForecastRequest,
+  view: View | "forecast",
   cutoff?: PlanningCutoff
 ) =>
-  Effect.gen(function* buildPlan() {
-    const result = yield* prepare(input, view, cutoff);
+  Effect.gen(function* projectSnapshot() {
+    const result = yield* prepare(
+      input,
+      view === "forecast" ? "latest" : view,
+      cutoff
+    );
     if ("enrollment" in result) {
       return {
         projection: {
@@ -241,13 +257,14 @@ export const plan = (
     const { request, verify } = result;
     const { providers } = request;
     const projection = projectCapacity(request, verify);
-    const breaches = new Set(
-      providers.flatMap(({ provider }) =>
-        growthBreach(request, provider, verify)?.breach === true
-          ? [provider]
-          : []
-      )
-    );
+    const breaches = new Set<string>();
+    if (view !== "forecast") {
+      for (const { provider } of providers) {
+        if (growthBreach(request, provider, verify)?.breach === true) {
+          breaches.add(provider);
+        }
+      }
+    }
     const learning = projection.stages[0]?.providers.some(
       (row) => row.quality === "learning"
     );
@@ -259,8 +276,14 @@ export const plan = (
       breaches,
     };
   });
-export const readProject = (input: ProjectInput) =>
-  plan(input).pipe(
+export const plan = (
+  input: ProjectInput,
+  view: View = "latest",
+  cutoff?: PlanningCutoff
+) => buildPlan(input, view, cutoff);
+
+export const readProject = (input: ForecastRequest) =>
+  buildPlan(input, "forecast").pipe(
     Effect.map((row) => row.projection),
     privateSql,
     Effect.mapError(

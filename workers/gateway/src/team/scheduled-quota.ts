@@ -62,20 +62,28 @@ export const quotaInput = (
 });
 
 export type QuotaInput = ReturnType<typeof quotaInput>;
-export type QuotaSignal =
-  | ReturnType<typeof inventoryState>
-  | "waiting"
-  | "sampling"
-  | "snapshot_not_ready"
-  | "snapshot_disabled_or_unavailable"
-  | "lease_short"
-  | "schema_invalid"
-  | "history_unavailable"
-  | "capture_unconfirmed"
-  | "inventory_unavailable"
-  | "database_unavailable"
-  | "database_mismatch"
-  | "recorded";
+export const quotaSignals = [
+  "current",
+  "expires_soon",
+  "expired",
+  "not_yet_valid",
+  "invalid",
+  "waiting",
+  "sampling",
+  "snapshot_not_ready",
+  "snapshot_disabled_or_unavailable",
+  "lease_short",
+  "schema_invalid",
+  "history_unavailable",
+  "capture_unconfirmed",
+  "inventory_unavailable",
+  "database_unavailable",
+  "database_mismatch",
+  "quota_policy_permission_denied",
+  "quota_policy_authorized",
+  "recorded",
+] as const;
+export type QuotaSignal = (typeof quotaSignals)[number];
 
 export const quotaSession = (database: string) =>
   // A reconnect must repeat the two-login check before it can write.
@@ -157,9 +165,7 @@ export const quotaTick = (
     failures = 0;
     const declaration = yield* readInventory(input.file ?? "");
     const state = inventoryState(declaration, yield* Clock.currentTimeMillis);
-    if (state !== "current") {
-      signal(state);
-    }
+    signal(state);
     if (!(yield* schemaReady)) {
       signal("schema_invalid");
       return;
@@ -219,7 +225,8 @@ export const quotaTick = (
           )
         ),
       },
-      "regular"
+      "regular",
+      signal
     );
     const [last] = yield* sql<{ failed: boolean }>`SELECT
       (payload::jsonb->>'unavailable') IS NOT DISTINCT FROM 'true' AS failed

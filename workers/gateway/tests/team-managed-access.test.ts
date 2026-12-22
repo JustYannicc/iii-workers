@@ -13,7 +13,7 @@ import { test } from "vitest";
 
 import { observeAccess } from "../src/team/managed-control.ts";
 import { managedRoutes } from "../src/team/managed-http.ts";
-import type { Observed } from "../src/team/managed-http.ts";
+import type { AdminRoute, Observed } from "../src/team/managed-http.ts";
 import { deviceStartBackstop } from "../src/team/managed-relay.ts";
 import { closedControl } from "../src/team/runtime.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
@@ -36,7 +36,8 @@ const json = (status: number, body: JsonValue) => async () =>
 
 const door = async (
   reply: Reply = json(200, { ok: true }),
-  serving: () => boolean = () => true
+  serving: () => boolean = () => true,
+  admin?: ReadonlyMap<string, AdminRoute>
 ) => {
   const calls: Call[] = [];
   const events: Observed[] = [];
@@ -47,6 +48,7 @@ const door = async (
   const routes = managedRoutes({
     exchange,
     serving,
+    ...(admin && { admin }),
     observe: (event) => {
       events.push(event);
     },
@@ -353,7 +355,13 @@ test("no message from Access or an exception reaches the caller or the record", 
       502,
     ],
     ["500 outcome_unknown", json(500, { error: "outcome_unknown" }), 502],
-    ["503 with a message", json(503, { error: MARKER }), 503],
+    ["503 with a message", json(503, { error: MARKER }), 502],
+    [
+      "503 with extra fields",
+      json(503, { error: "unavailable", detail: MARKER }),
+      502,
+    ],
+    ["503 with the wrong code", json(503, { error: "access_denied" }), 502],
     ["200 that is not an object", json(200, [MARKER]), 502],
     ["200 over the reply cap", json(200, { pad: MARKER.repeat(2000) }), 502],
     [
@@ -388,6 +396,67 @@ test("no message from Access or an exception reaches the caller or the record", 
       "row",
       "status",
     ]);
+  });
+});
+
+test("only the exact Access refusal can rule out a relayed write", async () => {
+  const refusal = '{"error":"unavailable"}';
+  await each(
+    [
+      [null, "application/json"],
+      [refusal, "text/plain"],
+      [refusal.slice(0, -1), "application/json"],
+      [`${refusal}\n`, "application/json"],
+      ['{"error":"outcome_unknown","error":"unavailable"}', "application/json"],
+    ] as const,
+    async ([body, type]) => {
+      const { path, calls } = await door(
+        async () =>
+          await Promise.resolve(
+            new Response(body, {
+              status: 503,
+              headers: { "content-type": type },
+            })
+          )
+      );
+      const answer = await call(path, 4);
+      assert.equal(answer.status, 502);
+      assert.equal(answer.body, '{"error":"outcome_unknown"}');
+      assert.equal(calls.length, 1);
+    }
+  );
+});
+
+test("an exception escaping an administrator write cannot prove a refusal", async () => {
+  const reached: string[] = [];
+  const fail: AdminRoute = async (req) => {
+    reached.push(req.url ?? "");
+    return await Promise.reject(new Error(MARKER));
+  };
+  const cases = [8, 11, 16];
+  const reads = [7, 12, 15];
+  const { path, events } = await door(
+    undefined,
+    undefined,
+    new Map([...cases, ...reads].map((n) => [rowOf(n).path, fail]))
+  );
+  await each(cases, async (n) => {
+    const answer = await call(path, n);
+    assert.equal(answer.status, 502);
+    assert.equal(answer.body, '{"error":"outcome_unknown"}');
+    assert.ok(!answer.text.includes(MARKER));
+  });
+  assert.deepEqual(
+    reached.toSorted(),
+    cases.map((n) => rowOf(n).path).toSorted()
+  );
+  assert.equal(events.length, cases.length);
+  assert.ok(events.every((event) => event.phase === "unknown"));
+  assert.ok(!JSON.stringify(events).includes(MARKER));
+  await each(reads, async (n) => {
+    const answer = await call(path, n);
+    assert.equal(answer.status, 503);
+    assert.equal(answer.body, '{"error":"managed_unavailable"}');
   });
 });
 

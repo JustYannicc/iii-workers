@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { ForecastView } from "health-contract/forecast-view";
 import { GaugeView } from "health-contract/gauges";
 import { managedSession } from "iii-effect-adapters/managed-postgres";
+import { postgresTransport } from "iii-effect-adapters/postgres-transport";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { published } from "./capacity-forecast.ts";
@@ -19,11 +20,13 @@ import {
   invalidCapture,
   isInvalidCapture,
 } from "./failure.ts";
-import { monitorPlan, MonitorReply } from "./monitor-plan.ts";
+import { admittedPlan, monitorPlan, MonitorReply } from "./monitor-plan.ts";
 import type { MonitorRead } from "./monitor-plan.ts";
 import { PlanTimeout } from "./planning-inputs.ts";
+import { planBudgetMs } from "./planning-pressure.ts";
 import { readGauges, readProject } from "./queries.ts";
 import type { readSlot } from "./read-slot.ts";
+import { requireServing, StopFlag } from "./shutdown.ts";
 import { PlanTooLarge, PlanningLimit } from "./stored-reading.ts";
 
 export const planLimits = {
@@ -37,6 +40,7 @@ const ThreadData = Schema.Union([
   Schema.Struct({
     role: Schema.Literal("watch-monitor"),
     database: Schema.String,
+    stopping: Schema.optionalKey(StopFlag),
     limit: Schema.NullOr(Schema.Finite),
     through: Schema.Int,
     capture: Schema.NullOr(Schema.Int),
@@ -44,11 +48,14 @@ const ThreadData = Schema.Union([
   Schema.Struct({
     role: Schema.Literal(ROLE),
     database: Schema.String,
+    stopping: Schema.optionalKey(StopFlag),
     teamSizes: Schema.Array(Schema.Int),
+    admittedThrough: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   }),
   Schema.Struct({
     role: Schema.Literal("watch-gauges"),
     database: Schema.String,
+    stopping: Schema.optionalKey(StopFlag),
   }),
 ]);
 /** Private inputs for one planning thread. */
@@ -61,9 +68,19 @@ export const isForecastData = Schema.is(ThreadData);
 export type SpawnForecast = (data: ForecastData) => Worker;
 
 // Keep the snapshot budget above both page and scheduled read limits.
-export const planningDatabase = (url: Redacted.Redacted) =>
-  managedSession(PgClient, 30_000, {
+export const planningDatabase = (
+  url: Redacted.Redacted,
+  stopping?: typeof StopFlag.Type
+) => {
+  const transport = postgresTransport(url, 30_000);
+  return managedSession(PgClient, 30_000, {
     url,
+    ...(stopping && {
+      stream: () => {
+        requireServing(stopping);
+        return transport.stream();
+      },
+    }),
     connectTimeout: "5 seconds",
     startupParameters: {
       default_transaction_read_only: "on",
@@ -71,6 +88,7 @@ export const planningDatabase = (url: Redacted.Redacted) =>
       transaction_timeout: "30000",
     },
   });
+};
 
 /** The thread's side: one read, one reply carrying nothing of a failure. */
 export const runForecastThread = (data: ForecastData, port: MessagePort) => {
@@ -82,11 +100,16 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
       if (data.role === "watch-gauges") {
         return yield* readGauges;
       }
-      return yield* readProject({ teamSizes: data.teamSizes }).pipe(
-        Effect.flatMap(published)
-      );
+      return yield* readProject({
+        teamSizes: data.teamSizes,
+        ...(data.admittedThrough !== undefined && {
+          admittedThrough: data.admittedThrough,
+        }),
+      }).pipe(Effect.flatMap(published));
     }).pipe(
-      Effect.provide(planningDatabase(Redacted.make(data.database))),
+      Effect.provide(
+        planningDatabase(Redacted.make(data.database), data.stopping)
+      ),
       privateSql,
       Effect.match({
         onFailure: (failure) => {
@@ -205,40 +228,42 @@ export const monitorThread =
     database: Redacted.Redacted,
     spawn: SpawnForecast,
     slot: ReturnType<typeof readSlot>,
-    deadline: Duration.Input = "25 seconds"
+    deadline: Duration.Input = planBudgetMs
   ): MonitorRead =>
-  (limit, { through, capture }) =>
+  (limit, cutoff, observe) =>
     slot.monitor(
-      readOnThread(
-        {
-          role: "watch-monitor",
-          database: Redacted.value(database),
-          limit,
-          through,
-          capture,
-        },
-        spawn,
-        MonitorReply
-      ).pipe(
-        Effect.map((reply) => ({
-          ...reply,
-          breaches: new Set(reply.breaches),
-        })),
-        Effect.timeoutOrElse({
-          duration: deadline,
-          orElse: () => Effect.fail(new PlanTimeout()),
-        })
+      admittedPlan(
+        readOnThread(
+          {
+            role: "watch-monitor",
+            database: Redacted.value(database),
+            limit,
+            through: cutoff.through,
+            capture: cutoff.capture,
+          },
+          spawn,
+          MonitorReply
+        ).pipe(
+          Effect.map((reply) => ({
+            ...reply,
+            breaches: new Set(reply.breaches),
+          }))
+        ),
+        cutoff,
+        deadline,
+        observe
       )
     );
 
 export const threadRead =
   (database: Redacted.Redacted, spawn: SpawnForecast): ReadForecast<never> =>
-  ({ teamSizes }) =>
+  ({ teamSizes, admittedThrough }) =>
     readOnThread(
       {
         role: ROLE,
         database: Redacted.value(database),
         teamSizes: [...teamSizes],
+        ...(admittedThrough !== undefined && { admittedThrough }),
       },
       spawn,
       ForecastView

@@ -22,7 +22,9 @@ export const owner = (
   config: TeamConfig,
   vault: Effect.Success<typeof vaultFixture>,
   generation: number,
-  observation?: ManagedService
+  observation?: ManagedService,
+  // Read at each verification, so a test can revoke the caller later.
+  revocation?: { revoked: boolean }
 ) =>
   Effect.gen(function* serveOwner() {
     const principal = {
@@ -88,6 +90,12 @@ export const owner = (
         return;
       }
       assert.equal(req.url, "/internal/verify");
+      if (revocation?.revoked === true) {
+        res
+          .writeHead(401, { "content-type": "application/json" })
+          .end('{"error":"access_denied"}');
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(principal));
     });

@@ -16,6 +16,8 @@ Provide a self-contained base file with exactly the services below. Use literal 
 | access, ledger, watch | Three separate services running as 10001:10001. Use Access ports 39871 and 39872. The launcher enables offline Ledger maintenance and uses Watch's reporting zone for Ledger and Pools. |
 | gateway | Provide the ordinary image for the layout check. Keep its existing public endpoint out of this project. |
 
+The installed launcher supplies the engine inputs automatically. For a custom base, the launcher supplies `POOL_EVENTS_FAILURE_MODE=redacted`. If the backend is `onepassword`, also set `POOL_ONEPASSWORD_FAILURE_MODE=redacted` on the engine service in the base. In the frozen iii Compose project set `III_EFFECT_FAILURE_WIRE_MODE` on Events to `${POOL_EVENTS_FAILURE_MODE}` and on OnePassword to `${POOL_ONEPASSWORD_FAILURE_MODE}` without defaults. Keep that variable off the engine itself and leave other children unchanged. Preflight checks the engine inputs. It cannot inspect a custom image's internal mapping.
+
 Each Node service except the engine and Gateway runs its own packaged worker at `/opt/pool/worker/dist/index.js` with Node on PATH. For proxy and Pools include Python 3, [run_socket.py](run_socket.py) and [socket_access.py](socket_access.py) under `/opt/pool` and [supervise.py](../supervise.py) at `/opt/supervise.py`. Pools also needs the Linux peer helper at the path in the [layout](README.md). The launcher sets the entry points, socket paths, role files and health mounts. Reserve `/identity`, `/private/pools.dsn` and `/run/pool` for those mounts on the managed workers. No extra bind mounts outside the engine. Use long-form engine binds with `bind: { propagation: rprivate, create_host_path: false }` so missing host files stop startup. Preflight refuses other bind options. Keep optional capture, sampling and upload settings off unless separately provisioned.
 
 ## 2. Stage the inputs
@@ -49,19 +51,29 @@ python3 -IBS examples/pool-runtime/managed/launch.py \
 
 Record the printed project name. Expect confirmation of the private inputs, socket declarations and shared audit table. The supervisor runs the [two-login check](database.md#3-verify-both-audit-producers-before-startup), verifies the installed Watch alias key and pool name, then starts engine dependencies and waits for their registrations. It checks proxy ACLs and liveness before starting Pools. Only Pools can acquire the writer lease. After recovery, the expected intermediate state is `access_unavailable`. Both socket checks and the task's own live lease must pass before Access starts.
 
-After Access and Pools report ready, the launcher runs the three [remaining grants](database.md#4-finish-grants-after-first-startup), then starts Ledger and Watch. These commands are safe to repeat. No manual startup grant step is necessary. The launcher requires a successful Ledger maintenance run and the Watch status function registered after setup. Each startup wait allows 180 seconds. A failed step unwinds every attempted start.
+After Access and Pools report ready, the launcher runs the three [remaining grants](database.md#4-finish-grants-after-first-startup), then starts Ledger and Watch. These commands are safe to repeat. No manual startup grant step is necessary. Each new generation requires a successful Ledger maintenance run. Before admission the launcher checks that Pools, Access, Ledger, Watch, Events and the selected OnePassword backend each own both their `::status` and `::failure-detail` registrations. It also checks that `events-recorder` owns both `events::on-log` and `events-recorder::failure-detail`. The second registration confirms the redacted failure format at startup. The launcher never reads failure details or requires that registration during serving. Each startup wait on an explicit start allows 180 seconds. An automatic replacement has 180 seconds in total. A failed step unwinds every attempted start.
 
-Expect `Managed pool ready at generation N. Gateway remains stopped.` Keep the process in the foreground. The supervisor checks the task owner, generation, service processes, registrations and readiness repeatedly. A lost check closes readiness and stops the task. The private `ready` file is a startup observation, never a lease or permission to send traffic. A killed supervisor may leave that file and its children behind. Check the supervisor independently. Never use personal processing as a fallback.
+Expect `Managed pool ready at generation N. Gateway remains stopped.` Keep the process in the foreground. The supervisor checks the task owner, generation, service processes, registrations and readiness repeatedly. The private `ready` file records the last confirmed readiness of this generation. It never grants a lease or permission to send traffic. A killed supervisor may leave that file and its children behind. Check the supervisor independently. Never use personal processing as a fallback.
 
-The managed task defaults to `POOL_DB_PAUSE_MS: "10000"` with a 30-second lease and a five-second heartbeat. Set `POOL_DB_PAUSE_MS: "0"` in the Pools service's base Compose environment to stop the writer on the first failed heartbeat or final ownership check. Only those two values are accepted. The launcher still stops at its first failed probe.
+After startup, an otherwise healthy managed pool tolerates a single PostgreSQL pause of up to 10 seconds, including a pause as Ledger opens its scheduled maintenance connection. The writer suspends work while it reconfirms its lease. Ledger retries only the connection. The launcher allows up to 20 seconds for serving checks to recover, counting from the start of the first inconclusive check. That includes the pause, retries and probes. Partial recovery does not reset the clock. Two pauses close together have not been tested.
 
-With the allowance enabled, a missed five-second check suspends new work. A busy writer may finish a database transaction that passed its entry fence. It still checks its generation and expiry again before committing. Only a renewal of the same generation can resume work. The heartbeat uses its own database connection and retries after 250 ms, stopping at 25 seconds from the start of the last confirmed renewal. A positive loss stops it immediately. An unanswered admission still stops the writer after 15 seconds.
+If the writer cannot verify a key or is suspended, a new inference request can get HTTP 503 with `Retry-After: 1`. Keep the same key and retry after the indicated delay. The same key worked after recovery in the pause tests. A request already in admission can wait for the database. In all four 10-second tests it completed once, with one send to a stand-in provider and one usage record. There was no duplicate entry to charge. The tests did not check a real provider bill. If a connection closes without a result, check the outcome before resubmitting.
+
+The default is `POOL_DB_PAUSE_MS: "10000"` with a 30-second lease and a five-second heartbeat. Set `POOL_DB_PAUSE_MS: "0"` in the Pools service's base Compose environment to stop the writer on the first failed heartbeat or final ownership check and the launcher on the first failed serving check. Only those two values are accepted. Neither setting changes preflight, startup or shutdown.
+
+During serving, a registration timeout, inconclusive generation read or transient readiness failure removes `ready`. The launcher retries after one second, limiting each probe to the remaining time. It restores the file only for the same live generation with Pools, Access and Ledger ready and all required services and registrations present. A changed or lost generation, exited service, missing registration, invalid reply, draining or stopped writer, or permanent error ends the task immediately.
+
+On a readiness timeout the foreground launcher prints `Readiness grace expired. Admission remains closed.` while it checks whether the same writer can resume. If it cannot, the launcher prints `Managed task failed during serving: readiness grace expired`. If the final generation check positively identified a database connection failure, it prints `Managed task failed during serving: database_grace_expired` instead. Host history records these outcomes as `readiness_grace_expired` and `database_grace_expired` respectively. A subprocess timeout or cancelled query alone cannot identify the cause. A lost or changed generation ends serving immediately with `generation_changed`. See [Observe and stop](#4-observe-and-stop) for shutdown and the writer exit table.
+
+With the allowance enabled, a missed five-second check suspends new work. A busy writer may finish a database transaction that passed its entry fence. It checks its generation and expiry again before committing. Only a renewal of the same generation can resume work. The heartbeat uses its own database connection and retries after 250 ms. A confirmed loss stops the writer immediately.
+
+A longer pause can end the writer. It stops after 15 seconds on an unresolved admission or after 25 seconds without a confirmed lease, measured from the start of the last confirmed acquisition or renewal. Work already near either deadline can stop the task during a shorter pause. Check the [automatic replacement criteria](#automatic-replacement-after-a-serving-fault). A stop request, missing proof or a failed replacement requires a person to verify shutdown and [reconcile a blocked host](#5-reconcile-a-blocked-host) before starting a new task.
 
 A paused stream can stall until confirmation. While suspended the writer refuses new inference requests as unavailable and private vault requests as denied. It tracks at most 1,024 calls including vault work. Excess calls get the same refusal. This does not extend client deadlines. Check the outcome of an interrupted credential change before doing anything else.
 
 ### Optional sampler inputs
 
-For the [packaged sampling procedure](release.md#turn-on-minute-sampling), start the first generation with `--snapshot-only`. Only the proxy receives `POOL_PROXY_SNAPSHOT=1`. The writer performs the normal active inventory probes. The supervisor applies `grant-sampling` after startup. Sampling stays off. Watch currently reports unhealthy and may open a missing-inventory incident until regular sampling starts. The packaged draft command uses the running Pools container and writes a private file for review. Use the project name printed by that supervisor. A source checkout alone does not supply the installed command.
+For the [packaged sampling procedure](release.md#turn-on-minute-sampling), start the first generation with `--snapshot-only`. Only the proxy receives `POOL_PROXY_SNAPSHOT=1`. The writer performs the normal active inventory probes. The supervisor applies `grant-sampling` after startup. Sampling stays off. The launcher sets `POOLS_SAMPLING_MODE` on Pools alone. It selects `snapshot_only` for this step, `expected` with sampling inputs and `off` with neither switch. After the writer confirms either inactive mode for the current lease, Watch reports `sampling: "not_configured"` and the mode in its own heartbeat. Keep checking the heartbeat age and delivery status. The packaged draft command uses the running Pools container and writes a private file for review. Use the project name printed by that supervisor. A source checkout alone does not supply the installed command.
 
 After review, use `--sampling-inputs` on a fresh replacement. The two switches are exclusive. Without either, both passive snapshots and sampling stay off. From the release root check the current task with `node commands/sampling-status.mjs "$TASK"`. Require a fresh regular capture after readiness. The packaged services do not expose logs.
 
@@ -69,7 +81,90 @@ Stage `sampler.dsn` for `pool_sampler` using the same database host, port and pa
 
 Size CPU and memory from observed peak demand for the chosen route count, including Watch's minute evaluation and the proxy's probes. The legacy task's resource settings do not establish capacity for this layout.
 
+### Engine trace policy
+
+For the [installed release](release.md#execution-traces), the supervisor checks the stored policy before starting iii and checks the running configuration and trace store before first admission on each launch. It does not continuously monitor them. In the operator checker, read `traceCause` and `explanation` on engine events for each launch ordinal. An older checker can read the same history but lacks these explanations.
+
+Before admission, `configuration::get` must return the whole value prepared for this launch. `engine::sampling::rules` must report zero trace sampling without rules and full log sampling. `engine::health::check` must confirm healthy log and metric stores, an empty span store and a disabled archive. `engine::traces::spans` must return a complete empty read including internal activity. A failed read blocks admission. In iii 0.28 the live-span switch and log exporter have no separate status fields. Verify them through the registered configuration. The supervisor writes the validated settings in canonical form before every engine start, including replacements.
+
+- `trace_policy_invalid` means preflight could not verify the entry or the upgrade. `trace_policy_unconfirmed` means the effective policy or store could not be confirmed. Keep admission closed. Stop and fence all writers before repairing the verified configuration and reconciling a blocked host. Preserve unrelated settings. Require `enabled: true`, `exporter: memory`, `sampling_ratio: 0`, no `sampling` block, `live_spans: false` and `trace_storage.enabled: false`. Keep `logs_enabled: true`, `logs_exporter: memory` and `logs_sampling_ratio: 1`, preserving log count and retention. Keep memory metrics enabled.
+- `trace_policy_migrated` records an explicit upgrade from a predecessor without this policy. If you see `trace_policy_migration_pending` instead, the installer recorded its intent but could not confirm completion. Verify the entry on the stopped host before reconciling. `trace_archive_present` warns once per launch about old storage at `data/observability/traces`. The engine leaves it unattached. Turning tracing off does not erase the archive.
+- Without span trees or stored exceptions, use the host stage, service, registration failure and exit for a failed start. For a database pause, check readiness withdrawal, grace expiry, writer freshness and generation history. For provider refusals, check the client response, usage settlements and quota readings. Do not replay a request. Events still records signed audit deliveries, and Watch still samples quota.
+
+**Retire an earlier archive separately.**
+
+1. The host administrator closes admission, fences replacement and rollback, verifies shutdown of all tasks and the engine, and inventories the complete SQLite directory including sidecars, earlier locations, backups and snapshots.
+2. The data owner decides retention or authorized disposal. Until then the administrator isolates the entire directory in restricted storage outside every runtime bind and records the checksum, owner, expiry and restore exclusions. Keep Events, vault, configuration and other data intact. Stop on any ambiguity about ownership or location.
+3. The administrator verifies the inventory against the isolated copy and checks all active and rollback mounts for the database, WAL and shared memory files. Recheck the disabled archive, empty trace reads and signed log delivery after a cold start. Track backups and confirm disposition with the data owner. Empty reads do not establish erasure.
+
 ## 4. Observe and stop
+
+### Read the private host history
+
+From the verified release directory, run this in a second terminal as the host administrator. Keep the JSON output private.
+
+```sh
+python3 -IBS managed/signals.py --operator-state /var/lib/managed-pool/operator
+```
+
+The supervisor creates `operator/` with mode 0700 under the host lock and replaces `host.json` there with mode 0600. No service receives this mount. Keep the control record separate. The checker reads it locally to verify the run and lifecycle. During shutdown it retries a lifecycle mismatch within the same run five times at 50 ms intervals. A persistent mismatch raises an alarm. It never prints the project identifier. Poll every five seconds, from locked preflight through cleanup. Monitor the supervisor process and the poller independently. The supervisor joins the publisher before releasing the lock. A hung local filesystem can stall that step. Keep the host fenced if the process or its storage stops responding.
+
+- Exit 0 means valid evidence. Check `lifecycle` even then. `fresh_snapshot` reports an active supervisor. Check `task_ready` and the generation before relying on readiness. `terminal_history` retains a stopped or blocked run after its task directory is gone. Alarm on `blocked` and [reconcile](#5-reconcile-a-blocked-host). Acknowledging a block preserves its history. The next explicit start replaces the history.
+- Alarm on a missing first reading after 30 seconds, a lost process, no reply, or a nonzero exit. Exit 1 covers missing, malformed, mismatched or future evidence and active snapshots older than 30 seconds. Exit 2 means incorrect arguments. A write failure prints a fixed foreground warning with the reason. The current task can still run. Alarm on that warning or `publicationFailed: true`, which stays set for the run even if writing resumes. Automatic restart is off. Verify storage, permissions and the task before a manual replacement.
+- Track `runSequence` across starts and `sequence` and `checkedAt` (Unix milliseconds) within the run. Alarm on regression. Read `history` in `eventSequence` order. Retain notifications independently, deduplicate by run and event number, and alarm on a gap since the last event you saw. History retains 64 task transitions and reserves 64 separate entries for restart decisions. `rows` counts each kind of transition within this run. A repeated heartbeat adds no event.
+- Read the first `failure` and any later `proxy_exit`, `writer_exit` and cleanup failures. `stage` names the operation in progress. `service` names the affected service when known. For `host_not_empty`, reconcile the remaining managed containers. For `host_state_unverified`, restore Docker access and verify cleanup. For `startup_timeout`, check the preceding failed prerequisite. For `symlink_parent`, supply physical absolute directories. For database, audit, scope or grant checks, verify the target and permissions before another start. Keep traffic closed on a lost generation or failed shutdown.
+- Release, runtime, origin, limits, engine layout and drain-budget checks can refuse before locking. Read the foreground refusal. These checks and lock contention leave any previous host history untouched.
+
+If the proxy fails before publishing its listener, look for a `proxy_exit` event in the same run. The supervisor records a group only after Docker confirms the proxy exited with that code and reports no out-of-memory kill. The event can follow a generic service failure during shutdown. It contains no slot, model, file contents or command output. If it is absent, check the failed stage and verify shutdown before drawing conclusions.
+
+| Exit | Cause | What to check |
+| --- | --- | --- |
+| 90 | `proxy_keys_invalid` | Verify the proxy and vault key files are readable, correctly formatted and distinct. Never print the keys |
+| 91 | `proxy_accounts_unreadable` | Check the mounted accounts file and read permissions for the proxy user |
+| 92 | `proxy_accounts_invalid` | Check that the file contains one nonempty JSON array with known fields and the expected types |
+| 93 | `proxy_entry_invalid` | Check slot names for duplicates, bucket names, provider, inactive and service flags, and stream limits |
+| 94 | `proxy_models_invalid` | Check models, aliases, restrictions, shared buckets and metering against the [proxy guide](../../cliproxy/README.md) |
+| 95 | `proxy_listen_failed` | Check the private socket mount and permissions. Verify the old task is gone before preparing a fresh task |
+
+Read a verified Pools exit by `exitCode` and `cause`. A kernel out-of-memory report takes precedence. Exit 137 alone cannot establish it. An unclassified exit, `stop_unverified` or missing evidence needs manual verification. Never release a lease or replay a request based on a status code.
+
+This table covers writer exits only. The prelaunch database probe reports its outcome by name in `cause` and never replaces the writer’s `exitCode`.
+
+| Exit | Cause | What to check |
+| --- | --- | --- |
+| 70 | `writer_config_refused` | Managed settings, account declarations, egress and limits |
+| 71 | `writer_files_refused` | File access, paths, permissions and separate destinations |
+| 72 | `writer_identity_refused` | Peer support and identities, owner and key provisioning |
+| 73 | `writer_database_refused` | [Lease table or acquisition failure](database.md). Check connectivity, database permissions and ownership. An unanswered acquisition may have committed |
+| 74 | `writer_lease_refused` | Acquisition and ownership history. A competing owner is only one possibility |
+| 75 | `writer_schema_refused` | Grant or tracking table layout and required history. Check the writer’s tracking group if available |
+| 76 | `writer_recovery_refused` | Recovery of the account journal, grants, routing and usage. Preserve the existing stores |
+| 77 | `writer_listener_refused` | Socket availability, permissions and listener startup |
+| 78 | `writer_database_config_refused` | Writer database address |
+| 84 | `task_stop_requested` | The task received a stop while the writer was failing or the wrapper could not save the stop marker. Verify shutdown and the reason for the stop before starting manually |
+| 130 | `forced_stop` | A second TERM or INT during drain can lose the final writer snapshot. Verify shutdown and reconcile |
+
+In a `writer_exit` event, `writerSequence` identifies the final observation verified against the serving run, generation and container. If it is null, the writer's `firstFault` and `writerStopRequested` are unknown. Even with a verified final observation, an absent fault cannot rule out an interrupted publication. A forced exit can outrun the file. Exit 81 or 82 alone never authorizes a replacement.
+
+A clean writer exit is 0. An unrelated failure can still exit 1. Check the writer's own `firstFault` separately for 81–83. The host’s `stopRequested` records an actual TERM or INT received by the supervisor. Failure cleanup alone never sets it. A stop request always rules out automatic replacement, even when the writer also recorded a fault.
+
+### Check socket volume warnings
+
+The supervisor starts checking attachments when the writer and proxy sockets pass their startup checks. It checks again five seconds after each scan while serving. Only Pools should hold `managed-socket`. Only Pools and the proxy should hold `inbound` and `outbound`. Even a stopped container with a read-only mount can prevent automatic replacement.
+
+Alarm on `Unexpected socket volume holder`, `Socket volume inspection unavailable` or `Socket volume monitor unavailable` on supervisor stderr. Warnings do not stop a healthy writer or spend a launch. Repeated identical observations are quiet. Short attachments between samples can be missed. The monitor uses at most three filtered Docker listings per scan with a one-second timeout each, outside the serving checks. Docker may scan the whole host for each filter. At most eight container IDs reach the monitor and none are printed.
+
+For a blocked cleanup, check the failure at stage `cleanup` immediately before `cleanup_failed`. The previous checker reads the same history using the cause in the first column. The current checker also reports `volumeCause` and an explanation.
+
+| Stored cause at cleanup | volumeCause | Action |
+| --- | --- | --- |
+| `host_not_empty` | `volume_attached` | Inspect running and stopped holders of the three socket volumes. |
+| `command_failed` | `volume_removal_failed` | Removal failed and a fresh listing found no holder. Check Docker and verify remaining volumes. |
+| `host_state_unverified` | `volume_inspection_unavailable` | Restore Docker access and check attachments and volume ownership. |
+
+Use the recorded project on the private host. For each suffix above, run `docker ps -a --no-trunc --filter "volume=${PROJECT}_${suffix}"`. Verify ownership before stopping or removing anything. Never force volume removal. Keep admission closed, preserve the task files and [reconcile the host](#5-reconcile-a-blocked-host) before starting again.
+
+### Monitor the task and stop it
 
 Give an independent alarm service its own trusted Compose base with two readers named `pools-observer` and `watch-observer`. Use pinned images with their own alarm configuration, no other task mounts and no access to the engine. Use this task's project name as `PROJECT`. The generated observer overlay mounts only each reader's health directory read-only at `/health`, using the producer's UID in a separate container. Keep readers running independently of the supervisor.
 
@@ -77,27 +172,69 @@ Give an independent alarm service its own trusted Compose base with two readers 
 docker compose -p "$PROJECT-observers" -f "$READERS" -f "$TASK/observers.json" up -d --no-build --pull never
 ```
 
-Pools writes `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json`. Its reader sees `/health/audit.json` beside the usage reading. Watch writes `POOL_WATCH_HEALTH` at `/run/pool/state/watch.json` on a different mount. Its reader sees `/health/watch.json`. Alarm on missing, malformed or future readings, false `healthy`, Watch's `deliveryFailed`, or a `checkedAt` older than 90 seconds for audit or 120 seconds for Watch. The supervisor does not interpret these files. A healthy sample does not prove receipt.
+Pools writes `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json`. Its reader sees `/health/audit.json` beside the usage reading. Alarm on a missing, malformed, future or unhealthy audit reading, or a `checkedAt` older than 90 seconds.
+
+Watch writes `POOL_WATCH_HEALTH` at `/run/pool/state/watch.json` on a separate mount. After the initial task or an automatic replacement becomes ready, the first reading at `/health/watch.json` can take up to a minute because Watch checks at second 15. The freshness limit allows for this delay. Alarm after 120 seconds without a fresh Watch reading. Count from the last valid `checkedAt`, or from the start of monitoring if there has been no reading. A missing file never resets that clock. Alarm immediately on malformed or future readings, `healthy: false` or `deliveryFailed: true`. The supervisor does not interpret these files. A healthy sample does not prove receipt.
+
+Watch's optional `planningWarning` is advice for administrators. It can lag by one tick and never resets the 120-second clock. Never page or restart a task on this field alone. For a slow plan, run [Watch's timing check](../../../workers/watch/README.md#sizing-watch-on-linux) on this machine, then give Watch more CPU or reduce the number of accounts. For a history warning, reduce accounts or quota windows.
+
+On rollback, the previous release's observer and the example supervisor ignore the extra field and still check the original flags and timestamp. An older Watch omits the field. Its absence gives no assurance about planning speed.
 
 Poll the [private writer snapshot](README.md#read-the-writer-with-service-logs-off) every five seconds. Its 30-second freshness limit is independent of the last completed inventory read. A recent snapshot alone cannot confirm readiness.
 
 In `pools-observer` also check `/health/usage.json`. Alarm on `expiredPending=true` or a missing, malformed, future or older-than-90-second reading. Investigate expired deliveries across replacements. Never replay them.
 
+A private Watch warning **No usage quarters sealed since …** means six complete quarters have gone unsealed under this writer. Usage reports are incomplete for requests since the UTC time shown. Check the writer snapshot above for lease faults and the usage file for expired deliveries. Confirm sampling mode publication, then check whether new quarters appear in Ledger. Even an idle writer seals quarters. Do not restart solely on this warning. [Watch clears it automatically](../../../workers/watch/README.md) once sealing resumes. Earlier gaps may remain.
+
 For a planned replacement, close external admission first. Send TERM to the foreground supervisor once. It removes its readiness file and stops Watch first, allowing ten seconds to finish receiver calls. Pools then gets the configured drain plus six seconds, with Access, Ledger, engine dependencies and proxy still running. Pools owns stopping producers, the final usage pass and lease release. The supervisor reserves four seconds total for Ledger and Access and eight for the frozen engine project inside a 119-second deadline. The default `--drain-ms 90000` gives Pools 96 seconds. Values outside 1 through 90000 are refused. Inside the Pools container the worker gets the configured interval plus 5.5 seconds for lease release and scheduling. The host keeps one second for control overhead. A late stop shortens remaining deadlines. The proxy has its own subsequent 119-second stop window. Allow both windows and project cleanup in the outer service manager.
 
-A stalled database can leave the writer waiting for a transaction reply even after its work was cancelled. The managed Pools process has one independent timer. The earliest deadline wins. The Pools socket wrapper preserves the writer's watchdog exit code as the container exit code. The packaged deployment disables service logs. Capture the foreground supervisor's stderr for alerts. On inspecting the stopped container, the supervisor prints one of the lines below and exits 1 for the failed task. Before cleanup removes the container, you can also read the code with `docker inspect --format '{{.State.ExitCode}}' "$POOLS_CONTAINER"` using the Pools container ID. If Docker cannot confirm the exit, treat the stop as unverified.
+A stalled database can leave the writer waiting for a transaction reply even after its work was cancelled. The managed Pools process has one independent timer. The earliest deadline wins. The Pools socket wrapper preserves exit codes 81 through 83 unless it receives a stop as described below. The packaged deployment disables service logs. Capture the foreground supervisor's stderr for alerts. On inspecting the stopped container, the supervisor prints the matching line below. It exits 1 if the task fails and cannot be replaced. Before cleanup removes the container, you can also read the code with `docker inspect --format '{{.State.ExitCode}}' "$POOLS_CONTAINER"` using the Pools container ID. If Docker cannot confirm the exit, treat the stop as unverified.
 
-| Foreground supervisor stderr | Deadline |
+| Foreground supervisor stderr | Meaning |
 | --- | --- |
-| `Pools watchdog exit 81 writer_fault` | Five seconds after a permanent writer fault, including lost ownership or an unresolved admission. |
+| `Pools watchdog exit 81 writer_fault` | A permanent writer fault ended the process. Cleanup finished or the five-second fault timer expired. |
 | `Pools watchdog exit 82 freshness_expired` | 25 seconds from the start of the last confirmed lease acquisition or renewal. Only a confirmed renewal advances this deadline. |
 | `Pools watchdog exit 83 shutdown_timeout` | Four seconds beyond the configured drain from the first TERM or INT, 94 seconds by default. Renewal continues through a planned drain. |
 
-The exit code tells you which deadline ended the process. To see why the writer faulted, check `firstFault` in the [private writer snapshot](README.md#read-the-writer-with-service-logs-off). For example, an admission can reach its 15-second deadline and record `admission_deadline`, then the five-second fault timer can end the process with exit 81. If the freshness deadline comes first, exit 82 can win even after a fault was recorded. A forced exit can interrupt publication. If the cause is missing, treat it as unknown.
+Exit 81 identifies a writer fault even when cleanup completed before the timer fired. The writer records `stopRequested` independently. The wrapper records a separate [task stop marker](README.md#read-the-writer-with-service-logs-off) for TERM or INT, including a supervisor stop during failure cleanup. With a verified marker write, a clean child exit stays 0, exits 81 and 82 become 84, and exits 83 and 130 keep their meaning. A failed marker write forces exit 84 even after a clean child exit. The wrapper still forwards the stop. A signal sent directly to the writer bypasses the wrapper. Do not restart automatically after a requested stop. A clean stop without a fault exits 0.
 
-The timer exits without querying PostgreSQL or clearing the lease. A process that cannot run its timers still depends on the outer stop limits. A transaction sent before exit can commit even if its reply never arrives. Treat a lost commit reply as an unknown outcome. Check the current state and private audit log before acting. Do not repeat a sign-in or credential exchange. The supervisor does not restart the task.
+Writer process exit 130 means a second TERM or INT forced the writer to stop mid-drain, even after a fault, so check for requests in flight before starting it again. The final snapshot may be missing. Exit 130 always requires manual reconciliation.
+
+Exits 82 and 83 take precedence if the freshness or shutdown deadline ends the process first. To see why the writer faulted, check `firstFault` in the [private writer snapshot](README.md#read-the-writer-with-service-logs-off). For example, an admission can reach its 15-second deadline and record `admission_deadline`, then the five-second fault timer can end the process with exit 81. A forced exit can interrupt publication. If the cause is missing, treat it as unknown.
+
+The timer exits without querying PostgreSQL or clearing the lease. A process that cannot run its timers still depends on the outer stop limits. A transaction sent before exit can commit even if its reply never arrives. Treat a lost commit reply as an unknown outcome. Check the current state and private audit log before acting. Do not repeat a sign-in or credential exchange. Only a verified serving fault can lead to [automatic replacement](#automatic-replacement-after-a-serving-fault).
 
 Expect exit zero. A forced stop is a failure. If Watch cannot confirm a clean drain the supervisor kills Pools so the lease expires naturally. If writer exit cannot be verified, it skips automatic project teardown. Keep the task isolated, stop Watch and confirm writer death before removing any dependencies. On failure keep traffic closed, check the reported project with `docker ps -a --filter "label=com.docker.compose.project=$PROJECT"`, and verify the old writer and receivers have stopped. Reconcile outstanding work before replacing a forced task. Never clear a lease manually or replay a request. Stop the old observers with the same Compose files and `down` after confirming the task's final state. Retire the private task directory and any remaining task-local socket volumes. Keep persistent vault and Events data. Use a fresh task path for every attempt, including rollback. Wait for expiry if the old lease survived. Check the new generation is higher before restoring admission.
+
+### Automatic replacement after a serving fault
+
+The supported ways to stop a managed pool are to stop the foreground supervisor or the task. Signalling the writer process directly bypasses the task wrapper’s stop recording and may be followed by an automatic restart.
+
+Only a previously serving task with a verified writer fault can be replaced. The supervisor closes readiness, checks the original containers, drains the other services and confirms removal before starting another project. A stop request, competing owner, missing evidence, unverified shutdown, operator record failure or failed startup keeps the pool down. Never start a second supervisor while the first is checking the database.
+
+Exit 81 requires a matching terminal writer snapshot. An unresolved admission, retry or settlement can trigger recovery. A renewal failure must be terminal for the configured pause mode. A reported lease loss needs proof that this writer’s own lease expired. A writer defect always blocks automatic recovery.
+
+Exit 82 requires a prior healthy reading and a fresh snapshot for the same run, launch, generation and writer. The declared `freshnessDeadlineAt` must be within 1,000 ms of the original container’s `FinishedAt`. The final reading must be no later than the exit or the deadline plus 1,000 ms. A clock discrepancy above 1,000 ms, a conflicting fault or a missing deadline blocks recovery. Only after the database confirms the old lease expired can the host report `freshness_deadline_declared`. The writer’s own `firstFault` can remain unknown.
+
+While admission is suspended, new inference requests can receive HTTP 503 with `Retry-After: 1`. When readiness checks time out and the same writer has a verified deadline within ten seconds, the supervisor can wait once for that deadline plus one second, up to ten seconds total within the existing writer stop budget. It keeps admission closed. A renewed lease permits a fresh readiness check on the same generation. The supervisor never extends this wait for a new deadline. If it has to send TERM, the task stays down. A timeout alone cannot authorize a replacement.
+
+The supervisor waits at least 30 seconds from confirmed writer death and checks for the same expired owner and generation under a PostgreSQL row lock. It allows up to 15 minutes after teardown for a confirmed connection failure to clear, the lock to become available or the same lease to expire. Each probe has up to seven seconds. Retries wait 2, 4, 8, 16 and then 30 seconds at a time, within the same limit. These checks spend no launches.
+
+The supervisor waits on `database_unavailable`, `lock_busy` or `lease_wait`. A competing owner ends recovery immediately. A missing lease or an inconclusive check, including a statement timeout or a connection lost during the query, stops recovery with `lease_inconsistent`. Verify the lease before starting again. The new writer must replace that exact lease, even if a different owner has come and gone since the check.
+
+Up to three replacements may start. Six uninterrupted hours of verified healthy service on one generation restore the budget. The cumulative recovery count stays visible. A replacement gets up to 180 seconds to become ready. If startup fails, the supervisor keeps the pool stopped for a person even when launches remain. Read the recorded failure and [reconcile the host](#5-reconcile-a-blocked-host). The existing shutdown allowances still apply.
+
+Monitor the private host record independently of the foreground process. Alert on every increase in `recovered`, including when a later failure is already visible. A `restart_waiting` event means the supervisor still holds the lock. A `restart_starting` event spends one launch. Confirm `restart_recovered` and a higher ready generation before restoring traffic. Both `restart_blocked` and `restart_exhausted` require a person. A failed replacement reports its startup failure even when the launch count is below the limit. Treat missing or stale host observations as an alarm.
+
+The [Linux ARM64 rehearsal](tests/release_linux/README.md) checks the host record. Delivery of recovery, blocked and exhausted alerts to a real destination has not been tested. Test your own alert route before relying on it.
+
+The default `--build` rehearsal covers install, upgrade and rollback without automatic replacement. Allow 20 minutes (measured 12 minutes 52 seconds). Use `--build-with-restarts` to exercise automatic replacement as well. Allow 45 minutes (measured 17 minutes 59 seconds).
+
+Keep the original task directory and its two health mounts in place for the run. Each replacement uses a fresh sibling named `$TASK.restart-N`, where `TASK` is the original path and `N` is the launch ordinal. After verified teardown the supervisor removes private input copies, keys and the active inventory copy. It keeps the current and immediately previous siblings for diagnosis, removing older stripped directories on successful startup. A cleanup warning for a leftover stripped directory allows recovery to continue. Remove that directory after checking it. Never remove files from a task whose shutdown is unverified.
+
+If staging runs out of space, the supervisor removes its partial sibling, reports `task_storage_full` and stops without charging a launch. Check the foreground warning if the host record could not be written. Check for a cleanup failure, free space and reconcile before explicitly starting with a fresh task path. A pre-existing directory is never adopted or removed.
+
+Open streams can end mid-response. Treat partial output as incomplete. Check the outcome before starting a new request. Recovery cannot resume an interrupted stream and does not replay it.
 
 ## 5. Reconcile a blocked host
 

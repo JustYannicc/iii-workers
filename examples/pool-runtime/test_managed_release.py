@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from managed import installed, release
+from managed import docker_task, installed, release
 from managed.check_layout import BindLayoutError
 from managed.task_files import UID, check_plan
 import test_managed_task
@@ -100,6 +100,10 @@ class Release(unittest.TestCase):
                                 str(directory / "missing-health")], cwd=directory, capture_output=True)
         self.assertEqual((check.returncode, check.stderr), (1, b""))
         self.assertEqual(json.loads(check.stdout)["reason"], "missing_snapshot")
+        host = subprocess.run([sys.executable, "-IBS", "managed/signals.py", "--operator-state",
+                               str(directory / "alternate")], cwd=directory, capture_output=True)
+        self.assertEqual((host.returncode, host.stderr), (1, b""))
+        self.assertEqual(json.loads(host.stdout), {"status": "alarm", "reason": "invalid_directory"})
         supervisor = (directory / "managed/supervisor.md").read_text()
         for name in ("access", "pools", "proxy", "watch"):
             self.assertIn(f"../guides/{name}.md", supervisor)
@@ -121,7 +125,28 @@ class Release(unittest.TestCase):
                                 cwd=directory, capture_output=True, check=True)
         self.assertIn(b"--limits", result.stdout)
         self.assertIn(b"--snapshot-only", result.stdout)
+        self.assertEqual(json.dumps(installed.read_json(directory / "release.json")["managedSocketStatusProducer"]), "1")
+        self.assertEqual(installed.read_json(directory / "release.json")["engineTracePolicy"], "off-v1")
+        self.assertTrue((directory / "managed/trace_policy.py").is_file())
+        self.assertTrue((directory / "managed/trace_admission.py").is_file())
         return installed.read_json(directory / "release.json")["images"]
+
+    def test_installed_launcher_loads_its_own_serving_checks(self):
+        self.publish("c")
+        root = self.root / "detached"
+        self.install(self.archive, root)
+        module = root / "managed/serving.py"
+        self.assertEqual(module.read_bytes(), (release.HERE / "serving.py").read_bytes())
+        check = """
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path.cwd()))
+from managed import launch
+print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
+"""
+        result = subprocess.run([sys.executable, "-IBS", "-c", check], cwd=root,
+                                capture_output=True, text=True, check=True, timeout=10)
+        self.assertEqual(result.stdout.strip(), str(module))
 
     def test_clean_install_and_select_previous_release(self):
         first = self.publish("a")
@@ -153,7 +178,9 @@ class Release(unittest.TestCase):
                 "--origin", "https://example.org", "--pool", "example",
                 "--task", str(self.root / "task"), "--inputs", str(self.root / "inputs")]
 
-        def launch(argv):
+        def launch(argv, *, backend, trace_policy):
+            self.assertEqual(trace_policy, installed.InstalledPolicy(self.engine))
+            self.assertEqual(backend, "onepassword")
             self.assertEqual(argv[0], "--base")
             services = installed.read_json(Path(argv[1]))["services"]
             self.assertEqual(services["watch"]["image"], pins["watch"])
@@ -286,12 +313,13 @@ class Release(unittest.TestCase):
         fixture = test_managed_task.TaskFiles()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
-        additions = fixture.prepare()
+        with patch("os.fchown"), patch("os.chown"):
+            additions = docker_task.prepare(fixture.inputs, fixture.task, "example", 90000, backend="onepassword")
         images = {name: RUNTIME for name in NAMES}
         fixture.base.write_text(json.dumps(render(self.engine, images)))
         fixture.driver.host["POOLS_IMAGE"] = images["pools"]
-        config = json.loads(fixture.driver.dc("config", "--format", "json", timeout=15))
-        self.assertEqual(check_plan(config, additions, fixture.task), "onepassword")
+        config = json.loads(fixture.driver.dc("config", "--format", "json", timeout=docker_task.COMPOSE_CONFIG_SECONDS))
+        self.assertEqual(check_plan(config, additions, fixture.task, "onepassword"), "onepassword")
         for name in NAMES:
             self.assertEqual(config["services"][name]["image"], images[name])
         engine = config["services"]["engine"]
@@ -299,4 +327,4 @@ class Release(unittest.TestCase):
         for options in (None, {}, {"propagation": "rprivate", "create_host_path": True}):
             key["bind"] = options
             with self.subTest(options=options), self.assertRaises(BindLayoutError):
-                check_plan(config, additions, fixture.task)
+                check_plan(config, additions, fixture.task, "onepassword")

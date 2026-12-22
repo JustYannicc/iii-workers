@@ -62,6 +62,9 @@ func (a *slot) forget(ctx context.Context) bool {
 				cancel()
 				reads = append(reads, done)
 			}
+			// Keep an unconfirmed replacement: until the writer clears the
+			// record, a probe may still read it and must withdraw its zeros.
+			a.quota.forget()
 			a.pending.Store(nil)
 			a.reading = reading{}
 			a.refused, a.failed = "", ""

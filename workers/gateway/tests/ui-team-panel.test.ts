@@ -11,12 +11,23 @@ import type { StatusView } from "../src/team/panels-contract.ts";
 import {
   healthModel,
   incidentText,
+  levelOf,
   providerLines,
 } from "../ui/src/team/health-words.ts";
 import { pageFor, teamPanelsFor } from "../ui/src/team/mount.ts";
 
 const AT = Date.UTC(2026, 11, 14, 12, 0);
 const UTC = { locale: "en-GB", timeZone: "UTC" };
+
+test("a limited provider explains the exception without naming a family", () => {
+  assert.deepEqual(levelOf("limited"), {
+    label: "Limited",
+    tone: "warn",
+    detail: "Some Claude models may still work as a last resort.",
+  });
+  assert.deepEqual(levelOf("constructor"), levelOf("unknown"));
+  assert.deepEqual(levelOf("future"), levelOf("unknown"));
+});
 
 const view: StatusView = {
   asOf: AT,
@@ -142,8 +153,10 @@ test("only a gateway reporting team mode mounts a team panel", () => {
   assert.deepEqual(teamPanelsFor(personal), []);
   assert.deepEqual(teamPanelsFor(team), [
     "pool",
+    "planning",
     "gauges",
     "health",
+    "weeks",
     "usage",
     "tools",
     "forecast",
@@ -167,6 +180,7 @@ test("the personal page's own source names no team panel", () => {
   assert.ok(start !== -1 && end > start, "the page's layout changed");
   const personal = page.slice(start, end);
   for (const name of [
+    "PlanningPanel",
     "GaugePanel",
     "HealthPanel",
     "PoolStatus",

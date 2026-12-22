@@ -171,6 +171,37 @@ it("never falls back to device sign-in on a missing admin route", async () => {
 });
 
 it.each([
+  [
+    null,
+    "0",
+    /route unavailable.*No administrator session was issued.*Never resubmit/u,
+  ],
+  [
+    new Uint8Array(),
+    "0",
+    /route unavailable.*No administrator session was issued.*Never resubmit/u,
+  ],
+  [new Uint8Array([32]), "0", /unconfirmed.*Never resubmit/u],
+  [null, "1", /unconfirmed.*Never resubmit/u],
+  ["", "0", /unconfirmed.*Never resubmit/u],
+] as const)(
+  "requires the empty managed 404 on administrator completion (%#)",
+  async (body, length, warning) => {
+    const f = adminFixture({
+      completeReply: new Response(body, {
+        status: 404,
+        headers: { "content-length": length },
+      }),
+    });
+    await f.signed();
+    await expect(run(f.rt, keys)).rejects.toThrow(warning);
+    expect(f.adminRequests.map(endpoint)).toEqual(paths.slice(0, 2));
+    expect(f.requests).toEqual([]);
+    expect(f.notes).toEqual([]);
+  }
+);
+
+it.each([
   { status: 400, error: "expired_token", message: "expired" },
   { status: 400, error: "access_denied", message: "denied" },
   { status: 502, error: "outcome_unknown", message: "unconfirmed" },
@@ -200,3 +231,81 @@ it("reports a failed logout without hiding an unconfirmed action", async () => {
   expect(f.requests).toHaveLength(1);
   expect(f.adminRequests.map(endpoint)).toEqual(paths);
 });
+
+it.each([
+  [
+    400,
+    '{"error":"invalid_request"}',
+    /No administrator session was issued.*Never resubmit/u,
+  ],
+  [
+    400,
+    '{"error":"access_denied","error":"expired_token"}',
+    /unconfirmed.*Never resubmit/u,
+  ],
+  [400, '{"error":"authorization_pending"}', /unconfirmed.*Never resubmit/u],
+  [
+    503,
+    '{"error":"managed_unavailable"}',
+    /unconfirmed.*may have succeeded.*Never resubmit/u,
+  ],
+  [
+    200,
+    `{"session":"other","session":"${"x".repeat(43)}","expiresAt":900000}`,
+    /unconfirmed.*Never resubmit/u,
+  ],
+] as const)(
+  "never reuses a code or starts a command after failed completion (%#)",
+  async (status, body, warning) => {
+    const f = adminFixture({
+      completeReply: new Response(body, {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+    await f.signed();
+    const attempt = run(f.rt, keys);
+    await expect(attempt).rejects.toThrow(warning);
+    expect(f.adminRequests.map(endpoint)).toEqual(paths.slice(0, 2));
+    expect(f.requests).toEqual([]);
+    expect(f.notes).toEqual([]);
+    expect(f.output).toEqual([]);
+  }
+);
+
+it.each([
+  [401, '{"error":"access_denied"}', "logout refused"],
+  [503, '{"error":"managed_unavailable"}', "logout unconfirmed"],
+  [200, '{"revoked":false,"revoked":true}', "logout unconfirmed"],
+] as const)(
+  "separates command results from administrator cleanup (%#)",
+  async (status, body, warning) => {
+    await Promise.all(
+      [true, false].map(async (completed) => {
+        const f = adminFixture();
+        await f.signed();
+        f.errors.push(
+          new Response(body, {
+            status,
+            headers: { "content-type": "application/json" },
+          })
+        );
+        f.replies.push(
+          completed ? empty() : new Response(null, { status: 502 })
+        );
+        const attempt = run(f.rt, keys);
+        await expect(attempt).rejects.toThrow(
+          completed ? "command completed" : "Gateway unreachable"
+        );
+        expect(f.notes.join(" ")).toContain(warning);
+        expect(f.notes.join(" ")).toContain("Do not repeat the command");
+        expect(f.adminRequests.map(endpoint)).toEqual(paths);
+        expect(f.requests).toHaveLength(1);
+        expect(f.secrets.some((s) => f.notes.join(" ").includes(s))).toBe(
+          false
+        );
+        expect(await f.rt.vault.getPassword()).toContain(f.session);
+      })
+    );
+  }
+);

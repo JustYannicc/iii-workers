@@ -727,6 +727,18 @@ export const describe = Effect.gen(function* () {
 
 **iii functions:** `router::complete`, `router::chat`, `router::abort`, `engine::channels::create`, `router::route` and `router::models::get` (once per layer), `engine::functions::info` (once per layer). **Live script:** `live/language-model.ts <model>...` spends about six short turns per model.
 
+### Wyoming speech
+
+`wyoming(bytes)` from `iii-effect-adapters/wyoming` handles one complete [Home Assistant Wyoming](https://www.home-assistant.io/integrations/wyoming/) request as an Effect and returns an ordered array of [Wyoming frames](https://github.com/OHF-Voice/wyoming/tree/v1.11.0). It opens no socket. The caller supplies the bytes through the last request event, including `audio-stop` for transcription. Limit each request to 2 MiB, each JSON line and extra data block to 64 KiB, and each recording to 4,096 chunks.
+
+- `describe` reads `voice::settings::get`. It lists configured final transcription languages and one voice per language with an engine-capable preset. Voice names are language tags. Configuration does not prove that a model is online.
+- `transcribe` takes an advertised language and 16 kHz mono PCM16LE. It sends one inline WAV to `voice::transcribe` and returns the final transcript.
+- `synthesize` sends up to 4,000 UTF-16 code units of plain text to `voice::speak`. When the request omits the voice, `voice::speak` handles language detection and defaults. It accepts canonical 44-byte-header mono PCM16LE WAV (`audio/wav`, 8–192 kHz, at most 16 MiB of base64) and returns raw samples in chunks after synthesis finishes.
+
+**Proven only in tests.** [Synthetic exchanges](tests/wyoming.test.ts) use a stand-in voice worker. A worker without the speech settings and preset functions cannot serve these requests. Missing settings, failed calls and unsupported formats return an error without forwarding diagnostic text. The router normally requests MP3. A provider returning compressed audio needs a WAV-capable route for synthesis to work. The adapter never changes `tts.router.format`.
+
+**Privacy.** A host worker should import `iii-effect/private` first to keep its invocation payloads out of SDK traces. Check tracing and transfer policy separately for downstream workers. The speech worker controls where text and audio go. Wyoming itself provides no authentication or encryption.
+
 ### EmbeddingModel and TranscriptionModel
 
 `embeddingLayer({ model?, provider? })` is an `EmbeddingModel` over `router::embed`: requests made together go as one call. `transcriptionLayer({ model?, provider? })` is a `TranscriptionModel` over `router::transcribe`, audio sent as base64 bytes.

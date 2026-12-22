@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import { select } from "pool-routing";
-import type { Route, Snapshot } from "pool-routing";
+import type { Route, Selection, Snapshot } from "pool-routing";
 
 import { binding, expires, validMeter } from "./budgets.ts";
+import { fallbackRoute, lastResort } from "./claude-fallback.ts";
 import { digest } from "./store.ts";
 import type { State, Hold } from "./store.ts";
 import { refusal } from "./types.ts";
@@ -85,12 +86,18 @@ const delay = (routes: readonly Route[], view: Snapshot, now: number) => {
 export const authorizationDigest = (
   options: RouterOptions,
   route: Route,
-  requested: string
+  requested: string,
+  fallback = false
 ) => {
   const scope = route.restriction;
   return digest(
     options,
-    "dispatch",
+    fallback
+      ? JSON.stringify([
+          "claude-fallback",
+          route.windows.map((w) => w.bucket).toSorted(),
+        ])
+      : "dispatch",
     requested,
     route.billing,
     JSON.stringify(
@@ -131,13 +138,23 @@ const currentReadings = (route: Route, state: State) => {
   });
 };
 
+const chooseRoute = (selection: Selection) => {
+  const ordinary = select(selection);
+  if (ordinary) {
+    return { route: ordinary, full: ordinary, fallback: false };
+  }
+  const candidate = lastResort(selection);
+  return candidate && { ...candidate, fallback: true };
+};
+
 export const reserve = (
   options: RouterOptions,
   state: State,
   now: number,
   routes: readonly Route[],
   request: Request,
-  attempt: 1 | 2
+  attempt: 1 | 2,
+  previous: string | null = null
 ) => {
   const [first] = routes;
   if (!first) {
@@ -165,12 +182,12 @@ export const reserve = (
   ) {
     return refusal("model_unavailable");
   }
-  const pin =
+  const affinity =
     sessionId !== undefined && sessionId.length > 0
       ? digest(options, "session", principal.caller, provider, model, sessionId)
       : null;
   const view = snapshot(state);
-  const route = select({
+  const selection = {
     routes: routes.filter((candidate) => currentReadings(candidate, state)),
     now,
     maxAgeMs: options.maxAgeMs,
@@ -178,11 +195,14 @@ export const reserve = (
     snapshot: view,
     // A live attempt keeps its provisional binding for settlement even
     // after the preference has expired for subsequent requests.
-    pin: state.pins.find((p) => p.key === pin && p.until > now)?.account,
-  });
-  if (!route) {
+    pin: state.pins.find((p) => p.key === affinity && p.until > now)?.account,
+  };
+  const chosen = chooseRoute(selection);
+  if (!chosen) {
     return refusal("capacity", delay(routes, view, now));
   }
+  const { route, full, fallback } = chosen;
+  const pin = fallback ? null : affinity;
   const { account } = route;
   const id = randomUUID();
   const ticket: Ticket = {
@@ -203,7 +223,8 @@ export const reserve = (
     credential,
     team,
     pin,
-    authorization: authorizationDigest(options, route, request.model),
+    ...(fallback && { lastResort: { previous } }),
+    authorization: authorizationDigest(options, full, request.model, fallback),
     qualified: request.provider !== undefined,
     estimates: route.windows.map((w) => ({
       bucket: w.bucket,
@@ -244,20 +265,10 @@ export const reservationValid = (
   hold: Hold,
   state: State,
   now: number,
-  maxAgeMs: number
-) =>
-  currentReadings(route, state) &&
-  route.windows.length === hold.estimates.length &&
-  route.windows.every((w) =>
-    hold.estimates.some(
-      (e) =>
-        e.bucket === w.bucket &&
-        e.unit === w.unit &&
-        e.observedAt <= w.observedAt
-    )
-  ) &&
-  select({
-    routes: [route],
+  maxAgeMs: number,
+  alternatives: readonly Route[] = []
+) => {
+  const input = {
     now,
     maxAgeMs,
     estimate: Object.fromEntries(hold.estimates.map((e) => [e.unit, e.amount])),
@@ -265,7 +276,35 @@ export const reservationValid = (
       ...state,
       active: state.active.filter((h) => h.id !== hold.id),
     }),
-  }) !== undefined;
+  };
+  if (!currentReadings(route, state)) {
+    return false;
+  }
+  const checked = hold.lastResort ? fallbackRoute(route, input) : route;
+  if (
+    !checked ||
+    checked.windows.length !== hold.estimates.length ||
+    !checked.windows.every((w) =>
+      hold.estimates.some(
+        (e) =>
+          e.bucket === w.bucket &&
+          e.unit === w.unit &&
+          e.observedAt <= w.observedAt
+      )
+    )
+  ) {
+    return false;
+  }
+  if (hold.lastResort) {
+    // Never swap a committed hold. If a normal route has reopened,
+    // refuse this exception before it can leave the Gateway.
+    return !select({
+      ...input,
+      routes: alternatives.filter((r) => currentReadings(r, state)),
+    });
+  }
+  return select({ ...input, routes: [route] }) !== undefined;
+};
 
 const chargeKey = ({
   provider,

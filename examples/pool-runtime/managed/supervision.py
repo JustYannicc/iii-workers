@@ -7,6 +7,8 @@ import uuid
 from managed import signals
 
 TARGET = "/identity/supervision.json"
+TOLERANCE_NS = 1_000_000_000
+NS_PER_MS = 1_000_000
 
 
 def now_ms():
@@ -63,6 +65,9 @@ class WriterEvidence:
         self.last = None
         self.invalid = False
         self.baseline = False
+        self.clock_offset = None
+        self.declared = None
+        self.clock_uncertain = False
 
     def admitted(self, generation):
         if self.generation is None:
@@ -97,7 +102,54 @@ class WriterEvidence:
                 and (not last["stopRequested"] or current["stopRequested"])
                 and (last["firstFault"] is None or last["firstFault"] == fault))
 
-    def observe(self):
+    def clock(self):
+        monotonic = time.monotonic_ns()
+        wall = time.time_ns()
+        offset = wall - monotonic
+        if self.clock_offset is not None and abs(offset - self.clock_offset) > TOLERANCE_NS:
+            self.clock_uncertain = True
+        return monotonic, wall
+
+    def _declaration(self, current, serving):
+        deadline = current.get("freshnessDeadlineAt")
+        if not positive(deadline):
+            if self.declared is not None:
+                self.clock_uncertain = True
+            return
+        if self.declared is not None and deadline < self.declared:
+            self.clock_uncertain = True
+        self.declared = deadline
+        monotonic, wall = self.clock()
+        if serving and not current["firstFault"] and not current["stopRequested"]:
+            self.clock_offset = wall - monotonic
+
+    def observed_deadline(self, container):
+        if self.container != container or not self.baseline or self.clock_offset is None:
+            return None
+        current = self.observe(serving=False)
+        if (not current or self.clock_uncertain or current["stopRequested"]
+                or not positive(current.get("freshnessDeadlineAt"))):
+            return None
+        return current
+
+    def deadline_exit(self, container, finished_ns):
+        """Confirm a declared deadline separately from a latched first fault."""
+        current = self.observed_deadline(container)
+        if not current:
+            return None
+        fault = current["firstFault"]
+        if fault and fault["code"] != "freshness_expired":
+            return None
+        deadline = current["freshnessDeadlineAt"] * NS_PER_MS
+        checked = current["checkedAt"] * NS_PER_MS
+        _, wall = self.clock()
+        if (self.clock_uncertain or finished_ns > wall or finished_ns < self.ready_at * NS_PER_MS
+                or abs(finished_ns - deadline) > TOLERANCE_NS
+                or checked > min(finished_ns, deadline + TOLERANCE_NS)):
+            return None
+        return Terminal(self.generation, fault["code"] if fault else None, False, current["sequence"])
+
+    def observe(self, *, serving=True):
         if self.invalid or self.ready_at is None:
             return
         try:
@@ -112,8 +164,9 @@ class WriterEvidence:
         if not self._matches(current, now_ms()):
             self.invalid = True
             return
+        self._declaration(current, serving)
         self.last = current
-        if current["firstFault"] is None and not current["stopRequested"]:
+        if serving and current["firstFault"] is None and not current["stopRequested"]:
             self.baseline = True
         return current
 
@@ -121,7 +174,7 @@ class WriterEvidence:
         # Call only after Docker confirms exit for the original container.
         if self.container != container or not self.baseline:
             return None
-        current = self.observe()
+        current = self.observe(serving=False)
         if current is None:
             return None
         fault = current["firstFault"]

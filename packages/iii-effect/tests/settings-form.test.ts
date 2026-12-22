@@ -5,7 +5,9 @@ import { Effect, Layer, Schema } from "effect";
 import { test } from "vitest";
 
 import { settingsContent } from "../src/console-page.ts";
+import { setFailureWireModeForTests } from "../src/failure-wire-mode.ts";
 import {
+  CallFailed,
   call,
   defineSettings,
   testLayer,
@@ -41,6 +43,21 @@ test("a built form replaces the entire generated module at the same asset path",
   const wrongPath = await read(form, `${name}/page.js`);
   assert.equal(wrongPath._tag, "Failure");
   assert.ok(wrongPath.failure instanceof UiAssetMissing);
+});
+
+test("a missing settings asset with no detail withholds the supplied path", async () => {
+  const restore = setFailureWireModeForTests("redacted");
+  try {
+    const result = await read(undefined, "synthetic-slot");
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof CallFailed
+    );
+    assert.equal(result.failure.code, "redacted_failure");
+    assert.match(result.failure.message, /UiAssetMissing/u);
+    assert.equal(result.failure.message.includes("synthetic-slot"), false);
+  } finally {
+    restore();
+  }
 });
 
 test("workers without a custom form still register the shared form", async () => {

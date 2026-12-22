@@ -22,6 +22,10 @@ With no readings there is no exhaustion estimate. Pass a chronological series of
 
 The simulation reads only its arguments. Monitoring is off unless `POOL_WATCH_CONFIG_FILE` names a private JSON file. The monitor needs the stock cron worker and a PostgreSQL database shared with the pool writer. In the managed layout the [database owner initializes Watch history](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/database.md) and Pools acquires the lease. At startup Watch waits up to two minutes for the readings and lease tables and this task’s lease. It never acquires the lease itself. If the lease is lost, restart the worker with the new task. Use a separate database or schema per pool.
 
+On the first TERM or INT, Watch stops accepting new notification work and database connections. After five seconds it closes any remaining monitor pool sockets, including connections still opening. While serving, the socket silence limit remains 30 seconds. A second signal forces exit 130. The writer owns the lease and quota sampler throughout.
+
+A lost database reply leaves the transaction outcome unknown. On restart Watch reads the committed policy, incident clocks and outbox. A missed check can leave an availability gap or delay a warning. A posted notice without a recorded receipt may be delivered again after its claim expires. Reconcile by event ID before any manual action.
+
 Use an absolute, separate health path that cannot replace any input. For a fresh installation, start with an empty schema and a trusted search path. Reserve the provider name `pool` for aggregate alarms. Use the same independent 32 random bytes per pool for database setup, the sampler and the monitor. Keep the alias key and database credentials out of the ordinary Gateway. Set `POOL_WATCH_ALIAS_FILE` to its absolute path. Keep it outside the database and backups, owned by the process user, with mode 0600 and no links. Retain the same bytes across restarts and restores. A missing or different input blocks access. There is no automatic migration or key rotation.
 
 Account and bucket labels become separate provider-scoped aliases before storage. Shared balances retain one alias across slots. The stored price template uses the account alias. Replay uses authenticated, encrypted tie positions to preserve the selector’s ordering. Model, provider and unit names remain visible and must contain no private identifiers. Protect the database, including stable aliases, as private data. Readers need SELECT on `watch_alias_scope` as well as the report tables.
@@ -115,11 +119,17 @@ For an eligible route, a missing, duplicate or unreadable capability leaves the 
 
 Keep the full `readStatus()` and `readProject({ teamSizes })` reads from `watch/queries` behind administrator authentication. They use a private database connection. The gateway can request a separate [team dashboard view](#team-dashboard) over iii.
 
-The monitor writes only `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. An independent reader must alarm on failed delivery, an unhealthy reading, or a missing or stale file.
+The monitor writes `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. When the live writer explicitly disables sampling, Watch adds `sampling: "not_configured"` and `mode` (`off` or `snapshot_only`). In this case `healthy` reports monitor operation alone. Watch skips quota planning and quota alarms, leaves open quota incidents unchanged and creates no quota reading. Usage sealing is checked independently. Weekly digests, delivery checks, history expiry and readiness collection continue. Watch reads the mode and lease together with its own database login. A missing, unreadable, expired or conflicting record, a different owner or generation, or a regular capture since the mode was written leaves the usual checks in force. Use an independent reader. Alarm after 120 seconds without a fresh Watch reading. Count from the last valid `checkedAt`, or from the start of monitoring if there has been no reading. A missing file never resets that clock. Alarm immediately on malformed or future readings, `healthy: false` or `deliveryFailed: true`.
 
 Watch opens an incident when a provider’s readings are two minutes old, even if the sampler has stopped. An expired inventory also raises the pool heartbeat alarm. Rechecking the same capture cannot advance warning or recovery counts. Watch opens a warning the first time it observes a provider’s failure rate above the configured threshold for the last completed 15-minute interval. Other warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. With `delivery: null`, the monitor records pending incident events and sends no notifications.
 
 ### Operations channel
+
+A pool warning **No usage quarters sealed since …** gives the UTC start of the gap. Usage reports are incomplete for requests in that period. Check the [private writer snapshot and usage health file](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/supervisor.md#4-observe-and-stop). A fresh file alone cannot prove that sealing is advancing. Never replay expired deliveries. This warning goes only to the configured administrator destination and private incident records. It does not change team Health or trigger a restart.
+
+The managed writer seals idle quarters too. Watch starts at the first whole quarter after this generation published its sampling mode, or the end of the latest seal if later. After six whole missing quarters, the first close is 75 minutes overdue. This allows [Ledger’s 65 minutes for long requests and settlement](https://github.com/JustYannicc/iii-workers/blob/main/workers/ledger/README.md#dashboard-usage). Two warning observations open one incident. Three distinct minute checks with a seal from this generation inside the allowed lag clear it. Recovery does not promise that earlier gaps were filled.
+
+Watch uses PostgreSQL time, the managed 30-second lease renewed every five seconds and an indexed lookup of the latest sealed quarter. It reads no admissions. Watch pauses the check if it cannot confirm the generation or mode, the lease has 25 seconds or less remaining, or the seal read fails. When sampling is expected, a missing or stale capture or an unconfirmed writer also pauses the check. Missing metered quota declarations alone do not. Confirm mode publication after replacement. Older installations without the mode view cannot raise this warning. On rollback, a sender that cannot decode `usage_seals` retries that notice and eventually marks it dead. Check `deliveryFailed` and reconcile the pending incident before resuming delivery. Other incidents can still be sent.
 
 To opt in, replace the null value of `delivery` in the private monitor file with an object like this one. The example is synthetic.
 
@@ -141,15 +151,19 @@ Optionally set `POOL_WATCH_ROSTER_FILE` to an absolute path to a separate privat
 - A confirmed disconnect names the matching slot. Stale readings and missing inventory have their own alerts. Missing inventory does not establish a gateway outage.
 - If the managed writer confirms an interrupted renewal with an uncertain outcome, [reconcile the account](https://github.com/JustYannicc/iii-workers/blob/main/workers/gateway/TEAM.md#reconciling-a-held-slot) first, then sign in again. The account still counts as paid. Its last balance and any earlier healthy reading cannot supply capacity. Watch queues one disconnect notice per occurrence and closes the incident silently after reconciliation and three fresh samples showing the account connected again.
 - Notices require sampling and a configured destination. Watch can see a hold only while it is present at a check. An account with no enabled route is not reported until a route is enabled. A lost delivery receipt can produce a second copy of the same notice.
-- After that one notice, the hold stays visible as `uncertain` in administrator sign-in status and as a provider disconnect in Health. There are no reminders. The weekly digest summarizes service checks and does not list open incidents.
+- After that first notice, the hold stays visible as `uncertain` in administrator sign-in status and as a provider disconnect in Health. Only the private weekly digest reminds administrators about interrupted renewals. There is no separate reminder post.
 - Low and critical notices describe current or forecast capacity pressure. A full stream limit can trigger critical pressure. This says nothing about every account cooling down. Only a ready current plan can supply a suggested addition. Only the dashboard’s verified calendar case can supply a scheduled reset. Neither indicates when service will resume.
 - At the first check from Monday 09:00 until the next local Monday in `policy.zone`, Watch queues one digest for the preceding Monday through Sunday. For each configured provider it reports whether scheduled checks observed a disconnect. Missing or unavailable evidence leaves coverage unknown. Complete means a current connection reading in every minute. It cannot prove uninterrupted availability. The digest includes no usage, team or model data. Failure-rate, reserve-plan and budget incidents remain private.
+
+**Still needs action** describes the account at delivery, not during the week in the heading. Watch checks again on every attempt. Only the current week's digest can list a slot. Watch waits six hours after both detection and confirmation of its latest renewal notice. It requires an open disconnect and a fresh regular check that still shows the same hold or a confirmed disconnect. Missing or conflicting evidence, reconnection and deliberate administrator withdrawal give no reminder. An empty section is omitted. A missing section does not prove that every account works.
+
+The digest lists up to eight slots, oldest open disconnect first, with elapsed days and the number left over. Check administrator status for the rest. Reconcile an interrupted renewal first, then sign in again. If the hold has already cleared but the slot is still disconnected, only sign in again. A later attempt can show different guidance under the same event ID. Keep delivery disabled after a restore until you compare receipts with the destination.
 
 Watch sends `channel`, `text` and an optional `thread_ts`. The stock Slack worker (0.2.9) can forward extra fields added by the engine, including a calling worker UUID. This identifies the worker and is outside the message text. Watch sends no caller identity. The event ID in the text is stable across retries. An incident ID links openings, changes and recoveries. Watch accepts only a successful reply with the configured channel and a message timestamp. This confirms a post, not that anyone saw it. A timeout or a lost reply can cause a duplicate.
 
 Only new monitor revisions and weekly summaries enter delivery. Earlier pending events stay private. The first receipt establishes the thread. A severity change can post immediately. Ordinary reminders wait six hours after confirmation. Three distinct healthy readings close an incident. The sender leases one row at a time and retries failures after 30 seconds, doubling up to six hours. Stock Slack supplies no retry header to Watch. After twelve attempts the row is dead and blocks later revisions of that incident. Other incidents can proceed. Stop delivery and compare the event IDs and thread timestamps with the destination before repairing a queue. Preserve the destination binding in `watch_migrations` and the original workspace across replacements. Never redirect a live queue or replay an uncertain post blindly. For a planned replacement, stop Watch and drain outstanding calls before releasing the generation. Watch checks both leases in one final database statement before the call and fences settlement. A release after that check cannot withdraw an in-flight message. An abrupt stop can leave its receipt unknown.
 
-With delivery enabled, an independent loop refreshes `POOL_WATCH_HEALTH` about every five seconds while preserving the monitor sample’s original `checkedAt`. `healthy` covers capacity and the monitor’s ability to evaluate alarms. `deliveryFailed` reports a failed or dead notice, an expired claim, an outstanding notice at least 30 seconds old, a stalled sender or a failed queue read. An empty queue does not test channel availability. Without delivery, a false flag does not confirm a post. Provide an independent observer and on-call subscription outside this task and channel. Alarm on either problem, a missing, malformed or future reading, or 120 seconds without a fresh minute sample. Monitor the observer itself.
+With delivery enabled, an independent loop refreshes `POOL_WATCH_HEALTH` about every five seconds while preserving the monitor sample’s original `checkedAt`. `healthy` covers capacity and the monitor’s ability to evaluate alarms. `deliveryFailed` reports a failed or dead notice, an expired claim, an outstanding notice at least 30 seconds old, a stalled sender or a failed queue read. An empty queue does not test channel availability. Without delivery, a false flag does not confirm a post. Provide an independent observer and on-call subscription outside this task and channel. Alarm after 120 seconds without a fresh Watch reading. Count from the last valid `checkedAt`, or from the start of monitoring if there has been no reading. A missing file never resets that clock. Alarm immediately on malformed or future readings, `healthy: false` or `deliveryFailed: true`. Monitor the observer itself.
 
 Grant simulations compare holding and redeeming a banked offer. The tests use synthetic inventory and an injected redemption boundary. No live grant adapter or redemption function is registered, so no attempt passes `prepared`.
 
@@ -173,6 +187,8 @@ The internal readiness helper groups the observations into the last 24 completed
 | --- | --- |
 | `watch::runway` | Provider health, paid and healthy counts, first unmet minute, next reset, deficit and unit |
 | `watch::status` | Provider availability and open incidents for the gateway's [team dashboard](#team-dashboard) |
+| `watch::planning-status` | Current planning advice for the administrator’s Models page |
+| `watch::claude-weeks` | Grouped weekly limits and resets for the administrator's Models page |
 | `watch::gauges` | [Projected spare capacity](#projected-spare-capacity) for each provider at current enrolment |
 | `watch::forecast` | The planner's capacity forecast for the gateway's dashboard: per provider, the accounts current enrolment needs and what each asked addition of people would need ([capacity forecast](#capacity-forecast)) |
 
@@ -180,7 +196,7 @@ The `watch::runway` simulation uses the higher observed consumption rate over 15
 
 ## Permissions
 
-Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::gauges` and `watch::forecast`.
+Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::planning-status`, `watch::claude-weeks`, `watch::gauges` and `watch::forecast`.
 
 ## Team dashboard
 
@@ -188,9 +204,9 @@ On Gateway’s Models page, Health reads `watch::status` through `gateway::team:
 
 The internal, read-only `watch::status` accepts `{}` only from the `gateway` worker. Watch always registers the function and checks the caller first. Other callers receive `StatusRefused`. Without `POOL_WATCH_CONFIG_FILE`, the gateway receives `WatchUnavailable` with the fixed message `Provider status unavailable`. With monitoring configured, Watch reads the private database after setup. Failed reads and unexpected errors return the same `WatchUnavailable`. Both that failure and the caller refusal retain their type under redaction even when the gateway cannot fetch failure details.
 
-The only dashboard field Watch adds to the wide event is `page`, with the value `ok`, `refused` or `unavailable`.
+The only Health field Watch adds to the wide event is `page`, with the value `ok`, `refused` or `unavailable`.
 
-The monitor uses scheduled metered inventory declarations. The dashboard uses stored readings for counts and levels and a built-in schedule for resets. It reads open incidents separately and never opens the declaration file.
+The monitor uses scheduled metered inventory declarations. Health uses stored readings for counts and levels and a built-in schedule for resets. It reads open incidents separately and never opens the declaration file.
 
 The privacy boundary is the pure view builder. It applies the same rules regardless of caller. The handler first checks for the worker name `gateway` and returns `StatusRefused` otherwise. This and the agent deny are extra layers. The engine cannot vouch for the identity behind a worker name.
 
@@ -204,13 +220,27 @@ The privacy boundary is the pure view builder. It applies the same rules regardl
 | Incident `openedAt` and `updatedAt` | Always null | Sort by provider, kind and severity to discard opening order. |
 | `deficit`, `exhaustionAt`, `unit`, `exactAt` | Always null | Reserved fields. Version 1 publishes no exact usage figures. |
 
-Even a fixed calendar date can reveal first use if it appears only after a request. The only dashboard schedule is the [Gemini API](https://github.com/JustYannicc/iii-workers/blob/main/examples/cliproxy/GEMINI.md) metered route for `gemini-3.6-flash`. Its proxy builds account and project limits locally, including when idle. Watch computes midnight in `America/Los_Angeles` for daily requests and midnight UTC on the first of the month for spending. The earlier boundary advances even when a balance is absent or still describes the preceding cycle. Watch checks each reported window against its schedule at observation time, including both UTC minute limits. A conflicting cadence, unit, kind, zone, duration or boundary withholds the whole provider’s reset.
+Even a fixed calendar date can reveal first use if it appears only after a request. The only schedule on Health is the [Gemini API](https://github.com/JustYannicc/iii-workers/blob/main/examples/cliproxy/GEMINI.md) metered route for `gemini-3.6-flash`. Its proxy builds account and project limits locally, including when idle. Watch computes midnight in `America/Los_Angeles` for daily requests and midnight UTC on the first of the month for spending. The earlier boundary advances even when a balance is absent or still describes the preceding cycle. Watch checks each reported window against its schedule at observation time, including both UTC minute limits. A conflicting cadence, unit, kind, zone, duration or boundary withholds the whole provider’s reset.
 
-Other providers have no declared dashboard reset. No `fixed` window contributes a reset time, including Claude’s five-hour and weekly windows and Codex’s primary and secondary windows. These limits can still affect the level when the schedule is known. When a five-hour account is exhausted, the panel cannot tell the operator when it will come back. The level returning to `ok` is the only recovery signal.
+Other providers have no declared reset on Health. No `fixed` window contributes a reset time, including Claude’s five-hour and weekly windows and Codex’s primary and secondary windows. These limits can still affect the level when the schedule is known. When a five-hour account is exhausted, the panel cannot tell the operator when it will come back. The level returning to `ok` is the only recovery signal.
 
 Ledger’s true day total minus a frozen reading can reveal one person’s use. Version 1 never reads Ledger for this view. Any future publication of exact figures would have to wait until after the day closed and the entire day was certified. That capability is absent.
 
 Watch omits the original forecast state, remaining balances, readiness, account and bucket labels, stream counts, holds and active request counts. Providers are sorted by name. Keep provider names free of private identifiers. Watch also omits all other incidents. In particular, forecasts can open `capacity` at either severity, member requests can open `failures`, and spend or demand can open `budget` and `reserve`. No independent check establishes `quota`. Watch's own monitor and alerts detect telemetry gaps. This answer cannot establish coverage.
+
+### Administrator view of planning time
+
+Only Gateway can read `watch::planning-status {}`. Watch checks the caller before checking the live generation. It returns the [planning advice](#planning-warnings-on-this-machine) from this monitor, independently of Health, gauges and forecast. The read never requests the planning slot. It carries a sizing or timing state, a history warning flag and an expiry. Only a measured warning carries the triggering duration in whole seconds. The page and the private health file use the same wording.
+
+A completed plan can update the advice before the next file write. It cannot extend the sample’s two-minute lifetime. A missing, stale or future sample, an offline Watch or an unconfirmed generation makes the read unavailable. Explicitly disabled sampling clears the advice. After a restart Watch needs a new sample.
+
+An administrator reading `watch/queries` inside the monitor can supply the local planning status reader to `readStatus`. A database-only read omits planning advice because it cannot establish how long this process took. The public Health view never includes this field.
+
+### Administrator view of Claude limits
+
+Only Gateway can call `watch::claude-weeks {}`. The Models page calls `gateway::team::claude-weeks {}` independently of Health. Both functions refuse observers. Keep the engine and console restricted to administrators and trace payloads off. The functions check the caller names assigned by iii. They rely on that engine boundary for administrator access.
+
+Watch uses the latest regular reading from the last two minutes. A failed capture, missing monitoring or an expired report cannot supply a previous result. An account with missing or inconsistent readings makes the report incomplete. The report counts each affected account once across its models. A separate list counts resets by family and minute without linking the two weekly times for any account. A missing time stays unknown. Neither list carries account identifiers. An administrator who already knows a reset schedule could recognise an account, especially in a small group.
 
 ### Availability level
 
@@ -223,12 +253,16 @@ The same freshness rule applies to every route and window, idle or active. Each 
 | Window candidate | Rule in priority order |
 | --- | --- |
 | `exhausted` | Zero remaining at the close, or a shortfall with `T` at most 60,000 ms |
-| `tight` | A shortfall with `T` at most 48 hours. While the provider’s confirmed level is `tight` or `exhausted`, also keep this candidate until `T > 1.25 × R` or `T > 60 hours`. |
+| `tight` | A shortfall with `T` at most 48 hours. While the provider’s confirmed level is `tight`, `limited` or `exhausted`, also keep this candidate until `T > 1.25 × R` or `T > 60 hours`. |
 | `ok` | Any other valid projection |
 
 Each account takes its worst window, in order from `exhausted` to `tight`, `unknown` and `ok`. A stale or invalid window, a missing window set or a disconnected route contributes `unknown`. A `tight` or `exhausted` sibling wins over that uncertainty. A shared limit constrains every account it covers.
 
-Every account participates in the provider ranking. The provider prefers `ok`, then `tight`, then `unknown`, then `exhausted`. For example, spending the last request on one account while another is disconnected gives an `unknown` candidate.
+Every account participates in the provider ranking. The provider prefers `ok`, then `tight`, then `limited`, then `unknown`, then `exhausted`. For example, spending the last request on one account while another is disconnected gives an `unknown` candidate.
+
+For Claude, `limited` means an exhausted account still has a configured model that may work as a [last resort](https://github.com/JustYannicc/iii-workers/blob/main/workers/gateway/src/routing/README.md#claude-subscriptions). Its empty weeks must all belong to other model families. Shared subscriptions, unnamed counters, unrecognised models and a projected shortfall alone cannot establish this. When both the Opus and Sonnet weeks are empty, a known model outside both families can still qualify. The level never says whether a request took this path.
+
+Watch uses spendable quota after settled charges. A week can reach zero here while the provider still reports a positive balance. Until the provider reports zero the Gateway refuses the exception. A request can also exceed the remaining balance. The level is a quota estimate.
 
 The level changes only at a completed quarter. Each replay starts at `unknown`.
 
@@ -239,7 +273,7 @@ Separately, a failed minute capture can cause the provider list to disappear if 
 
 ### What this leaks
 
-A change between known levels can reflect a change in which accounts are available even if draw stays constant. Recovery from `tight` or `exhausted` to `ok` after expiry can reveal when a window began to the quarter hour if the reader knows which window constrained the provider, its duration and the confirmation delay. Provider aggregation can hide that recovery. This disclosure falls under the level exception and still needs the owner’s confirmation.
+A change between known levels can reflect a change in which accounts are available even if draw stays constant. Recovery from `tight`, `limited` or `exhausted` to `ok` after expiry can reveal when a window began to the quarter hour if the reader knows which window constrained the provider, its duration and the confirmation delay. Provider aggregation can hide that recovery. This disclosure falls under the level exception and still needs the owner’s confirmation.
 
 Version 1 accepts a separate limit of the 192-close replay. If the provider’s candidate alternates for more than 46 hours without two consecutive closes agreeing, the last confirming pair can eventually fall outside the replay. When it does, the newest close may decide the result on its own. Agreement with the preceding close can preserve the previous level. Disagreement can leave no confirming pair and publish `unknown`, even if every candidate was known. This can reveal a single threshold crossing at one close without the usual two-close confirmation.
 
@@ -260,7 +294,8 @@ Average draw per millisecond is `(limit − remaining) / (end − last reset)`. 
 The internal, read-only `watch::forecast` answers the gateway only, the same way `watch::status` does, for the gateway's dashboard. Only administrators can reach iii. Team members reach only the model endpoint, which carries no iii function. Other callers get `ForecastRefused`, and agents are denied it.
 
 - **Input:** `{teamSizes}`, the people to add beyond current enrolment, one stage each: `[8, 12]` plans for current enrolment plus 8, then plus 20. They must be ascending and distinct, at most eight, each from 1 to 1000. Any other input is refused before anything is read, and the refusal does not repeat the values.
-- **Answer:** the planner's projection from `readProject`. The first stage is current enrolment and each later stage adds the next size. Per provider it gives `paid`, `healthy`, `quality` (`learning`, `ready` or `review`), the planner's fixed `reason`, `required`, `additional` and `monthlyUsd`. Per stage it gives the headcount and costs.
+- **Pool limit** — Watch checks the latest verified capture after checking the caller and before taking the shared slot. The page sends `singleAddition: true` for both the current forecast and a single addition. It can ask about up to 50 more people through 68 windows or 35 from 69 through 94. Without that field, or with multiple stages, the sum of additions is still limited to 20 or 8 respectively. A larger request returns `ForecastAdditionLimit` with the applicable `maxAdded`. Above 94 windows the existing per-stage input range remains available without a timing guarantee. Upgrade Watch before Gateway so older clients keep receiving limits they understand.
+- **Answer:** `maxAdded` gives the page's maximum single addition. The rest is the planner's projection from `readProject`. The first stage is current enrolment and each later stage adds the next size. Per provider it gives `paid`, `healthy`, `quality` (`learning`, `ready` or `review`), the planner's fixed `reason`, `required`, `additional` and `monthlyUsd`. Per stage it gives the headcount and costs.
 - **Held back:** the figures derived from measured usage (`baseline`, `demand`, `weeklyGap`, `peakGap`, `bindingAt`) are null. Next to the usage report's totals, an exact figure can let a reader work out what one or two people used. The one switch is `EXACT_FIGURES` in `src/capacity-forecast.ts`. It holds back the figures, not everything they shape: `required` at sizes the caller chooses steps where demand crosses an account, so an administrator asking many sizes can narrow the demand per person.
 - **Withheld evidence:** stale, incomplete or missing evidence reads as the planner's own `learning` state with its reason.
 - **Failures:** a failed read, an unexpected answer or a read past 20 seconds is `ForecastUnavailable` with fixed text. One read runs at a time: another request meanwhile gets `ForecastBusy`. Without `POOL_WATCH_CONFIG_FILE` every request is `ForecastUnavailable`.
@@ -268,13 +303,13 @@ The internal, read-only `watch::forecast` answers the gateway only, the same way
 
 ### Planning resources
 
-The capacity forecast, spare capacity gauges and minute monitor share one planning slot in the Watch process. Before asking for the slot, the monitor writes its capacity sample to the heartbeat file or hands it to the independent sender. The sender writes the file on its own five-second cycle. The plan uses the same time bound and regular capture as that sample. It gets the next turn after any running read, even if an administrator keeps asking. Page requests never queue. A competing forecast gets `ForecastBusy` and a competing gauge gets `GaugeFailure` with reason `busy`. Retry after the current read.
+The capacity forecast, spare capacity gauges and minute monitor share one planning slot in the Watch process. Before asking for the slot, the monitor writes its capacity sample to the heartbeat file or hands it to the independent sender. The sender writes the file on its own five-second cycle. The plan uses the same time bound and regular capture as that sample. It gets the next turn after any running read, even if an administrator keeps asking. Page requests never queue. A competing forecast gets `ForecastBusy` and a competing gauge gets `GaugeFailure` with reason `busy`. Gateway waits ten seconds and retries once within the original 25-second page deadline.
 
-An admitted page read has 20 seconds. The monitor has 25 seconds once admitted, so it can spend up to 20 seconds waiting for a page and 25 seconds planning, plus thread shutdown and other tick work. Each plan reads a fresh snapshot in a new thread. Watch waits for that thread to exit before admitting another. The thread gets only `POOL_NAME` and `POOL_WATCH_ALIAS_FILE` in its environment and opens one read-only connection with a 15-second statement timeout. Watch allows 14 seconds each for the enrollment and Ledger readers so their failures can be reported before the database timeout. Each additional forecast stage can replay a provider's history for several account counts, up to 256 added accounts. Try fewer stages if a forecast times out.
+Watch allows 20 seconds per page read, including the forecast size check. The monitor has 25 seconds once admitted, so it can spend up to 20 seconds waiting for a page and 25 seconds planning, plus thread shutdown and other tick work. Each plan reads a fresh snapshot in a new thread. Watch waits for that thread to exit before admitting another. The thread gets only `POOL_NAME` and `POOL_WATCH_ALIAS_FILE` in its environment and opens one read-only connection with a 15-second statement timeout. Watch allows 14 seconds each for the enrollment and Ledger readers so their failures can be reported before the database timeout. Each additional forecast stage can replay a provider's history for several account counts, up to 256 added accounts. Try fewer stages if a forecast times out.
 
 Watch starts 36 days before the most recent UTC quarter-hour boundary and reads through the current partial quarter. It verifies every capture, including extra samples at resets, in timestamp order in pages of 128. It keeps the last observations per counter and compares adjacent minutes. Replay uses the original routes, reservations, occupancy and verified selector order. It never drops a minute to fit a limit.
 
-**Before setup, count each provider account once and add its distinct quota windows.** At one capture per minute the 36-day budget fits up to 40 accounts and 108 windows. Count identical windows once across models of the same account. Ten accounts with six windows and four with two use 68. With 16 six-window accounts and six two-window accounts the total is 108. Nineteen six-window accounts exceed it (114). Thirty use 180 and exceed the budget.
+**Before setup, count each provider account once and add its distinct quota windows.** The 36-day storage budget fits up to 40 accounts and 108 windows at one capture per minute. The measured Linux timing limit below is lower. Count identical windows once across models of the same account. Ten accounts with six windows and four with two use 68. With 16 six-window accounts and six two-window accounts the total is 108. Nineteen six-window accounts exceed it (114). Thirty use 180 and exceed the budget.
 
 The minute tick reports `planningWarning` as `windows` or `accounts` from the first measured inventory above that budget. Planning continues while the actual history fits. The warning projects the current inventory at the regular cadence. Additional captures, changes to the inventory and earlier history still count against the actual read. An unavailable account cannot tell Watch how many windows it will have when it reconnects.
 
@@ -299,7 +334,45 @@ For repeated size refusals, check the number of captures, accounts and windows, 
 
 ### Sizing Watch
 
-Allow **2 GiB for Watch** plus memory for other processes. At 108 windows peak resident memory was 1,282 MiB, leaving 766 MiB of that allowance. Provide at least two cores for the pool at this size. Performance under a one-core limit is unmeasured.
+### Sizing Watch on Linux
+
+Give Watch **two schedulable vCPUs on distinct cores and 2,048 MiB**. Budget separately for PostgreSQL and every other service. A forecast can take about ten seconds because each read starts a new thread and replays the history. Larger additions can require more trial account counts, so Watch limits the total people added per read.
+
+With independent quota replay, the slowest cold **Plan** calls for 50 more people took 13.494 seconds at 68 windows and 13.915 seconds on 30 independent weekly routes. At 94 windows, 35 more people took up to 14.247 seconds, 36 took 15.465 seconds and 50 took 18.279 seconds. These measurements include Gateway and Watch handlers, admission and publication, excluding browser and network time. The histories start with five people. Work also depends on historical enrolment, routing and holds. A shared or reserved counter can require the slower general replay.
+
+The earlier measurements below used the previous replay and smaller additions. Both series used Node 26 and PostgreSQL 18 on Ubuntu 24.04 with 36 days of synthetic minute captures plus the current partial quarter. Times are in seconds. Opening Models reads gauges alongside status. Show forecast reads current enrolment. Plan adds the number in that row in a single stage. The monitor time starts at admission.
+
+| CPU | Windows | Addition tested | First gauges | Show forecast | Plan | Monitor |
+| --- | --: | --: | --: | --: | --: | --: |
+| Xeon 6975P-C | 68 | 20 | 7.60 | 6.08 | 9.05 | 6.39 |
+| EPYC 7763 | 68 | 20 | 11.61 | 9.94 | 15.41 | 10.95 |
+| EPYC 9V74 | 68 | 20 | 8.56 | 6.90 | 10.76 | 7.34 |
+| Xeon 8573C | 68 | 20 | 9.38 | 7.58 | 11.59 | 8.09 |
+| Xeon 6975P-C | 94 | 8 | 8.89 | 7.11 | 8.79 | 7.69 |
+| EPYC 7763 | 94 | 8 | 14.78 | 12.33 | 14.38 | 13.33 |
+| EPYC 9V74 | 94 | 8 | 10.70 | 8.60 | 10.73 | 9.29 |
+| Xeon 8573C | 94 | 8 | 12.50 | 9.67 | 12.58 | 10.73 |
+
+Ten Claude accounts sharing six counters each across two models, plus four Codex accounts with two each, use 68 windows. Fourteen plus five use 94. Count distinct windows on your own accounts. A one-vCPU trial on an EPYC 9V45 with the earlier planner at 68 windows took 11.4 seconds for gauges, 9.4 for Show and 12.6 for eight more people. Leave room for simultaneous service work.
+
+On the EPYC 7763 at 68 windows, adding 20 people in two stages (`[8, 12]`) took up to 15.6 seconds. That left 4.4 seconds before Watch's 20-second deadline. At 94 windows the first gauges took up to 14.8 seconds. A slower or busier host can time out on the largest question.
+
+**After setup**, time opening Models until gauges appear, then time **Show forecast** and **Plan** separately with the largest allowed addition. Repeat after a restart with full history and fresh readings. A learning result skips work. If a plan runs close to the deadline, ask about fewer people at a time. If even the gauges or current forecast are slow with the slot free, give Watch more CPU or use a smaller pool.
+
+#### Planning warnings on this machine
+
+Keep the Watch health file private to administrators. Its optional `planningWarning` is advisory. It never changes `healthy` or `deliveryFailed`, sends a notice, opens an incident or refuses a forecast. Follow the same [heartbeat alarm rules](#operations-channel) whether the warning appears or not. Only a fresh Watch reading resets the 120-second clock. The minute tick reports before planning, so a new timing result normally appears in the next minute's file. The delivery service can take another five seconds to write it.
+
+- Above the last [forecast size tier](#capacity-forecast) (94 distinct quota windows), run the **After setup** check above. Watch shows a sizing note before planning. Three consecutive ready plans below 12.5 seconds at that size or larger retire it. Growth beyond the size demonstrated on this machine brings the note back. If you shrink the pool, Watch waits for three ready readings within the tested or demonstrated size before removing the note. Restarting Watch or turning off sampling discards this evidence.
+- At **any size**, Watch warns when two plans in three minutes take at least 15 seconds each, one takes at least 17.5 seconds, or one reaches its 25-second deadline. The message gives a rounded time from the triggering plans. Give Watch more CPU or reduce the number of accounts. If the timing is old and Watch cannot confirm recovery, check the monitor and database.
+- Watch measures elapsed time from admission through the scheduled read. Waiting for a page, reading the gauges and asking for a forecast do not count. Three consecutive fresh, complete, ready plans under 12.5 seconds clear a timing warning. A skipped minute, repeated reading, failure or learning result cannot prove recovery.
+- A separate note warns when the inventory would outgrow the [history budget](#planning-resources) at one capture per minute. More CPU cannot make that history fit. Reduce accounts or quota windows. Three complete readings within budget clear this note.
+
+These readings cannot guarantee page speed. A larger forecast, a busy machine or a slow database can cause a timeout before Watch sees a pattern.
+
+### Storage measurements on a larger host
+
+At 108 windows peak resident memory was 1,282 MiB. These measurements illustrate storage capacity on a different machine.
 
 These cold reads used Node 26 and PostgreSQL 18 on a shared 18-core host. Each read covered 36 days of synthetic minute captures plus the current partial quarter. The weekly rows had three providers, one model and one independent weekly window per account, with weekday demand. The weekly measurements used a compact prototype with a numeric timestamp array. The mixed measurements include the field names needed for rollback. The mixed rows combined six-window Claude accounts with two-window Codex accounts. They incurred debits every minute and every other minute respectively. The forecast used current enrollment only.
 
@@ -340,7 +413,7 @@ Administrators who know who was active can narrow what one person or a pair used
 
 ### Claude subscription counters
 
-With Claude planning enabled, the largest supported mixed pool used **888 MiB of worker heap** (about 69% of the 1,280 MiB old-generation limit). Its slowest page took **12.44 seconds** of the 20 available. At 68 counters those figures were 42% and under 6 seconds.
+On the larger test host with Claude planning enabled, the 108-window mixed pool used **888 MiB of worker heap** (about 69% of the 1,280 MiB old-generation limit). Its slowest page took **12.44 seconds** of the 20 available. At 68 counters those figures were 42% and under 6 seconds.
 
 Each synthetic Claude account shared six counters across its models. Each Codex account offered one model with two counters. Both Claude families spent quota together. Watch read 36 days of history and replayed four closed weeks. All forecasts and gauges were ready with the expected account counts and whole spare shares (24% for Claude and 74% for Codex).
 
@@ -351,7 +424,7 @@ Each synthetic Claude account shared six counters across its models. Each Codex 
 
 Each size used one cold monitor tick and three isolated reads of each page on Node 26 with PostgreSQL 18. Worker heap is the largest sampled V8 used heap across all seven runs, including young spaces. The old-generation limit is a reference for scale. Process RSS across those runs peaked at 791 MiB and 1,184 MiB respectively. CPU and RSS exclude PostgreSQL. Times vary with load.
 
-The managed proxy checks every reported counter before dispatch, including the Opus, Sonnet, OAuth apps and Cowork weeks. A model switch cannot bypass an empty counter in this pool. The account’s five-hour and all-model weekly counters are required. A plan without an optional counter has no such constraint. When two models share an account and only one route is healthy, Watch counts the account once and uses only the healthy route for replay.
+Watch sizes Claude accounts using all reported counters, including the Opus, Sonnet, OAuth apps and Cowork weeks. A replay that runs out of any counter still fails. The live pool can serve some requests after that point as a [last resort](https://github.com/JustYannicc/iii-workers/blob/main/workers/gateway/src/routing/README.md#claude-subscriptions). The account’s five-hour and all-model weekly counters are required. A plan without an optional counter has no such constraint. When two models share an account and only one route is healthy, Watch counts the account once and uses only the healthy route for replay.
 
 Watch counts the all-model weekly debit and allowance once per account. It compares each counter’s own peak with its allowance and holds the reserve separately in every counter. One account-minute supplies one replay load, with the measured change in each balance. For example, a 2-point weekly change and a 10-point session change cost 2 and 10 in their respective counters. They measure fractions of different ceilings.
 
@@ -365,9 +438,13 @@ An unavailable gauge can carry an optional fixed `reason`. The forecast reports 
 
 ## PostgreSQL check
 
+Run `node workers/watch/tests/postgres-write-recovery.ts` on a separate empty disposable instance with the same inputs to check restart behavior after a rollback or a lost commit reply. Each attempt uses a fresh connection. The drill injects the failure before or after a real commit and checks the surviving rows, including the outbox lease and receipt. It never calls the receiver.
+
 Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_TEST_PORT` and `WATCH_TEST_PASSWORD` and the private alias inputs above set for an empty disposable PostgreSQL instance on a random loopback port. The check uses the postgres database and role, creates test tables, exercises concurrent claims, lease loss, private reads and crash recovery, and leaves teardown to the test environment.
 
-`node workers/watch/tests/postgres-forecast.ts`, with the same variables and its own empty instance, checks `watch::forecast`. It seeds 36 days of synthetic minute readings for three providers and calls the function as the gateway would, through a role holding only the six grants above. It compares the answer with `readProject` for the same input, the learning state included, shows each grant is needed, and prints how long reads took and how long they held the event loop.
+For the weekly reminder drill, set `WATCH_TEST_SOCKET` to the absolute Unix socket directory of a separate empty disposable cluster with local access for the postgres role. Run `node workers/watch/tests/postgres-weekly-actions.ts`. It uses synthetic accounts and a local receiver, copies the stopped writer's database to `restored`, and checks takeover, retries, privacy and which actions still apply at delivery. Dispose of the cluster afterwards.
+
+`node workers/watch/tests/postgres-forecast.ts`, with the same variables and its own empty instance, checks `watch::forecast`. It seeds 36 days of synthetic minute readings for three providers and calls the function as the gateway would, through a role holding only the six grants above. It compares the answer with `readProject` for the same input, the learning state included, and shows each grant is needed. Before each timed read it appends missing minutes and closed quarters. It measures the page's request to add eight people, checks that every provider is `ready` at the latest capture and reports both elapsed time and event loop delay.
 
 ## Offline stream replay
 

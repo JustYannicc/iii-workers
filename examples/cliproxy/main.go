@@ -61,13 +61,13 @@ var providers = []string{"codex", "claude", "google-ultra", "meta", "xai", "gemi
 func configure(data []byte, key string, v *vault, transport http.RoundTripper) (*pool, error) {
 	var accounts []account
 	if !digest.MatchString(key) {
-		return nil, refuse("POOL_PROXY_KEY_FILE must hold 64 lowercase hex digits")
+		return nil, grouped(keysInvalid, "POOL_PROXY_KEY_FILE must hold 64 lowercase hex digits")
 	}
 	if strict(data, &accounts) != nil {
-		return nil, refuse("POOL_ACCOUNTS_FILE must be one JSON array of slots with only known fields")
+		return nil, grouped(accountsInvalid, "POOL_ACCOUNTS_FILE must be one JSON array of slots with only known fields")
 	}
 	if len(accounts) == 0 {
-		return nil, refuse("POOL_ACCOUNTS_FILE lists no slots")
+		return nil, grouped(accountsInvalid, "POOL_ACCOUNTS_FILE lists no slots")
 	}
 	p := &pool{key: key, slots: map[string]*slot{}, rotations: &rotations{}}
 	report := newReporter(os.Stderr)
@@ -75,51 +75,51 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 	for i, a := range accounts {
 		switch {
 		case !slug.MatchString(a.Account):
-			return nil, refuseSlot(i, a, "account must be a lowercase letter followed by up to 47 lowercase letters, digits or hyphens")
+			return nil, refuseSlot(entryInvalid, i, a, "account must be a lowercase letter followed by up to 47 lowercase letters, digits or hyphens")
 		case p.slots[a.Account] != nil:
-			return nil, refuseSlot(i, a, "account appears more than once")
+			return nil, refuseSlot(entryInvalid, i, a, "account appears more than once")
 		case !slug.MatchString(a.Bucket):
-			return nil, refuseSlot(i, a, "bucket must be a lowercase letter followed by up to 47 lowercase letters, digits or hyphens")
+			return nil, refuseSlot(entryInvalid, i, a, "bucket must be a lowercase letter followed by up to 47 lowercase letters, digits or hyphens")
 		case !slices.Contains(providers, a.Provider):
-			return nil, refuseSlot(i, a, "provider must be one of "+strings.Join(providers, ", "))
+			return nil, refuseSlot(entryInvalid, i, a, "provider must be one of "+strings.Join(providers, ", "))
 		case a.Inactive && !a.Service:
-			return nil, refuseSlot(i, a, "only a service slot can be inactive")
+			return nil, refuseSlot(entryInvalid, i, a, "only a service slot can be inactive")
 		case a.MaxStreams <= 0:
-			return nil, refuseSlot(i, a, "maxStreams must be positive")
+			return nil, refuseSlot(entryInvalid, i, a, "maxStreams must be positive")
 		case len(a.Models) == 0:
-			return nil, refuseSlot(i, a, "lists no models")
+			return nil, refuseSlot(modelsInvalid, i, a, "lists no models")
 		}
 		group := a.Provider + ":" + a.Bucket
 		if shared, found := buckets[group]; found && (!shared || !a.Shared) {
-			return nil, refuseSlot(i, a, "shares its provider bucket with another slot, so both need shared: true")
+			return nil, refuseSlot(modelsInvalid, i, a, "shares its provider bucket with another slot, so both need shared: true")
 		}
 		buckets[group] = a.Shared
 		seen := map[string]bool{}
 		for _, m := range a.Models {
 			if !modelName.MatchString(m.Model) || seen[m.Model] || m.Aliases == nil {
-				return nil, refuseSlot(i, a, "each model needs a valid, unique name and an aliases list")
+				return nil, refuseSlot(modelsInvalid, i, a, "each model needs a valid, unique name and an aliases list")
 			}
 			seen[m.Model] = true
 			for _, alias := range m.Aliases {
 				if !modelName.MatchString(alias) {
-					return nil, refuseSlot(i, a, "a model alias is not a valid name")
+					return nil, refuseSlot(modelsInvalid, i, a, "a model alias is not a valid name")
 				}
 			}
 			if string(m.Restriction) != "null" {
 				var r restriction
 				if strict(m.Restriction, &r) != nil || r.Organization == "" || r.Group == "" || r.Workspace == "" || r.Project == "" || r.Product == "" || r.ExpiresAt <= 0 {
-					return nil, refuseSlot(i, a, "a model restriction needs organization, workspace, project, product, group and expiresAt, or null")
+					return nil, refuseSlot(modelsInvalid, i, a, "a model restriction needs organization, workspace, project, product, group and expiresAt, or null")
 				}
 			}
 		}
 		meter, err := serviceFor(a)
 		if err != nil {
-			return nil, refuseSlot(i, a, "metering is only for a gemini-api slot with service: true, shared: true, a metered block and only models it supports, without aliases")
+			return nil, refuseSlot(modelsInvalid, i, a, "metering is only for a gemini-api slot with service: true, shared: true, a metered block and only models it supports, without aliases")
 		}
 		if meter != nil {
 			for _, prev := range p.slots {
 				if prev.Provider == a.Provider && (prev.Bucket != a.Bucket || !meter.SameProject(prev.meter)) {
-					return nil, refuseSlot(i, a, "every service slot of a provider must use the same bucket and project")
+					return nil, refuseSlot(modelsInvalid, i, a, "every service slot of a provider must use the same bucket and project")
 				}
 			}
 		}
@@ -129,6 +129,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 		}
 		p.order = append(p.order, a.Account)
 	}
+	p.linkQuotas()
 	return p, nil
 }
 
@@ -255,6 +256,10 @@ func signInStatus(err error) int {
 	return http.StatusForbidden
 }
 
+func managedServer() bool {
+	return len(os.Args) == 1 && os.Getenv("POOL_PROXY_MANAGED_EXITS") == "1"
+}
+
 func run() error {
 	addr := os.Getenv("POOL_PROXY_SOCKET")
 	if !filepath.IsAbs(addr) {
@@ -282,14 +287,14 @@ func run() error {
 	case !filepath.IsAbs(egress):
 		return refuse("POOL_SOCKS_SOCKET must be an absolute path")
 	case !digest.Match(master):
-		return refuse("POOL_VAULT_KEY_FILE must hold 64 lowercase hex digits")
+		return grouped(keysInvalid, "POOL_VAULT_KEY_FILE must hold 64 lowercase hex digits")
 	case bytes.Equal(master, key):
-		return refuse("POOL_VAULT_KEY_FILE and POOL_PROXY_KEY_FILE must differ")
+		return grouped(keysInvalid, "POOL_VAULT_KEY_FILE and POOL_PROXY_KEY_FILE must differ")
 	}
 	secret, _ := hex.DecodeString(string(master))
 	v, err := newVault(socket(vaultPath), string(key), secret)
 	if err != nil {
-		return refuse("POOL_VAULT_KEY_FILE is not a usable key")
+		return grouped(keysInvalid, "POOL_VAULT_KEY_FILE is not a usable key")
 	}
 	transport, err := providerTransport(socket(egress), nil)
 	if err != nil {
@@ -297,7 +302,7 @@ func run() error {
 	}
 	data, err := os.ReadFile(os.Getenv("POOL_ACCOUNTS_FILE"))
 	if err != nil {
-		return refuse("POOL_ACCOUNTS_FILE cannot be read")
+		return grouped(accountsUnreadable, "POOL_ACCOUNTS_FILE cannot be read")
 	}
 	p, err := configure(data, string(key), v, transport)
 	if err != nil {
@@ -307,11 +312,13 @@ func run() error {
 	if err := p.enableSnapshot(snapshotSetting); err != nil {
 		return err
 	}
-	announceUnsupported(os.Stderr, p, p.order)
+	if !managedServer() {
+		announceUnsupported(os.Stderr, p, p.order)
+	}
 	syscall.Umask(0177)
 	ln, err := net.Listen("unix", addr)
 	if err != nil {
-		return refuse("POOL_PROXY_SOCKET cannot be listened on")
+		return grouped(listenFailed, "POOL_PROXY_SOCKET cannot be listened on")
 	}
 	defer ln.Close()
 	srv := &http.Server{Handler: p, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
@@ -350,6 +357,9 @@ func main() {
 	logrus.SetOutput(io.Discard)
 	log.SetOutput(io.Discard)
 	if err := run(); err != nil {
+		if managedServer() {
+			os.Exit(managedExit(err))
+		}
 		fmt.Fprintln(os.Stderr, startupMessage(err))
 		os.Exit(1)
 	}

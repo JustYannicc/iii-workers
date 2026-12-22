@@ -9,6 +9,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from managed.check_layout import check_bind, validate
+from managed.failure_modes import FailureModeError, check_children, child_modes
 from managed.host_control import outside_control
 from managed.supervision import TARGET
 from supervise import unique_fields, watch_zone
@@ -45,25 +46,45 @@ INPUTS = {
 
 
 class TaskPathError(ValueError):
-    pass
+    def __init__(self, role, cause):
+        super().__init__(role)
+        self.cause = cause
 
 
-def canonical(source, role):
+def canonical(source, role, cause, check_parent_symlinks=False):
+    if check_parent_symlinks:
+        parent = source
+        while parent != parent.parent:
+            if parent.is_symlink():
+                raise TaskPathError(role, "symlink_parent")
+            parent = parent.parent
     try:
         if source.is_absolute() and source.resolve(strict=True) == source:
             return
     except (OSError, RuntimeError):
         pass
-    raise TaskPathError(role)
+    raise TaskPathError(role, cause)
 
 
 class VaultKeyError(ValueError):
     pass
 
 
-def require(ok):
+class TaskNotFreshError(FileExistsError):
+    cause = "task_not_fresh"
+
+
+class Refusal(ValueError):
+    """A typed private-input refusal. Its message never contains input data."""
+
+    def __init__(self, cause):
+        super().__init__("invalid managed task inputs")
+        self.cause = cause
+
+
+def require(ok, cause="input_file_invalid"):
     if not ok:
-        raise ValueError("invalid managed task inputs")
+        raise Refusal(cause)
 
 
 def private(path):
@@ -97,11 +118,24 @@ def bind(source, target, readonly=True):
             "read_only": readonly, "bind": {"create_host_path": False, "propagation": "rprivate"}}
 
 
-def sampling_inputs(inputs, task, writer, uid, env, volumes):
-    address = private(inputs / "sampler.dsn")
-    require(target(address, "sampler") == writer)
-    inventory = private(inputs / "expected-inventory.json")
-    require(len(inventory) <= 1_048_576)
+def input_values(inputs, sampling):
+    names = {"writer.dsn", *(name for group in INPUTS.values() for name in group.values())}
+    values = {name: private(inputs / name) for name in names}
+    if sampling:
+        try:
+            values["sampler.dsn"] = private(inputs / "sampler.dsn")
+        except (OSError, ValueError):
+            raise Refusal("sampling_input_invalid") from None
+    return values
+
+
+def sampling_inputs(inputs, address, task, writer, uid, env, volumes):
+    try:
+        require(target(address, "sampler") == writer, "sampling_input_invalid")
+        inventory = private(inputs / "expected-inventory.json")
+        require(len(inventory) <= 1_048_576, "sampling_input_invalid")
+    except (OSError, ValueError):
+        raise Refusal("sampling_input_invalid") from None
     directory = task / "inventory"
     directory.mkdir(mode=0o700)
     write(directory / "expected.json", inventory, uid, 0o600)
@@ -112,29 +146,58 @@ def sampling_inputs(inputs, task, writer, uid, env, volumes):
     volumes.extend([bind(task / "sampler.dsn", "/identity/sampler.dsn"), bind(directory, "/inventory")])
 
 
-def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None):
-    require(not (sampling and snapshot_only))
-    require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool))
-    canonical(task.parent, "task parent")
-    canonical(inputs, "input directory")
-    require(task.parent.stat().st_uid == os.geteuid() and not task.parent.stat().st_mode & 0o022)
-    require(inputs.stat().st_uid == os.geteuid() and stat.S_IMODE(inputs.stat().st_mode) == 0o700)
-    canonical(inputs / "watch-alias.key", "Watch alias")
+def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
+            backend=None, supervision=None, run_files=None):
+    require(not (sampling and snapshot_only), "sampling_input_invalid")
+    require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool), "pool_invalid")
+    canonical(task.parent, "task parent", "task_parent_invalid", check_parent_symlinks=True)
+    canonical(inputs, "input directory", "input_parent_invalid", check_parent_symlinks=True)
+    try:
+        require(task.parent.stat().st_uid == os.geteuid() and not task.parent.stat().st_mode & 0o022,
+                "task_parent_invalid")
+    except OSError:
+        raise Refusal("task_parent_invalid") from None
+    try:
+        require(inputs.stat().st_uid == os.geteuid() and stat.S_IMODE(inputs.stat().st_mode) == 0o700,
+                "input_parent_invalid")
+    except OSError:
+        raise Refusal("input_parent_invalid") from None
+    canonical(inputs / "watch-alias.key", "Watch alias", "input_file_invalid")
     if sampling:
-        canonical(inputs / "expected-inventory.json", "expected inventory")
-        canonical(inputs / "sampler.dsn", "sampler login")
-    task.mkdir(mode=0o700)
-    require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)))
-    values = {name: private(inputs / name)
-              for name in {"writer.dsn", *(n for files in INPUTS.values() for n in files.values())}}
+        canonical(inputs / "expected-inventory.json", "expected inventory", "sampling_input_invalid")
+        canonical(inputs / "sampler.dsn", "sampler login", "sampling_input_invalid")
+    try:
+        task.mkdir(mode=0o700)
+    except FileExistsError:
+        raise TaskNotFreshError("managed task path is already in use") from None
+    except OSError:
+        if run_files and task != run_files.root:
+            raise
+        raise Refusal("task_parent_invalid") from None
+    if run_files:
+        run_files.created(task)
+    try:
+        require(task.resolve() == task and re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(task)),
+                "task_not_fresh")
+    except OSError:
+        raise Refusal("task_not_fresh") from None
+    values = input_values(inputs, sampling)
+    if run_files:
+        run_files.pin(values)
     if not re.fullmatch(rb"[0-9a-f]{64}", values["vault.key"]):
         raise VaultKeyError
-    access = json.loads(values["access.json"], object_pairs_hook=unique_fields)
-    zone = watch_zone(inputs / "watch.json")
-    require(isinstance(zone, str) and zone and isinstance(access["databaseUrl"], str))
-    writer = target(values["writer.dsn"], "writer")
-    for role in ("watch", "ledger", "tools"):
-        require(target(values[role + ".dsn"], role) == writer)
+    try:
+        access = json.loads(values["access.json"], object_pairs_hook=unique_fields)
+        require(isinstance(access, dict) and isinstance(access.get("databaseUrl"), str),
+                "access_config_invalid")
+    except (ValueError, TypeError, KeyError):
+        raise Refusal("access_config_invalid") from None
+    try:
+        writer = target(values["writer.dsn"], "writer")
+        for role in ("watch", "ledger", "tools"):
+            require(target(values[role + ".dsn"], role) == writer, "database_target_invalid")
+    except (ValueError, UnicodeError):
+        raise Refusal("database_target_invalid") from None
     values.update({
         "owner": str(uuid.uuid4()).encode("ascii"),
         "proxy.key": secrets.token_hex(32).encode("ascii"),
@@ -157,7 +220,10 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
         volumes = []
         service = {"environment": env, "volumes": volumes}
         services[role] = service
+        if role == "engine":
+            env.update(child_modes(backend))
         if role in WORKERS:
+            env["III_EFFECT_FAILURE_WIRE_MODE"] = "redacted"
             files["POOL_OWNER_FILE"] = "owner"
             env["POOL_NAME"] = pool
             if role != "pools":
@@ -171,10 +237,10 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             files["POOL_PROXY_KEY_FILE"] = "proxy.key"
             service["entrypoint"] = [*SOCKET_ENTRY, role]
             service["command"] = []
-        if role in ("pools", "ledger"):
-            env["LEDGER_ZONE"] = zone
+        if role == "pools":
+            env["POOLS_SAMPLING_MODE"] = "expected" if sampling else "snapshot_only" if snapshot_only else "off"
         if sampling and role == "pools":
-            sampling_inputs(inputs, task, writer, uid, env, volumes)
+            sampling_inputs(inputs, values["sampler.dsn"], task, writer, uid, env, volumes)
         if (sampling or snapshot_only) and role == "proxy":
             env["POOL_PROXY_SNAPSHOT"] = "1"
         if role == "ledger":
@@ -191,9 +257,10 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
         if role == "watch":
             env["POOL_WATCH_HEALTH"] = STATE + "/watch.json"
         if role in ("pools", "watch"):
-            directory = task / (role + "-health")
-            directory.mkdir(mode=0o700)
-            os.chown(directory, uid, -1)
+            directory = (run_files.root if run_files else task) / (role + "-health")
+            if directory.parent == task:
+                directory.mkdir(mode=0o700)
+                os.chown(directory, uid, -1)
             volumes.append(bind(directory, STATE, False))
             # Each independent reader sees a directory, so atomic replacement
             # of the file remains visible without remounting it.
@@ -208,6 +275,14 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             write(source, values[name], uid)
             env[setting] = "/identity/" + name
             volumes.append(bind(source, env[setting]))
+    # Derive the shared zone from the copy Watch will read.
+    try:
+        zone = watch_zone(task / "watch-watch.json")
+        require(isinstance(zone, str) and bool(zone), "watch_config_invalid")
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError):
+        raise Refusal("watch_config_invalid") from None
+    for role in ("pools", "ledger"):
+        services[role]["environment"]["LEDGER_ZONE"] = zone
     write(task / "observers.json", json.dumps({"services": observers}).encode(), os.geteuid())
     write(task / "task.json", json.dumps({"services": services}).encode(), os.geteuid())
     return services
@@ -241,7 +316,21 @@ def check_storage(plan, task=None):
                 require(mount["type"] == "volume" and mount.get("source") in sockets)
 
 
-def check_plan(plan, additions, task):
+def check_worker_modes(services):
+    for role in WORKERS:
+        service = services.get(role)
+        env = service.get("environment") if isinstance(service, dict) else None
+        if not isinstance(env, dict) or env.get("III_EFFECT_FAILURE_WIRE_MODE") != "redacted":
+            raise FailureModeError(role)
+
+
+def check_plan(plan, additions, task, release_backend=None):
+    check_worker_modes(additions)
+    check_worker_modes(plan["services"])
+    check_children(additions, release_backend)
+    backend = plan["services"]["pools"]["environment"]["POOL_SECRETS_BACKEND"]
+    require(release_backend is None or backend == release_backend)
+    check_children(plan["services"], backend)
     validate(plan)
     check_storage(plan, task)
     services = plan["services"]
@@ -255,7 +344,8 @@ def check_plan(plan, additions, task):
                 and "no-new-privileges:true" in service["security_opt"]
                 and re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", service["image"]))
         require(not service.get("secrets") and not service.get("configs"))
-        for setting in ("POOL_SUPERVISION_FILE", "POOLS_SAMPLER_DATABASE_URL_FILE", "POOLS_EXPECTED_INVENTORY_FILE",
+        for setting in ("POOL_SUPERVISION_FILE", "POOLS_SAMPLING_MODE",
+                        "POOLS_SAMPLER_DATABASE_URL_FILE", "POOLS_EXPECTED_INVENTORY_FILE",
                         "POOL_PROXY_SNAPSHOT"):
             if setting in service.get("environment", {}):
                 require(setting in additions.get(role, {}).get("environment", {}))
@@ -286,5 +376,5 @@ def check_plan(plan, additions, task):
     pools = services["pools"]["environment"]
     require(pools.get("POOL_RENEW_MS", "5000") == "5000" and pools.get("POOL_LEASE_MS", "30000") == "30000")
     require(pools.get("ACCESS_PORT", "39871") == services["access"]["environment"].get("ACCESS_PORT", "39871"))
-    require(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", pools["POOL_SECRETS_BACKEND"]))
-    return pools["POOL_SECRETS_BACKEND"]
+    require(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", backend))
+    return backend

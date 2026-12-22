@@ -52,7 +52,7 @@ An example of a slot for an operator-approved model follows.
 
 Use opaque account and bucket names starting with a lowercase letter and containing up to 48 lowercase letters, digits or hyphens. Keys under the same provider quota need the same bucket and `shared: true`. Give each model an explicit restriction. Use `null` only for unrestricted access. Otherwise supply `organization`, `workspace`, `project`, `product`, `group` and `expiresAt` in epoch milliseconds. Only canonical models are accepted for dispatch. The operator supplies the entitled model list. Quota and health come from the providers. The executor rejects incomplete windows and unsupported limits. A limit of 10,000 represents a full subscription window in basis points. Fractional Claude utilization through 1 is treated as a ratio, larger numbers as percentages.
 
-Slots for `google-ultra`, `meta` and `xai` are accepted but inert: they never sign in, dispatch, read quota or contact a provider, and `POST /capabilities` reports them as `unsupported`. Check the provider list in the private accounts file before launch. The packaged supervisor discards the command’s startup warnings and configuration errors. A failed proxy start alone cannot identify a bad setting or slot.
+Slots for `google-ultra`, `meta` and `xai` are accepted but inert: they never sign in, dispatch, read quota or contact a provider, and `POST /capabilities` reports them as `unsupported`. Check the provider list in the private accounts file before launch. In the managed release, check the private host history for `proxy_exit` after a failed start. The exit table in `managed/supervisor.md` distinguishes keys, file access, document format, slot settings, model and sharing rules, and listener failures. The wrapper enables these grouped exits only for the proxy server. Service logs stay off. No slot names or individual warnings appear in host history.
 
 ## Capability timing
 
@@ -69,6 +69,14 @@ The 20-second inventory budget and a one-second snapshot publication tick leave 
 A cache hit can also miss a quarter close. For example, a 14:13:35 probe can reuse a 14:12:55 reading. The 14:14:01 capture sees 66-second-old evidence. At 14:15:00 it is 125 seconds old, so Watch withholds that capture from the close. With timely checks the next capture has fresh evidence.
 
 A draining writer starts no new scheduled read and refuses new rotation claims. A rotation can outlive the read that started it. During a planned stop the writer waits for the matching commit of an accepted claim within the drain budget. If the lease is lost or the deadline passes before the replacement is saved, the next writer can quarantine the slot. Follow the [recovery instructions for an unresolved claim](#unresolved-claims) before relying on that slot.
+
+### Claude dispatch after a family limit runs out
+
+Only the authenticated writer can request [last-resort admission](../../workers/gateway/src/routing/README.md#claude-subscriptions). It sends one private `X-Pool-Claude-Fallback` header containing a 64-character lowercase SHA-256 fingerprint of the final checked observation. The proxy independently checks the model, limits and freshness under the account lock. Every reported balance, reset and observation time must still match, including the exhausted week. A smaller positive balance might no longer cover the reservation. A newly reported limit would have no reservation at all. The fingerprint checks agreement and confers no authority by itself. Keep it out of logs and provider requests.
+
+A quota probe during credential rotation or a scheduled usage GET can finish after an active probe and report a different balance. Either invalidates last-resort dispatch until a new active probe starts with no outstanding reads and fills the cache. Ordinary dispatch keeps its existing checks. A scheduled reading can never authorize a request.
+
+The scheduled observer waits 75 seconds after a successful active reading, which expires for admission after 60 seconds. If an active probe overlaps a scheduled read, the proxy can reuse that probe's result for 45 seconds. Last-resort dispatch stays unavailable through those cache hits and resumes only with an eligible independent reading.
 
 ## Passive quota snapshot
 

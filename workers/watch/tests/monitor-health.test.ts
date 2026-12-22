@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { createLogger } from "evlog";
 import { defineFunction, EvlogLogger } from "iii-effect";
@@ -12,6 +12,7 @@ import { fire as deliver } from "iii-effect-adapters/testing/schedule";
 import { initialize as initializeLedger } from "ledger/ingest";
 import { afterAll, onTestFinished, test } from "vitest";
 
+import type { HealthSample } from "../src/alarms.ts";
 import { initializeHistory } from "../src/aliases.ts";
 import type { MonitorRead } from "../src/monitor-plan.ts";
 import {
@@ -22,6 +23,7 @@ import {
 import type { Monitor } from "../src/monitor.ts";
 import type { Target } from "../src/notice.ts";
 import { PlanTimeout } from "../src/planning-inputs.ts";
+import { planningPressure } from "../src/planning-pressure.ts";
 import { readSlot } from "../src/read-slot.ts";
 import {
   at,
@@ -58,6 +60,17 @@ const ready = Effect.succeed({
   overBudget: false,
 });
 
+const decodeFlags = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      healthy: Schema.Boolean,
+      checkedAt: Schema.Int,
+      deliveryFailed: Schema.Boolean,
+      planningWarning: Schema.optionalKey(Schema.String),
+    })
+  )
+);
+
 const fixture = async (
   delivery: Target | null,
   readPlan: MonitorRead,
@@ -69,7 +82,7 @@ const fixture = async (
   });
   const run = async <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     await Effect.runPromise(effect.pipe(Effect.provide(pgliteClient(db))));
-  let sample: { healthy: boolean; checkedAt: number } | undefined;
+  let sample: HealthSample | undefined;
   const config = await run(
     Effect.gen(function* prepare() {
       yield* createLeaseTable;
@@ -78,10 +91,11 @@ const fixture = async (
       const token = yield* acquire(pool, randomUUID(), 120_000);
       const monitor = {
         ...task(token),
+        planning: planningPressure(),
         inventory,
         delivery,
         readPlan,
-        observe: (reading: { healthy: boolean; checkedAt: number }) => {
+        observe: (reading: HealthSample) => {
           sample = reading;
         },
       };
@@ -106,7 +120,14 @@ const fixture = async (
       });
     }
   };
-  return { run, check, assertSample, config };
+  const reported = (): HealthSample => {
+    if (delivery) {
+      assert.ok(sample);
+      return sample;
+    }
+    return decodeFlags(readFileSync(healthFile, "utf-8"));
+  };
+  return { run, check, assertSample, config, reported };
 };
 
 for (const delivery of [null, target]) {
@@ -304,6 +325,66 @@ for (const delivery of [target, null]) {
         yield* check(3);
         assertSample(3, true);
       })
+    );
+  });
+}
+
+const replay = async (delivery: Target | null, slow: boolean) => {
+  let index = 0;
+  const { run, check, reported, config } = await fixture(
+    delivery,
+    (_, _cutoff, observe) => {
+      if (index === 2 || index === 3) {
+        return Effect.fail(new PlanTimeout());
+      }
+      observe?.({
+        elapsed: slow && index < 2 ? 15_000 : 8000,
+        ready: true,
+        deadline: false,
+      });
+      return ready;
+    }
+  );
+  return await run(
+    Effect.gen(function* sequence() {
+      const sql = yield* SqlClient.SqlClient;
+      const readings = [];
+      for (index = 0; index <= 7; index += 1) {
+        yield* check(index);
+        const { planningWarning, ...flags } = reported();
+        const report = config.planning.status(fire(index));
+        assert.ok(report);
+        assert.equal(report.expiresAt, fire(index) + 120_000);
+        assert.equal(
+          report.timing !== "clear",
+          slow && index >= 1 && index < 6
+        );
+        if (slow && index === 1) {
+          assert.equal(report.timing, 15);
+        }
+        assert.equal(flags.checkedAt, fire(index));
+        assert.equal(flags.healthy, index !== 3);
+        assert.equal(
+          planningWarning !== undefined,
+          slow && index >= 2 && index < 7
+        );
+        readings.push({
+          flags,
+          incidents:
+            yield* sql`SELECT provider,kind,state,severity,opened_at,updated_at,healthy_samples,revision FROM watch_incidents ORDER BY provider,kind`,
+          notices:
+            yield* sql`SELECT kind,status,attempts,created_at FROM watch_outbox ORDER BY created_at,kind`,
+        });
+      }
+      return readings;
+    })
+  );
+};
+for (const delivery of [null, target]) {
+  test(`planning advice leaves heartbeat, incidents and notices unchanged ${delivery ? "with sender" : "without sender"}`, async () => {
+    assert.deepEqual(
+      await replay(delivery, true),
+      await replay(delivery, false)
     );
   });
 }

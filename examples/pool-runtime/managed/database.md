@@ -33,6 +33,8 @@ POOL_DATABASE_URL_FILE="$DB_FILES/owner.dsn" node workers/pools/src/setup/databa
 
 Expect `init complete`. One transaction runs the lease, Events outbox, Ledger ingest, restart storage, Ledger evidence, Watch history and Watch grant-store initializers and installs the grants below. It creates `gateway_usage_writer` as `pool_owner` on new or unused setups, so the Ledger generation read is available before the writer starts. It takes no lease. Repeat the same command before starting an upgraded release of this layout. A changed alias key, a live lease or an incomplete set of owner tables stops the command. Stop on any failure. Check ownership, privileges, database version and history before retrying. If the connection failed at commit, check the database before proceeding. Never use initialization to replace lost history. An installation with other schemas, owners or earlier independent stores needs a separate migration and restore check.
 
+For sampling mode, rerun `init` as `pool_owner` with workers stopped on an existing database too. It creates `public.pool_sampling_mode` (one row for this database’s pool) and the read-only `pool_watch.pool_sampling_mode` view. The writer can insert and update its mode and read the fields needed to confirm it. Watch gets only SELECT on the view. Its existing lease view supplies the live owner, generation and expiry. No other service receives a grant. Without this setup Watch assumes captures are expected.
+
 After a restore, rerun `init` before starting workers. The restore check accepts either `pool_owner` or `pool_writer` as owner of `gateway_usage_writer`. Matching table contents alone cannot establish the runtime grants.
 
 An earlier installation may already have a writer-owned `gateway_usage_writer`. If `init` asks for `grant-restart-coverage`, keep workers stopped. Run that command as `pool_writer`, then rerun `init` as `pool_owner`.
@@ -130,6 +132,8 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_access, pool_watch | Own schema | USAGE, CREATE | Access, Watch | init |
 | pool_watch | pool_access | USAGE | Watch | init |
 | pool_ledger, pool_tools, pool_sampler | public | USAGE | Ledger, sampler | init |
+| pool_writer | public.pool_sampling_mode | SELECT and INSERT on pool, owner, generation and mode. UPDATE on owner, generation, mode and since_ms | Pools | init |
+| pool_watch | pool_watch.pool_sampling_mode view | SELECT | Watch | init |
 | pool_writer | pool_leases | SELECT, INSERT, UPDATE | Pools | init |
 | pool_access, pool_watch, pool_ledger, pool_sampler | pool_leases, via private views for Access and Watch | SELECT, UPDATE(lock_only) | Access, Watch, Ledger, sampler | init |
 | pool_access | pool_access.events_admin_outbox view | INSERT(operation, outcome) | Access | init |
@@ -175,6 +179,24 @@ The table lists SQL privileges granted and operations on worker-owned tables. An
 | pool_restore | Installed base tables in that inventory and pool_access.access_audit_sequence_seq | SELECT | [Restore commands](../../../packages/pool-restore/README.md#managed-restore-commands) | Administrator with reader.sql |
 
 Only the provisioner creates the four restart tables. The writer uses schema USAGE for them and needs schema CREATE for its other startup tables. It cannot delete restart data. Creating the tables establishes no coverage. Only the writer delivers administrative events. Access inserts through its view of the same queue. This profile grants no access to a separate grant executor. A separate drain role would also need SELECT on the account journal.
+
+## Writer, Access and audit connection limits
+
+A connection deadline covers checkout, including opening the socket. A separate timer closes an individual socket after the specified time without traffic. A read or write starts that timer again, including the send of COMMIT or ROLLBACK. A later checkout can use a new connection. Neither a route deadline nor time spent on earlier statements shortens the reply timer. PostgreSQL also enforces the server limits while it can run.
+
+| Client | Checkout | Connect | Lock wait | Statement | Idle in transaction | Socket silence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Writer and dedicated lease connection | 5 s | 5 s | 12 s | 15 s | 20 s | 16 s |
+| Access | 5 s | 5 s | Within statement | 5 s | 10 s | 11 s |
+| Audit delivery and audit health, separately | 1 s | 750 ms | 100 ms | 750 ms | 1 s | 1.5 s |
+
+The writer uses the same SQL client for route hooks, recovery, usage delivery, quarter seals and weekly reports. There is no new whole-transaction limit. With pause tolerance enabled, initial acquisition and renewal have their own connection. The existing renewal deadline stays at five seconds. Only a confirmed renewal permits work to resume.
+
+Startup fails closed. The managed writer exits 73 on a typed database error preparing or acquiring the lease. The [private host history](supervisor.md#read-the-private-host-history) records `writer_database_refused`. Its standard error names `WriterLeaseUnavailable`, the failed step (`create_lease_table` or `acquire`) and the reason (`timeout`, `connection`, `denied` or `other`). Packaged services discard that output. Check database availability, login rights and lease ownership before restarting. An unanswered acquisition may still have taken effect. Never clear the lease by hand.
+
+The operator command `node commands/sampling-status.mjs "$TASK"` allows 3 s to connect, 3 s per statement on the server and 3.25 s per statement on the client. A timeout exits 1 and names the connection, generation check, Watch history read or generation recheck on standard error. Treat the sampling state as unverified.
+
+The 15 s unresolved-write watchdog starts with the admission, retry or settlement phase, before PostgreSQL times an individual statement. A frozen server may never run its timer. A phase still unresolved at its deadline stops the writer. Do not replay a write after losing its COMMIT reply. For an uncertain model policy change, run `pools admin models --url <same-origin>` and check the private audit log before deciding whether to submit another change.
 
 ## Check with synthetic data
 

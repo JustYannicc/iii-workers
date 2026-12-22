@@ -5,7 +5,7 @@ import { request } from "node:http";
 import pathsNode from "node:path";
 import { Readable } from "node:stream";
 
-import { Data, Schema } from "effect";
+import { Data, Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
 
 export type { Route, Window } from "pool-routing";
@@ -90,6 +90,8 @@ const snapshot = Schema.Struct({
 export const SnapshotUnavailableError = Data.TaggedError(
   "SnapshotUnavailableError"
 );
+
+const fingerprint = /^[a-f0-9]{64}$/u;
 
 interface Target {
   readonly account: string;
@@ -254,9 +256,10 @@ export const proxyClient = (
     path: string,
     headers: Record<string, string>,
     body: string | Uint8Array,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    continuous?: () => boolean
   ) => {
-    if (fresh?.() === false) {
+    if (fresh?.() === false || continuous?.() === false) {
       throw blockedBeforeSend();
     }
     const { promise, resolve, reject } = Promise.withResolvers<Response>();
@@ -307,11 +310,11 @@ export const proxyClient = (
     req.setTimeout(150_000, () => {
       req.destroy(unavailable());
     });
-    if (fresh) {
+    if (fresh || continuous) {
       // Node can buffer end() until the Unix socket connects. Keep the
       // body out of that queue so a suspension can still prevent the send.
       const sendConnected = () => {
-        if (!fresh()) {
+        if (fresh?.() === false || continuous?.() === false) {
           reject(blockedBeforeSend());
           req.destroy();
           return;
@@ -522,9 +525,20 @@ export const proxyClient = (
       ticket: Target,
       path: string,
       body: Uint8Array,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      fallback?: Redacted.Redacted,
+      continuous?: () => boolean
     ) {
-      if (!paths.has(path)) {
+      const proof =
+        fallback === undefined ? undefined : Redacted.value(fallback);
+      if (
+        !paths.has(path) ||
+        (proof !== undefined &&
+          (!continuous ||
+            ticket.provider !== "claude" ||
+            proof.length !== 64 ||
+            !fingerprint.test(proof)))
+      ) {
         throw unavailable();
       }
       return await send(
@@ -533,9 +547,11 @@ export const proxyClient = (
           "x-pool-account": ticket.account,
           "x-pool-model": ticket.model,
           "x-pool-provider": ticket.provider,
+          ...(proof !== undefined && { "x-pool-claude-fallback": proof }),
         },
         body,
-        signal
+        signal,
+        continuous
       );
     },
   };

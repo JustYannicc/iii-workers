@@ -51,7 +51,11 @@ Run `pools undo codex`, `pools undo claude` or `pools undo t3` when removing or 
 - Only for clients without a helper, pipe `pools key --static --url <origin>` directly into a trusted secret importer. The key lasts at most 90 days. Pipe `pools rotate --static` the same way to revoke and replace all static keys for this session. Keep pipes out of command tracing, logs and files.
 - `pools logout` revokes the session and its keys before clearing the keychain. Logout leaves the profiles available for a later login to the same origin.
 
-A server error or a lost response can leave a credential change unconfirmed. Stop any automatic helper invocations and ask an administrator to check credential metadata and the audit log before trying again. If an issued key was lost, have it revoked. The CLI never repeats an unconfirmed write. A confirmed logout followed by a local keychain error is safe to repeat after unlocking the keychain.
+The CLI reports which operation was refused when it receives the exact refusal for that request. A device sign-in refusal means this attempt issued no session. The code may already be spent. Never reuse it. The CLI polls again only when Access says to wait or slow down, or when the Gateway rate limits a poll and the CLI adds five seconds to the polling interval.
+
+A server error, including HTTP 503, a lost response or an unexpected reply can leave a credential change unconfirmed. Stop automatic helper invocations and ask an administrator to check the private audit log before trying again. For a key, check credential metadata too and have any lost key revoked. The key list does not show sign-in sessions. The CLI never repeats an unconfirmed write.
+
+Logout clears the local entry only after confirmation from the gateway. A refusal tells you what this attempt did. It says nothing about whether the session was already expired or revoked. A confirmed logout followed by a local keychain error is safe to repeat after unlocking the keychain.
 
 ### Match a key for revocation
 
@@ -69,11 +73,13 @@ pools admin rebaseline-enrollment /absolute/path/to/verified/release --url https
 
 Use the verified release directory. The CLI checks its owner, permissions, paths and manifest shape. Verify the archive digest independently before unpacking. Keep the directory and its `commands` directory owner controlled, mode 0700, and free of symbolic links. Run the command on one host that can open a browser for administrator sign-in and can read the private Access configuration file and its database login. Set `ACCESS_CONFIG_FILE` and `POOL_NAME` in that invocation's environment. Keep Access running with its active lease. The setup command takes the directory lock used by membership revisions. If this host cannot open a browser, this CLI has no remote or device administrator sign-in flow. Use another trusted operator host with a browser. Do not copy the administrator session between hosts.
 
-This command writes an audit record and starts a new enrollment period. Only full local days starting at or after the cutoff can show figures. The partial day and all earlier days have no data. Do not repeat it after an unknown result until an administrator checks the Access audit.
+On success, this command writes an audit record and starts a new enrollment period. Only full local days starting at or after the cutoff can show figures. The partial day and all earlier days have no data.
 
-Each command opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Use the same origin for every step. If you set `--url`, repeat it for recovery reads and changes, even if you also have a saved login. Check the origin before approving anything. Never approve a sign-in you did not start or share the callback address. Whoever started the sign-in could use that address to finish it. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
+`Enrollment rebaseline refused.` means this attempt left the baseline unchanged. Access may still have recorded a refusal. A timeout or an unexpected setup reply leaves the outcome unknown. Check the Access audit and usage history before trying again. A logout failure is reported separately. Never repeat the command to log out.
 
-Access needs an authorization endpoint and a public client that accepts `http://127.0.0.1/callback` on a dynamically assigned port with PKCE S256. Use the browser on the machine running the CLI. The CLI listens on IPv4 loopback, validates the returned state and sends the code and verifier to Access once. It holds the administrator session in memory for one command and requests logout even on failure. Your saved member session and its keys stay in place. If logout is unconfirmed, check the audit log. The administrator session expires after 15 minutes.
+`pools admin status`, `pools admin models set`, `pools admin revoke` and `pools admin disconnect` work without a terminal. Each command still opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Use the same origin for every step. If you set `--url`, repeat it for recovery reads and changes, even if you also have a saved login. Check the origin before approving anything. Never approve a sign-in you did not start or share the callback address. Whoever started the sign-in could use that address to finish it. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
+
+Access needs an authorization endpoint and a public client that accepts `http://127.0.0.1/callback` on a dynamically assigned port with PKCE S256. Use the browser on the machine running the CLI. The CLI listens on IPv4 loopback, validates the returned state and sends the code and verifier to Access once. Never resubmit the code, even if no session was issued. The CLI holds the administrator session in memory for one command and requests logout even on failure. Your saved member session and its keys stay in place. If administrator logout is refused or unconfirmed, check the private audit log. Keep the command's own result and do not repeat it to log out. The administrator session expires after 15 minutes.
 
 ### Connect or check one account
 
@@ -83,20 +89,32 @@ Browser launch supports macOS or Linux with Python 3 and PyGObject. The CLI rese
 
 If sign-in is blocked or the result is unconfirmed, run `pools admin status <account> --url <same-origin>` before doing anything else. This reads the current slot state. It cannot confirm which attempt succeeded. Never resubmit a callback.
 
+If no link came back, Proxy may already have started sign-in. Each new command uses a fresh administrator session and cannot finish the previous session's sign-in. Wait up to five minutes for the pending sign-in to expire before starting again.
+
 - `pending` — Wait for completion or expiry and check again.
 - `uncertain` — Stop and reconcile the journal with the private audit log.
 - `connected` — Status can't tell which provider account is connected. An older credential may still be active. If you tried to switch accounts, confirm with the account owner or start a new sign-in on the same gateway and check the identity on the provider's consent page.
 - `disconnected` — Start a fresh sign-in on the same gateway.
 
+### Disconnect one account
+
+Run `pools admin disconnect <account> --url <same-origin>`. A confirmed disconnect stops routing and clears the stored credential. Revoke access at the provider separately.
+
+The HTTPS entry point must pass the writer's replies through unchanged and must never generate managed error replies itself. The CLI reports no change only for an exact refusal before this attempt could stop routing. An earlier disconnect may still be in effect.
+
+If the CLI says `Disconnect unconfirmed`, run `pools admin status <account> --url <same-origin>`. Check `pool_account_audit` for the slot's `account.retire` state and `pool_admin_audit` for `accounts.disconnect`. A missing administrator audit row cannot rule out a change. If routing stopped but the clear is unconfirmed, the clear may already have succeeded. Repeating the same disconnect is safe before any new sign-in. Wait for status to confirm disconnection by an administrator before signing in again.
+
 ### Revoke one key
 
-Administrators can revoke a member's key across teams in the directory. Run `pools admin keys` in a private terminal. It lists active key references, their kinds and expiry times in UTC. It cannot identify an owner. Obtain the entire UUID and key kind from a trusted source. Pages can shift, so list again before deciding.
+Administrators can revoke a member's key across teams in the directory. Run `pools admin keys` in a private terminal. If stderr is not connected to an interactive terminal, the command refuses before sign-in. It lists active key references, their kinds and expiry times in UTC. It cannot identify an owner. Obtain the entire UUID and key kind from a trusted source. Pages can shift, so list again before deciding.
 
 Run `pools admin revoke <uuid>` only after an exact match. Supply the reference alone. Other keys and the member's session remain active. If the outcome is unknown, run `pools admin keys --url <same-origin>` and check the private audit log before any further action. A missing key may have expired or already been revoked.
 
+For key revocation and model changes, only the writer's exact `503 {"error":"managed_unavailable"}` reply confirms refusal on HTTP 503. Treat a generic 503 as unconfirmed and check the result before trying again.
+
 ### Change model policy
 
-Run `pools admin models` to read the policy revision and the enabled state of each provider and model visible to you. Use those exact names and the revision you reviewed. Quote each name for your shell. For names starting with a dash, put `--revision <n> --` before the two names.
+Run `pools admin models` to read the policy revision and the enabled state of each provider and model visible to you. If stderr is not connected to an interactive terminal, the command refuses before sign-in. Use those exact names and the revision you reviewed. Quote each name for your shell. For names starting with a dash, put `--revision <n> --` before the two names.
 
 ```sh
 pools admin models set <provider> <model> <enable|disable> --revision <n>

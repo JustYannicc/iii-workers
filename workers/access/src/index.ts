@@ -5,6 +5,7 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { EvlogLogger, implement, layer, runMain, serve } from "iii-effect";
 import { lookup } from "iii-effect-adapters/generation";
+import { postgresTransport } from "iii-effect-adapters/postgres-transport";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import manifest from "../package.json" with { type: "json" };
@@ -75,7 +76,9 @@ const startup = Effect.gen(function* start() {
   }
   const { settings, owner, pool } = config;
   const driver = PgClient.layer({
-    url: Redacted.make(settings.databaseUrl),
+    ...postgresTransport(Redacted.make(settings.databaseUrl), 11_000),
+    acquireTimeout: "5 seconds",
+    idleTimeout: "10 seconds",
     connectTimeout: "5 seconds",
     startupParameters: {
       statement_timeout: "5000",

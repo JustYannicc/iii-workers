@@ -2,6 +2,8 @@
 // counts and next reset; health incidents in fixed words, without times. No capacity figure
 // reaches the panel, whatever the view carries: the model below has no field for one, so no slot,
 // placeholder or age can tell a viewer such a number exists.
+import { healthLevel } from "health-contract/view";
+
 import type {
   IncidentView,
   ProviderView,
@@ -12,10 +14,19 @@ import { plural, providerName, whenText } from "../format.ts";
 import { readerFormat } from "../pool/moments.ts";
 import type { DisplayFormat } from "../pool/moments.ts";
 
-const LEVELS: Readonly<
-  Record<ProviderView["level"], { readonly label: string; readonly tone: Tone }>
-> = {
+interface LevelWords {
+  readonly label: string;
+  readonly tone: Tone;
+  readonly detail?: string;
+}
+
+const LEVELS: Readonly<Record<ProviderView["level"], LevelWords>> = {
   exhausted: { label: "Exhausted", tone: "warn" },
+  limited: {
+    label: "Limited",
+    tone: "warn",
+    detail: "Some Claude models may still work as a last resort.",
+  },
   ok: { label: "Available", tone: "ok" },
   tight: { label: "Tight", tone: "warn" },
   unknown: { label: "Unknown", tone: "muted" },
@@ -28,7 +39,7 @@ const INCIDENTS: Readonly<Record<IncidentView["kind"], string>> = {
 };
 
 /** The availability level, the one capacity signal the panel shows. */
-export const levelOf = (level: ProviderView["level"]) => LEVELS[level];
+export const levelOf = (level: string) => LEVELS[healthLevel(level)];
 
 /** What the panel may read of a provider: no exact capacity figure is among it. */
 export type ShownProvider = Pick<
@@ -53,7 +64,7 @@ export const accountsText = ({
 
 export interface ProviderLines {
   readonly name: string;
-  readonly level: { readonly label: string; readonly tone: Tone };
+  readonly level: LevelWords;
   readonly accounts: string;
   /** Null when the source publishes no reset: windows that start on first use have none. */
   readonly nextReset: string | null;

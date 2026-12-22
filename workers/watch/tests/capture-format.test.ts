@@ -16,6 +16,7 @@ import {
   modelLimit,
 } from "../src/capture-layout.ts";
 import { RecordedMinute } from "../src/contracts.ts";
+import { forecastTier, forecastWindows } from "../src/forecast-size.ts";
 import { aggregateHistory } from "../src/history.ts";
 import { ranks, replayPosition } from "../src/reading-order.ts";
 import { makeReplay } from "../src/replay.ts";
@@ -77,6 +78,28 @@ const multi = (accounts: number, models: number) => ({
       route(`slot-${i}`, `model-${j}`, minute)
     )
   ).flat(),
+});
+
+test("legacy and compact captures give the same addition limit across model routes", () => {
+  for (const [accounts, expected] of [
+    [8, 20],
+    [14, 8],
+    [16, undefined],
+  ] as const) {
+    const legacy = multi(accounts, 2);
+    for (const sample of [legacy, reopen(legacy)]) {
+      assert.equal(forecastWindows(sample), accounts * 6);
+      assert.equal(forecastTier(forecastWindows(sample))?.cumulative, expected);
+    }
+  }
+  const legacy = multi(10, 2);
+  assert.equal(planningWarning(legacy), "windows");
+  assert.equal(planningWarning(reopen(legacy)), null);
+  const changed = legacy.routes[1]?.windows[0];
+  assert.ok(changed);
+  changed.remaining -= 1;
+  assert.equal(forecastWindows(legacy), 61);
+  assert.equal(forecastWindows(reopen(legacy)), 61);
 });
 
 test("four and eight models share observations, never their tie order or counter identity", () => {
@@ -185,6 +208,41 @@ test("subsets, conflicts, shared quotas and stale observations agree with expand
       aggregateHistory({ ...options, readings: [sample] })
     );
   }
+});
+
+test("compact rows reject extra timestamp fields, invalid times and non-numeric balances", () => {
+  const raw = decodeCapture(encodeCapture(multi(1, 1)));
+  assert.ok("v" in raw);
+  const decode = (
+    changes: { routes: readonly unknown[] } | { values: unknown }
+  ) =>
+    decodeCapture(JSON.stringify({ ...raw, ...changes }), {
+      onExcessProperty: "error",
+    });
+  for (const stamp of [
+    null,
+    {},
+    [],
+    { observedAt: 1, extra: true },
+    { observedAt: "1" },
+    { observedAt: -1 },
+    { observedAt: 1.5 },
+    { observedAt: Number.MAX_SAFE_INTEGER + 1 },
+  ]) {
+    assert.throws(() => decode({ routes: [...raw.routes, stamp] }));
+  }
+  for (const values of [null, {}, [1, null], [1, "2"]]) {
+    assert.throws(() => decode({ values }));
+  }
+  assert.throws(() =>
+    decodeCapture(
+      JSON.stringify({ ...raw, values: ["overflow"] }).replace(
+        '"overflow"',
+        "1e400"
+      ),
+      { onExcessProperty: "error" }
+    )
+  );
 });
 
 test("the bounds reject extra models and bytes without truncation and the counter name is closed", () => {
@@ -303,5 +361,31 @@ test("replay keeps the nine versus ten account counterexamples at every reserve"
         count === 9 ? 10 : withTenth
       );
     }
+  }
+});
+
+test("the last forecast tier is separate from the account and window storage limits", () => {
+  for (const accounts of [40, 41]) {
+    const row = multi(accounts, 1);
+    for (const item of row.routes) {
+      item.windows.length = 1;
+    }
+    assert.equal(
+      planningWarning(reopen(row)),
+      accounts === 40 ? null : "accounts"
+    );
+  }
+  for (const count of [94, 95, 108, 109]) {
+    const row = multi(Math.ceil(count / 6), 2);
+    for (const item of row.routes.slice(-2)) {
+      item.windows.length = count % 6 || 6;
+    }
+    const capture = reopen(row);
+    assert.equal(forecastWindows(capture), count);
+    assert.equal(
+      forecastTier(forecastWindows(capture))?.cumulative,
+      count > 94 ? undefined : 8
+    );
+    assert.equal(planningWarning(capture), count > 108 ? "windows" : null);
   }
 });

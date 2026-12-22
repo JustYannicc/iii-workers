@@ -24,6 +24,7 @@ export const isAccessOutcomeUnknown = <E>(
   failure.reason === "outcome_unknown";
 
 interface Operation {
+  readonly onUnsent?: (() => void) | undefined;
   readonly fresh?: (() => boolean) | undefined;
   readonly method: "GET" | "POST";
   readonly path: string;
@@ -77,9 +78,11 @@ const read = async (reply: IncomingMessage, probe: boolean) => {
   if (!reply.complete) {
     throw unavailable();
   }
-  const body = new TextDecoder("utf-8", { fatal: true }).decode(
-    Buffer.concat(chunks)
-  );
+  // Preserve a leading byte order mark in error replies for exact matching.
+  const body = new TextDecoder("utf-8", {
+    fatal: true,
+    ignoreBOM: status >= 400,
+  }).decode(Buffer.concat(chunks));
   return { body, status };
 };
 
@@ -107,6 +110,7 @@ export const transport = async (
   const start = performance.now();
   const channel = connection(port);
   let sent = false;
+  let pending: ReturnType<typeof request> | undefined;
   try {
     const abort = deadline(5000, signal);
     const probe = deadline(1000, abort);
@@ -149,6 +153,7 @@ export const transport = async (
       method: operation.method,
       signal: abort,
     });
+    pending = req;
     req.once("socket", (socket) => {
       if (
         operation.fresh?.() === false ||
@@ -182,6 +187,11 @@ export const transport = async (
       },
     });
   } catch {
+    // An in-flight request waiting for its socket is not proof. Either the
+    // probe failed or the request was destroyed before req.end was attempted.
+    if (!sent && (!pending || pending.destroyed)) {
+      operation?.onUnsent?.();
+    }
     throw new AccessExchangeError(
       sent && operation?.method === "POST" ? "outcome_unknown" : "unavailable"
     );

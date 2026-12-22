@@ -8,8 +8,10 @@ import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
 import { initialize as initializeLedger } from "ledger/ingest";
 import { afterAll, onTestFinished, test } from "vitest";
 
-import { initializeHistory } from "../src/aliases.ts";
+import { aliases, initializeHistory } from "../src/aliases.ts";
+import { encodeCapture } from "../src/capture-layout.ts";
 import { capture, captureUnavailable, readings } from "../src/collector.ts";
+import { readForecastTier } from "../src/forecast-size.ts";
 import { setup } from "../src/monitor.ts";
 import {
   plan,
@@ -17,6 +19,8 @@ import {
   readProject,
   readStatus,
 } from "../src/queries.ts";
+import { ranks } from "../src/reading-order.ts";
+import { route } from "./claude-data.ts";
 import {
   at,
   captureMinute,
@@ -143,6 +147,21 @@ test("admin status, page input and stored history keep the failed minute", async
   await check(75_000);
   const now = at(0) + 75_000;
   const admin = await run(timed(now, readStatus()));
+  const planning = {
+    expiresAt: now + 60_000,
+    timing: "size",
+    storage: false,
+  } as const;
+  assert.equal(admin.planning, undefined);
+  assert.deepEqual(
+    await run(
+      timed(
+        now,
+        readStatus(() => planning)
+      )
+    ),
+    { ...admin, planning }
+  );
   assert.equal(admin.asOf, at(1));
   assert.deepEqual(admin.providers, []);
   const page = await run(timed(now, readPageStatus()));
@@ -175,17 +194,63 @@ test("an explicitly empty inventory is never a failed read or a measured success
   });
 });
 
+const planningTables = Effect.gen(function* planningTables() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* initializeLedger;
+  yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
+  yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
+  yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
+});
+
+const recordInventory = (time: number, count: number) =>
+  Effect.gen(function* record() {
+    const sql = yield* SqlClient.SqlClient;
+    const names = yield* aliases;
+    const routes = Array.from({ length: Math.ceil(count / 6) }, (_, i) =>
+      route(
+        time,
+        Array.from({ length: Math.min(6, count - i * 6) }, () => 0),
+        `account-${i}`,
+        "opus",
+        at(0)
+      )
+    );
+    const payload = encodeCapture({ at: time, regular: true, routes });
+    const proof = names.order.seal(time, payload, ranks(routes));
+    yield* sql`INSERT INTO watch_readings(at_ms,payload,proof) VALUES (${time},${payload},${proof})`;
+  });
+
+test("a 68-window admission cannot project against a new 94-window snapshot", async () => {
+  const { check, run } = await fixture();
+  await run(planningTables);
+  await run(recordInventory(at(0), 68));
+  // The first monitor tick persists the policy used by page reads.
+  await check(15_000);
+  const admittedAt = at(0) + 15_000;
+  const tier = await run(timed(admittedAt, readForecastTier));
+  const admittedThrough = tier?.windows;
+  assert.equal(admittedThrough, 68);
+  const original = await run(
+    timed(admittedAt, readProject({ teamSizes: [50], admittedThrough }))
+  );
+  assert.equal(original.asOf, at(0));
+  await run(recordInventory(at(1), 94));
+  const latest = await run(timed(at(1), readForecastTier));
+  const current = latest?.windows;
+  assert.equal(current, 94);
+  const failure = await run(
+    timed(at(1), Effect.flip(readProject({ teamSizes: [50], admittedThrough })))
+  );
+  assert.equal(failure._tag, "WatchUnavailable");
+  const valid = await run(
+    timed(at(1), readProject({ teamSizes: [35], admittedThrough: current }))
+  );
+  assert.equal(valid.asOf, at(1));
+});
+
 test("budget and reserve use the same capture as a delayed check, while the public projection keeps the failure", async () => {
   const { good, fail, check, run } = await fixture();
-  await run(
-    Effect.gen(function* planningTables() {
-      const sql = yield* SqlClient.SqlClient;
-      yield* initializeLedger;
-      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
-      yield* sql`CREATE TABLE access_enrollment(team TEXT, at_ms BIGINT, enrolled INTEGER)`;
-      yield* sql`INSERT INTO access_enrollment VALUES ('example', 0, 4)`;
-    })
-  );
+  await run(planningTables);
   await good(0);
   await fail(1);
   await check(75_000);

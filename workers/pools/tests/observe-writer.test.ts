@@ -13,18 +13,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Schema } from "effect";
-import { beforeAll, test } from "vitest";
+import { beforeAll, describe, test } from "vitest";
 
 import { readSupervision } from "../src/observe-writer.ts";
 
 const runSequence = 12;
 const launchOrdinal = 4;
 
-const actions = ["fault", "SIGTERM", "SIGINT"];
-const results = new Map<
-  string,
-  { raw: string; status: number | null; owner: string; dir: string }
->();
+const actions = [
+  ["fault", 81, "admission_deadline", false],
+  ["watchdog", 81, "admission_deadline", false],
+  ["fault-then-stop", 81, "admission_deadline", true],
+  ["stop-then-fault", 81, "settlement_deadline", true],
+  ["SIGTERM", 0, null, true],
+  ["SIGINT", 0, null, true],
+] as const;
+
 const decode = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -36,13 +40,20 @@ const decode = Schema.decodeUnknownSync(
     })
   )
 );
-beforeAll(() => {
-  for (const action of actions) {
-    const dir = mkdtempSync(path.join(tmpdir(), "writer-exit-"));
+
+// Each child has its own startup and shutdown budget. The watchdog case
+// alone spends five seconds waiting for the real fault timer.
+describe.each(actions)("%s", (action, status, fault, stopRequested) => {
+  let raw: string;
+  let owner: string;
+  let dir: string;
+  let exit: number | null;
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "writer-exit-"));
     try {
       const input = path.join(dir, "supervision.json");
       const output = path.join(dir, "operator.json");
-      const owner = randomUUID();
+      owner = randomUUID();
       writeFileSync(
         input,
         JSON.stringify({
@@ -62,24 +73,15 @@ beforeAll(() => {
           timeout: 10_000,
         }
       );
-      results.set(action, {
-        status: result.status,
-        raw: readFileSync(output, "utf-8"),
-        owner,
-        dir,
-      });
+      exit = result.status;
+      raw = readFileSync(output, "utf-8");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }
-});
-test.each(actions)(
-  "the last snapshot survives prompt %s teardown with output discarded",
-  (action) => {
-    const result = results.get(action);
-    assert.ok(result);
-    const { raw, owner, dir } = result;
-    assert.equal(result.status, action === "fault" ? 1 : 0);
+  });
+
+  test("the last snapshot survives teardown with output discarded", () => {
+    assert.equal(exit, status);
     assert.ok(!raw.includes(owner));
     assert.ok(!raw.includes(dir));
     assert.ok(!raw.includes("previous"));
@@ -87,14 +89,10 @@ test.each(actions)(
     assert.equal(snapshot.runSequence, runSequence);
     assert.equal(snapshot.launchOrdinal, launchOrdinal);
     assert.equal(snapshot.generation, 7);
-    assert.equal(snapshot.stopRequested, action !== "fault");
-    if (action === "fault") {
-      assert.equal(snapshot.firstFault?.code, "settlement_failed");
-    } else {
-      assert.equal(snapshot.firstFault, null);
-    }
-  }
-);
+    assert.equal(snapshot.stopRequested, stopRequested);
+    assert.equal(snapshot.firstFault?.code ?? null, fault);
+  });
+});
 
 test("only a private supervision file supplies the two counters", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "writer-supervision-"));

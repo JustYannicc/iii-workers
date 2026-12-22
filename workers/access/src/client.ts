@@ -294,7 +294,7 @@ export const boundAccessClient = (
     });
   };
   const verifier =
-    (route: Purpose | "tools/consume") =>
+    (route: Purpose | "tools/consume", onUnsent?: () => void) =>
     async (key: string, signal?: AbortSignal): Promise<Principal> => {
       if (!Schema.is(Schema.String)(key) || !validKey.test(key)) {
         throw new AccessVerificationError("denied");
@@ -305,6 +305,7 @@ export const boundAccessClient = (
           fresh,
           method: "POST",
           path: `/internal/${route}`,
+          onUnsent,
           key,
           body: undefined,
         });
@@ -333,6 +334,10 @@ export const boundAccessClient = (
     // Verification alone does not authorize accepting a batch.
     verifyTools: verifier("tools"),
     // Never retry or fall back to verifyTools, including after an interrupted reply.
-    consumeTools: verifier("tools/consume"),
+    consumeTools: async (
+      key: string,
+      signal?: AbortSignal,
+      onUnsent?: () => void
+    ) => await verifier("tools/consume", onUnsent)(key, signal),
   };
 };

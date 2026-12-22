@@ -49,21 +49,33 @@ func (a *slot) remember(r reading) {
 	a.rememberDuring(r, nil, a.beginObservation())
 }
 
+type observationOrder struct{ active, snapshot uint64 }
+
 // Provider reads may overlap during a refused drain. A response can
 // publish until a later-started read publishes, regardless of which of
 // the two was detached or whether they finish in the same millisecond.
-func (a *slot) beginObservation() uint64 {
+func (a *slot) beginObservation() observationOrder {
 	g := &a.gate
-	if g.observer == nil {
-		return 0
+	if g.observer == nil && a.quota == nil {
+		return observationOrder{}
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.observer.started++
-	return g.observer.started
+	return a.beginLocked()
 }
 
-func (a *slot) rememberDuring(r reading, owner *rotation, order uint64) {
+// Call with gate.mu held so a detached read gets its order before the
+// rotation can leave and a new sign-in or disconnect can supersede it.
+func (a *slot) beginLocked() observationOrder {
+	order := observationOrder{active: a.quota.begin()}
+	if o := a.gate.observer; o != nil {
+		o.started++
+		order.snapshot = o.started
+	}
+	return order
+}
+
+func (a *slot) rememberDuring(r reading, owner *rotation, order observationOrder) {
 	g := &a.gate
 	if g.observer == nil {
 		return
@@ -73,7 +85,7 @@ func (a *slot) rememberDuring(r reading, owner *rotation, order uint64) {
 	// A side read may outlive the rotation or return after a newer
 	// observation under the same gate, including a provider rejection.
 	if !r.paused && !g.observer.invalidated && (owner == nil || g.view == owner) {
-		if g.observer.record(r, order) && r.Healthy {
+		if g.observer.record(r, order.snapshot) && r.Healthy {
 			g.observer.activeAt = r.ObservedAt
 		}
 	}
@@ -236,6 +248,9 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 		g.mu.Unlock()
 		return
 	}
+	// A late response can report exhaustion even if a newer active
+	// probe wins publication. The observer can only revoke fallback.
+	g.fallbackStale = true
 	o.next = now.Add(time.Minute)
 	o.started++
 	order := o.started

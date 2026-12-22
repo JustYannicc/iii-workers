@@ -1,19 +1,13 @@
 import { Schema } from "effect";
 
-import {
-  NoticeError,
-  bounded,
-  malformed,
-  request,
-  routeUnavailable,
-} from "./access.ts";
-import type { Runtime } from "./access.ts";
+import { NoticeError, bounded, malformed, routeUnavailable } from "./access.ts";
+import { credentialWrite, uncertain } from "./credential-reply.ts";
+import { managedBytes, request } from "./gateway-http.ts";
+import type { Runtime } from "./gateway-http.ts";
 import type { RebaselineCommand } from "./rebaseline.ts";
 
 const routes = {
   start: ["/access/v1/admin/start", 10_000],
-  complete: ["/access/v1/admin/complete", 10_000],
-  logout: ["/access/v1/logout", 10_000],
   keys: ["/access/v1/keys/list", 10_000],
   revoke: ["/access/v1/keys/revoke", 10_000],
   policy: ["/pool/v1/models/policy", 15_000],
@@ -23,7 +17,7 @@ const routes = {
   connect: ["/pool/v1/sign-in/start", 30_000],
   finish: ["/pool/v1/sign-in/complete", 30_000],
 } as const;
-type Route = keyof typeof routes;
+type Route = keyof typeof routes | "complete" | "logout";
 export interface AdminSession {
   readonly expiresAt: number;
   readonly post: (
@@ -34,18 +28,21 @@ export interface AdminSession {
   readonly rebaselineEnrollment: (command: RebaselineCommand) => void;
 }
 export const unconfirmed = (route: Route) => {
+  if (route === "complete") {
+    return uncertain(route);
+  }
   const messages: Partial<Record<Route, string>> = {
     status:
       "Could not check connectivity right now. Retry pools admin status <account> --url <same-origin> later. Do not repeat the sign-in.",
     disconnect:
-      "Disconnect unconfirmed. Running the same pools admin disconnect <account> --url <same-origin> again is safe: it finishes or confirms this one. Do not sign the account in again until pools admin status <account> --url <same-origin> says it was disconnected by an administrator.",
+      "Disconnect unconfirmed. Run pools admin status <account> --url <same-origin>. Check pool_account_audit and pool_admin_audit. Repeating the same disconnect is safe before any new sign-in. Do not sign in again until status says the account was disconnected by an administrator.",
     revoke:
       "Key revocation unconfirmed. Check pools admin keys --url <same-origin> and the private audit log before deciding whether to try again.",
     set: "Policy change unconfirmed. Read pools admin models --url <same-origin> and check the private audit log before deciding whether to try again.",
+    connect:
+      "Account sign-in may have started. No link was returned. Run pools admin status <account> --url <same-origin>. Wait up to five minutes for the pending sign-in to expire before starting again.",
     finish:
       "Account connection unconfirmed. Run pools admin status <account> --url <same-origin>. Compare the account slot with the private audit log before retrying. Never resubmit the callback.",
-    complete:
-      "Administrator sign-in unconfirmed. The code may have been used. Never resubmit it.",
   };
   return new NoticeError(
     messages[route] ??
@@ -59,13 +56,7 @@ const badRequest = (route: Route, code: string | undefined) => {
       "Model unavailable. Check the provider and model in pools admin models --url <same-origin>."
     );
   }
-  if (route === "complete" && code === "expired_token") {
-    return new NoticeError("Administrator sign-in expired. Start again.");
-  }
-  if (route === "complete" && code === "access_denied") {
-    return new NoticeError("Administrator access denied.");
-  }
-  if (route === "status" || route === "disconnect") {
+  if (route === "status") {
     return new NoticeError("Unknown account slot.");
   }
   return new NoticeError("Invalid administrator request (HTTP 400).");
@@ -74,7 +65,7 @@ const missing = (route: Route, code: string | undefined) => {
   if (route === "revoke" && code === "key_missing") {
     return new NoticeError("Key not found or already revoked.");
   }
-  if (route === "start" || route === "complete") {
+  if (route === "start") {
     return new NoticeError(
       "Administrator sign-in route unavailable (HTTP 404). Check the origin and Access configuration."
     );
@@ -84,11 +75,6 @@ const missing = (route: Route, code: string | undefined) => {
 const unavailable = (route: Route, code: string | undefined) => {
   if (route === "status") {
     return unconfirmed(route);
-  }
-  if (route === "disconnect") {
-    return new NoticeError(
-      "Disconnect not started. No change was made. Start a new command later."
-    );
   }
   if (route === "set") {
     return code === "managed_unavailable"
@@ -113,18 +99,44 @@ const conflict = (route: Route) => {
       "Sign-in blocked (HTTP 409). Check the account slot with pools admin status <account> --url <same-origin> and the private audit log before starting a new sign-in."
     );
   }
-  if (route === "disconnect") {
-    return new NoticeError(
-      "Disconnect blocked. No change was made. Check pools admin status <account> --url <same-origin> and any open grant, then try again later."
-    );
-  }
   return new NoticeError("Administrator request failed (HTTP 409).");
 };
+
+const commonRefusals = [
+  [400, "invalid_request"],
+  [401, "access_denied"],
+  [403, "access_denied"],
+  [413, "request_too_large"],
+  [429, "rate_limited"],
+] as const;
+
+const writeRefusals = {
+  // Only these refusals precede the hold. A 503 can also follow a lost result.
+  disconnect: [...commonRefusals, [409, "blocked"]],
+  set: [
+    ...commonRefusals,
+    [400, "model_unavailable"],
+    [409, "conflict"],
+    [503, "managed_unavailable"],
+  ],
+  revoke: [
+    ...commonRefusals,
+    [404, "key_missing"],
+    [503, "managed_unavailable"],
+  ],
+} as const;
 
 const failure = (route: Route, status: number, body: Schema.Json) => {
   const code = Schema.is(Schema.Struct({ error: Schema.String }))(body)
     ? body.error
     : undefined;
+  if (route === "disconnect") {
+    const reason =
+      code === "blocked"
+        ? "Disconnect blocked. Check pools admin status <account> --url <same-origin> and any open grant."
+        : `Disconnect refused (HTTP ${status}).`;
+    return new NoticeError(`${reason} No change was made by this attempt.`);
+  }
   if (status === 400) {
     return badRequest(route, code);
   }
@@ -156,6 +168,37 @@ const failure = (route: Route, status: number, body: Schema.Json) => {
   return new NoticeError(`Administrator request failed (HTTP ${status}).`);
 };
 
+const confirmedWrite = (
+  route: keyof typeof writeRefusals,
+  bytes: Buffer,
+  input: Schema.Json
+): Schema.Json => {
+  if (route === "disconnect") {
+    for (const state of ["disconnected", "disconnecting"]) {
+      if (bytes.equals(Buffer.from(JSON.stringify({ state })))) {
+        return { state };
+      }
+    }
+  }
+  if (route === "revoke" && bytes.equals(Buffer.from('{"revoked":true}'))) {
+    return { revoked: true };
+  }
+  if (
+    route === "set" &&
+    Schema.is(Schema.Struct({ revision: Schema.Int }))(input)
+  ) {
+    for (const revision of [input.revision, input.revision + 1]) {
+      if (
+        Number.isSafeInteger(revision) &&
+        bytes.equals(Buffer.from(JSON.stringify({ revision })))
+      ) {
+        return { revision };
+      }
+    }
+  }
+  throw unconfirmed(route);
+};
+
 export const adminPost = async (
   rt: Runtime,
   origin: string,
@@ -166,6 +209,9 @@ export const adminPost = async (
   if (Buffer.byteLength(JSON.stringify(body)) > 4096) {
     throw new NoticeError("Administrator request exceeds 4 KiB.");
   }
+  if (route === "complete" || route === "logout") {
+    return await credentialWrite(rt, origin, route, body, session);
+  }
   const [path, timeout] = routes[route];
   const response = await request(
     rt,
@@ -173,11 +219,27 @@ export const adminPost = async (
     path,
     body,
     session,
-    timeout
+    AbortSignal.timeout(timeout)
   ).catch(() => {
     throw unconfirmed(route);
   });
   const limit = route === "policy" ? 65_536 : 16_384;
+  if (route === "disconnect" || route === "set" || route === "revoke") {
+    const bytes = await managedBytes(response, limit).catch(() => {
+      throw unconfirmed(route);
+    });
+    if (response.status === 200) {
+      return confirmedWrite(route, bytes, body);
+    }
+    const refusal = writeRefusals[route].find(
+      ([status, error]) =>
+        status === response.status &&
+        bytes.equals(Buffer.from(JSON.stringify({ error })))
+    );
+    throw refusal
+      ? failure(route, response.status, { error: refusal[1] })
+      : unconfirmed(route);
+  }
   if (response.status !== 200) {
     const data = await bounded(response, limit).catch(() => null);
     throw failure(route, response.status, data);

@@ -2,14 +2,11 @@ import { Effect, Exit, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { check } from "iii-effect-adapters/generation";
 
+import type { HealthSample } from "./alarms.ts";
 import { heartbeat } from "./alarms.ts";
 import { deliveryFailed } from "./dispatch.ts";
 import type { Monitor } from "./monitor.ts";
-
-interface Sample {
-  readonly checkedAt: number;
-  readonly healthy: boolean;
-}
+import type { planningPressure } from "./planning-pressure.ts";
 
 const outstandingFailure = Effect.gen(function* deliveryAlarm() {
   const sql = yield* SqlClient.SqlClient;
@@ -18,7 +15,7 @@ const outstandingFailure = Effect.gen(function* deliveryAlarm() {
   return failed.length > 0;
 });
 
-const publish = (config: Monitor, sample: Sample) =>
+const publish = (config: Monitor, sample: HealthSample) =>
   Effect.gen(function* publishHealth() {
     yield* check(config.token);
     if (config.delivery && config.observe) {
@@ -33,22 +30,32 @@ const publish = (config: Monitor, sample: Sample) =>
 // Only the alarm evaluator owns the long-running work. Every fire still
 // samples capacity. Serialize file writes and never let an old completion
 // restore health or replace a newer sample after a skipped evaluation.
-export const monitorHealth = (config: Monitor) => {
+export const monitorHealth = (
+  config: Monitor,
+  pressure: ReturnType<typeof planningPressure>
+) => {
   const writes = Semaphore.makeUnsafe(1);
   let active = false;
   let skipped = false;
   let failures = 0;
-  let latest: Sample | undefined;
+  let latest: HealthSample | undefined;
   let publishedHealthy: boolean | undefined;
-  const send = (sample: Sample, healthy: boolean) =>
-    publish(config, { ...sample, healthy }).pipe(
+  const send = (sample: HealthSample, healthy: boolean) => {
+    const planningWarning = pressure.warning(sample.checkedAt);
+    return publish(config, {
+      ...sample,
+      healthy,
+      ...(planningWarning !== undefined && !sample.mode && { planningWarning }),
+    }).pipe(
       Effect.tap(() =>
         Effect.sync(() => {
           latest = sample;
           publishedHealthy = healthy;
+          pressure.published(sample.checkedAt);
         })
       )
     );
+  };
   const begin = () => {
     if (active) {
       skipped = true;
@@ -59,7 +66,7 @@ export const monitorHealth = (config: Monitor) => {
     skipped = false;
     return false;
   };
-  const report = (sample: Sample) =>
+  const report = (sample: HealthSample) =>
     writes.withPermit(
       Effect.suspend(() => {
         if (latest && latest.checkedAt > sample.checkedAt) {

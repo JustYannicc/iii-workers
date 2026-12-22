@@ -1,5 +1,8 @@
 """Run a verified managed release on a dedicated Linux ARM64 host."""
 import argparse
+from functools import partial
+import hashlib
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -8,11 +11,13 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tarfile
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from managed import launch
+from managed.trace_policy import InstalledPolicy, POLICY
 from managed.task_files import UID, bind, require
 from supervise import unique_fields
 
@@ -53,29 +58,43 @@ def engine_mounts(root, backend):
     return mounts
 
 
+class InvalidStart(ValueError):
+    pass
+
+
+@contextmanager
+def checking(code):
+    try:
+        yield
+    except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError, RecursionError):
+        raise InvalidStart(code) from None
+
+
 def base(images, backend, root, origin, limits):
-    url = urlsplit(origin)
-    require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
-    port = "" if url.port in (None, 443) else f":{url.port}"
-    require(origin == f"{url.scheme}://{url.hostname}{port}" and url.port != 0)
-    require(set(limits) == set(SERVICES))
-    services = {}
-    for name in SERVICES:
-        size = limits[name]
-        require(set(size) == {"cpus", "memoryMiB"}
-                and type(size["cpus"]) in (int, float) and 0.01 <= size["cpus"] <= 1024
-                and type(size["memoryMiB"]) is int and size["memoryMiB"] > 0)
-        service = {"init": True, "cpus": size["cpus"], "mem_limit": str(size["memoryMiB"]) + "m",
-                   "logging": {"driver": "none"}}
-        services[name] = service
-        if name == "pools":
-            # compose.yaml supplies the digest, identity and capabilities.
-            service["environment"] = {"POOL_SECRETS_BACKEND": backend, "POOL_CONSOLE_ORIGIN": origin}
-            continue
-        service.update(image=images[name], read_only=True, cap_drop=["ALL"],
-                       security_opt=["no-new-privileges:true"])
-        if name not in ("proxy", "gateway"):
-            service["user"] = "10001:10001"
+    with checking("origin_invalid"):
+        url = urlsplit(origin)
+        require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
+        port = "" if url.port in (None, 443) else f":{url.port}"
+        require(origin == f"{url.scheme}://{url.hostname}{port}" and url.port != 0)
+    with checking("limits_invalid"):
+        require(set(limits) == set(SERVICES))
+        services = {}
+        for name in SERVICES:
+            size = limits[name]
+            require(set(size) == {"cpus", "memoryMiB"}
+                    and type(size["cpus"]) in (int, float) and 0.01 <= size["cpus"] <= 1024
+                    and type(size["memoryMiB"]) is int and size["memoryMiB"] > 0)
+            service = {"init": True, "cpus": size["cpus"], "mem_limit": str(size["memoryMiB"]) + "m",
+                       "logging": {"driver": "none"}}
+            services[name] = service
+            if name == "pools":
+                # compose.yaml supplies the digest, identity and capabilities.
+                service["environment"] = {"POOL_SECRETS_BACKEND": backend, "POOL_CONSOLE_ORIGIN": origin}
+                continue
+            service.update(image=images[name], read_only=True, cap_drop=["ALL"],
+                           security_opt=["no-new-privileges:true"])
+            if name not in ("proxy", "gateway"):
+                service["user"] = "10001:10001"
     services["engine"].update(
         volumes=engine_mounts(root, backend),
         # Compose locks its cache and materializes the pinned executables in the project.
@@ -126,17 +145,45 @@ def draft_inventory(args, image):
     return 0
 
 
+def legacy_archive(path, checksum):
+    """Use only the manifest inside the independently verified predecessor archive."""
+    require(re.fullmatch("[0-9a-f]{64}", checksum))
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        require(stat.S_ISREG(os.fstat(source.fileno()).st_mode))
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+        require(digest.hexdigest() == checksum)
+        source.seek(0)
+        with tarfile.open(fileobj=source, mode="r:gz") as archive:
+            manifest, = [item for item in archive if item.name == "release.json"]
+            require(manifest.isfile() and 0 < manifest.size <= 65536)
+            previous = json.loads(archive.extractfile(manifest).read(), object_pairs_hook=unique_fields)
+    images = previous["images"]
+    require(type(images) is dict and set(images) == set(SERVICES)
+            and all(re.fullmatch(PIN, pin) for pin in images.values())
+            and re.fullmatch("[0-9a-f]{64}", previous["stage"]))
+    if "engineTracePolicy" in previous:
+        require(previous["engineTracePolicy"] == POLICY)
+        return False
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="action")
     commands.add_parser("pull")
-    start = commands.add_parser("start")
+    start = argparse.ArgumentParser(add_help=False)
     for key in ("engine", "limits", "task", "inputs"):
         start.add_argument("--" + key, type=Path, required=True)
     start.add_argument("--pool", required=True)
     start.add_argument("--origin", required=True)
     start.add_argument("--drain-ms", type=int, default=90000)
     launch.sampling_options(start)
+    commands.add_parser("start", parents=[start])
+    upgrade = commands.add_parser("upgrade", parents=[start])
+    upgrade.add_argument("--previous-archive", type=Path, required=True)
+    upgrade.add_argument("--previous-sha256", required=True)
     draft = commands.add_parser("draft-inventory")
     draft.add_argument("--project", required=True)
     draft.add_argument("--valid-from", type=int, required=True)
@@ -145,9 +192,10 @@ def main():
     destination.add_argument("--check", action="store_true", help="check the snapshot without writing a file")
     destination.add_argument("--output", type=Path)
     args = parser.parse_args()
-    manifest = read_json(HERE.parent / "release.json")
-    images = manifest["images"]
-    require(set(images) == set(SERVICES) and all(re.fullmatch(PIN, pin) for pin in images.values()))
+    with checking("release_invalid"):
+        manifest = read_json(HERE.parent / "release.json")
+        images = manifest["images"]
+        require(set(images) == set(SERVICES) and all(re.fullmatch(PIN, pin) for pin in images.values()))
     if args.action == "draft-inventory":
         try:
             return draft_inventory(args, images["pools"])
@@ -157,8 +205,21 @@ def main():
         for name in SERVICES:
             subprocess.run(["docker", "pull", "--platform", "linux/arm64", images[name]], check=True)
         return 0
-    require(subprocess.check_output(["node", "--version"]).strip() == b"v26.15.0")
-    plan = base(images, manifest["backend"], args.engine, args.origin, read_json(args.limits))
+    with checking("runtime_invalid"):
+        require(subprocess.check_output(["node", "--version"]).strip() == b"v26.15.0")
+    with checking("limits_invalid"):
+        limits = read_json(args.limits)
+    with checking("release_invalid"):
+        backend = manifest["backend"]
+        require(manifest["engineTracePolicy"] == POLICY)
+    previous = (partial(legacy_archive, args.previous_archive, args.previous_sha256)
+                if args.action == "upgrade" else None)
+    try:
+        plan = base(images, backend, args.engine, args.origin, limits)
+    except InvalidStart:
+        raise
+    except (OSError, ValueError):
+        raise InvalidStart("engine_layout_invalid") from None
     os.environ["POOLS_IMAGE"] = images["pools"]
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "base.json"
@@ -166,12 +227,15 @@ def main():
         return launch.main(["--base", str(path), "--inputs", str(args.inputs), "--task", str(args.task),
                             "--pool", args.pool, "--drain-ms", str(args.drain_ms),
                             *(["--snapshot-only"] if args.snapshot_only else []),
-                            *(["--sampling-inputs"] if args.sampling_inputs else [])])
+                            *(["--sampling-inputs"] if args.sampling_inputs else [])], backend=backend,
+                           trace_policy=InstalledPolicy(args.engine, previous))
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     try:
         sys.exit(main())
+    except InvalidStart as error:
+        sys.exit(f"Managed preflight refused: {error}")
     except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
         sys.exit("Check the release, local runtime, engine file owners and modes, origin and service limits.")

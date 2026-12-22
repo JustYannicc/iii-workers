@@ -277,14 +277,41 @@ def exercise(managed, digest):
         teardown(project, dc)
 
 
+def run_tests(python, flags, names):
+    for name in names:
+        print("Running", name, flush=True)
+        run(python, flags, "-m", "unittest", "discover", "-s", HERE.parents[1], "-p", name)
+
+
 def main():
     if not __debug__:
         raise SystemExit("run with assertions enabled")
-    for name in ("test_managed_supervision.py", "test_managed_launch.py", "test_managed_entry.py", "test_managed_task.py",
-                 "test_managed_apps.py", "test_managed_engine.py", "test_managed_commands.py",
-                 "test_managed_release.py", "test_managed_host_control.py", "test_managed_signals.py"):
-        run(sys.executable, "-IBS", "-m", "unittest", "discover", "-s", HERE.parents[1], "-p", name)
+    tests = ("test_managed_front_control.py", "test_managed_front_peer.py",
+             "test_managed_front_lifecycle.py", "test_managed_front_retire.py", "test_managed_front_dispatch.py",
+             "test_managed_front_process.py",
+             "test_managed_restart.py", "test_managed_restart_files.py",
+             "test_managed_restart_loop.py", "test_managed_restart_stop.py", "test_managed_membership.py",
+             "test_managed_terminal.py", "test_managed_supervision.py", "test_managed_launch.py", "test_managed_grace.py",
+             "test_managed_entry.py", "test_managed_task.py", "test_managed_apps.py", "test_managed_engine.py",
+             "test_managed_commands.py", "test_managed_front.py", "test_managed_release.py", "test_managed_host_control.py",
+             "test_managed_release_modes.py",
+             "test_managed_signals.py", "test_managed_trace_admission.py", "test_managed_trace_policy.py", "test_shutdown.py",
+             "test_managed_host_probes.py", "test_managed_host_signals.py", "test_managed_proxy_exit.py")
+    yaml_tests = ("test_assemble.py", "test_offline_stock.py", "test_runtime.py", "test_managed_layout.py")
+    # ci.yml runs the helper tests separately before preparing the engine.
+    listed = {*tests, *yaml_tests, "test_helper_faults.py"}
+    root = HERE.parents[1]
+    found = {path.relative_to(root).as_posix() for path in root.rglob("test_*.py")}
+    if found != listed:
+        raise AssertionError(f"Unlisted pool runtime tests: {sorted(found - listed)}, missing: {sorted(listed - found)}")
+    run_tests(sys.executable, "-IBS", tests)
     if sys.argv[1:] == ["--pull"]:
+        # Only the network-enabled check fetches dependencies. Keep site packages out of the fixture.
+        with tempfile.TemporaryDirectory() as env:
+            python = Path(env) / "bin/python"
+            run(sys.executable, "-IB", "-m", "venv", env)
+            run(python, "-IB", "-m", "pip", "--isolated", "install", "--only-binary=:all:", "--no-deps", "PyYAML==6.0.3")
+            run_tests(python, "-IB", yaml_tests)
         run("docker", "pull", IMAGE, timeout=180)
     os.environ.update(POOLS_IMAGE=IMAGE, TEST_IMAGE=IMAGE, STARTUP_CASE="normal")
     with tempfile.TemporaryDirectory() as tmp:

@@ -1,15 +1,17 @@
 """Check managed socket entry ordering and bounded process shutdown."""
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from typing import Optional
 from unittest.mock import patch
 
-from managed import run_socket, socket_access
+from managed import run_socket, socket_access, supervision
 
 
 class Process:
@@ -74,6 +76,7 @@ class ManagedEntry(unittest.TestCase):
             return stopped
 
         with (
+            tempfile.TemporaryDirectory() as folder,
             redirect_stdout(StringIO()),
             patch.object(run_socket.socket_access, "prepare", prepare),
             patch.object(run_socket.socket_access, "publish", publish),
@@ -81,13 +84,19 @@ class ManagedEntry(unittest.TestCase):
             patch.object(run_socket, "proxy_live") as proxy_live,
             patch.object(run_socket, "stop", stop_child),
         ):
+            health = Path(folder).resolve()
+            handoff = health / "supervision.json"
+            handoff.write_bytes(supervision.Attempt(1, 0).encode())
+            handoff.chmod(0o400)
             result = run_socket.launch(
                 role,
-                {"POOL_DRAIN_MS": "6000"},
+                {"POOL_DRAIN_MS": "6000", "POOLS_OPERATOR_HEALTH": str(health / "operator.json"),
+                 "POOL_SUPERVISION_FILE": str(handoff)},
                 spawn=spawn,
                 sleeper=sleep,
                 register=lambda event, callback: callbacks.__setitem__(event, callback),
             )
+            self.assertEqual((health / "stop.json").exists(), role == "pools" and finish)
         self.assertEqual(os.umask(0o022), previous_mask)
         os.umask(previous_mask)
         return result, events, proxy_live
@@ -142,15 +151,15 @@ class ManagedEntry(unittest.TestCase):
         self.assertNotIn("stop", [row[0] for row in events])
 
     def test_writer_status_survives_child_output_suppression(self):
-        for code in (81, 82, 83):
+        for code in (*range(70, 79), 81, 82, 83, 130):
             for stopping in (True, False):
                 with self.subTest(code=code, stopping=stopping), redirect_stderr(StringIO()) as error:
                     result, _, _ = self.run_entry("pools", finish=stopping, code=code)
-                    self.assertEqual(result, code)
+                    self.assertEqual(result, 84 if stopping and code in (81, 82) else code)
                     self.assertEqual(error.getvalue(), "")
 
-    def test_real_child_watchdog_exit_reaches_container_entrypoint(self):
-        for code in (81, 82, 83):
+    def test_real_child_reserved_exit_reaches_container_entrypoint(self):
+        for code in (*range(70, 79), 81, 82, 83, 130):
             with (
                 self.subTest(code=code),
                 patch.object(run_socket.socket_access, "prepare"),
@@ -163,7 +172,7 @@ class ManagedEntry(unittest.TestCase):
                 self.assertEqual(run_socket.launch("pools", register=lambda *_: None), code)
 
     def test_other_exits_do_not_report_a_writer_timeout(self):
-        for role, code in (("proxy", 81), ("pools", 130), ("pools", -9)):
+        for role, code in (("proxy", 81), ("proxy", 130), ("pools", 131), ("pools", -9)):
             with self.subTest(role=role, code=code), redirect_stderr(StringIO()) as error:
                 result, _, _ = self.run_entry(role, code=code)
                 self.assertEqual(result, 1)

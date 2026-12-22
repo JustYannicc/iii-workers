@@ -5,7 +5,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { status } from "./contracts.ts";
 
-// The reader protocol is closed. The tracking mode belongs only on the event.
+// Keep writer observations on the private event and out of the readiness reply.
 export const statusLive = (team: Pick<ManagedTeam, "status"> | undefined) =>
   implement(status, () =>
     Effect.gen(function* statusHandler() {
@@ -15,11 +15,16 @@ export const statusLive = (team: Pick<ManagedTeam, "status"> | undefined) =>
           ? { protocol: 1, ready: false, reason: "stopped" }
           : yield* Effect.promise(async () => await readStatus(team.status));
       const restartTracking = team?.status.restartTracking;
+      const fieldRefusals = team?.status.fieldRefusals?.snapshot();
       log.set({
         pools: {
           ready: read.ready,
           reason: read.reason ?? null,
           ...(restartTracking !== undefined && { restartTracking }),
+          ...(fieldRefusals && { fieldRefusals }),
+          ...(team?.status.claudeFallbackObserved && {
+            claudeFallbackObserved: true,
+          }),
         },
       });
       return read;

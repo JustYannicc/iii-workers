@@ -71,7 +71,7 @@ Use a new private temporary directory for each attempt. On failure the assembler
 
 ### Check the task parameters offline
 
-Before packing, set `CONSOLE_HOST` and `SECRETS_BACKEND` to the exact strings you plan to pass as `ConsoleHost` and `SecretsBackend`. From the repository root with Python 3, PyYAML and Node 26.15.0 on PATH, run
+Before packing, set `CONSOLE_HOST` and `SECRETS_BACKEND` to the exact strings you plan to pass as `ConsoleHost` and `SecretsBackend`. On the build machine, use Python 3 with PyYAML installed (tested with 6.0 and 6.0.3) and Node 26.15.0 on PATH. From the repository root, run
 
 ```sh
 python3 -B examples/pool-runtime/check_parameters.py -- "$CONSOLE_HOST" "$SECRETS_BACKEND"

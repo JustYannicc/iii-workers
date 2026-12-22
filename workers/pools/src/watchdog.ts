@@ -1,5 +1,5 @@
-// run_socket.py preserves these exit codes for the host supervisor.
-const ownershipLost = 81;
+// The socket wrapper reports a stop racing exit 81 or 82 separately.
+export const writerFaultExit = 81;
 const freshnessExpired = 82;
 const shutdownTimedOut = 83;
 
@@ -7,7 +7,8 @@ const shutdownTimedOut = 83;
 // This timer belongs to the process and never tries to release the lease.
 export const writerWatchdog = (
   drainMs: number,
-  exit: (code: number) => void
+  exit: (code: number) => void,
+  declare?: (deadlineAt: number) => void
 ) => {
   let freshUntil = Infinity;
   let stopAt = Infinity;
@@ -37,15 +38,19 @@ export const writerWatchdog = (
       stop(drainMs + 4000, shutdownTimedOut);
     },
     fault: () => {
-      stop(5000, ownershipLost);
+      stop(5000, writerFaultExit);
     },
     confirmed: (remainingMs: number) => {
       const now = performance.now();
       // A late reply cannot rescue a process whose timer is already due.
-      if (now < freshUntil) {
-        freshUntil = now + remainingMs;
+      if (now >= freshUntil) {
+        arm();
+        return;
       }
+      freshUntil = now + remainingMs;
       arm();
+      // Project only the accepted monotonic deadline. The timer never publishes.
+      declare?.(Math.ceil(performance.timeOrigin + freshUntil));
     },
   };
 };

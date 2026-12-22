@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
+import { PlanningStatusView } from "health-contract/planning-status";
 import { CallFailed, implement } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
@@ -198,7 +199,7 @@ const LooseProvider = Schema.Struct({
   exactAt: Schema.NullOr(Schema.Int),
   exhaustionAt: Schema.NullOr(Schema.Int),
   healthy: Schema.Int,
-  level: Schema.Literals(["ok", "tight", "exhausted", "unknown"]),
+  level: Schema.String,
   nextResetAt: Schema.NullOr(Schema.Int),
   paid: Schema.Int,
   provider: Schema.String,
@@ -227,6 +228,24 @@ const refusedFrom = async (answer: typeof looser.output.Type) => {
   );
   return await Effect.runPromise(Effect.flip(world.health()));
 };
+
+test.each([
+  ["limited", "limited"],
+  ["future level", "unknown"],
+  ["constructor", "unknown"],
+])("the relay publishes %s as %s", async (level, expected) => {
+  const [provider] = tight.providers;
+  assert.ok(provider);
+  const input = { ...provider, nextResetAt: null, level };
+  const world = await worldOf(
+    implement(looser, () => Effect.succeed({ ...tight, providers: [input] })),
+    configured
+  );
+  assert.deepEqual(await Effect.runPromise(world.healthSent()), {
+    ...tight,
+    providers: [{ ...input, level: expected }],
+  });
+});
 
 for (const [field, value] of [
   ["deficit", 0],
@@ -273,4 +292,25 @@ test("an answer with a field the page may not show is refused, not trimmed", asy
   );
   const failure = await Effect.runPromise(Effect.flip(world.health()));
   assert.ok(failure instanceof UnexpectedTeamAnswer, String(failure));
+});
+
+test("Health rejects an otherwise valid answer carrying private planning advice", async () => {
+  const extended = defineFunction({
+    ...watchSpec,
+    output: Schema.Struct({
+      ...StatusView.fields,
+      planning: PlanningStatusView,
+    }),
+  });
+  const planning = {
+    expiresAt: Date.now() + 60_000,
+    timing: 21,
+    storage: false,
+  };
+  const world = await worldOf(
+    implement(extended, () => Effect.succeed({ ...tight, planning })),
+    configured
+  );
+  const failure = await Effect.runPromise(Effect.flip(world.health()));
+  assert.ok(failure instanceof UnexpectedTeamAnswer);
 });

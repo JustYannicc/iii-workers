@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 import { deliverAdminAudit } from "events/admin";
 import type { IIIWorker } from "iii-effect";
 import { check, heldFor, LeaseLost } from "iii-effect-adapters/generation";
+import { postgresTransport } from "iii-effect-adapters/postgres-transport";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { monitorAudit } from "./audit-health.ts";
@@ -48,7 +49,8 @@ const independently =
     loop.pipe(
       Effect.provide(
         PgClient.layer({
-          url: config.database,
+          ...postgresTransport(config.database, 1500),
+          idleTimeout: 1000,
           applicationName,
           maxConnections: 1,
           connectTimeout: 750,

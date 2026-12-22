@@ -15,8 +15,22 @@ import {
   takeOver,
 } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
+import { startRuntime } from "iii-effect-adapters/pool-runtime";
 
 const ttl = 30_000;
+
+const startSuccessor = (previous: Generation) =>
+  startRuntime({
+    pool: previous.pool,
+    owner: randomUUID(),
+    previous,
+    ttlMs: ttl,
+    renewMs: 5000,
+    pauseMs: 10_000,
+    drainMs: 90_000,
+    recover: (token) => check(token),
+    probe: () => Effect.succeed(true),
+  });
 
 // Start the contenders outside the transaction so they use their own sessions.
 // Commit only once PostgreSQL has actually blocked them on the lease row.
@@ -159,6 +173,12 @@ export const proveTakeover = Effect.gen(function* proveTakeover() {
     (yield* refused({ ...next, owner: other.owner }))._tag,
     "LeaseLost"
   );
+  // Runtime startup must refuse the stale or missing predecessor even
+  // though ordinary acquisition could now succeed for either pool.
+  for (const prior of [next, { ...next, pool: missing }]) {
+    const failure = yield* Effect.scoped(Effect.flip(startSuccessor(prior)));
+    assert.equal(failure._tag, "LeaseLost");
+  }
   const replacement = yield* takeOver(other, owner, ttl);
   assert.deepEqual(replacement, {
     pool,
@@ -170,4 +190,15 @@ export const proveTakeover = Effect.gen(function* proveTakeover() {
   assert.ok(afterExpiry);
   assert.equal(afterExpiry.generation, replacement.generation + 1);
   yield* check(afterExpiry);
+  yield* release(afterExpiry);
+  yield* Effect.scoped(
+    Effect.gen(function* replaceRuntime() {
+      const runtime = yield* startSuccessor(afterExpiry);
+      assert.equal(runtime.token.generation, afterExpiry.generation + 1);
+      assert.notEqual(runtime.token.owner, afterExpiry.owner);
+      assert.equal(yield* runtime.ready, true);
+      assert.equal((yield* Effect.flip(check(afterExpiry)))._tag, "LeaseLost");
+      assert.equal((yield* refused(afterExpiry))._tag, "LeaseLost");
+    })
+  );
 });

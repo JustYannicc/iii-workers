@@ -175,13 +175,38 @@ func (a *slot) read(ctx context.Context) (string, credential, error) {
 }
 
 func (a *slot) readRecord(ctx context.Context, ticket string) (string, credential, error) {
-	var c credential
-	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", ticket)
+	raw, err := a.readRaw(ctx, ticket)
 	if err != nil {
-		return "", c, err
+		return "", credential{}, err
 	}
-	a.stopObservationUnless(raw)
 	return a.decodeRecord(raw)
+}
+
+type pendingReplacement struct {
+	record   string
+	order    uint64
+	withdraw bool
+}
+
+// Every vault reader can be the first to confirm a disconnect. Order
+// the read before I/O so a late empty answer cannot retire a new grant.
+func (a *slot) readRaw(ctx context.Context, ticket string) (string, error) {
+	pending := a.unconfirmedReplacement.Load()
+	order := a.quota.begin()
+	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", ticket)
+	if err == nil {
+		if vacant(raw) {
+			a.quota.fence(order, true)
+		}
+		// Only the exact sealed replacement confirms a lost write reply.
+		// A refresh claim proves nothing about a previous sign-in.
+		if pending != nil && raw == pending.record {
+			a.quota.fence(pending.order, pending.withdraw)
+			a.unconfirmedReplacement.CompareAndSwap(pending, nil)
+		}
+		a.stopObservationUnless(raw)
+	}
+	return raw, err
 }
 
 func (a *slot) decodeRecord(raw string) (string, credential, error) {
@@ -221,8 +246,17 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	}
 	// The write was sent: without "swapped" nobody knows whether it landed.
 	if err != nil || result != "swapped" {
+		if a.quota != nil && (operation == signIn || operation == refreshCommit) {
+			a.unconfirmedReplacement.Store(&pendingReplacement{record: value, order: a.quota.begin(), withdraw: operation == signIn})
+		}
 		return "", unconfirmed
 	}
+	// A claim has not replaced the provider credential yet. The rotation
+	// can still accept an outstanding usage read until its final read returns.
+	if operation != refreshClaim {
+		a.quota.fence(a.quota.begin(), operation == signIn)
+	}
+	a.unconfirmedReplacement.Store(nil)
 	a.reading = reading{}
 	// A confirmed local replacement is the new reference for any polls
 	// still to come during this gate holder's work.
@@ -276,7 +310,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		a.reading = reading{Windows: []window{}}
 	} else {
 		order := a.beginObservation()
-		next := a.observe(detached, raw, c, a.refused == raw)
+		next := a.observeActive(detached, raw, c, a.refused == raw, order)
 		a.rememberDuring(next, nil, order)
 		a.reading = settle(a.reading, next)
 	}

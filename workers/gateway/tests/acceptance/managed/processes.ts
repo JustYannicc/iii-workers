@@ -20,6 +20,7 @@ export interface Owned {
     code: number | null;
     signal: NodeJS.Signals | null;
     forced: boolean;
+    requested: boolean;
   }>;
 }
 
@@ -44,6 +45,9 @@ export const start = async (
   }
   const closed = once(child, "close");
   const running = () => child.exitCode === null && child.signalCode === null;
+  let forced = false;
+  let requested = false;
+  let killed = false;
   const process: Owned = {
     name,
     pid,
@@ -51,13 +55,18 @@ export const start = async (
     log: options.log,
     output: () => readFileSync(options.log, "utf-8"),
     running,
-    signal: (sig) => running() && child.kill(sig),
+    signal: (sig) => {
+      const sent = running() && child.kill(sig);
+      if (sig === "SIGKILL" && sent) {
+        killed = true;
+      }
+      return sent;
+    },
     stop: async () => {
-      let forced = false;
-      if (running()) {
+      if (!requested && !killed && running()) {
         // A stopped process cannot handle SIGTERM until it continues.
         child.kill("SIGCONT");
-        child.kill("SIGTERM");
+        requested = child.kill("SIGTERM");
       }
       const timer = setTimeout(() => {
         if (running()) {
@@ -69,7 +78,12 @@ export const start = async (
       } finally {
         clearTimeout(timer);
       }
-      return { code: child.exitCode, signal: child.signalCode, forced };
+      return {
+        code: child.exitCode,
+        signal: child.signalCode,
+        forced,
+        requested,
+      };
     },
   };
   owned.push(process);

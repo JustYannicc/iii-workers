@@ -6,7 +6,6 @@ import type { ServerResponse } from "node:http";
 
 import { AccessExchangeError } from "access/client";
 import type { AccessExchange, AccessPath } from "access/client";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
@@ -120,20 +119,6 @@ export const deviceStartBackstop = (now: () => number) => {
   };
 };
 
-const decodeError = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ error: Schema.String }))
-);
-// An empty body reads as "", a body that is exactly {error} as its code.
-const errorOf = (body: Buffer) => {
-  if (body.byteLength === 0) {
-    return "";
-  }
-  const decoded = decodeError(body.toString("utf-8"), {
-    onExcessProperty: "error",
-  });
-  return Option.isSome(decoded) ? decoded.value.error : undefined;
-};
-
 const readReply = async (response: Response, cap: number) => {
   const bytes = Buffer.from(await response.arrayBuffer());
   return bytes.byteLength > cap ? undefined : bytes;
@@ -159,16 +144,23 @@ export const mapReply = async (
       ? { answer: unknown, phase: "unknown" }
       : { data: body, phase: "relayed" };
   }
-  const error = errorOf(body);
-  if (status === 503) {
+  // Parsing first would collapse duplicate fields into a plausible refusal.
+  const matches = (error: string) =>
+    response.headers.get("content-type")?.toLowerCase() ===
+      "application/json" && body.equals(Buffer.from(JSON.stringify({ error })));
+  if (status === 503 && matches("unavailable")) {
     return { answer: unavailable, phase: "unavailable" };
   }
-  if (status === 404 && error === "" && path.startsWith("/access/v1/admin/")) {
+  if (
+    status === 404 &&
+    body.length === 0 &&
+    path.startsWith("/access/v1/admin/")
+  ) {
     return { answer: notFound, phase: "refused" };
   }
   const allowed = relayed
     .get(path)
-    ?.find(([want, code]) => want === status && code === error);
+    ?.find(([want, code]) => want === status && matches(code));
   if (allowed !== undefined) {
     const code = allowed.length === 3 ? allowed[2] : allowed[1];
     return {

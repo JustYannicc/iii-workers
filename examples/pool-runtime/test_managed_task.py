@@ -52,6 +52,7 @@ class TaskFiles(unittest.TestCase):
 
     def test_separate_private_inputs_and_replacement(self):
         services = self.prepare()
+        self.assert_workers_redacted(services)
         self.assertNotIn("gateway", services)
         self.assertNotIn("private-address", (self.task / "task.json").read_text())
         self.assertEqual((self.task / "access.dsn").read_text(), "private-address")
@@ -69,6 +70,115 @@ class TaskFiles(unittest.TestCase):
         self.prepare(self.root / "next")
         for name in ("owner", "pools-admin.key", "proxy-proxy.key"):
             self.assertNotEqual((self.task / name).read_bytes(), (self.root / "next" / name).read_bytes())
+
+    def assert_workers_redacted(self, services):
+        key = "III_EFFECT_FAILURE_WIRE_MODE"
+        self.assertEqual({role: service["environment"][key] for role, service in services.items()
+                          if key in service.get("environment", {})}, {
+                              "pools": "redacted", "access": "redacted", "ledger": "redacted", "watch": "redacted",
+                          })
+
+    def test_watch_mode_required_in_generated_and_rendered_environments_before_setup(self):
+        key = "III_EFFECT_FAILURE_WIRE_MODE"
+        original = self.prepare()
+        for value in (None, "", "legacy", "private-input"):
+            for source in ("generated", "rendered", "both"):
+                generated, rendered = deepcopy(original), deepcopy(original)
+                for name, services in (("generated", generated), ("rendered", rendered)):
+                    if source in (name, "both"):
+                        env = services["watch"]["environment"]
+                        if value is None:
+                            env.pop(key)
+                        else:
+                            env[key] = value
+                output = StringIO()
+                with self.subTest(source=source, value=value), patch.object(docker, "prepare", return_value=generated), \
+                        patch.object(docker, "validate_report_zone"), patch.object(self.driver, "setup") as setup, \
+                        patch.object(self.driver, "dc", return_value=json.dumps({"services": rendered}).encode()), \
+                        redirect_stderr(output), self.assertRaises(ValueError):
+                    self.driver.preflight()
+                self.assertEqual(output.getvalue(), "Preflight failed checking Watch: "
+                                 "III_EFFECT_FAILURE_WIRE_MODE must be redacted.\n")
+                self.assertEqual(self.driver.failure_service, "watch")
+                self.assertEqual(self.driver.failure_cause, "service_layout_invalid")
+                setup.assert_not_called()
+                self.assertFalse(self.driver.created)
+
+    def test_worker_mode_required_in_generated_and_rendered_environments_before_setup(self):
+        key = "III_EFFECT_FAILURE_WIRE_MODE"
+        original = self.prepare()
+        for role in ("pools", "access", "ledger", "watch"):
+            for value in (None, "", "legacy", "private-input"):
+                for source in ("generated", "rendered", "both"):
+                    generated, rendered = deepcopy(original), deepcopy(original)
+                    for name, services in (("generated", generated), ("rendered", rendered)):
+                        if source in (name, "both"):
+                            env = services[role]["environment"]
+                            if value is None:
+                                env.pop(key)
+                            else:
+                                env[key] = value
+                    output = StringIO()
+                    self.driver.staged = generated
+                    with self.subTest(role=role, source=source, value=value), \
+                            patch.object(docker, "validate_report_zone"), patch.object(self.driver, "setup") as setup, \
+                            patch.object(self.driver, "dc", return_value=json.dumps({"services": rendered}).encode()), \
+                            redirect_stderr(output), self.assertRaises(ValueError):
+                        self.driver.preflight()
+                    self.assertEqual(output.getvalue(), f"Preflight failed checking {role.title()}: "
+                                     "III_EFFECT_FAILURE_WIRE_MODE must be redacted.\n")
+                    self.assertEqual(self.driver.failure_service, role)
+                    self.assertEqual(self.driver.failure_cause, "service_layout_invalid")
+                    setup.assert_not_called()
+                    self.assertFalse(self.driver.created)
+
+    def test_child_modes_are_generated_for_the_installed_backend_only(self):
+        for backend in ("keeper", "onepassword"):
+            with patch("os.fchown"), patch("os.chown"):
+                services = files.prepare(self.inputs, self.root / backend, "example", 90000, backend=backend)
+            env = services["engine"]["environment"]
+            self.assertEqual(env.get("POOL_EVENTS_FAILURE_MODE"), "redacted")
+            self.assertEqual(env.get("POOL_ONEPASSWORD_FAILURE_MODE"),
+                             "redacted" if backend == "onepassword" else None)
+            self.assert_workers_redacted(services)
+
+    def test_engine_wide_mode_and_unselected_backend_input_are_refused(self):
+        for key in ("POOL_ONEPASSWORD_FAILURE_MODE", "III_EFFECT_FAILURE_WIRE_MODE"):
+            services = {"engine": {"environment": {"POOL_EVENTS_FAILURE_MODE": "redacted", key: "redacted"}}}
+            with self.subTest(key=key), self.assertRaises(files.FailureModeError):
+                files.check_children(services, "keeper")
+
+    def test_bad_child_mode_in_either_environment_names_the_worker_before_setup(self):
+        original = self.prepare()
+        self.driver.release_backend = "onepassword"
+        original["pools"]["environment"]["POOL_SECRETS_BACKEND"] = "onepassword"
+        original["engine"]["environment"].update(POOL_EVENTS_FAILURE_MODE="redacted",
+                                                  POOL_ONEPASSWORD_FAILURE_MODE="redacted")
+        for name in ("Events", "OnePassword"):
+            key = "POOL_" + name.upper() + "_FAILURE_MODE"
+            for value in (None, "", "legacy", "private-input"):
+                for source in ("generated", "rendered", "both"):
+                    generated, rendered = deepcopy(original), deepcopy(original)
+                    for where, services in (("generated", generated), ("rendered", rendered)):
+                        if source in (where, "both"):
+                            env = services["engine"]["environment"]
+                            if value is None:
+                                del env[key]
+                            else:
+                                env[key] = value
+                    self.driver.staged = generated
+                    output = StringIO()
+                    with self.subTest(name=name, value=value, source=source), redirect_stderr(output), \
+                            patch.object(docker, "validate_report_zone"), patch.object(self.driver, "setup") as setup, \
+                            patch.object(self.driver, "dc", return_value=json.dumps({"services": rendered}).encode()), \
+                            self.assertRaises(files.FailureModeError):
+                        self.driver.preflight()
+                    self.assertEqual(output.getvalue(), f"Preflight failed checking {name}: "
+                                     "III_EFFECT_FAILURE_WIRE_MODE must be redacted.\n")
+                    self.assertEqual(self.driver.failure_service, "engine")
+                    self.assertEqual(self.driver.failure_cause, "service_layout_invalid")
+                    setup.assert_not_called()
+                    self.assertFalse(self.driver.created)
 
     def test_database_pause_is_base_configured_and_pinned(self):
         services = self.prepare()
@@ -133,10 +243,15 @@ class TaskFiles(unittest.TestCase):
     def test_no_readiness_on_early_connections(self):
         self.driver.backend = "backend"
         members = self.driver.expected().union(files.WORKERS)
-        functions = {"functions": [{"function_id": "watch::status", "worker_name": "watch"}]}
+        status = {"function_id": "watch::status", "worker_name": "watch"}
+        # Redacted serve pins this id in packages/iii-effect/tests/view.test.ts.
+        detail = {"function_id": "watch::failure-detail", "worker_name": "watch"}
+        functions = {"functions": [status, detail]}
         for state, registered, ready in (
             ("waiting", functions, False), ("disabled", functions, False),
             ("unavailable", functions, False), ("ready", {}, False),
+            ("ready", {"functions": [detail]}, False),
+            ("ready", {"functions": [detail, {**status, "worker_name": "other"}]}, False),
             ("ready", functions, True),
         ):
             with patch.object(self.driver, "workers", return_value=members), \
@@ -145,6 +260,31 @@ class TaskFiles(unittest.TestCase):
                 self.assertEqual(self.driver.registered(), ready)
                 if state == "ready":
                     call.assert_called_once_with("engine::functions::list", "include_internal=true", "prefix=watch::")
+
+    def test_watch_redaction_is_confirmed_once_before_serving(self):
+        self.driver.backend = "backend"
+        members = self.driver.expected().union(files.WORKERS)
+        status = {"function_id": "watch::status", "worker_name": "watch"}
+        detail = {"function_id": "watch::failure-detail", "worker_name": "watch"}
+        output = StringIO()
+        with patch.object(self.driver, "workers", return_value=members), redirect_stderr(output), \
+                patch.object(self.driver, "status", return_value={"state": "ready"}), \
+                patch.object(self.driver, "call") as listing:
+            for rows in ([status], [status, {**detail, "worker_name": "other"}], [status]):
+                listing.return_value = {"functions": rows}
+                self.assertFalse(self.driver.registered())
+                self.assertEqual(self.driver.failure_service, "watch")
+                self.assertEqual(self.driver.failure_cause, "registration_missing")
+            self.assertEqual(output.getvalue(), "Watch redacted failure format unconfirmed. "
+                             "Waiting for watch::failure-detail.\n")
+            listing.return_value = {"functions": [status, detail]}
+            self.assertTrue(self.driver.registered())
+            listing.return_value = {"functions": [status]}
+            self.assertTrue(self.driver.registered())
+            self.assertTrue(self.driver.serving_registered())
+            listing.return_value = {"functions": [detail]}
+            self.assertFalse(self.driver.registered())
+            self.assertFalse(self.driver.serving_registered())
 
     def test_internal_status_listing_uses_the_pinned_cli_flags(self):
         self.driver.started["engine"] = "unit"
@@ -157,6 +297,52 @@ class TaskFiles(unittest.TestCase):
             run.assert_called_once_with("exec", "unit", "iii", "--no-update-check",
                                         "call", "engine::functions::list", "include_internal=true",
                                         "prefix=watch::", "--engine", files.MANAGER, "--no-follow")
+
+    def test_installed_admission_refuses_an_unverified_trace_policy(self):
+        self.driver.trace_policy = object()
+        self.driver.backend = "keeper"
+        roles = ("pools", "access", "ledger", "events", "events-recorder")
+        rows = [{"function_id": identity, "worker_name": role} for role in roles for identity in (
+            "events::on-log" if role == "events-recorder" else role + "::status", role + "::failure-detail")]
+        output = StringIO()
+        with patch.object(self.driver, "registered", return_value=True), \
+                patch.object(self.driver, "call", side_effect=[{"functions": rows}, {"private": "hidden"}]), \
+                redirect_stderr(output), self.assertRaises(ValueError):
+            self.driver.startup_registered()
+        self.assertEqual((self.driver.failure_cause, self.driver.failure_service), ("readiness_failed", "engine"))
+        self.assertNotIn("hidden", output.getvalue())
+        self.assertFalse((self.driver.task / "ready").exists())
+
+    def test_startup_retries_partial_or_misowned_results_in_one_batch(self):
+        self.driver.backend = "onepassword"
+        roles = ("pools", "access", "ledger", "events", "events-recorder", "onepassword")
+        rows = [{"function_id": identity, "worker_name": role} for role in roles for identity in (
+            "events::on-log" if role == "events-recorder" else role + "::status", role + "::failure-detail")]
+        output = StringIO()
+        with patch.object(self.driver, "registered", return_value=True), \
+                patch.object(self.driver, "call") as listing, redirect_stderr(output):
+            for role in roles:
+                for missing in (row["function_id"] for row in rows if row["worker_name"] == role):
+                    rest = [row for row in rows if row["function_id"] != missing]
+                    for supplied in (rest, [*rest, {"function_id": missing, "worker_name": "other"}]):
+                        self.driver.clear_failure()
+                        listing.return_value = {"functions": supplied}
+                        self.assertFalse(self.driver.startup_registered())
+                        self.assertEqual(self.driver.failure_service, role if role in files.WORKERS else "engine")
+                        self.assertEqual(self.driver.failure_cause, "registration_missing")
+                self.assertEqual(output.getvalue().lower().count(role + " redacted failure format unconfirmed"), 1)
+                self.assertIn(role + "::failure-detail", output.getvalue())
+            self.driver.clear_failure()
+            listing.reset_mock()
+            listing.return_value = {"functions": rows}
+            self.assertTrue(self.driver.startup_registered())
+            listing.assert_called_once_with("engine::functions::list", "--json",
+                                            json.dumps({"include_internal": True, "workers": roles}))
+
+            self.driver.backend = "keeper"
+            listing.return_value = {"functions": [row for row in rows if row["worker_name"] != "onepassword"]}
+            self.assertTrue(self.driver.startup_registered())
+            self.assertNotIn("onepassword", listing.call_args.args[-1])
 
     def test_term_interrupts_a_slow_probe_and_preserves_stop_budgets(self):
         stopping = threading.Event()
@@ -243,7 +429,7 @@ class TaskFiles(unittest.TestCase):
         with patch.object(self.driver, "dc") as dc, patch.object(self.driver, "setup") as setup, \
                 patch.object(docker, "check_plan", return_value="backend"), \
                 patch.object(docker, "validate_report_zone"), patch("os.fchown"), patch("os.chown"):
-            dc.side_effect = [json.dumps({"name": self.driver.project}).encode(), b""]
+            dc.side_effect = [json.dumps({"name": self.driver.project, "services": {"pools": {"environment": {}}}}).encode(), b""]
             setup.side_effect = subprocess.CalledProcessError(1, "sensitive input")
             output = StringIO()
             with self.assertRaises(subprocess.CalledProcessError), redirect_stderr(output):
@@ -268,7 +454,8 @@ class TaskFiles(unittest.TestCase):
         }}
         self.base.write_text(json.dumps({"services": base}))
         self.driver.host["POOLS_IMAGE"] = IMAGE
-        plan = json.loads(self.driver.dc("config", "--format", "json"))
+        plan = json.loads(self.driver.dc("config", "--format", "json", timeout=docker.COMPOSE_CONFIG_SECONDS))
+        self.assert_workers_redacted(plan["services"])
         self.assertEqual(
             plan["services"]["pools"]["environment"]["POOL_DB_PAUSE_MS"],
             "0",
@@ -320,11 +507,13 @@ class TaskFiles(unittest.TestCase):
         output = StringIO()
         with patch("os.fchown"), patch("os.chown"):
             services = files.prepare(self.inputs, self.task, "example", 90000, snapshot_only=True)
+            self.assert_workers_redacted(services)
             with self.assertRaises(ValueError):
                 files.prepare(self.inputs, self.root / "both", "example", 90000, True, True)
         for role, service in services.items():
             env = service["environment"]
             self.assertEqual(env.get("POOL_PROXY_SNAPSHOT"), "1" if role == "proxy" else None)
+            self.assertEqual(env.get("POOLS_SAMPLING_MODE"), "snapshot_only" if role == "pools" else None)
             self.assertNotIn("POOLS_EXPECTED_INVENTORY_FILE", env)
             self.assertNotIn("POOLS_SAMPLER_DATABASE_URL_FILE", env)
         self.assertFalse((self.task / "sampler.dsn").exists())
@@ -335,6 +524,7 @@ class TaskFiles(unittest.TestCase):
 
     def test_sampling_is_opt_in_and_private(self):
         services = self.prepare()
+        self.assertEqual(services["pools"]["environment"]["POOLS_SAMPLING_MODE"], "off")
         self.assertNotIn("POOLS_SAMPLER_DATABASE_URL_FILE", services["pools"]["environment"])
         self.assertNotIn("POOL_PROXY_SNAPSHOT", services["proxy"]["environment"])
         self.assertFalse((self.task / "sampler.dsn").exists())
@@ -353,8 +543,10 @@ class TaskFiles(unittest.TestCase):
             dsn.write_text("postgresql://pool_sampler@127.0.0.1/managed")
             task = self.root / "next"
             services = files.prepare(self.inputs, task, "example", 90000, True)
+        self.assert_workers_redacted(services)
         for role, service in services.items():
             env = service["environment"]
+            self.assertEqual(env.get("POOLS_SAMPLING_MODE"), "expected" if role == "pools" else None)
             self.assertEqual("POOLS_EXPECTED_INVENTORY_FILE" in env, role == "pools")
             self.assertEqual("POOLS_SAMPLER_DATABASE_URL_FILE" in env, role == "pools")
             self.assertEqual(env.get("POOL_PROXY_SNAPSHOT"), "1" if role == "proxy" else None)
@@ -364,10 +556,11 @@ class TaskFiles(unittest.TestCase):
 
     def test_sampling_grant_before_any_container(self):
         self.driver.sampling = True
-        with patch.object(docker, "prepare", return_value={"pools": {"environment": {"LEDGER_ZONE": "UTC"}}}), \
+        additions = self.prepare()
+        with patch.object(docker, "prepare", return_value=additions), \
                 patch.object(self.driver, "dc") as dc, patch.object(self.driver, "setup") as setup, \
                 patch.object(docker, "check_plan", return_value="backend"), patch.object(docker, "validate_report_zone"):
-            dc.side_effect = [json.dumps({"name": self.driver.project}).encode(), b""]
+            dc.side_effect = [json.dumps({"name": self.driver.project, "services": {"pools": {"environment": {}}}}).encode(), b""]
             setup.side_effect = [b"", b"", subprocess.CalledProcessError(1, "node")]
             with self.assertRaises(subprocess.CalledProcessError):
                 self.driver.preflight()

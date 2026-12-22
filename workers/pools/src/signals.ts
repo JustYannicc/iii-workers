@@ -29,31 +29,46 @@ interface Snapshot {
   readonly sequence: number;
   readonly firstFault: FirstFault | null;
   readonly stopRequested: boolean;
+  readonly freshnessDeadlineAt: number | null;
   readonly rows: readonly Row[];
 }
 
-const inventoryStates = [
-  "scheduled_inventory_available",
-  "scheduled_inventory_unavailable",
-  "scheduled_inventory_skipped",
-] as const satisfies readonly WriterCondition[];
-const samplingStates = [
-  "sampling_off",
-  "sampling_snapshot_only",
-  "sampling_expected",
-] as const satisfies readonly WriterCondition[];
-const reconciliationStates = [
-  "reconciliation_required_codex",
-  "reconciliation_required_claude",
-  "reconciliation_required_gemini_api",
-] as const satisfies readonly WriterCondition[];
-// A member of a group replaces the previous state of that group.
-// Reconciliation is independent for each provider. Other codes are events.
-const groups: readonly (readonly WriterCondition[])[] = [
-  inventoryStates,
-  samplingStates,
-  ...reconciliationStates.map((code) => [code]),
-];
+// State groups are mirrored in the Python reader's closed validator.
+const stateGroups = [
+  [
+    "scheduled_inventory_available",
+    "scheduled_inventory_unavailable",
+    "scheduled_inventory_skipped",
+  ],
+  [
+    "sampling_off",
+    "sampling_snapshot_only",
+    "sampling_expected",
+    "sampling_mode_unconfirmed",
+  ],
+  ["reconciliation_required_codex"],
+  ["reconciliation_required_claude"],
+  ["reconciliation_required_gemini_api"],
+  [
+    "sampler_starting",
+    "sampler_started",
+    "sampler_restarted",
+    "sampler_waiting",
+    "sampler_sampling",
+    "sampler_spawn_failed",
+    "sampler_thread_stopped",
+  ],
+  [
+    "snapshot_not_ready",
+    "snapshot_disabled_or_unavailable",
+    "inventory_unavailable",
+    "capture_unconfirmed",
+    "recorded",
+  ],
+  ["quota_policy_permission_denied", "quota_policy_authorized"],
+  ["current", "expires_soon", "expired", "not_yet_valid", "invalid"],
+] as const satisfies readonly (readonly WriterCondition[])[];
+const groups: readonly (readonly WriterCondition[])[] = stateGroups;
 const groupFor = new Map<WriterCondition, readonly WriterCondition[]>();
 for (const group of groups) {
   for (const code of group) {
@@ -71,6 +86,11 @@ const validSupervision = (
   value.launchOrdinal >= 0;
 const increment = (value: number) =>
   value < Number.MAX_SAFE_INTEGER ? value + 1 : value;
+
+// Wall time can step independently of the watchdog. An inconsistent
+// projection stays unknown until a new confirmation.
+const clocksAgree = (at: number) =>
+  Math.abs(at - (performance.timeOrigin + performance.now())) <= 1000;
 
 /** Records a bounded private status snapshot without doing I/O in callers. */
 export const writerSignals = (
@@ -94,6 +114,7 @@ export const writerSignals = (
   let generation: number | null = null;
   let firstFault: FirstFault | null = null;
   let stopRequested = false;
+  let freshnessDeadlineAt: number | null = null;
   let sequence = 1;
   let lastClock = startedAt;
   let clockReversed = !validPositiveInteger(startedAt);
@@ -116,6 +137,9 @@ export const writerSignals = (
     if (clockReversed) {
       return;
     }
+    if (freshnessDeadlineAt !== null && !clocksAgree(checkedAt)) {
+      freshnessDeadlineAt = null;
+    }
     return {
       version: 1,
       source: "writer",
@@ -127,6 +151,7 @@ export const writerSignals = (
       sequence,
       firstFault,
       stopRequested,
+      freshnessDeadlineAt,
       rows: [...rows.values()].filter((row) => row.count > 0),
     };
   };
@@ -151,6 +176,17 @@ export const writerSignals = (
       generation = value;
       changed();
     },
+    declare: (deadlineAt: number) => {
+      if (closePromise) {
+        return;
+      }
+      freshnessDeadlineAt =
+        validPositiveInteger(deadlineAt) && clocksAgree(time())
+          ? deadlineAt
+          : null;
+      changed();
+    },
+    faulted: () => firstFault !== null,
     fault(code: WriterFault) {
       if (
         closeComplete ||

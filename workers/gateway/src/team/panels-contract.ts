@@ -2,15 +2,18 @@
 // The team panels' reads: what the gateway's page in a managed team pool may show, and nothing
 // more. Safe to import into the page: it names no other worker's functions.
 import * as Schema from "effect/Schema";
+import { ClaudeWeeksView } from "health-contract/claude-weeks";
 import {
   dashboardInputChecks,
   EmptyDashboardInput,
 } from "health-contract/dashboard-input";
 import {
+  ForecastAdditionLimit,
   ForecastInput,
   ForecastView as forecastView,
 } from "health-contract/forecast-view";
 import { GaugeView } from "health-contract/gauges";
+import { PlanningStatusView } from "health-contract/planning-status";
 import { ToolsView } from "health-contract/tools";
 import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
@@ -42,10 +45,36 @@ export class UnexpectedTeamAnswer extends Schema.TaggedError<UnexpectedTeamAnswe
   {}
 ) {}
 
+export const teamClaudeWeeks = defineFunction({
+  callers: "app",
+  description:
+    "Read grouped Claude weekly limits and reset times for the administrator dashboard.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::claude-weeks",
+  input: EmptyDashboardInput,
+  internal: true,
+  observable: false,
+  output: ClaudeWeeksView,
+  readOnly: true,
+});
+
+export const teamPlanningStatus = defineFunction({
+  callers: "app",
+  description:
+    "Read Watch planning time and history warnings for the administrator dashboard.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::planning-status",
+  input: EmptyDashboardInput,
+  internal: true,
+  observable: false,
+  output: PlanningStatusView,
+  readOnly: true,
+});
+
 export const teamHealth = defineFunction({
   callers: "app",
   description:
-    "The team pool's health as the Watch worker publishes it, handed on unchanged: per provider its availability level, account counts and next reset (no exact capacity figure in v1); health incidents without times. Reads only.",
+    "Read provider availability, account counts, calendar resets and incidents without times. Unrecognised levels appear as unknown.",
   error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
   id: "gateway::team::health",
   input: Schema.Struct({}),
@@ -122,11 +151,23 @@ const forecastInput: Schema.Codec<typeof ForecastInput.Type> =
     .check(...dashboardInputChecks(Object.keys(ForecastInput.fields)))
     .pipe(Schema.decodeTo(ForecastInput));
 
+// Keep the busy signal intact even without a failure-detail reference.
+export class ForecastRetry extends Schema.TaggedError<ForecastRetry>()(
+  "ForecastRetry",
+  { reason: Schema.Literal("busy") }
+) {}
+
 export const teamForecast = defineFunction({
   callers: "app",
   description:
     "The team pool's capacity forecast as the Watch worker publishes it, handed on unchanged: per provider, the accounts current enrolment needs and what each asked addition of people would need, with cost. Reads only.",
-  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  error: Schema.Union([
+    TeamNotConfigured,
+    UnexpectedTeamAnswer,
+    ForecastAdditionLimit,
+    ForecastRetry,
+    CallFailed,
+  ]),
   id: "gateway::team::forecast",
   input: forecastInput,
   internal: true,

@@ -19,5 +19,6 @@ WORKDIR /opt/pool/project
 RUN --network=none set -eu; \
     for worker in ./workers/*/dist/index.js; do node --check "$worker"; done; \
     ./workers/tailscale/tailscale --help >/dev/null; \
+    POOL_EVENTS_FAILURE_MODE=redacted POOL_ONEPASSWORD_FAILURE_MODE=redacted \
     /usr/bin/python3 -IBS /opt/pool/engine_start.py build
 ENTRYPOINT ["/usr/bin/python3", "-IBS", "/opt/pool/engine_start.py"]

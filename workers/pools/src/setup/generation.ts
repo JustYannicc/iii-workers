@@ -1,32 +1,59 @@
-// Read only the live lease belonging to the task's own protected owner file.
+// Check the current lease, or lock and inspect a retired writer's predecessor.
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Exit } from "effect";
 import { lookup } from "iii-effect-adapters/generation";
 
 import { address, privateFile } from "./address.ts";
+import { generationFailure } from "./generation-failure.ts";
+import { inspectPredecessor } from "./predecessor.ts";
 
 const current = async () => {
   const pool = process.env.POOL_NAME;
-  if (pool === undefined || pool === "" || process.argv.length !== 2) {
-    return null;
+  if (pool === undefined || !pool.trim()) {
+    return { code: 1 };
   }
   const owner = privateFile(process.env.POOL_OWNER_FILE, 128);
+  if (!owner) {
+    return { code: 1 };
+  }
   const database = PgClient.layer({
     url: address(process.env.POOL_DATABASE_URL_FILE),
     maxConnections: 1,
     connectTimeout: "3 seconds",
     startupParameters: { statement_timeout: "3000" },
   });
+  if (process.argv.length !== 2) {
+    const generation = Number(process.argv[3]);
+    if (
+      process.argv.length !== 4 ||
+      process.argv[2] !== "predecessor" ||
+      !Number.isSafeInteger(generation) ||
+      generation < 1 ||
+      String(generation) !== process.argv[3]
+    ) {
+      return { code: 1 };
+    }
+    const result = await Effect.runPromiseExit(
+      inspectPredecessor({ pool, owner, generation }).pipe(
+        Effect.provide(database)
+      )
+    );
+    return Exit.isSuccess(result)
+      ? { output: result.value }
+      : { code: generationFailure(result.cause) };
+  }
   const result = await Effect.runPromiseExit(
     lookup(pool, owner).pipe(Effect.provide(database))
   );
-  return Exit.isSuccess(result) ? result.value.generation : null;
+  return Exit.isSuccess(result)
+    ? { output: result.value.generation }
+    : { code: generationFailure(result.cause) };
 };
 
-const generation = await current().catch(() => null);
-if (generation === null) {
+const result = await current().catch(() => ({ code: 1 }));
+if ("code" in result) {
   console.error("No verified live generation for this task.");
-  process.exitCode = 1;
+  process.exitCode = result.code;
 } else {
-  console.log(generation);
+  console.log(result.output);
 }

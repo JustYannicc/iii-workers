@@ -19,7 +19,25 @@ export const pageFor = <E>(
 /** The team panels a page mounts: none on the personal page, nor while the mode is unknown. */
 export const teamPanelsFor = (
   page: Mounted
-): readonly ("pool" | "gauges" | "health" | "usage" | "tools" | "forecast")[] =>
+): readonly (
+  | "pool"
+  | "planning"
+  | "gauges"
+  | "health"
+  | "weeks"
+  | "usage"
+  | "tools"
+  | "forecast"
+)[] =>
   page === "team"
-    ? ["pool", "gauges", "health", "usage", "tools", "forecast"]
+    ? [
+        "pool",
+        "planning",
+        "gauges",
+        "health",
+        "weeks",
+        "usage",
+        "tools",
+        "forecast",
+      ]
     : [];

@@ -12,6 +12,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { offlineForecast } from "./capacity-forecast.ts";
+import { claudeWeeksLive } from "./claude-weeks-source.ts";
 import {
   planLimits,
   isForecastData,
@@ -20,7 +21,9 @@ import {
 import type { ForecastData } from "./forecast-thread.ts";
 import { runwayLive } from "./functions.ts";
 import { gaugesLive } from "./gauges.ts";
+import { planningStatusLive } from "./planning-status.ts";
 import { monitoring } from "./runtime.ts";
+import { requireServing, watchShutdown } from "./shutdown.ts";
 import { offlineStatus } from "./status.ts";
 
 // The thread gets only what the planner reads from the environment; an
@@ -32,13 +35,22 @@ const threadEnv = () =>
       return value === undefined ? [] : [[name, value]];
     })
   );
-const spawn = (data: ForecastData) =>
-  new Worker(new URL(import.meta.url), {
-    env: threadEnv(),
-    resourceLimits: planLimits,
-    execArgv: [],
-    workerData: data,
-  });
+const monitored = (config: string) => {
+  const shutdown = watchShutdown();
+  // Register before runMain, which owns interruption and both exit codes.
+  process.once("SIGTERM", shutdown.begin);
+  process.once("SIGINT", shutdown.begin);
+  const spawn = (data: ForecastData) => {
+    requireServing(shutdown.flag);
+    return new Worker(new URL(import.meta.url), {
+      env: threadEnv(),
+      resourceLimits: planLimits,
+      execArgv: [],
+      workerData: { ...data, stopping: shutdown.flag },
+    });
+  };
+  return monitoring(config, spawn, shutdown);
+};
 
 // This file is the worker and, started again as a thread, one planning
 // read: one bundle holds both.
@@ -57,10 +69,12 @@ if (isMainThread) {
       config === undefined
         ? Layer.mergeAll(
             serve(offlineStatus),
+            serve(claudeWeeksLive()),
+            serve(planningStatusLive()),
             serve(offlineForecast),
             serve(gaugesLive())
           )
-        : monitoring(config, spawn)
+        : monitored(config)
     ).pipe(Layer.provide(worker))
   );
 } else {

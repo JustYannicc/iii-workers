@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import path from "node:path";
 
-import { AccessVerificationError } from "access/client";
+import { AccessVerificationError, boundAccessClient } from "access/client";
+import { respondReady } from "access/testing";
 import { Effect, Layer } from "effect";
 import { testLayer } from "iii-effect";
 import * as Sql from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { managedRoutes } from "../src/team/managed-http.ts";
 import type { ToolSources } from "../src/team/managed-tools.ts";
+import { listen } from "./relay-fixtures.ts";
 import { accepting, directory, open, recorder } from "./team-socket-fixture.ts";
 import { key, post } from "./tool-post.ts";
 
@@ -34,6 +37,8 @@ const fixture = async (
   options: {
     verify?: Error;
     consume?: Error;
+    claim?: ToolSources["access"]["consumeTools"];
+    loseReturn?: boolean;
     count?: "fail" | "invalid" | "stall";
     stallVerify?: boolean;
     serving?: boolean;
@@ -66,18 +71,20 @@ const fixture = async (
           caller: "preflight-only",
         });
       },
-      consumeTools: async (bearer) => {
-        assert.equal(bearer, key);
-        steps.push("consume");
-        if (options.consume) {
-          throw options.consume;
-        }
-        if (used) {
-          throw new AccessVerificationError("denied");
-        }
-        used = true;
-        return await Promise.resolve(principal);
-      },
+      consumeTools:
+        options.claim ??
+        (async (bearer) => {
+          assert.equal(bearer, key);
+          steps.push("consume");
+          if (options.consume) {
+            throw options.consume;
+          }
+          if (used) {
+            throw new AccessVerificationError("denied");
+          }
+          used = true;
+          return await Promise.resolve(principal);
+        }),
     },
     collector:
       options.absent === true
@@ -118,8 +125,15 @@ const fixture = async (
               }),
           },
     fresh: () => options.fresh !== false,
-    run: async (task, signal) =>
-      await Effect.runPromise(task.pipe(Effect.provide(sql)), { signal }),
+    run: async (task, signal) => {
+      const result = await Effect.runPromise(task.pipe(Effect.provide(sql)), {
+        signal,
+      });
+      if (options.loseReturn === true) {
+        throw new Error(marker);
+      }
+      return result;
+    },
   };
   const routes = managedRoutes({
     tools,
@@ -190,6 +204,101 @@ test("managed framing and the array envelope are checked before Access", async (
 });
 
 test.each([
+  ["proof", false, 503],
+  ["ownership", false, 503],
+  ["ownership", true, 503],
+  ["lost", false, 502],
+  ["unavailable", false, 502],
+  ["malformed", true, 502],
+] as const)(
+  "only a proven unsent claim changes the fallback (%s, lost return %s)",
+  async (failure, loseReturn, status) => {
+    const token = { pool: "test", owner: marker, generation: 1 };
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      req.resume();
+      requests.push(`${req.method} ${req.url}`);
+      if (req.url === "/internal/ready") {
+        respondReady(
+          req,
+          res,
+          failure === "proof" ? { ...token, generation: 2 } : token
+        );
+        return;
+      }
+      if (failure === "lost") {
+        res.destroy();
+        return;
+      }
+      res.writeHead(failure === "unavailable" ? 503 : 200, {
+        "content-type": "application/json",
+      });
+      res.end(failure === "unavailable" ? '{"error":"unavailable"}' : "{}");
+    });
+    try {
+      const client = boundAccessClient(
+        await listen(server),
+        token,
+        () => failure !== "ownership"
+      );
+      const { socket, steps, events } = await fixture({
+        claim: client.consumeTools,
+        loseReturn,
+      });
+      assert.deepEqual(await post(socket, batch), {
+        status,
+        body:
+          status === 503
+            ? '{"error":"managed_unavailable"}'
+            : '{"error":"outcome_unknown"}',
+      });
+      assert.deepEqual(
+        requests,
+        status === 503
+          ? ["GET /internal/ready"]
+          : ["GET /internal/ready", "POST /internal/tools/consume"]
+      );
+      assert.deepEqual(steps, [
+        "verify",
+        "prepare",
+        "hold",
+        "discard",
+        "release",
+      ]);
+      assert.deepEqual(events, []);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  }
+);
+
+test("a delayed timer cannot turn late evidence into a known answer", async () => {
+  let observed = false;
+  const { socket, events } = await fixture({
+    claim: async (_bearer, _signal, unsent) => {
+      const late = Math.ceil(performance.now()) + 5001;
+      vi.useFakeTimers({ toFake: ["performance"] });
+      try {
+        vi.advanceTimersByTime(late);
+        assert.ok(unsent);
+        unsent();
+        observed = performance.now() >= late;
+      } finally {
+        vi.useRealTimers();
+      }
+      return await Promise.reject(new AccessVerificationError("unavailable"));
+    },
+  });
+  assert.deepEqual(await post(socket, batch), {
+    status: 502,
+    body: '{"error":"outcome_unknown"}',
+  });
+  assert.equal(observed, true);
+  assert.deepEqual(events, []);
+});
+
+test.each([
   { serving: false },
   { fresh: false },
   { absent: true },
@@ -217,6 +326,11 @@ test.each([
     "rate_limited",
   ],
   [{ consume: new Error(marker) }, 502, "outcome_unknown"],
+  [
+    { consume: new AccessVerificationError("unavailable") },
+    502,
+    "outcome_unknown",
+  ],
   [{ count: "fail" }, 502, "outcome_unknown"],
   [{ count: "invalid" }, 400, "invalid_request"],
 ] as const)(

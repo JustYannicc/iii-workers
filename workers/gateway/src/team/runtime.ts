@@ -1,31 +1,61 @@
 import { finished } from "node:stream/promises";
 
-import { PgClient } from "@effect/sql-pg";
-import { Context, Deferred, Effect, Layer, References } from "effect";
+import { Cause, Context, Deferred, Effect, Layer, References } from "effect";
 import type { Scope } from "effect";
 import { SqlClient } from "effect/sql";
-import { check } from "iii-effect-adapters/generation";
-import { startRuntime } from "iii-effect-adapters/pool-runtime";
+import { check, LeaseLost } from "iii-effect-adapters/generation";
+import {
+  startRuntime,
+  WriterLeaseUnavailable,
+} from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { handoverRoute } from "managed-contract/routes";
 
+import { observeClaudeFallback } from "./claude-observation.ts";
+import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
+import { GrantsUnavailable } from "./grant-recovery.ts";
 import { idleProbe } from "./idle-probe.ts";
 import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { startService } from "./managed-service.ts";
 import type { PoolService } from "./managed-service.ts";
 import { serviceProbe } from "./readiness.ts";
+import { fieldRefusals } from "./request-fields.ts";
 import { toolGate } from "./tool-gate.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
+import { UsageStorageMismatch } from "./usage-storage.ts";
 import { reportTakeover } from "./usage-takeover.ts";
+import { writerDatabase } from "./writer-database.ts";
 import { WriterSignals } from "./writer-signals.ts";
-import type { OpenSignals, WriterRecorder } from "./writer-signals.ts";
+import type {
+  OpenSignals,
+  WriterFault,
+  WriterRecorder,
+} from "./writer-signals.ts";
 
 export { managedExclusions, TeamUnavailable } from "./managed-recovery.ts";
+
+export const runtimeStartupCode = (
+  error: Error | undefined,
+  firstFault: WriterFault | undefined,
+  recoveryStarted: boolean
+): 70 | 74 | 75 | 76 | undefined => {
+  // Ownership can be lost inside recovery or on its final lease check.
+  if (error instanceof LeaseLost) {
+    return firstFault === "writer_defect" ? 70 : 74;
+  }
+  if (!recoveryStarted) {
+    return undefined;
+  }
+  return error instanceof UsageStorageMismatch ||
+    (error instanceof GrantsUnavailable && error.reason === "layout")
+    ? 75
+    : 76;
+};
 
 const unavailable = () => new TeamUnavailable();
 
@@ -58,7 +88,8 @@ export const closedControl: DoorOptions["access"] = async (req, res) => {
 };
 
 export type Opener = (
-  options: DoorOptions
+  options: DoorOptions,
+  writer?: { readonly generation: number; readonly status: StatusHolder }
 ) => Effect.Effect<
   Effect.Effect<never, TeamUnavailable>,
   TeamUnavailable,
@@ -74,10 +105,13 @@ export interface StatusHolder {
   probe: () => Promise<ManagedReason | undefined>;
   draining: boolean;
   restartTracking?: boolean;
+  claudeFallbackObserved?: true;
+  fieldRefusals?: ReturnType<typeof fieldRefusals>;
 }
 export const statusHolder = (): StatusHolder => ({
   probe: async () => await Promise.resolve("starting"),
   draining: false,
+  fieldRefusals: fieldRefusals(),
 });
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
@@ -149,19 +183,28 @@ export const runTeam = (
   status: StatusHolder,
   loggers: Loggers,
   service?: PoolService,
-  heartbeat?: SqlClient.SqlClient
+  heartbeat?: SqlClient.SqlClient,
+  reportRefusal?: ManagedStartupReporter
 ) =>
   Effect.gen(function* manageTeam() {
     const signals = yield* WriterSignals;
     const ready = yield* Deferred.make<Recovered>();
     const uploads = toolGate();
+    let recoveryStarted = false;
+    let initialFault: WriterFault | undefined;
     const runtime = yield* startRuntime({
       pool: config.pool,
       owner: config.owner,
+      previous: config.previous,
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
       pauseMs: config.pauseMs,
-      onLeaseFault: signals?.fault,
+      onLeaseFault: (cause) => {
+        if (!recoveryStarted) {
+          initialFault ??= cause;
+        }
+        signals?.fault(cause);
+      },
       heartbeat,
       drainMs: config.drainMs,
       confirmSettled: Deferred.await(ready).pipe(
@@ -173,16 +216,30 @@ export const runTeam = (
         )
       ),
       recover: (token) => {
+        recoveryStarted = true;
         signals?.generation(token.generation);
         return reportTakeover(token, loggers, config.renewMs).pipe(
-          Effect.andThen(recover(config, token, loggers)),
+          Effect.andThen(recover(config, token, loggers, reportRefusal)),
           Effect.flatMap((state) => Deferred.succeed(ready, state)),
           Effect.asVoid
         );
       },
       probe: () =>
         Deferred.await(ready).pipe(Effect.flatMap((state) => state.probe)),
-    });
+    }).pipe(
+      Effect.tapError((failure) =>
+        Effect.sync(() => {
+          const code = runtimeStartupCode(
+            failure instanceof Error ? failure : undefined,
+            initialFault,
+            recoveryStarted
+          );
+          if (code !== undefined) {
+            reportRefusal?.(code);
+          }
+        })
+      )
+    );
     const state = yield* Deferred.await(ready);
     const { router, proxy, outbox, token, access } = state;
     status.restartTracking = outbox.restartTracking;
@@ -250,7 +307,9 @@ export const runTeam = (
     });
     const wait = runtime.waitForConfirmation;
     const next = runtime.waitForNextConfirmation;
-    const failed = yield* open({
+    status.fieldRefusals = fieldRefusals();
+    const options: DoorOptions = {
+      onFieldRefusal: status.fieldRefusals.record,
       access: control.access,
       console: control.console,
       authorize: authorization({
@@ -265,7 +324,7 @@ export const runTeam = (
               await runPromise(wait, { signal }).catch(() => false),
           }),
         access,
-        proxy,
+        proxy: observeClaudeFallback(proxy, status),
         router,
         // Dispatch waits for its watched settlement even on interruption.
         run: async (task, signal) => await run(task, signal, "settles"),
@@ -276,6 +335,10 @@ export const runTeam = (
       }),
       health: async (probe) => probe === "/livez" || (await canServe()),
       totalMs: config.totalMs,
+    };
+    const failed = yield* open(options, {
+      generation: token.generation,
+      status,
     });
     // This runs outside the iii invocation, with the private client and
     // tracing disabled. The caller gets only the fixed status reason.
@@ -317,7 +380,8 @@ export const managedLayer = <C extends TeamConfig>(
   opener: (config: C) => Opener,
   status: StatusHolder,
   service?: PoolService,
-  observe?: OpenSignals
+  observe?: OpenSignals,
+  reportRefusal?: ManagedStartupReporter
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* managed() {
@@ -333,13 +397,7 @@ export const managedLayer = <C extends TeamConfig>(
               const heartbeat =
                 config.pauseMs === 10_000
                   ? Context.get(
-                      yield* Layer.build(
-                        PgClient.layer({
-                          url: config.database,
-                          connectTimeout: 5000,
-                          maxConnections: 1,
-                        })
-                      ),
+                      yield* Layer.build(writerDatabase(config.database, true)),
                       SqlClient.SqlClient
                     )
                   : undefined;
@@ -349,13 +407,12 @@ export const managedLayer = <C extends TeamConfig>(
                 status,
                 loggers,
                 service,
-                heartbeat
+                heartbeat,
+                reportRefusal
               );
             }).pipe(
               Effect.scoped,
-              Effect.provide(
-                PgClient.layer({ url: config.database, connectTimeout: 5000 })
-              ),
+              Effect.provide(writerDatabase(config.database)),
               Effect.provideServiceEffect(
                 WriterSignals,
                 observe
@@ -366,7 +423,17 @@ export const managedLayer = <C extends TeamConfig>(
           )
         ),
         privateSql,
-        Effect.catchCause(() => Effect.fail(unavailable()))
+        Effect.catchCause((cause) => {
+          const [only] = cause.reasons;
+          return Effect.fail(
+            cause.reasons.length === 1 &&
+              only !== undefined &&
+              Cause.isFailReason(only) &&
+              only.error instanceof WriterLeaseUnavailable
+              ? only.error
+              : unavailable()
+          );
+        })
       );
     })
   );

@@ -2,11 +2,15 @@
 // A gateway not configured for a team pool answers so, and no team panel is drawn.
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
+import { ForecastAdditionLimit } from "health-contract/forecast-view";
 import { GaugeRow, gaugeViewSchema } from "health-contract/gauges";
+import { ReceivedStatusView } from "health-contract/view";
 
 import { teamUsage } from "../../../src/contracts.ts";
 import {
+  ForecastRetry,
   GaugeRetry,
+  teamClaudeWeeks,
   TeamNotConfigured,
   teamForecast,
   teamGauges,
@@ -28,7 +32,6 @@ export type PageGauge = typeof pageRow.Type;
 const pageGauges = gaugeViewSchema(pageRow);
 export type PageGauges = typeof pageGauges.Type;
 
-// Replaying several weeks of history is expensive. Only read on mount or an explicit retry.
 export const gauges = freshRead(
   {
     ...teamGauges,
@@ -53,10 +56,41 @@ export const gaugeRetryText = (
 };
 
 export const health = freshRead(
-  teamHealth,
+  {
+    ...teamHealth,
+    output: ReceivedStatusView,
+    json: { ...teamHealth.json, output: ReceivedStatusView },
+  },
   {},
   (failure) => failure instanceof TeamNotConfigured
 );
+
+const weeklyLimits = freshRead(
+  teamClaudeWeeks,
+  {},
+  (failure) => failure instanceof TeamNotConfigured
+);
+
+export const claudeWeeks = {
+  retry: weeklyLimits.retry,
+  panel: Atom.make((get): Panel<typeof teamClaudeWeeks.output.Type> => {
+    const panel = get(weeklyLimits.panel);
+    if (panel.kind !== "shown") {
+      return panel;
+    }
+    const delay = panel.value.expiresAt - Date.now();
+    if (delay <= 0 || delay > 120_000) {
+      return { kind: "failed", timedOut: false };
+    }
+    const timer = setTimeout(() => {
+      get.refreshSelf();
+    }, delay);
+    get.addFinalizer(() => {
+      clearTimeout(timer);
+    });
+    return panel;
+  }),
+};
 
 export const tools = freshRead(
   teamTools,
@@ -108,7 +142,14 @@ export const forecastAdded = Atom.make(0);
 export const forecastFor = Atom.family((added: number) =>
   freshRead(
     teamForecast,
-    { teamSizes: added === 0 ? [] : [added] },
-    (failure) => failure instanceof TeamNotConfigured
+    { singleAddition: true, teamSizes: added === 0 ? [] : [added] },
+    (failure) => failure instanceof TeamNotConfigured,
+    [],
+    (failure) => {
+      if (failure instanceof ForecastAdditionLimit) {
+        return { maxAdded: failure.maxAdded };
+      }
+      return failure instanceof ForecastRetry ? failure.reason : undefined;
+    }
   )
 );

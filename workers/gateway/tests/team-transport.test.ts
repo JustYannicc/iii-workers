@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 
-import { Effect, Schema } from "effect";
 import { test } from "vitest";
 import { WebSocket } from "ws";
 
 import { bodyLimit } from "../src/team/request.ts";
-import { teamDoor } from "../src/team/transport.ts";
-import type { DoorOptions, Refusal } from "../src/team/transport.ts";
+import type { Refusal } from "../src/team/transport.ts";
+import { inbox, listen } from "./team-door-fixture.ts";
+import type { Settling } from "./team-door-fixture.ts";
 
 const create = (model: string) =>
   JSON.stringify({ type: "response.create", model });
@@ -16,138 +16,6 @@ const checkStatus = async (status: number, url: string, init?: RequestInit) => {
   const response = await fetch(url, init);
   assert.equal(response.status, status);
 };
-// Frames can arrive in one tick, so read them from a queue, never with once().
-const inbox = (ws: WebSocket) => {
-  const queued: string[] = [];
-  const waiting: ((frame: string) => void)[] = [];
-  ws.on("message", (data, binary) => {
-    assert.equal(binary, false);
-    assert.ok(Buffer.isBuffer(data));
-    const frame = data.toString("utf-8");
-    const next = waiting.shift();
-    if (next) {
-      next(frame);
-      return;
-    }
-    queued.push(frame);
-  });
-  return {
-    pending: () => queued.length,
-    next: async () => {
-      const frame = queued.shift();
-      if (frame !== undefined) {
-        return frame;
-      }
-      const { promise, resolve } = Promise.withResolvers<string>();
-      waiting.push(resolve);
-      return await promise;
-    },
-  };
-};
-interface Settling {
-  readonly published: PromiseWithResolvers<undefined>;
-  readonly settled: PromiseWithResolvers<undefined>;
-  // The upstream's ending; null sends none.
-  readonly ending?: string | null;
-  // An event the upstream sends after its ending.
-  readonly after?: string;
-  readonly refusal?: Refusal | undefined;
-  // Dispatch rejects instead of settling.
-  readonly rejects?: boolean;
-}
-const listen = async (expireAfterAuth = false, settling?: Settling) => {
-  const key = randomUUID();
-  const seen: string[] = [];
-  const routed: string[] = [];
-  let valid = true;
-  const route: DoorOptions["access"] = async (req, res) => {
-    routed.push(req.url ?? "");
-    res.end();
-    await once(res, "finish");
-  };
-  const recheck = async () => {
-    await Effect.runPromise(
-      valid ? Effect.void : Effect.fail({ _tag: "Revoked" })
-    );
-  };
-  const door = teamDoor({
-    access: route,
-    authorize: async (received) => {
-      assert.equal(received, key);
-      await recheck();
-      valid = !expireAfterAuth;
-      return {
-        discover: async () => {
-          await recheck();
-          return [{ provider: "lab", model: "canonical" }];
-        },
-        dispatch: async (request, out): Promise<Refusal | undefined> => {
-          seen.push(Buffer.from(request.body("canonical")).toString());
-          if (request.model === "restricted") {
-            return { code: "forbidden", status: 403 };
-          }
-          if (request.model === "limited") {
-            return { code: "rate_limited", status: 429 };
-          }
-          if (request.model === "disabled") {
-            return { code: "model_unavailable", status: 404 };
-          }
-          if (out.sendEvent) {
-            out.sendEvent(JSON.stringify({ type: "response.created" }));
-            if (settling?.ending !== null) {
-              out.sendEvent(
-                settling?.ending ??
-                  JSON.stringify({ type: "response.completed" })
-              );
-            }
-            if (settling?.after !== undefined) {
-              out.sendEvent(settling.after);
-            }
-            settling?.published.resolve(undefined);
-            await settling?.settled.promise;
-            if (settling?.rejects === true) {
-              throw new Error("unsettled");
-            }
-            return settling?.refusal;
-          }
-          await out.write(Buffer.from("data: ok\n\n"), true);
-
-          return undefined;
-        },
-        recheck,
-      };
-    },
-    console: route,
-    health: async () => {
-      await recheck();
-      return true;
-    },
-    totalMs: 60_000,
-  });
-  door.server.listen(0, "127.0.0.1");
-  await once(door.server, "listening");
-  const address = door.server.address();
-  const { port } = Schema.decodeUnknownSync(
-    Schema.Struct({ port: Schema.Int })
-  )(address);
-  const host = `127.0.0.1:${port}`;
-  return {
-    ...door,
-    key,
-    routed,
-    seen,
-    headers: {
-      authorization: `Bearer ${key}`,
-      "content-type": "application/json",
-    },
-    http: `http://${host}`,
-    revoke: () => {
-      valid = false;
-    },
-    ws: `ws://${host}/v1/responses`,
-  };
-};
-
 test("team routes authenticate before discovery and dispatch and rebuild the provider body", async () => {
   const d = await listen();
   try {
@@ -199,6 +67,166 @@ test("team routes authenticate before discovery and dispatch and rebuild the pro
       assert.ok(!body.includes(d.key));
     }
     assert.equal(d.routed.length, 0);
+  } finally {
+    d.close();
+  }
+});
+
+const prepareError = {
+  code: "prepare_unsupported",
+  message: "Team requests do not support generate: false.",
+};
+
+test.each([
+  { path: "/v1/responses", fields: { input: "hello", stream: false } },
+  { path: "/v1/responses", fields: { input: "hello", stream: true } },
+  {
+    path: "/v1/chat/completions",
+    fields: { messages: [{ role: "user", content: "hello" }] },
+  },
+  {
+    path: "/v1/messages",
+    fields: { messages: [{ role: "user", content: "hello" }], max_tokens: 32 },
+  },
+])(
+  "team POST $path refuses preparation before dispatch ($fields)",
+  async ({ path, fields }) => {
+    const d = await listen();
+    try {
+      const url = d.http + path;
+      const body = JSON.stringify({
+        model: "alias",
+        ...fields,
+        prompt_cache_key: randomUUID(),
+        generate: false,
+      });
+      await checkStatus(401, url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      });
+      const response = await fetch(url, {
+        method: "POST",
+        headers: d.headers,
+        body,
+      });
+      assert.equal(response.status, 400);
+      assert.equal(response.headers.get("retry-after"), null);
+      assert.deepEqual(await response.json(), { error: prepareError });
+      assert.deepEqual(d.seen, []);
+    } finally {
+      d.close();
+    }
+  }
+);
+
+test("a WebSocket preparation gets one error and the next full turn can run", async () => {
+  const d = await listen();
+  try {
+    const ws = new WebSocket(d.ws, { headers: d.headers });
+    const frames = inbox(ws);
+    await once(ws, "open");
+    const turn = { type: "response.create", model: "alias" };
+    const error = JSON.stringify({
+      type: "error",
+      status: 400,
+      error: prepareError,
+    });
+    ws.send(
+      '{"type":"response.create","model":"alias","input":[],"gen\\u0065rate":false}'
+    );
+    assert.equal(await frames.next(), error);
+    ws.send(JSON.stringify({ ...turn, input: "hello", generate: false }));
+    assert.equal(await frames.next(), error);
+    assert.deepEqual(d.seen, []);
+    ws.send(JSON.stringify({ ...turn, input: "hello" }));
+    assert.equal(await frames.next(), '{"type":"response.created"}');
+    assert.equal(await frames.next(), '{"type":"response.completed"}');
+    assert.deepEqual(d.seen, [
+      '{"input":"hello","store":false,"stream":true,"model":"canonical"}',
+    ]);
+    d.revoke();
+    ws.send(JSON.stringify({ ...turn, generate: false }));
+    await once(ws, "close");
+    assert.equal(frames.pending(), 0);
+    assert.equal(d.seen.length, 1);
+  } finally {
+    d.close();
+  }
+});
+
+test("a non-boolean generate is malformed and never dispatched", async () => {
+  const d = await listen();
+  try {
+    await Promise.all(
+      ["false", 0, null, {}, []].map(async (generate) => {
+        const response = await fetch(`${d.http}/v1/responses`, {
+          method: "POST",
+          headers: d.headers,
+          body: JSON.stringify({ model: "alias", generate }),
+        });
+        assert.equal(response.status, 400);
+        assert.deepEqual(await response.json(), {
+          error: { code: "invalid_request", message: "invalid_request" },
+        });
+      })
+    );
+    assert.deepEqual(d.seen, []);
+  } finally {
+    d.close();
+  }
+});
+
+test("only the last top-level generate controls a team request", async () => {
+  const d = await listen();
+  try {
+    const post = async (body: string) =>
+      await fetch(`${d.http}/v1/responses`, {
+        method: "POST",
+        headers: d.headers,
+        body,
+      });
+    const input = [
+      {
+        type: "function_call_output",
+        call_id: "a",
+        output: '{"generate":false}',
+      },
+    ];
+    const tools = [
+      {
+        type: "function",
+        name: "run",
+        parameters: {
+          type: "object",
+          properties: { generate: { type: "boolean" } },
+          examples: [{ generate: false }],
+        },
+      },
+    ];
+    const body = JSON.stringify({ model: "alias", input, tools });
+    const prefix = body.slice(0, -1);
+    const refused = await post(`${prefix},"generate":true,"generate":false}`);
+    assert.equal(refused.status, 400);
+    assert.deepEqual(await refused.json(), { error: prepareError });
+    assert.deepEqual(d.seen, []);
+    const sent = await Promise.all(
+      [
+        body,
+        `${prefix},"generate":true}`,
+        `${prefix},"generate":false,"generate":true}`,
+      ].map(post)
+    );
+    for (const response of sent) {
+      assert.equal(response.status, 200);
+    }
+    const expected = JSON.stringify({
+      input,
+      tools,
+      store: false,
+      model: "canonical",
+    });
+    assert.deepEqual(d.seen, [expected, expected, expected]);
   } finally {
     d.close();
   }
@@ -272,19 +300,22 @@ test("WebSocket upgrade authenticates, then rechecks each create and revokes an 
   }
 });
 
-test("HTTP authorization is rechecked after reading the body", async () => {
-  const d = await listen(true);
-  try {
-    await checkStatus(401, `${d.http}/v1/responses`, {
-      method: "POST",
-      headers: d.headers,
-      body: JSON.stringify({ model: "alias" }),
-    });
-    assert.deepEqual(d.seen, []);
-  } finally {
-    d.close();
+test.each([{ model: "alias" }, { model: "alias", generate: false }])(
+  "HTTP authorization is rechecked after reading the body (%j)",
+  async (body) => {
+    const d = await listen(true);
+    try {
+      await checkStatus(401, `${d.http}/v1/responses`, {
+        method: "POST",
+        headers: d.headers,
+        body: JSON.stringify(body),
+      });
+      assert.deepEqual(d.seen, []);
+    } finally {
+      d.close();
+    }
   }
-});
+);
 
 test.each([
   JSON.stringify({ type: "response.completed" }),

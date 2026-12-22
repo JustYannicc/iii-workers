@@ -3,16 +3,22 @@ import assert from "node:assert/strict";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { forecast } from "health-contract/forecast";
-import { quotaReasons } from "health-contract/forecast-view";
+import {
+  ForecastAdditionLimit,
+  quotaReasons,
+} from "health-contract/forecast-view";
 import { call, CallFailed, eventText, serve, testLayer } from "iii-effect";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { forecastLive } from "../../watch/src/capacity-forecast.ts";
 import type { ReadForecast } from "../../watch/src/capacity-forecast.ts";
 import { WatchUnavailable } from "../../watch/src/failure.ts";
+import { forecastTier } from "../../watch/src/forecast-size.ts";
+import { readSlot } from "../../watch/src/read-slot.ts";
 import type { Projection } from "../../watch/src/report.ts";
 import { teamForecastLive } from "../src/team/panel-forecast.ts";
 import {
+  ForecastRetry,
   TeamNotConfigured,
   teamForecast,
   UnexpectedTeamAnswer,
@@ -65,10 +71,17 @@ const world = (
   read: ReadForecast<never> = ({ teamSizes }) =>
     Effect.succeed(projection(teamSizes)),
   override?: Answer,
-  events: WideEvent[] = []
+  events: WideEvent[] = [],
+  windows?: number,
+  slot = readSlot()
 ) => {
   const asked: string[] = [];
-  const layer = serve(teamForecastLive, forecastLive(read)).pipe(
+  const size =
+    windows === undefined ? undefined : Effect.succeed(forecastTier(windows));
+  const layer = serve(
+    teamForecastLive,
+    forecastLive(read, undefined, slot, size)
+  ).pipe(
     Layer.provide(pool),
     Layer.provideMerge(
       testLayer({
@@ -89,6 +102,17 @@ const world = (
   );
   return { asked, layer };
 };
+
+test("the app receives the current maximum on a read and on a rejected addition", async () => {
+  const { layer } = world(configured, undefined, undefined, [], 94);
+  const ask = (n: number) =>
+    call(teamForecast, { teamSizes: [n] }).pipe(Effect.provide(layer));
+  const answer = await Effect.runPromise(ask(8));
+  assert.equal(answer.maxAdded, 8);
+  const failure = await Effect.runPromise(Effect.flip(ask(9)));
+  assert.ok(failure instanceof ForecastAdditionLimit);
+  assert.equal(failure.maxAdded, 8);
+});
 
 test("only the gateway page reads the forecast", () => {
   assert.equal(teamForecast.id, "gateway::team::forecast");
@@ -226,10 +250,33 @@ test("a busy forecast reaches the page as a failure it can try again", async () 
       )
     )
   );
-  assert.ok(failure instanceof CallFailed);
-  assert.equal(failure.code, "ForecastBusy");
-  assert.ok(!failure.message.includes(MARKER));
+  assert.ok(failure instanceof ForecastRetry);
+  assert.equal(failure.reason, "busy");
+  assert.ok(!JSON.stringify(failure).includes(MARKER));
 });
+
+const rejectedAddition = (n: number) =>
+  Effect.flip(call(teamForecast, { teamSizes: [n] }));
+
+for (const mode of ["legacy", "redacted"]) {
+  test(`a ${mode} dashboard distinguishes busy from a smaller addition limit`, async () => {
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", mode);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const slot = readSlot();
+    const { layer } = world(configured, undefined, undefined, [], 94, slot);
+    const [busy, limit] = await Effect.runPromise(
+      slot
+        .monitor(Effect.all([rejectedAddition(8), rejectedAddition(9)]))
+        .pipe(Effect.provide(layer))
+    );
+    assert.ok(busy instanceof ForecastRetry);
+    assert.equal(busy.reason, "busy");
+    assert.ok(limit instanceof ForecastAdditionLimit);
+    assert.equal(limit.maxAdded, 8);
+  });
+}
 
 test("an answer outside the closed shape is refused, never reshaped", async () => {
   const good = projection([]);

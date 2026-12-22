@@ -89,8 +89,50 @@ const mount = async (
     assert.ok(element, container.textContent ?? "");
     return element;
   };
-  return { click, reads, panel, container };
+  return { click, reads, panel, container, button };
 };
+
+for (const maxAdded of [8, 20, 35, 50] as const) {
+  test(`Plan stays visible and accepts at most ${maxAdded} more people`, async () => {
+    const { click, reads, container, button } = await mount(
+      () => ({ providers: [estimate] }),
+      { asOf: null, enrolled: null, stages: [], maxAdded }
+    );
+    await click("Show forecast");
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-gateway-team="forecast"] input'
+    );
+    assert.ok(input);
+    assert.equal(input.placeholder, `1 to ${maxAdded}`);
+    assert.ok(
+      container.textContent?.includes(`up to ${maxAdded} additional people`)
+    );
+    const change = async (value: number) => {
+      await act(async () => {
+        Reflect.set(
+          window.HTMLInputElement.prototype,
+          "value",
+          String(value),
+          input
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await Promise.resolve();
+      });
+    };
+    await change(maxAdded + 1);
+    assert.equal(button("Plan").disabled, true);
+    await click("Plan");
+    assert.deepEqual(reads(), [teamGauges.id, teamForecast.id]);
+    await change(maxAdded);
+    assert.equal(button("Plan").disabled, false);
+    await click("Plan");
+    assert.deepEqual(reads(), [
+      teamGauges.id,
+      teamForecast.id,
+      teamForecast.id,
+    ]);
+  });
+}
 
 test("Models reads gauges once, expires the needle in place and only starts the forecast on request", async () => {
   const { click, reads, panel, container } = await mount(() => ({
@@ -290,14 +332,19 @@ for (const reason of ["busy", "timeout"] as const) {
     const encode = Schema.encodeSync(
       Schema.toCodecJson(teamGauges.error ?? Schema.Never)
     );
-    let first = true;
+    let blocked = true;
     const { panel, reads } = await mount(() => {
-      if (first) {
-        first = false;
+      if (blocked) {
         throw typedFailure(teamGauges.id, encode(new GaugeRetry({ reason })));
       }
-      return { providers: [estimate] };
+      return { providers: [{ ...estimate, expiresAt: at + 60_000 }] };
     });
+    if (reason === "busy") {
+      assert.match(panel().textContent ?? "", /Replaying recent usage/u);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+    }
     const notice = panel().querySelector('[role="alert"]');
     assert.equal(
       notice?.textContent,
@@ -308,13 +355,18 @@ for (const reason of ["busy", "timeout"] as const) {
     assert.ok(panel().querySelector("meter") === null);
     const retry = panel().querySelector("button");
     assert.equal(retry?.textContent, "Try again");
-    assert.deepEqual(reads(), [teamGauges.id]);
+    const attempts = reason === "busy" ? 2 : 1;
+    assert.deepEqual(
+      reads(),
+      Array.from({ length: attempts }, () => teamGauges.id)
+    );
+    blocked = false;
     await act(async () => {
       retry?.click();
       await Promise.resolve();
     });
     assert.equal(panel().querySelector("meter")?.getAttribute("value"), "37");
-    assert.deepEqual(reads(), [teamGauges.id, teamGauges.id]);
+    assert.equal(reads().length, attempts + 1);
   });
 }
 

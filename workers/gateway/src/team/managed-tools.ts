@@ -47,7 +47,7 @@ const intake = (
   key: string,
   body: readonly Schema.Json[],
   until: number,
-  consuming: () => void
+  failure: { answer: Answer }
 ) =>
   Effect.gen(function* admit() {
     const run = Effect.runPromiseWith(
@@ -59,7 +59,6 @@ const intake = (
       if (!sources.collector || !active()) {
         return unavailable;
       }
-      let fallback = unavailable;
       try {
         await sources.access.verifyTools(key, signal);
         if (!active()) {
@@ -71,9 +70,18 @@ const intake = (
               if (!active()) {
                 throw new Error("Tool intake closed");
               }
-              consuming();
-              fallback = unknown;
-              return await sources.access.consumeTools(bearer, deadline);
+              failure.answer = unknown;
+              return await sources.access.consumeTools(bearer, deadline, () => {
+                // Only the transport can rule out a POST. The upload clock
+                // starts before the claim's own five-second deadline.
+                if (
+                  !signal.aborted &&
+                  deadline?.aborted === false &&
+                  performance.now() < until
+                ) {
+                  failure.answer = unavailable;
+                }
+              });
             },
           },
           sources.collector,
@@ -91,7 +99,7 @@ const intake = (
         }
         return isAccessRateLimited(error)
           ? { status: 429, code: "rate_limited", retryAfter: 1 }
-          : fallback;
+          : failure.answer;
       }
     };
     // Access can still commit after a disconnect. Do not return the permit
@@ -121,9 +129,9 @@ export const serveTools = async (
     send(res, notFound);
     return;
   }
-  let failure = unavailable;
+  const failure = { answer: unavailable };
   upload.onTimeout(() => {
-    send(res, failure);
+    send(res, failure.answer);
   });
   const finish = (answer: Answer) => {
     if (upload.active()) {
@@ -155,14 +163,12 @@ export const serveTools = async (
       return;
     }
     const reply = await sources.run(
-      intake(sources, framed.session, body.value, upload.until, () => {
-        failure = unknown;
-      }),
+      intake(sources, framed.session, body.value, upload.until, failure),
       upload.signal
     );
     finish(reply);
   } catch {
-    finish(failure);
+    finish(failure.answer);
   } finally {
     upload.stop();
   }

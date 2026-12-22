@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { Effect, Layer } from "effect";
 import * as managed from "gateway/managed";
@@ -53,10 +56,12 @@ test.each([
   ["POOLS_UNUSED", "1"],
   ["POOL_NAME", "example"],
   ["POOL_LEASE_MS", ""],
+  ["POOL_SUPERVISION_FILE", ""],
   ["ACCESS_PORT", "39871"],
   ["GATEWAY_MODE", "team"],
   ["EVENTS_ADMIN_KEY_FILE", "/run/admin"],
 ])("a lone %s refuses startup before the peer check", (name, value) => {
+  assert.equal(managed.hasManagedSettings({ [name]: value }), true);
   assert.throws(() => startPools({ [name]: value }, 10_002, unusedPeer), {
     message: "Invalid pools peer configuration",
   });
@@ -91,6 +96,7 @@ test("missing peer support stops startup before the worker is built", () => {
   const host = linuxPeer(10_002, 10_004);
   let built = 0;
   let verified = 0;
+  const refusals: number[] = [];
   const peer = {
     require: () => {
       throw new Error("unsupported");
@@ -110,12 +116,69 @@ test("missing peer support stops startup before the worker is built", () => {
           built += 1;
           return Layer.empty;
         },
-        host
+        host,
+        (code) => {
+          refusals.push(code);
+        }
       ),
     /unsupported/u
   );
   assert.equal(built, 0);
   assert.equal(verified, 0);
+  assert.deepEqual(refusals, [72]);
+});
+
+test("a declared invalid launch refuses before building the worker", () => {
+  const refusals: number[] = [];
+  assert.throws(
+    () =>
+      startPools(
+        { ...env, POOL_SUPERVISION_FILE: "relative" },
+        10_002,
+        { ...unusedPeer, require: () => {} },
+        () => assert.fail("unexpected worker"),
+        linuxPeer(10_002, 10_004),
+        (code) => {
+          refusals.push(code);
+        }
+      ),
+    /Invalid managed supervision file/u
+  );
+  assert.deepEqual(refusals, [71]);
+});
+
+test("a supervised worker keeps the runtime startup refusal reporter", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "pools-launch-"));
+  const file = path.join(directory, "supervision.json");
+  const report = vi.fn<managed.ManagedStartupReporter>();
+  try {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: 1,
+        runSequence: 3,
+        launchOrdinal: 0,
+        previous: null,
+      }),
+      { mode: 0o400 }
+    );
+    const built: managed.ManagedDoor[] = [];
+    startPools(
+      { ...env, POOL_SUPERVISION_FILE: file },
+      10_002,
+      { ...unusedPeer, require: () => {} },
+      (door) => {
+        built.push(door);
+        return Layer.empty;
+      },
+      linuxPeer(10_002, 10_004),
+      report
+    );
+    assert.equal(built[0]?.reportRefusal, report);
+    assert.equal(report.mock.calls.length, 0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("each connection is checked against the options read at startup", async () => {

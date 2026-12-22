@@ -75,6 +75,40 @@ class ManagedSignals(unittest.TestCase):
             now_ms=now_ms,
         )
 
+    def test_missing_or_invalid_deadline_does_not_supply_a_restart_cause(self):
+        self.write(sample())
+        value, code = self.check()
+        self.assertEqual(code, 0)
+        self.assertIsNone(value["freshnessDeadlineAt"])
+        for invalid in (None, True, 0, -1, 5.0, 2**53, "private", ["private"], {"field": "private"}):
+            self.write(sample(freshnessDeadlineAt=invalid))
+            value, code = self.check()
+            self.assertEqual(code, 0)
+            self.assertIsNone(value["freshnessDeadlineAt"])
+            self.assertNotIn("private", json.dumps(value))
+            self.assertEqual(value["firstFault"], "first_fault_unknown")
+        self.write(sample(freshnessDeadlineAt=NOW + 25_000))
+        value, code = self.check()
+        self.assertEqual(code, 0)
+        self.assertEqual(value["freshnessDeadlineAt"], NOW + 25_000)
+        self.assertEqual(value["firstFault"], "first_fault_unknown")
+
+    def test_task_stop_is_independent_of_writer_stop_and_gated_by_run(self):
+        self.write(sample())
+        path = self.health / "stop.json"
+        self.assertFalse(self.check()[0]["taskStopRequested"])
+        for run, expected in ((3, False), (4, True), (5, True)):
+            path.write_text(json.dumps(dict(version=1, runSequence=run, launchOrdinal=0, stopRequested=True)))
+            path.chmod(0o600)
+            value, code = self.check()
+            self.assertEqual(code, 0)
+            self.assertEqual(value["taskStopRequested"], expected)
+            self.assertFalse(value["stopRequested"])
+        path.write_text('{"stopRequested":"private"}')
+        value, code = self.check()
+        self.assertEqual((value["reason"], code), ("invalid_stop_marker", 1))
+        self.assertNotIn("private", json.dumps(value))
+
     def test_fresh_snapshot_is_canonical_and_does_not_claim_health(self):
         self.write(sample())
         value, code = self.check()
@@ -223,6 +257,42 @@ class ManagedSignals(unittest.TestCase):
             with self.subTest(label=label), self.assertRaises(signals.InvalidSnapshot):
                 signals.decode_snapshot(data)
 
+    def test_sampler_state_groups_keep_diagnoses_and_events_separate(self):
+        def row(code, age, current=True):
+            return dict(code=code, lastAt=NOW-age, observedAt=NOW-age,
+                        count=1, current=current)
+
+        def current(rows):
+            decoded = signals.decode_snapshot(json.dumps(sample(rows=rows)).encode())
+            return {item["code"] for item in decoded["rows"] if item["current"]}
+
+        rows = [
+            sample()["rows"][0],
+            row("sampling_expected", 5, False),
+            row("sampling_mode_unconfirmed", 4),
+            row("sampler_starting", 4, False),
+            row("sampler_waiting", 3),
+            row("recorded", 5),
+            row("sampler_tick_timeout", 4, False),
+            row("expired", 1),
+            row("lease_short", 1, False),
+            row("quota_policy_permission_denied", 1),
+        ]
+        active = current(rows)
+        self.assertEqual(active, {
+            "scheduled_inventory_available", "sampling_mode_unconfirmed",
+            "sampler_waiting", "recorded", "quota_policy_permission_denied", "expired",
+        })
+        with self.assertRaises(signals.InvalidSnapshot):
+            current(rows + [row("sampler_sampling", 0)])
+        replaced = {"quota_policy_permission_denied", "recorded"}
+        for item in rows:
+            if item["code"] in replaced:
+                item["current"] = False
+        incoming = {"quota_policy_authorized", "inventory_unavailable"}
+        self.assertEqual(current(rows + [row(code, 0) for code in incoming]),
+                         (active - replaced) | incoming)
+
     def test_alarm_on_missing_invalid_permission_and_future_snapshot(self):
         value, code = self.check()
         self.assertEqual((value["reason"], code), ("missing_snapshot", 1))
@@ -296,11 +366,9 @@ class ManagedSignals(unittest.TestCase):
         self.assertIn("signals.py", release.HOST_FILES)
         self.assertEqual(signals.WRITER_UID, task_files.UID["pools"])
 
-    def test_schema_codes_match_the_writer_module(self):
-        source_path = (
-            Path(__file__).resolve().parents[2]
-            / "workers/gateway/src/team/writer-signals.ts"
-        )
+    def test_schema_codes_and_state_groups_match_the_writer_module(self):
+        root = Path(__file__).resolve().parents[2]
+        source_path = root / "workers/gateway/src/team/writer-signals.ts"
         source = source_path.read_text(encoding="utf-8")
 
         def values(name):
@@ -315,6 +383,21 @@ class ManagedSignals(unittest.TestCase):
 
         self.assertCountEqual(signals.FAULT_CODES, values("writerFaults"))
         self.assertCountEqual(signals.ROW_CODES, values("writerConditions"))
+
+        recorder_source = (root / "workers/pools/src/signals.ts").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(
+            r"const stateGroups = (\[.*?\]) as const satisfies",
+            recorder_source,
+            re.DOTALL,
+        )
+        assert match is not None, "missing TypeScript writer state groups"
+        group_json = re.sub(r",\s*(?=\])", "", match.group(1))
+        self.assertCountEqual(
+            signals.STATE_GROUPS,
+            tuple(frozenset(group) for group in json.loads(group_json)),
+        )
 
 
 if __name__ == "__main__":

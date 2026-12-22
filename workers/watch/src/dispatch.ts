@@ -1,19 +1,22 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer, Option } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
 import { check, fenced, LeaseLost } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { HealthSample } from "./alarms.ts";
 import { heartbeat } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { lockDestination } from "./delivery-gate.ts";
-import { deliver, slotFor } from "./delivery.ts";
+import { deliver, digestActions, slotFor } from "./delivery.ts";
 import type { Target } from "./notice.ts";
 import { acknowledge, claim } from "./outbox.ts";
 import type { Delivery, DeliveryResult } from "./outbox.ts";
+import { unchangedEvidence } from "./weekly-actions.ts";
+import type { WeeklyEvidence } from "./weekly-actions.ts";
 
 const nowMs = Effect.gen(function* databaseClock() {
   const sql = yield* SqlClient.SqlClient;
@@ -68,11 +71,20 @@ const take = (token: Generation) =>
 
 // Count waits against both leases. A delayed database reply cannot extend
 // the five seconds available to the receiver.
-const authorized = (token: Generation, item: Delivery) =>
+export const authorized = (
+  token: Generation,
+  item: Delivery,
+  current?: WeeklyEvidence
+) =>
   Effect.gen(function* beforeCall() {
     const sql = yield* SqlClient.SqlClient;
     const deadline = performance.now() + 1000;
-    const rows = yield* sql`SELECT 1 FROM watch_outbox o, pool_leases l
+    const unchanged = current
+      ? unchangedEvidence(sql, current, yield* Clock.currentTimeMillis)
+      : sql`true`;
+    const rows = yield* sql<{
+      unchanged: boolean;
+    }>`SELECT ${unchanged} AS unchanged FROM watch_outbox o, pool_leases l
         WHERE l.pool=${token.pool} AND l.owner=${token.owner}
           AND l.generation=${token.generation}::bigint
           AND l.expires_at>clock_timestamp()+interval '6500 milliseconds'
@@ -83,6 +95,7 @@ const authorized = (token: Generation, item: Delivery) =>
     if (rows.length !== 1 || performance.now() >= deadline) {
       return yield* new LeaseLost();
     }
+    return rows[0]?.unchanged === true;
   }).pipe(Effect.timeout(1000));
 
 export const settle = (
@@ -109,7 +122,11 @@ export const settle = (
     })
   );
 
-export const dispatchOne = (token: Generation, target: Target) =>
+export const dispatchOne = (
+  token: Generation,
+  target: Target,
+  stopping?: AbortSignal
+) =>
   Effect.gen(function* dispatch() {
     const sql = yield* SqlClient.SqlClient;
     if (
@@ -119,13 +136,38 @@ export const dispatchOne = (token: Generation, target: Target) =>
     ) {
       return yield* new LeaseLost();
     }
+    const stopped = () => stopping?.aborted === true;
+    if (stopped()) {
+      return;
+    }
     const item = yield* take(token);
-    if (!item) {
+    if (!item || stopped()) {
       return;
     }
     const slot = yield* slotFor(item);
-    yield* authorized(token, item);
-    const result = yield* deliver(item, target, slot);
+    const current =
+      item.kind === "digest"
+        ? yield* Effect.option(digestActions(target))
+        : Option.some(undefined);
+    if (
+      Option.isNone(current) ||
+      !(yield* authorized(token, item, current.value))
+    ) {
+      yield* settle(token, item, { kind: "failed", failure: "transient" });
+      return;
+    }
+    // The claim may have committed while TERM was pending. Leave it for
+    // lease recovery instead of dispatching after the generation stops.
+    if (stopped()) {
+      return;
+    }
+    const result = yield* deliver(
+      item,
+      target,
+      slot,
+      current.value?.current,
+      stopping
+    );
     yield* settle(token, item, result);
   }).pipe(privateSql);
 
@@ -144,20 +186,43 @@ export const deliveryFailed = Effect.gen(function* inspect() {
 export const deliveryService = (
   token: Generation,
   target: Target,
-  file: string
+  file: string,
+  stopping?: AbortSignal
 ) => {
   let polled: number;
   const markProgress = Effect.sync(() => {
     polled = performance.now();
   });
-  let sample: { checkedAt: number; healthy: boolean } | undefined;
-  const send = dispatchOne(token, target).pipe(
+  let sample: HealthSample | undefined;
+  const send = dispatchOne(token, target, stopping).pipe(
     Effect.tap(markProgress),
     // Swallowed on purpose: failed polls leave the stall timer running so deliveryFailed flags a stuck sender.
     Effect.ignoreCause,
     Effect.andThen(Effect.sleep(1000)),
     Effect.forever,
-    Effect.forkScoped
+    Effect.forkScoped,
+    Effect.tap((fiber) => {
+      if (!stopping) {
+        return Effect.void;
+      }
+      // Also cancel a call still waiting for the engine to know our name.
+      const stop = () => {
+        fiber.interruptUnsafe();
+      };
+      return Effect.acquireRelease(
+        Effect.sync(() => {
+          if (stopping.aborted) {
+            stop();
+          } else {
+            stopping.addEventListener("abort", stop, { once: true });
+          }
+        }),
+        () =>
+          Effect.sync(() => {
+            stopping.removeEventListener("abort", stop);
+          })
+      );
+    })
   );
   const publish = Effect.gen(function* publishHealth() {
     const current = sample;
@@ -184,7 +249,7 @@ export const deliveryService = (
     layer: Layer.effectDiscard(
       markProgress.pipe(Effect.andThen(Effect.all([send, publish])))
     ),
-    observe: (reading: { checkedAt: number; healthy: boolean }) => {
+    observe: (reading: HealthSample) => {
       sample = reading;
     },
   };

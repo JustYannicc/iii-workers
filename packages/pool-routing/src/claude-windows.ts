@@ -1,0 +1,122 @@
+// Exact canonical IDs from CLIProxyAPI v8.1.29's Claude catalog. A new
+// spelling keeps both family limits until its scope is established.
+const family = new Map<string, "opus" | "sonnet" | "other">([
+  ["claude-3-5-haiku-20241022", "other"],
+  ["claude-3-7-sonnet-20250219", "sonnet"],
+  ["claude-fable-5", "other"],
+  ["claude-fable-5-1", "other"],
+  ["claude-fable-5-2", "other"],
+  ["claude-haiku-4-5-20251001", "other"],
+  ["claude-haiku-5-5", "other"],
+  ["claude-opus-4-20250514", "opus"],
+  ["claude-opus-4-1-20250805", "opus"],
+  ["claude-opus-4-5-20251101", "opus"],
+  ["claude-opus-4-6", "opus"],
+  ["claude-opus-4-7", "opus"],
+  ["claude-opus-4-8", "opus"],
+  ["claude-opus-5", "opus"],
+  ["claude-opus-5-5", "opus"],
+  ["claude-sonnet-4-20250514", "sonnet"],
+  ["claude-sonnet-4-5-20250929", "sonnet"],
+  ["claude-sonnet-4-6", "sonnet"],
+  ["claude-sonnet-5", "sonnet"],
+  ["claude-sonnet-5-5", "sonnet"],
+]);
+
+// Apply only to an already validated set of reported counters.
+export const claudeWindowApplies = (model: string, name: string) => {
+  const known = family.get(model);
+  if (known && name === "seven_day_opus") {
+    return known === "opus";
+  }
+  if (known && name === "seven_day_sonnet") {
+    return known === "sonnet";
+  }
+  return true;
+};
+
+const names = new Set([
+  "five_hour",
+  "seven_day",
+  "seven_day_opus",
+  "seven_day_sonnet",
+  "seven_day_oauth_apps",
+  "seven_day_cowork",
+]);
+
+// History can lack terms that a live route must carry.
+interface Counter {
+  readonly shared: boolean;
+  readonly cadence?: string | undefined;
+  readonly timeZone?: string | undefined;
+  readonly kind?: string | undefined;
+  readonly unit: string;
+  readonly limit: number | null;
+  readonly observedAt: number;
+  readonly periodMs: number | null;
+  readonly resetAt: number | null;
+  readonly remaining: number;
+}
+
+const invalidTerms = (
+  w: Counter,
+  name: string,
+  observedAt: number,
+  now: number
+) =>
+  w.shared ||
+  w.cadence !== "fixed" ||
+  w.timeZone !== undefined ||
+  w.kind !== "quota" ||
+  w.unit !== "basis_points" ||
+  w.limit !== 10_000 ||
+  w.observedAt !== observedAt ||
+  w.periodMs !== (name === "five_hour" ? 18_000_000 : 604_800_000) ||
+  w.resetAt === null ||
+  !Number.isSafeInteger(w.resetAt) ||
+  w.resetAt <= now ||
+  w.resetAt - w.observedAt > w.periodMs;
+
+// A zero must belong exclusively to a different family. The live caller
+// supplies checked bucket suffixes. History retains names beside opaque aliases.
+export const positiveClaudeWindows = <W extends Counter>(
+  route: {
+    readonly provider: string;
+    readonly billing: string;
+    readonly quotaScope?: string | undefined;
+    readonly model: string;
+    readonly observedAt: number;
+    readonly windows: readonly W[];
+  },
+  now: number,
+  nameOf: (window: W) => string | undefined
+) => {
+  if (
+    route.provider !== "claude" ||
+    route.billing !== "quota" ||
+    route.quotaScope !== undefined ||
+    !family.has(route.model) ||
+    route.windows.length > names.size
+  ) {
+    return;
+  }
+  const seen = new Set<string>();
+  for (const w of route.windows) {
+    const name = nameOf(w);
+    if (
+      name === undefined ||
+      !names.has(name) ||
+      seen.has(name) ||
+      invalidTerms(w, name, route.observedAt, now) ||
+      (w.remaining === 0 && claudeWindowApplies(route.model, name))
+    ) {
+      return;
+    }
+    seen.add(name);
+  }
+  if (!seen.has("five_hour") || !seen.has("seven_day")) {
+    return;
+  }
+  const positive = route.windows.filter((w) => w.remaining !== 0);
+  return positive.length === route.windows.length ? undefined : positive;
+};

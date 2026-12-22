@@ -78,6 +78,7 @@ export const fixture = (
   refused?: Refused,
   controls?: {
     fresh: (calls: readonly (string | Refusal)[]) => boolean;
+    completedPauses?: () => number;
     response?: () => Response;
     dispatch?: ReturnType<typeof proxyClient>["dispatch"];
     admissionCaller?: string;
@@ -246,6 +247,9 @@ export const fixture = (
         }),
     },
     proxy: {
+      ...(controls?.completedPauses && {
+        completedPauses: controls.completedPauses,
+      }),
       dispatch: async (...args) => {
         await record("proxy");
         if (controls?.dispatch) {

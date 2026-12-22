@@ -13,17 +13,23 @@ import {
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
+import { check, LeaseLost, release } from "iii-effect-adapters/generation";
 import { startRuntime, WriterLifetime } from "iii-effect-adapters/pool-runtime";
 import { test } from "vitest";
 
+import { GrantsUnavailable } from "../src/team/grant-recovery.ts";
 import {
   admissionStatus,
   managedExclusions,
   managedLayer,
+  runtimeStartupCode,
+  runTeam,
   statusHolder,
   stopOnFault,
 } from "../src/team/runtime.ts";
+import { UsageStorageMismatch } from "../src/team/usage-storage.ts";
 import { postgres } from "./team-postgres.ts";
+import { configFor, directory } from "./team-vault-fixture.ts";
 import {
   managedReads,
   restorationDeadline,
@@ -34,6 +40,90 @@ import { collectSignals } from "./writer-signals.ts";
 
 const yes = async () => await Promise.resolve(true);
 const no = async () => await Promise.resolve(false);
+
+const initialStartupCode = (
+  error: Error | undefined,
+  fault: "writer_defect" | undefined
+) => runtimeStartupCode(error, fault, false);
+const recoveryStartupCode = (error: Error | undefined) =>
+  runtimeStartupCode(error, undefined, true);
+
+test("startup refusal groups preserve the exact typed producer boundary", () => {
+  assert.equal(initialStartupCode(undefined, undefined), undefined);
+  assert.equal(recoveryStartupCode(undefined), 76);
+  assert.equal(initialStartupCode(new LeaseLost(), undefined), 74);
+  assert.equal(initialStartupCode(new LeaseLost(), "writer_defect"), 70);
+  assert.equal(initialStartupCode(new Error("database"), undefined), undefined);
+  assert.equal(
+    recoveryStartupCode(
+      new UsageStorageMismatch({ table: "gateway_usage_progress" })
+    ),
+    75
+  );
+  assert.equal(
+    recoveryStartupCode(new GrantsUnavailable({ reason: "layout" })),
+    75
+  );
+  assert.equal(
+    recoveryStartupCode(new GrantsUnavailable({ reason: "database" })),
+    76
+  );
+  assert.equal(recoveryStartupCode(new Error("database")), 76);
+});
+
+test.each(["during", "after"])(
+  "lease loss %s recovery keeps the ownership refusal",
+  async (timing) => {
+    const failure = await Effect.runPromise(
+      startRuntime({
+        pool: randomUUID(),
+        owner: randomUUID(),
+        ttlMs: 30_000,
+        renewMs: 5000,
+        drainMs: 1000,
+        recover: (token) =>
+          release(token).pipe(
+            Effect.andThen(timing === "during" ? check(token) : Effect.void)
+          ),
+        probe: () => Effect.succeed(true),
+      }).pipe(Effect.scoped, Effect.flip, Effect.provide(postgres))
+    );
+    assert.ok(failure instanceof LeaseLost);
+    assert.equal(runtimeStartupCode(failure, undefined, true), 74);
+  }
+);
+
+test("an existing lease blocks the second writer with the lease refusal group", async () => {
+  const base = {
+    pool: "startup-refusal-pool",
+    ttlMs: 30_000,
+    renewMs: 5000,
+    drainMs: 1000,
+    recover: () => Effect.void,
+    probe: () => Effect.succeed(true),
+  };
+  const reports: number[] = [];
+  await Effect.runPromise(
+    Effect.gen(function* leaseRefusal() {
+      yield* startRuntime({ ...base, owner: randomUUID() });
+      const result = yield* Effect.flip(
+        runTeam(
+          { ...configFor(yield* directory), pool: base.pool, pauseMs: 0 },
+          () => Effect.succeed(Effect.never),
+          statusHolder(),
+          new Set(),
+          undefined,
+          undefined,
+          (code) => {
+            reports.push(code);
+          }
+        )
+      );
+      assert.ok(result instanceof LeaseLost);
+      assert.deepEqual(reports, [74]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(postgres, testLayer())))
+  );
+});
 
 test("readiness cannot survive a fault or drain during a dependency check", async () => {
   const status = statusHolder();

@@ -7,6 +7,7 @@ import { adminPost, requireReply, unconfirmed } from "./admin-http.ts";
 import type { AdminSession } from "./admin-http.ts";
 import { loopbackCode } from "./admin-loopback.ts";
 import type { Terminal } from "./cli.ts";
+import { LogoutRefusedError } from "./credential-reply.ts";
 import { runRebaselineChild } from "./rebaseline.ts";
 
 export const adminWarning =
@@ -20,7 +21,6 @@ const Grant = Schema.Struct({
   session: Schema.String.check(Schema.isPattern(token)),
   expiresAt: Schema.Int,
 });
-const LoggedOut = Schema.Struct({ revoked: Schema.Literal(true) });
 
 const authorizationUrl = (url: string) => {
   const parsed = URL.parse(url);
@@ -122,11 +122,11 @@ export const withAdmin = async (
       throw new NoticeError("Administrator session expired. Start again.");
     }
   };
-  let logoutFailed = false;
+  let cleanup: string | undefined;
   try {
     checkTime();
     if (expiresAt > rt.now() + 930_000) {
-      throw malformed();
+      throw unconfirmed("complete");
     }
     await action({
       expiresAt,
@@ -135,9 +135,13 @@ export const withAdmin = async (
         (member !== undefined && text.includes(member.session)),
       rebaselineEnrollment: (command) => {
         checkTime();
-        if (
-          runRebaselineChild(command, rt.node, session) === "already-verified"
-        ) {
+        const result = runRebaselineChild(command, rt.node, session);
+        if (result === "denied") {
+          throw new NoticeError(
+            "Enrollment rebaseline refused. This attempt did not change the baseline. A refusal may be recorded."
+          );
+        }
+        if (result === "already-verified") {
           throw new NoticeError(
             "Enrollment is already verified. No changes were made."
           );
@@ -150,20 +154,18 @@ export const withAdmin = async (
     });
   } finally {
     try {
-      requireReply(
-        LoggedOut,
-        await adminPost(rt, origin, "logout", {}, session)
-      );
-    } catch {
-      logoutFailed = true;
+      await adminPost(rt, origin, "logout", {}, session);
+    } catch (error) {
+      cleanup =
+        error instanceof LogoutRefusedError
+          ? "Administrator logout refused. This attempt did not revoke the session."
+          : "Administrator logout unconfirmed. It may have succeeded.";
       rt.tell(
-        "Administrator logout unconfirmed. Check the audit log. Do not repeat the command."
+        `${cleanup} Check the private audit log. Do not repeat the command.`
       );
     }
   }
-  if (logoutFailed) {
-    throw new NoticeError(
-      "The command completed but administrator logout could not be confirmed."
-    );
+  if (cleanup !== undefined) {
+    throw new NoticeError(`The command completed. ${cleanup}`);
   }
 };

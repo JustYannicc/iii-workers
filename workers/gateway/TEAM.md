@@ -2,6 +2,28 @@
 
 Keep the pool writer’s clock within one second of PostgreSQL. The writer is Pools in the managed layout and Gateway in the legacy task. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
 
+## Claude weekly limits
+
+**Limited** on Health means some Claude models may still work as a last resort. For example, an account out of Opus for the week may still serve Sonnet. Shared subscriptions get no exception. Health confirms the level at two consecutive quarter ends. It shows neither which requests used this option nor when a family limit resets.
+
+Health uses the balance after settled charges. If those charges bring a week to zero before the provider reports zero, Health can show **Limited** while the Gateway still refuses the exception. A request also has to fit every applicable limit and pass the final checks. Upgrade the Gateway before Watch. An older Gateway can reject the new level and show a failed Health read.
+
+On the team Models page, **Latest Claude limits** groups accounts by the family that ran out and the models that might still work. “Out for the week” refers to the spendable balance after settled charges. It does not mean the provider has confirmed a zero. This panel reads the latest scheduled sample, so Health can take longer to change.
+
+Read each family's reset times separately. A time applies only to the number of accounts shown beside it. The page uses your local time, rounded up to the next whole minute if necessary. A missing reset says the time is unknown. A missing or stale reading gives no estimate. **Refresh** checks again. The page clears old results on a failed read, at the first reset or when an observation reaches two minutes of age.
+
+Restrict iii, its logs and the console to administrators. A reset time can suggest when someone started using a subscription. In a small pool, an administrator with outside knowledge may recognise an account. The page sends no account label, request or member information. The model endpoint has no access to this read. Both `gateway::team::claude-weeks` and `watch::claude-weeks` deny agents.
+
+To check whether a request actually used a last resort, look for `pools.claudeFallbackObserved: true` on the private `pools::status` wide event in the engine logs. A Claude request reached the provider as a last resort during this writer run. The provider may have refused it. The field stays on later status events until the writer restarts. Its absence means there is no confirmation.
+
+## Planning on this machine
+
+On a configured team Models page, planning warnings appear above the gauges, even if the gauges or forecast cannot finish. [Watch’s timing check](../watch/README.md#sizing-watch-on-linux) explains how to check the machine after setup or restart. A slow plan can call for more CPU or fewer accounts. A history warning calls for fewer accounts or quota windows. The warning never changes Health or triggers an alarm.
+
+The page reads `gateway::team::planning-status {}` independently on opening and every 30 seconds after an answer or failure. A refresh keeps existing advice only until expiry. A failed read removes the old result and offers **Try again**. If Watch is older and lacks the read, check its private health file. A clear result, disabled sampling or an unconfigured Gateway hides the panel. Personal mode never requests it.
+
+Both the Gateway read and `watch::planning-status` refuse observers and are denied to agents. Keep the engine, console and logs restricted to administrators. Gateway checks the engine’s app caller and Watch checks Gateway’s worker name. These checks rely on trusted connections to the engine. The model endpoint has no route to the planning read.
+
 ## Projected spare quota
 
 On a team Gateway, the Models overview calls `gateway::team::gauges {}` once on opening and again on **Refresh**. It shows [Watch’s projection](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#projected-spare-capacity) for the people enrolled now. The needle shows the whole percentage of quota that could have been held back while serving past demand. The mark shows the reserve. Each gauge gives the extra accounts needed and, for a shortfall, how many would still be needed without a reserve. A limiting minute or reset window belongs to the replayed history.
@@ -10,18 +32,20 @@ Two or three complete weeks give a limited estimate. Four give the full history.
 
 The app-only read counts measured, unsupported and temporarily unreadable accounts separately when Watch can identify them. Administrators who know who was active may infer usage in a small pool by comparing projections with usage totals. The read exposes no individual or request records. Agents cannot call it.
 
-The monitor, forecast and gauge share a single planning slot. A busy slot returns `GaugeRetry` with reason `busy`. A planning deadline returns `timeout`. In both cases retry later. Missing team settings return `TeamNotConfigured`. Other failures carry no projection.
+The monitor, forecast and gauges share a single planning slot. If the slot is busy, the page keeps the loading message and retries once after ten seconds. Both attempts share the original 25-second deadline. A timeout or any other failure stops the retries. Missing team settings return `TeamNotConfigured`. Other failures carry no projection.
 
 ## Capacity forecast
 
-On a Gateway that serves its team page with team settings, iii's Models page shows "Do we have enough accounts?" from Watch's planner. Select **Show forecast** to run it. This keeps the page from starting two costly replays when it opens. Once open, the forecast refreshes when you return to the tab. As with Health, the startup that gives the Gateway those settings is a separate change: until then every team read answers not configured and no team panel is drawn. It shows the same section, heading, rows and verdict chips as the personal page. For each provider it gives a verdict for the people enrolled now and the accounts they need. A **Plan for more people** field (1 to 1000) adds a second column for that many more people, with the monthly cost of both.
+On a Gateway that serves its team page with team settings, iii's Models page shows "Do we have enough accounts?" from Watch's planner. Select **Show forecast** to run it. This keeps the page from starting two costly replays when it opens. Once open, the forecast refreshes when you return to the tab. As with Health, the startup that gives the Gateway those settings is a separate change: until then every team read answers not configured and no team panel is drawn. It shows the same section, heading, rows and verdict chips as the personal page. For each provider it gives a verdict for the people enrolled now and the accounts they need. A **Plan for more people** field adds a second column for that many more people, with the monthly cost of both. Watch supplies the maximum for this pool. The form shows it and disables **Plan** for larger additions. If the limit changes before submission, the page shows the new maximum so you can enter a smaller number.
 
 - **Who sees it:** everyone who can open iii's console, call its functions or read its logs. All of them are administrators. Team members reach only the model endpoint, which carries no iii function, so they cannot reach the page or `gateway::team::forecast`. Agents are denied both `gateway::team::forecast` and `watch::forecast`.
 - **What the separate forecast holds back:** the planner's figures derived from measured usage (baseline, demand, weekly and peak gaps, binding time). Watch sends them as null ([Watch's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#capacity-forecast)), and this panel leaves them out. Asking for many sizes one after another still narrows the demand per person, since `required` steps where demand crosses an account.
-- **Reading it:** a read takes several seconds, and **Plan** waits until it ends. Another read already running, an unavailable planner, or a read past its deadline clears the panel and offers **Try again**. A provider the planner cannot size yet says **Learning**, with the planner's reason.
+- **Reading it:** a read takes several seconds, and **Plan** waits until it ends. The forecast retries a busy slot just like the gauges. If the planner stays busy, is unavailable or misses its deadline, the panel offers **Try again**. A provider the planner cannot size yet says **Learning**, with the planner's reason.
 - **Without monitoring:** without Watch's monitoring the panel stays in that failed state. A gateway with no team settings draws no team panel at all.
 
 ## Administrative delivery
+
+In the packaged release, read the [private host history](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/supervisor.md#read-the-private-host-history) for a failed launch. Check the writer refusal group and preserve existing history before setup or replacement.
 
 The managed Pools worker starts delivery and monitoring after lease recovery. Allow two extra PostgreSQL connections, one for each loop. Provision one private `events_admin_outbox` per pool before starting either worker. Verify that Access and Pools resolve that name to the same underlying table. Pools cannot check Access’s database search path. Separate queues can leave key revocations pending while Pools reports healthy. In addition to producer and lease permissions, grant Pools SELECT and DELETE on the outbox and UPDATE on just the retry columns (`attempts`, `retry_at`). Keep the lease long enough for a send. Pools requires more than 2.5 seconds left at dispatch. The default 30-second lease and five-second renewal leave room.
 
@@ -88,7 +112,36 @@ A plain vault read has five seconds in total, including admission and secret loo
 
 When Access cannot verify a key at the start of a managed inference request or after the body arrives, the caller gets HTTP 503 (`unavailable`) with `Retry-After: 1`. Keep the key and try again after a second. A rejected key still gets HTTP 401 without a retry hint. The WebSocket handshake follows the same rule.
 
+### Team request fields
+
+Team Gateway refuses a top-level `generate: false` before reserving quota or contacting a provider. A POST to `/v1/responses`, `/v1/chat/completions` or `/v1/messages` returns HTTP 400 with `error.code` set to `prepare_unsupported`. A WebSocket `response.create` gets one `error` event with status 400 and the same code. The socket stays open. To generate, skip the warmup and send a separate turn with the full input. Shared accounts cannot continue from a `previous_response_id`.
+
+Omit `generate` or set it to `true` for ordinary generation. A non-boolean value gives `invalid_request`. If the top-level `generate` key appears more than once, the last value wins.
+
+Team Gateway cannot guarantee a summary-only response. On the same three POST routes and WebSocket `response.create`, a non-null top-level `compaction` gets status 400 with `compaction_unsupported` before Gateway reserves quota or contacts a provider. The socket stays open. The last top-level value wins, and `null` means absent. A nested `compaction` in message history or a tool definition does not select this operation. Removing the field asks for ordinary generation.
+
+Other unsupported selections get the same pre-admission 400 with the field name followed by `_unsupported`, for example `n_unsupported`. Only one error is returned per turn. Existing checks for malformed requests, hosted tools and shared references still apply, including references inside fields Gateway omits.
+
+| Request | Team behavior |
+| --- | --- |
+| Choice count and output | One text choice. Gateway refuses other counts in `n`, `candidateCount` or `candidate_count`, active settings in `generationConfig` or `generation_config` beyond a count of one, non-text `modalities`, `audio` settings and legacy `output_format`. |
+| Tools | Gateway refuses nonempty legacy `functions`, forced `function_call`, `web_search_options` (even `{}` requests search), `max_tool_calls` and `max_reasoning_tokens`. Legacy `none` and `auto` without declarations are ignored. Use `tool_choice` to constrain modern `tools`. |
+| State and streaming | Send the full conversation. Gateway ignores `thread` creation and refuses continuation, other active thread references, `container` and `stream_id`. WebSocket turns always stream and refuse explicit `stream: false`. Streaming Chat requests usage even when explicitly disabled, so an extra usage chunk can arrive. Gateway drops the caller's `include_obfuscation` choice. |
+| Policy | Gateway refuses `inference_geo`, `storage_routing`, `request_country`, `billing_policy`, `fallback_credit_token`, `fallbacks`, `moderation` and `prompt_cache_retention` selections. A null `request_country` explicitly disallows inferring a country and is refused too. |
+
+**Shared-account defaults.** The pool chooses the processing tier and speed. It ignores `service_tier` and `speed`, including client presets. A caller's access programme (`access_programs`) is never transferred to a shared account. The shared subscription's own standing applies. Gateway omits all `context_management` edits. The pool gives no guarantee about caller-specified retention, summarising, pausing or clearing. Do not rely on caller-provided `safeguards` or `diagnostics` being applied.
+
+Gateway forces `store: false` on Responses and Chat, even when omitted. It refuses `store: true` and `background: true`. This limits later retrieval through the API and makes no promise about provider data retention. Foreground requests ignore `background_options`. Gateway ignores `prediction`, `image` options and `prompt_cache_options` including requested cache lifetimes. A valid `prompt_cache_key` can influence local account affinity. The raw key, `client_metadata`, `metadata`, `event_id`, `user` and `safety_identifier` stay out of the shared provider body. Do not rely on their echo, correlation or attribution.
+
+Unknown top-level fields are omitted for compatibility. See the [field policy](src/team/request-fields.ts) and [client inventories](tests/team-client-fields.ts). A field sent to the credential proxy still depends on the destination provider and its translator.
+
+**Refusal counts.** Compare `pools.fieldRefusals` on successive private `pools::status` wide events for the same writer. Each named 400 written to HTTP or WebSocket increments one field, including `generate` and `compaction`. Counts saturate at 65,535 per field and reset with the writer. Only nonzero counts appear. The snapshot excludes values, unknown field names, generic errors and authorization failures. It never appears in the status reply or readiness checks.
+
+### Stream continuity
+
 With database pause tolerance enabled, an open stream holds output while its periodic key check is pending. If Access is unavailable, the writer waits for a new confirmed heartbeat and repeats only that read, once. A rejection, a second outage or expiry of the writer’s freshness window closes the stream without releasing held output. The writer never replays a model request to check a key.
+
+A database pause can start and end while the final dispatch check is running, so the writer is fresh again by the time it would send. An ordinary request then repeats that check once, for the same reservation: Access, the lease, the inventory and the hold, with no new selection. A pause still open when the check ends is waited out first and does not use up the repeat. A caller Access now refuses, or a reading that no longer qualifies, is refused before anything is sent. A second pause during the repeated check, or one that ends before the socket write, refuses the attempt with HTTP 503 as never dispatched, so nothing is charged. A last-resort request keeps its stricter rule: any completed pause since its first wait refuses it.
 
 If the writer can still run when it loses the lease or reaches its freshness deadline, it aborts the upstream request and closes the client stream without a terminal event. The takeover test verifies that both sockets close before the database lease expires. The next writer can then acquire the lease, recover the unsettled turn and swap the account.
 
@@ -201,7 +254,7 @@ WHERE (pool = '<pool>' OR pool IS NULL)
 
 ## Checked quota sampling
 
-For a packaged release, follow the sampling instructions in the managed supervisor guide. For a custom layout, enable `POOL_PROXY_SNAPSHOT=1` on the proxy first. The managed Pools worker starts a sampler when `POOLS_EXPECTED_INVENTORY_FILE` is set. Supply the same `POOL_WATCH_ALIAS_FILE` and database as Watch. See [setup and declaration review](https://github.com/JustYannicc/iii-workers/tree/main/workers/pools#quota-history-and-health). Use the managed PostgreSQL 18 setup to initialize Watch history and run `grant-sampling` after routing starts. Set `POOLS_SAMPLER_DATABASE_URL_FILE` to the private URL file for `pool_sampler` targeting the writer’s database. Reserve one extra connection and set `POOL_RENEW_MS` to at least 5000. Only `public` may be in the effective user search path for the writer and sampler.
+For a packaged release, follow the sampling instructions in the managed supervisor guide. For a custom layout, enable `POOL_PROXY_SNAPSHOT=1` on the proxy first. The managed Pools worker starts a sampler when `POOLS_EXPECTED_INVENTORY_FILE` is set. Supply the same `POOL_WATCH_ALIAS_FILE` and database as Watch. See [setup and declaration review](https://github.com/JustYannicc/iii-workers/tree/main/workers/pools#quota-history-and-health). Use the managed PostgreSQL 18 setup to initialize Watch history and run `grant-sampling` after routing starts. Set `POOLS_SAMPLER_DATABASE_URL_FILE` to the private URL file for `pool_sampler` targeting the writer’s database. Reserve one extra connection for sampling and a temporary writer connection to record the sampling mode at startup. Set `POOL_RENEW_MS` to at least 5000. Only `public` may be in the effective user search path for the writer and sampler.
 
 A separate thread starts after recovery, outside request transactions and engine calls. It reads the reviewed topology and checks live policy at second one of each minute. It takes inventory and timestamped capabilities from a single passive `POST /snapshot`, with no active fallback. The read has a 21-second deadline and an 8 MiB limit. This byte budget allows 32 slots with 64 models each at 3 KiB per model plus 2 MiB of margin. It is a transport limit. Check capture times with your own inventory before relying on it. A larger response records unavailable. Routing reads have no new limit. Drain interrupts the observer before the last flush and seal. Replacement starts under its own generation. No missed minute is replayed.
 

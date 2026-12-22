@@ -1,5 +1,5 @@
 // A stand-in for CLIProxyAPI on the pool's private proxy socket. Synthetic only:
-// it holds no credential and reaches nothing beyond its own socket.
+// it reaches only the scratch vault socket for the renewal readback.
 //   node stub-provider.ts <socket> <state-dir>
 // <state-dir>/slots.json   the accounts it serves: [{ account, provider }]
 // <state-dir>/key          the proxy key (64 hex) the pool presents
@@ -22,6 +22,8 @@ import { text as readBody } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Schema } from "effect";
+
+import { verifyClaim, issue, healthySnapshot } from "./renewal-provider.ts";
 
 const [socket, state] = process.argv.slice(2);
 if (socket === undefined || state === undefined) {
@@ -84,7 +86,8 @@ const route = (account: string, provider: string) => ({
   connected: true,
   healthy: true,
   maxStreams: 4,
-  model: "proof-model",
+  model:
+    provider === "codex" && account === "a1" ? "held-model" : "proof-model",
   observedAt,
   provider,
   restriction: null,
@@ -283,7 +286,26 @@ const server = createServer((req, res) => {
       res.end();
       return;
     }
+    if (
+      req.url === "/vault-ready" &&
+      !(await verifyClaim(state, key, req.headers["x-pool-probe"]))
+    ) {
+      json(res, 503, { error: "readback_failed" });
+      return;
+    }
     switch (req.url ?? "") {
+      case "/fixture/exchange": {
+        res.end(issue(state, body));
+        return;
+      }
+      case "/snapshot": {
+        json(
+          res,
+          200,
+          healthySnapshot(slots.map((s) => route(s.account, s.provider)))
+        );
+        return;
+      }
       case "/inventory": {
         json(
           res,
