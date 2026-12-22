@@ -407,6 +407,7 @@ test("a sign-in confirmed on the checklist opens one tab with no further questio
     suite: "google",
   };
   const browser: Opener = {
+    console: "https://console.example.com/",
     host: "console.example.com",
     open: () => ({
       close: unexpected,
@@ -424,7 +425,14 @@ test("a sign-in confirmed on the checklist opens one tab with no further questio
   await openProvider({ ...action, confirmed: true }, browser, provider);
   assert.deepEqual(asked, []);
   assert.deepEqual(visits, [consent.href]);
-  assert.deepEqual(inputs, [{ ...input, confirm: "reviewed" }]);
+  // The console's address goes with it: without that the tab would end on connect's own page.
+  assert.deepEqual(inputs, [
+    {
+      ...input,
+      confirm: "reviewed",
+      console: "https://console.example.com/",
+    },
+  ]);
 
   // Without the checklist's word, a client's address is still asked about first.
   const refused = await openProvider(action, browser, provider);
