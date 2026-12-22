@@ -77,9 +77,12 @@ export interface TeamAvailability {
 }
 
 export interface WriterRecorder {
+  readonly availabilityEntry?: URL;
+  readonly invalidateAvailability?: () => void;
   /** The returned callback belongs to this inventory observation only. */
   readonly beginAvailability?: (
-    current: () => boolean
+    current: () => boolean,
+    confirmation?: BigInt64Array<SharedArrayBuffer>
   ) => (sample: TeamAvailability) => void;
   readonly generation: (value: number) => void;
   readonly fault: (phase: WriterFault) => boolean;

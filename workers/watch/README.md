@@ -125,7 +125,7 @@ Watch opens an incident when a provider’s readings are two minutes old, even i
 
 A fresh zero subscription limit on every otherwise usable route is **exhausted** even with no recorded demand. A usable Claude family alternative prevents that conclusion. Watch can open a critical capacity incident on the first check. The team Health panel confirms Exhausted at two consecutive quarter ends and can still count a connected account as healthy. Missing or stale readings do not establish a zero balance.
 
-For a pool-wide check even with sampling off, read `teamAvailability` in the [private writer report](../../examples/pool-runtime/managed/supervisor.md#monitor-the-task-and-stop-it). **No usable team account observed** calls for checking sign-in, holds or limits. **Unknown** means the evidence is insufficient. **Team account observed** describes the last inventory and minimum reservation, without authorizing a caller.
+For a pool-wide check even with sampling off, read `teamAvailability` in the [private writer report](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/supervisor.md#monitor-the-task-and-stop-it). **No usable team account observed** calls for checking sign-in, holds or limits. **Unknown** means the evidence is insufficient. **Team account observed** describes the last inventory and minimum reservation, without authorizing a caller.
 
 ### Operations channel
 

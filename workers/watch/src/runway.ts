@@ -743,13 +743,15 @@ export const forecast = (
   if (!consistentScopes(routes)) {
     return { ...status, state: "learning" };
   }
-  const simulation =
-    checked ??
-    fixedBudget(provider, ordered, now) ??
-    simulate(routes, estimateBurn(provider, history, now), now);
+  const projection = checked ?? fixedBudget(provider, ordered, now);
+  if (projection) {
+    return measuredStatus(status, projection, now);
+  }
+  const burn = estimateBurn(provider, history, now);
+  const simulation = simulate(routes, burn, now);
   if (
     last &&
-    (!simulation || simulation.exhaustionAt === null) &&
+    Object.values(burn.byUnit).every((demand) => demand.perMinute === 0) &&
     noQuota(routes, last.at, now)
   ) {
     return { ...status, state: "exhausted", exhaustionAt: now };

@@ -76,7 +76,7 @@ class ManagedSignals(unittest.TestCase):
         )
 
     def test_availability_joins_only_the_same_live_observation(self):
-        writer = sample()
+        writer = sample(freshnessDeadlineAt=NOW + 25_000)
         self.write(writer)
         companion = self.health / "operator.json.availability"
         fields = ("version", "runSequence", "launchOrdinal", "generation",
@@ -117,8 +117,10 @@ class ManagedSignals(unittest.TestCase):
         self.assertEqual(self.check(now_ms=NOW + 30_001)[0]["teamAvailability"]["verdict"], "Unknown")
         for change in (dict(stopRequested=True), dict(freshnessDeadlineAt=NOW),
                        dict(firstFault=dict(code="lease_lost", at=NOW))):
-            self.write(sample(**change))
+            self.write({**writer, **change})
             self.assertEqual(read()["verdict"], "Unknown")
+        self.write(sample())
+        self.assertEqual(read()["verdict"], "Unknown")
         self.write(writer)
         companion.chmod(0o644)
         self.assertEqual(read()["verdict"], "Unknown")

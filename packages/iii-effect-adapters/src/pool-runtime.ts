@@ -42,6 +42,8 @@ export interface RuntimeOptions<E, R> {
   readonly drainMs: number;
   readonly pauseMs?: number | undefined;
   readonly heartbeat?: SqlClient.SqlClient | undefined;
+  /** Withdraw observations when confirmation is suspended. */
+  readonly onPause?: (() => void) | undefined;
   /** Report the first terminal lease fault synchronously before shutdown. */
   readonly onLeaseFault?: ((cause: LeaseFault) => void) | undefined;
   /** Best-effort fenced maintenance after tracked calls finish, within drainMs. */
@@ -226,6 +228,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       fault,
       stopped: gate.isStopped,
       end: gate.end,
+      onPause: options.onPause,
       report: (ms) => lifetime?.confirmed(ms),
     });
     const { token } = proof;

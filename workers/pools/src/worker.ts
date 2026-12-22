@@ -47,7 +47,10 @@ export const poolsWorker = (
               discard: true,
             }
           ),
-        observe
+        (file) =>
+          observe(file).pipe(
+            Effect.map((signals) => ({ ...signals, availabilityEntry: entry }))
+          )
       );
       return Layer.mergeAll(serve(statusLive(team)), team.layer);
     })

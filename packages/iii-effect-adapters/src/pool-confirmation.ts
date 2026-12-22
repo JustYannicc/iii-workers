@@ -24,6 +24,7 @@ interface Options {
   readonly renewMs: number;
   readonly pauseMs: number;
   readonly fault: (reason: LeaseFault) => Effect.Effect<void>;
+  readonly onPause?: (() => void) | undefined;
   readonly stopped: () => boolean;
   readonly end: Effect.Effect<void>;
   readonly report: (remainingMs: number) => void;
@@ -68,6 +69,7 @@ export const confirmation = (options: Options) => {
     if (!suspended) {
       suspended = true;
       publish();
+      options.onPause?.();
       Deferred.doneUnsafe(wake, Effect.undefined);
       notify();
     }

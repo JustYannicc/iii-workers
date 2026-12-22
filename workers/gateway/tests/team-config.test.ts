@@ -247,6 +247,10 @@ test("only explicit service slots can use paid capacity, with separate secrets a
     );
     for (const conflict of [
       { POOL_USAGE_HEALTH: operator },
+      { POOL_USAGE_HEALTH: `${operator}.availability` },
+      { POOL_AUDIT_HEALTH: `${operator}.AVAILABILITY` },
+      { POOL_SUPERVISION_FILE: `${operator}.availability` },
+      { POOLS_SOCKET: `${operator}.availability` },
       { POOL_AUDIT_HEALTH: operator },
       { POOLS_SOCKET: operator },
       { POOL_SUPERVISION_FILE: operator },

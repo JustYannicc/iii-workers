@@ -5,7 +5,7 @@
 //
 // Startup order: `migrateGrantStore`, then routing's `initialize` with this feed among its
 // `grantExclusions`, then `recoverGrantAttempts` with the router's lease.
-export { migrateGrantStore } from "./store.ts";
+export { ACTIVE_STATES, migrateGrantStore } from "./store.ts";
 export type {
   GrantAttempt,
   GrantAttemptState,

@@ -2,7 +2,11 @@ import "iii-effect/private";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 
 import { Effect, Layer } from "effect";
-import { hasManagedSettings, scheduledQuota } from "gateway/managed";
+import {
+  hasManagedSettings,
+  scheduledQuota,
+  serveAvailability,
+} from "gateway/managed";
 import type { ManagedStartupReporter } from "gateway/managed";
 import { runMain } from "iii-effect";
 
@@ -34,6 +38,8 @@ if (isMainThread) {
   } else {
     runMain(services());
   }
+} else if (parentPort && workerData === "team-availability") {
+  serveAvailability(parentPort);
 } else if (parentPort) {
   const port = parentPort;
   const input: unknown = workerData;

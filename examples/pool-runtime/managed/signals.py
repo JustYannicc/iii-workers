@@ -307,7 +307,7 @@ def _team_availability(directory, uid, snapshot, report, now):
     deadline = snapshot["freshnessDeadlineAt"]
     if (report["status"] != "fresh_snapshot" or report["taskStopRequested"]
             or snapshot["stopRequested"] or snapshot["firstFault"] is not None
-            or (deadline is not None and deadline <= now)
+            or deadline is None or deadline <= now
             or snapshot["runSequence"] is None or snapshot["generation"] is None):
         return unknown
     if evidence["state"] != "available":

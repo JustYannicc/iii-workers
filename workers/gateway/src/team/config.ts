@@ -323,6 +323,9 @@ const healthReports = (
         env.POOL_AUDIT_HEALTH,
         env.POOL_USAGE_HEALTH,
         env.POOLS_OPERATOR_HEALTH,
+        env.POOLS_OPERATOR_HEALTH === undefined
+          ? undefined
+          : `${env.POOLS_OPERATOR_HEALTH}.availability`,
       ]) {
         if (output !== undefined) {
           separate(entry("output", output));
@@ -362,12 +365,13 @@ const healthReports = (
     }
   }
   const report = (
-    name: "POOL_AUDIT_HEALTH" | "POOL_USAGE_HEALTH" | "POOLS_OPERATOR_HEALTH"
+    name: "POOL_AUDIT_HEALTH" | "POOL_USAGE_HEALTH" | "POOLS_OPERATOR_HEALTH",
+    suffix = ""
   ) => {
     if (env[name] === undefined) {
       return;
     }
-    const value = entry(name, path(name));
+    const value = entry(name, path(name)) + suffix;
     const id = identity(value);
     // Renaming a report replaces the entry itself: if one exists it must be
     // a regular file, never a link, directory or device.
@@ -384,6 +388,9 @@ const healthReports = (
       );
     }
     reserve(name, value);
+    if (name === "POOLS_OPERATOR_HEALTH" && !suffix) {
+      report(name, ".availability");
+    }
     return value;
   };
   return {
