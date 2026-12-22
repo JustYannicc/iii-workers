@@ -46,6 +46,15 @@ export interface WeeklyFacts {
   readonly unread: number;
 }
 
+const noEstimate = {
+  "mixed-plans": "Plans differ, so no estimate.",
+  "unknown-plan": "Plan unknown, so no estimate.",
+  "uncertain-allowances": "Accounts may share a limit, so no estimate.",
+  incomplete: "No complete weekly reading.",
+  "too-early": "",
+  "quota-left": "",
+};
+
 const forecastsOf = (
   history: PoolCapacityHistory,
   lab: string,
@@ -133,7 +142,6 @@ export const labVerdict = function labVerdict(input: {
     const { shortfall } = input;
     const back =
       weekly.resetAt === null ? "" : `Back ${whenText(weekly.resetAt)}.`;
-    const mixed = "reason" in shortfall && shortfall.reason === "mixed-plans";
     return {
       chip: "Tight",
       tone: "warn",
@@ -141,9 +149,7 @@ export const labVerdict = function labVerdict(input: {
       text: withHistory(
         "count" in shortfall
           ? `At this week’s pace, about ${plural(shortfall.count, "more account", "more accounts")} until ${whenText(shortfall.until)}.`
-          : [back, mixed && "Plans differ, so no estimate."]
-              .filter(Boolean)
-              .join(" ")
+          : [back, noEstimate[shortfall.reason]].filter(Boolean).join(" ")
       ),
     };
   }

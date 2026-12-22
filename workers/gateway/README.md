@@ -242,9 +242,9 @@ The gateway keeps the latest result for each instance and vendor at `latest/<ins
 
 ## Weekly shortfall
 
-When every serving account reports 100% of its weekly quota used, **Do we have enough accounts?** estimates how many more accounts of the same plan would cover use until the first reset. For example, three accounts spent in five days suggest another 1.2 allowances for the two days left, or about two accounts. The page rounds up after dropping partial minutes. It waits until at least two days have passed in the week that resets first.
+When every serving account reports at least 100% of its weekly quota used, **Do we have enough accounts?** estimates how many more accounts of the same plan would cover use until the first reset. For example, three accounts spent in five days suggest another 1.2 allowances for the two days left, or about two accounts. The page waits until at least two days have passed in the week that resets first. It measures the pace from the start of that week to the latest empty reading, using at least two days. It rounds the elapsed time up and time remaining down to whole minutes, counting the final partial minute as one, then rounds the account count up.
 
-The estimate assumes separate, equal allowances. It requires a common known plan, valid readings and reset times, and distinct sign-ins for multiple accounts. It counts only the current accounts and their current weekly windows. Staggered resets, a recent change in accounts or time spent empty can hide earlier demand. A burst that ends can make the estimate too high. Five-hour and model-specific limits can still stop requests.
+The estimate assumes separate, equal allowances. It requires a common known plan, valid readings and reset times, and distinct sign-ins for multiple accounts. It counts only the current accounts and their current weekly windows. If the pool has been empty for a while, the estimate can still be too low. A later refusal with quota headers can replace the original empty reading. Refreshing the account list alone preserves the observation time. Staggered resets and changes in accounts can also hide earlier demand. A burst that ends can make the estimate too high. Five-hour and model-specific limits can still stop requests.
 
 ## Capacity runway
 
