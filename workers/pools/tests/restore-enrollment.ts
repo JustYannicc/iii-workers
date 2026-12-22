@@ -100,10 +100,20 @@ export const restoreEnrollment = async (
     invoke(expired),
     invoke(member),
     invoke(session, "wrong"),
-    invoke(session, token.pool, "pool_writer"),
   ]) {
     assert.equal(invalid.status, 1);
+    assert.equal(invalid.signal, null);
+    assert.equal(invalid.error, undefined);
+    assert.equal(invalid.stdout, "");
+    assert.equal(invalid.stderr, "Enrollment rebaseline refused.\n");
   }
+  const wrongRole = invoke(session, token.pool, "pool_writer");
+  assert.equal(wrongRole.status, 1);
+  assert.equal(wrongRole.stdout, "");
+  assert.equal(
+    wrongRole.stderr,
+    "rebaseline-enrollment failed. Check the private files, database role and prerequisites.\n"
+  );
   assert.deepEqual(await state(), before);
   const audits = async () =>
     await query(
