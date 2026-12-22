@@ -60,6 +60,11 @@ export interface Options {
    * moves): called with how many reads the tab has made.
    */
   readonly pageChanges?: (reads: number, page: LivePage) => void;
+  /** Runs before each look at the open page; an address it gives is where the page moved to. */
+  readonly beforeProbe?: (
+    url: URL,
+    mode?: "document" | "indicator"
+  ) => Promise<string | undefined>;
   /** The accounts signed in from the start; `["personal"]` unless given. */
   readonly accounts?: readonly string[];
   /** The service worker's name, which its calls come from; the site's id unless given. */
@@ -159,7 +164,9 @@ export const withWebSessions = async (
     site,
     (origin) => scripted.addressOf.get(origin) ?? origin
   );
+  const { beforeProbe } = options;
   const browser = fakeBrowser({
+    beforeProbe: async (url, _tab, mode) => await beforeProbe?.(url, mode),
     onRead: options.pageChanges,
     send: async (url, init) => {
       const origin = scripted.originAt.get(url.origin);
@@ -360,6 +367,8 @@ export const withWebSessions = async (
     tabRequests,
     /** The wide events emitted by the test worker. */
     events,
+    /** The session saved for an account: what the next call as it starts from. */
+    savedOf: (account: string) => sessions.kept.get(`${site.id}/${account}`),
     /** Everything typed into a field, in order. */
     typed: browser.typedValues,
     /** How many tabs were opened, and how many are open now. */

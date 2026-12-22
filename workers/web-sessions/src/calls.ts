@@ -3,6 +3,7 @@
 // comes back parsed; a download comes back as base64.
 import { Clock, Effect, Option } from "effect";
 import type { Schema } from "effect";
+import { constUndefined } from "effect/Function";
 import type { IIIWorker } from "iii-effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -43,12 +44,13 @@ import {
   signedOut,
 } from "./rules.ts";
 import { boundTo } from "./saved.ts";
-import { inspect, needsPerson } from "./session.ts";
+import { capture, inspect, needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
 import { spend } from "./spent.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
 import { forgetTokens, tokenHeaders } from "./tokens.ts";
+import { turnsAway } from "./turned-away.ts";
 import { withhold } from "./withhold.ts";
 
 interface Request {
@@ -217,7 +219,11 @@ const callSite = (input: Request, kind: Kind) =>
     // The sessions the call sent and was left with, saved or not: withheld as well.
     const held: Saved[] = [];
     // Once the site has answered, that is the answer, whether its session could be saved or not.
-    const answered = { answers: true, held };
+    // A page's download that redirects says nothing of the account: see `judge`.
+    const turnedAway = (answer: Answer) =>
+      !guest &&
+      !(kind === "bytes" && answer.opaque === true) &&
+      turnsAway(site, answer);
     const once = (
       current: Saved
     ): Effect.Effect<
@@ -251,7 +257,10 @@ const callSite = (input: Request, kind: Kind) =>
           });
         const hosts = hostsOf(site);
         if (site.transport === "page") {
-          return yield* asAccount(site, rec, current, answered, (tab) =>
+          // What the page and its tokens turned over before the call, for when the site refuses it.
+          let sent: Saved | undefined;
+          const kept = { answers: true, before: () => sent, held, turnedAway };
+          return yield* asAccount(site, rec, current, kept, (tab) =>
             Effect.gen(function* page() {
               yield* turnTaken;
               yield* tab.go(`${url.origin}/`);
@@ -285,6 +294,11 @@ const callSite = (input: Request, kind: Kind) =>
                 return yield* refuseClash(clash);
               }
               yield* turnTaken;
+              sent = guest
+                ? undefined
+                : yield* capture(tab, current, site).pipe(
+                    Effect.orElseSucceed(constUndefined)
+                  );
               const answer = yield* tab.fetch(
                 input.method,
                 url.href,
@@ -309,6 +323,11 @@ const callSite = (input: Request, kind: Kind) =>
         // Over HTTP: the token endpoints first, then the call, each a turn; cookies the site
         // sets on the way are kept.
         let latest = current;
+        // The session as it was before the last answer: what is left when that one turns it away.
+        let before = current;
+        const undo = Effect.sync(() => {
+          latest = before;
+        });
         // What the store last took, and what it was given since that failed: the next save goes on
         // from whichever it holds.
         let kept = current;
@@ -320,16 +339,19 @@ const callSite = (input: Request, kind: Kind) =>
           body: unknown,
           options: Parameters<typeof callAsSession>[5]
         ) =>
-          turnTaken.pipe(
-            Effect.andThen(
-              sendAs(site, rec.account, latest, method, at, body, options)
-            ),
-            Effect.map((answer) => {
-              latest = answer.saved;
-              held.push(latest);
-              return answer;
-            })
-          );
+          Effect.suspend(() => {
+            before = latest;
+            return turnTaken.pipe(
+              Effect.andThen(
+                sendAs(site, rec.account, latest, method, at, body, options)
+              ),
+              Effect.map((answer) => {
+                latest = answer.saved;
+                held.push(latest);
+                return answer;
+              })
+            );
+          });
         // What the token endpoints rotated (a refresh cookie) is saved at once, whatever happens to
         // the call after: the old one is already spent.
         const save = Effect.suspend(() => {
@@ -359,7 +381,11 @@ const callSite = (input: Request, kind: Kind) =>
             }),
           nowMs,
           guest
-        ).pipe(Effect.ensuring(save));
+        ).pipe(
+          // Whatever the reason, the last answer gave no token: it may have been a visitor's.
+          Effect.tapError(() => (guest ? Effect.void : undo)),
+          Effect.ensuring(save)
+        );
         used.push(...Object.values(tokens));
         const derived = { ...headersFor(site, latest, url, nowMs), ...tokens };
         const clash = clashes(derived);
@@ -371,9 +397,10 @@ const callSite = (input: Request, kind: Kind) =>
           kind,
           limit,
         });
-        if (guest || !signedOut(site, answer)) {
-          yield* save;
+        if (turnedAway(answer)) {
+          yield* undo;
         }
+        yield* save;
         return answer;
       }).pipe(
         Effect.tap((answer) =>

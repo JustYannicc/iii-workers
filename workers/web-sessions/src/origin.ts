@@ -143,7 +143,7 @@ export const speaksFor = (site: Site, origin: string): boolean =>
   (site.origins.includes(origin) && !named(site).has(origin));
 
 /** The origins a sign-in can be for: the first, and each `sign_in_at` names as signing in. */
-const homesOf = (site: Site): readonly string[] => [
+export const homesOf = (site: Site): readonly string[] => [
   ...new Set([firstOrigin(site), ...Object.keys(site.sign_in_at ?? {})]),
 ];
 

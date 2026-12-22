@@ -31,14 +31,15 @@ const NAME = "web-sessions.stand-in._guest";
  */
 const startShop = async (
   onRequest?: (path: string) => void,
-  held?: Promise<null>
+  held?: Promise<null>,
+  given = (count: number) => `visitor4value7number${count}`
 ) => {
   const sent: string[] = [];
   let count = 0;
   const server = createServer((req, res) => {
     sent.push(req.headers.cookie ?? "");
     count += 1;
-    const text = `visitor4value7number${count}`;
+    const text = given(count);
     const answer = () => {
       res.setHeader("set-cookie", `visit=${text}; Path=/`);
       if (req.url === "/" || req.url === undefined) {
@@ -342,16 +343,32 @@ for (const [what, transport, made] of [
   });
 }
 
-for (const [what, landing] of [
-  ["a save that failed", false],
-  ["a save that was made though its answer was lost", true],
+const SPENT = "visitor4value7number0";
+const NEXT = "visitor4value7number2";
+for (const [what, save, last] of [
+  ["a save that worked", { fails: false, landing: false }, NEXT],
+  ["a save that failed", { fails: true, landing: false }, NEXT],
+  [
+    "a save that was made though its answer was lost",
+    { fails: true, landing: true },
+    NEXT,
+  ],
+  [
+    "a lost answer, back to its first value,",
+    { fails: true, landing: true },
+    SPENT,
+  ],
 ] as const) {
   test(`a cookie turned over after ${what} is saved with the next one, and withheld`, async () => {
-    const writes = { failing: false, landing };
+    const writes = { failing: false, landing: save.landing };
     // The store is away while the token's cookie is saved, and back for the call's.
-    const shop = await startShop((path) => {
-      writes.failing = path === "/token";
-    });
+    const shop = await startShop(
+      (path) => {
+        writes.failing = save.fails && path === "/token";
+      },
+      undefined,
+      (count) => (count === 1 ? "visitor4value7number1" : last)
+    );
     const h = harness({ writes });
     const site: Site = {
       ...describe(shop.origin),
@@ -377,7 +394,17 @@ for (const [what, landing] of [
         h.kept.set("stand-in/_guest", {
           ...session,
           cookies: [
-            { domain: "127.0.0.1", name: "visit", path: "/", value: "spent" },
+            {
+              // As a call keeps it: the same value given again is the same cookie.
+              domain: "127.0.0.1",
+              expires: null,
+              http_only: false,
+              name: "visit",
+              path: "/",
+              same_site: null,
+              secure: false,
+              value: SPENT,
+            },
           ],
           hosts: [shop.origin],
         });
@@ -386,10 +413,10 @@ for (const [what, landing] of [
     );
     assert.ok(result._tag === "Success", JSON.stringify(result));
     assert.deepEqual(result.success, { found: ["Milk"], text: "[withheld]" });
-    assert.deepEqual(warned(h, json.id), [NOT_SAVED]);
+    assert.deepEqual(warned(h, json.id), save.fails ? [NOT_SAVED] : []);
     assert.deepEqual(
       h.kept.get("stand-in/_guest")?.cookies.map(({ value }) => value),
-      ["visitor4value7number2"]
+      [last]
     );
   });
 }
