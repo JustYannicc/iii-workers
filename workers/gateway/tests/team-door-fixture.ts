@@ -83,6 +83,9 @@ export const listen = async (expireAfterAuth = false, settling?: Settling) => {
           return [{ provider: "lab", model: "canonical" }];
         },
         dispatch: async (request, out): Promise<Refusal | undefined> => {
+          // Only the canonical operation and parsed body reach dispatch.
+          assert.equal("headers" in request, false);
+          assert.equal("url" in request, false);
           const { path, bytes, affinity } = request;
           const body = request.body("canonical");
           turns.push({ path, bytes, affinity, body });

@@ -187,6 +187,7 @@ const claudeBody = Buffer.from(
 );
 
 test.each([
+  { name: "beta", extra: {}, query: "?beta=true" },
   { name: "keep all", extra: { context_management: keepAll } },
   { name: "no edits", extra: {} },
   {
@@ -196,7 +197,7 @@ test.each([
     },
   },
   { name: "fast", extra: { context_management: keepAll, speed: "fast" } },
-])("Claude Code generation bytes ($name)", async ({ extra }) => {
+])("Claude Code generation bytes ($name)", async ({ extra, query = "" }) => {
   const d = await listen();
   try {
     const request = { ...claude, ...extra };
@@ -205,9 +206,9 @@ test.each([
       []
     );
     const body = JSON.stringify(request);
-    const response = await fetch(`${d.http}/v1/messages`, {
+    const response = await fetch(`${d.http}/v1/messages${query}`, {
       method: "POST",
-      headers: d.headers,
+      headers: { ...d.headers, "anthropic-beta": "client-only" },
       body,
     });
     assert.equal(response.status, 200);
@@ -225,15 +226,26 @@ test.each([
   }
 });
 
-test("beta query and hosted tool search still fail before dispatch", async () => {
+test("other queries and hosted tool search still fail before dispatch", async () => {
   const d = await listen();
   try {
-    const response = await fetch(`${d.http}/v1/messages?beta=true`, {
-      method: "POST",
-      headers: d.headers,
-      body: JSON.stringify({ ...claude, context_management: keepAll }),
-    });
-    assert.equal(response.status, 404);
+    await Promise.all(
+      [
+        "?beta=false",
+        "?beta=True",
+        "?beta=true&extra=1",
+        "?beta=true&beta=true",
+        "?%62eta=true",
+        "?beta=true&",
+      ].map(async (query) => {
+        const response = await fetch(`${d.http}/v1/messages${query}`, {
+          method: "POST",
+          headers: d.headers,
+          body: JSON.stringify(claude),
+        });
+        assert.equal(response.status, 404);
+      })
+    );
     const ws = new WebSocket(d.ws, { headers: d.headers });
     const frames = inbox(ws);
     await once(ws, "open");
@@ -335,6 +347,9 @@ test("only explicit client search and full history are allowed", () => {
     { ...call, tools: [local] },
     { type: "tool_search_output", execution: "client" },
     { type: " web_search_call " },
+    { type: "\u0085web_search_call" },
+    { type: "web_search_call\u0085" },
+    { type: "\u0085item_reference", id: "prior" },
     { type: "message", container: "prior" },
     { type: "message", web_search_options: {} },
     { type: "mcp_call" },

@@ -12,12 +12,16 @@ export type Operation =
   | "/v1/chat/completions"
   | "/v1/messages";
 
-export const operation = (url: string | undefined): Operation | undefined =>
-  url === "/v1/responses" ||
-  url === "/v1/chat/completions" ||
-  url === "/v1/messages"
+export const operation = (url: string | undefined): Operation | undefined => {
+  if (url === "/v1/messages?beta=true") {
+    return "/v1/messages";
+  }
+  return url === "/v1/responses" ||
+    url === "/v1/chat/completions" ||
+    url === "/v1/messages"
     ? url
     : undefined;
+};
 
 export { bodyLimit } from "../request-body.ts";
 
