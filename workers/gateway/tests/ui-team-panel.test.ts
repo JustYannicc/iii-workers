@@ -155,6 +155,7 @@ test("only a gateway reporting team mode mounts a team panel", () => {
     "pool",
     "gauges",
     "health",
+    "weeks",
     "usage",
     "tools",
     "forecast",

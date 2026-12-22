@@ -2,11 +2,19 @@
 
 Keep the pool writer’s clock within one second of PostgreSQL. The writer is Pools in the managed layout and Gateway in the legacy task. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
 
-## Projected spare quota
+## Claude weekly limits
 
 **Limited** on Health means some Claude models may still work as a last resort. For example, an account out of Opus for the week may still serve Sonnet. Shared subscriptions get no exception. Health confirms the level at two consecutive quarter ends. It shows neither which requests used this option nor when a family limit resets.
 
 Health uses the balance after settled charges. If those charges bring a week to zero before the provider reports zero, Health can show **Limited** while the Gateway still refuses the exception. A request also has to fit every applicable limit and pass the final checks. Upgrade the Gateway before Watch. An older Gateway can reject the new level and show a failed Health read.
+
+On the team Models page, **Latest Claude limits** groups accounts by the family that ran out and the models that might still work. “Out for the week” refers to the spendable balance after settled charges. It does not mean the provider has confirmed a zero. This panel reads the latest scheduled sample, so Health can take longer to change.
+
+Read each family's reset times separately. A time applies only to the number of accounts shown beside it. The page uses your local time, rounded up to the next whole minute if necessary. A missing reset says the time is unknown. A missing or stale reading gives no estimate. **Refresh** checks again. The page clears old results on a failed read, at the first reset or when an observation reaches two minutes of age.
+
+Restrict iii, its logs and the console to administrators. A reset time can suggest when someone started using a subscription. In a small pool, an administrator with outside knowledge may recognise an account. The page sends no account label, request or member information. The model endpoint has no access to this read. Both `gateway::team::claude-weeks` and `watch::claude-weeks` deny agents.
+
+## Projected spare quota
 
 On a team Gateway, the Models overview calls `gateway::team::gauges {}` once on opening and again on **Refresh**. It shows [Watch’s projection](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#projected-spare-capacity) for the people enrolled now. The needle shows the whole percentage of quota that could have been held back while serving past demand. The mark shows the reserve. Each gauge gives the extra accounts needed and, for a shortfall, how many would still be needed without a reserve. A limiting minute or reset window belongs to the replayed history.
 

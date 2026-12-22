@@ -2,6 +2,7 @@
 // The team panels' reads: what the gateway's page in a managed team pool may show, and nothing
 // more. Safe to import into the page: it names no other worker's functions.
 import * as Schema from "effect/Schema";
+import { ClaudeWeeksView } from "health-contract/claude-weeks";
 import {
   dashboardInputChecks,
   EmptyDashboardInput,
@@ -41,6 +42,19 @@ export class UnexpectedTeamAnswer extends Schema.TaggedError<UnexpectedTeamAnswe
   "UnexpectedTeamAnswer",
   {}
 ) {}
+
+export const teamClaudeWeeks = defineFunction({
+  callers: "app",
+  description:
+    "Read grouped Claude weekly limits and reset times for the administrator dashboard.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::claude-weeks",
+  input: EmptyDashboardInput,
+  internal: true,
+  observable: false,
+  output: ClaudeWeeksView,
+  readOnly: true,
+});
 
 export const teamHealth = defineFunction({
   callers: "app",

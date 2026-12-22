@@ -3,6 +3,7 @@ rules:
   - "!watch::on-config-change"
   # Only the gateway reads shared status. Agents use the simulation.
   - "!watch::status"
+  - "!watch::claude-weeks"
   # The capacity forecast is for the gateway's dashboard only.
   - "!watch::forecast"
   - "!watch::gauges"

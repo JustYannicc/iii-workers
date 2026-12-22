@@ -19,16 +19,14 @@ const sameCounter = (a: WindowReading, b: WindowReading) =>
   a.cadence === b.cadence &&
   a.timeZone === b.timeZone;
 
-// Stored balances include settled charges. This can suggest a last resort
-// before the provider reports the zero needed for actual admission.
-export const claudeAlternatives = (
+export const consistentAccount = (
   routes: readonly RouteReading[],
   at: number,
   through: number
 ) => {
   const [first] = routes;
   if (!first) {
-    return [];
+    return;
   }
   const counters = new Map(first.windows.map((w) => [w.bucket, w]));
   if (
@@ -57,6 +55,19 @@ export const claudeAlternatives = (
         w.remaining > w.limit
     )
   ) {
+    return;
+  }
+  return first;
+};
+
+// Stored balances include settled charges. This can suggest a last resort
+// before the provider reports the zero needed for actual admission.
+export const claudeAlternatives = (
+  routes: readonly RouteReading[],
+  at: number,
+  through: number
+) => {
+  if (!consistentAccount(routes, at, through)) {
     return [];
   }
   return routes.filter((r) =>
