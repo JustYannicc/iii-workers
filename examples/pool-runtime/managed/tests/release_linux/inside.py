@@ -1,4 +1,5 @@
 """Run the installed ordinary Gateway on the actual pool engine and writer socket."""
+from contextlib import nullcontext
 import http.client
 import json
 import os
@@ -148,6 +149,7 @@ def stalled(project, child, token):
 
 def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, rollback, check):
     import inside_calls
+    import inside_panels
     import inside_replacements
     import inside_recovery
 
@@ -167,18 +169,28 @@ def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, 
         project, token = wait_ready(child, task, log, supervised_front=True)
         private_only(project, child, token)
         front_loss(reader, child, task, project, token)
-    task = tasks / "silent"
-    with gateway.observe_case(failures, "silent HTTP and upgrade on TERM"), start(task) as (child, log):
-        project, token = wait_ready(child, task, log, supervised_front=True)
-        assert wait_front(child, token)["available"]
-        inside_calls.silent(host, cluster, project, images, task, child)
+    for pending in (False, True):
+        case = "with tools read" if pending else "without panel reads"
+        task = tasks / ("silent-tools" if pending else "silent")
+        with gateway.observe_case(failures, "silent HTTP and upgrade on TERM " + case):
+            with start(task) as (child, log):
+                project, token = wait_ready(child, task, log, supervised_front=True)
+                assert wait_front(child, token)["available"]
+                with inside_panels.pending(project, cluster) if pending else nullcontext() as waiting:
+                    clean = inside_calls.silent(host, cluster, project, child, waiting)
+            events = snapshot(token)["history"]
+            killed = any(entry["reason"] == "gateway_killed" for entry in events)
+            print("Shutdown", case, "gateway_killed", killed)
+            assert events[-1]["phase"] == "retired" and not killed and clean
 
     task = tasks / "recovery"
     with start(task) as (child, log):
         project, token = wait_ready(child, task, log, supervised_front=True)
         assert wait_front(child, token)["available"]
+        with gateway.observe_case(failures, "Watch enrollment, policy and regular captures"):
+            inside_panels.history(host, release, task, cluster)
         with gateway.observe_case(failures, "eight app panel reads"):
-            inside_calls.panel_reads(project)
+            inside_panels.reads(project)
         with gateway.observe_case(failures, "database pause"):
             inside_recovery.pause(host, cluster, child, task, project, token, snapshot)
         with gateway.observe_case(failures, "Gateway reconnect"):

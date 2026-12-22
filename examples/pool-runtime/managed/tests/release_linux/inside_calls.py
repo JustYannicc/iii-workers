@@ -3,7 +3,7 @@
 import base64
 import json
 import os
-import re
+import select
 import secrets
 import signal
 import subprocess
@@ -73,33 +73,6 @@ def model_turn(host, cluster, key):
     return served_at
 
 
-def panel_reads(project):
-    active = observe.processes(project)
-    engine = active["engine"]
-    pid = engine["State"]["Pid"]
-    assert isinstance(pid, int) and pid > 1 and engine["State"]["Running"]
-    script = Path(__file__).with_name("inside_panels.mjs")
-    result = subprocess.run(
-        ["nsenter", "--target", str(pid), "--net", "node", str(script)],
-        cwd=Path.cwd(),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=215,
-        check=False,
-    )
-    names = ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast", "planning-status")
-    records = []
-    for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
-        if match and match[1] in names:
-            print(line)
-            records.append(match.groups())
-    print("Panel client exit", result.returncode, "reports", len(records),
-          "SDK registration diagnostic", b"[iii] Worker registered with ID:" in result.stdout)
-    assert result.returncode == 0 and records == [(name, "ok") for name in names]
-
-
 def exercise(host, cluster):
     return model_turn(host, cluster, signed_in_key(host))
 
@@ -112,9 +85,8 @@ def timed(call, *args, **kwargs):
         return time.monotonic(), type(error).__name__
 
 
-def silent(host, cluster, project, images, task, child):
+def silent(host, cluster, project, child, waiting):
     """Leave one real HTTP request and one real upgrade pending during TERM."""
-    del images, task
     key = signed_in_key(host)
     state = host / "engine" / "state"
     (state / "serve-turns").touch(exist_ok=True)
@@ -150,9 +122,22 @@ def silent(host, cluster, project, images, task, child):
             _wait_queued_request(engine_pid, gateway_pid, upgrade)
             assert not http.done() and not upgrade.done(), "A request completed before TERM"
 
-            term = time.monotonic()
-            child.terminate()
-            wait([http, upgrade], timeout=6)
+            if waiting:
+                assert waiting()
+                print("Dashboard tools read confirmed in flight at TERM")
+            init = os.pidfd_open(active["gateway"]["State"]["Pid"])
+            try:
+                exited = select.poll()
+                exited.register(init, select.POLLIN)
+                assert not exited.poll(0) and not http.done() and not upgrade.done()
+                term = time.monotonic()
+                child.terminate()
+                gone = bool(exited.poll(6500))
+                elapsed_exit = round((time.monotonic() - term) * 1000)
+                print("Gateway process exit ms after TERM", elapsed_exit if gone else "not observed")
+            finally:
+                os.close(init)
+            wait([http, upgrade], timeout=max(0, term + 7 - time.monotonic()))
             failed = []
             for call, name in ((http, "HTTP"), (upgrade, "upgrade")):
                 try:
@@ -170,7 +155,7 @@ def silent(host, cluster, project, images, task, child):
                 except (AssertionError, OSError, HTTPException) as error:
                     print(name, "failed on TERM", type(error).__name__)
                     failed.append(name)
-            assert not failed
+            return not failed and gone and elapsed_exit < 5000
         finally:
             gate.unlink(missing_ok=True)
             try:
