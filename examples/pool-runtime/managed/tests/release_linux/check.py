@@ -67,6 +67,8 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
                "--limits", host / "limits.json", "--inputs",
                inputs if inputs is not None else host / "inputs", "--task", task,
                "--pool", "proof", "--origin", "https://console.example.org", mode]
+    if task.name.startswith("port-"):
+        command[2:3] = [HERE / "ports.py", task.name]
     if supervised_front:
         command.extend(["--profile", "supervised-front"])
     if stop_phase:
@@ -369,6 +371,7 @@ def exercise_grace(work, host, tasks):
 
 
 HOST_MODES = {
+    "--build-ports": "--host-ports",
     "--build": "--host",
     "--build-with-grace": "--host",
     "--build-with-restarts": "--host-restarts",
@@ -380,7 +383,10 @@ HOST_MODES = {
 
 
 def exercise_host(mode, work, host, tasks):
-    if mode == "--grace":
+    if mode == "--host-ports":
+        import ports
+        ports.exercise(work, host, tasks, supervise, wait_ready, node_trust)
+    elif mode == "--grace":
         exercise_grace(work, host, tasks)
     elif mode.startswith("--host-watch-"):
         import watch_stop
