@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import traceback
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -115,7 +115,9 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
 
 
 def generation(host, release, images, task, revision, previous, check, cluster, *,
-               phase, restart, previous_run_sequence=None):
+               phase, restart=False, check_stop=False, previous_run_sequence=None):
+    replace_writer = restart and phase == "upgrade"
+    held_on_start = restart and phase == "rollback"
     before = renewals.counts(cluster)
     mode = "--snapshot-only" if previous == 0 else "--sampling-inputs"
     host_reader = host_observer.HostObserver(release)
@@ -132,13 +134,13 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
         else:
             before, since = renewals.begin_pair(cluster, before)
             after = sampling.verify_history(
-                host, release, task, lambda at: database.check_routes(task, at, held=phase == "rollback"), since=since)
+                host, release, task, lambda at: database.check_routes(task, at, held=held_on_start), since=since)
             renewals.confirm(cluster, before, 2)
         with observe.observe(project, task, images["watch"], after) as readers:
             observe.verify_writer(readers, task, release, token, first, after)
             if phase == "enabled":
                 observe.verify_gap(readers, task, release, token, cluster)
-            if phase == "upgrade":
+            if replace_writer or (phase == "rollback" and not restart):
                 renewals.verify_override(cluster, token, release, task, project, container, after, before)
             check(project, images)
             print("Identity and administrator routes passed over the managed socket")
@@ -146,7 +148,7 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
             assert child.poll() is None and int((task / "ready").read_text()) == token
             print("Competing writer refused with the original generation still serving")
             active = task
-            if phase == "upgrade":
+            if replace_writer:
                 active, project, token = replacements.exercise(
                     child, host_reader, cluster, task, project, container, token)
             child.terminate()
@@ -155,12 +157,12 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
             print("TERM removed readiness and drained all services")
     for volume in ("managed-socket", "inbound", "outbound"):
         assert project + "_" + volume not in run("docker", "volume", "ls", "-q").splitlines()
-    if restart:
-        replacements.verify_stop(task, run_sequence, 2 if phase == "upgrade" else 0)
-    if phase != "upgrade":
+    if check_stop:
+        replacements.verify_stop(task, run_sequence, 2 if replace_writer else 0)
+    if not replace_writer:
         shutil.rmtree(task)
     terminal = host_reader.terminal(token, run_sequence)
-    if phase == "rollback":
+    if held_on_start:
         assert terminal["launchOrdinal"] == terminal["launches"] == 0
         assert terminal["recovered"] == 2
         assert not any(row["state"].startswith("restart_") for row in terminal["history"])
@@ -246,7 +248,7 @@ def check_private_ca(host, release, tasks):
     print("Private CA verified directly. Supervisor setup refused shell-only trust and passed with the PATH launcher.")
 
 
-def exercise(work, host, tasks):
+def exercise(work, host, tasks, *, with_restarts):
     ca = work / "ca"
     node_trust(host, ca)
     approved = json.loads((work / "approved.json").read_bytes())
@@ -266,27 +268,30 @@ def exercise(work, host, tasks):
         assert "Both logins reach public.events_admin_outbox." in result
         print("Packaged two-login outbox check passed")
         token, run_sequence = generation(
-            host, release, first, tasks / "initial", 1, 0, check, cluster, phase="initial", restart=original_restart,
+            host, release, first, tasks / "initial", 1, 0, check, cluster,
+            phase="initial", check_stop=with_restarts and original_restart,
         )
         print("Enabling sampling from the same unpacked release with a fresh task")
         token, run_sequence = generation(
             host, release, first, tasks / "enabled", 1, token, check, cluster,
-            phase="enabled", restart=original_restart, previous_run_sequence=run_sequence,
+            phase="enabled", check_stop=with_restarts and original_restart, previous_run_sequence=run_sequence,
         )
         replacement, second, restart = install(work, host, approved[1], 2, 2)
-        assert restart, "The candidate must declare automatic writer restart"
+        if with_restarts:
+            assert restart, "The candidate must declare automatic writer restart"
         assert all(second[role] != ref for role, ref in first.items())
         upgraded = tasks / "replacement"
         token, run_sequence = generation(
             host, replacement, second, upgraded, 2, token, check, cluster,
-            phase="upgrade", restart=restart, previous_run_sequence=run_sequence,
+            phase="upgrade", restart=with_restarts, check_stop=with_restarts, previous_run_sequence=run_sequence,
         )
-        with replacements.retained(upgraded, run_sequence, cluster):
+        with replacements.retained(upgraded, run_sequence, cluster) if with_restarts else nullcontext():
             rollback, previous, restart = install(work, host, approved[0], 1, 3)
             assert previous == first and restart == original_restart
             token, run_sequence = generation(
                 host, rollback, previous, tasks / "rollback", 1, token, check, cluster,
-                phase="rollback", restart=restart, previous_run_sequence=run_sequence,
+                phase="rollback", restart=with_restarts, check_stop=with_restarts and restart,
+                previous_run_sequence=run_sequence,
             )
         writer_identity_refusal(host, replacement, tasks, run_sequence)
 
@@ -346,7 +351,10 @@ def main():
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"):
         sys.exit("Requires a disposable GitHub-hosted Linux ARM64 runner")
     os.umask(0o077)
-    if len(sys.argv) == 4 and sys.argv[1] in ("--build", "--build-with-grace") and os.geteuid() != 0:
+    modes = ("--build", "--build-with-grace", "--build-with-restarts")
+    if len(sys.argv) == 4 and sys.argv[1] in modes and os.geteuid() != 0:
+        started = time.monotonic()
+        host_mode = "--host-restarts" if sys.argv[1] == "--build-with-restarts" else "--host"
         pins = build.revisions(*sys.argv[2:])
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder).resolve()
@@ -357,12 +365,13 @@ def main():
             print("Native Linux ARM64", run("docker", "compose", "version", "--short"))
             with build.local_images(work, pins):
                 subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",
-                                sys.executable, "-IBSu", HERE / "check.py", "--host", work], check=True)
-                if sys.argv[1] == "--build-with-grace":
+                                sys.executable, "-IBSu", HERE / "check.py", host_mode, work], check=True)
+                if sys.argv[1] in ("--build-with-grace", "--build-with-restarts"):
                     subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",
                                     sys.executable, "-IBSu", HERE / "check.py", "--both", work], check=True)
             assert not run("docker", "ps", "-aq")
             print("No remaining containers. All image exports stayed on loopback.")
+            print("Elapsed seconds", sys.argv[1], round(time.monotonic() - started, 1))
     elif len(sys.argv) == 3 and sys.argv[1] == "--both" and os.geteuid() == 0:
         control = Path("/var/lib/managed-pool/control.json")
         original = control.read_bytes()
@@ -373,12 +382,14 @@ def main():
             assert json.loads((Path(isolated) / "control.json").read_bytes())["state"] == "blocked"
             assert control.read_bytes() == original
             print("Both independent hosts remain blocked")
-    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] == "--host")
+    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] in ("--host", "--host-restarts"))
                                 or (len(sys.argv) == 4 and sys.argv[1] == "--grace")):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
             assert run("stat", "-f", "-c", "%T", tmp) == "tmpfs"
-            scenario = exercise_grace if sys.argv[1] == "--grace" else exercise
-            scenario(Path(sys.argv[2]), Path(root), Path(tmp))
+            if sys.argv[1] == "--grace":
+                exercise_grace(Path(sys.argv[2]), Path(root), Path(tmp))
+            else:
+                exercise(Path(sys.argv[2]), Path(root), Path(tmp), with_restarts=sys.argv[1] == "--host-restarts")
     else:
         sys.exit("Run as the unprivileged builder with --build EARLIER_SHA LATER_SHA")
 

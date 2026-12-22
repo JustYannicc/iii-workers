@@ -138,7 +138,9 @@ Give an independent alarm service its own trusted Compose base with two readers 
 docker compose -p "$PROJECT-observers" -f "$READERS" -f "$TASK/observers.json" up -d --no-build --pull never
 ```
 
-Pools writes `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json`. Its reader sees `/health/audit.json` beside the usage reading. Watch writes `POOL_WATCH_HEALTH` at `/run/pool/state/watch.json` on a different mount. Its reader sees `/health/watch.json`. Alarm on missing, malformed or future readings, false `healthy`, Watch's `deliveryFailed`, or a `checkedAt` older than 90 seconds for audit or 120 seconds for Watch. The supervisor does not interpret these files. A healthy sample does not prove receipt.
+Pools writes `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json`. Its reader sees `/health/audit.json` beside the usage reading. Alarm on a missing, malformed, future or unhealthy audit reading, or a `checkedAt` older than 90 seconds.
+
+Watch writes `POOL_WATCH_HEALTH` at `/run/pool/state/watch.json` on a separate mount. At startup or after replacement, `/health/watch.json` can be absent until the first minute check at second 15, normally within 75 seconds of readiness. Alarm after 120 seconds without a fresh Watch reading. Count from the last valid `checkedAt`, or from the start of monitoring if there has been no reading. A missing file never resets that clock. Alarm immediately on malformed or future readings, `healthy: false` or `deliveryFailed: true`. The supervisor does not interpret these files. A healthy sample does not prove receipt.
 
 Poll the [private writer snapshot](README.md#read-the-writer-with-service-logs-off) every five seconds. Its 30-second freshness limit is independent of the last completed inventory read. A recent snapshot alone cannot confirm readiness.
 
