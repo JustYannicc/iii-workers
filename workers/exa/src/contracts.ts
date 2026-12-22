@@ -23,10 +23,17 @@ const { account } = exa;
 /** A call asks for more pages than the `pagesMost` setting allows. Nothing was sent or spent. */
 export class TooManyPages extends Schema.TaggedError<TooManyPages>()(
   "TooManyPages",
-  { asked: Schema.Int, most: Schema.Int }
+  {
+    asked: Schema.Int,
+    // A caller gets a failure's fields and not its message, so what to do is a field.
+    how: Schema.tag(
+      "Ask for fewer results, or split the pages into calls of at most `most` each."
+    ),
+    most: Schema.Int,
+  }
 ) {
   override get message() {
-    return `One call may ask for at most ${this.most} pages (the pagesMost setting); this asks for ${this.asked}. Ask for fewer results, or split the pages into calls of at most ${this.most}.`;
+    return `One call may ask for at most ${this.most} pages (the pagesMost setting); this asks for ${this.asked}. ${this.how}`;
   }
 }
 

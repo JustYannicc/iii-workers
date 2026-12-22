@@ -32,10 +32,17 @@ export class CannotCombine extends Schema.TaggedError<CannotCombine>()(
  */
 export class TooManyTrips extends Schema.TaggedError<TooManyTrips>()(
   "TooManyTrips",
-  { asked: Schema.Int, most: Schema.Int }
+  {
+    asked: Schema.Int,
+    // A caller gets a failure's fields and not its message, so what to do is a field.
+    how: Schema.tag(
+      "Split it into matrices of at most `most` trips (origins times destinations), or ask for fewer places."
+    ),
+    most: Schema.Int,
+  }
 ) {
   override get message() {
-    return `This matrix can have at most ${this.most} trips, origins times destinations (the matrixTripsMost setting, and never more than 100 by transit); it asks for ${this.asked}. Split it into matrices of at most ${this.most} trips, or ask for fewer places.`;
+    return `This matrix can have at most ${this.most} trips, origins times destinations (the matrixTripsMost setting, and never more than 100 by transit); it asks for ${this.asked}. ${this.how}`;
   }
 }
 

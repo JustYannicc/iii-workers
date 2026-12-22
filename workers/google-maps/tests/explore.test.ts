@@ -379,9 +379,15 @@ test.each([
     assert.equal(sent.length, refusedAt === undefined ? 1 : 0);
     assert.deepEqual(
       result._tag === "Failure" && result.failure instanceof TooManyTrips
-        ? { asked: result.failure.asked, most: result.failure.most }
+        ? {
+            asked: result.failure.asked,
+            most: result.failure.most,
+            split: result.failure.how.startsWith("Split it into matrices"),
+          }
         : undefined,
-      refusedAt === undefined ? undefined : { asked: trips, most: refusedAt }
+      refusedAt === undefined
+        ? undefined
+        : { asked: trips, most: refusedAt, split: true }
     );
   }
 );
