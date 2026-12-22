@@ -5,7 +5,7 @@
 //
 // Startup order: `migrateGrantStore`, then routing's `initialize` with this feed among its
 // `grantExclusions`, then `recoverGrantAttempts` with the router's lease.
-export { ACTIVE_STATES, migrateGrantStore } from "./store.ts";
+export { migrateGrantStore } from "./store.ts";
 export type {
   GrantAttempt,
   GrantAttemptState,
@@ -13,7 +13,11 @@ export type {
 } from "./store.ts";
 export { GrantUnavailable } from "./fence.ts";
 export type { GrantLease } from "./fence.ts";
-export { grantPhases, watchExclusions } from "./exclusions.ts";
+export {
+  grantPhases,
+  observedGrantExclusions,
+  watchExclusions,
+} from "./exclusions.ts";
 export type { GrantPhase, Slot } from "./exclusions.ts";
 export {
   DEFAULT_DRAIN_MS,

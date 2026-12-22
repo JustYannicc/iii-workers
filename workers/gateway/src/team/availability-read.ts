@@ -2,7 +2,7 @@ import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Generation } from "iii-effect-adapters/generation";
 import type { Route } from "pool-routing";
-import { ACTIVE_STATES, grantPhases } from "watch/grants";
+import { observedGrantExclusions } from "watch/grants";
 
 import { journalTable } from "../proxy/account-drain.ts";
 import { decode } from "../routing/store.ts";
@@ -32,7 +32,7 @@ export const readAvailability = (
           const [row] = yield* sql<{ body: string; ms: string }>`SELECT r.body,
       floor(extract(epoch FROM clock_timestamp()) * 1000)::text AS ms
       FROM gateway_route_state r JOIN pool_leases l USING (pool)
-      WHERE r.pool = ${token.pool} AND l.owner = ${token.owner}
+      WHERE octet_length(r.body) <= 4194304 AND r.pool = ${token.pool} AND l.owner = ${token.owner}
       AND l.generation = ${token.generation} AND l.expires_at > clock_timestamp()
       AND NOT pg_catalog.row_security_active(${regclass})
       AND NOT pg_catalog.row_security_active('gateway_route_state')`;
@@ -40,23 +40,24 @@ export const readAvailability = (
             return yield* unknown;
           }
           const held = yield* sql<{
-            account: string;
-          }>`SELECT DISTINCT account FROM ${table}
+            account: string | null;
+          }>`SELECT DISTINCT CASE WHEN octet_length(account) <= 128 THEN account END AS account FROM ${table}
       WHERE pool=${token.pool}
       AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
-        OR (outcome='uncertain' AND reconciled_at IS NULL))`;
-          const blocked = new Set(held.map((r) => r.account));
-          if (hasGrants) {
-            const phases = yield* grantPhases(token.pool);
-            for (const { slot } of phases) {
-              blocked.add(slot);
-            }
-            const [feed] = yield* sql`SELECT 1 FROM watch_grant_feed
-        WHERE pool=${token.pool} AND generation=${token.generation}
-        AND NOT EXISTS (SELECT 1 FROM watch_grant_attempts
-          WHERE (pool IS NULL AND state IN ${sql.in(ACTIVE_STATES)}) OR (pool=${token.pool} AND generation>${token.generation}))`;
-            if (!feed) {
+        OR (outcome='uncertain' AND reconciled_at IS NULL)) LIMIT 513`;
+          if (held.length > 512) {
+            return yield* unknown;
+          }
+          const blocked = new Set<string>();
+          for (const { account } of held) {
+            if (account === null) {
               return yield* unknown;
+            }
+            blocked.add(account);
+          }
+          if (hasGrants) {
+            for (const slot of yield* observedGrantExclusions(token)) {
+              blocked.add(slot);
             }
           } else {
             yield* requireNoGrantStore;
