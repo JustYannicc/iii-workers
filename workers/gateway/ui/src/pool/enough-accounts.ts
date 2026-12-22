@@ -77,7 +77,7 @@ export const enoughRows = function enoughRows(
       const shortfall: WeeklyShortfall =
         weekly !== null && weekly.left > 0
           ? { reason: "quota-left" }
-          : weeklyShortfall(active, now, view.accountsCurrent !== false);
+          : weeklyShortfall(active, now, view.accountRead);
       const verdict = labVerdict({
         shortfall,
         display,

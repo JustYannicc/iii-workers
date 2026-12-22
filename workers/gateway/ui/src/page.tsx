@@ -128,13 +128,15 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
       ) ?? null
     );
   }, []);
-  const accountsCurrent = AsyncResult.isSuccess(list) && !list.waiting;
+  const settled = AsyncResult.isSuccess(list) ? "current" : "failed";
+  const accountRead = list.waiting ? "refreshing" : settled;
+  const accountsCurrent = accountRead === "current";
   const view = useMemo(
     () =>
       data === null
         ? undefined
-        : {
-            accountsCurrent,
+        : ({
+            accountRead,
             accounts: data.accounts,
             weeklyReservePercent: data.weeklyReservePercent,
             speeds: data.speeds,
@@ -142,8 +144,8 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
             providers: [
               ...new Set(data.accounts.map((account) => account.kind)),
             ].map((id) => ({ id, name: providerName(id) })),
-          },
-    [accountsCurrent, data]
+          } as const),
+    [accountRead, data]
   );
   const history = usage.state?.summary;
   const historyProviders = history?.ok === true ? history.value.daily : [];

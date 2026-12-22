@@ -51,6 +51,8 @@ const noEstimate = {
   "mixed-plans": "Plans differ, so no estimate.",
   "unknown-plan": "Plan unknown, so no estimate.",
   "uncertain-allowances": "Accounts may share a limit, so no estimate.",
+  refreshing: "Refreshing accounts…",
+  failed: "Couldn’t refresh accounts.",
   incomplete: "No complete weekly reading.",
   "too-early": "",
   "quota-left": "",

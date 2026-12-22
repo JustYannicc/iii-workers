@@ -1,5 +1,6 @@
 import { windowKind } from "../limits.ts";
 import type { Account } from "../types.ts";
+import type { PoolView } from "./pool-types.ts";
 
 const minute = 60_000;
 const day = 1440 * minute;
@@ -9,6 +10,8 @@ export type WeeklyShortfall =
   | { readonly count: number; readonly until: number }
   | {
       readonly reason:
+        | "refreshing"
+        | "failed"
         | "incomplete"
         | "quota-left"
         | "too-early"
@@ -74,9 +77,12 @@ const distinctAllowances = (active: readonly Account[]) => {
 export const weeklyShortfall = (
   active: readonly Account[],
   now: number,
-  current: boolean
+  accountRead: PoolView["accountRead"]
 ): WeeklyShortfall => {
-  if (!current || active.length === 0) {
+  if (accountRead === "refreshing" || accountRead === "failed") {
+    return { reason: accountRead };
+  }
+  if (active.length === 0) {
     return { reason: "incomplete" };
   }
   let until = Infinity;
