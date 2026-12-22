@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -149,7 +150,10 @@ func TestSharedClockRepeatedUpdates(t *testing.T) {
 			b.quota.publish(b.beginObservation().active, peer)
 			return time.Now()
 		}}
-		checkAdmission(t, a, false)
+		_, _, err := a.admit(t.Context(), nil)
+		if refused, ok := errors.AsType[quotaRefusal](err); !ok || refused.wait != 1 {
+			t.Fatal("contention should ask for a short wait")
+		}
 		if calls != 2 {
 			t.Fatal("unexpected admission retries")
 		}

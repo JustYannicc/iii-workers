@@ -27,7 +27,8 @@ var formats = map[string]translator.Format{"/v1/responses": translator.FormatOpe
 
 // A request gets exactly one RoundTrip, even if the executor follows a
 // redirect or tries an uncompressed fallback. Only an actual upstream HTTP
-// rejection can authorize the gateway to admit another attempt.
+// rejection, or a marked refusal before any provider byte, can authorize the
+// gateway to admit another attempt.
 type attempt struct {
 	used       atomic.Bool
 	account    *slot
@@ -104,8 +105,11 @@ func (a *slot) admit(ctx context.Context, end context.CancelCauseFunc) (credenti
 	}
 	defer a.gate.leave()
 	version, c, err := a.current(ctx, false)
-	if err != nil || version != a.reading.version || !a.quotaAvailable() {
+	if err != nil || version != a.reading.version {
 		return credential{}, nil, unavailable
+	}
+	if err := a.checkQuota(); err != nil {
+		return credential{}, nil, err
 	}
 	if end == nil {
 		return c, nil, nil
@@ -137,6 +141,10 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	defer cancel(nil)
 	c, release, err := a.admitRequest(ctx, cancel, model, r.Header.Values(fallbackHeader))
 	if err != nil {
+		if refused, ok := errors.AsType[quotaRefusal](err); ok {
+			w.Header().Set(refusalHeader, "quota")
+			w.Header().Set("Retry-After", strconv.FormatInt(refused.wait, 10))
+		}
 		w.WriteHeader(503)
 		return
 	}

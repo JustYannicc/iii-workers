@@ -1,128 +1,19 @@
 import "iii-effect/private";
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
 
 import { Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { test, vi } from "vitest";
 
-import type { TeamConfig } from "../src/team/config.ts";
 import * as dispatch from "../src/team/dispatch.ts";
 import { socketDoor } from "../src/team/managed.ts";
-import { route, sonnet } from "./claude-routes.ts";
+import { sonnet } from "./claude-routes.ts";
 import { send } from "./team-claude-proxy.ts";
 import { owner } from "./team-managed-owner.ts";
+import { ordinaryConfig, sidecar } from "./team-ordinary-sidecar.ts";
 import { postgres } from "./team-postgres.ts";
 import { accepting } from "./team-socket-fixture.ts";
-import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
-
-const accounts = ["one", "two"];
-
-// What admission stored for the one request: its hold, its session pin and
-// its turn. A second admission or a new ranking would change one of them.
-interface Stored {
-  readonly active: readonly {
-    readonly id: string;
-    readonly account: string;
-    readonly attempt: number;
-    readonly estimates: readonly unknown[];
-  }[];
-  readonly pins: readonly {
-    readonly account: string;
-    readonly pending?: string;
-  }[];
-  readonly turns: number;
-}
-
-// An ordinary sidecar stand-in with two healthy Claude subscriptions. Every
-// request other than the private reads counts as an inference. Once the
-// final check has started, account two has the larger balance, so a ranking
-// that ignored the session pin would leave account one. The stored state is read at each of the
-// final check's inventory reads and at the inference.
-const sidecar = (
-  config: TeamConfig,
-  checking: () => boolean,
-  beforeInventory: (reply: () => void) => void
-) =>
-  Effect.gen(function* listen() {
-    const sql = yield* SqlClient.SqlClient;
-    const calls: unknown[] = [];
-    const seen: Stored[] = [];
-    const probed = Promise.withResolvers<undefined>();
-    const record = async () => {
-      seen.push(
-        ...(await Effect.runPromise(sql<Stored>`SELECT
-          body::jsonb->'active' AS active, body::jsonb->'pins' AS pins,
-          (SELECT count(*)::int FROM gateway_outbox) AS turns
-          FROM gateway_route_state`))
-      );
-    };
-    const observedAt = Date.now() - 100;
-    const reading = (account: string) => {
-      const larger = checking() && account === "two";
-      const row = route(sonnet, account, [], larger ? 10_000 : 9000);
-      return {
-        ...row,
-        observedAt,
-        windows: row.windows.map((w) => ({
-          ...w,
-          observedAt,
-          resetAt: observedAt + 3_600_000,
-        })),
-      };
-    };
-    const server = createServer((req, res) => {
-      req.resume();
-      if (req.url === "/vault-ready") {
-        res.end(JSON.stringify(config.slots));
-        return;
-      }
-      if (req.url === "/accounting") {
-        res.end("[]");
-        return;
-      }
-      if (req.url === "/inventory") {
-        const reply = () => {
-          res.end(JSON.stringify(accounts.map(reading)));
-        };
-        if (!checking()) {
-          res.once("finish", () => {
-            probed.resolve(undefined);
-          });
-          reply();
-          return;
-        }
-        record()
-          .then(() => {
-            beforeInventory(reply);
-            return res;
-          })
-          .catch(() => res.destroy());
-        return;
-      }
-      calls.push(req.headers["x-pool-account"]);
-      record()
-        .then(() => {
-          res.writeHead(200, { "content-type": "application/json" });
-          return res.end(
-            '{"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":2,"output_tokens":1}}'
-          );
-        })
-        .catch(() => res.destroy());
-    });
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        server.closeAllConnections();
-        server.close();
-      })
-    );
-    server.listen(config.proxySocket);
-    yield* Effect.promise(async () => {
-      await once(server, "listening");
-    });
-    return { calls, seen, probed: probed.promise };
-  });
+import { directory, vaultFixture } from "./team-vault-fixture.ts";
 
 const cases = [
   // Access refuses the caller after a pause that ends inside the check. The
@@ -146,36 +37,25 @@ test.each(cases)(
       await Effect.runPromise(
         Effect.gen(function* ordinary() {
           const dir = yield* directory;
-          const config = {
-            ...configFor(dir),
-            ttlMs: 30_000,
-            renewMs: 5000,
-            pauseMs: 10_000,
-            accounts,
-            slots: accounts.map((account) => ({
-              account,
-              provider: "claude",
-              service: false,
-              inactive: false,
-            })),
-          };
+          const config = ordinaryConfig(dir, ["one", "two"]);
           const parked: (() => void)[] = [];
           let arrived = Promise.withResolvers<undefined>();
-          // Armed once the final check has started, not for admission.
-          const held = { remaining: 0, checks: () => 0 };
-          const { calls, seen, probed } = yield* sidecar(
-            config,
-            () => held.checks() > 0,
-            (reply) => {
-              if (held.remaining > 0) {
-                held.remaining -= 1;
+          // Armed once the final check has started, not for admission. Each
+          // check parks one read, so the writer's own minute probe cannot
+          // take the place of the next check's.
+          const held = { taken: 0, checks: () => 0 };
+          const { calls, seen, probed } = yield* sidecar(config, {
+            checking: () => held.checks() > 0,
+            beforeInventory: (reply) => {
+              if (held.taken < Math.min(want.pauses, held.checks())) {
+                held.taken += 1;
                 parked.push(reply);
                 arrived.resolve(undefined);
               } else {
                 reply();
               }
-            }
-          );
+            },
+          });
           const revocation = { revoked: false };
           const active = yield* owner(
             config,
@@ -185,7 +65,7 @@ test.each(cases)(
             revocation
           );
           // The writer reads the inventory once on its own at startup. Let
-          // that read finish, so every later one belongs to the request.
+          // that read finish before arming anything.
           yield* active.scheduler.adjust(100);
           yield* Effect.promise(async () => {
             await probed;
@@ -213,7 +93,6 @@ test.each(cases)(
             arrived = Promise.withResolvers<undefined>();
             return parked.shift();
           });
-          held.remaining = want.pauses;
           const socket = `${dir}/models`;
           const failed = yield* socketDoor(socket, accepting).open(active.door);
           const pending = yield* Effect.forkChild(
@@ -246,13 +125,11 @@ test.each(cases)(
             decisions.mock.calls.map(([ticket]) => ticket.id),
             Array.from({ length: want.checks }, () => hold.id)
           );
-          assert.deepEqual(
-            seen,
-            Array.from(
-              { length: want.checks + (want.sent ? 1 : 0) },
-              () => before
-            )
-          );
+          // The minute probe can add a read, never a different stored state.
+          assert.ok(seen.length >= want.checks + (want.sent ? 1 : 0));
+          for (const stored of seen) {
+            assert.deepEqual(stored, before);
+          }
           const sql = yield* SqlClient.SqlClient;
           const [state] = yield* sql<{
             active: string;

@@ -118,6 +118,8 @@ const signInReply = async (response: Response) => {
 };
 
 const unavailable = () => new Error("The private proxy is unavailable.");
+// The sidecar's own word that it refused before any provider byte.
+export const refusalHeader = "x-pool-refusal";
 // Only the freshness guard can prove that no headers or body were queued.
 const ProxySendBlockedError = Data.TaggedError("ProxySendBlockedError");
 const blockedBeforeSend = () =>
@@ -278,7 +280,12 @@ export const proxyClient = (
       },
       (res) => {
         const responseHeaders = new Headers();
-        for (const name of ["content-type", "retry-after", "x-pool-empty"]) {
+        for (const name of [
+          "content-type",
+          "retry-after",
+          "x-pool-empty",
+          refusalHeader,
+        ]) {
           const value = res.headers[name];
           if (Schema.is(Schema.String)(value)) {
             responseHeaders.set(name, value);

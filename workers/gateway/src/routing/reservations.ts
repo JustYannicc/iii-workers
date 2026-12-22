@@ -424,9 +424,15 @@ export const finish = (
     return {
       ...state,
       active,
+      // Nothing was sent, so an earlier turn's preference still stands.
       pins: state.pins.filter(
         (p, i) =>
-          index === -1 || i < index || p.key !== pin || p.account !== account
+          p.pending !== hold.id &&
+          (outcome.unsent === true ||
+            index === -1 ||
+            i < index ||
+            p.key !== pin ||
+            p.account !== account)
       ),
       cooldowns: [
         ...state.cooldowns.filter((c) => !same(c)),

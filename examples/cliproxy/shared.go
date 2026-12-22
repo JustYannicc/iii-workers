@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
-// Only active subscription probes publish here. Readers take one immutable
-// view of the whole bucket, even during a slow vault read or drain.
+// Every completed subscription read publishes here, before anything decides
+// whether to display it. An unshared subscription is a group of one. Readers
+// take one immutable view of the bucket, even during a slow vault read or drain.
 type quotaGroup struct {
 	mu   sync.Mutex
 	view atomic.Pointer[quotaView]
@@ -33,11 +34,14 @@ type contribution struct {
 
 // Only a read started after publication can supersede a sample.
 // Overlapping reads keep their independent observation and reset times.
+// A veto is a scheduled read's zero. It carries no windows, since it can
+// only refuse a request, never confirm the terms of another reading.
 type quotaSample struct {
 	published      uint64
 	at             int64
 	windows        []window
 	exhaustedUntil int64
+	veto           bool
 }
 
 // A second departure may have an earlier reset. Keep the time bounds
@@ -50,15 +54,12 @@ func (p *pool) linkQuotas() {
 	groups := make(map[string][]*slot)
 	for _, name := range p.order {
 		a := p.slots[name]
-		if a.Shared && a.meter == nil {
+		if a.meter == nil && a.supported() {
 			key := a.Provider + ":" + a.Bucket
 			groups[key] = append(groups[key], a)
 		}
 	}
 	for _, members := range groups {
-		if len(members) < 2 {
-			continue
-		}
 		g := new(quotaGroup)
 		initial := make(quotaView, len(members))
 		g.view.Store(&initial)
@@ -124,12 +125,7 @@ func (m *quotaMember) publish(order uint64, r reading) {
 	}
 	m.group.mu.Lock()
 	defer m.group.mu.Unlock()
-	sample := quotaSample{at: r.ObservedAt, windows: slices.Clone(r.Windows)}
-	for _, w := range r.Windows {
-		if w.Remaining <= 0 {
-			sample.exhaustedUntil = max(sample.exhaustedUntil, min(w.ResetAt, r.ObservedAt+quotaAgeMs+1))
-		}
-	}
+	sample := quotaSample{at: r.ObservedAt, windows: slices.Clone(r.Windows), exhaustedUntil: exhaustedUntil(r)}
 	prior := (*m.group.view.Load())[m.index]
 	// A late read never raises what the group believes. Its zero was still
 	// observed through this subscription, so it bounds older readings.
@@ -148,6 +144,43 @@ func (m *quotaMember) publish(order uint64, r reading) {
 		}
 	}
 	m.store(next)
+}
+
+// A scheduled read never authorizes a request, but its zero was observed
+// through this subscription. Keep it beside every active sample until an
+// active read starts after it and observes later, or until it expires.
+func (m *quotaMember) veto(order uint64, r reading) {
+	until := exhaustedUntil(r)
+	if m == nil || !r.Healthy || !r.Connected || until == 0 {
+		return
+	}
+	m.group.mu.Lock()
+	defer m.group.mu.Unlock()
+	next := (*m.group.view.Load())[m.index]
+	if order <= m.fenced {
+		next.departed = append(unexpired(next.departed), exhaustion{r.ObservedAt, until})
+		m.store(next)
+		return
+	}
+	now := time.Now().UnixMilli()
+	active := []quotaSample{{published: m.begin(), at: r.ObservedAt, exhaustedUntil: until, veto: true}}
+	for _, old := range next.active {
+		// An idle slot makes a scheduled read every minute. Keep no history.
+		if !old.veto || old.exhaustedUntil > now {
+			active = append(active, old)
+		}
+	}
+	next.active = active
+	m.store(next)
+}
+
+func exhaustedUntil(r reading) (until int64) {
+	for _, w := range r.Windows {
+		if w.Remaining <= 0 {
+			until = max(until, min(w.ResetAt, r.ObservedAt+quotaAgeMs+1))
+		}
+	}
+	return until
 }
 
 // Returns a new slice, so appending never writes into a published view.
@@ -172,10 +205,15 @@ func (m *quotaMember) store(next contribution) {
 // The clock read is the admission point. A peer publishing across that
 // read could renew a zero just as the old one expires. Take a new sample
 // once on a change, then refuse rather than wait for a quiet group.
-func (a *slot) quotaAvailable() bool {
+// A change is no evidence of exhaustion, so ask only for a short wait then.
+// It needs the gate held.
+func (a *slot) checkQuota() error {
 	if a.quota == nil {
 		at := a.clock.time()
-		return a.admissionReading(at).usableAt(at.UnixMilli())
+		if !a.admissionReading(at).usableAt(at.UnixMilli()) {
+			return unavailable
+		}
+		return nil
 	}
 	view := &a.quota.group.view
 	before := view.Load()
@@ -183,16 +221,21 @@ func (a *slot) quotaAvailable() bool {
 		now := a.clock.time().UnixMilli()
 		after := view.Load()
 		if before == after {
-			return a.reading.usableAt(now) && before.allows(a.reading, now)
+			if !a.reading.usableAt(now) || !before.allows(a.reading, now) {
+				return a.reading.refusal(now)
+			}
+			return nil
 		}
 		before = after
 	}
-	return false
+	return quotaRefusal{wait: 1}
 }
 
 // The minimum is positive exactly when every fresh contributor agrees on
 // the windows and has capacity in each. Include the selected member too:
-// a drain can have a newer observation than its ordinary cache.
+// a drain can have a newer observation than its ordinary cache. Only the
+// credentials of a shared subscription have to agree. On a single one, a
+// reset that moved between two of its own readings is no worse evidence.
 func (v quotaView) allows(selected reading, now int64) bool {
 	for _, peer := range v {
 		for _, zero := range peer.departed {
@@ -207,7 +250,7 @@ func (v quotaView) allows(selected reading, now int64) bool {
 			if sample.exhaustedUntil > now {
 				return false
 			}
-			if slices.ContainsFunc(sample.windows, func(w window) bool { return w.ResetAt <= now }) {
+			if len(v) == 1 || sample.veto || slices.ContainsFunc(sample.windows, func(w window) bool { return w.ResetAt <= now }) {
 				continue
 			}
 			if !slices.EqualFunc(selected.Windows, sample.windows, sameWindow) {
@@ -221,4 +264,23 @@ func (v quotaView) allows(selected reading, now int64) bool {
 func sameWindow(a, b window) bool {
 	return a.Bucket == b.Bucket && a.Cadence == b.Cadence && a.PeriodMs == b.PeriodMs && a.ResetAt == b.ResetAt &&
 		a.Kind == b.Kind && a.Unit == b.Unit && a.Shared == b.Shared && a.Limit == b.Limit && a.TimeZone == b.TimeZone
+}
+
+// Set on a refusal made before any provider byte, because this process's own
+// quota evidence does not support the request. The Gateway can then release
+// its hold without a charge. One that does not know it sees a plain 503.
+const refusalHeader = "X-Pool-Refusal"
+
+type quotaRefusal struct{ wait int64 }
+
+func (quotaRefusal) Error() string { return "quota refused" }
+
+// Seconds until a probe stops reusing the slot's reading or one of its
+// windows resets. Until then an inventory row can still look eligible.
+func (r reading) refusal(now int64) quotaRefusal {
+	until := r.ObservedAt + reuseMs
+	for _, w := range r.Windows {
+		until = min(until, w.ResetAt)
+	}
+	return quotaRefusal{max(1, (until-now+999)/1000)}
 }

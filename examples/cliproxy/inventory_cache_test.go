@@ -38,7 +38,9 @@ func quotaSlot(t *testing.T, provider string, usage http.HandlerFunc) (*lab, *sl
 	if _, err := a.swap(t.Context(), "empty", credential{Access: "test", Refresh: "test", Subject: "test", Expires: time.Now().Add(time.Hour), Issued: time.Now()}, signIn); err != nil {
 		t.Fatal(err)
 	}
-	return &lab{pool: &pool{key: key, slots: map[string]*slot{"one": a}}, store: s}, a
+	p := &pool{key: key, slots: map[string]*slot{"one": a}, order: []string{"one"}}
+	p.linkQuotas()
+	return &lab{pool: p, store: s}, a
 }
 
 func quotaBody(provider string, used int) string {

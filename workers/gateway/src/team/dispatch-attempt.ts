@@ -5,7 +5,7 @@ import type { Redacted } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { Turn } from "ledger/contracts";
 
-import { isBlockedBeforeSend } from "../proxy/client.ts";
+import { isBlockedBeforeSend, refusalHeader } from "../proxy/client.ts";
 import type { proxyClient } from "../proxy/client.ts";
 import { RoutingError } from "../routing/router.ts";
 import type { Outcome, Principal, Router, Ticket } from "../routing/router.ts";
@@ -155,6 +155,27 @@ const upstreamFailure = async (response: Response): Promise<Result> => {
   return { ...interrupted, status: "failed" };
 };
 
+// The sidecar sets this only on a refusal it makes before any provider byte.
+// The account waits until a new reading, and no charge or throttle is recorded.
+// No reading outlives a minute, so neither does the wait.
+const quotaRefusal = (response: Response): Result | undefined => {
+  if (
+    response.status !== 503 ||
+    response.headers.get(refusalHeader) !== "quota"
+  ) {
+    return;
+  }
+  const retryAfterSeconds = Math.min(
+    60,
+    retryDelay(response.headers.get("retry-after"), Date.now())
+  );
+  return {
+    status: "denied",
+    outcome: { kind: "rejected", retryAfterSeconds, unsent: true },
+    failure: { code: "unavailable", status: 503, retryAfterSeconds },
+  };
+};
+
 const resultFor = (usage: AnswerUsage): Result => {
   if (usage.failed) {
     return { ...interrupted, status: "failed", usage };
@@ -171,6 +192,30 @@ const resultFor = (usage: AnswerUsage): Result => {
 interface Sending {
   started: boolean;
 }
+
+// A send blocked before its first byte and the sidecar's own refusal are both
+// known unsent, whatever ends this attempt afterwards.
+const firstAnswer = async (
+  dispatch: () => Promise<Response>,
+  sending: Sending
+): Promise<Response | Result> => {
+  let response: Response;
+  try {
+    response = await dispatch();
+  } catch (error) {
+    if (!isBlockedBeforeSend(error)) {
+      throw error;
+    }
+    sending.started = false;
+    return unsent;
+  }
+  const refused = quotaRefusal(response);
+  if (refused) {
+    sending.started = false;
+    await response.body?.cancel();
+  }
+  return refused ?? response;
+};
 
 // Consume at most the current chunk during a pause. The parser and socket
 // still check synchronously before each write, including WebSocket events.
@@ -203,22 +248,20 @@ const relay = async (
     return unsent;
   }
   sending.started = true;
-  let response: Response;
-  try {
-    response = await proxy.dispatch(
-      ticket,
-      request.path,
-      body,
-      signal,
-      fallback,
-      continuous
-    );
-  } catch (error) {
-    if (!isBlockedBeforeSend(error)) {
-      throw error;
-    }
-    sending.started = false;
-    return unsent;
+  const response = await firstAnswer(
+    async () =>
+      await proxy.dispatch(
+        ticket,
+        request.path,
+        body,
+        signal,
+        fallback,
+        continuous
+      ),
+    sending
+  );
+  if (!(response instanceof Response)) {
+    return response;
   }
   signal.throwIfAborted();
   const media = response.headers
