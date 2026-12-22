@@ -1,6 +1,6 @@
 // What a saved session is between runs: how a call's changes are merged onto the one stored by
 // then, whether two differ, and the hosts it was signed in for, which it is never sent beyond.
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 
 import type { Cookie } from "./browser.ts";
 import { NeedsPerson } from "./contracts.ts";
@@ -174,6 +174,3 @@ export const boundTo = (site: Site, account: string, saved: Saved) => {
         })
       );
 };
-
-export const optionalSaved = (saved: Option.Option<Saved>) =>
-  Option.getOrElse(saved, () => empty);

@@ -282,6 +282,10 @@ export const hostsOf = (site: Site): readonly string[] => [
   ...(site.apis ?? []).map((a) => a.origin),
 ];
 
+/** A set of hosts as one string, whatever their order: equal for the same hosts only. */
+export const hostsKey = (hosts: readonly string[]): string =>
+  [...new Set(hosts)].toSorted().join(" ");
+
 /** Whether a page the browser ended up on is still the site. */
 export const onSite = (site: Site, origin: string): boolean =>
   site.origins.includes(origin);

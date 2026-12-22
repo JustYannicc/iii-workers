@@ -9,7 +9,7 @@ import { apiOf, jwtExpiry } from "./auth.ts";
 import type { Answer } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { NeedsPerson, Site, TooFast } from "./contracts.ts";
-import { limited, signedOut } from "./rules.ts";
+import { hostsKey, hostsOf, limited, signedOut } from "./rules.ts";
 import { needsPerson } from "./session.ts";
 
 const cache = new Map<
@@ -141,9 +141,10 @@ export const tokenHeaders = <E, R>(
       if (!("token" in auth)) {
         continue;
       }
-      // Keyed by what the token is, not where it sits in the description.
+      // Keyed by what the token is, not where it sits in the description, and by the site's hosts:
+      // a description with other hosts gets none fetched with a session that was not for them.
       const from = auth.token;
-      const key = `${site.id}/${account}/${auth.header}/${from.method} ${from.origin ?? url.origin}${from.path}`;
+      const key = `${site.id}/${account}/${auth.header}/${from.method} ${from.origin ?? url.origin}${from.path} ${hostsKey(hostsOf(site))}`;
       const held = cache.get(key);
       const fresh = held !== undefined && held.until > nowMs + 30_000;
       const value = fresh
