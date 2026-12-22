@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 
 import { present } from "./fields.ts";
 import { callerOf, pathOf } from "./relay-headers.ts";
-import type { ResponseHistory } from "./response-history.ts";
+import type { ResponseHistory, Reading } from "./response-history.ts";
 import { clientEvents } from "./socket-client-events.ts";
 import {
   combineUsage,
@@ -58,6 +58,18 @@ interface ResponseRecord {
   tokens?: TurnFacts["tokens"];
 }
 
+const readingOf = (
+  current: ResponseRecord,
+  tokens: TurnFacts["tokens"]
+): Reading => {
+  if (current.preparation || tokens) {
+    return "settled";
+  }
+  return current.requestAttribution === "ambiguous"
+    ? "ambiguous"
+    : "unmeasured";
+};
+
 const outcomeOf = (ending: Ending) => {
   if (ending.interrupted) {
     return "client-gone";
@@ -99,7 +111,7 @@ export const socketTurns = (
 
   // Only the proxy opens a response. A measured replay can fill in a missing reading once.
   const open = new Map<string, ResponseRecord>();
-  const finished = new Map<string, boolean>();
+  const finished = history(instance);
   const clients = clientEvents();
 
   const finish = (
@@ -121,9 +133,7 @@ export const socketTurns = (
       current.preparation = false;
       current.requestAttribution = "unknown";
     }
-    const final = current.preparation || tokens !== undefined;
-    finished.set(responseKey, final);
-    if (!history.claim(instance, responseKey, final)) {
+    if (!finished.claim(responseKey, readingOf(current, tokens))) {
       return;
     }
     const facts: TurnFacts = {
@@ -173,7 +183,7 @@ export const socketTurns = (
     prewarm: boolean,
     event: Message,
     response: Message | undefined,
-    replay: boolean
+    replay: Reading | undefined
   ) => {
     const link = replay ? undefined : clients.link(event, response, prewarm);
     const opened: ResponseRecord = {
@@ -182,6 +192,9 @@ export const socketTurns = (
       preparation: prewarm || link?.kind === "prepare",
       requestAttribution: prewarm ? "prewarm" : attribution(link),
     };
+    if (replay === "ambiguous" && !prewarm) {
+      opened.requestAttribution = "ambiguous";
+    }
     open.set(responseKey, opened);
     return opened;
   };
@@ -189,10 +202,15 @@ export const socketTurns = (
   // A refusal identifies a client event, never the end of its response.
   const refused = (event: Message) => {
     const error = object(event.error) ?? object(object(event.response)?.error);
-    const matched = clients.refused(event, error);
+
     const status = Schema.is(Schema.Int)(event.status)
       ? event.status
       : undefined;
+    const matched = clients.refused(
+      event,
+      error,
+      status === 429 && open.size === 0
+    );
     socketError({
       instance,
       attribution: matched ? "client-event" : "unattributed",
@@ -205,6 +223,10 @@ export const socketTurns = (
     if (!event) {
       return;
     }
+    if (event.type === "response.steer.accepted") {
+      clients.steered();
+      return;
+    }
     const response = object(event.response);
     const ending = responseEnding(event);
     const id = responseId(event, response);
@@ -215,8 +237,8 @@ export const socketTurns = (
       return;
     }
     const key = fingerprint(id);
-    const known = history.settled(instance, key) ?? finished.get(key);
-    if (known === true || (known === false && !ending?.tokens)) {
+    const known = finished.lookup(key);
+    if (known === "settled" || (known && !ending?.tokens)) {
       return;
     }
     const current = open.get(key);
@@ -227,13 +249,15 @@ export const socketTurns = (
     }
     // A late measured terminal for an unmeasured response is independent
     // of the new requests the client has sent in the meantime.
-    const opened =
-      current ?? begin(key, prewarm, event, response, known === false);
+    const opened = current ?? begin(key, prewarm, event, response, known);
     if (prewarm) {
       opened.preparation = true;
       opened.requestAttribution = "prewarm";
     }
     if (ending) {
+      if (event.status === 429) {
+        refused(event);
+      }
       finish(key, opened, outcomeOf(ending), ending);
       return;
     }
@@ -247,7 +271,6 @@ export const socketTurns = (
     for (const [key, current] of open) {
       finish(key, current, outcome);
     }
-    finished.clear();
   };
   return { sent, received, close, handshake };
 };
