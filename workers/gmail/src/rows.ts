@@ -5,9 +5,9 @@ import { randomBytes } from "node:crypto";
 
 import { ServiceUnavailable } from "connect/contracts";
 import { Context, Effect, Layer, Option, Schedule, Schema } from "effect";
-import { CallFailed } from "iii-effect";
 import type { Journal } from "iii-effect-workflow/journal";
 import { makeStateJournal } from "iii-effect-workflow/journal";
+import { CallFailed } from "iii-effect/contract";
 
 import manifest from "../package.json" with { type: "json" };
 import { InvalidTime } from "./scheduled-contracts.ts";

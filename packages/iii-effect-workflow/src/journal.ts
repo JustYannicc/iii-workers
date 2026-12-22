@@ -2,7 +2,7 @@
 // default over iii's `state` worker, each call bounded in time, retried, and flushed to disk.
 import { Effect, Option, Schema } from "effect";
 import type { Duration } from "effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import type { Slot, Table } from "./records.ts";
 import { stateAccess } from "./state-access.ts";
