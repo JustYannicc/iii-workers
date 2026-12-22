@@ -250,3 +250,26 @@ export const forHost = defineFunction({
   ]),
   readOnly: true,
 });
+
+export const siteHosts = defineFunction({
+  description:
+    "Page hosts and their registered workers for browser-hints. No account, API or sign-in data.",
+  id: "web-sessions::sites::hosts",
+  internal: true,
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    sites: Schema.Array(
+      Schema.Struct({
+        id: SiteId,
+        owner: Schema.String,
+        hosts: Schema.Array(Schema.String),
+      })
+    ),
+  }),
+  readOnly: true,
+  guard: {
+    unguarded:
+      "Only browser-hints may read these page hostnames. No accounts are read.",
+  },
+  error: Schema.Union([NotAllowed, SiteUnavailable, CallFailed]),
+});

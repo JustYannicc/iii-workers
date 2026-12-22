@@ -39,6 +39,7 @@ import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { canSignInLive, continueSignInLive } from "./sign-in-ready.ts";
 import { signInResultsLayer } from "./sign-in-results.ts";
+import { siteHostsLive } from "./site-hosts.ts";
 import type { Api, Auth } from "./site-shape.ts";
 import { memorySessions } from "./store.ts";
 import { fakeBrowser } from "./testing/fake-browser.ts";
@@ -184,6 +185,7 @@ export const withWebSessions = async (
     jsonLive,
     downloadLive,
     registerLive,
+    siteHostsLive,
     listAccountsLive,
     signInLive,
     canSignInLive,

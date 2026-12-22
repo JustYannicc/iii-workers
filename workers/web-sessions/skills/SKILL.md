@@ -68,6 +68,7 @@ The site's owner can start a one-use hand-over when a bridge needs cookies from 
 - `web-sessions::run` — for service workers: steps on a site's pages as an account, on its first origin or the one `origin` names; a write stops at its `preview`, and its spend or send function runs the same steps with `approvedWrite` built from the facts the person approved; `MaybeDone` after a step marked `commits`.
 - `web-sessions::json` — for service workers: one of a site's own JSON endpoints as an account; an answer that is not JSON is refused.
 - `web-sessions::download` — for service workers: a file the site's pages offer, as base64.
+- `web-sessions::sites::hosts` — only browser-hints may read registered page hosts.
 - `web-sessions::sites::register` — for service workers: declare a site; the first worker to register an id owns it.
 - `web-sessions::accounts::list` — for Connect and service workers: accounts with their state (`connected`, `needs_person` with `why`, `signing_in`) and each site's `origins`; never a session.
 - `web-sessions::accounts::sign-in` — for Connect and service workers: sign an account in, from the vault when a login reference is given, else in a private tab the person finishes in iii's Browser app; `origin` picks which of the site's origins it is for.
