@@ -5,6 +5,8 @@ import type { Schema } from "effect";
 import { test } from "vitest";
 
 import { classify } from "../src/request-budget-input.ts";
+import { allowance, first, fixture } from "./request-budget-fixture.ts";
+import { loopback } from "./request-budget-socket.ts";
 
 const parameters = {
   type: "object",
@@ -36,9 +38,19 @@ const search = {
   parameters,
 };
 const tools = [fn, custom, namespace, search];
+const additional = {
+  type: "additional_tools",
+  id: "definitions",
+  role: "developer",
+  tools: [
+    { ...namespace, tools: [fn, custom] },
+    { ...namespace, name: "catalog" },
+  ],
+};
+const prompt = { type: "message", role: "user", content: "Find an item" };
+const response = { type: "response.create", model: "example" };
 const create = {
-  type: "response.create",
-  model: "example",
+  ...response,
   input: [],
   tools,
   client_metadata: { version: "1" },
@@ -105,6 +117,91 @@ test("preparation, generation and deferred local tools preserve their declaratio
   const message = read(messages, true);
   assert.equal(message?.kind, "messages");
   assert.equal(message.body, JSON.stringify(messages));
+});
+
+test("developer input can supply the same local namespaces as top-level tools", () => {
+  for (const fields of [
+    { ...response, tools: additional.tools, input: [prompt] },
+    { ...response, input: [additional, prompt] },
+  ]) {
+    const request = read(fields);
+    assert.equal(request?.kind, "generate");
+    assert.equal(request.body, JSON.stringify(fields));
+  }
+});
+
+test("the socket forwards the checked developer declarations for one debit", async ({
+  onTestFinished,
+}) => {
+  const a = allowance(1);
+  onTestFinished(a.close);
+  const f = fixture(a.store);
+  const server = await loopback(f);
+  onTestFinished(server.close);
+  const client = await server.connect();
+  const fields = {
+    ...response,
+    model: first.model,
+    input: [additional, prompt],
+  };
+  const checked = JSON.stringify(fields);
+  const remote = { ...namespace, tools: [{ type: "web_search" }] };
+  const hosted = JSON.stringify({
+    ...fields,
+    input: [{ ...additional, tools: [remote] }, prompt],
+  });
+  assert.equal(await client.exchange(Buffer.from(hosted)), "denied");
+  assert.deepEqual(a.debits(), []);
+  assert.equal(await client.exchange(Buffer.from(checked)), "forwarded");
+  assert.equal(await client.exchange(Buffer.from(checked)), "exhausted");
+  assert.deepEqual(
+    f.sent.map(({ request }) => request.body),
+    [checked]
+  );
+  assert.deepEqual(
+    a.debits().map(({ kind }) => kind),
+    ["generate"]
+  );
+});
+
+test("only a leading developer item can supply additional local namespaces", () => {
+  for (const item of [
+    { type: additional.type, role: additional.role, tools: additional.tools },
+    { type: additional.type, id: additional.id, tools: additional.tools },
+    { ...additional, role: "user" },
+    { ...additional, id: "" },
+    { ...additional, id: 1 },
+    { ...additional, extra: true },
+    { type: additional.type, role: additional.role, id: additional.id },
+    { ...additional, tools: [] },
+    { ...additional, tools: [fn] },
+    { ...additional, tools: [custom] },
+    { ...additional, tools: [search] },
+    { ...additional, tools: [{ ...namespace, execution: "server" }] },
+    { ...additional, tools: [{ ...namespace, tools: [] }] },
+  ]) {
+    assert.equal(read({ ...response, input: [item, prompt] }), undefined);
+  }
+  for (const tool of [
+    { type: "web_search" },
+    { ...fn, type: "unknown" },
+    { ...fn, extra: true },
+    { ...custom, format: { ...custom.format, extra: true } },
+    namespace,
+    search,
+  ]) {
+    const invalid = { ...namespace, tools: [fn, tool] };
+    const item = { ...additional, tools: [namespace, invalid] };
+    assert.equal(read({ ...response, input: [item, prompt] }), undefined);
+  }
+  for (const fields of [
+    { ...create, input: [additional] },
+    { ...response, input: [prompt, additional] },
+    { ...response, input: [additional, additional] },
+    { ...response, input: [additional, { type: "other", tools: [fn] }] },
+  ]) {
+    assert.equal(read(fields), undefined);
+  }
 });
 
 test("client metadata is accepted without tool declarations", () => {

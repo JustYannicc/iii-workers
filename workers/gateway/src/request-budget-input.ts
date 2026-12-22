@@ -54,6 +54,15 @@ const namespace = Schema.Struct({
   description: Schema.String,
   tools: Schema.NonEmptyArray(Schema.Union([localFunction, custom])),
 });
+const additionalTools = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal("additional_tools"),
+    id: Schema.NonEmptyString,
+    role: Schema.Literal("developer"),
+    tools: Schema.NonEmptyArray(namespace),
+  }),
+  strict
+);
 const search = Schema.Struct({
   type: Schema.Literal("tool_search"),
   execution: Schema.Literal("client"),
@@ -65,9 +74,12 @@ const declarations = Schema.Array(
 );
 const load = Schema.decodeUnknownOption(declarations, strict);
 const object = Schema.is(Schema.JsonObject);
-const safeInput = (item: Schema.Json) => {
+const safeInput = (item: Schema.Json, allowAdditional: boolean) => {
   if (!object(item)) {
     return true;
+  }
+  if (item.type === "additional_tools") {
+    return allowAdditional && Option.isSome(additionalTools(item));
   }
   if (item.type === "tool_search_output") {
     return item.execution === "client" && Option.isSome(load(item.tools));
@@ -75,7 +87,7 @@ const safeInput = (item: Schema.Json) => {
   if (item.type === "tool_search_call") {
     return item.execution === "client" && item.tools === undefined;
   }
-  return item.type !== "additional_tools" && item.tools === undefined;
+  return item.tools === undefined;
 };
 const common = {
   model: Schema.NonEmptyString,
@@ -93,12 +105,7 @@ const createBody = Schema.decodeUnknownOption(
       Schema.Record(Schema.String, Schema.String)
     ),
     input: Schema.optionalKey(
-      Schema.Union([
-        Schema.String,
-        Schema.Array(Schema.Json).check(
-          Schema.makeFilter((items) => items.every(safeInput))
-        ),
-      ])
+      Schema.Union([Schema.String, Schema.Array(Schema.Json)])
     ),
     tools: Schema.optionalKey(
       Schema.Array(Schema.Union([localFunction, custom, namespace, search]))
@@ -116,7 +123,16 @@ const createBody = Schema.decodeUnknownOption(
     max_output_tokens: Schema.optionalKey(Schema.Int),
     prompt_cache_key: Schema.optionalKey(Schema.String),
     truncation: Schema.optionalKey(Schema.String),
-  }),
+  }).check(
+    Schema.makeFilter(
+      ({ input, tools }) =>
+        input === undefined ||
+        Schema.is(Schema.String)(input) ||
+        input.every((item, index) =>
+          safeInput(item, index === 0 && tools === undefined)
+        )
+    )
+  ),
   strict
 );
 
