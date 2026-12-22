@@ -3,7 +3,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { clock, NoticeError } from "../../../../../packages/pools-cli/src/access.ts";
+import {
+  clock,
+  NoticeError,
+} from "../../../../../packages/pools-cli/src/access.ts";
 import { run } from "../../../../../packages/pools-cli/src/cli.ts";
 
 const { home, origin, issuer, args } = JSON.parse(readFileSync(0, "utf8"));

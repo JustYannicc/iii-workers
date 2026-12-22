@@ -1,6 +1,11 @@
 // Local counterpart of the Go proxy's SOCKS test listener. Accept only the
 // usage request and answer it here. No DNS lookup or outbound connection.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer as httpsServer } from "node:https";
 import { createServer } from "node:net";
 
