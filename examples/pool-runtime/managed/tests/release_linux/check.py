@@ -159,7 +159,9 @@ def generation(host, installed, task, revision, previous, check, cluster, *,
                 elapsed = (time.monotonic_ns() - stopping) // 1_000_000
                 result = child.returncode if child.returncode is not None else "timeout"
                 print(f"Stop phase={phase} rc={result} elapsed_ms={elapsed}",
-                      host_reader.stop_detail(run_sequence, token), flush=True)
+                      host_reader.stop_detail(run_sequence, token),
+                      host_observer.writer_stop_detail(task / "pools-health", run_sequence,
+                                                       2 if replace_writer else 0, token), flush=True)
                 raise
             print("TERM removed readiness and drained all services")
     for volume in ("managed-socket", "inbound", "outbound"):

@@ -8,6 +8,7 @@ import subprocess
 from threading import Event
 import time
 
+from managed import signals
 from managed.host_schema import CAUSES, SERVICES
 
 OPERATOR = Path("/var/lib/managed-pool/operator")
@@ -82,6 +83,27 @@ def _snapshot(release):
             type(entry.get("exitCode")) is int and 0 <= entry["exitCode"] <= 255
         ), "Host observer history exit is invalid")
     return value
+
+
+def writer_stop_detail(health, sequence, ordinal, generation, *, expected_uid=signals.WRITER_UID):
+    """Read independent evidence, even when the marker or the last flush failed."""
+    marker = child = fault = "unknown"
+    try:
+        result = signals.read_stop_result(health, expected_uid=expected_uid)
+        if (result["runSequence"], result["launchOrdinal"]) == (sequence, ordinal):
+            marker = "yes" if result["markerRecorded"] else "no"
+            if result["childExit"] is not None:
+                child = result["childExit"]
+    except (OSError, ValueError, RecursionError):
+        pass
+    try:
+        snapshot = signals.decode_snapshot(signals.read_private_snapshot(health, expected_uid=expected_uid))
+        if (snapshot["runSequence"], snapshot["launchOrdinal"], snapshot["generation"]) == (sequence, ordinal, generation):
+            first = snapshot["firstFault"]
+            fault = first["code"] if first else "none"
+    except (OSError, ValueError, RecursionError):
+        pass
+    return f"marker_recorded={marker} child_exit={child} firstFault={fault}"
 
 
 class HostObserver:

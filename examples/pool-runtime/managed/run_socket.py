@@ -44,8 +44,8 @@ class ServiceShutdown(Shutdown):
         return self.deadline
 
 
-def write_stop_marker(env):
-    """Persist only the launch counters, before forwarding a Pools stop."""
+def write_stop_record(env, *, result=None):
+    """Keep the durable restart veto separate from the diagnostic after reaping."""
     handoff = Path(env["POOL_SUPERVISION_FILE"])
     health = Path(env["POOLS_OPERATOR_HEALTH"])
     if (not handoff.is_absolute() or not health.is_absolute() or health.name != "operator.json"
@@ -68,8 +68,9 @@ def write_stop_marker(env):
     run, ordinal = launch["runSequence"], launch["launchOrdinal"]
     if type(run) is not int or not 1 <= run < 2**53 or type(ordinal) is not int or not 0 <= ordinal < 2**53:
         raise ValueError
-    marker = json.dumps({"version": 1, "runSequence": run, "launchOrdinal": ordinal,
-                         "stopRequested": True}).encode("ascii")
+    name = "stop.json" if result is None else "stop-result.json"
+    fields = {"stopRequested": True} if result is None else result
+    data = json.dumps({"version": 1, "runSequence": run, "launchOrdinal": ordinal, **fields}).encode("ascii")
     directory = os.open(health.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(directory)
@@ -80,11 +81,13 @@ def write_stop_marker(env):
         try:
             with os.fdopen(fd, "wb") as output:
                 os.fchmod(fd, 0o600)
-                output.write(marker)
-                output.flush()
-                os.fsync(fd)
-            os.replace(temporary, "stop.json", src_dir_fd=directory, dst_dir_fd=directory)
-            os.fsync(directory)
+                output.write(data)
+                if result is None:
+                    output.flush()
+                    os.fsync(fd)
+            os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+            if result is None:
+                os.fsync(directory)
         except Exception:
             try:
                 os.unlink(temporary, dir_fd=directory)
@@ -152,7 +155,7 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
         requested = True
         stopping.begin()
         try:
-            write_stop_marker(environment)
+            write_stop_record(environment)
             recorded = True
         except Exception:
             # Keep forwarding even if the marker failed. Exit 84 is the veto.
@@ -224,6 +227,12 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
             signal.pthread_sigmask(signal.SIG_BLOCK, events)
             if signal.sigpending().intersection(events):
                 request_stop()
+        if requested:
+            try:
+                write_stop_record(environment, result={"markerRecorded": recorded, "childExit": code})
+            except Exception:
+                # Observation never changes the exit or grants a restart.
+                pass
         if requested and (not recorded or code in (81, 82)):
             return 84
         if code is not None and (70 <= code <= 78 or code in (81, 82, 83, 130)):

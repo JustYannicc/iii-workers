@@ -231,6 +231,20 @@ def read_private_snapshot(health_directory, *, expected_uid=WRITER_UID):
     return _read_private(health_directory, "operator.json", expected_uid)
 
 
+def read_stop_result(health_directory, *, expected_uid=WRITER_UID):
+    data = _read_private(health_directory, "stop-result.json", expected_uid)
+    value = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object)
+    if (type(value) is not dict or value.keys() != {"version", "runSequence", "launchOrdinal", "markerRecorded", "childExit"}
+            or type(value["version"]) is not int or value["version"] != 1
+            or not _safe_integer(value["runSequence"]) or not _safe_integer(value["launchOrdinal"], minimum=0)
+            or type(value["markerRecorded"]) is not bool):
+        raise InvalidSnapshot()
+    code = value["childExit"]
+    if code is not None and (type(code) is not int or not -127 <= code <= 255):
+        raise InvalidSnapshot()
+    return value
+
+
 def read_stop_marker(health_directory, *, expected_uid=WRITER_UID):
     data = _read_private(health_directory, "stop.json", expected_uid)
     if data is None:
