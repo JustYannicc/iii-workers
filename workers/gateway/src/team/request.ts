@@ -3,6 +3,12 @@ import type { IncomingMessage } from "node:http";
 import * as Schema from "effect/Schema";
 
 import { readBodyBytes } from "../request-body.ts";
+import {
+  copiedField,
+  sharedReference,
+  unsupportedField,
+} from "./request-fields.ts";
+import type { RefusedField } from "./request-fields.ts";
 
 export type Operation =
   | "/v1/responses"
@@ -40,19 +46,6 @@ const name = Schema.is(
 
 // A shared account cannot authorize references to an earlier request, uploaded
 // file, stored prompt or hosted execution environment.
-const references = new Set([
-  "previous_response_id",
-  "conversation",
-  "file_id",
-  "vector_store_ids",
-  "container_id",
-  "assistant_id",
-  "thread_id",
-  "mcp_servers",
-  "session_id",
-  "prompt_id",
-]);
-
 const forbidden = (value: Schema.Json, depth = 0): boolean => {
   if (depth > 64) {
     return true;
@@ -71,7 +64,7 @@ const forbidden = (value: Schema.Json, depth = 0): boolean => {
   }
   return Object.entries(value).some(
     ([key, field]) =>
-      (references.has(key) && field !== null) || forbidden(field, depth + 1)
+      (sharedReference(key) && field !== null) || forbidden(field, depth + 1)
   );
 };
 
@@ -87,42 +80,6 @@ const clientTools = (tools: Schema.Json | undefined): boolean =>
           (tool.type === "namespace" && clientTools(tool.tools)))
     ));
 
-const fields = new Set([
-  "input",
-  "messages",
-  "instructions",
-  "system",
-  "stream",
-  "stream_options",
-  "tool_choice",
-  "tools",
-  "parallel_tool_calls",
-  "response_format",
-  "text",
-  "max_tokens",
-  "max_output_tokens",
-  "max_completion_tokens",
-  "temperature",
-  "top_p",
-  "top_k",
-  "stop",
-  "stop_sequences",
-  "seed",
-  "frequency_penalty",
-  "presence_penalty",
-  "reasoning",
-  "reasoning_effort",
-  "include",
-  "truncation",
-  "thinking",
-  "output_config",
-  "cache_control",
-  "verbosity",
-  "logprobs",
-  "top_logprobs",
-  "logit_bias",
-]);
-
 export interface Inference {
   readonly path: Operation;
   readonly model: string;
@@ -130,10 +87,6 @@ export interface Inference {
   readonly affinity: string | undefined;
   readonly body: (canonical: string) => Uint8Array;
 }
-
-export type UnsupportedOperation =
-  | "prepare_unsupported"
-  | "compaction_unsupported";
 
 const invalidGeneration = (value: typeof Schema.JsonObject.Type) =>
   (value.generate !== undefined && value.generate !== true) ||
@@ -147,7 +100,7 @@ export const parseInference = (
   path: Operation,
   bytes: Buffer,
   websocket: boolean,
-  onUnsupported?: (code: UnsupportedOperation) => void
+  onUnsupported?: (field: RefusedField) => void
 ): Inference | undefined => {
   try {
     const value = decode(
@@ -158,21 +111,21 @@ export const parseInference = (
     }
     // The proxy cannot preserve a preparation. Never rebuild it as a generation.
     if (value.generate === false) {
-      onUnsupported?.("prepare_unsupported");
+      onUnsupported?.("generate");
       return undefined;
     }
     if (!name(value.model) || invalidGeneration(value)) {
       return undefined;
     }
-    // Removing a summary-only request's compaction field would start a generation.
-    if (value.compaction !== undefined && value.compaction !== null) {
-      onUnsupported?.("compaction_unsupported");
+    const field = unsupportedField(value, websocket);
+    if (field !== undefined) {
+      onUnsupported?.(field);
       return undefined;
     }
     // Re-encode once from the parsed object. A duplicate or differently escaped
     // model field can never make the proxy see a different dispatch target.
     const content = Object.fromEntries(
-      Object.entries(value).filter(([key]) => fields.has(key))
+      Object.entries(value).filter(([key]) => copiedField(key))
     );
     if (path !== "/v1/messages") {
       content.store = false;

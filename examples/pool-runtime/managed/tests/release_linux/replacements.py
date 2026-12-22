@@ -156,9 +156,8 @@ def replacement(child, reader, cluster, root, task, project, container, token, o
     assert min(finished_ns(item["Created"].encode("ascii")) for item in active.values()) >= end + 30_000_000_000
     assert all(item["State"]["Running"] and not item["RestartCount"] for item in active.values())
     assert active["pools"]["Id"] != container
-    declared = json.loads((sibling / "task.json").read_bytes())["services"]["watch"]["environment"]
-    env = dict(entry.split("=", 1) for entry in active["watch"]["Config"]["Env"])
-    observe.verify_watch_format(2, declared, env, active["engine"]["Id"])
+    overlay = json.loads((sibling / "task.json").read_bytes())["services"]
+    observe.verify_failure_formats(2, overlay, active)
     print("Automatic replacement after exit", code, "generation", token + 1,
           "cleanup ms", (removed - end) // 1_000_000, "ready ms", (ready_at - end) // 1_000_000)
     database.compete(sibling)

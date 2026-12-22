@@ -171,7 +171,7 @@ class Supervised(Fixture):
             driver.run_files.prepared(driver, {"name": driver.project, "services": driver.staged})
             launches.append(driver)
             driver.pause_enabled = True
-            driver.dependencies = driver.proxy_ready = driver.sockets_ready = driver.registered = lambda: True
+            driver.dependencies = driver.proxy_ready = driver.sockets_ready = driver.startup_registered = lambda: True
             driver.grant = lambda action: None
             driver.generation = lambda: 7 + driver.supervision.launch_ordinal
             driver.container = lambda name: str(len(driver.started)) * 64

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "vitest";
 import { WebSocket } from "ws";
 
+import { clientFields } from "./team-client-fields.ts";
 import { inbox, listen } from "./team-door-fixture.ts";
 
 const codex = {
@@ -50,11 +51,17 @@ test.each([
   async ({ websocket, priority }) => {
     const d = await listen();
     try {
-      const body = JSON.stringify({
+      const request = {
         ...(websocket && { type: "response.create" }),
         ...(priority && { service_tier: "priority" }),
         ...codex,
-      });
+      };
+      const known = websocket ? clientFields.codexSocket : clientFields.codex;
+      assert.deepEqual(
+        Object.keys(request).filter((key) => !known.includes(key)),
+        []
+      );
+      const body = JSON.stringify(request);
       if (websocket) {
         const ws = new WebSocket(d.ws, { headers: d.headers });
         const frames = inbox(ws);
@@ -119,7 +126,12 @@ test.each([
 ])("Claude Code generation bytes ($name)", async ({ extra }) => {
   const d = await listen();
   try {
-    const body = JSON.stringify({ ...claude, ...extra });
+    const request = { ...claude, ...extra };
+    assert.deepEqual(
+      Object.keys(request).filter((key) => !clientFields.claude.includes(key)),
+      []
+    );
+    const body = JSON.stringify(request);
     const response = await fetch(`${d.http}/v1/messages`, {
       method: "POST",
       headers: d.headers,

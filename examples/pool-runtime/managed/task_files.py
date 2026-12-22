@@ -69,8 +69,10 @@ class VaultKeyError(ValueError):
     pass
 
 
-class WatchFailureModeError(ValueError):
-    pass
+class FailureModeError(ValueError):
+    def __init__(self, role):
+        super().__init__("invalid managed failure format")
+        self.role = role
 
 
 class TaskNotFreshError(FileExistsError):
@@ -223,6 +225,7 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
         service = {"environment": env, "volumes": volumes}
         services[role] = service
         if role in WORKERS:
+            env["III_EFFECT_FAILURE_WIRE_MODE"] = "redacted"
             files["POOL_OWNER_FILE"] = "owner"
             env["POOL_NAME"] = pool
             if role != "pools":
@@ -255,7 +258,6 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
             env["POOLS_OPERATOR_HEALTH"] = STATE + "/operator.json"
         if role == "watch":
             env["POOL_WATCH_HEALTH"] = STATE + "/watch.json"
-            env["III_EFFECT_FAILURE_WIRE_MODE"] = "redacted"
         if role in ("pools", "watch"):
             directory = (run_files.root if run_files else task) / (role + "-health")
             if directory.parent == task:
@@ -316,11 +318,17 @@ def check_storage(plan, task=None):
                 require(mount["type"] == "volume" and mount.get("source") in sockets)
 
 
-def check_plan(plan, additions, task):
-    for source in (additions, plan["services"]):
-        env = source.get("watch", {}).get("environment")
+def check_worker_modes(services):
+    for role in WORKERS:
+        service = services.get(role)
+        env = service.get("environment") if isinstance(service, dict) else None
         if not isinstance(env, dict) or env.get("III_EFFECT_FAILURE_WIRE_MODE") != "redacted":
-            raise WatchFailureModeError
+            raise FailureModeError(role)
+
+
+def check_plan(plan, additions, task):
+    check_worker_modes(additions)
+    check_worker_modes(plan["services"])
     validate(plan)
     check_storage(plan, task)
     services = plan["services"]

@@ -119,9 +119,12 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
     before = renewals.counts(cluster)
     mode = "--snapshot-only" if previous == 0 else "--sampling-inputs"
     host_reader = host_observer.HostObserver(release)
+    started = time.time_ns()
     with supervise(host, release, task, mode) as (child, log):
         project, token = wait_ready(child, task, log)
         assert token > previous
+        ready_ms = ((task / "ready").stat().st_mtime_ns - started) // 1_000_000
+        print("Build", revision, phase, "start to ready ms", ready_ms)
         container = observe.verify(project, images, task, revision, host / "engine", previous != 0)
         first = observe.writer_snapshot(task, release, token)
         run_sequence = host_reader.active(token, previous_run_sequence, observe.processes(project))

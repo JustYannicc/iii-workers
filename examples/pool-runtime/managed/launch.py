@@ -119,7 +119,7 @@ class Task:
             self.driver.grant(action)
         self.start("ledger")
         self.start("watch")
-        self.wait_for("managed worker registration", self.driver.registered, pending="registration_missing")
+        self.wait_for("managed worker registration", self.driver.startup_registered, pending="registration_missing")
         self.stage = "final readiness"
         self.progress.enter("readiness")
         require(self.ready(), "lost readiness", "readiness_lost")

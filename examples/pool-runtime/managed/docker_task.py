@@ -13,8 +13,8 @@ from managed import supervision
 from managed.check_layout import BindLayoutError, LayoutError
 from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES
 from managed.task_files import (
-    MANAGER, WORKERS, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError, WatchFailureModeError,
-    check_plan, prepare,
+    MANAGER, WORKERS, FailureModeError, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError,
+    check_plan, check_worker_modes, prepare,
 )
 from supervise import unique_fields, validate_report_zone
 
@@ -88,6 +88,7 @@ class DockerTask:
         self.watchdog_reported = False
         self.watch_redaction_confirmed = False
         self.watch_redaction_reported = False
+        self.unconfirmed_reported = set()
         self.supervision: supervision.Attempt | None = None
         self.writer_evidence: supervision.WriterEvidence | None = None
         self.writer_terminal: supervision.Terminal | None = None
@@ -157,6 +158,7 @@ class DockerTask:
             if self.staged is None:
                 self.stage()
             additions = self.staged
+            check_worker_modes(additions)
             step, cause = "reporting time zone", "report_zone_invalid"
             validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
             step, cause = "Docker Compose configuration", "compose_config_failed"
@@ -190,9 +192,9 @@ class DockerTask:
             print("Preflight failed checking vault.key. Supply 64 lowercase hex digits with no newline.",
                   file=sys.stderr)
             raise
-        except WatchFailureModeError:
-            self.fail("service_layout_invalid", "watch")
-            print("Preflight failed checking Watch: III_EFFECT_FAILURE_WIRE_MODE must be redacted.",
+        except FailureModeError as error:
+            self.fail("service_layout_invalid", error.role)
+            print(f"Preflight failed checking {error.role.title()}: III_EFFECT_FAILURE_WIRE_MODE must be redacted.",
                   file=sys.stderr)
             raise
         except BindLayoutError:
@@ -350,6 +352,32 @@ class DockerTask:
                 self.fail("readiness_lost", "ledger")
             return False
         return self.watch_registered()
+
+    def startup_registered(self):
+        if not self.registered():
+            return False
+        # Watch keeps its own status probe during serving. Check the other
+        # workers together only here, before the first admission.
+        roles = tuple(role for role in WORKERS if role != "watch")
+        listing = self.call("engine::functions::list", "--json",
+                            json.dumps({"include_internal": True, "workers": roles}))
+        if self.failure_cause:
+            return False
+        rows = listing.get("functions")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            self.fail("service_state_unverified", "engine")
+            return False
+        for role in roles:
+            owned = [row.get("function_id") for row in rows if row.get("worker_name") == role]
+            if role + "::status" in owned and role + "::failure-detail" in owned:
+                continue
+            if role not in self.unconfirmed_reported:
+                print(f"{role.title()} redacted failure format unconfirmed. "
+                      f"Waiting for {role}::status and {role}::failure-detail.", file=sys.stderr)
+                self.unconfirmed_reported.add(role)
+            if not self.failure_cause:
+                self.fail("registration_missing", role)
+        return self.failure_cause is None
 
     def serving_registered(self):
         # A failed Ledger maintenance pass is different from a missing worker.

@@ -68,6 +68,12 @@ class Driver:
         self.event("registered")
         return True
 
+    def startup_registered(self):
+        if self.fail == "missing detail":
+            self.event("partial listing")
+            return False
+        return self.registered()
+
     def admission(self, generation):
         self.admitted = True
         self.event(f"ready {generation}")
@@ -114,6 +120,20 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(service.budgets["engine"][0], 8)
         self.assertLess(service.budgets["watch"][1], service.budgets["pools"][1])
         self.assertEqual(self.exercise(drain_ms=5001).budgets["pools"][0], 12)
+
+    def test_incomplete_startup_listing_retries_until_deadline_without_admission(self):
+        elapsed = 0
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += 90
+
+        service = Driver("missing detail")
+        with patch.object(service.stopping, "wait", side_effect=advance), \
+                patch.object(launch.time, "monotonic", side_effect=lambda: elapsed), redirect_stderr(StringIO()):
+            self.assertEqual(launch.supervise(service, service.stopping), 1)
+        self.assertEqual(service.trace.count("partial listing"), 2)
+        self.assertNotIn("ready 7", service.trace)
+        self.assertIn("stop pools", service.trace)
 
     def test_every_partial_start_unwinds(self):
         for failure in ("preflight", "engine", "registered dependencies", "proxy", "proxy live",
