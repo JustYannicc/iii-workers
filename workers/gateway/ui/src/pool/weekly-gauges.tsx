@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 import { isServing } from "../account-state.ts";
-import { providerName } from "../format.ts";
+import { plural, providerName, whenText } from "../format.ts";
 import { accountWindow, poolWindows } from "../limits.ts";
 import { weeklyPosition, weeklyReservePercent } from "../verdict.ts";
 import type { EnoughRow } from "./enough-accounts.ts";
@@ -107,8 +107,23 @@ const currentReading = (
   observed: number,
   count: number,
   share: number,
-  warning: string | undefined
+  row: EnoughRow | undefined
 ) => {
+  const reserve = weeklyReservePercent(view);
+  if (
+    share === 0 &&
+    row?.verdict?.chip === "Tight" &&
+    "count" in row.shortfall &&
+    row.shortfall.until > observed
+  ) {
+    const { count: additionalAtZero, until } = row.shortfall;
+    return {
+      dial: { percent: 0, reserve, tone: "short" as const, additionalAtZero },
+      summary: `to last until ${whenText(until)}`,
+    };
+  }
+  const verdict = row?.verdict;
+  const warning = verdict?.tone === "warn" && share > 0 ? verdict : undefined;
   const speed =
     share > 0 &&
     count === view.accounts.filter((a) => a.kind === id && a.enabled).length
@@ -116,12 +131,12 @@ const currentReading = (
       : undefined;
   const { dial, status } = reading(
     Math.min(share, (speed?.percent ?? 100) / 100),
-    weeklyReservePercent(view)
+    reserve
   );
   const summary = speed
     ? `${speed.multiple}×${speed.multiple === 10 ? "+" : ""} faster than usual`
-    : (warning ?? status);
-  return { speed, dial, summary };
+    : (warning?.chip ?? status);
+  return { speed, dial, summary, warning };
 };
 
 export const WeeklyGauges = ({
@@ -197,20 +212,23 @@ export const WeeklyGauges = ({
               />
             );
           }
-          const verdict = rows?.find((row) => row.lab === id)?.verdict;
-          const warning =
-            verdict?.tone === "warn" && weekly.share > 0 ? verdict : undefined;
-          const { dial, summary, speed } = currentReading(
+          const { dial, summary, speed, warning } = currentReading(
             view,
             id,
             observed,
             active.length,
             weekly.share,
-            warning?.chip
+            rows?.find((row) => row.lab === id)
           );
           const details: GaugeDetail[] = [
             { label: "Reserve", value: `${reserve}%`, change: "gateway" },
           ];
+          if ("additionalAtZero" in dial) {
+            details.push({
+              label: "Estimate",
+              value: `At this week’s pace, ${plural(dial.additionalAtZero, "extra account", "extra accounts")} or more.`,
+            });
+          }
           if (speed) {
             details.unshift(...speedDetails(speed, observed), {
               label: "Weekly share left",
