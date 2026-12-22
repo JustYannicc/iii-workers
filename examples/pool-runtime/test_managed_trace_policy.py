@@ -126,6 +126,20 @@ class TracePolicy(unittest.TestCase):
                 upgrade.prepare(COLD, self.observer)
             self.assertEqual(self.file.read_bytes(), original)
 
+    def test_invalid_boot_values_are_refused_before_iii_can_fall_back_to_defaults(self):
+        for wrong in ({"collapse_spans": [{"name": "${UNSET_NAME}"}]},
+                      {"alerts": [{"name": "check", "metric": "test", "threshold": 1,
+                                   "action": {"type": "function", "path": "${UNSET_PATH}"}}]}):
+            original = self.write(self.document(**wrong))
+            with self.assertRaises(ValueError):
+                self.launch.prepare(COLD, self.observer)
+            self.assertEqual(self.file.read_bytes(), original)
+        for wrong in ({"logs_max_count": 1000.0}, {"trace_storage": {"enabled": False, "retention_seconds": 3.0}}):
+            original = self.write(self.document(**wrong))
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.launch.prepare(COLD, self.observer)
+            self.assertEqual(self.file.read_bytes(), original)
+
     def test_wrong_types_and_unavailable_reads_do_not_prove_zero(self):
         config = self.document()
         storage = {"archive": "disabled", "completeness": "complete", "last_error": None, "known_dropped_spans": 0}

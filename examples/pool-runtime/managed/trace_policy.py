@@ -34,16 +34,26 @@ def ratio(value, expected):
     return type(value) in (int, float) and value == expected
 
 
+def literal(value):
+    if type(value) is dict:
+        return all(literal(k) and literal(v) for k, v in value.items())
+    if type(value) is list:
+        return all(map(literal, value))
+    return type(value) is not str or "${" not in value
+
+
 def valid_settings(value):
     # A type error anywhere in this entry can send iii back to its boot defaults.
     require(type(value) is dict and "sampling" not in value)
     require(value.keys() <= DEFAULTS.keys() | {"service_namespace", "endpoint", "logs_batch_size",
                                                "logs_flush_interval_ms", "alerts", "level", "format", "collapse_spans"})
+    # A missing placeholder even in a nested rule invalidates the whole
+    # boot entry. Only iii's own default version template is expected.
+    require(all(literal(item) or (key == "service_version" and item == DEFAULTS[key])
+                for key, item in value.items()))
     for key in ("service_namespace", "service_name", "service_version", "endpoint", "level", "format"):
         if key in value:
             require(type(value[key]) is str)
-            if "${" in value[key]:
-                require(key == "service_version" and value[key] == DEFAULTS[key])
     for key in ("logs_max_count", "metrics_max_count", "logs_retention_seconds", "metrics_retention_seconds",
                 "memory_max_spans", "logs_batch_size", "logs_flush_interval_ms"):
         if key in value:

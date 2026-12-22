@@ -3,6 +3,12 @@
 import { readFileSync } from "node:fs";
 import { isMap, isScalar, parseDocument, visit } from "yaml";
 
+const floats = new Set([
+  "sampling_ratio",
+  "logs_sampling_ratio",
+  "memory_low_watermark_ratio",
+  "threshold",
+]);
 const entries = JSON.parse(readFileSync(0, "utf8"));
 const result = entries.map(([file, text]) => {
   const doc = parseDocument(text, { uniqueKeys: true, strict: true });
@@ -21,6 +27,13 @@ const result = entries.map(([file, text]) => {
     Pair(_, pair) {
       if (!isScalar(pair.key) || typeof pair.key.value !== "string") {
         throw new Error("Invalid configuration key");
+      }
+      // JSON.stringify would erase the distinction between 1000.0 and
+      // 1000. The engine refuses the former in an integer field at boot.
+      if (file === "iii-observability.yaml" && isScalar(pair.value) &&
+          typeof pair.value.value === "number" && !floats.has(pair.key.value) &&
+          !/^(?:0|[1-9][0-9]*)$/u.test(pair.value.source ?? "")) {
+        throw new Error("Expected an unsigned configuration integer");
       }
     },
   });
