@@ -16,6 +16,14 @@ Restrict iii, its logs and the console to administrators. A reset time can sugge
 
 To check whether a request actually used a last resort, look for `pools.claudeFallbackObserved: true` on the private `pools::status` wide event in the engine logs. A Claude request reached the provider as a last resort during this writer run. The provider may have refused it. The field stays on later status events until the writer restarts. Its absence means there is no confirmation.
 
+## Planning on this machine
+
+On a configured team Models page, planning warnings appear above the gauges, even if the gauges or forecast cannot finish. [Watch’s timing check](../watch/README.md#sizing-watch-on-linux) explains how to check the machine after setup or restart. A slow plan can call for more CPU or fewer accounts. A history warning calls for fewer accounts or quota windows. The warning never changes Health or triggers an alarm.
+
+The page reads `gateway::team::planning-status {}` independently on opening and every 30 seconds after an answer or failure. A refresh keeps existing advice only until expiry. A failed read removes the old result and offers **Try again**. If Watch is older and lacks the read, check its private health file. A clear result, disabled sampling or an unconfigured Gateway hides the panel. Personal mode never requests it.
+
+Both the Gateway read and `watch::planning-status` refuse observers and are denied to agents. Keep the engine, console and logs restricted to administrators. Gateway checks the engine’s app caller and Watch checks Gateway’s worker name. These checks rely on trusted connections to the engine. The model endpoint has no route to the planning read.
+
 ## Projected spare quota
 
 On a team Gateway, the Models overview calls `gateway::team::gauges {}` once on opening and again on **Refresh**. It shows [Watch’s projection](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#projected-spare-capacity) for the people enrolled now. The needle shows the whole percentage of quota that could have been held back while serving past demand. The mark shows the reserve. Each gauge gives the extra accounts needed and, for a shortfall, how many would still be needed without a reserve. A limiting minute or reset window belongs to the replayed history.

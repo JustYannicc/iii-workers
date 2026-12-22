@@ -177,6 +177,7 @@ The internal readiness helper groups the observations into the last 24 completed
 | --- | --- |
 | `watch::runway` | Provider health, paid and healthy counts, first unmet minute, next reset, deficit and unit |
 | `watch::status` | Provider availability and open incidents for the gateway's [team dashboard](#team-dashboard) |
+| `watch::planning-status` | Current planning advice for the administrator’s Models page |
 | `watch::claude-weeks` | Grouped weekly limits and resets for the administrator's Models page |
 | `watch::gauges` | [Projected spare capacity](#projected-spare-capacity) for each provider at current enrolment |
 | `watch::forecast` | The planner's capacity forecast for the gateway's dashboard: per provider, the accounts current enrolment needs and what each asked addition of people would need ([capacity forecast](#capacity-forecast)) |
@@ -185,7 +186,7 @@ The `watch::runway` simulation uses the higher observed consumption rate over 15
 
 ## Permissions
 
-Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::claude-weeks`, `watch::gauges` and `watch::forecast`.
+Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::planning-status`, `watch::claude-weeks`, `watch::gauges` and `watch::forecast`.
 
 ## Team dashboard
 
@@ -216,6 +217,14 @@ Other providers have no declared reset on Health. No `fixed` window contributes 
 Ledger’s true day total minus a frozen reading can reveal one person’s use. Version 1 never reads Ledger for this view. Any future publication of exact figures would have to wait until after the day closed and the entire day was certified. That capability is absent.
 
 Watch omits the original forecast state, remaining balances, readiness, account and bucket labels, stream counts, holds and active request counts. Providers are sorted by name. Keep provider names free of private identifiers. Watch also omits all other incidents. In particular, forecasts can open `capacity` at either severity, member requests can open `failures`, and spend or demand can open `budget` and `reserve`. No independent check establishes `quota`. Watch's own monitor and alerts detect telemetry gaps. This answer cannot establish coverage.
+
+### Administrator view of planning time
+
+Only Gateway can read `watch::planning-status {}`. Watch checks the caller before checking the live generation. It returns the [planning advice](#planning-warnings-on-this-machine) from this monitor, independently of Health, gauges and forecast. The read never requests the planning slot. It carries a sizing or timing state, a history warning flag and an expiry. Only a measured warning carries the triggering duration in whole seconds. The page and the private health file use the same wording.
+
+A completed plan can update the advice before the next file write. It cannot extend the sample’s two-minute lifetime. A missing, stale or future sample, an offline Watch or an unconfirmed generation makes the read unavailable. Explicitly disabled sampling clears the advice. After a restart Watch needs a new sample.
+
+An administrator reading `watch/queries` inside the monitor can supply the local planning status reader to `readStatus`. A database-only read omits planning advice because it cannot establish how long this process took. The public Health view never includes this field.
 
 ### Administrator view of Claude limits
 

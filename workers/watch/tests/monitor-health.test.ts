@@ -23,6 +23,7 @@ import {
 import type { Monitor } from "../src/monitor.ts";
 import type { Target } from "../src/notice.ts";
 import { PlanTimeout } from "../src/planning-inputs.ts";
+import { planningPressure } from "../src/planning-pressure.ts";
 import { readSlot } from "../src/read-slot.ts";
 import {
   at,
@@ -90,6 +91,7 @@ const fixture = async (
       const token = yield* acquire(pool, randomUUID(), 120_000);
       const monitor = {
         ...task(token),
+        planning: planningPressure(),
         inventory,
         delivery,
         readPlan,
@@ -329,7 +331,7 @@ for (const delivery of [target, null]) {
 
 const replay = async (delivery: Target | null, slow: boolean) => {
   let index = 0;
-  const { run, check, reported } = await fixture(
+  const { run, check, reported, config } = await fixture(
     delivery,
     (_, _cutoff, observe) => {
       if (index === 2 || index === 3) {
@@ -350,6 +352,16 @@ const replay = async (delivery: Target | null, slow: boolean) => {
       for (index = 0; index <= 7; index += 1) {
         yield* check(index);
         const { planningWarning, ...flags } = reported();
+        const report = config.planning.status(fire(index));
+        assert.ok(report);
+        assert.equal(report.expiresAt, fire(index) + 120_000);
+        assert.equal(
+          report.timing !== "clear",
+          slow && index >= 1 && index < 6
+        );
+        if (slow && index === 1) {
+          assert.equal(report.timing, 15);
+        }
         assert.equal(flags.checkedAt, fire(index));
         assert.equal(flags.healthy, index !== 3);
         assert.equal(
