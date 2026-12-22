@@ -125,7 +125,9 @@ class Release(unittest.TestCase):
                                 cwd=directory, capture_output=True, check=True)
         self.assertIn(b"--limits", result.stdout)
         self.assertIn(b"--snapshot-only", result.stdout)
-        return installed.read_json(directory / "release.json")["images"]
+        manifest = installed.read_json(directory / "release.json")
+        self.assertIs(manifest.get("managedGateway"), True)
+        return manifest["images"]
 
     def test_installed_launcher_loads_its_own_serving_checks(self):
         self.publish("c")

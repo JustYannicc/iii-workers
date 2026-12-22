@@ -7,6 +7,7 @@ import { bodyLimit } from "../request-body.ts";
 import { framingOf } from "../upstream-request.ts";
 import { open, refuse, send, unavailable } from "./exchange.ts";
 import type { Target } from "./exchange.ts";
+import type { Connection } from "./transport.ts";
 
 type Client =
   | { readonly kind: "http"; readonly res: ServerResponse }
@@ -89,7 +90,7 @@ export const models = async (
   }
   const stop = new AbortController();
   let outgoing: ClientRequest | undefined;
-  let stream: Duplex | undefined;
+  let stream: Connection | undefined;
   let committed = false;
   let idle: NodeJS.Timeout | undefined;
   const finish = () => {
@@ -107,11 +108,22 @@ export const models = async (
     if (stop.signal.aborted) {
       return;
     }
+    // A fresh socket starts at zero. Even a buffered write leaves the
+    // outcome of a POST uncertain until the worker answers.
+    const uncertain =
+      req.method === "POST" &&
+      stream !== undefined &&
+      stream.bytesWritten !== 0;
     finish();
     if (committed) {
       downstream.destroy();
     } else if (client.kind === "http") {
-      refuse(client.res, 503, unavailable);
+      if (uncertain) {
+        client.res.setHeader("x-should-retry", "false");
+        refuse(client.res, 502);
+      } else {
+        refuse(client.res, 503, unavailable);
+      }
     } else {
       client.report(503);
       client.socket.end(
