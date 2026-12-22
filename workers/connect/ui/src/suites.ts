@@ -110,7 +110,7 @@ export interface AccountRow {
   readonly switchNeeds?: readonly string[];
   /**
    * The names of what this account can turn on before the server can use them with it: the default
-   * account's while it has on no service whose copy follows it (followsNothing), or one whose own copy
+   * account's while it has on no service whose copy follows it (followingOf), or one whose own copy
    * waits on the person's Allow while its service is off (allowOf).
    */
   readonly copyNeeds?: readonly string[];
@@ -694,6 +694,10 @@ const freeAgain = (
     : { ...row, again };
 };
 
+/** Whether a key pasted on the row, which goes to the service it is drawn from, turns this one on. */
+const isPasted = (drawn: ServiceEntry, member: ServiceEntry): boolean =>
+  member.id === drawn.id || drawn.pasted_with?.includes(member.id) === true;
+
 /** Whether a service the account has on keeps a copy that is the account's own. */
 const keepsOwn = (
   { declared, id }: ServiceEntry,
@@ -707,7 +711,7 @@ const keepsOwn = (
 /**
  * The Allow a copy of this account waits for. The Allow page takes only a service the account has
  * on, so one that is off, which `members` has only as the first, is turned on before it: named
- * here for a copy of its own, and with the others for one that follows the default (followsNothing).
+ * here for a copy of its own, and with the others for one that follows the default (followingOf).
  */
 const allowOf = (
   members: readonly ServiceEntry[],
@@ -801,6 +805,13 @@ const waitingRow = (
   }
   const [drawn] = members;
   const byKey = drawn?.takes === "key";
+  if (byKey && row.switchNeeds !== undefined) {
+    row.switchNeeds = members.flatMap((member) =>
+      row.switchNeeds?.includes(member.name) === true && isPasted(drawn, member)
+        ? [member.name]
+        : []
+    );
+  }
   // A copy is kept for a service the account has on. One that is off is turned on first, which a
   // key pasted for the service the row is drawn from does by itself.
   const isOn = (member: ServiceEntry) =>
@@ -840,28 +851,6 @@ const followerOf = ({ declared, id, name }: ServiceEntry): Follower => {
   return follower;
 };
 
-/**
- * Whether the default account has nothing on that a copy follows, so that the server has nothing
- * of the row to use. Not said while a copy of the account's own is in use, unless another account
- * has one of those services on: then it was left behind by a switch, not left off.
- */
-const followsNothing = (
-  follows: readonly ServiceEntry[],
-  own: readonly ServiceEntry[],
-  peers: readonly Account[]
-): boolean => {
-  const chosen = peers.find((peer) => peer.default);
-  const hasOne = (account: Account, of: readonly ServiceEntry[]) =>
-    of.some((member) => account.services.includes(member.id));
-  if (chosen === undefined || hasOne(chosen, follows)) {
-    return false;
-  }
-  return (
-    peers.some((peer) => hasOne(peer, follows)) ||
-    !own.some((member) => keepsOwn(member, chosen))
-  );
-};
-
 /** What a declared suite whose copies follow its default account shows of them. */
 const followingOf = (
   accounts: readonly AccountRow[],
@@ -874,16 +863,22 @@ const followingOf = (
     return {};
   }
   const followsDefault = follows.map(followerOf);
-  if (drawn.declared === undefined || !followsNothing(follows, own, peers)) {
+  const chosen = peers.find((peer) => peer.default);
+  // The server has nothing of the row to use while the default account has on no service that
+  // keeps a copy. One left off beside another that does was left off on purpose.
+  if (
+    drawn.declared === undefined ||
+    chosen === undefined ||
+    own.some((member) => keepsOwn(member, chosen))
+  ) {
     return { followsDefault };
   }
-  // A pasted key goes to the row's own worker, and a name connect may not read takes nothing.
+  // A name connect may not read takes nothing.
   const free = follows.filter(
     (member) => member.declared?.kept_unreadable !== true
   );
   const copyNeeds = free.flatMap((member) =>
-    canConnect(member) &&
-    (drawn.takes !== "key" || member.owner === drawn.owner)
+    canConnect(member) && (drawn.takes !== "key" || isPasted(drawn, member))
       ? [member.name]
       : []
   );

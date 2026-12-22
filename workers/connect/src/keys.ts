@@ -29,7 +29,6 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
-import { canConnect } from "./connection-status.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -55,7 +54,7 @@ import {
   destinationsOf,
   keyMayGo,
   savedKeyName,
-  takenTogether,
+  turnedOnTogether,
 } from "./key-bindings.ts";
 import { clientSecrets } from "./oauth-clients.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
@@ -292,23 +291,6 @@ export const labelFrom = (who: string, taken: readonly string[]): string => {
   }
   return label;
 };
-
-/** The suite's key services one key turns on: the same worker's, taking the key the same way. */
-const turnedOnTogether = Effect.fnUntraced(function* turnedOnTogether(
-  service: Service
-) {
-  const together: Service[] = [];
-  for (const member of yield* membersOf(suiteOf(service))) {
-    if (
-      member.id !== service.id &&
-      canConnect(member) &&
-      (yield* takenTogether(member, service))
-    ) {
-      together.push(member);
-    }
-  }
-  return together;
-});
 
 /**
  * The name a link starts with: the one asked for, the suite's default, or, when the account is to

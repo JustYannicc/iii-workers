@@ -4,8 +4,9 @@
 // in key-bindings-store.ts; an app's client secret has its own rule, in client-secrets.ts.
 import { Effect, Option } from "effect";
 
-import { accountsOf, onOf, originOf, suiteOf } from "./accounts.ts";
+import { accountsOf, membersOf, onOf, originOf, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { canConnect } from "./connection-status.ts";
 import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { bindings } from "./key-bindings-store.ts";
@@ -66,6 +67,23 @@ export const takenTogether = Effect.fnUntraced(function* takenTogether(
     Option.isSome(owner) &&
     Option.contains(yield* ownerOf(other.id), owner.value)
   );
+});
+
+/** The suite's key services one key turns on: the same worker's, taking the key the same way. */
+export const turnedOnTogether = Effect.fnUntraced(function* turnedOnTogether(
+  service: Service
+) {
+  const together: Service[] = [];
+  for (const member of yield* membersOf(suiteOf(service))) {
+    if (
+      member.id !== service.id &&
+      canConnect(member) &&
+      (yield* takenTogether(member, service))
+    ) {
+      together.push(member);
+    }
+  }
+  return together;
 });
 
 // The key's reference is not said: a failure names no secret's name.

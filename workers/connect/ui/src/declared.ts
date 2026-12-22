@@ -273,26 +273,40 @@ export const lostBySwitch = (
   suite: SuiteRow,
   row: AccountRow
 ): string | undefined => {
-  const follows = (suite.followsDefault ?? []).filter(
-    ({ taken }) => taken !== true
-  );
+  const all = suite.followsDefault ?? [];
   const isOn = ({ id }: Follower) => has(row, id);
   const isOff = (each: Follower) => !isOn(each);
-  // Only a copy kept for another account can be lost.
-  const held = follows.filter(
-    ({ keptFor }) => keptFor !== undefined && keptFor !== row.account
+  const isOwn = ({ keptFor }: Follower) => keptFor === row.account;
+  // A copy is lost when it is kept for another account, or for this one with its service off since.
+  const held = all.filter(
+    (each) => each.keptFor !== undefined && !(isOwn(each) && isOn(each))
   );
   const ended = held.filter(({ onAllow }) => onAllow === true);
-  const off = held.filter((each) => each.onAllow !== true && isOff(each));
-  // Once one copy has moved to the account, those of services it has off are taken back: at once
-  // where one can move now, else once another is signed in, turned on or allowed.
-  const waits = waitsForSignIn(row);
-  const movesNow =
-    !waits && follows.some((each) => each.onAllow !== true && isOn(each));
-  const later = !movesNow && follows.length > 1 ? off : [];
-  const now = movesNow ? off : [];
   const toAllow = ended.filter(isOn);
   const toTurnOn = ended.filter(isOff);
+  const plain = held.filter(({ onAllow }) => onAllow !== true);
+  const off = plain.filter(isOff);
+  // Once one copy has moved to the account, those of services it has off are taken back: at once
+  // where one can move now, else once another is signed in, turned on, allowed or its name freed.
+  const waits = waitsForSignIn(row);
+  const movesNow =
+    !waits &&
+    all.some(
+      (each) => each.onAllow !== true && each.taken !== true && isOn(each)
+    );
+  const now = off.filter((each) => movesNow || isOwn(each));
+  // Until then a copy stays, and connect renews its sign-in for it no more. A key has none.
+  const expires = suite.takes !== "key";
+  const left = off.filter((each) => !now.includes(each));
+  const later = all.length > 1 || expires ? left : [];
+  const unsigned = waits && expires ? plain.filter(isOn) : [];
+  const expiry = "when the sign-in it uses now expires";
+  const when = [
+    ...(all.length > 1
+      ? ["once another service has switched to this account"]
+      : []),
+    ...(expires ? [expiry] : []),
+  ].join(", or ");
   const lost = [...ended, ...now, ...later];
   const before = suite.accounts.find((each) => each.isDefault);
   return saying(
@@ -307,7 +321,11 @@ export const lostBySwitch = (
     [now.length > 0, `${stops(now)} at once. ${areOff(now)} for this account.`],
     [
       later.length > 0,
-      `${stops(later)} once another service has switched to this account, unless ${later.length === 1 ? "it is" : "they are"} turned on for it by then.`,
+      `${stops(later)} ${when}, unless ${later.length === 1 ? "it is" : "they are"} turned on for this account by then.`,
+    ],
+    [
+      unsigned.length > 0,
+      `${stops(unsigned)} ${expiry}, unless this account is signed in here by then.`,
     ],
     [
       lost.length > 0 &&

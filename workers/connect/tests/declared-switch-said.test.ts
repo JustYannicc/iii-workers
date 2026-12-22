@@ -158,7 +158,10 @@ const readSaid = (said: string) => {
   };
   const allow = take(/ at once, until you review and allow /u);
   const now = take(/ working on this server at once\.$/u);
-  const later = take(/ once another service has switched to this account, /u);
+  const later = take(
+    /, unless (?:it is|they are) turned on for this account by then\.$/u
+  );
+  const unsigned = take(/, unless this account is signed in here by then\.$/u);
   const off = take(/^(?:It isn't|They aren't) turned on for this account/u);
   const first = take(/^Sign in, turn services on or paste a key before /u);
   const back = take(/^Switching back needs a new Allow/u);
@@ -170,6 +173,7 @@ const readSaid = (said: string) => {
     expired: expired !== "",
     first: first !== "",
     later: namesIn(later),
+    unsigned: namesIn(unsigned),
     now: NAMES.filter((name) => namesIn(`${allow} ${now}`).includes(name)),
   };
 };
@@ -331,7 +335,7 @@ test.each(STATES)(
         const honest = Effect.gen(function* honest() {
           const now = yield* shown;
           const copied = yield* nothingUnsaid;
-          const left = now.accounts.length === 1 && copied.includes(ownBeta);
+          const left = copied.includes(ownBeta);
           if (
             !left &&
             !follows.some((name) => copied.includes(`${name} of ${work}`))
@@ -346,7 +350,19 @@ test.each(STATES)(
           }
           return now;
         });
+        const names = follows.filter((name) =>
+          before.includes(`${name} of ${home}`)
+        );
         yield* chooses(work);
+        // A copy that stays with the account before is said to, since connect renews it no more.
+        const stay = yield* kept;
+        assert.deepEqual(
+          names.filter((name) => !byKey && stay.includes(`${name} of ${home}`)),
+          NAMES.filter(
+            (name) => [...said.later, ...said.unsigned].includes(name) && !byKey
+          ),
+          text
+        );
         // What ends at once is exactly what was said to.
         assert.deepEqual(lostFrom(yield* kept), said.now, text);
         yield* honest;

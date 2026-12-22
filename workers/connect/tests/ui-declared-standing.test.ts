@@ -1020,6 +1020,12 @@ const rowIn = (
       const plain = {
         ...service(name.toLowerCase(), name, takes),
         declared,
+        // One key turns on every one that can sign in.
+        ...(takes === "key" && {
+          pasted_with: states.flatMap((each) =>
+            each.ready && each.name !== name ? [each.name.toLowerCase()] : []
+          ),
+        }),
         suite: "acme",
       };
       return ready ? plain : { ...plain, connecting: { not_yet: "Not yet." } };
@@ -1167,7 +1173,9 @@ const BACK = "Switching back needs a new Allow too.";
 const BACK_EACH = "Switching back needs a new Allow for each of them too.";
 const AT_ONCE = "stops working on this server at once";
 const ONCE_MOVED =
-  "stops working on this server once another service has switched to this account, unless it is turned on for it by then.";
+  "stops working on this server once another service has switched to this account, or when the sign-in it uses now expires, unless it is turned on for this account by then.";
+const UNSIGNED =
+  "stops working on this server when the sign-in it uses now expires, unless this account is signed in here by then.";
 const EXPIRED = { status: "needs_sign_in" } as const;
 
 test("making an account active says what the server loses, when, and what each needs", () => {
@@ -1183,7 +1191,7 @@ test("making an account active says what the server loses, when, and what each n
       [switching("sign_in", { Files: HELD }, ["files"]), undefined],
       [
         switching("sign_in", { Files: HELD, Mail: HELD }, ["notes"]),
-        "Files and Mail stop working on this server once another service has switched to this account, unless they are turned on for it by then.",
+        "Files and Mail stop working on this server once another service has switched to this account, or when the sign-in it uses now expires, unless they are turned on for this account by then.",
       ],
       // Off for the account while another moves.
       [
@@ -1199,7 +1207,7 @@ test("making an account active says what the server loses, when, and what each n
         switching("sign_in", { Files: HELD, Mail: HELD }, ["files"], {
           work: EXPIRED,
         }),
-        `Mail ${ONCE_MOVED}`,
+        `Mail ${ONCE_MOVED} Files ${UNSIGNED}`,
       ],
       [
         switching(
@@ -1210,7 +1218,7 @@ test("making an account active says what the server loses, when, and what each n
           },
           ["files"]
         ),
-        `Mail ${ONCE_MOVED}`,
+        `Mail ${ONCE_MOVED} Files ${UNSIGNED}`,
       ],
       // A copy kept on an Allow ends at once, whatever the account waits for.
       [
@@ -1262,7 +1270,8 @@ test("only a copy connect keeps for another account is said to stop", () => {
     [{ ...HELD, kept_for: "before" }, true],
     // Nothing is kept, it is the account's already, or another key is kept under its name.
     [COPIED, false],
-    [{ ...HELD, kept_for: "work" }, false],
+    // Kept for it from before, with the service off since.
+    [{ ...HELD, kept_for: "work" }, true],
     [{ ...HELD, kept_elsewhere: true }, false],
     [{ ...HELD, kept_unreadable: true }, false],
   ] as const) {
@@ -1415,15 +1424,26 @@ test("a service that is off is turned on before it is allowed, never sent to the
   );
   assert.deepEqual(second.home.copyNeeds, ["Mail"]);
   assert.equal(suiteLook(second.suite).label, "Not in use yet");
-  // A name another key holds moves nothing, so nothing is taken away for it.
+  // A name another key holds moves nothing yet, but does once that key is replaced or removed.
+  for (const taken of [
+    { ...COPIED, kept_unreadable: true },
+    { ...COPIED, kept_elsewhere: true },
+  ] as const) {
+    assert.equal(
+      switching("sign_in", { Files: taken, Mail: HELD }, ["files"]),
+      `Mail ${ONCE_MOVED}`
+    );
+  }
+  // The only copy of the row stays, and is renewed no more; a key's has nothing to renew.
   assert.equal(
-    switching(
-      "sign_in",
-      { Files: { ...HELD, kept_unreadable: true }, Mail: HELD },
-      ["files"]
-    ),
-    undefined
+    switching("sign_in", { Mail: HELD }, ["files"]),
+    "Mail stops working on this server when the sign-in it uses now expires, unless it is turned on for this account by then."
   );
+  assert.equal(
+    switching("sign_in", { Mail: HELD }, ["mail"], { work: EXPIRED }),
+    `Mail ${UNSIGNED}`
+  );
+  assert.equal(switching("key", { Mail: HELD }, ["files"]), undefined);
   // A name connect may not read takes nothing once it is on, so it is not said to be turned on.
   const stuck = drawn(
     "sign_in",
@@ -1433,4 +1453,55 @@ test("a service that is off is turned on before it is allowed, never sent to the
   );
   assert.equal(stuck.home.copyNeeds, undefined);
   assert.equal(stuck.home.copyBlocked, "Mail");
+});
+
+/** What the only account's row says, when a paste turns on these others and Mail's copy waits. */
+const pastedRow = (pasted_with: readonly string[], pending: boolean) => {
+  const files = {
+    ...service("files", "Files", "key"),
+    declared: { ...DECLARED, readers: "no_copy" as const },
+    suite: "acme",
+  };
+  const mail = {
+    ...service("mail", "Mail", "key"),
+    declared: COPIED,
+    suite: "acme",
+  };
+  const account = { ...keyAccount("acme", "home"), services: ["files"] };
+  const [suite] = suitesOf(
+    [{ ...files, pasted_with }, mail],
+    [pending ? { ...account, delivery_pending: true } : account]
+  );
+  const [home] = suite?.accounts ?? [];
+  assert.ok(suite !== undefined && home !== undefined);
+  assert.equal(suiteLook(suite).label, "Not in use yet");
+  return declaredAccountLine(suite, home) ?? "";
+};
+
+test("a key's row names only the services a paste on it turns on", () => {
+  for (const pending of [true, false]) {
+    assert.match(
+      pastedRow(["mail"], pending),
+      /^Paste this account's key again to turn on Mail for it/u
+    );
+    assert.doesNotMatch(pastedRow([], pending), /[Pp]aste|[Tt]urn on/u);
+  }
+});
+
+test("a name connect may not read blocks only the account it is declared for", () => {
+  const own = {
+    ...DECLARED,
+    copy_account: "team",
+    kept_unreadable: true,
+  } as const;
+  const { home, suite } = acme(
+    "sign_in",
+    {
+      Files: { ...BLOCKED, sign_in_again_accounts: ["home"] },
+      Mail: { ...own, sign_in_again_accounts: ["home"] },
+    },
+    ["files", "mail"]
+  );
+  assert.equal(home.again?.input.service, "mail");
+  assert.equal(waitsOnKey(suite, "home", "mail"), false);
 });

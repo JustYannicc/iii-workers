@@ -1716,6 +1716,12 @@ export const listServices = defineFunction({
               "For a key service: the plain fields the page asks for beside the key.",
           })
         ),
+        pasted_with: Schema.optionalKey(
+          Schema.Array(ServiceId).annotate({
+            description:
+              "For a key service: the other services of its suite that a key pasted for it turns on as well. One that isn't here needs a key of its own.",
+          })
+        ),
         key_labels: Schema.optionalKey(
           Schema.Struct({
             user: Schema.String,
@@ -1891,7 +1897,7 @@ export const listServices = defineFunction({
             kept_for: Schema.optionalKey(
               AccountLabel.annotate({
                 description:
-                  "With one_copy: the account whose credential Connect wrote under the name and still keeps there. Missing while nothing is kept.",
+                  "With one_copy: the account the kept copy belongs to now, by the name it has now. Missing while no copy is kept.",
               })
             ),
             copy_account: Schema.optionalKey(

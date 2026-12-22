@@ -45,7 +45,11 @@ import { groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { whyNotKept } from "./kept-declared.ts";
-import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
+import {
+  savedKeyName,
+  savedKeyUsable,
+  turnedOnTogether,
+} from "./key-bindings.ts";
 import { whyNotMediaOrigins } from "./media.ts";
 import { Operator } from "./operator.ts";
 import { noteRegistration, refusedForPage } from "./refused-registrations.ts";
@@ -894,6 +898,10 @@ interface SavedShown {
   saved_key_unusable?: true;
 }
 
+/** The other services a key pasted for one turns on, when there are any. */
+const pastedWithOf = (together: readonly string[] | undefined) =>
+  together === undefined ? {} : { pasted_with: together };
+
 const savedKeyOf = (
   id: string,
   saved: ReadonlyMap<string, boolean>
@@ -1012,6 +1020,18 @@ export const listServicesLive = implement(listServices, () =>
         );
       }
     }
+    const pastedWith = new Map<string, readonly string[]>();
+    for (const service of known) {
+      if (takesOf(service) === "key") {
+        const together = yield* turnedOnTogether(service);
+        if (together.length > 0) {
+          pastedWith.set(
+            service.id,
+            together.map(({ id }) => id)
+          );
+        }
+      }
+    }
     // The workers a row may name: none for a declared service.
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
@@ -1039,6 +1059,7 @@ export const listServicesLive = implement(listServices, () =>
           ...ownedBy(service.id, named),
           ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
+          ...pastedWithOf(pastedWith.get(service.id)),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),

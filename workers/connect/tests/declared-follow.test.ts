@@ -25,7 +25,10 @@ import {
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
+import { listServicesLive } from "../src/services.ts";
 import { keyName } from "../src/token-store.ts";
+import { lostBySwitch } from "../ui/src/declared.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import {
   accessOf,
   allow,
@@ -925,6 +928,133 @@ test("the list names the accounts that must sign in here before a switch moves a
         assert.equal(row?.sign_in_before_switch_accounts, undefined);
         assert.deepEqual(row?.sign_in_again_accounts, ["home"]);
       }).pipe(under(team))
+    )
+  );
+});
+
+test("the list says whose a copy is by the account, whatever it is called now", async () => {
+  const { run } = world();
+  await passes(
+    run(
+      Effect.gen(function* renamed() {
+        yield* setup;
+        assert.equal((yield* rowOf)?.kept_for, "work");
+        yield* renameAccountLive.handler({
+          account: "work",
+          service: "slack",
+          to: "old",
+        });
+        yield* renameAccountLive.handler({
+          account: "home",
+          service: "slack",
+          to: "work",
+        });
+        assert.equal((yield* rowOf)?.kept_for, "old");
+        yield* choose("work");
+        assert.equal((yield* rowOf)?.kept_for, "work");
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("a key's list names the other services a paste turns on, and leaves out another worker's", async () => {
+  const keySuite = { id: "slack", name: "Slack" };
+  const named = (id: string, name: string, owner: string, secret: string) => ({
+    description: { ...keyService, id, name, suite: keySuite },
+    owner,
+    store_as: { readers: [owner], secret },
+  });
+  const { run } = world();
+  await passes(
+    run(
+      Effect.gen(function* pasted() {
+        yield* registerDeclared;
+        yield* paste("key-first");
+        const { services } = yield* listServicesLive.handler({});
+        const withOf = (id: string) =>
+          services.find((each) => each.id === id)?.pasted_with;
+        assert.deepEqual(withOf("slack"), ["slack-files"]);
+        assert.deepEqual(withOf("slack-files"), ["slack"]);
+        assert.equal(withOf("slack-bot"), undefined);
+        const { accounts } = yield* listAccountsLive.handler({});
+        assert.deepEqual(accounts[0]?.services?.toSorted(), [
+          "slack",
+          "slack-files",
+        ]);
+      }).pipe(
+        under(
+          readOf(
+            named("slack", "Slack", "slack", FIXED),
+            named("slack-files", "Files", "slack", FILES),
+            named("slack-bot", "Bot", "slack-bot", "SLACK_BOT_COPY")
+          )
+        )
+      )
+    )
+  );
+});
+
+test("a copy goes once the account's own blocked service is signed in, as the question said", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* blocked() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        made.secrets.set(FIXED, "kept-by-hand");
+        yield* signIn("work", "work", filesService);
+        yield* signIn("home", "home", teamService);
+        yield* syncDeclared();
+        const { services } = yield* listServicesLive.handler({});
+        const { accounts } = yield* listAccountsLive.handler({});
+        const [row] = suitesOf(services, accounts, []);
+        const home = row?.accounts.find((each) => each.account === "home");
+        assert.ok(row !== undefined && home !== undefined);
+        assert.match(
+          lostBySwitch(row, home) ?? "",
+          /^Slack files stops working on this server once another service has switched to this account, or when/u
+        );
+        yield* choose("home");
+        assert.ok(made.secrets.has(FILES));
+        made.secrets.delete(FIXED);
+        yield* syncDeclared();
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
+        assert.equal(made.secrets.has(FILES), false);
+      }).pipe(under(both))
+    )
+  );
+});
+
+test("a copy left with the account before is renewed no more, as the question said", async () => {
+  const { made, run } = world();
+  const onlyFiles = readOf(
+    { description: teamService, owner: "slack" },
+    { ...keptAs(FILES), description: filesService }
+  );
+  await passes(
+    run(
+      Effect.gen(function* left() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        yield* signInToBoth("work");
+        yield* signIn("home", "home", teamService);
+        const { services } = yield* listServicesLive.handler({});
+        const { accounts } = yield* listAccountsLive.handler({});
+        const [row] = suitesOf(services, accounts, []);
+        const home = row?.accounts.find((each) => each.account === "home");
+        assert.ok(row !== undefined && home !== undefined);
+        assert.equal(
+          lostBySwitch(row, home),
+          "Slack files stops working on this server when the sign-in it uses now expires, unless it is turned on for this account by then."
+        );
+        yield* choose("home");
+        const kept = made.secrets.get(FILES);
+        assert.equal(kept, accessOf(made, "work"));
+        yield* renew(made, "work");
+        yield* syncDeclared();
+        assert.notEqual(accessOf(made, "work"), kept);
+        assert.equal(made.secrets.get(FILES), kept);
+      }).pipe(under(onlyFiles))
     )
   );
 });
