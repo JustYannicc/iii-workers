@@ -28,9 +28,13 @@ import type { Transaction } from "./keys.ts";
 import { provision as applyProvisioning } from "./provision.ts";
 import { challengeHeader, proofFor } from "./ready.ts";
 import { store as createStore } from "./store.ts";
+import type { Purpose } from "./store.ts";
 import type { Settings } from "./trust.ts";
 
-type Transact = <A>(operation: (tx: Transaction) => A) => Promise<A>;
+type Transact = <A>(
+  operation: (tx: Transaction) => A,
+  purpose: Purpose
+) => Promise<A>;
 type Listener = (req: IncomingMessage) => Promise<Reply>;
 const Bearer = /^Bearer (?<key>[a-zA-Z0-9_-]{43})$/iu;
 const Input = Schema.Record(Schema.String, Schema.Json);
@@ -88,7 +92,10 @@ const provisioning =
     const method = req.method ?? "";
     const url = new URL(req.url ?? "", "http://127.0.0.1");
     const input = await read(req, 1024 * 1024);
-    return await transact((tx) => applyProvisioning(tx, method, url, input));
+    return await transact(
+      (tx) => applyProvisioning(tx, method, url, input),
+      isWrite(req, true) ? "write" : "read"
+    );
   };
 
 const ok = <T>(body: T) => ({ status: 200, body });
@@ -164,8 +171,10 @@ const privateApi =
     if (req.method === "GET" && list) {
       const session = authorization(req);
       return ok(
-        await transact((tx) =>
-          manage(tx, session, undefined, Number(list.groups?.offset ?? 0))
+        await transact(
+          (tx) =>
+            manage(tx, session, undefined, Number(list.groups?.offset ?? 0)),
+          "read"
         )
       );
     }
@@ -174,7 +183,7 @@ const privateApi =
     }
     const input = await read(req, 4096);
     if (path === "/access/v1/device/start") {
-      const revision = await transact((tx) => tx.state.revision);
+      const revision = await transact((tx) => tx.state.revision, "start");
       return ok(await flow.start(revision));
     }
     if (path === "/access/v1/device/poll") {
@@ -185,7 +194,7 @@ const privateApi =
         throw new DeniedError(400, "expired_token");
       }
       const { subject, revision } = await flow.poll(input.deviceCode);
-      return ok(await transact((tx) => login(tx, subject, revision)));
+      return ok(await transact((tx) => login(tx, subject, revision), "write"));
     }
     if (
       !admin.configured &&
@@ -200,7 +209,7 @@ const privateApi =
         throw new DeniedError(400, "invalid_request");
       }
       admin.admit(request.value);
-      const revision = await transact((tx) => tx.state.revision);
+      const revision = await transact((tx) => tx.state.revision, "start");
       return ok(admin.start(request.value, revision));
     }
     if (path === "/access/v1/admin/complete") {
@@ -209,10 +218,18 @@ const privateApi =
         throw new DeniedError(400, "invalid_request");
       }
       const { subject, revision } = await admin.complete(request.value);
-      return ok(await transact((tx) => login(tx, subject, revision, "admin")));
+      return ok(
+        await transact((tx) => login(tx, subject, revision, "admin"), "write")
+      );
     }
     const key = authorization(req);
-    return ok(await transact((tx) => authorized(tx, path, input, key)));
+    const purpose = isWrite(req, false) ? "write" : "read";
+    return ok(
+      await transact(
+        (tx) => authorized(tx, path, input, key),
+        path === "/internal/tools/consume" ? "consume" : purpose
+      )
+    );
   };
 
 const answer = (
@@ -345,10 +362,10 @@ export const listeners = (
       }
       return ok({ ready: true, proof });
     };
-    const transact: Transact = async (operation) =>
+    const transact: Transact = async (operation, purpose) =>
       await Effect.runPromise(
         store
-          .transact(operation)
+          .transact(operation, purpose)
           .pipe(Effect.provideService(SqlClient.SqlClient, sql))
       );
     yield* store.initialize;
