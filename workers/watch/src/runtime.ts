@@ -25,11 +25,12 @@ import type { SpawnForecast } from "./forecast-thread.ts";
 import { liveGauges } from "./gauge-refresh.ts";
 import { gaugesLive } from "./gauges.ts";
 import { healthPath } from "./health-path.ts";
+import { limitsLive } from "./live-limits-source.ts";
 import { monitor, setup } from "./monitor.ts";
 import { planningPressure } from "./planning-pressure.ts";
 import { planningStatusLive } from "./planning-status.ts";
 import { parseWatchConfig } from "./policy-config.ts";
-import { readPageStatus } from "./queries.ts";
+import { readLiveLimits, readPageStatus } from "./queries.ts";
 import { readSlot } from "./read-slot.ts";
 import { inventorySource } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
@@ -236,6 +237,7 @@ export const monitoring = (
                 )
               )
             ),
+            serve(limitsLive(readLiveLimits)),
             serve(claudeWeeksLive(latestClaudeReading)),
             // Off this thread: one read holds a thread for seconds.
             serve(

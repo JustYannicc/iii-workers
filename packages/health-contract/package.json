@@ -5,6 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./live-limits": "./src/live-limits.ts",
+    "./live-limits-source": "./src/live-limits-source.ts",
     "./claude-weeks": "./src/claude-weeks.ts",
     "./claude-weeks-source": "./src/claude-weeks-source.ts",
     "./planning-status": "./src/planning-status.ts",

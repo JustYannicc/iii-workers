@@ -172,6 +172,10 @@
     "why": "Only the gateway reads planning time and history warnings from Watch."
   },
   {
+    "glob": "watch::live-limits",
+    "why": "Pooled subscription balances are for the administrator dashboard only."
+  },
+  {
     "glob": "watch::claude-weeks",
     "why": "Only the gateway reads grouped weekly limits and resets from Watch."
   },
@@ -582,6 +586,10 @@
   {
     "glob": "gateway::team::planning-status",
     "why": "Only the administrator dashboard reads planning time and history warnings."
+  },
+  {
+    "glob": "gateway::team::live-limits",
+    "why": "Pooled subscription balances are for the administrator dashboard only."
   },
   {
     "glob": "gateway::team::claude-weeks",

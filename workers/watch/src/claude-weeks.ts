@@ -5,7 +5,7 @@ import type { RouteReading, WindowReading } from "./readings.ts";
 
 // All models on a subscription must describe the same counters. Ignore
 // reservations, occupancy, retry holds and the router's health decision.
-const sameCounter = (a: WindowReading, b: WindowReading) =>
+export const sameCounter = (a: WindowReading, b: WindowReading) =>
   a.bucket === b.bucket &&
   a.claudeWindow === b.claudeWindow &&
   a.limit === b.limit &&

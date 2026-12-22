@@ -2,6 +2,12 @@
 
 Keep the pool writer’s clock within one second of PostgreSQL. The writer is Pools in the managed layout and Gateway in the legacy task. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
 
+## Subscription balances
+
+`gateway::team::live-limits {}` reads [pooled subscription balances](../watch/README.md#administrator-view-of-subscription-balances) from Watch for the administrator console. A balance measures a single limit. Another limit, a hold or a busy route can still prevent a request. A partial reading covers only the stated number of subscriptions.
+
+Restrict the console, engine and logs to administrators and disable trace payloads. The read carries no account identifiers, individual segments or paired reset times. An administrator can still infer usage from changes in the pooled balance or recognise an account in a small group. Watch limits small teams to ten-point steps at quarter-hour closes. Both functions refuse observers and deny agents.
+
 ## Claude weekly limits
 
 **Limited** on Health means some Claude models may still work as a last resort. For example, an account out of Opus for the week may still serve Sonnet. Shared subscriptions get no exception. Health confirms the level at two consecutive quarter ends. It shows neither which requests used this option nor when a family limit resets.

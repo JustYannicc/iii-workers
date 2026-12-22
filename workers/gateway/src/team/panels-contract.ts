@@ -13,6 +13,7 @@ import {
   ForecastView as forecastView,
 } from "health-contract/forecast-view";
 import { GaugeInput, GaugeView } from "health-contract/gauges";
+import { LiveLimitsView } from "health-contract/live-limits";
 import { PlanningStatusView } from "health-contract/planning-status";
 import { ToolsView } from "health-contract/tools";
 import { StatusView as healthView } from "health-contract/view";
@@ -42,6 +43,19 @@ export class UnexpectedTeamAnswer extends Schema.TaggedError<UnexpectedTeamAnswe
   "UnexpectedTeamAnswer",
   {}
 ) {}
+
+export const teamLiveLimits = defineFunction({
+  callers: "app",
+  description:
+    "Read pooled subscription balances and next resets for the administrator dashboard.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::live-limits",
+  input: EmptyDashboardInput,
+  internal: true,
+  observable: false,
+  output: LiveLimitsView,
+  readOnly: true,
+});
 
 export const teamClaudeWeeks = defineFunction({
   callers: "app",
