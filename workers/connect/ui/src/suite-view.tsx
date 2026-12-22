@@ -312,7 +312,7 @@ export const SuiteView = ({
           title,
           tone: "danger",
         }),
-      async (account) => await give.consent(row, account),
+      async (account, service) => await give.consent(row, account, service),
       (sent) => {
         onStart(row, choices.choose(sent), way);
       }

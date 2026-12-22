@@ -49,7 +49,9 @@ export interface Give {
    */
   readonly consent: (
     suite: SuiteRow,
-    account: string | undefined
+    account: string | undefined,
+    /** The service whose copy it is for: the one the paste or sign-in names. */
+    service: string
   ) => Promise<string | undefined>;
   /** For an account's row: connect's name for it is sent, its identity named. */
   readonly giveInput: (

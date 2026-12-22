@@ -14,12 +14,12 @@ import {
   declaredAccountLine,
   declaredLines,
   declaredStanding,
-  replacesAt,
   startReplacing,
   waitsOnKey,
 } from "../ui/src/declared.ts";
 import type { Standing } from "../ui/src/declared.ts";
 import {
+  accountLook,
   suiteLook,
   needsAttention,
   reconnectPlace,
@@ -494,7 +494,7 @@ test("a pending switch says what the person has to do when no check can finish i
   };
   // The only copy is of a service the account has not turned on.
   const [off] = suitesOf([mail, { ...files, declared }], [account]);
-  assert.equal(off?.accounts[0]?.switchNeeds, "Files");
+  assert.deepEqual(off?.accounts[0]?.switchNeeds, ["Files"]);
   const [on] = suitesOf(
     [mail, { ...files, declared }],
     [{ ...account, services: ["files", "mail"] }]
@@ -560,10 +560,12 @@ test("a sign-in replaces the key kept elsewhere of the very service it blocks, a
   const { home, suite } = acme("sign_in", { Files: COPIED, Mail: BLOCKED });
   assert.equal(home.keptElsewhere, true);
   assert.equal(home.again?.input.service, "mail");
-  assert.equal(replacesAt(suite, "home"), "mail");
-  // Another account of the sign-in still goes to the service the row is drawn from.
-  assert.equal(replacesAt(suite, "work"), "files");
+  assert.equal(waitsOnKey(suite, "home", "mail"), true);
+  assert.equal(waitsOnKey(suite, "home", "files"), false);
+  // Another account of the sign-in waits on neither.
+  assert.equal(waitsOnKey(suite, "work", "mail"), false);
   const asked: string[] = [];
+  const consented: (readonly [string | undefined, string])[] = [];
   const started: Action[] = [];
   const start = async (action: Action | undefined) => {
     assert.ok(action !== undefined);
@@ -575,7 +577,10 @@ test("a sign-in replaces the key kept elsewhere of the very service it blocks, a
         asked.push(action.input.service);
         return await Promise.resolve(true);
       },
-      async () => await Promise.resolve("consent"),
+      async (account, at) => {
+        consented.push([account, at]);
+        return await Promise.resolve("consent");
+      },
       (sent) => {
         started.push(sent);
       }
@@ -584,6 +589,8 @@ test("a sign-in replaces the key kept elsewhere of the very service it blocks, a
   await start(home.again);
   await start(home.turnOn.find((each) => each.service === "notes")?.action);
   assert.deepEqual(asked, ["mail"]);
+  // The consent is for the very account and service that sign-in is for.
+  assert.deepEqual(consented, [["home", "mail"]]);
   assert.deepEqual(
     started.map(({ input, replace }) => [input.service, replace]),
     [
@@ -601,7 +608,7 @@ test("a pasted key always goes to the service its row is drawn from, whatever an
   assert.match(declaredAccountLine(suite, home) ?? "", CANNOT_REPLACE);
   const own = acme("key", { Files: BLOCKED, Mail: COPIED });
   assert.equal(own.home.keptElsewhere, true);
-  assert.equal(replacesAt(own.suite, "home"), "files");
+  assert.equal(waitsOnKey(own.suite, "home"), true);
 });
 
 test("a key kept where a service that is off would go asks for no reconnect", () => {
@@ -624,6 +631,8 @@ test("only the account a name follows is asked to replace the key kept there", (
     const { suite } = acme(takes, { Files: kept });
     assert.equal(waitsOnKey(suite, "home"), true, takes);
     assert.equal(waitsOnKey(suite, "work"), false, takes);
+    // The name is that one service's: turning another on replaces nothing there.
+    assert.equal(waitsOnKey(suite, "home", "notes"), false, takes);
     // Another being added, whatever it will be called.
     assert.equal(waitsOnKey(suite, undefined), false, takes);
     assert.equal(waitsOnKey(suite, "new"), false, takes);
@@ -662,7 +671,7 @@ test("a key that is off for the service its row is drawn from is pasted again, n
   const { home, suite } = acme("key", { Files: COPIED }, ["mail"]);
   assert.match(
     declaredAccountLine(suite, home) ?? "",
-    /^Paste this account's key again to use it for Files too/u
+    /^Paste this account's key again to turn on Files for it/u
   );
   const blocked = acme("key", { Files: BLOCKED }, ["mail"]);
   assert.equal(waitsOnKey(blocked.suite, "home"), true);
@@ -707,11 +716,139 @@ test("an account's line names only what its row offers", () => {
   const { suite } = acme("sign_in", { Files: COPIED });
   for (const stuck of [
     { ...blocked, needsPerson: true },
-    { ...blocked, switchNeeds: "Files", turnOn: [] },
+    { ...blocked, switchNeeds: ["Files"], turnOn: [] },
     { ...blocked, keptElsewhere: true as const },
   ]) {
     const line = declaredAccountLine(suite, stuck) ?? "";
     assert.notEqual(line, "");
     assert.doesNotMatch(line, /\b(?:Reconnect|Turn on|Paste)\b/u);
   }
+});
+
+/** One account's own copy of a service, of several kept side by side. */
+const PER_ACCOUNT = {
+  kept_elsewhere_accounts: ["home"],
+  kind: "key",
+  owner: "running",
+  readers: "owner",
+} as const;
+
+test("turning a service on asks for the key kept where this account's copy of it goes", async () => {
+  const { home, suite } = acme("sign_in", { Files: PER_ACCOUNT }, ["mail"]);
+  // The account's row waits on nothing: that service is off.
+  assert.equal(home.keptElsewhere, undefined);
+  const turnOn = home.turnOn.find((each) => each.service === "files")?.action;
+  assert.ok(turnOn !== undefined);
+  const consented: (readonly [string | undefined, string])[] = [];
+  const started: Action[] = [];
+  await startReplacing(
+    suite,
+    turnOn,
+    true,
+    async () => await Promise.resolve(true),
+    async (account, at) => {
+      consented.push([account, at]);
+      return await Promise.resolve("consent");
+    },
+    (sent) => {
+      started.push(sent);
+    }
+  );
+  assert.deepEqual(consented, [["home", "files"]]);
+  assert.deepEqual(started, [{ ...turnOn, replace: "consent" }]);
+});
+
+/** One sign-in whose Files cannot be connected yet, beside the services `others` names. */
+const filesNotYet = (
+  declared: NonNullable<ServiceEntry["declared"]>,
+  others: readonly ServiceEntry[],
+  services: readonly string[],
+  takes: "key" | "sign_in" = "sign_in"
+) => {
+  const files = {
+    ...service("files", "Files", takes),
+    connecting: { not_yet: "Files waits for its app." },
+    declared,
+    suite: "acme",
+  };
+  const [suite] = suitesOf(
+    [files, ...others.map((other) => ({ ...other, suite: "acme" }))],
+    [{ ...keyAccount("acme", "home"), delivery_pending: true, services }]
+  );
+  const [home] = suite?.accounts ?? [];
+  assert.ok(suite !== undefined && home !== undefined);
+  return { home, suite };
+};
+
+test("an account whose copy is blocked never reads as connected while its service cannot sign in", () => {
+  const { home, suite } = filesNotYet(PER_ACCOUNT, [], ["files"]);
+  const { deliveryPending: _pending, ...settled } = home;
+  assert.equal(accountLook(suite, settled)?.label, "Not in use yet");
+  assert.equal(
+    declaredStanding({ ...suite, accounts: [settled] }),
+    "attention"
+  );
+  assert.match(
+    declaredAccountLine(suite, settled) ?? "",
+    /^A key for Files is already kept on this server/u
+  );
+});
+
+test("a key kept for another account's name is not what the chosen account waits for", () => {
+  const { home, suite } = acme("sign_in", {
+    Files: COPIED,
+    Mail: {
+      copy_account: "team",
+      kept_unreadable: true,
+      kind: "key",
+      owner: "running",
+      readers: "owner",
+    },
+  });
+  assert.match(
+    declaredAccountLine(suite, { ...home, needsPerson: true }) ?? "",
+    /^Reconnect this account to use it\./u
+  );
+});
+
+test("a pending switch names only a service its row can turn on", () => {
+  const { kept_elsewhere_accounts: _kept, ...own } = PER_ACCOUNT;
+  const { home, suite } = filesNotYet(
+    COPIED,
+    [
+      { ...service("mail", "Mail", "sign_in"), declared: own },
+      service("notes", "Notes", "sign_in"),
+    ],
+    ["mail"]
+  );
+  assert.deepEqual(
+    home.turnOn.map(({ name }) => name),
+    ["Notes"]
+  );
+  assert.match(
+    declaredAccountLine(suite, home) ?? "",
+    /^Your default is saved/u
+  );
+  // Nor a paste, where no key can turn that service on yet.
+  const keys = filesNotYet(
+    COPIED,
+    [{ ...service("mail", "Mail", "key"), declared: own }],
+    ["mail"],
+    "key"
+  );
+  assert.ok(keys.suite.keyHere !== undefined);
+  assert.match(
+    declaredAccountLine(keys.suite, keys.home) ?? "",
+    /^Your default is saved/u
+  );
+  // Nor one whose name holds a key this page cannot replace.
+  const stuck = acme(
+    "sign_in",
+    { Files: { ...COPIED, kept_unreadable: true } },
+    ["mail"]
+  );
+  assert.match(
+    declaredAccountLine(stuck.suite, stuck.home) ?? "",
+    /^A key for Files is already kept on this server/u
+  );
 });

@@ -436,6 +436,7 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
     ...ACCOUNT,
     account: "work",
     again: again("work"),
+    keptAt: ["slack"],
     keptElsewhere: true,
   };
   const sibling: AccountRow = { ...ACCOUNT, account: "personal" };
