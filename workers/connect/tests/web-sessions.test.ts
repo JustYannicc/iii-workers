@@ -7,10 +7,15 @@ import assert from "node:assert/strict";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { TestClock } from "effect/testing";
-import { CurrentInvocation, implement, serve } from "iii-effect";
+import {
+  call as callWorker,
+  CurrentInvocation,
+  implement,
+  serve,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { stateGet, stateSwap } from "iii-effect/state";
+import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import { chosenDefault, services } from "../src/accounts.ts";
@@ -973,6 +978,32 @@ test("a session asked for while its account is removed goes with it, whichever r
   assert.ok(Exit.isSuccess(exit));
   assert.equal(failure(exit.value)._tag, "AccountNotFound");
   assert.equal(world.secrets.has(name), false);
+});
+
+test("a first start leaves an unreadable account and its saved session alone", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const name = "connect.web.network.work";
+  const row = { account: "work", service: "network", status: "future" };
+  world.secrets.set(name, "saved");
+  const exit = await run(
+    Effect.gen(function* unreadable() {
+      yield* services.set(network.id, network);
+      yield* callWorker(stateSet, {
+        key: "network:work",
+        scope: "connect.accounts",
+        value: row,
+      });
+      return yield* keepWaiting("work");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.created, false);
+  assert.ok(Option.isNone(exit.value.kept));
+  assert.deepEqual(world.records("connect.accounts"), [row]);
+  assert.equal(world.secrets.get(name), "saved");
+  assert.match(exit.value.why.text, /could not read/u);
 });
 
 test("an account made again gets no old session, and a reader another worker added is taken off", async () => {
