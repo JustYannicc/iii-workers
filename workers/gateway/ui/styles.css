@@ -126,6 +126,11 @@
   padding: 0 32px 64px;
 }
 
+[data-iii-ui="gateway"] [data-gateway-team="gauges"],
+[data-iii-ui="gateway"] [data-gateway-team="forecast"] {
+  margin-block-end: 24px;
+}
+
 [data-iii-ui="gateway"] .gateway-ui-content :where(h1, h2, h3, p, ul, li) {
   margin: 0;
 }

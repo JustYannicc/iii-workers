@@ -42,7 +42,7 @@ const PoolTrack = ({ row, reserve }: Pick<Props, "row" | "reserve">) => {
 const PooledLimit = ({ row, reserve, now }: Props) => {
   const coverage = (row.measured < row.total || row.total > 24) && (
     <span className="pool-caption">
-      {row.measured}/{row.total} read
+      {row.measured} of {row.total} accounts
     </span>
   );
   const track = <PoolTrack row={row} reserve={reserve} />;
@@ -64,8 +64,8 @@ const PooledLimit = ({ row, reserve, now }: Props) => {
   const detail = (
     <>
       <span>
-        {row.percent}% left · {row.measured} of {row.total} read · {reserve}%
-        reserve
+        {row.percent}% left · {row.measured} of {row.total}{" "}
+        {row.total === 1 ? "account" : "accounts"} · {reserve}% reserve
       </span>
       <span>
         Next reset {formatMoment(row.nextReset)}

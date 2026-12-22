@@ -101,7 +101,7 @@ test("a pooled live row restores points only for a common reset and hides stale 
         resetTogether: true,
         percent: 0,
       },
-      { ...band, name: "Opus", upper: 10 }
+      { ...band, name: "Opus", upper: 10, measured: 5, total: 6 }
     )
   );
   const panel = block();
@@ -110,9 +110,9 @@ test("a pooled live row restores points only for a common reset and hides stale 
   assert.equal(panel.querySelectorAll(".pool-live-pooled").length, 3);
   assert.match(
     panel.textContent ?? "",
-    /Session62% left2\/3 readNext reset in 2h 10m/u
+    /Session62% left2 of 3 accountsNext reset in 2h 10m/u
   );
-  assert.match(panel.textContent ?? "", /Opus0–10% left/u);
+  assert.match(panel.textContent ?? "", /Opus0–10% left5 of 6 accounts/u);
   const [first, second] =
     panel.querySelectorAll<HTMLElement>('[role="tooltip"]');
   assert.ok(first && second);
