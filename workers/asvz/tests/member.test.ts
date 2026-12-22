@@ -99,6 +99,15 @@ test("enrolling makes one attempt, as the lesson page's button does, and reads t
   assert.equal(result.success.already, false);
   assert.equal(result.success.enrolment.place_number, 17);
   assert.equal(result.success.enrolment.title, "Strength Basics");
+  assert.deepEqual(
+    sent.map(({ method, path }) => [method, path]),
+    [
+      ["GET", "/Lessons/800001/MyEnrollment"],
+      ["GET", "/Lessons/800001"],
+      ["POST", "/Lessons/800001/Enrollment"],
+      ["GET", "/Lessons/800001/MyEnrollment"],
+    ]
+  );
   const post = sent.filter((request) => request.method === "POST");
   assert.deepEqual(
     post.map(({ account, body, path, site }) => ({
@@ -118,7 +127,7 @@ test("enrolling makes one attempt, as the lesson page's button does, and reads t
   );
 });
 
-test("before enrolment opens, nothing is sent and the answer says when it opens", async () => {
+test("before enrolment opens, nothing is posted and the answer says when it opens", async () => {
   const opens = fromNow(3_600_000);
   const { gate, run, sent } = standIn(
     lessonOpening(opens, () => ok({ data: {} }))
@@ -128,7 +137,7 @@ test("before enrolment opens, nothing is sent and the answer says when it opens"
   assert.equal(result.failure.opens, opens);
   assert.deepEqual(
     sent.map(({ method, path }) => `${method} ${path}`),
-    ["GET /Lessons/800001"]
+    ["GET /Lessons/800001/MyEnrollment", "GET /Lessons/800001"]
   );
 });
 
@@ -320,6 +329,7 @@ test("withdrawing sends what the app's button sends, and passes on ASVZ's refusa
   assert.deepEqual(
     fine.sent.map(({ body, method, path }) => ({ body, method, path })),
     [
+      { body: undefined, method: "GET", path: "/MemberPerson" },
       { body: undefined, method: "GET", path: "/Lessons/800001" },
       { body: {}, method: "DELETE", path: "/Lessons/800001/Enrollment" },
     ]
@@ -507,4 +517,18 @@ test("a lesson whose title or place moved, or a withdrawal whose deadline moved,
   assert.ok(late._tag === "Failure" && late.failure instanceof LessonChanged);
   assert.deepEqual(late.failure.changed, ["cancel_until"]);
   assert.equal(stand.sent.filter((one) => one.method === "DELETE").length, 0);
+});
+
+test("withdrawal stops before DELETE when the approved account cannot be checked", async () => {
+  const stand = standIn((request) =>
+    request.signedIn ? "lost" : ok(lesson())
+  );
+  const result = await withdrawing(stand);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof AsvzUnavailable
+  );
+  assert.deepEqual(
+    stand.sent.map(({ method, path, account }) => [method, path, account]),
+    [["GET", "/MemberPerson", WITHDRAWAL.account]]
+  );
 });

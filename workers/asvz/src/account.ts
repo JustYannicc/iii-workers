@@ -18,7 +18,7 @@ import {
   updateProfile,
 } from "./contracts.ts";
 import { accepted, written } from "./http.ts";
-import { asMember } from "./member.ts";
+import { asMember, readProfile } from "./member.ts";
 import {
   CONFIRMATION_REFUSALS,
   itemsOf,
@@ -29,16 +29,6 @@ import {
   STREAM_STATES,
   waitlistEntryOf,
 } from "./raw.ts";
-
-const Fields = Schema.Record(Schema.String, Schema.Json);
-
-// ASVZ's app reads the profile bare, not wrapped in `data` as it reads a lesson.
-const readProfile = (account: string | undefined) =>
-  asMember(account, {
-    method: "GET",
-    path: "/MemberPerson",
-    site: "schalter",
-  }).pipe(Effect.flatMap(accepted(Fields)));
 
 export const getProfileLive = implement(getProfile, ({ account }) =>
   readProfile(account).pipe(Effect.map((profile) => ({ profile })))
@@ -200,6 +190,8 @@ export const requestInsuranceConfirmationLive = implement(
   requestInsuranceConfirmation,
   ({ account, include_details, membership_id }) =>
     Effect.gen(function* requesting() {
+      // A read can renew an expired session. The POST may only be sent once.
+      yield* readProfile(account);
       const answer = yield* asMember(account, {
         body: { includeDetails: include_details ?? false },
         method: "POST",

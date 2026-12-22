@@ -117,7 +117,9 @@ test("the course waitlist, and leaving it as the waitlist page does", async () =
 });
 
 test("the health-insurer confirmation is asked for as the page does, and ASVZ's no is passed on", async () => {
-  const granted = standIn(() => ok({ responseType: 1 }));
+  const granted = standIn((request) =>
+    request.method === "GET" ? ok(profile) : ok({ responseType: 1 })
+  );
   const result = await granted.run(
     call(requestInsuranceConfirmation, {
       include_details: true,
@@ -128,6 +130,7 @@ test("the health-insurer confirmation is asked for as the page does, and ASVZ's 
   assert.deepEqual(
     granted.sent.map(({ body, method, path }) => ({ body, method, path })),
     [
+      { body: undefined, method: "GET", path: "/MemberPerson" },
       {
         body: { includeDetails: true },
         method: "POST",
@@ -183,7 +186,9 @@ test("a gateway's error on a write is not ASVZ saying no: it may have happened",
     call(leaveWaitlist, { registration_id: "a1b2c3" })
   );
   assert.ok(left._tag === "Failure" && left.failure instanceof AsvzUnavailable);
-  const asking = standIn(() => gateway);
+  const asking = standIn((request) =>
+    request.method === "GET" ? ok(profile) : gateway
+  );
   const asked = await asking.run(
     call(requestInsuranceConfirmation, { membership_id: "m-1" })
   );
@@ -226,4 +231,21 @@ test("a profile change answers with what ASVZ keeps afterwards, and merges neste
     nested._tag === "Failure" && nested.failure instanceof UnknownProfileField
   );
   assert.deepEqual(nested.failure.fields, ["address.floor"]);
+});
+
+test("no confirmation is requested when the member read fails", async () => {
+  const stand = standIn(() => "lost");
+  const result = await stand.run(
+    call(requestInsuranceConfirmation, {
+      account: "personal",
+      membership_id: "m-1",
+    })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof AsvzUnavailable
+  );
+  assert.deepEqual(
+    stand.sent.map(({ method, path, account }) => [method, path, account]),
+    [["GET", "/MemberPerson", "personal"]]
+  );
 });
