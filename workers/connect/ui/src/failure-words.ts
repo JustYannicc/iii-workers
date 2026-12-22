@@ -421,6 +421,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `${name}'s setup changed while you were signing in, so nothing was kept. Start the sign-in again.`,
   ],
   [
+    "sign-in.renew-no-store",
+    () =>
+      "This account no longer has a supported marketplace. Connect it again.",
+  ],
+  [
     "sign-in.finishing",
     (name) =>
       `Another sign-in of this ${name} account is still finishing. Try again in a moment.`,
@@ -773,8 +778,8 @@ export const signInLost = (name: string) =>
 export const signInUnread = (name: string) =>
   `iii lost track of this ${name} sign-in and couldn't check the account. Reload the page to see where it stands.`;
 
-/** An MCP server's sign-in connect heard nothing more of. Nothing says whether it finished. */
-export const mcpSignInOver = (name: string) =>
+/** A sign-in connect heard nothing more of. Nothing says whether it finished. */
+export const signInOver = (name: string) =>
   `This ${name} sign-in is no longer open. The list shows where each account stands.`;
 
 /** connect's failures that carry no phrase, each said in the page's own words. */

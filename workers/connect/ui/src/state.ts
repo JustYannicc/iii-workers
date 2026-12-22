@@ -86,7 +86,7 @@ import { vouched, withNext } from "./declared.ts";
 import {
   attemptWords,
   causeWords,
-  mcpSignInOver,
+  signInOver,
   signInLost,
   signInUnread,
   GENERIC,
@@ -628,6 +628,18 @@ const signInInPanel = (
     registry.refresh(snapshot);
   });
 
+/** What a screen reader hears once the code is on the row: what to do with it, and where. */
+const codeSaid: Record<
+  (typeof codeSignIn.output.Type)["use"],
+  (where: string, code: string) => string
+> = {
+  check: (where, code) =>
+    `Approve the sign-in on ${where}'s page once it shows the code ${code}.`,
+  enter: (where, code) => `Enter the code ${code} on ${where}'s page.`,
+  if_asked: (where, code) =>
+    `Allow the connection on ${where}'s page. If it asks for a code, it is ${code}.`,
+};
+
 /**
  * Starts a sign-in by code, whose code and provider's link the row then shows. An answer to a start
  * the person stopped waiting for changes and says nothing, even once a newer one waits.
@@ -672,7 +684,7 @@ const signInByCode = (
             announcement,
             nextAnnouncement(
               registry.get(announcement),
-              `Approve ${suite.name}'s sign-in with the code ${code}.`
+              codeSaid[use](suite.signInWith ?? suite.name, code)
             )
           );
         },
@@ -865,12 +877,15 @@ const forgotten = ({ read, write }: Reach, wait: Waiting) =>
         Effect.orElseSucceed(() => false)
       );
       if (!finished && read(currentWaits).waiting.includes(wait)) {
-        say(mcpSignInOver(name));
+        say(signInOver(name));
       }
       return true;
     }
     const asked = read(askedLast).get(suite)?.input ?? codeAsked(wait);
     if (asked === undefined) {
+      if (wait.cameBack === true) {
+        say(signInOver(name));
+      }
       return false;
     }
     const connected = yield* cameOn(asked, wait.account).pipe(Effect.option);

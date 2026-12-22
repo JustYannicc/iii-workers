@@ -277,7 +277,10 @@ const make = () => {
         const entry = entries.get(id)?.entry;
         if (entry !== undefined) {
           entry.row = true;
-          cameFrom(id, console);
+          // The same waiting code asked for again: the tab goes to where it was asked for last.
+          if (console !== undefined) {
+            entry.console = console;
+          }
         }
       }),
     /** Keeps the first page made for a sign-in that ended; false for one no longer known. */

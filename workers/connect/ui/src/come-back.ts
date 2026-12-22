@@ -86,7 +86,10 @@ export const waitForAttempt = (
   );
   return suite === undefined
     ? undefined
-    : { entry: { attempt, name: suite.name, suite: suite.id }, type: "start" };
+    : {
+        entry: { attempt, cameBack: true, name: suite.name, suite: suite.id },
+        type: "start",
+      };
 };
 
 // The console hands a page its last context again whenever the page is opened. Kept outside the
