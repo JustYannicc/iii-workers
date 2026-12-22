@@ -141,7 +141,7 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
     paid: 3,
     healthy: 3,
     quality: "review",
-    reason: "No feasible account count was verified within the replay bound",
+    reason: null,
     required: null,
     additional: null,
     monthlyUsd: null,
@@ -190,15 +190,20 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
     forecast.textContent ?? "",
     /Exact placement and cost are not computed/u
   );
+  assert.equal(
+    forecast.querySelector(".pool-chip-short")?.textContent,
+    "Not enough"
+  );
+  assert.match(forecast.textContent ?? "", /≥ 137/u);
+  assert.match(forecast.textContent ?? "", /at least 137/u);
   assert.match(
     forecast.textContent ?? "",
-    /Weekly limits alone require at least 137 accounts in total\. The exact count was not computed\./u
+    /Team too large for an exact answer./u
   );
-  assert.match(
+  assert.doesNotMatch(
     forecast.textContent ?? "",
-    /No weekly minimum available\. The exact count was not computed\./u
+    /exact count was not computed/u
   );
-  assert.match(forecast.textContent ?? "", /Review/u);
   assert.doesNotMatch(forecast.textContent ?? "", /\$\d/u);
 
   await changeAddition(input, 1001);
@@ -887,4 +892,84 @@ test("refused work qualifies spare quota, shortages and speed without a coverage
   }
   assert.match(cards[1]?.textContent ?? "", /At least 3 more accounts/u);
   assert.match(cards[2]?.textContent ?? "", /3× faster than usual/u);
+});
+
+test("the forecast distinguishes a current shortage from a covered minimum after refusals", async () => {
+  const row = {
+    provider: "claude",
+    paid: 1,
+    healthy: 1,
+    quality: "review",
+    reason: "Blocked work is not quantified",
+    required: null,
+    additional: null,
+    monthlyUsd: null,
+    baseline: null,
+    demand: null,
+    weeklyGap: null,
+    peakGap: null,
+    bindingAt: null,
+    exactNotComputed: true,
+  } as const;
+  const stage = {
+    monthEndUsd: null,
+    incrementalMonthlyUsd: null,
+    annualUsd: null,
+  };
+  const { click, container } = await mount(() => ({ providers: [estimate] }), {
+    asOf: at,
+    enrolled: 3,
+    stages: [
+      {
+        ...stage,
+        headcount: 3,
+        providers: [
+          { ...row, minimumAccounts: 3 },
+          { ...row, provider: "codex", minimumAccounts: 1 },
+        ],
+      },
+      {
+        ...stage,
+        headcount: 12,
+        providers: [
+          { ...row, minimumAccounts: 12 },
+          { ...row, provider: "codex", minimumAccounts: 2 },
+        ],
+      },
+    ],
+  });
+  await click("Show forecast");
+  const items = container.querySelectorAll(
+    '[data-gateway-team="forecast"] .pool-capacity-row'
+  );
+  const [short, later] = items;
+  assert.ok(short && later);
+  const counts = [
+    ...short.querySelectorAll(
+      '.pool-capacity-columns > span > [aria-hidden="true"]'
+    ),
+  ];
+  assert.deepEqual(
+    counts.map((cell) => cell.textContent),
+    ["≥ 3", "≥ 12"]
+  );
+  assert.deepEqual(
+    counts.map((cell) => cell.nextElementSibling?.textContent),
+    ["at least 3", "at least 12"]
+  );
+  assert.equal(
+    short.querySelector(".pool-chip-short")?.textContent,
+    "Not enough"
+  );
+  assert.equal(
+    short.querySelector(".pool-quiet-body")?.textContent,
+    "Some requests were refused, so this is a minimum."
+  );
+  assert.match(later.textContent ?? "", /≥ 1.*≥ 2/u);
+  assert.equal(later.querySelector(".pool-chip-muted")?.textContent, "Review");
+  assert.match(
+    later.querySelector(".pool-quiet-body")?.textContent ?? "",
+    /Some requests were refused, so this is a minimum/u
+  );
+  assert.doesNotMatch(later.textContent ?? "", /Not sized yet|Not enough/u);
 });

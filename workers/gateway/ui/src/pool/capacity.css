@@ -18,6 +18,12 @@
   color: var(--pool-warning);
 }
 
+[data-iii-ui="gateway"] .pool-chip-short {
+  border-color: color-mix(in oklab, var(--pool-danger) 30%, transparent);
+  background-color: color-mix(in oklab, var(--pool-danger) 10%, transparent);
+  color: var(--pool-danger);
+}
+
 [data-iii-ui="gateway"] .pool-chip-muted {
   border-color: var(--pool-border);
   background-color: color-mix(in oklab, var(--pool-muted) 60%, transparent);
@@ -160,4 +166,19 @@
   line-height: 16px;
   text-wrap: pretty;
   color: var(--pool-quiet);
+}
+
+/* Narrow cards hide the table header. Keep the two headcounts distinct. */
+@container gateway-models (width < 720px) {
+  [data-iii-ui="gateway"] .pool-screen-reader-only.pool-forecast-label {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip-path: none;
+    white-space: normal;
+    font-size: 12px;
+    color: var(--pool-quiet);
+  }
 }

@@ -85,6 +85,7 @@
             // Preserve exact fractions through budget comparisons and weekly minimum rounding.
             "include": [
               "workers/watch/src/projection.ts",
+              "workers/watch/src/refused-share.ts",
               "workers/watch/src/weekly-minimum.ts"
             ],
             "options": { "allowedUnstableApis": ["effect/Rational"] }

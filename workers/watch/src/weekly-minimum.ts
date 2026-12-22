@@ -76,6 +76,14 @@ const positive = (n: number) => Number.isFinite(n) && n > 0;
 
 // Divide by the template first. All sizes now see the same tenth of an
 // account per person. Rounding down can only weaken a necessary constraint.
+const tenthsPerPerson = (
+  rate: Rational.Rational,
+  template: Rational.Rational
+) => {
+  const perPerson = Rational.divideUnsafe(rate, template);
+  return (perPerson.numerator * 10n) / perPerson.denominator;
+};
+
 const extraAccounts = (
   rate: Rational.Rational,
   current: Rational.Rational,
@@ -83,8 +91,7 @@ const extraAccounts = (
   headcount: number,
   usable: Rational.Rational
 ) => {
-  const perPerson = Rational.divideUnsafe(rate, template);
-  const tenths = (perPerson.numerator * 10n) / perPerson.denominator;
+  const tenths = tenthsPerPerson(rate, template);
   const demand = Rational.makeUnsafe(tenths * BigInt(headcount), 10n);
   const extra = Rational.subtract(
     Rational.divideUnsafe(demand, usable),
@@ -232,8 +239,10 @@ export const weeklyMinimum = (
     return;
   }
   const total = provider.paid + Math.max(weekly, family);
-  // Existing subscriptions alone don't prove how many must be retained.
-  return Number.isSafeInteger(total) && total > provider.paid
-    ? total
-    : undefined;
+  if (total > provider.paid) {
+    return Number.isSafeInteger(total) ? total : undefined;
+  }
+  // Positive rounded use proves one account, never the entire paid fleet.
+  // A rate below one tenth must remain indistinguishable from zero.
+  return tenthsPerPerson(rate, limits.template) > 0n ? 1 : undefined;
 };

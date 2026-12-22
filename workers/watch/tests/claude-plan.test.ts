@@ -355,7 +355,7 @@ test("a verified Claude family raises the rounded floor without exceeding exact 
   // Per person the common week rounds to 0.1 and Fable to 0.2.
   assert.deepEqual(
     lower.stages.map((stage) => stage.providers[0]?.minimumAccounts),
-    [undefined, 2, 5]
+    [1, 2, 5]
   );
   const exact = projectCapacity(request, verify);
   for (const [index, stage] of exact.stages.entries()) {

@@ -19,13 +19,18 @@ export const enrollmentMessage = {
 export const learningMessage = (since: number) =>
   `Learning since ${formatMoment(since)} · needs two complete weeks.`;
 
+export type ForecastCell =
+  | { readonly text: string }
+  | { readonly minimum: string }
+  | null;
+
 export interface ForecastRow {
   readonly key: string;
   readonly name: string;
   readonly accounts: string;
-  readonly now: string;
-  readonly added: string | null;
-  readonly review: boolean;
+  readonly now: ForecastCell;
+  readonly added: ForecastCell;
+  readonly review: { readonly reason: string; readonly short: boolean } | null;
   readonly verdict: LabVerdict;
 }
 
@@ -49,18 +54,45 @@ const usd = new Intl.NumberFormat("en-US", {
 const money = (value: number | null) =>
   value === null ? null : `${usd.format(value)} a month`;
 
-const needs = (row: ForecastProviderView) => {
-  if (row.quality === "review" && row.exactNotComputed === true) {
+const refused = "Blocked work is not quantified";
+
+const weekly = (row: ForecastProviderView) =>
+  row.quality === "review" && row.exactNotComputed === true;
+
+const needs = (row: ForecastProviderView): ForecastCell => {
+  if (weekly(row)) {
     return row.minimumAccounts === undefined
-      ? "No weekly minimum available. The exact count was not computed."
-      : `Weekly limits alone require at least ${formatCount(row.minimumAccounts)} accounts in total. The exact count was not computed.`;
+      ? null
+      : { minimum: formatCount(row.minimumAccounts) };
+  }
+  if (row.reason === refused) {
+    return null;
   }
   if (row.quality !== "ready" || row.required === null) {
-    return "Not sized yet";
+    return { text: "Not sized yet" };
   }
   const extra = row.additional ?? 0;
   const total = plural(row.required, "account", "accounts");
-  return extra > 0 ? `${total} (${extra} more)` : total;
+  return { text: extra > 0 ? `${total} (${extra} more)` : total };
+};
+
+const reviewReason = (
+  current: ForecastProviderView,
+  later?: ForecastProviderView
+) => {
+  if (current.reason === refused) {
+    if (current.minimumAccounts !== undefined) {
+      return "Some requests were refused, so this is a minimum.";
+    }
+    return later?.minimumAccounts === undefined
+      ? "Some requests were refused. Weekly usage does not establish a minimum."
+      : "Some requests were refused. Only the larger team has a proven minimum.";
+  }
+  const partial = weekly(current) ? current : later;
+  if (partial && weekly(partial)) {
+    return partial.reason ?? "Team too large for an exact answer.";
+  }
+  return null;
 };
 
 /** A provider's verdict for current enrolment, in the Enough section's chips. */
@@ -140,6 +172,7 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
       const later = added?.providers.find(
         (entry) => entry.provider === row.provider
       );
+      const reason = reviewReason(row, later);
       return {
         accounts: `${row.healthy} healthy · ${row.paid} paid`,
         added: later === undefined ? null : needs(later),
@@ -147,8 +180,14 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
         name: forecastName(row, later),
         now: needs(row),
         review:
-          (row.quality === "review" && row.exactNotComputed === true) ||
-          (later?.quality === "review" && later.exactNotComputed === true),
+          reason === null
+            ? null
+            : {
+                reason,
+                short:
+                  row.minimumAccounts !== undefined &&
+                  row.minimumAccounts > row.paid,
+              },
         verdict: forecastVerdict(row),
       };
     }),
