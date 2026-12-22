@@ -185,6 +185,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "sites.kind.label",
       "web-session-custody.leftover-not-deleted",
       "web-session-custody.removed-meanwhile",
+      "web-session-custody.unreadable",
     ],
   ],
   [

@@ -994,6 +994,19 @@ test("a first start leaves an unreadable account and its saved session alone", a
         scope: "connect.accounts",
         value: row,
       });
+      const refused = failure(
+        yield* Effect.exit(
+          webSignInLive
+            .handler({ account: "work", service: network.id })
+            .pipe(Effect.provide(keeperAs("web-sessions", {})))
+        )
+      );
+      assert.equal(refused._tag, "SignInFailed");
+      assert.equal(refused.said?.id, "web-sign-in.not-kept");
+      assert.deepEqual(refused.said?.args.why, {
+        id: "web-session-custody.unreadable",
+        args: {},
+      });
       return yield* keepWaiting("work");
     })
   );

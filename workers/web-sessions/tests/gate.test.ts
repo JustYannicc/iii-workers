@@ -175,8 +175,15 @@ const packages = new Map<string, readonly string[] | "anywhere">(
 );
 
 /** Where a package may be imported: listed by its full name, or by its own name for a subpath. */
-const placesFor = (from: string) =>
-  packages.get(from) ?? packages.get(from.split("/")[0] ?? from);
+const placesFor = ({ from, values }: Imported) => {
+  // Only the account reservation. Other Connect contracts can send requests to sites.
+  if (from === "connect/contracts") {
+    return values.length === 1 && values[0] === "webClaim"
+      ? ["connect-store.ts"]
+      : undefined;
+  }
+  return packages.get(from) ?? packages.get(from.split("/")[0] ?? from);
+};
 
 /** What in `files` reaches the network some other way than through the gate. */
 /** Any module may name these: web-sessions' own functions and the vault's. */
@@ -237,7 +244,7 @@ const strays = (files: readonly { file: string; text: string }[]) => {
     "a request carrying a session goes through gate.ts"
   );
   for (const i of imports.filter((one) => !one.inSource)) {
-    const allowed = placesFor(i.from);
+    const allowed = placesFor(i);
     if (allowed === undefined) {
       problems.push(
         `${i.file} imports ${i.from}, which this test does not know: list it in \`packages\` once it is clear it cannot reach a site`
@@ -384,6 +391,16 @@ test("the scan catches the ways round it", () => {
       'import { serveEgress } from "iii-effect-adapters/pool-egress";',
     ],
     ["x.ts", 'import { HttpClient } from "iii-effect-adapters/http";'],
+    ["calls.ts", 'import { webClaim } from "connect/contracts";'],
+    ["connect-store.ts", 'import * as connect from "connect/contracts";'],
+    [
+      "connect-store.ts",
+      'import { request as send } from "connect/contracts";',
+    ],
+    [
+      "connect-store.ts",
+      'import { webClaim, request } from "connect/contracts";',
+    ],
     ["x.ts", "const r = await fetch(url);"],
     ["x.ts", 'const r = globalThis["fetch"](url);'],
     ["x.ts", "const m = await import(name);"],
@@ -393,6 +410,7 @@ test("the scan catches the ways round it", () => {
     assert.notDeepEqual(caught(file, text), [], `${file}: ${text}`);
   }
   const allowed = [
+    ["connect-store.ts", 'import { webClaim } from "connect/contracts";'],
     ["x.ts", 'import type { Browser, Tab } from "./browser.ts";'],
     ["x.ts", 'import { BrowserFailed } from "./browser.ts";'],
     ["x.ts", 'import { Cookie } from "./browser-contracts.ts";'],
