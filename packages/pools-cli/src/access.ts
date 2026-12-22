@@ -2,25 +2,22 @@ import { setTimeout as wait } from "node:timers/promises";
 
 import { Schema } from "effect";
 
-export class NoticeError extends Error {
-  readonly _tag = "NoticeError";
-  override name = "NoticeError";
-}
-export const malformed = () =>
-  new NoticeError("Unexpected gateway response. Check the gateway version.");
+import {
+  credentialWrite,
+  LogoutRefusedError,
+  uncertain,
+} from "./credential-reply.ts";
+import {
+  NoticeError,
+  boundedBytes,
+  malformed,
+  originOf,
+  request,
+} from "./gateway-http.ts";
+import type { Runtime } from "./gateway-http.ts";
 
-export const originOf = (input: string | undefined) => {
-  if (
-    input !== undefined &&
-    /^https:\/\/[a-zA-Z0-9.-]+(?::\d+)?\/?$/u.test(input) &&
-    URL.canParse(input)
-  ) {
-    return new URL(input).origin;
-  }
-  throw new NoticeError(
-    "Use --url with a trusted HTTPS origin, without a path."
-  );
-};
+export { NoticeError, malformed, originOf } from "./gateway-http.ts";
+export type { Runtime } from "./gateway-http.ts";
 
 const secret = Schema.String.check(Schema.isPattern(/^[\w.~+/=-]{16,2048}$/u));
 const Grant = Schema.Struct({ session: secret, expiresAt: Schema.Int });
@@ -38,42 +35,11 @@ const Device = Schema.Struct({
 const Stored = Schema.Struct({ origin: Schema.String, ...Grant.fields });
 export type Login = typeof Stored.Type;
 
-export interface Vault {
-  getPassword: () => Promise<string | null>;
-  setPassword: (value: string) => Promise<void>;
-  deleteCredential: () => Promise<boolean>;
-}
-export interface Runtime {
-  readonly vault: Vault;
-  readonly request: typeof fetch;
-  readonly tell: (text: string) => void;
-  readonly now: () => number;
-  readonly pause: (milliseconds: number) => Promise<void>;
-}
 export const clock = {
   now: Date.now,
   pause: async (milliseconds: number) => {
     await wait(milliseconds);
   },
-};
-
-export const boundedBytes = async (response: Response, limit: number) => {
-  if (!response.body) {
-    throw malformed();
-  }
-  const bytes: Uint8Array[] = [];
-  let length = 0;
-  for await (const chunk of response.body) {
-    if (!(chunk instanceof Uint8Array)) {
-      throw malformed();
-    }
-    length += chunk.length;
-    if (length > limit) {
-      throw malformed();
-    }
-    bytes.push(chunk);
-  }
-  return Buffer.concat(bytes);
 };
 
 export const bounded = async (
@@ -86,59 +52,24 @@ export const bounded = async (
   );
 };
 
-const credentialWrites = new Set([
-  "/access/v1/device/poll",
-  "/access/v1/keys/issue",
-  "/access/v1/keys/rotate",
-  "/access/v1/logout",
-]);
-
-const uncertain = (reason: string) =>
-  new NoticeError(
-    `${reason} The credential change may have succeeded. Ask an administrator to check credential metadata and the audit log before retrying.`
-  );
-
-export const request = async (
-  rt: Runtime,
-  origin: string,
-  path: string,
-  body: Schema.Json | undefined,
-  bearer: string | undefined,
-  timeout: number
-) => {
-  if (
-    originOf(origin) !== origin ||
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0"
-  ) {
-    throw new NoticeError("A trusted HTTPS connection is required.");
-  }
-  return await rt.request(origin + path, {
-    ...(body === undefined
-      ? { method: "GET" }
-      : { method: "POST", body: JSON.stringify(body) }),
-    headers: {
-      "cache-control": "no-store",
-      ...(body !== undefined && { "content-type": "application/json" }),
-      ...(bearer !== undefined && { authorization: `Bearer ${bearer}` }),
-    },
-    credentials: "omit",
-    redirect: "error",
-    cache: "no-store",
-    signal: AbortSignal.timeout(timeout),
-  });
-};
-
 export const exchange = async (
   rt: Runtime,
   origin: string,
-  path: string,
+  path: "/access/v1/device/start" | "/v1/models" | "/v1/chat/completions",
   body?: Schema.Json,
   bearer?: string,
   timeout = 10_000
 ) => {
   let response: Response;
   try {
-    response = await request(rt, origin, path, body, bearer, timeout);
+    response = await request(
+      rt,
+      origin,
+      path,
+      body,
+      bearer,
+      AbortSignal.timeout(timeout)
+    );
     if (response.ok || response.status === 400) {
       return {
         status: response.status,
@@ -150,17 +81,11 @@ export const exchange = async (
     }
     await response.body?.cancel();
   } catch {
-    if (credentialWrites.has(path)) {
-      throw uncertain("Gateway unreachable or invalid reply.");
-    }
     throw new NoticeError(
       "Gateway unreachable or invalid reply. Check private DNS, VPN, TLS and gateway availability."
     );
   }
   const { status } = response;
-  if (status >= 500 && credentialWrites.has(path)) {
-    throw uncertain(`Gateway error (HTTP ${status}).`);
-  }
   return { status, data: undefined };
 };
 
@@ -239,32 +164,32 @@ const authorize = async (rt: Runtime, origin: string) => {
     if (left <= 0) {
       throw new NoticeError("Device code expired. Start login again.");
     }
-    const reply = await exchange(
+    const reply = await credentialWrite(
       rt,
       origin,
-      "/access/v1/device/poll",
+      "poll",
       { deviceCode: device.deviceCode },
       undefined,
       Math.min(10_000, left)
     );
     if (
-      reply.status === 400 &&
-      Schema.is(Schema.Struct({ error: Schema.String }))(reply.data)
+      Schema.is(
+        Schema.Struct({
+          error: Schema.Literals(["authorization_pending", "slow_down"]),
+        })
+      )(reply)
     ) {
-      if (reply.data.error === "slow_down") {
-        return await poll(delay + 5000);
-      } else if (reply.data.error === "access_denied") {
-        throw new NoticeError("Device sign-in denied.");
-      } else if (reply.data.error === "expired_token") {
-        throw new NoticeError("Device code expired. Start login again.");
-      } else if (reply.data.error !== "authorization_pending") {
-        throw malformed();
-      }
-      return await poll(delay);
+      return await poll(reply.error === "slow_down" ? delay + 5000 : delay);
     }
-    const grant = success(reply);
-    if (!Schema.is(Grant)(grant) || grant.expiresAt <= rt.now()) {
-      throw malformed();
+    const grant = reply;
+    if (
+      !Schema.is(Grant)(grant) ||
+      grant.session === device.deviceCode ||
+      grant.session === device.userCode ||
+      grant.expiresAt <= rt.now() ||
+      grant.expiresAt > rt.now() + 90 * 86_400_000 + 30_000
+    ) {
+      throw uncertain("poll");
     }
     return { origin, session: grant.session, expiresAt: grant.expiresAt };
   };
@@ -272,12 +197,7 @@ const authorize = async (rt: Runtime, origin: string) => {
 };
 
 const revoke = async (rt: Runtime, login: Login) => {
-  const reply = success(
-    await exchange(rt, login.origin, "/access/v1/logout", {}, login.session)
-  );
-  if (!Schema.is(Schema.Struct({ revoked: Schema.Literal(true) }))(reply)) {
-    throw malformed();
-  }
+  await credentialWrite(rt, login.origin, "logout", {}, login.session);
 };
 
 export const signIn = async (rt: Runtime, origin: string) => {
@@ -296,9 +216,13 @@ export const signIn = async (rt: Runtime, origin: string) => {
   } catch {
     try {
       await revoke(rt, identity);
-    } catch {
+    } catch (error) {
+      const outcome =
+        error instanceof LogoutRefusedError
+          ? "Logout refused. This attempt did not revoke the session."
+          : "Session revocation is unconfirmed. Logout may have succeeded.";
       throw new NoticeError(
-        "Keychain write failed. Session revocation is unconfirmed. Ask an administrator to check the audit log and revoke any remaining session."
+        `Could not verify the OS keychain write. ${outcome} Ask an administrator to check the audit log and revoke any remaining session.`
       );
     }
     throw new NoticeError(
@@ -328,14 +252,13 @@ export const issue = async (
   kind: "short" | "static" | "tools",
   { rotate = false, includeCredential = false } = {}
 ) => {
-  const value = success(
-    await exchange(
-      rt,
-      identity.origin,
-      rotate ? "/access/v1/keys/rotate" : "/access/v1/keys/issue",
-      includeCredential ? { kind, includeCredential: true } : { kind },
-      identity.session
-    )
+  const route = rotate ? "rotate" : "issue";
+  const value = await credentialWrite(
+    rt,
+    identity.origin,
+    route,
+    includeCredential ? { kind, includeCredential: true } : { kind },
+    identity.session
   );
   const ttl = kind === "static" ? 90 * 86_400_000 : 900_000;
   if (
@@ -344,7 +267,7 @@ export const issue = async (
     value.expiresAt <= rt.now() ||
     value.expiresAt > rt.now() + ttl + 30_000
   ) {
-    throw uncertain("Unexpected gateway response.");
+    throw uncertain(route, "Unexpected gateway response.");
   }
   // Older issuers can omit the reference even after a successful rotation.
   const reference =

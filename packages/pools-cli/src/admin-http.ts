@@ -1,20 +1,13 @@
 import { Schema } from "effect";
 
-import {
-  NoticeError,
-  bounded,
-  boundedBytes,
-  malformed,
-  request,
-  routeUnavailable,
-} from "./access.ts";
-import type { Runtime } from "./access.ts";
+import { NoticeError, bounded, malformed, routeUnavailable } from "./access.ts";
+import { credentialWrite, uncertain } from "./credential-reply.ts";
+import { managedBytes, request } from "./gateway-http.ts";
+import type { Runtime } from "./gateway-http.ts";
 import type { RebaselineCommand } from "./rebaseline.ts";
 
 const routes = {
   start: ["/access/v1/admin/start", 10_000],
-  complete: ["/access/v1/admin/complete", 10_000],
-  logout: ["/access/v1/logout", 10_000],
   keys: ["/access/v1/keys/list", 10_000],
   revoke: ["/access/v1/keys/revoke", 10_000],
   policy: ["/pool/v1/models/policy", 15_000],
@@ -24,7 +17,7 @@ const routes = {
   connect: ["/pool/v1/sign-in/start", 30_000],
   finish: ["/pool/v1/sign-in/complete", 30_000],
 } as const;
-type Route = keyof typeof routes;
+type Route = keyof typeof routes | "complete" | "logout";
 export interface AdminSession {
   readonly expiresAt: number;
   readonly post: (
@@ -35,6 +28,9 @@ export interface AdminSession {
   readonly rebaselineEnrollment: (command: RebaselineCommand) => void;
 }
 export const unconfirmed = (route: Route) => {
+  if (route === "complete") {
+    return uncertain(route);
+  }
   const messages: Partial<Record<Route, string>> = {
     status:
       "Could not check connectivity right now. Retry pools admin status <account> --url <same-origin> later. Do not repeat the sign-in.",
@@ -47,8 +43,6 @@ export const unconfirmed = (route: Route) => {
       "Account sign-in may have started. No link was returned. Run pools admin status <account> --url <same-origin>. Wait up to five minutes for the pending sign-in to expire before starting again.",
     finish:
       "Account connection unconfirmed. Run pools admin status <account> --url <same-origin>. Compare the account slot with the private audit log before retrying. Never resubmit the callback.",
-    complete:
-      "Administrator sign-in unconfirmed. The code may have been used. Never resubmit it.",
   };
   return new NoticeError(
     messages[route] ??
@@ -62,12 +56,6 @@ const badRequest = (route: Route, code: string | undefined) => {
       "Model unavailable. Check the provider and model in pools admin models --url <same-origin>."
     );
   }
-  if (route === "complete" && code === "expired_token") {
-    return new NoticeError("Administrator sign-in expired. Start again.");
-  }
-  if (route === "complete" && code === "access_denied") {
-    return new NoticeError("Administrator access denied.");
-  }
   if (route === "status") {
     return new NoticeError("Unknown account slot.");
   }
@@ -77,7 +65,7 @@ const missing = (route: Route, code: string | undefined) => {
   if (route === "revoke" && code === "key_missing") {
     return new NoticeError("Key not found or already revoked.");
   }
-  if (route === "start" || route === "complete") {
+  if (route === "start") {
     return new NoticeError(
       "Administrator sign-in route unavailable (HTTP 404). Check the origin and Access configuration."
     );
@@ -137,24 +125,6 @@ const writeRefusals = {
     [503, "managed_unavailable"],
   ],
 } as const;
-
-const managedBytes = async (
-  route: Route,
-  response: Response,
-  limit: number
-) => {
-  const bytes = await boundedBytes(response, limit).catch(() => null);
-  const length = response.headers.get("content-length");
-  if (
-    !bytes ||
-    response.headers.get("content-type")?.toLowerCase() !==
-      "application/json" ||
-    (length !== null && length !== String(bytes.length))
-  ) {
-    throw unconfirmed(route);
-  }
-  return bytes;
-};
 
 const failure = (route: Route, status: number, body: Schema.Json) => {
   const code = Schema.is(Schema.Struct({ error: Schema.String }))(body)
@@ -239,6 +209,9 @@ export const adminPost = async (
   if (Buffer.byteLength(JSON.stringify(body)) > 4096) {
     throw new NoticeError("Administrator request exceeds 4 KiB.");
   }
+  if (route === "complete" || route === "logout") {
+    return await credentialWrite(rt, origin, route, body, session);
+  }
   const [path, timeout] = routes[route];
   const response = await request(
     rt,
@@ -246,13 +219,15 @@ export const adminPost = async (
     path,
     body,
     session,
-    timeout
+    AbortSignal.timeout(timeout)
   ).catch(() => {
     throw unconfirmed(route);
   });
   const limit = route === "policy" ? 65_536 : 16_384;
   if (route === "disconnect" || route === "set" || route === "revoke") {
-    const bytes = await managedBytes(route, response, limit);
+    const bytes = await managedBytes(response, limit).catch(() => {
+      throw unconfirmed(route);
+    });
     if (response.status === 200) {
       return confirmedWrite(route, bytes, body);
     }

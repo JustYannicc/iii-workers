@@ -159,9 +159,9 @@ it("does not poll again or save a session after an ambiguous device reply", asyn
       const f = fixture();
       f.replies.push(
         Response.json(f.start),
-        reply === "reflected"
-          ? Response.json({ ...f.grant, session: f.deviceCode })
-          : reply
+        reply instanceof Response
+          ? reply
+          : Response.json({ ...f.grant, session: f.deviceCode })
       );
       const attempt = run(f.rt, login);
       await expect(attempt).rejects.toThrow(/may have succeeded.*Never reuse/u);

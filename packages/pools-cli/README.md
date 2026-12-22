@@ -51,7 +51,11 @@ Run `pools undo codex`, `pools undo claude` or `pools undo t3` when removing or 
 - Only for clients without a helper, pipe `pools key --static --url <origin>` directly into a trusted secret importer. The key lasts at most 90 days. Pipe `pools rotate --static` the same way to revoke and replace all static keys for this session. Keep pipes out of command tracing, logs and files.
 - `pools logout` revokes the session and its keys before clearing the keychain. Logout leaves the profiles available for a later login to the same origin.
 
-A server error or a lost response can leave a credential change unconfirmed. Stop any automatic helper invocations and ask an administrator to check credential metadata and the audit log before trying again. If an issued key was lost, have it revoked. The CLI never repeats an unconfirmed write. A confirmed logout followed by a local keychain error is safe to repeat after unlocking the keychain.
+The CLI reports which operation was refused when it receives the exact refusal for that request. A device sign-in refusal means this attempt issued no session. The code may already be spent. Never reuse it. The CLI polls again only when Access says to wait or slow down.
+
+A server error, including HTTP 503, a lost response or an unexpected reply can leave a credential change unconfirmed. Stop automatic helper invocations and ask an administrator to check the private audit log before trying again. For a key, check credential metadata too and have any lost key revoked. The key list does not show sign-in sessions. The CLI never repeats an unconfirmed write.
+
+Logout clears the local entry only after confirmation from the gateway. A refusal tells you what this attempt did. It says nothing about whether the session was already expired or revoked. A confirmed logout followed by a local keychain error is safe to repeat after unlocking the keychain.
 
 ### Match a key for revocation
 
@@ -75,7 +79,7 @@ On success, this command writes an audit record and starts a new enrollment peri
 
 Each command opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Use the same origin for every step. If you set `--url`, repeat it for recovery reads and changes, even if you also have a saved login. Check the origin before approving anything. Never approve a sign-in you did not start or share the callback address. Whoever started the sign-in could use that address to finish it. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
 
-Access needs an authorization endpoint and a public client that accepts `http://127.0.0.1/callback` on a dynamically assigned port with PKCE S256. Use the browser on the machine running the CLI. The CLI listens on IPv4 loopback, validates the returned state and sends the code and verifier to Access once. It holds the administrator session in memory for one command and requests logout even on failure. Your saved member session and its keys stay in place. If logout is unconfirmed, check the audit log. The administrator session expires after 15 minutes.
+Access needs an authorization endpoint and a public client that accepts `http://127.0.0.1/callback` on a dynamically assigned port with PKCE S256. Use the browser on the machine running the CLI. The CLI listens on IPv4 loopback, validates the returned state and sends the code and verifier to Access once. Never resubmit the code, even if no session was issued. The CLI holds the administrator session in memory for one command and requests logout even on failure. Your saved member session and its keys stay in place. If administrator logout is refused or unconfirmed, check the private audit log. Keep the command's own result and do not repeat it to log out. The administrator session expires after 15 minutes.
 
 ### Connect or check one account
 
