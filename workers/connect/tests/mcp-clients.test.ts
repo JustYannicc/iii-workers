@@ -59,9 +59,11 @@ test("the door alone reads a client's digest, and no answer names a secret", asy
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { id, listed, shown, stranger } = exit.value;
-  assert.deepEqual(id, { id: "laptop", name: bearerName("laptop") });
+  assert.ok("id" in id);
+  assert.match(id.id, /^laptop-[0-9a-f]{8}$/u);
+  assert.equal(id.name, bearerName(id.id));
   assert.deepEqual(listed.clients, [
-    { digest: DIGEST, id: "laptop", label: "Laptop" },
+    { digest: DIGEST, id: id.id, label: "Laptop" },
   ]);
   assert.ok(Exit.isFailure(stranger));
   assert.match(String(stranger.cause), /NotOwnerOf/u);
@@ -69,29 +71,38 @@ test("the door alone reads a client's digest, and no answer names a secret", asy
   assert.doesNotMatch(JSON.stringify(shown), /secret:\/\/|[0-9a-f]{64}/u);
 });
 
-test("a second client of the same label gets an id of its own, and one taken back is gone", async () => {
+test("two clients of one label never share an id, and one taken back is gone from both places", async () => {
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* twice() {
-      yield* addClient("Laptop", KEY);
-      const second = yield* addClient("Laptop", Redacted.make("1".repeat(64)));
-      const revoked = yield* mcpClientsRevokeLive.handler({ id: "laptop" });
-      const again = yield* mcpClientsRevokeLive.handler({ id: "laptop" });
+      const added = yield* Effect.all(
+        [KEY, Redacted.make("1".repeat(64))].map((key) =>
+          addClient("Laptop", key)
+        ),
+        { concurrency: "unbounded" }
+      );
+      const [first, second] = added.map((each) =>
+        "id" in each ? each.id : ""
+      );
+      const revoked = yield* mcpClientsRevokeLive.handler({ id: first ?? "" });
+      const again = yield* mcpClientsRevokeLive.handler({ id: first ?? "" });
       const listed = yield* mcpClientsListLive
         .handler({})
         .pipe(asWorker("mcp-server"));
-      return { again, listed, revoked, second };
+      return { again, first, listed, revoked, second };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { again, listed, revoked, second } = exit.value;
-  assert.deepEqual(second, { id: "laptop-2", name: bearerName("laptop-2") });
-  assert.equal(made.secrets.has(bearerName("laptop")), false);
-  assert.equal(made.secrets.has(bearerName("laptop-2")), true);
+  const { again, first = "", listed, revoked, second = "" } = exit.value;
+  assert.notEqual(first, second);
   assert.deepEqual([revoked.revoked, again.revoked], [true, false]);
   assert.deepEqual(
     listed.clients.map(({ id }) => id),
-    ["laptop-2"]
+    [second]
+  );
+  assert.deepEqual(
+    [first, second].map((id) => made.secrets.has(bearerName(id))),
+    [false, true]
   );
 });
 
@@ -150,7 +161,7 @@ test("the page is told when each client was made, the door never; a client from 
   const { listed, shown } = exit.value;
   const byId = new Map(shown.clients.map((client) => [client.id, client]));
   assert.deepEqual(byId.get("old"), { id: "old", label: "Old laptop" });
-  const made = byId.get("laptop")?.made;
+  const made = shown.clients.find(({ label }) => label === "Laptop")?.made;
   assert.ok(made !== undefined && !Number.isNaN(Date.parse(made)), made);
   // The door reads only what it checks a bearer against.
   for (const client of listed.clients) {

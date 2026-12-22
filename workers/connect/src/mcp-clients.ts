@@ -3,7 +3,7 @@
 // reader, so the person has it with their other credentials, and connect keeps its digest. They
 // take it back on the Coding agents page, which deletes it there too. The door, the worker
 // mcp-server, reads the digests to check a key; no function answers a key.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { Effect, Option, Redacted } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
@@ -32,20 +32,19 @@ const clients = collection("connect.mcp-clients", KeptMcpClient);
 export const bearerName = (id: string) =>
   `MCP_SERVER_CLIENT_${id.toUpperCase().replaceAll("-", "_")}_TOKEN`;
 
-/** A client's id from its label: lowercase, dashes, and a number when the label is taken. */
-const idFor = (label: string, taken: readonly string[]) => {
+/**
+ * A new client's id: its label in lowercase and dashes, and a random part, so no two attempts ever
+ * share an id or the name a key is saved under, whatever is made or taken back at the same time.
+ */
+const newId = (label: string) => {
   const base =
     label
       .toLowerCase()
       .replaceAll(/[^a-z0-9]+/gu, "-")
       .replaceAll(/^-+|-+$/gu, "")
-      .slice(0, 28)
+      .slice(0, 23)
       .replaceAll(/-+$/gu, "") || "client";
-  let id = base;
-  for (let more = 2; taken.includes(id); more += 1) {
-    id = `${base}-${more}`;
-  }
-  return id;
+  return `${base}-${randomBytes(4).toString("hex")}`;
 };
 
 export const mcpClientsListLive = implement(mcpClientsList, () =>
@@ -100,9 +99,6 @@ export const mcpClientsShownLive = implement(mcpClientsShown, () =>
   })
 );
 
-/** How many names a new key may find taken in the secret store before it is given up. */
-const NAME_ATTEMPTS = 5;
-
 /**
  * Saves a key its own page made (agent-key-page.ts) and then keeps its digest, which is what makes
  * it work: the client's id and the name the key is saved under, or why there is no client.
@@ -118,25 +114,16 @@ export const addClient = Effect.fn("connect.addMcpClient")(function* addClient(
   if (kept.some((client) => client.digest === digest)) {
     return { why: "known" } as const;
   }
-  const taken = kept.map((client) => client.id);
-  for (let attempt = 0; attempt < NAME_ATTEMPTS; attempt += 1) {
-    const id = idFor(label, taken);
-    const name = bearerName(id);
-    const made = yield* now;
-    const became = yield* saveThenKeep(
-      name,
-      key,
-      clients.create(id, { digest, id, label, made })
-    );
-    if (became === "saved") {
-      return { id, name } as const;
-    }
-    if (became !== "taken") {
-      return { why: became } as const;
-    }
-    taken.push(id);
-  }
-  return { why: "not_saved" } as const;
+  const id = newId(label);
+  const name = bearerName(id);
+  const made = yield* now;
+  const became = yield* saveThenKeep(name, key, {
+    keep: clients.create(id, { digest, id, label, made }),
+    undo: clients.remove(id),
+  });
+  return became === "saved"
+    ? ({ id, name } as const)
+    : ({ why: became } as const);
 });
 
 export const mcpClientsRevokeLive = implement(mcpClientsRevoke, (input) =>

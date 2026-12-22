@@ -36,13 +36,13 @@ const readAndRevoke = async (url?: string) => {
       yield* addClient("Laptop", Redacted.make("ab".repeat(32)));
       const shown = yield* call(mcpClientsShown, {});
       const { revoked } = yield* call(mcpClientsRevoke, {
-        id: "laptop",
+        id: shown.clients[0]?.id ?? "",
       });
       const after = yield* call(mcpClientsShown, {});
       return { after, revoked, shown };
     }).pipe(Effect.provide(live))
   );
-  assert.equal(result.shown.clients[0]?.id, "laptop");
+  assert.equal(result.shown.clients[0]?.label, "Laptop");
   assert.equal(result.revoked, true);
   assert.deepEqual(result.after.clients, []);
   assert.deepEqual(result.after.endpoint, result.shown.endpoint);

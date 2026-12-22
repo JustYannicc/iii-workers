@@ -4079,10 +4079,12 @@ const HttpResponse = Schema.Struct({
   status_code: Schema.Int,
 });
 
-const page = (id: string, description: string) =>
+const page = (id: string, description: string, observable?: false) =>
   defineFunction({
     description: `${description} Served by iii's http worker; not for agents.`,
     id,
+    // Set for a page whose request carries a key: no other worker may be handed it.
+    observable,
     input: HttpRequest,
     // A route's target: default listings leave it out, as iii's workers do with theirs.
     internal: true,
@@ -4113,11 +4115,13 @@ export const deliverAllowPage = page(
 );
 export const agentKeyPage = page(
   "connect::pages::agent-key",
-  "Where a person makes a key for a coding agent, shown once in their browser (GET /connect/agents/new)."
+  "Where a person makes a key for a coding agent, shown once in their browser (GET /connect/agents/new).",
+  false
 );
 export const agentKeyMadePage = page(
   "connect::pages::agent-key-made",
-  "Saves a key that page made in the person's browser, then lets it work; the answer never holds it (POST /connect/agents/new)."
+  "Saves a key that page made in the person's browser, then lets it work; the answer never holds it (POST /connect/agents/new).",
+  false
 );
 export const pickPage = page(
   "connect::pages::pick",
