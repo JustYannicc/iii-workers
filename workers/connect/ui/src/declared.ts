@@ -6,7 +6,7 @@
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 
 import { knownWho } from "./suites.ts";
-import type { AccountRow, Action, SuiteRow } from "./suites.ts";
+import type { AccountRow, Action, Follower, SuiteRow } from "./suites.ts";
 
 /** A row's status, with the words shown in place of the status's own (look.ts's Look). */
 interface Look {
@@ -65,11 +65,13 @@ export const waitsOnSignIn = (row: AccountRow): boolean =>
 
 /**
  * Whether a declared account's credential is not in use until somebody acts: a sign-in or key on
- * this page, the person's allow on the Allow page, or whoever can remove a key kept in its place.
+ * this page, the person's allow on the Allow page, a service to turn on, or whoever can remove a
+ * key kept in its place.
  */
 export const waitsOnPage = (row: AccountRow): boolean =>
   waitsOnSignIn(row) ||
   row.review !== undefined ||
+  row.copyNeeds !== undefined ||
   row.copyBlocked !== undefined;
 
 /** A declared row's status, or none for a row that is not declared or reads as any other. */
@@ -211,6 +213,27 @@ const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
     : "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it.";
 };
 
+/** What an account has to turn on before a copy of it is kept, said only of what its row offers. */
+const copyNeedsLine = (
+  suite: SuiteRow,
+  row: AccountRow,
+  needs: readonly string[]
+): string => {
+  const byKey = suite.keyHere !== undefined;
+  const offered = needs.filter((name) =>
+    byKey
+      ? canReconnect(suite, row)
+      : row.turnOn.some((each) => each.name === name)
+  );
+  if (offered.length === 0) {
+    return "Nothing this server uses can be turned on for this account here right now.";
+  }
+  const names = offered.join(" or ");
+  return byKey
+    ? `Paste this account's key again to turn on ${names} for it. Until then this server can't use ${names} with it.`
+    : `Turn on ${names} for this account. Until then this server can't use ${names} with it.`;
+};
+
 const LISTED = new Intl.ListFormat("en", { type: "conjunction" });
 
 const has = (row: AccountRow, id: string): boolean =>
@@ -220,60 +243,84 @@ const has = (row: AccountRow, id: string): boolean =>
 const waitsForSignIn = (row: AccountRow): boolean =>
   row.needsPerson || row.signInAgain === true || row.signInFirst === true;
 
-/**
- * The copies kept only on the person's Allow that end at once when `row` becomes the default,
- * with what starts each again for it.
- */
+/** The copies kept only on the person's Allow that end at once when another account is chosen. */
 const endedBySwitch = (
   suite: SuiteRow,
-  row: AccountRow,
   before: AccountRow | undefined
-): readonly string[] => {
-  const ended = (suite.followsDefault ?? []).filter(
+): readonly Follower[] =>
+  (suite.followsDefault ?? []).filter(
     ({ id, onAllow, taken }) =>
       onAllow === "allowed" && !taken && before !== undefined && has(before, id)
   );
-  const said = [true, false].flatMap((on) => {
-    const these = ended.filter(({ id }) => has(row, id) === on);
-    if (these.length === 0) {
-      return [];
-    }
-    const [stops, starts, them] =
-      these.length === 1
-        ? ["stops", "It starts", "it"]
-        : ["stop", "They start", "them"];
-    const turnOn =
-      suite.takes === "key"
-        ? "paste this account's key again"
-        : `turn ${them} on for this account`;
-    const first = [
-      ...(waitsForSignIn(row) ? ["reconnect this account"] : []),
-      ...(on ? [] : [turnOn]),
-    ];
-    const steps = [
-      ...first,
-      first.length === 0
-        ? "press Review and Allow for this account"
-        : "press Review and Allow",
-    ];
-    return [
-      `${LISTED.format(these.map(({ name }) => name))} ${stops} working on this server at once. ${starts} again when you ${LISTED.format(steps)}.`,
-    ];
+
+/**
+ * What the person does for `row` before a service that ended can be allowed for it. Turning a
+ * service on is a sign-in here itself. A pasted key signs the account in again and turns on every
+ * service that takes it, and needs a new Allow for each: it comes before them all.
+ */
+const stepBeforeAllow = (
+  suite: SuiteRow,
+  row: AccountRow,
+  ended: readonly Follower[],
+  id: string
+): "none" | "paste" | "reconnect" | "turn_on" => {
+  const waits = waitsForSignIn(row);
+  if (suite.takes === "key") {
+    return waits || ended.some((each) => !has(row, each.id)) ? "paste" : "none";
+  }
+  if (!has(row, id)) {
+    return "turn_on";
+  }
+  return waits ? "reconnect" : "none";
+};
+
+/** What is said of the copies that end at once, with what starts each again for `row`. */
+const endedLines = (
+  suite: SuiteRow,
+  row: AccountRow,
+  ended: readonly Follower[]
+): readonly string[] => {
+  if (ended.length === 0) {
+    return [];
+  }
+  const byStep = Map.groupBy(ended, ({ id }) =>
+    stepBeforeAllow(suite, row, ended, id)
+  );
+  const said = [...byStep].map(([step, these]) => {
+    const several = these.length > 1;
+    const first = {
+      none: [],
+      paste: ["paste this account's key again"],
+      reconnect: ["reconnect this account"],
+      turn_on: [`turn ${several ? "them" : "it"} on for this account`],
+    }[step];
+    const allow = several
+      ? "press Review and Allow for each of them"
+      : `press Review and Allow${step === "none" ? " for this account" : ""}`;
+    const names = LISTED.format(these.map(({ name }) => name));
+    const steps = LISTED.format([...first, allow]);
+    return several
+      ? `${names} stop working on this server at once. They start again when you ${steps}.`
+      : `${names} stops working on this server at once. It starts again when you ${steps}.`;
   });
-  return said.length === 0
-    ? []
-    : [...said, "Switching back needs a new Allow too."];
+  return [
+    ...said,
+    ended.length > 1
+      ? "Switching back needs a new Allow for each of them too."
+      : "Switching back needs a new Allow too.",
+  ];
 };
 
 /**
- * The copies kept for services this account has off, which are taken back once any copy has moved
- * to it. While the default before it waits, they may still be any other account's. None when all
- * move, or when none can, since then nothing changes yet.
+ * What is said of the copies kept for services this account has off: they are taken back once any
+ * copy has moved to it. While the default before it waits, they may still be any other account's.
+ * Nothing when all move, or when none can, since then nothing changes yet.
  */
-const takenBySwitch = (
+const takenLines = (
   suite: SuiteRow,
   row: AccountRow,
-  before: AccountRow | undefined
+  before: AccountRow | undefined,
+  ended: readonly Follower[]
 ): readonly string[] => {
   const follows = (suite.followsDefault ?? []).filter(({ taken }) => !taken);
   const holders = before?.deliveryPending === true ? suite.accounts : [before];
@@ -283,24 +330,35 @@ const takenBySwitch = (
       !has(row, id) &&
       holders.some((each) => each !== undefined && has(each, id))
   );
-  const moves = follows.filter(({ id }) => has(row, id));
-  if (lost.length === 0 || moves.length === 0) {
+  const byKey = suite.takes === "key";
+  const waits = waitsForSignIn(row);
+  // The paste that signs a key's account in again turns these on as well.
+  if (lost.length === 0 || (byKey && waits)) {
     return [];
   }
   const names = LISTED.format(lost.map(({ name }) => name));
   const them = lost.length === 1 ? "it" : "them";
-  const until =
-    suite.takes === "key"
-      ? `until you paste this account's key again to turn ${them} on`
-      : `until you turn ${them} on for this account`;
+  const until = byKey
+    ? `until you paste this account's key again to turn ${them} on`
+    : `until you turn ${them} on for this account`;
   const cannot = `this server can't use ${names} any more ${until}.`;
-  // Nothing moves to an account before it is signed in, or before what it has on is allowed.
-  if (waitsForSignIn(row)) {
-    return [`Once this account is reconnected, ${cannot}`];
+  if (
+    follows.some(({ id, onAllow }) => onAllow === undefined && has(row, id))
+  ) {
+    return [
+      waits
+        ? `Once this account is reconnected, ${cannot}`
+        : `T${cannot.slice(1)}`,
+    ];
   }
-  return moves.every(({ onAllow }) => onAllow !== undefined)
-    ? [`Once this account is allowed, ${cannot}`]
-    : [`T${cannot.slice(1)}`];
+  // Only an Allow moves a copy: of a service the account has on, or of one the lines about what
+  // ends say to turn on. A key pasted for that one turns these on too.
+  const allows = follows.some(
+    (each) =>
+      each.onAllow !== undefined &&
+      (has(row, each.id) || (!byKey && ended.includes(each)))
+  );
+  return allows ? [`Once this account is allowed, ${cannot}`] : [];
 };
 
 /** What this server loses, and when, once an account becomes the default; none when nothing. */
@@ -309,9 +367,10 @@ export const lostBySwitch = (
   row: AccountRow
 ): string | undefined => {
   const before = suite.accounts.find((each) => each.isDefault);
+  const ended = endedBySwitch(suite, before);
   const said = [
-    ...endedBySwitch(suite, row, before),
-    ...takenBySwitch(suite, row, before),
+    ...endedLines(suite, row, ended),
+    ...takenLines(suite, row, before, ended),
   ];
   return said.length === 0 ? undefined : said.join(" ");
 };
@@ -343,7 +402,12 @@ export const declaredAccountLine = (
       ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
       : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
   }
-  return row.deliveryPending === true ? pendingLine(suite, row) : undefined;
+  if (row.deliveryPending === true) {
+    return pendingLine(suite, row);
+  }
+  return row.copyNeeds === undefined || row.needsPerson
+    ? undefined
+    : copyNeedsLine(suite, row, row.copyNeeds);
 };
 
 const PASTE_AGAIN = "Paste the key again.";

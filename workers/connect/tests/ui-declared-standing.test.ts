@@ -1268,7 +1268,19 @@ test("a service kept only on the person's Allow is said to stop at once, with ev
     switching("sign_in", { Files: allowed, Mail: allowed }, ["files", "mail"], {
       work: { status: "needs_sign_in" },
     }),
-    `Files and Mail stop working on this server at once. They start again when you reconnect this account and press Review and Allow. ${back}`
+    `Files and Mail stop working on this server at once. They start again when you reconnect this account and press Review and Allow for each of them. Switching back needs a new Allow for each of them too.`
+  );
+  // A new key ends the Allows given before it, so the one paste comes ahead of both.
+  const pasted = `Files and Mail stop working on this server at once. They start again when you paste this account's key again and press Review and Allow for each of them. Switching back needs a new Allow for each of them too.`;
+  assert.equal(
+    switching("key", { Files: allowed, Mail: allowed }, ["files"]),
+    pasted
+  );
+  assert.equal(
+    switching("key", { Files: allowed, Mail: allowed }, ["files", "mail"], {
+      work: { status: "needs_sign_in" },
+    }),
+    pasted
   );
   // Beside one that only follows the default, each is said for what happens to it.
   assert.equal(
@@ -1315,4 +1327,73 @@ test("a service reads as connected only while the account its copy follows is in
       .status,
     "connected"
   );
+});
+
+test("a service that is off is turned on before it is allowed, never sent to the Allow page", () => {
+  const url = "https://connect.example.com/connect/deliver?service=files";
+  const waits = {
+    on_allow: true,
+    review_accounts: [{ account: "home", url }],
+  } as const;
+  const onlyMail = [
+    {
+      ...keyAccount("acme", "home"),
+      services: ["mail"],
+      status: "connected" as const,
+    },
+  ];
+  const drawn = (
+    takes: "key" | "sign_in",
+    declared: NonNullable<ServiceEntry["declared"]>,
+    mail?: ServiceEntry["declared"],
+    services: readonly string[] = ["mail"]
+  ) => {
+    const files = { ...service("files", "Files", takes), suite: "acme" };
+    const other = { ...service("mail", "Mail", takes), suite: "acme" };
+    const [suite] = suitesOf(
+      [
+        { ...files, declared },
+        mail === undefined ? other : { ...other, declared: mail },
+      ],
+      onlyMail.map((each) => ({ ...each, services }))
+    );
+    const [home] = suite?.accounts ?? [];
+    assert.ok(suite !== undefined && home !== undefined);
+    return { home, suite };
+  };
+  // One copy that follows the default, and one per account.
+  for (const copy of [
+    { ...COPIED, ...waits },
+    { ...DECLARED, ...waits },
+  ]) {
+    const key = drawn("key", copy);
+    assert.equal(key.home.review, undefined);
+    assert.equal(reconnectPlace(key.suite, key.home).replaceKey, true);
+    assert.match(
+      declaredAccountLine(key.suite, key.home) ?? "",
+      /^Paste this account's key again to turn on Files for it\./u
+    );
+    assert.equal(suiteLook(key.suite).label, "Not in use yet");
+    assert.equal(declaredStanding(key.suite), "attention");
+    const signIn = drawn("sign_in", copy);
+    assert.match(
+      declaredAccountLine(signIn.suite, signIn.home) ?? "",
+      /^Turn on Files for this account\./u
+    );
+    // On, it is allowed, and a new key would only end that.
+    const on = drawn("key", copy, undefined, ["files", "mail"]);
+    assert.deepEqual(on.home.review, { url });
+    assert.equal(on.home.copyNeeds, undefined);
+    assert.equal(reconnectPlace(on.suite, on.home).replaceKey, false);
+  }
+  // Left off while the account's other copy is in use, nothing is asked. Nor for a copy that needs
+  // no Allow, or while nobody has the service on and the row is not its own.
+  const left = drawn("key", { ...COPIED, ...waits }, COPIED);
+  assert.equal(left.home.copyNeeds, undefined);
+  assert.equal(suiteLook(left.suite).status, "connected");
+  assert.equal(drawn("key", COPIED).home.copyNeeds, undefined);
+  const plain = drawn("key", DECLARED, { ...COPIED, on_allow: true }, [
+    "files",
+  ]);
+  assert.equal(plain.home.copyNeeds, undefined);
 });

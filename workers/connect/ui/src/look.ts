@@ -212,9 +212,18 @@ export interface ReconnectPlace {
   readonly inMenu: boolean;
   /** A key's account that needs the person: Reconnect on its row is pasting its key again. */
   readonly byKey: boolean;
-  /** A key's account that works: Replace key on its row, the only way to change its key. */
+  /**
+   * A key's account that works: Replace key on its row, the only way to change its key. One that
+   * waits on the person's Allow has it only while a paste would turn on more: each ends the Allows.
+   */
   readonly replaceKey: boolean;
 }
+
+/** Whether an account has on every service whose copy follows the default account. */
+const allOn = (suite: SuiteRow, row: AccountRow): boolean =>
+  suite.followsDefault?.every(
+    ({ id }) => row.services?.includes(id) === true
+  ) !== false;
 
 export const reconnectPlace = (
   suite: SuiteRow,
@@ -229,7 +238,7 @@ export const reconnectPlace = (
     byKey: byKeyHere && wanted,
     inMenu: signsIn && !wanted,
     onRow: signsIn && wanted,
-    replaceKey: byKeyHere && !wanted && row.review === undefined,
+    replaceKey: byKeyHere && !wanted && !(row.review && allOn(suite, row)),
   };
 };
 

@@ -108,6 +108,12 @@ export interface AccountRow {
    * the names of those the person can turn on now.
    */
   readonly switchNeeds?: readonly string[];
+  /**
+   * The names of what this account can turn on before the server can use them with it: the default
+   * account's while it has on no service whose copy follows it (copyNeedsOf), or one whose own copy
+   * waits on the person's Allow while its service is off (allowOf).
+   */
+  readonly copyNeeds?: readonly string[];
   /** A service whose copy waits on a key kept there that this page cannot replace for it. */
   readonly copyBlocked?: string;
   /** Every service whose copy for this account waits on a key connect did not write. */
@@ -665,6 +671,31 @@ const againAt = (
 };
 
 /**
+ * The Allow a copy of this account waits for. The Allow page takes only a service the account has
+ * on, so one that is off, which `members` has only as the first, is turned on before it: named
+ * here for a copy of its own, and with the others for one that follows the default (copyNeedsOf).
+ */
+const allowOf = (
+  members: readonly ServiceEntry[],
+  account: Account | undefined,
+  label: string
+) => {
+  const waits = members.flatMap((member) => {
+    const review = member.declared?.review_accounts?.find(
+      (each) => each.account === label
+    );
+    const isOn = account === undefined || account.services.includes(member.id);
+    return review === undefined ? [] : [{ isOn, member, review }];
+  });
+  return {
+    needs: waits.find(
+      ({ isOn, member }) => !isOn && member.declared?.one_copy !== true
+    )?.member.name,
+    review: waits.find(({ isOn }) => isOn)?.review,
+  };
+};
+
+/**
  * An account of a declared sign-in with what its copies wait on the person for. Any service of the
  * sign-in the account has on may be the one that waits; `members` has the one the row is drawn
  * from first.
@@ -712,9 +743,10 @@ const waitingRow = (
   if (namedIn("sign_in_again_accounts") !== undefined) {
     return { ...row, again: againAt(row, account, members), signInAgain: true };
   }
-  const review = on
-    .flatMap((member) => member.declared?.review_accounts ?? [])
-    .find((each) => each.account === row.account);
+  const { needs, review } = allowOf(on, account, row.account);
+  if (needs !== undefined) {
+    row.copyNeeds = [needs];
+  }
   const unknown = namedIn("review_unknown_accounts") !== undefined;
   if (review !== undefined && !unknown) {
     return {
@@ -774,6 +806,54 @@ const followerOf = (
 };
 
 /**
+ * What the default account has to turn on before any copy can follow it: set only while it has none
+ * of those services on, one of them is kept only on the person's Allow, and that one was in use
+ * from another account or is what the row is drawn from. Such a copy ends with the switch, so
+ * nothing kept is left to say that the switch still waits.
+ */
+const copyNeedsOf = (
+  follows: readonly ServiceEntry[],
+  drawn: ServiceEntry,
+  peers: readonly Account[]
+): readonly string[] | undefined => {
+  const chosen = peers.find((peer) => peer.default);
+  const isOn = (member: ServiceEntry, account: Account) =>
+    account.services.includes(member.id);
+  if (
+    chosen === undefined ||
+    follows.some((member) => isOn(member, chosen)) ||
+    !follows.some(
+      (member) =>
+        member.declared?.on_allow === true &&
+        (member === drawn || peers.some((peer) => isOn(member, peer)))
+    )
+  ) {
+    return undefined;
+  }
+  return follows.flatMap((member) => (canConnect(member) ? [member.name] : []));
+};
+
+/** What a suite whose copies follow its default account shows of them. */
+const followingOf = (
+  accounts: readonly AccountRow[],
+  follows: readonly ServiceEntry[],
+  drawn: ServiceEntry,
+  peers: readonly Account[]
+): Pick<SuiteRow, "accounts" | "followsDefault"> => {
+  const chosen = peers.find((peer) => peer.default)?.account;
+  const copyNeeds = copyNeedsOf(follows, drawn, peers);
+  return {
+    accounts:
+      copyNeeds === undefined
+        ? accounts
+        : accounts.map((account) =>
+            account.isDefault ? { ...account, copyNeeds } : account
+          ),
+    followsDefault: follows.map((member) => followerOf(member, chosen)),
+  };
+};
+
+/**
  * The suites to show, by name, each with its accounts: the default first, then by name. A web
  * suite that is not ready says why its sign-in cannot start now.
  */
@@ -824,9 +904,7 @@ export const signInsOf = (
         (member) => member.declared?.one_copy === true
       );
       if (follows.length > 0) {
-        row.followsDefault = follows.map((member) =>
-          followerOf(member, peers.find((peer) => peer.default)?.account)
-        );
+        Object.assign(row, followingOf(row.accounts, follows, first, peers));
       }
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({

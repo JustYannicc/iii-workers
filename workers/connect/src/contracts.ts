@@ -1885,7 +1885,7 @@ export const listServices = defineFunction({
             on_allow: Schema.optionalKey(
               Schema.Literal(true).annotate({
                 description:
-                  "Its copy is kept only once the person allows it for one account, on the Allow page. Choosing another account for it takes the copy away at once, and each choice needs a new Allow.",
+                  "Its copy is kept only once the person allows it for one account, on the Allow page. Where the copy has one name (one_copy), choosing another account takes it away at once, and each choice needs a new Allow. Copies kept per account stay.",
               })
             ),
             copy_account: Schema.optionalKey(
