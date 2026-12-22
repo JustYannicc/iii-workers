@@ -21,6 +21,12 @@ export const deviceSignInPhrases = {
     "This access portal's address names its own region, and the region given is another. Leave the region empty, or give the one in the address.",
   "device-sign-in.not-started":
     "AWS did not start the sign-in for the access portal and region given. Check both and try again.",
+  "device-sign-in.not-recognised":
+    "AWS answered, but iii does not recognise the sign-in link or answer it sent. This is a fault in iii, not in what you entered.",
+  "device-sign-in.not-reached":
+    "AWS could not be reached in that region. Check the region, or try again in a moment.",
+  "device-sign-in.aws-trouble":
+    "AWS had trouble starting the sign-in. Try again in a moment.",
   "device-sign-in.expired":
     "The code ran out before it was approved at AWS. Start {{service}}'s sign-in again.",
   "device-sign-in.store": "The sign-in could not be saved.",

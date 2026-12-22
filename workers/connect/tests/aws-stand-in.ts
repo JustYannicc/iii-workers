@@ -25,8 +25,12 @@ export interface AwsStandIn {
   readonly portal: string;
   /** What the next poll of CreateToken answers: pending once, approved, declined or expired. */
   answer: "approve" | "decline" | "expired" | "pending";
-  /** The page StartDeviceAuthorization sends the person to, with the code in it. */
+  /** StartDeviceAuthorization's verificationUriComplete: its page, with the code filled in. */
   link: string;
+  /** StartDeviceAuthorization's verificationUri: the same page, as AWS names it without a code. */
+  page: string;
+  /** What StartDeviceAuthorization refuses with, when it does. */
+  refusal: { readonly code: string; readonly status: number } | undefined;
   /** The code StartDeviceAuthorization hands out for the person to confirm. */
   userCode: string;
   intervalSeconds: number;
@@ -246,12 +250,17 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
       });
     } else if (url.pathname === "/device_authorization") {
       stand.startUrls.push(given.startUrl ?? "");
+      if (stand.refusal !== undefined) {
+        const { code, status } = stand.refusal;
+        json(response, status, { error: code });
+        return;
+      }
       json(response, 200, {
         deviceCode: DEVICE_CODE,
         expiresIn: 600,
         interval: stand.intervalSeconds,
         userCode: stand.userCode,
-        verificationUri: new URL("/", stand.link).href,
+        verificationUri: stand.page,
         verificationUriComplete: stand.link,
       });
     } else if (url.pathname === "/token") {
@@ -288,8 +297,10 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     link: "https://device.sso.us-east-1.amazonaws.com/?user_code=WXYZ-1234",
     logouts: [],
     intervalSeconds: 0,
+    page: "https://device.sso.us-east-1.amazonaws.com/",
     polls: 0,
     portal: `${url}/{region}`,
+    refusal: undefined,
     roleAsks: [],
     startUrls: [],
     tokens: [],

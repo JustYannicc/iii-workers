@@ -3,6 +3,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { isRegion } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
+import { deviceLink, isUserCode, refusedLink } from "./aws-link.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
@@ -193,55 +194,6 @@ const failed = (status: number, text: string): Failure => {
 const unreadable = (what: Said) =>
   oauthUnavailable(say("identity-center.unreadable", { what }));
 
-/**
- * The hosts AWS shows its sign-in pages at: its own domains, over https. A dual-stack portal's
- * pages are at <instance>.portal.<region>.app.aws, its device pages at device.sso.<region>.api.aws.
- */
-const AWS_HOSTS = [".amazonaws.com", ".awsapps.com", ".app.aws", ".api.aws"];
-
-/** Whether a link AWS handed back is one of AWS's pages: https, at a host of AWS's own domains. */
-export const isAwsLink = (link: string): boolean => {
-  if (!URL.canParse(link)) {
-    return false;
-  }
-  const { hostname, password, port, protocol, username } = new URL(link);
-  return (
-    protocol === "https:" &&
-    username === "" &&
-    password === "" &&
-    port === "" &&
-    AWS_HOSTS.some((suffix) => hostname.toLowerCase().endsWith(suffix))
-  );
-};
-
-/** A user code as AWS hands one out (WXYZ-1234): letters and digits in dash-joined groups. */
-const USER_CODE = /^[A-Za-z0-9]{1,16}(?:-[A-Za-z0-9]{1,16}){0,3}$/u;
-
-/** The longest user code connect shows. */
-const MOST_USER_CODE = 32;
-
-/** Whether a user code is one connect shows: letters, digits and dashes, at most 32. */
-export const isUserCode = (code: string): boolean =>
-  code.length <= MOST_USER_CODE && USER_CODE.test(code);
-
-/**
- * The page connect sends the person to, built in AWS's form (`https://<host>/?user_code=<code>`)
- * from the host of the verification page AWS named and the user code it handed out. Nothing
- * else of AWS's links (a path, another query, a fragment) is passed on; a host that is not one
- * of AWS's, or a code that is not a user code, gives no link.
- */
-export const deviceLink = (
-  verificationUri: string,
-  userCode: string
-): string | undefined => {
-  if (!(isAwsLink(verificationUri) && isUserCode(userCode))) {
-    return undefined;
-  }
-  const link = new URL(`https://${new URL(verificationUri).hostname}/`);
-  link.searchParams.set("user_code", userCode);
-  return link.href;
-};
-
 /** Connect's Identity Center client; `oidc` says where a region's OIDC API is. */
 export const identityCenterLayer = (
   oidc: (region: string) => string = awsOidc
@@ -429,16 +381,22 @@ export const identityCenterLayer = (
               say("identity-center.what.device-authorization")
             );
           }
-          // The person is sent to this link: built from the host of one of AWS's own pages and the
-          // user code alone, never with the path or query AWS's link carried.
-          if (!isUserCode(device.value.userCode)) {
+          // The person is sent to connect's own link, built from the parts of AWS's it knows.
+          const { userCode, verificationUri, verificationUriComplete } =
+            device.value;
+          if (!isUserCode(userCode)) {
             return yield* oauthUnavailable(say("identity-center.code-not-aws"));
           }
           const link = deviceLink(
-            device.value.verificationUri,
-            device.value.userCode
+            verificationUriComplete === undefined
+              ? [verificationUri]
+              : [verificationUriComplete, verificationUri],
+            userCode
           );
           if (link === undefined) {
+            yield* Effect.logWarning(
+              `AWS's sign-in link refused: ${refusedLink(verificationUri, input.startUrl)}`
+            );
             return yield* oauthUnavailable(say("identity-center.link-not-aws"));
           }
           return {
@@ -451,7 +409,7 @@ export const identityCenterLayer = (
             expiresInSeconds: device.value.expiresIn,
             intervalSeconds: device.value.interval ?? 5,
             link,
-            userCode: device.value.userCode,
+            userCode,
           };
         }),
       });

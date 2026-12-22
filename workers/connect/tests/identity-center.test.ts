@@ -12,7 +12,6 @@ import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
-import { deviceLink, isAwsLink } from "../src/identity-center.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import { narrowedAtTokenWrite, removedAtTokenWrite } from "./account-races.ts";
@@ -95,13 +94,6 @@ const signIn = (aws: Service, account = "work") =>
     const first = yield* signIns.state(id);
     return { first, last: yield* settled(id) };
   });
-
-/** An address with a user in it, as a link that would sign someone in elsewhere carries one. */
-const withUser = (address: string) => {
-  const url = new URL(address);
-  url.username = "someone";
-  return url.href;
-};
 
 test("the aws worker's description is taken, and its header lists may not carry a credential", async () => {
   const stand = await startAwsStandIn();
@@ -201,54 +193,6 @@ test("a device sign-in shows AWS's code, waits for the person, and saves the acc
   assert.ok(Redacted.value(stored.value).includes(CLIENT_SECRET));
 });
 
-test("only a link at one of AWS's own https hosts is shown to the person", () => {
-  for (const link of [
-    "https://device.sso.us-east-1.amazonaws.com/?user_code=WXYZ-1234",
-    "https://d-1234567890.awsapps.com/start/#/device?user_code=WXYZ-1234",
-  ]) {
-    assert.equal(isAwsLink(link), true, link);
-  }
-  for (const link of [
-    "http://device.sso.us-east-1.amazonaws.com/?user_code=WXYZ-1234",
-    "https://device.example.com/?user_code=WXYZ-1234",
-    "https://amazonaws.com.example.com/",
-    "https://notamazonaws.com/",
-    "https://example.com/?next=.amazonaws.com",
-    "https://device.sso.us-east-1.amazonaws.com:8443/",
-    withUser("https://device.sso.us-east-1.amazonaws.com/"),
-    "not an address",
-  ]) {
-    assert.equal(isAwsLink(link), false, link);
-  }
-});
-
-test("the link shown is built from AWS's host and the user code alone, in AWS's form", () => {
-  assert.equal(
-    deviceLink(
-      "https://device.sso.us-east-1.amazonaws.com/evil?x=1#frag",
-      "AAAA-BBBB"
-    ),
-    "https://device.sso.us-east-1.amazonaws.com/?user_code=AAAA-BBBB"
-  );
-  for (const code of [
-    "",
-    "AAAA BBBB",
-    "AAAA-BBBB&next=x",
-    "-AAAA",
-    "A".repeat(33),
-  ]) {
-    assert.equal(
-      deviceLink("https://device.sso.us-east-1.amazonaws.com/", code),
-      undefined,
-      code
-    );
-  }
-  assert.equal(
-    deviceLink("https://device.example.com/", "AAAA-BBBB"),
-    undefined
-  );
-});
-
 test("a link AWS hands back with a path and a query of its own is shown without them", async () => {
   const { aws, run, stand } = await setUp();
   stand.link =
@@ -297,6 +241,7 @@ test("a sign-in whose user code is not one connect shows does not start", async 
 test("a sign-in whose link AWS hands back is not AWS's does not start, and the link is never shown", async () => {
   const { aws, run, stand } = await setUp();
   stand.link = "https://device.example.com/?user_code=WXYZ-1234";
+  stand.page = "https://device.example.com/";
   const exit = await run(
     Effect.gen(function* foreignLink() {
       yield* services.set(aws.id, aws);
