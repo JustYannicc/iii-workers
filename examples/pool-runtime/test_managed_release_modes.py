@@ -12,6 +12,7 @@ from managed.tests.release_linux import check
 import gateway
 import installation
 import inside
+import ports
 import watch_stop
 
 
@@ -47,7 +48,7 @@ class GraceChecked(Exception):
 
 class ReleaseModes(unittest.TestCase):
     def test_installed_releases_reach_each_mode(self):
-        modes = {"--host": [1, 2, 1], "--host-restarts": [1, 2, 1],
+        modes = {"--host-ports": [2], "--host": [1, 2, 1], "--host-restarts": [1, 2, 1],
                  "--host-gateway": [1, 2, 1], "--host-supervised-front": [1, 2, 1], "--grace": [2]}
         for code in (81, 82):
             modes[f"--host-watch-before-{code}"] = [1]
@@ -111,6 +112,7 @@ class ReleaseModes(unittest.TestCase):
         trace = stub(check.trace_checks, "verify")
         stub(check.grace, "writer_process", return_value=nullcontext(Mock()))
         stub(check.grace, "pause")
+        ports_run = stub(ports, "exercise")
         watch = stub(watch_stop, "scenario")
         runtime = stack.enter_context(patch.object(gateway, "runtime"))
         runtime.manager.return_value = nullcontext(("engine", Mock(), stack))
@@ -144,7 +146,11 @@ class ReleaseModes(unittest.TestCase):
         self.assertEqual([call.args[2:] for call in installs.call_args_list],
                          [(approvals[n - 1], n, step) for step, n in enumerate(revisions, 1)])
         self.assertEqual(restart.call_count, int(mode == "--host-restarts"))
-        if mode.startswith("--host-watch-"):
+        if mode == "--host-ports":
+            ports_run.assert_called_once()
+            candidate = ports_run.call_args.args[3]
+            self.assertEqual((candidate.directory, candidate.images), (host / "unpacked-1", images(2)))
+        elif mode.startswith("--host-watch-"):
             watch.assert_called_once()
             revision, = revisions
             self.assertEqual(watch.call_args.args[1:4], (host / "unpacked-1", images(revision), revision))

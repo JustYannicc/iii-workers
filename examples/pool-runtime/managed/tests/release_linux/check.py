@@ -388,7 +388,11 @@ HOST_MODES = {
 def exercise_host(mode, work, host, tasks):
     if mode == "--host-ports":
         import ports
-        ports.exercise(work, host, tasks, supervise, wait_ready, node_trust)
+        ca = work / "ca"
+        node_trust(host, ca)
+        approval = json.loads((work / "approved.json").read_bytes())[1]
+        candidate = install(work, host, approval, 2, 1)
+        ports.exercise(ca, host, tasks, candidate, supervise, wait_ready)
     elif mode == "--grace":
         exercise_grace(work, host, tasks)
     elif mode.startswith("--host-watch-"):

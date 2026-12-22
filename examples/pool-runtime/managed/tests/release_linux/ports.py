@@ -76,18 +76,13 @@ def launch():
             held.communicate(timeout=10)
 
 
-def exercise(work, host, tasks, supervise, wait_ready, node_trust):
+def exercise(ca, host, tasks, first, supervise, wait_ready):
     import database
     import fixtures
     import observe
     import routes
     import sampling
-    from installation import install
 
-    ca = work / "ca"
-    node_trust(host, ca)
-    approval = json.loads((work / "approved.json").read_bytes())[1]
-    first = install(work, host, approval, 2, 1)
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first.images}))
     with database.provision(host, first.directory, ca) as (dsn, _), routes.issuer(host, ca, dsn):
@@ -134,8 +129,11 @@ def exercise(work, host, tasks, supervise, wait_ready, node_trust):
                         if row not in observed and row[0] in ("running", "exited"):
                             print("Supervisor service access", *row)
                             observed.add(row)
+                        if row[0] == "exited":
+                            # The supervisor now removes the project. No more live inspections.
+                            break
                 time.sleep(0.1)
-            assert child.poll() == 1 and ("exited", 105) in observed
+            assert child.wait(timeout=90) == 1 and ("exited", 105) in observed
             assert not observe.containers(project)
             lines = log.read_text().splitlines()
             assert "SCIM reserved" in lines
