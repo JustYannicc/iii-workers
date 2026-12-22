@@ -104,6 +104,8 @@ Administrators can revoke a member's key across teams in the directory. Run `poo
 
 Run `pools admin revoke <uuid>` only after an exact match. Supply the reference alone. Other keys and the member's session remain active. If the outcome is unknown, run `pools admin keys --url <same-origin>` and check the private audit log before any further action. A missing key may have expired or already been revoked.
 
+For key revocation and model changes, only the writer's exact `503 {"error":"managed_unavailable"}` reply confirms refusal on HTTP 503. Treat a generic 503 as unconfirmed and check the result before trying again.
+
 ### Change model policy
 
 Run `pools admin models` to read the policy revision and the enabled state of each provider and model visible to you. Use those exact names and the revision you reviewed. Quote each name for your shell. For names starting with a dash, put `--revision <n> --` before the two names.

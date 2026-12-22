@@ -94,11 +94,11 @@ it("refuses ambiguous targets and redirected listings before sending anything", 
 });
 
 it.each([
-  { status: 401, message: "fresh" },
-  { status: 403, message: "denied" },
-  { status: 404, message: "not found" },
-  { status: 429, message: "Rate limited" },
-  { status: 503, message: "unavailable" },
+  { status: 401, message: "unconfirmed" },
+  { status: 403, message: "unconfirmed" },
+  { status: 404, message: "unconfirmed" },
+  { status: 429, message: "unconfirmed" },
+  { status: 503, message: "unconfirmed" },
   { status: 502, message: "unconfirmed" },
   { status: 200, message: "unconfirmed" },
   { status: 202, message: "unconfirmed" },
@@ -120,6 +120,22 @@ it.each([
     expect(f.requests).toHaveLength(1);
     expect(f.notes).toEqual([]);
     expect(f.output).toEqual([]);
+  }
+);
+
+it.each([
+  [401, "access_denied", "fresh"],
+  [403, "access_denied", "denied"],
+  [404, "key_missing", "not found"],
+  [429, "rate_limited", "Rate limited"],
+] as const)(
+  "reports an exact key refusal on HTTP %i",
+  async (status, error, message) => {
+    const f = fixture();
+    await f.signed();
+    f.replies.push(Response.json({ error }, { status }));
+    await expect(run(f.rt, revoke)).rejects.toThrow(message);
+    expect(f.requests).toHaveLength(1);
   }
 );
 

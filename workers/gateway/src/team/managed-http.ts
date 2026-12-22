@@ -17,6 +17,7 @@ import {
   send,
   sendData,
   unavailable,
+  unknown,
 } from "./managed-framing.ts";
 import type { Answer, Row } from "./managed-framing.ts";
 import {
@@ -83,6 +84,12 @@ type Serve = (
   row: Row | undefined
 ) => Promise<Outcome>;
 
+const reads = new Set([
+  "/access/v1/keys/list",
+  "/pool/v1/models/policy",
+  "/pool/v1/sign-in/status",
+]);
+
 // Writes the outcome, never a thrown error's message, and records it.
 const handler =
   (options: ManagedRoutesOptions, now: () => number, serve: Serve) =>
@@ -98,7 +105,11 @@ const handler =
     try {
       outcome = await serve(req, res, row);
     } catch {
-      outcome = { answer: unavailable, phase: "unavailable" };
+      // A thrown handler can lose the result after a write.
+      outcome =
+        row && !reads.has(row.path)
+          ? { answer: unknown, phase: "unknown" }
+          : { answer: unavailable, phase: "unavailable" };
     }
     if ("data" in outcome) {
       sendData(res, 200, outcome.data);

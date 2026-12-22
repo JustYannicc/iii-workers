@@ -77,9 +77,11 @@ const read = async (reply: IncomingMessage, probe: boolean) => {
   if (!reply.complete) {
     throw unavailable();
   }
-  const body = new TextDecoder("utf-8", { fatal: true }).decode(
-    Buffer.concat(chunks)
-  );
+  // Preserve a leading byte order mark in error replies for exact matching.
+  const body = new TextDecoder("utf-8", {
+    fatal: true,
+    ignoreBOM: status >= 400,
+  }).decode(Buffer.concat(chunks));
   return { body, status };
 };
 

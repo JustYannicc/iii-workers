@@ -226,7 +226,9 @@ const answer = (
     json !== undefined &&
     Buffer.byteLength(json) > privateReplyLimit
   ) {
-    throw new DeniedError(503);
+    // The handler has already acted. An administrator start can leave a
+    // pending sign-in even when its authorization URL cannot be returned.
+    throw new DeniedError(500, "outcome_unknown");
   }
   res.setHeader("cache-control", "no-store");
   res.setHeader(
@@ -240,6 +242,13 @@ const answer = (
   res.end(json);
 };
 
+const unexpectedReply = (req: IncomingMessage, directory: boolean) =>
+  !directory &&
+  req.method === "POST" &&
+  req.url?.startsWith("/access/v1/") === true
+    ? new DeniedError(500, "outcome_unknown")
+    : new DeniedError(503, "unavailable");
+
 const dispatch = async (
   req: IncomingMessage,
   res: ServerResponse,
@@ -250,9 +259,7 @@ const dispatch = async (
     answer(res, directory, await handle(req));
   } catch (error) {
     const { status, code } =
-      error instanceof DeniedError
-        ? error
-        : new DeniedError(503, "unavailable");
+      error instanceof DeniedError ? error : unexpectedReply(req, directory);
     const body = {
       schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
       status: String(status),

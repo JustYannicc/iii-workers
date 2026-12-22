@@ -70,12 +70,12 @@ it.each([
     error: "invalid_request",
     message: "Invalid administrator request",
   },
-  { status: 404, error: "not_found", message: "route unavailable" },
+  { status: 404, error: "not_found", message: "unconfirmed" },
   { status: 502, error: "outcome_unknown", message: "unconfirmed" },
   {
     status: 503,
     error: "managed_unavailable",
-    message: "Policy change was not applied. Check pools admin models",
+    message: "Policy change was not applied",
   },
   { status: 200, error: "bad reply", message: "unconfirmed" },
 ])(
@@ -84,7 +84,7 @@ it.each([
     const f = adminFixture();
     await f.signed();
     f.replies.push(
-      Response.json({ error, detail: f.session }, { status }),
+      Response.json({ error }, { status }),
       Response.json({ revision: 18 })
     );
     const result = run(f.rt, set);
@@ -96,6 +96,20 @@ it.each([
     expect(f.adminRequests.at(-1)?.url).toBe(
       "https://example.com/access/v1/logout"
     );
+  }
+);
+
+it.each([409, 503])(
+  "withholds a refusal with extra fields on HTTP %i",
+  async (status) => {
+    const f = adminFixture();
+    await f.signed();
+    const error = status === 409 ? "conflict" : "managed_unavailable";
+    f.replies.push(Response.json({ error, detail: f.session }, { status }));
+    const result = run(f.rt, set);
+    await expect(result).rejects.toThrow("unconfirmed");
+    await expect(result).rejects.not.toThrow(f.session);
+    expect(f.requests).toHaveLength(1);
   }
 );
 
