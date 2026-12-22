@@ -28,7 +28,7 @@ const CHECKER = "client-auth";
 
 const ENGINE_SCOPE = "connect.engine-clients";
 const clients = collection(ENGINE_SCOPE, KeptEngineClient);
-/** The MCP door's clients that may use everything: a new engine client takes none of their ids. */
+/** The MCP door's clients without a list: a new engine client takes none of their ids. */
 const doorClients = collection(DOOR_SCOPES.all, KeptMcpClient);
 
 /** A scope's values as stored, before any decoding, so a record that fails its schema is still seen. */
