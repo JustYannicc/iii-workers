@@ -10,16 +10,13 @@ from managed.front_control import handshake_end
 from managed.front_history import History
 from managed.front_peer import require
 from managed.front_retire import FINAL_END, retire
+from managed.front_work import Operations, Withdrawn
 
 
 @dataclass(frozen=True)
 class Member:
     ident: str
     started: bool
-
-
-class Withdrawn(Exception):
-    pass
 
 
 class Front:
@@ -89,62 +86,74 @@ class Front:
         self.worker.join(max(0, self.withdrawn + FINAL_END - time.monotonic()))
         require(not self.worker.is_alive() and self.released)
 
-    def _active(self, deadline):
+    def active(self, deadline):
         if self.withdrawn is not None or self.stopping.is_set():
             raise Withdrawn
         if time.monotonic() >= deadline:
             raise TimeoutError
         require(not self.history.failed)
 
-    def _record(self, phase, reason=None, *, durable=False):
-        future = self.publications.submit(self.history.record, phase, reason)
+    def _record(self, phase, reason=None, *, durable=False, observed=None):
+        now = time.monotonic()
+        if observed is None:
+            observed = now
+        wall = time.time_ns() // 1_000_000 - int((now - observed) * 1000)
+        epoch = self.epoch
+
+        def publish():
+            if phase == "serving" and (not self.available or not self._permitted(epoch)):
+                return
+            self.history.record(phase, reason, observed=observed, wall=wall)
+        future = self.publications.submit(publish)
         if durable:
             future.result(timeout=max(0, self.startup - time.monotonic()))
 
     def _create(self, role):
+        self.active(self.startup)
         self._record(role + "_create", durable=True)
-        self._active(self.startup)
+        self.active(self.startup)
         self.uncertain = True
-        ident = self.ops.create(role, self.launch, self.startup)
+        ident = self.ops.create(role, self.launch, min(time.monotonic() + 5, self.startup))
         require(re.fullmatch("[0-9a-f]{64}", ident)
                 and ident not in {item.ident for item in self.members.values()})
         created = Member(ident, False)
-        require(self.ops.inspect({**self.members, role: created}, self.startup) is True)
+        require(self.ops.inspect({**self.members, role: created}, min(time.monotonic() + 2, self.startup)) is True)
         self.members[role] = created
         self.uncertain = False
-        self._active(self.startup)
+        self.active(self.startup)
         self._record(role + "_start", durable=True)
-        self._active(self.startup)
+        self.active(self.startup)
         started = time.monotonic()
         self.uncertain = True
         self.members[role] = Member(ident, True)
-        self.ops.start(role, ident, self.startup)
+        self.work.read(self.ops.start, role, ident, self.startup, starting=True)
         self.uncertain = False
-        self._active(self.startup)
-        require(self.ops.inspect(self.members.copy(), self.startup) is True)
+        self.active(self.startup)
+        require(self.work.read(self.ops.inspect, self.members.copy(), self.startup) is True)
         return started
 
     def _connect(self):
-        self._active(self.startup)
+        self.active(self.startup)
         self._record("core_ready")
-        require(self.ops.inspect({}, self.startup) is True)
+        require(self.work.read(self.ops.inspect, {}, self.startup) is True)
         self._create("settings")
         self._record("settings_read")
         end = min(self.startup, time.monotonic() + 60)
-        self._active(end)
-        require(self.ops.settings(self.members["settings"].ident, end) is True)
-        self._active(end)
+        self.active(end)
+        require(self.work.read(self.ops.settings, self.members["settings"].ident, end) is True)
+        self.active(end)
         started = self._create("gateway")
         end = handshake_end(started, self.startup)
-        self._active(end)
+        self.active(end)
         self._record("hello")
-        self.channel = self.ops.connect(self.members["gateway"].ident, self.launch, end)
+        self.channel = self.work.read(self.ops.connect, self.members["gateway"].ident, self.launch, end,
+                                      connecting=True)
         self.reason = "control_lost"
         while self.channel.poll() != "ready":
-            self._active(end)
+            self.active(end)
             self.wake.wait(0.01)
             self.wake.clear()
-        self._active(end)
+        self.active(end)
         self._record("checking")
 
     def _permitted(self, epoch):
@@ -172,7 +181,7 @@ class Front:
         else:
             self._record("paused")
 
-    def _serve(self, probes):
+    def _serve(self):
         channel = self.channel
         pending = None
         next_check = self.began
@@ -180,7 +189,7 @@ class Front:
         previous = "ready"
         while True:
             self.wake.clear()
-            self._active(self.startup if first else float("inf"))
+            self.active(self.startup if first else float("inf"))
             self.reason = "control_lost"
             self._veto()
             phase = channel.poll()
@@ -193,13 +202,13 @@ class Front:
             self.reason = "evidence_lost"
             if pending is not None:
                 future, epoch, checked_phase, deadline = pending
-                self._active(deadline)
+                self.active(deadline)
                 if future.done():
                     pending = None
                     if self.epoch == epoch and phase == checked_phase:
                         require(future.result() is True)
                         require(self.ops.current(self.launch) is True)
-                        self._active(deadline)
+                        self.active(deadline)
                         if phase == "permitted":
                             with self.mutex:
                                 if self._permitted(epoch):
@@ -211,7 +220,7 @@ class Front:
                             self.reason = "control_lost"
                             verb = "OPEN" if phase == "ready" else "RESUME"
                             if channel.send(verb, time.monotonic(), permitted=lambda: self._grant(epoch, deadline),
-                                            guard=self.mutex):
+                                            guard=self.mutex, inspect=self.work.inspect):
                                 self._record("opening" if verb == "OPEN" else "resuming")
                         next_check = time.monotonic() + 5
                     else:
@@ -222,17 +231,17 @@ class Front:
                 deadline = time.monotonic() + 2
                 if first:
                     deadline = min(deadline, self.startup)
-                future = probes.submit(self.ops.probe, self.members.copy(), self.launch,
+                future = self.work.begin(self.ops.probe, self.members.copy(), self.launch,
                                        channel.phase == "permitted", deadline)
                 pending = future, epoch, channel.phase, deadline
             self.wake.wait(0.01)
 
     def _run(self):
-        with ThreadPoolExecutor(max_workers=1) as self.publications, ThreadPoolExecutor(max_workers=1) as probes:
+        with ThreadPoolExecutor(max_workers=1) as self.publications, Operations(self) as self.work:
             failure = None
             try:
                 self._connect()
-                self._serve(probes)
+                self._serve()
             except Withdrawn:
                 pass
             except TimeoutError:
@@ -243,7 +252,7 @@ class Front:
                 self.withdraw()
                 self._record("withdrawing", failure)
                 self.released = retire(self.ops, self.members, self.channel, self.withdrawn,
-                                       self._record, uncertain=self.uncertain)
+                                       self._record, uncertain=self.uncertain, quiesce=self.work.quiesce)
         if self.history.failed:
             self.released = False
             print("Front history unavailable. Verify shutdown before reuse.", file=sys.stderr, flush=True)

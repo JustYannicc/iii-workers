@@ -33,10 +33,11 @@ def stop_gateway(ops, ident, deadline, history):
     history("gateway_exit", "gateway_killed" if forced.is_set() else None)
 
 
-def fence(channel):
+def fence(channel, record):
     try:
         while channel.poll() != "closed":
             time.sleep(0.01)
+        record("fenced", observed=channel.received_at)
         return True
     except Exception:
         return False
@@ -44,7 +45,7 @@ def fence(channel):
         channel.disconnect()
 
 
-def retire(ops, members, channel, decided, record, *, uncertain=False):
+def retire(ops, members, channel, decided, record, *, uncertain=False, quiesce=None):
     """Return true only after independent exit, removal and detachment evidence."""
     gateway = members.get("gateway")
     settings = members.get("settings")
@@ -59,7 +60,7 @@ def retire(ops, members, channel, decided, record, *, uncertain=False):
             if channel:
                 try:
                     channel.send("CLOSE", decided)
-                    closing = closer.submit(fence, channel)
+                    closing = closer.submit(fence, channel, record)
                 except Exception:
                     channel.disconnect()
             try:
@@ -68,10 +69,10 @@ def retire(ops, members, channel, decided, record, *, uncertain=False):
             finally:
                 if channel:
                     confirmed = closing is not None and closing.result()
-                    if confirmed:
-                        record("fenced")
-                    else:
+                    if not confirmed:
                         record("withdrawing", "fence_unconfirmed")
+        if quiesce:
+            require(quiesce(deadline) is True)
         if gateway:
             require(ops.remove("gateway", gateway.ident, deadline) is True)
             require(ops.detached(gateway.ident, deadline) is True and time.monotonic() < deadline)

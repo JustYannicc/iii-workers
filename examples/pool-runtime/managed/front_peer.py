@@ -132,11 +132,21 @@ class Peer:
             self.verify(deadline)
             self.descriptors = stack.pop_all()
 
-    def verify(self, deadline):
+    def verify(self, deadline, *, inspect=None):
         self.check()
-        require(self.gateway.inspect(self.docker, self.listener.path, deadline) == self.parent)
+        args = self.docker, self.listener.path, deadline
+        if inspect is None:
+            observed = self.gateway.inspect(*args)
+        else:
+            # Only the Docker read leaves the control thread. Never share
+            # the stream or its descriptors with a pending verification.
+            observed = inspect(self.gateway.inspect, *args)
+            if observed is None:
+                return False
+        require(observed == self.parent)
         self.check()
         require(time.monotonic() < deadline)
+        return True
 
     def check(self):
         alive(self.node_fd)

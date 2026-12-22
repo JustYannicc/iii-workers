@@ -169,12 +169,43 @@ class Lifecycle(unittest.TestCase):
         ops = Operations(self)
         def interrupt(name):
             if name == "probe":
-                ops.front.channel.peer.verify.side_effect = lambda deadline: ops.front.withdraw()
+                ops.front.channel.peer.verify.side_effect = lambda deadline, **kwargs: ops.front.withdraw()
         ops.on_event = interrupt
         ops.front.start()
         ops.command(b"CLOSE 1\n")
         ops.front.join()
         self.assertFalse(ops.front.available)
+
+    def test_close_and_term_precede_quiescence_but_removal_waits(self):
+        for delay in ("inspection", "probe"):
+            with self.subTest(delay=delay):
+                ops = Operations(self)
+                busy, release, term = Event(), Event(), Event()
+                self.addCleanup(release.set)
+                def block(deadline):
+                    busy.set()
+                    if not release.wait(4):
+                        raise TimeoutError
+                    return 42
+                def verify(deadline, *, inspect):
+                    return inspect(block, deadline) is not None
+                def observe(name):
+                    if name == "probe" and delay == "inspection":
+                        ops.front.channel.peer.verify.side_effect = verify
+                    if name == "probe" and delay == "probe":
+                        block(None)
+                    if name == "TERM":
+                        term.set()
+                ops.on_event = observe
+                ops.front.start()
+                self.assertTrue(busy.wait(4))
+                ops.front.withdraw()
+                ops.command(b"CLOSE 1\n")
+                self.assertTrue(term.wait(1))
+                self.assertNotIn("remove gateway", ops.events)
+                release.set()
+                ops.front.join()
+                self.assertIn("remove gateway", ops.events)
 
     def test_failed_store_retires_only_settings_and_never_retries(self):
         ops = Operations(self)
