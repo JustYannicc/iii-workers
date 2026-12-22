@@ -155,7 +155,7 @@ export const status = defineFunction({
     fresh: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Look the vault up again now, past the answers kept for a few minutes: one 1Password request, at most once every 30 seconds; a fresh call within that gets the last fresh answer. A rate limit takes precedence. Defaults to false.",
+          "Look the vault up again now, past the answers kept for a few minutes: one 1Password request, at most once every 30 seconds as a service account, where a fresh call within that gets the last fresh answer, and every time through a Connect server. A rate limit takes precedence. Defaults to false.",
       })
     ),
   }),

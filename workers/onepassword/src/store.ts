@@ -70,6 +70,8 @@ export interface Port {
     readonly itemId: string;
     readonly vaultId: string;
   }) => Promise<void>;
+  /** Starts removing a new item nobody was told of. It settles once begun, and never rejects. */
+  readonly discard?: (vaultId: string, itemId: string) => Promise<void>;
   readonly read: (vaultId: string, itemId: string) => Promise<StoredItem>;
   readonly remove: (vaultId: string, itemId: string) => Promise<void>;
 }
@@ -89,6 +91,8 @@ export interface ItemStore {
   ) => Effect.Effect<readonly Overview[], StoreFailed>;
   readonly vaults: Effect.Effect<readonly Vault[], StoreFailed>;
   readonly create: (item: {
+    /** When the caller asked, so what it waited for before this counts too. Else now. */
+    readonly askedAt?: number;
     readonly vaultId: string;
     readonly title: string;
     readonly tags: readonly string[];
@@ -299,22 +303,33 @@ export const storeOver = (
       );
     });
   return {
-    create: ({ value, ...item }) =>
-      Effect.gen(function* createItem() {
-        const askedAt = yield* Clock.currentTimeMillis;
-        const { itemId, shown } = yield* use("write", async (each) => {
-          const made = await each.create(
-            { ...item, value: Redacted.value(value) },
-            askedAt
-          );
-          // Started here, where an interruption of the caller cannot come between the two.
-          const seen = failureOf(
-            each.shown?.({ askedAt, itemId: made, vaultId: item.vaultId })
-          );
-          return { itemId: made, shown: seen };
+    create: ({ askedAt: asked, value, ...item }) =>
+      Effect.suspend(() => {
+        // Set once an item is there. Whoever asked is told of it, or it is discarded.
+        let drop: (() => Promise<void>) | undefined;
+        const discard = Effect.promise(async () => {
+          await drop?.();
         });
-        const failure = yield* Effect.promise(async () => await shown);
-        return failure === undefined ? itemId : yield* failure;
+        return Effect.gen(function* createItem() {
+          const askedAt = asked ?? (yield* Clock.currentTimeMillis);
+          const { itemId, shown } = yield* use("write", async (each) => {
+            const made = await each.create(
+              { ...item, value: Redacted.value(value) },
+              askedAt
+            );
+            drop = async () => {
+              await each.discard?.(item.vaultId, made);
+            };
+            return {
+              itemId: made,
+              shown: failureOf(
+                each.shown?.({ askedAt, itemId: made, vaultId: item.vaultId })
+              ),
+            };
+          });
+          const failure = yield* Effect.promise(async () => await shown);
+          return failure === undefined ? itemId : yield* failure;
+        }).pipe(Effect.onError(() => discard));
       }),
     items: (vaultId) => use("read", async (each) => await each.items(vaultId)),
     read: (vaultId, itemId) =>

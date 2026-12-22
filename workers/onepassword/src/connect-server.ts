@@ -23,9 +23,8 @@ export interface Times {
   /** A read, a listing or a delete, its repeats included. */
   readonly answer: number;
   /**
-   * A create, from when it was asked for until its item reads back, its wait behind other writes
-   * included. With a vault lookup before it (`answer`) it ends inside the 8 seconds the secrets
-   * worker waits by default.
+   * A create, from when the secrets worker asked for it until its item reads back, the vault
+   * lookup and every wait included: well inside the 8 seconds that worker waits by default.
    */
   readonly create: number;
   /** What must be left of `create` for one to be sent: less, and it could end unclear. */
@@ -143,7 +142,7 @@ const cleanUpEvent = asUnit("onepassword::secrets::put#clean-up", {
   secret: { op: "clean-up" },
 });
 const leftBehind = Effect.logWarning(
-  "an item was made but its create was refused, and it could not be confirmed as removed: onepassword::items lists it if it is still there"
+  "an item was made but its create was refused or cut short, and it could not be confirmed as removed: onepassword::items lists it if it is still there"
 );
 
 const operationsOn = (server: Server, token: string) => {
@@ -248,7 +247,7 @@ const operationsOn = (server: Server, token: string) => {
       Effect.andThen(remember(itemId, "removed"))
     );
 
-  /** Removes an item whose create was refused, until the server says it is gone. */
+  /** Removes an item whose create was refused or cut short, until the server says it is gone. */
   const cleanUp = (vaultId: string, itemId: string) =>
     removeOnce(vaultId, itemId).pipe(
       Effect.retry({
@@ -290,12 +289,6 @@ const operationsOn = (server: Server, token: string) => {
   ) => Effect.Effect<void, StoreFailed> = ({ askedAt, itemId, vaultId }) =>
     leftOf(askedAt).pipe(
       Effect.flatMap((within) => readsBack(vaultId, itemId, within)),
-      Effect.tapError(() =>
-        server.inBackground(
-          cleanUp(vaultId, itemId),
-          leftBehind.pipe(cleanUpEvent)
-        )
-      ),
       Effect.asVoid
     );
 
@@ -379,6 +372,11 @@ const operationsOn = (server: Server, token: string) => {
 
   return {
     create,
+    discard: (vaultId: string, itemId: string) =>
+      server.inBackground(
+        cleanUp(vaultId, itemId),
+        leftBehind.pipe(cleanUpEvent)
+      ),
     items,
     read: (vaultId: string, itemId: string) =>
       forItem(
@@ -449,6 +447,9 @@ export const connectServerStore = (host: string, times: Times = TIMES) =>
       const on = operationsOn(server, token);
       return await Promise.resolve({
         create: async (...asked) => await run(on.create(...asked)),
+        discard: async (vaultId, itemId) => {
+          await run(on.discard(vaultId, itemId));
+        },
         items: async (vaultId) => await run(on.items(vaultId)),
         read: async (vaultId, itemId) => await run(on.read(vaultId, itemId)),
         remove: async (vaultId, itemId) => {

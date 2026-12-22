@@ -62,6 +62,17 @@ const started = async (options?: { readonly behind?: number }) => {
   return server;
 };
 
+/** The wall clock alone in this test's hands: how to let time pass. */
+const passingTime = () => {
+  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return (ms: number) => {
+    vi.setSystemTime(Date.now() + ms);
+  };
+};
+
 const env = (values: Readonly<Record<string, string>>) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: values }));
 
@@ -345,6 +356,113 @@ test("an item still waited for when the worker stops is said as well", async () 
   saysLeft(event);
 });
 
+test("an item whose caller is cut off is discarded, and said when the worker stops before that is done", async () => {
+  const server = await started({ behind: 1_000_000 });
+  const said = cleanUp();
+  const waiting = Promise.withResolvers<undefined>();
+  server.state.instead = ({ method }) => {
+    if (method === "GET") {
+      waiting.resolve(undefined);
+    }
+  };
+  const event = await Effect.runPromise(
+    Effect.gen(function* cutOff() {
+      const scope = yield* Scope.make();
+      const store = yield* connectServerStore(server.host, QUICK).pipe(
+        Scope.provide(scope)
+      );
+      const creating = yield* Effect.forkChild(
+        store.create(secret("NAME_CANARY"))
+      );
+      yield* Effect.promise(async () => {
+        await waiting.promise;
+      });
+      // As a worker stops: its calls first, then what they ran on, then the process.
+      yield* Fiber.interrupt(creating);
+      yield* Scope.close(scope, Exit.void);
+      return yield* said.ended;
+    }).pipe(
+      Effect.provide(Layer.merge(env({ OP_CONNECT_TOKEN: TOKEN }), said.layer))
+    )
+  );
+  saysLeft(event);
+});
+
+test("an item whose caller is cut off is removed though it reads back", async () => {
+  const server = await started({ behind: 1_000_000 });
+  const said = cleanUp();
+  const waiting = Promise.withResolvers<undefined>();
+  server.state.instead = ({ method }) => {
+    if (method === "GET") {
+      waiting.resolve(undefined);
+    }
+  };
+  const event = ok(
+    await using(
+      server.host,
+      (store) =>
+        Effect.gen(function* cutOffThenShown() {
+          const creating = yield* Effect.forkChild(store.create(secret("A")));
+          yield* Effect.promise(async () => {
+            await waiting.promise;
+          });
+          yield* Fiber.interrupt(creating);
+          for (const item of server.items.values()) {
+            item.behind = 0;
+          }
+          return yield* said.ended;
+        }),
+      { log: said.layer }
+    )
+  );
+  assert.equal(event.outcome, "success");
+  assert.ok([...server.items.values()].every(({ deleted }) => deleted));
+});
+
+test("an item gets only what its create left of the time to read back", async () => {
+  const server = await started({ behind: 1_000_000 });
+  const passes = passingTime();
+  server.state.instead = ({ method }) => {
+    if (method === "POST") {
+      passes(TIMES.create);
+    }
+  };
+  const result = await using(server.host, (store) => store.create(secret("A")));
+  assert.equal(kindOf(result), "not_synced");
+  assert.ok(server.arrived.filter(({ method }) => method === "GET").length < 2);
+});
+
+test.each([
+  [401, "auth"],
+  [403, "permission"],
+] as const)(
+  "a read back refused with %i is not asked again, and the item is removed",
+  async (code, kind) => {
+    const server = await started();
+    const said = cleanUp();
+    server.state.instead = ({ method }) =>
+      method === "GET" ? { status: code } : undefined;
+    const { event, refused } = ok(
+      await using(
+        server.host,
+        (store) =>
+          Effect.all({
+            refused: Effect.result(store.create(secret("A"))),
+            // oxlint-disable-next-line sort-keys -- in the order they happen
+            event: said.ended,
+          }),
+        { log: said.layer }
+      )
+    );
+    assert.equal(kindOf(refused), kind);
+    assert.equal(event.outcome, "success");
+    assert.deepEqual(
+      server.arrived.map(({ method }) => method),
+      ["POST", "GET", "DELETE"]
+    );
+  }
+);
+
 test("a create does not wait for the one before it to read back", async () => {
   const server = await started({ behind: 1_000_000 });
   let posts = 0;
@@ -393,8 +511,21 @@ test("a create whose turn comes too late is not sent, so it leaves nothing", asy
   assert.equal(server.arrived.length, 1);
 });
 
-test("a vault lookup and a create end inside the 8 seconds the secrets worker waits", () => {
-  assert.ok(TIMES.answer + TIMES.create < 8000);
+test("a put whose vault lookup took too long is not sent", async () => {
+  const server = await started();
+  const passes = passingTime();
+  server.state.instead = ({ path: asked }) => {
+    if (asked === "/v1/vaults") {
+      passes(TIMES.create - TIMES.least + 1);
+    }
+  };
+  const { answer } = await worker(
+    { OP_CONNECT_HOST: server.host, OP_CONNECT_TOKEN: TOKEN },
+    call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE })
+  );
+  assert.ok("error" in answer);
+  assert.equal(answer.error.code, "ONEPASSWORD_UNAVAILABLE");
+  assert.equal(server.items.size, 0);
 });
 
 const ON_ONE_ITEM = [
@@ -413,6 +544,21 @@ test("something else at the address, answering 404 to everything, never makes an
       // oxlint-disable-next-line no-await-in-loop -- one at a time, so each is its own reading
       kindOf(await using(server.host, operation)),
       "connect_server_unreachable"
+    );
+  }
+});
+
+test("an item missing from a vault the server does not show is not gone", async () => {
+  const server = await started();
+  server.state.instead = ({ path: asked }) =>
+    asked === "/v1/vaults"
+      ? { body: '[{"id":"another","name":"Other"}]', status: 200 }
+      : undefined;
+  for (const operation of ON_ONE_ITEM) {
+    assert.equal(
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, so each is its own reading
+      kindOf(await using(server.host, operation)),
+      "permission"
     );
   }
 });
@@ -709,12 +855,9 @@ test.each([
 
 test("a plain status sees the server stop, and come back, once its 15 seconds are over", async () => {
   const server = await started();
-  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
+  const passes = passingTime();
   const later = Effect.gen(function* statusLater() {
-    vi.setSystemTime(Date.now() + 16_000);
+    passes(16_000);
     return (yield* call(status, {})).reason;
   });
   const { answer } = await worker(
@@ -725,6 +868,22 @@ test("a plain status sees the server stop, and come back, once its 15 seconds ar
       const down = yield* later;
       server.state.instead = () => {};
       return [before, down, yield* later];
+    })
+  );
+  assert.deepEqual(answer, ["ok", "connect_server_unreachable", "ok"]);
+});
+
+test("a fresh status sees the server stop, and come back, at once", async () => {
+  const server = await started();
+  const { answer } = await worker(
+    { OP_CONNECT_HOST: server.host, OP_CONNECT_TOKEN: TOKEN },
+    Effect.gen(function* stopAndReturn() {
+      const before = yield* call(status, { fresh: true });
+      server.state.instead = () => ({ status: 503 });
+      const down = yield* call(status, { fresh: true });
+      server.state.instead = () => {};
+      const back = yield* call(status, { fresh: true });
+      return [before.reason, down.reason, back.reason];
     })
   );
   assert.deepEqual(answer, ["ok", "connect_server_unreachable", "ok"]);
