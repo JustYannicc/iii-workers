@@ -5,6 +5,14 @@ import { Effect } from "effect";
 import { NotAllowed, SiteUnavailable, TooFast } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 
+/** A direct API check can run only on the app's origin. Page checks can follow a shared sign-in. */
+export const apiSignIn = (site: Site) =>
+  "endpoint" in site.signed_in &&
+  site.signed_in.redirects === undefined &&
+  !site.pages.includes(site.signed_in.endpoint)
+    ? site.signed_in
+    : undefined;
+
 // ── Paths ────────────────────────────────────────────────────────────────────────────────────
 
 /** Whether a path (query aside) matches a pattern: `*` is one segment, a final `**` anything below. */

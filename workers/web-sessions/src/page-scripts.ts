@@ -1,6 +1,6 @@
 // The JavaScript web-sessions runs in a page through browser::execute. Every script is a fixed
 // body with its arguments passed as one JSON literal, so nothing a caller gives becomes code.
-import type { FetchOptions } from "./browser.ts";
+import type { CheckStorage, FetchOptions } from "./browser.ts";
 import type { Field, Target } from "./contracts.ts";
 
 const withArgs = (args: unknown, body: string): string =>
@@ -151,9 +151,59 @@ if (args.kind === "bytes") {
 }
 return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after"), content_type: r.headers.get("content-type"), challenged: r.headers.get("cf-mitigated") === "challenge", too_large, not_json, redirected: r.redirected, final_url: r.url, headers: Object.fromEntries(args.want.map((h) => [h, r.headers.get(h)]).filter(([, v]) => v !== null)) };`;
 
+/** A check and its retry must agree on when a stored header is ready. */
+const STORED_VALUE = `const storedValue = (auth) => {
+  const store = auth.area === "session" ? sessionStorage : localStorage;
+  let value = store.getItem(auth.storage);
+  if (auth.field !== undefined) {
+    try { value = JSON.parse(value); } catch { return ""; }
+    for (const key of auth.field.split(".")) {
+      value = value !== null && typeof value === "object" ? value[key] : undefined;
+    }
+  }
+  return typeof value === "string" ? value : "";
+};`;
+
+export const hasCheckStorage = (keys: CheckStorage) =>
+  withArgs(
+    { keys },
+    `${STORED_VALUE}
+return args.keys.every(k => k.origin === location.origin && storedValue(k) !== "");`
+  );
+
+// Hash the values actually sent, never a later read of the same keys.
+const CHECK_DIGEST = `const digest = async (values) => {
+  const bytes = new TextEncoder().encode(JSON.stringify(values));
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+};`;
+
+export const removeCheckStorage = (keys: CheckStorage, refused?: string) =>
+  withArgs(
+    { keys, refused },
+    `${STORED_VALUE}
+${CHECK_DIGEST}
+if (args.keys.some(k => k.origin !== location.origin)) return false;
+if (args.refused !== undefined) {
+  const current = args.keys.map(storedValue);
+  // An empty key is no replacement: the app dropped the refused value without leaving.
+  if (current.every(v => v !== "") && await digest(current) !== args.refused) return "changed";
+  // A script may have replaced a value during the asynchronous digest.
+  if (args.keys.some((k, i) => storedValue(k) !== current[i])) return "changed";
+}
+for (const k of args.keys) {
+  const store = k.area === "session" ? sessionStorage : localStorage;
+  store.removeItem(k.storage);
+}
+return true;`
+  );
+
 // The same call for a signed-in check whose API takes a header the page keeps in its storage: the
 // page reads the value and adds the header to this one request, and no answer body leaves the page.
-const CHECK_SCRIPT = `const target = new URL(args.url, location.href).origin;
+const CHECK_SCRIPT = `${STORED_VALUE}
+${CHECK_DIGEST}
+const sent = [];
+const target = new URL(args.url, location.href).origin;
 if (target !== location.origin && !args.allowed.includes(target)) return { status: 0, body: "cross-origin" };
 // Redirects are not followed: a header the site's description derives must never reach a host a
 // redirect names, and a redirect from a credentialed call is the site sending it to sign in.
@@ -164,51 +214,18 @@ try {
   if (args.checkAuth && target === location.origin) {
     for (const auth of args.checkAuth) {
       if (auth.origin !== target) continue;
-      const store = auth.area === "session" ? sessionStorage : localStorage;
-      let value = store.getItem(auth.storage);
-      if (auth.field !== undefined) {
-        try { value = JSON.parse(value); } catch { continue; }
-        for (const key of auth.field.split(".")) {
-          value = value !== null && typeof value === "object" ? value[key] : undefined;
-        }
-      }
-      if (typeof value === "string" && value !== "") init.headers[auth.header] = (auth.prefix ?? "") + value;
+      const value = storedValue(auth);
+      sent.push(value);
+      if (value !== "") init.headers[auth.header] = (auth.prefix ?? "") + value;
     }
   }
   r = await fetch(args.url, init);
 } catch { return { status: 0, body: "the call did not go through" }; }
-if (r.type === "opaqueredirect") return { status: 302, body: null, redirected: true, opaque: true };
 // Even an answer that echoes the header stays in the page.
-if (args.checkAuth) return { status: r.status, body: null, redirected: r.redirected };
-let parsed = null;
-let too_large = false;
-let not_json = false;
-if (args.kind === "bytes") {
-  const reader = r.body.getReader();
-  const parts = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > args.limit) { too_large = true; await reader.cancel(); break; }
-    parts.push(value);
-  }
-  const buf = new Uint8Array(size > args.limit ? 0 : size);
-  if (!too_large) { let at = 0; for (const p of parts) { buf.set(p, at); at += p.byteLength; } }
-  if (too_large) { parsed = null; } else {
-    let bin = "";
-    for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode(...buf.subarray(i, i + 32768));
-    parsed = btoa(bin);
-  }
-} else {
-  // Google's and others' guard against JSON hijacking: a first line that is not JSON.
-  const text = (await r.text()).replace(/^\\)\\]\\}'[^\\n]*\\n?/, "");
-  if (text.trim() !== "") {
-    try { parsed = JSON.parse(text); } catch { not_json = true; }
-  }
-}
-return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after"), content_type: r.headers.get("content-type"), challenged: r.headers.get("cf-mitigated") === "challenge", too_large, not_json, redirected: r.redirected, final_url: r.url, headers: Object.fromEntries(args.want.map((h) => [h, r.headers.get(h)]).filter(([, v]) => v !== null)) };`;
+const refused = r.type === "opaqueredirect" || r.redirected || (r.status >= 300 && r.status < 500 && r.status !== 429);
+const comparison = refused && sent.length && crypto.subtle ? { checkDigest: await digest(sent) } : {};
+if (r.type === "opaqueredirect") return { status: 302, body: null, redirected: true, opaque: true, ...comparison };
+return { status: r.status, body: null, redirected: r.redirected, ...comparison };`;
 
 /** A JSON call from inside the page, with the page's cookies, to its own origin only. */
 export const fetchJson = (
@@ -298,17 +315,17 @@ return {
 /** Which of the page's stores: localStorage, or the tab's sessionStorage. */
 export type Area = "local" | "session";
 
-/** This origin's localStorage or sessionStorage, as it is. */
-export const storageRead = (area: Area): string =>
+/** Check the origin in the same script as the read, as for a write. */
+export const storageRead = (area: Area, origin: string): string =>
   withArgs(
-    { area },
-    `const store = args.area === "session" ? sessionStorage : localStorage;
+    { area, origin },
+    `if (location.origin !== args.origin) return null;
+const store = args.area === "session" ? sessionStorage : localStorage;
 const out = {};
 for (let i = 0; i < store.length; i++) { const k = store.key(i); out[k] = store.getItem(k); }
 return out;`
   );
 
-/** Put entries into this origin's localStorage or sessionStorage. */
 /**
  * Writes the entries into one storage area, only while the page is on `origin`: the check runs
  * in the same script as the write, so a page that moved on after it loaded gets nothing.

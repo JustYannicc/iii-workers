@@ -3,7 +3,7 @@
 // goes through LinkedIn's own forms, as a person makes it.
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { call } from "iii-effect";
-import { CONTRACT, register } from "web-sessions/contracts";
+import { registrationContract, register } from "web-sessions/contracts";
 import { defineSite } from "web-sessions/site";
 import type { Site } from "web-sessions/site";
 
@@ -36,8 +36,7 @@ const where = originFrom(process.env.LINKEDIN_SITE_ORIGIN);
 export const ignoredOrigin = where.ignored;
 
 /** LinkedIn's description at a pace; the pace is a setting, the rest is LinkedIn's shape. */
-export const describeLinkedIn = (pace_ms: number): Site => ({
-  contract: CONTRACT,
+const description = (pace_ms: number): Site => ({
   endpoints: [],
   id: "linkedin",
   name: "LinkedIn",
@@ -91,6 +90,11 @@ export const describeLinkedIn = (pace_ms: number): Site => ({
     second_factor: ["#two-step-challenge", 'input[name="verificationCode"]'],
   },
 });
+
+export const describeLinkedIn = (pace: number): Site => {
+  const site = description(pace);
+  return { ...site, contract: registrationContract(site) };
+};
 
 export const linkedin = defineSite(describeLinkedIn(PACE_MS));
 

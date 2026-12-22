@@ -1,15 +1,13 @@
 // A tab with an account's session in it: restored from the store before a run, read back
 // after it, and checked for the pages that mean a person is needed.
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 
-import type { BrowserFailed, Cookie, Tab } from "./browser.ts";
+import type { BrowserFailed, Tab } from "./browser.ts";
 import { NeedsPerson, NotAllowed } from "./contracts.ts";
-import type { Site, TooFast, Why } from "./contracts.ts";
-import { familyOf } from "./origin.ts";
-import type { Pace } from "./pace.ts";
-import { hostsOf } from "./rules.ts";
-import { cookieKey } from "./saved.ts";
+import type { Site, Why } from "./contracts.ts";
 import type { Saved } from "./store.ts";
+
+export { capture } from "./capture.ts";
 
 /** Pages every site shares that mean a person is needed, beyond what a site declares. */
 const COMMON = {
@@ -157,16 +155,6 @@ export const inspect = (
 
 // ── Restoring and saving ─────────────────────────────────────────────────────────────────────
 
-const bare = (domain: string | undefined) => (domain ?? "").replace(/^\./u, "");
-const visibleOn = (host: string) => (c: Cookie) => {
-  const d = bare(c.domain);
-  return d === host || host.endsWith(`.${d}`);
-};
-/** Whether a cookie's path applies to a page's path, as a browser decides it. */
-const pathCovers = (cookiePath: string, pagePath: string) =>
-  pagePath === cookiePath ||
-  pagePath.startsWith(cookiePath.endsWith("/") ? cookiePath : `${cookiePath}/`);
-
 /** Origins include their scheme, host and port; malformed stored keys are never trusted. */
 const sameOrigin = (actual: string, expected: string): boolean => {
   try {
@@ -181,7 +169,7 @@ export const restore = <E, R>(
   tab: Tab,
   saved: Saved,
   take: Effect.Effect<void, E, R>,
-  site: string
+  site: Pick<Site, "id" | "origins">
 ) =>
   Effect.gen(function* put() {
     yield* tab.setCookies(saved.cookies);
@@ -191,6 +179,10 @@ export const restore = <E, R>(
       ...Object.keys(session),
     ]);
     for (const origin of origins) {
+      // An origin that is now API-only may still have storage in an older session.
+      if (!site.origins.includes(origin)) {
+        continue;
+      }
       const local = saved.storage[origin] ?? {};
       const tabOnly = session[origin] ?? {};
       if (Object.keys(local).length + Object.keys(tabOnly).length === 0) {
@@ -203,7 +195,7 @@ export const restore = <E, R>(
         return yield* new NotAllowed({
           reason:
             "restoring the session stopped: the page went to another origin",
-          site,
+          site: site.id,
         });
       }
       // The write checks the origin again in the page itself: a page that moved on after the check
@@ -214,92 +206,8 @@ export const restore = <E, R>(
         return yield* new NotAllowed({
           reason:
             "restoring the session stopped: the page went to another origin",
-          site,
+          site: site.id,
         });
       }
     }
   });
-
-/** The cookies and both stores of the page the tab is on, merged into what was saved. */
-const readHere = (tab: Tab, saved: Saved) =>
-  Effect.gen(function* here() {
-    const seen = yield* tab.probe({});
-    const host = new URL(seen.origin).hostname;
-    const current = yield* tab.cookies;
-    // A cookie this page could not see (another host, or a path this page is not under) is
-    // kept as it was saved: the tab's list is silent about it, not proof it is gone.
-    const kept = saved.cookies.filter(
-      (c) => !(visibleOn(host)(c) && pathCovers(c.path ?? "/", seen.path))
-    );
-    const merged = new Map<string, Cookie>();
-    for (const c of [...kept, ...current]) {
-      merged.set(cookieKey(c), c);
-    }
-    const local = yield* tab.storage("local");
-    const tabOnly = yield* tab.storage("session");
-    return {
-      ...saved,
-      cookies: [...merged.values()],
-      session_storage: {
-        ...saved.session_storage,
-        [seen.origin]: { ...tabOnly },
-      },
-      storage: { ...saved.storage, [seen.origin]: { ...local } },
-    } satisfies Saved;
-  });
-
-/**
- * The session as the tab holds it now. A tab reads only the cookies of its current page, so
- * normally the saved cookies of other hosts are kept as they were and those of this host
- * replaced. With `everywhere`, the tab also visits each of the site's other origins (such as
- * its sign-in provider) to read theirs: done after signing in and when checking, never per run.
- */
-export const capture = (
-  tab: Tab,
-  saved: Saved,
-  site: Site,
-  everywhere = false,
-  take: Effect.Effect<void, TooFast, Pace> = Effect.void
-) =>
-  Effect.gen(function* read() {
-    const now = new Date(yield* Clock.currentTimeMillis).toISOString();
-    const seen = yield* tab.probe({});
-    let next: Saved = site.origins.includes(seen.origin)
-      ? yield* readHere(tab, saved)
-      : saved;
-    if (everywhere) {
-      // A tab reads only the cookies its current page is sent, so each place a session keeps
-      // cookies is visited: every origin, and every GET token endpoint, whose path-scoped
-      // cookies (a sign-in provider's refresh cookie) no other page is sent. Only the origins of
-      // this sign-in: another store that signs in on its own (`sign_in_at`) keeps its cookies.
-      const places = [
-        ...familyOf(site)
-          .filter((o) => o !== seen.origin)
-          .map((o) => `${o}/`),
-        ...tokenPages(site),
-      ];
-      for (const place of places) {
-        yield* take;
-        yield* tab.go(place);
-        const landed = yield* tab.probe({});
-        if (site.origins.includes(landed.origin)) {
-          next = yield* readHere(tab, next);
-        }
-      }
-    }
-    // A session signed in now is bound to the hosts the site names now; one already bound
-    // keeps its hosts, whatever the description says later.
-    return { ...next, hosts: next.hosts ?? [...hostsOf(site)], saved_at: now };
-  });
-
-/** The addresses of the site's GET token endpoints: where path-scoped session cookies are sent. */
-const tokenPages = (site: Site): string[] =>
-  (site.apis ?? []).flatMap((api) =>
-    (api.auth ?? []).flatMap((auth) =>
-      "token" in auth &&
-      auth.token.method === "GET" &&
-      familyOf(site).includes(auth.token.origin ?? api.origin)
-        ? [new URL(auth.token.path, auth.token.origin ?? api.origin).href]
-        : []
-    )
-  );

@@ -20,7 +20,13 @@ import {
   siteOf,
   turnOf,
 } from "./account-of.ts";
-import { asAccount, finishSignIn, renew, withSessionLock } from "./accounts.ts";
+import {
+  checkSession,
+  finishSignIn,
+  renew,
+  withSessionLock,
+} from "./accounts.ts";
+import { renewalWindow } from "./app-check.ts";
 import { freshUntil } from "./auth.ts";
 import { BrowserFailed } from "./browser.ts";
 import {
@@ -65,6 +71,7 @@ import { retireWait, waitsForPerson } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
 import { isSignedIn, signInPage } from "./signing.ts";
 import { Sessions } from "./store.ts";
+import type { Saved } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 
 /** What a failure says, without anything it carries beyond its tag and message. */
@@ -196,6 +203,22 @@ const needs = (
     })
   );
 
+// Only a representable time goes on the event. No other part of a credential leaves the session.
+const expiryOf = (site: Site, saved: Saved) => {
+  const ms = freshUntil(site, saved);
+  return ms !== undefined && Math.abs(ms) < 8.64e15
+    ? new Date(ms).toISOString()
+    : undefined;
+};
+
+const noteExpiry = (site: Site, saved: Saved) =>
+  Effect.gen(function* note() {
+    const until = expiryOf(site, saved);
+    if (until !== undefined) {
+      (yield* EvlogLogger).set({ web: { fresh_until: until } });
+    }
+  });
+
 /** Opens the account and asks the site whether it is signed in; renews from the vault if not. */
 const checkOne = (registered: Site, rec: Account) =>
   Effect.gen(function* one() {
@@ -209,24 +232,17 @@ const checkOne = (registered: Site, rec: Account) =>
       onNone: () => registered,
       onSome: (kept) => atSignedIn(registered, kept),
     });
-    const signedIn = Option.isNone(saved)
-      ? false
-      : yield* asAccount(
-          site,
-          rec,
-          saved.value,
-          (tab) => isSignedIn(tab, site, rec.account, turn),
-          true
+    if (Option.isSome(saved)) {
+      const checked = yield* checkSession(site, rec, saved.value, turn);
+      if (checked.value) {
+        yield* markConnected(rec, { check: true }).pipe(
+          withSessionLock(rec.site, rec.account)
         );
-    if (signedIn) {
-      yield* markConnected(rec, { check: true }).pipe(
-        withSessionLock(rec.site, rec.account)
-      );
-      return "connected" as const;
+        return { until: expiryOf(site, checked.saved) };
+      }
     }
     if (rec.login !== undefined) {
-      yield* renew(site, rec, turn);
-      return "connected" as const;
+      return { until: expiryOf(site, yield* renew(site, rec, turn)) };
     }
     yield* needs(rec, Option.isNone(saved) ? "never_signed_in" : "signed_out");
     return "needs_person" as const;
@@ -259,13 +275,16 @@ export const checkLive = implement(check, ({ account, site: id }) =>
     if (activeSignIn(base)) {
       return publicState(base);
     }
-    yield* checkOne(site, base);
+    const checked = yield* checkOne(site, base);
+    if (checked !== "needs_person" && checked.until !== undefined) {
+      log.set({ web: { fresh_until: checked.until } });
+    }
     const after = yield* findAccount(id, account);
     const sessions = yield* Sessions;
     const saved = yield* sessions.read(id, account);
     const until = saved.pipe(
       Option.flatMap((session) =>
-        Option.fromUndefinedOr(freshUntil(site, session))
+        Option.fromUndefinedOr(expiryOf(site, session))
       )
     );
     const state = Option.match(after, {
@@ -279,11 +298,7 @@ export const checkLive = implement(check, ({ account, site: id }) =>
     });
     return Option.match(until, {
       onNone: () => state,
-      // A token that claims to last past what a date can hold says nothing useful.
-      onSome: (ms) =>
-        Number.isFinite(ms) && ms < 8.64e15
-          ? { ...state, fresh_until: new Date(ms).toISOString() }
-          : state,
+      onSome: (fresh_until) => ({ ...state, fresh_until }),
     });
   }).pipe(
     Effect.catchTags({
@@ -337,7 +352,7 @@ const byPerson = (
       site.origins[0] === firstOrigin(site) ? "" : ` on ${site.origins[0]}`;
     const confirmed = yield* tab
       .handoff(
-        `Sign in to ${site.name}${where} as the account "${rec.account}", then press Continue.`,
+        `Sign in to ${site.name}${where} as the account "${rec.account}", then press Continue. If the button is gone, press Continue beside the account in Connections.`,
         minutes
       )
       .pipe(Effect.raceFirst(replaced));
@@ -348,7 +363,8 @@ const byPerson = (
     if (!confirmed && !(yield* tab.probe({}).pipe(Effect.isSuccess))) {
       return yield* failed("sign_in_incomplete");
     }
-    const ok = yield* isSignedIn(tab, site, rec.account, turn);
+    const renewal = renewalWindow(site);
+    const ok = yield* isSignedIn(tab, site, rec.account, turn, renewal, true);
     if (!ok) {
       return yield* failed(confirmed ? "signed_out" : "sign_in_incomplete");
     }
@@ -361,11 +377,13 @@ const byPerson = (
       tab,
       base,
       site,
-      true,
-      pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs)
+      "sign-in",
+      pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs),
+      renewal
     );
     const saved = signedInHere(site, base, captured);
-    return yield* finishSignIn(site, rec, before, saved, finished);
+    const written = yield* finishSignIn(site, rec, before, saved, finished);
+    yield* noteExpiry(site, written);
   }).pipe(
     // Refused by the gate before the tab opened: the caller hears why and puts the record back.
     // After the tab opened the sign-in has started, and fails as any other would.
@@ -433,6 +451,7 @@ export const signInLive = implement(
               failure._tag === "StoreFailed" ? failure.code : undefined;
             return needs(rec, reason ?? "sign_in_unavailable");
           }),
+          Effect.tap((saved) => noteExpiry(site, saved)),
           Effect.as(true),
           Effect.catchTag("NeedsPerson", (f) => {
             log.set({ web: { vault_failed: f.why } });
@@ -478,7 +497,7 @@ export const signInLive = implement(
       return {
         expires_at: new Date(until).toISOString(),
         sign_in_id: attempt,
-        how: `Open iii's Browser app: a private tab on ${site.name} waits for the person to sign in and press Continue on its banner, for up to ${s.sign_in_minutes} minutes.`,
+        how: `Open iii's Browser app and sign in to ${site.name} in the private tab. Press Continue on the banner or beside the account in Connections. The tab waits for up to ${s.sign_in_minutes} ${s.sign_in_minutes === 1 ? "minute" : "minutes"}.`,
         state: "signing_in" as const,
         tab,
       };
@@ -538,6 +557,7 @@ export const sweepDue = Effect.gen(function* sweep() {
       (a.checked_at === undefined ||
         nowMs - Date.parse(a.checked_at) > s.keep_alive_hours * 3_600_000)
   );
+  const expiries: { site: string; account: string; fresh_until: string }[] = [];
   let lapsed = 0;
   let unroutable = 0;
   let unavailable = 0;
@@ -568,6 +588,18 @@ export const sweepDue = Effect.gen(function* sweep() {
         )
       )
     );
+    if (
+      state !== "unavailable" &&
+      state !== "unroutable" &&
+      state !== "needs_person" &&
+      state.until !== undefined
+    ) {
+      expiries.push({
+        site: rec.site,
+        account: rec.account,
+        fresh_until: state.until,
+      });
+    }
     if (state !== "unavailable") {
       yield* sayOnChange(`checking ${rec.site}/${rec.account}`, undefined);
     }
@@ -580,6 +612,9 @@ export const sweepDue = Effect.gen(function* sweep() {
     if (state === "needs_person") {
       lapsed += 1;
     }
+  }
+  if (expiries.length > 0) {
+    log.set({ web: { fresh_until_by_account: expiries } });
   }
   log.set({
     web: {

@@ -2,6 +2,8 @@
 // linkedom, forms submitted on click or Enter. No layout and no JavaScript beyond the one
 // localStorage line the stand-in writes; enough to run web-sessions' flows for real. Used by
 // web-sessions' own tests and by `web-sessions/testing`; the worker itself never loads it.
+import { createHash } from "node:crypto";
+
 import { Deferred, Effect, Layer, Option, Schema } from "effect";
 import { parseHTML } from "linkedom";
 
@@ -49,13 +51,16 @@ export interface FakeBrowser {
   /** Everything typed into any field of any tab, in order. */
   readonly typedValues: () => readonly string[];
   /** What a person does during a handoff, given the tab; answers whether they pressed continue. */
-  person: (tab: Tab) => Promise<boolean>;
+  person: (tab: Tab, instructions: string) => Promise<boolean>;
 }
 
 interface Doc {
   readonly querySelector: El["querySelector"];
   readonly querySelectorAll: El["querySelectorAll"];
 }
+
+const refusedCheck = (status: number) =>
+  status >= 300 && status < 500 && status !== 429;
 
 const norm = (s: string | null | undefined) =>
   (s ?? "").replaceAll(/\s+/gu, " ").trim().toLowerCase();
@@ -195,6 +200,13 @@ export const fakeBrowser = (
   through: {
     readonly send?: Send;
     readonly hideNavigationStatus?: boolean;
+    readonly beforeCookies?: () => void;
+    readonly frameCookies?: readonly Cookie[];
+    /** A page's script can move the tab between probes, including after a call to its API. */
+    readonly beforeProbe?: (url: URL, tab: Tab) => Promise<string | undefined>;
+    /** Navigation can interrupt the page script before its fetch returns to the worker. */
+    readonly afterFetch?: (tab: Tab) => Promise<void>;
+    readonly beforeStorage?: (area: string, url: URL) => string | undefined;
     /** A browser can take time to open the next tab after sign-in has started. */
     readonly beforeOpen?: (number: number) => Effect.Effect<void>;
     /** Called after each read, with how many reads the tab has made: what the page does on its own. */
@@ -227,6 +239,16 @@ export const fakeBrowser = (
     let reads = 0;
     const handles: El[] = [];
     let focused: El | undefined;
+
+    const checkValues = (auth: FetchOptions["checkAuth"]) =>
+      (auth ?? []).map((k) => {
+        const entries = storage.get(`${k.area ?? "local"} ${k.origin}`);
+        return fieldOf(entries?.[k.storage] ?? "", k.field) ?? "";
+      });
+    const checkDigest = (auth: FetchOptions["checkAuth"]) =>
+      createHash("sha256")
+        .update(JSON.stringify(checkValues(auth)))
+        .digest("hex");
 
     const checkHeaders = (to: string, auth: FetchOptions["checkAuth"]) =>
       Object.fromEntries(
@@ -451,10 +473,11 @@ export const fakeBrowser = (
             focused = el;
           }
         }),
-      // As the stock browser does: only what the current URL would be sent, path rules included.
+      // The stock browser also lists the cookies of embedded frames.
       cookies: run("cookies", () => {
+        through.beforeCookies?.();
         const path = url === "about:blank" ? "/" : new URL(url).pathname;
-        return jar.filter((c) => {
+        const pageCookies = jar.filter((c) => {
           const d = (c.domain ?? "").replace(/^\./u, "");
           const p = c.path ?? "/";
           return (
@@ -462,6 +485,7 @@ export const fakeBrowser = (
             (path === p || path.startsWith(p.endsWith("/") ? p : `${p}/`))
           );
         });
+        return [...pageCookies, ...(through.frameCookies ?? [])];
       }),
       fetch: (method, target, body, options = {}) =>
         run("fetch", async () => {
@@ -476,6 +500,10 @@ export const fakeBrowser = (
             return { body: "cross-origin", status: 0 };
           }
           // As the page's own script answers a call that did not go through.
+          const digest =
+            options.checkAuth === undefined
+              ? {}
+              : { checkDigest: checkDigest(options.checkAuth) };
           const out = await request(
             method,
             target,
@@ -488,14 +516,24 @@ export const fakeBrowser = (
             },
             true
           ).catch(() => null);
+          await through.afterFetch?.(tab);
           if (out === null) {
             return { body: "the call did not go through", status: 0 };
           }
           if (out.res.status >= 300 && out.res.status < 400) {
-            return { body: null, opaque: true, redirected: true, status: 302 };
+            return {
+              body: null,
+              opaque: true,
+              redirected: true,
+              status: 302,
+              ...digest,
+            };
           }
           if (options.checkAuth !== undefined) {
-            return { body: null, status: out.res.status };
+            const answer = { body: null, status: out.res.status };
+            return refusedCheck(out.res.status)
+              ? { ...answer, ...digest }
+              : answer;
           }
           const contentType = out.res.headers.get("content-type") ?? undefined;
           const { body: parsed, notJson } =
@@ -516,13 +554,13 @@ export const fakeBrowser = (
           };
         }),
       go: (target) => run("go", async () => await load("GET", target)),
-      handoff: () =>
+      handoff: (instructions) =>
         Effect.gen(function* handingOff() {
           // Continue pressed from outside the tab (confirm) ends the wait as the banner does.
           const pressed = yield* Deferred.make<boolean>();
           waitingContinue = pressed;
           return yield* Effect.raceFirst(
-            Effect.promise(async () => await state.person(tab)),
+            Effect.promise(async () => await state.person(tab, instructions)),
             Deferred.await(pressed)
           );
         }).pipe(
@@ -576,9 +614,13 @@ export const fakeBrowser = (
           });
         }),
       probe: (checks) =>
-        run("probe", () => {
+        run("probe", async () => {
           if (!state.tabs.has(id)) {
             throw new Error("tab closed");
+          }
+          const next = await through.beforeProbe?.(new URL(url), tab);
+          if (next !== undefined) {
+            await load("GET", next);
           }
           return {
             matched: Object.entries(checks)
@@ -623,6 +665,38 @@ export const fakeBrowser = (
         run("set cookies", () => {
           jar = [...jar, ...cookies];
         }),
+      removeCheckStorage: (keys, refused) =>
+        run("clear refused sign-in", () => {
+          if (keys.some((k) => k.origin !== origin())) {
+            return false;
+          }
+          if (
+            refused !== undefined &&
+            checkValues(keys).every((value) => value !== "") &&
+            checkDigest(keys) !== refused
+          ) {
+            return "changed" as const;
+          }
+          for (const k of keys) {
+            const slot = `${k.area ?? "local"} ${origin()}`;
+            const entries = storage.get(slot);
+            if (entries !== undefined) {
+              Reflect.deleteProperty(entries, k.storage);
+            }
+          }
+          return true;
+        }),
+      hasCheckStorage: (keys) =>
+        run("check sign-in storage", () =>
+          keys.every((k) => {
+            if (k.origin !== origin()) {
+              return false;
+            }
+            const entries = storage.get(`${k.area ?? "local"} ${origin()}`);
+            const value = fieldOf(entries?.[k.storage] ?? "", k.field);
+            return value !== undefined && value !== "";
+          })
+        ),
       setStorage: (area, entries, expected) =>
         run("set storage", () => {
           // As the page script: nothing is written unless the page is still on `expected`.
@@ -633,8 +707,16 @@ export const fakeBrowser = (
           storage.set(key, { ...storage.get(key), ...entries });
           return true;
         }),
-      storage: (area) =>
-        run("storage", () => ({ ...storage.get(`${area} ${origin()}`) })),
+      storage: (area, expected) =>
+        run("storage", async () => {
+          const next = through.beforeStorage?.(area, new URL(url));
+          if (next !== undefined) {
+            await load("GET", next);
+          }
+          return origin() === expected
+            ? { ...storage.get(`${area} ${origin()}`) }
+            : undefined;
+        }),
       type: (text) =>
         run("type", () => {
           if (focused === undefined) {

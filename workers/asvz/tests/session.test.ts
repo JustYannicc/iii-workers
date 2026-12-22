@@ -467,7 +467,7 @@ test("the worker registers the site on a fresh engine with no route", async () =
   const [site] = registered;
   assert.equal(site?.id, "asvz");
   assert.equal(site?.require_egress, undefined);
-  assert.equal(site?.contract, CONTRACT);
+  assert.equal(site?.contract, 3);
   // From the first sign-in started until every account is forgotten, web-sessions refuses another
   // list of hosts: a change here costs every member a new sign-in, so it is made on purpose or not
   // at all. Compared as web-sessions compares it, a host listed twice included.

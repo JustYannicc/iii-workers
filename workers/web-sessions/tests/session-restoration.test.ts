@@ -25,14 +25,18 @@ const restoreStored = async (saved: Saved) => {
           const service = yield* Browser;
           const tab = yield* service.open({ visible: false, ttlMs: 10_000 });
           const restored = yield* Effect.result(
-            restore(tab, saved, Effect.void, "stand-in")
+            restore(tab, saved, Effect.void, {
+              id: "stand-in",
+              origins: [source.origin],
+            })
           );
+          const landed = yield* tab.probe({});
           return {
-            landed: yield* tab.probe({}),
+            landed,
             restored,
             stores: [
-              yield* tab.storage("local"),
-              yield* tab.storage("session"),
+              yield* tab.storage("local", landed.origin),
+              yield* tab.storage("session", landed.origin),
             ],
           };
         })

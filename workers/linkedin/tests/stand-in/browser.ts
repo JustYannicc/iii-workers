@@ -436,6 +436,10 @@ const makeTab = (tabId: string): Tab => {
       attempt("set cookies", () => {
         jar = [...jar, ...cookies];
       }),
+    // The form browser has no stored keys. Clearing an empty store still checks the origin.
+    hasCheckStorage: () => Effect.succeed(false),
+    removeCheckStorage: (keys) =>
+      Effect.sync(() => keys.every((k) => k.origin === origin())),
     setStorage: () => Effect.succeed(true),
     storage: () => Effect.succeed({}),
     type: (value) =>

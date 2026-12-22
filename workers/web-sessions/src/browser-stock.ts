@@ -32,6 +32,9 @@ const stringRecord = (v: unknown): Record<string, string> =>
     : {};
 
 const STEP_MS = 20_000;
+const isCheckDigest = Schema.is(
+  Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))
+);
 const isStatus = Schema.is(
   Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 999 }))
 );
@@ -117,10 +120,15 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
             Effect.map((v): Answer => {
               const status = keyOf(v, "status");
               const retryAfter = keyOf(v, "retry_after");
+              const digest = keyOf(v, "checkDigest");
+              const comparison = isCheckDigest(digest)
+                ? { checkDigest: digest }
+                : {};
               const contentType = keyOf(v, "content_type");
               const finalUrl = keyOf(v, "final_url");
               return {
                 body: keyOf(v, "body") ?? null,
+                ...comparison,
                 challenged: keyOf(v, "challenged") === true,
                 tooLarge: keyOf(v, "too_large") === true,
                 notJson: keyOf(v, "not_json") === true,
@@ -246,14 +254,24 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
                 Effect.asVoid,
                 provide
               ),
+        removeCheckStorage: (keys, refused) =>
+          exec(session_id, script.removeCheckStorage(keys, refused)).pipe(
+            Effect.map((ok) =>
+              ok === "changed" ? ("changed" as const) : ok === true
+            )
+          ),
+        hasCheckStorage: (keys) =>
+          exec(session_id, script.hasCheckStorage(keys)).pipe(
+            Effect.map((ok) => ok === true)
+          ),
         setStorage: (area, entries, origin) =>
           Object.keys(entries).length === 0
             ? Effect.succeed(true)
             : exec(session_id, script.storageWrite(area, entries, origin)).pipe(
                 Effect.map((wrote) => wrote === true)
               ),
-        storage: (area) =>
-          exec(session_id, script.storageRead(area)).pipe(
+        storage: (area, origin) =>
+          exec(session_id, script.storageRead(area, origin)).pipe(
             Effect.map((v) =>
               v !== null && typeof v === "object" && !Array.isArray(v)
                 ? Object.fromEntries(
@@ -261,7 +279,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
                       (e): e is [string, string] => typeof e[1] === "string"
                     )
                   )
-                : {}
+                : undefined
             )
           ),
         type: (text) =>

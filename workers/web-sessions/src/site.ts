@@ -11,9 +11,9 @@ import type { ApprovedWrite, KitIntent } from "./approval.ts";
 import { approvedJsonOf, IssuedJson } from "./approved-json.ts";
 import type { ApprovedJson, ApprovedJsonIntent } from "./approved-json.ts";
 import {
-  CONTRACT,
   download,
   json,
+  registrationContract,
   NotAllowed,
   register,
   run,
@@ -137,7 +137,10 @@ export const defineSite = (site: Site) => ({
   registered: Layer.effectDiscard(
     Effect.gen(function* registering() {
       const said = yield* Ref.make("");
-      return yield* call(register, { ...site, contract: CONTRACT }).pipe(
+      return yield* call(register, {
+        ...site,
+        contract: registrationContract(site),
+      }).pipe(
         Effect.tapError((failure) =>
           Ref.getAndSet(said, failure.message).pipe(
             Effect.flatMap((before) =>

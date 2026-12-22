@@ -21,10 +21,12 @@ export interface Point {
   readonly y: number;
 }
 
+export type CheckStorage = readonly Extract<Auth, { storage: string }>[];
+
 /** How a JSON call is made from the page. */
 export interface FetchOptions {
-  /** Sign-in checks read these headers in the page and return only the status and redirect flags. */
-  readonly checkAuth?: readonly Extract<Auth, { storage: string }>[];
+  /** Sign-in checks read these headers inside the page. */
+  readonly checkAuth?: CheckStorage;
   readonly headers?: Readonly<Record<string, string>>;
   readonly kind?: "json" | "bytes";
   readonly limit?: number;
@@ -36,6 +38,8 @@ export interface FetchOptions {
 
 /** A JSON call's answer, with the Retry-After a site sends when it limits the caller. */
 export interface Answer {
+  /** A refused storage header can change while the app is away. Used only to compare it on return. */
+  readonly checkDigest?: string;
   readonly status: number;
   readonly body: Schema.Json;
   readonly retryAfter?: string;
@@ -120,15 +124,24 @@ export interface Tab {
    * form submits (absolute; the page itself for a form with no action), or none.
    */
   readonly field: (css: string) => Run<Option.Option<FieldInfo>>;
-  /** The current origin's localStorage or sessionStorage. */
-  readonly storage: (area: Area) => Run<Readonly<Record<string, string>>>;
+  /** Nothing if the page moved to another origin before the read. */
+  readonly storage: (
+    area: Area,
+    origin: string
+  ) => Run<Readonly<Record<string, string>> | undefined>;
   /** Writes into the page's storage only while it is on `origin`; false, writing nothing, otherwise. */
   readonly setStorage: (
     area: Area,
     entries: Readonly<Record<string, string>>,
     origin: string
   ) => Run<boolean>;
-  /** The cookies the current page can see. */
+  /** Only the declared origin can clear or check the keys. Neither operation returns their values. */
+  readonly removeCheckStorage: (
+    keys: CheckStorage,
+    refused?: string
+  ) => Run<boolean | "changed">;
+  readonly hasCheckStorage: (keys: CheckStorage) => Run<boolean>;
+  /** Cookies for the page and its frames. The caller filters them to the page. */
   readonly cookies: Run<readonly Cookie[]>;
   readonly setCookies: (cookies: readonly Cookie[]) => Run<void>;
   /** What the tab's pages requested: method, address, status and type, never a body. */
