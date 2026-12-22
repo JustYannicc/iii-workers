@@ -172,7 +172,7 @@ export const signInHereOf = (
   privateTab: boolean
 ): SignInHereInput | undefined => {
   // An Identity Center sign-in takes its region with its site, which the sign-in in iii's
-  // browser does not: it opens in a tab of the person's own.
+  // browser does not: its row shows a code instead.
   if (!ready || action.input.region !== undefined) {
     return undefined;
   }

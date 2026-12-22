@@ -24,7 +24,9 @@ export interface Waiting {
   readonly inBrowser?: { readonly service: string };
   /** The site is being asked whether this sign-in worked: its result is on its way. */
   readonly checking?: true;
-  /** For a sign-in the person approves with a code: what its row shows until it ends. */
+  /** A sign-in the person approves with a code. Only its attempt says that it failed. */
+  readonly byCode?: true;
+  /** That code, once connect has it: what the row shows until the sign-in ends. */
   readonly code?: SignInCode;
 }
 
@@ -34,6 +36,8 @@ export interface SignInCode {
   readonly link: string;
   /** What the click asked for, to tell whether it connected once connect has forgotten it. */
   readonly asked: SignInInput;
+  /** Whether it renews an account that worked at the click, whose status then cannot tell. */
+  readonly worked: boolean;
 }
 
 export const startWaiting = (
@@ -71,14 +75,16 @@ export const nameWaiting = (
       : each
   );
 
-// An account named: its sign-in finishing either way. None named yet (a key or a site the page
+// An account named: its sign-in finishing either way, but one by code only by connecting: a check
+// can find the old sign-in broken while its code still waits. None named yet (a key or a site the page
 // asks for): an account of the suite connecting, never a scheduled check finding one broken.
 const matches = (entry: Waiting, event: AccountEvent) =>
   !entry.webReconnect &&
   event.service === entry.suite &&
-  (entry.account === undefined
+  (entry.account === undefined || entry.byCode === true
     ? event.status === "connected"
-    : entry.account === event.account && event.status !== "removed");
+    : event.status !== "removed") &&
+  (entry.account === undefined || entry.account === event.account);
 
 /** A web account's sign-in waiting in iii's Browser panel: its account, and Continue's service. */
 export const inBrowserWaiting = (
@@ -149,7 +155,8 @@ export type WaitAction =
   | {
       readonly type: "code";
       readonly attempt: string;
-      readonly suite: string;
+      /** The wait it was started for, and no newer one of the suite. */
+      readonly wait: Waiting;
       readonly account: string;
       readonly code: SignInCode;
     }
@@ -237,13 +244,11 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
       };
     }
     case "code": {
-      const { account, attempt, code } = action;
+      const { account, attempt, code, wait } = action;
       return {
         ...state,
         waiting: state.waiting.map((each) =>
-          each.suite === action.suite
-            ? { ...each, account, attempt, code }
-            : each
+          each === wait ? { ...each, account, attempt, code } : each
         ),
       };
     }

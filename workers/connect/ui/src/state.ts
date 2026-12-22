@@ -85,6 +85,7 @@ import { vouched, withNext } from "./declared.ts";
 import {
   attemptWords,
   causeWords,
+  signInLost,
   GENERIC,
   inWords,
   NOT_CONNECTED,
@@ -501,13 +502,19 @@ export const problems = Atom.make<Readonly<Record<string, string>>>({}).pipe(
   Atom.keepAlive
 );
 
-/** Suites whose sign-in is opening now: one at a time per suite. */
+/** Suites whose sign-in is opening a tab or a panel now: one at a time per suite. */
 const opening = Atom.make<readonly string[]>([]).pipe(Atom.keepAlive);
 
-/** Suites whose sign-in is opening now, for the page: a second click on one does nothing. */
-export const openingNow: Atom.Atom<readonly string[]> = Atom.make((get) =>
-  get(opening)
-);
+/**
+ * Suites whose sign-in is opening now: a second click on one does nothing. A sign-in by code opens
+ * for as long as its row waits for the code, so once the person stops waiting they can start again.
+ */
+export const openingNow = Atom.make((get) => [
+  ...get(opening),
+  ...get(currentWaits)
+    .waiting.filter((each) => each.byCode === true && each.code === undefined)
+    .map((each) => each.suite),
+]);
 
 /**
  * Suites whose last sign-in in iii's browser was refused or ran out: the row then offers the same
@@ -519,6 +526,9 @@ export const hereFallback = Atom.make<Readonly<Record<string, true>>>({}).pipe(
 
 // Provider discovery can run while preparing the confirmation.
 const SIGN_IN_TIMEOUT = "20 seconds";
+// Longer than connect's two calls to AWS may take (30 seconds each, identity-center.ts), so its own
+// reason reaches the row.
+const CODE_TIMEOUT = "70 seconds";
 
 /**
  * A click that signs in: the suite, what the click does, this tab's window (the tab the click
@@ -613,25 +623,40 @@ const signInInPanel = (
     registry.refresh(snapshot);
   });
 
-/** Starts a sign-in by code, whose code and provider's link the row then shows. */
-const signInByCode = (suite: SuiteRow, input: SignInInput) =>
+/**
+ * Starts a sign-in by code, whose code and provider's link the row then shows. An answer to a start
+ * the person stopped waiting for changes and says nothing, even once a newer one waits.
+ */
+const signInByCode = (suite: SuiteRow, input: SignInInput, wait: Waiting) =>
   Effect.gen(function* signInCode() {
     const registry = yield* AtomRegistry;
     yield* inWords(
-      call(codeSignIn, input, { timeout: SIGN_IN_TIMEOUT }),
+      call(codeSignIn, input, { timeout: CODE_TIMEOUT }),
       suite.name
     ).pipe(
       Effect.match({
         onFailure: ({ message }) => {
-          notStarted(registry, suite, message);
+          if (registry.get(waitState).waiting.includes(wait)) {
+            notStarted(registry, suite, message);
+          }
         },
         onSuccess: ({ account, attempt, code, link }) => {
+          if (!registry.get(waitState).waiting.includes(wait)) {
+            return;
+          }
           registry.set(waitState, {
             account,
             attempt,
-            code: { asked: input, code, link },
-            suite: suite.id,
+            code: {
+              asked: input,
+              code,
+              link,
+              worked: suite.accounts.some(
+                (row) => row.account === input.account && !row.needsPerson
+              ),
+            },
             type: "code",
+            wait,
           });
           registry.set(
             announcement,
@@ -824,6 +849,12 @@ const forgotten = ({ read, write }: Reach, wait: Waiting) =>
     }
     if (connected.value) {
       write(askedLast, withoutAsked(read(askedLast), suite));
+      // The account worked before this renewal too, so nothing tells whether it was approved.
+      if (wait.code?.worked === true) {
+        const lost = signInLost(name);
+        write(problems, { ...read(problems), [suite]: lost });
+        write(announcement, nextAnnouncement(read(announcement), lost));
+      }
       return true;
     }
     // A provider that refuses on its own page sends nobody back: it only runs out.
@@ -1186,11 +1217,13 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       const registry = yield* AtomRegistry;
       if (
         suite.cannotStart !== undefined ||
-        registry.get(opening).includes(suite.id)
+        registry.get(openingNow).includes(suite.id)
       ) {
         return;
       }
-      registry.set(opening, [...registry.get(opening), suite.id]);
+      if (suite.byCode !== true) {
+        registry.set(opening, [...registry.get(opening), suite.id]);
+      }
       const several = askedSeveral(clicked);
       const askedBefore = withoutAsked(registry.get(askedLast), suite.id);
       registry.set(
@@ -1224,7 +1257,14 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       if (browser !== undefined && suite.takes !== "web") {
         entry.retry = { kind: clicked.kind, input: clicked.input };
       }
+      if (suite.byCode === true) {
+        entry.byCode = true;
+      }
       registry.set(waitState, { entry, type: "start" });
+      if (suite.byCode === true) {
+        yield* signInByCode(suite, clicked.input, entry);
+        return;
+      }
       const done = Effect.sync(() => {
         registry.set(
           opening,
@@ -1233,10 +1273,6 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       });
       if (web !== undefined) {
         yield* signInInPanel(suite, web, panels).pipe(Effect.ensuring(done));
-        return;
-      }
-      if (suite.byCode === true) {
-        yield* signInByCode(suite, clicked.input).pipe(Effect.ensuring(done));
         return;
       }
       // Where it opens is the page's choice, made in the click from canSignInHere: a tab of the
