@@ -7,7 +7,7 @@ import { binding, expires, validMeter } from "./budgets.ts";
 import { fallbackRoute, lastResort } from "./claude-fallback.ts";
 import { digest } from "./store.ts";
 import type { State, Hold } from "./store.ts";
-import { refusal } from "./types.ts";
+import { refusal, RoutingError } from "./types.ts";
 import type { Outcome, Request, RouterOptions, Ticket } from "./types.ts";
 
 export const snapshot = (state: State): Snapshot => {
@@ -138,6 +138,69 @@ const currentReadings = (route: Route, state: State) => {
   });
 };
 
+// Only diagnose a refusal after normal and last-resort selection failed.
+// A cooldown or a full stream count independently rules the slot out.
+export const unavailableReading = (
+  route: Route,
+  state: State,
+  now: number,
+  maxAgeMs: number,
+  blocked: boolean,
+  heldId?: string
+) => {
+  if (route.billing !== "quota" || route.inactive === true) {
+    return false;
+  }
+  const same = (slot: { account: string; provider: string }) =>
+    slot.provider === route.provider && slot.account === route.account;
+  if (
+    state.cooldowns.some((c) => same(c) && c.retryAt > now) ||
+    state.active.filter((h) => h.id !== heldId && same(h)).length >=
+      route.maxStreams
+  ) {
+    return false;
+  }
+  const fresh = (at: number) => at > 0 && at <= now && now - at <= maxAgeMs;
+  return (
+    blocked ||
+    !route.connected ||
+    !route.healthy ||
+    !fresh(route.observedAt) ||
+    !route.windows.some((w) => w.kind === "quota") ||
+    route.windows.some((w) => !fresh(w.observedAt) || w.resetAt <= now) ||
+    !currentReadings(route, state)
+  );
+};
+
+export const unreadable = () =>
+  new RoutingError({
+    reason: "capacity",
+    inventory: "unreadable",
+    retryAfterSeconds: 5,
+  });
+
+const selectionFailure = (
+  routes: readonly Route[],
+  excluded: readonly Route[],
+  state: State,
+  now: number,
+  maxAgeMs: number,
+  attempt: 1 | 2,
+  view: Snapshot
+) => {
+  if (
+    attempt === 1 &&
+    (excluded.some((r) => unavailableReading(r, state, now, maxAgeMs, true)) ||
+      routes.some((r) => unavailableReading(r, state, now, maxAgeMs, false)))
+  ) {
+    return unreadable();
+  }
+  return refusal(
+    "capacity",
+    delay(routes.length ? routes : excluded, view, now)
+  );
+};
+
 const chooseRoute = (selection: Selection) => {
   const ordinary = select(selection);
   if (ordinary) {
@@ -154,9 +217,10 @@ export const reserve = (
   routes: readonly Route[],
   request: Request,
   attempt: 1 | 2,
-  previous: string | null = null
+  previous: string | null = null,
+  excluded: readonly Route[] = []
 ) => {
-  const [first] = routes;
+  const first = routes[0] ?? excluded[0];
   if (!first) {
     return refusal("model_unavailable");
   }
@@ -199,7 +263,15 @@ export const reserve = (
   };
   const chosen = chooseRoute(selection);
   if (!chosen) {
-    return refusal("capacity", delay(routes, view, now));
+    return selectionFailure(
+      routes,
+      excluded,
+      state,
+      now,
+      options.maxAgeMs,
+      attempt,
+      view
+    );
   }
   const { route, full, fallback } = chosen;
   const pin = fallback ? null : affinity;

@@ -94,6 +94,9 @@ export class RoutingError extends Schema.TaggedError<RoutingError>()(
       "unavailable",
     ]),
     retryAfterSeconds: Schema.Int,
+    // The team writer can distinguish an unreadable slot from a shortfall.
+    // Other routing consumers retain their existing refusal categories.
+    inventory: Schema.optionalKey(Schema.Literals(["unreadable", "timeout"])),
   }
 ) {}
 export const refusal = (

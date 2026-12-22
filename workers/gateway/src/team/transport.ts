@@ -30,6 +30,7 @@ export interface Refusal {
     | "rate_limited"
     | "model_unavailable"
     | "capacity"
+    | "inventory_unavailable"
     | "unavailable"
     | "not_found"
     | "upstream_failed";

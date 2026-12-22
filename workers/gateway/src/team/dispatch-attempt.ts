@@ -94,6 +94,9 @@ interface Result {
 }
 
 export const routingFailure = (error: RoutingError): Refusal => {
+  if (error.inventory) {
+    return { status: 503, code: "inventory_unavailable", retryAfterSeconds: 5 };
+  }
   if (error === unavailableVerifier) {
     return { status: 503, code: "unavailable", retryAfterSeconds: 1 };
   }
