@@ -10,7 +10,8 @@ import * as Schedule from "effect/Schedule";
 import { changes, consoleRuntime } from "iii-effect-ui";
 import type { Source } from "iii-effect-ui";
 import { call } from "iii-effect/client";
-import type { CallFailed, FunctionSpec } from "iii-effect/contract";
+import { CallFailed } from "iii-effect/contract";
+import type { FunctionSpec } from "iii-effect/contract";
 
 /** How long a read may take before its panel says it failed. */
 export const READ_TIMEOUT_MS = 25_000;
@@ -73,15 +74,28 @@ export const freshRead = <I, O, E>(
   input: I,
   unavailable: (failure: E | CallFailed | Cause.TimeoutError) => boolean,
   refreshOn: readonly Source[] | "manual" = [],
-  reason?: (failure: E | CallFailed | Cause.TimeoutError) => FailureReason
+  reason?: (failure: E | CallFailed | Cause.TimeoutError) => FailureReason,
+  legacyInput?: I
 ) => {
   const changed =
     refreshOn === "manual" ? null : consoleRuntime.atom(changes(refreshOn));
+  const read = (value: I) =>
+    call(contract, value, { timeout: READ_TIMEOUT_MS });
+  const request =
+    legacyInput === undefined
+      ? read(input)
+      : read(input).pipe(
+          Effect.catchIf(
+            (failure) =>
+              failure instanceof CallFailed && failure.code === "invalid_input",
+            () => read(legacyInput)
+          )
+        );
   const result = consoleRuntime.atom((get) => {
     if (changed) {
       get(changed);
     }
-    return call(contract, input, { timeout: READ_TIMEOUT_MS }).pipe(
+    return request.pipe(
       Effect.retry({
         while: (failure) => reason?.(failure) === "busy",
         times: 1,
