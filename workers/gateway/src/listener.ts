@@ -53,7 +53,8 @@ export const listenForChanges = (
   limits: DoorLimits,
   shutdownGraceMs: number,
   configure: (next: Current) => void,
-  attach: (server: Server) => void
+  attach: (server: Server) => void,
+  connectRefusal = NOT_A_MODEL_ROUTE
 ) =>
   Effect.gen(function* listener() {
     const runFork = Effect.runForkWith(yield* Effect.context());
@@ -84,7 +85,7 @@ export const listenForChanges = (
         attach(next);
         // A CONNECT asks for a tunnel to another host: never relayed.
         next.on("connect", (_req, socket: Duplex) => {
-          refuseSocket(socket, "404 Not Found", NOT_A_MODEL_ROUTE);
+          refuseSocket(socket, "404 Not Found", connectRefusal);
         });
         next.on("connection", (socket: Duplex) => {
           sockets.add(socket);

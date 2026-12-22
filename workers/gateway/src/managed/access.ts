@@ -5,7 +5,7 @@ import type { handoverRoutes } from "managed-contract/routes";
 
 import { accessLimits } from "./access-limits.ts";
 import type { peerPolicy } from "./access-limits.ts";
-import { open, refuse, send } from "./exchange.ts";
+import { open, pollBackoff, refuse, send } from "./exchange.ts";
 import type { Target } from "./exchange.ts";
 import type { Connection } from "./transport.ts";
 
@@ -81,6 +81,10 @@ const read = async (
   signal: AbortSignal
 ) => {
   signal.throwIfAborted();
+  // The peer may have closed between the headers and this read.
+  if (req.destroyed) {
+    throw new Error("Closed managed message");
+  }
   const result = Promise.withResolvers<Buffer>();
   const chunks: Buffer[] = [];
   let size = 0;
@@ -123,6 +127,14 @@ const reply = async (
   signal: AbortSignal
 ) => {
   const size = answer.headers["content-length"];
+  // EOF alone cannot distinguish a complete refusal from a cut reply.
+  if (
+    size === undefined &&
+    answer.statusCode !== 204 &&
+    answer.headers["transfer-encoding"]?.toLowerCase() !== "chunked"
+  ) {
+    throw new Error("Unframed managed reply");
+  }
   if (Number(size) > route.maxReplyBytes) {
     throw new Error("Oversized managed reply");
   }
@@ -182,11 +194,7 @@ export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
   ) => {
     const frame = framing(req, route);
     if (frame === 400 || frame === 413) {
-      refuse(
-        res,
-        frame,
-        frame === 413 ? "request_too_large" : "invalid_request"
-      );
+      refuse(res, frame);
       return;
     }
     const peer = identify(
@@ -195,9 +203,9 @@ export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
     );
     if (!limits.allow(peer, route.path)) {
       if (route.path === "/access/v1/device/poll") {
-        refuse(res, 400, "slow_down");
+        refuse(res, 400, pollBackoff);
       } else {
-        refuse(res, 429, "rate_limited");
+        refuse(res, 429);
       }
       return;
     }
@@ -215,7 +223,7 @@ export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
       AbortSignal.any([signal, AbortSignal.timeout(5000)])
     ).catch(() => null);
     if (!body || body.length !== frame.size || !req.complete) {
-      refuse(res, 400, "invalid_request");
+      refuse(res, 400);
       return;
     }
     const release = limits.acquire(peer);
@@ -235,11 +243,7 @@ export const accessHandler = (identify: ReturnType<typeof peerPolicy>) => {
       }
       await reply(answer, res, route, signal);
     } catch {
-      refuse(
-        res,
-        stream && stream.bytesWritten > 0 ? 502 : 503,
-        "outcome_unknown"
-      );
+      refuse(res, stream && stream.bytesWritten > 0 ? 502 : 503);
     } finally {
       stream?.destroy();
       release();

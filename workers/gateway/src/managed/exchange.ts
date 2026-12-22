@@ -17,7 +17,15 @@ export interface Target extends Limits {
 
 export const unavailable = '{"error":{"code":"managed_unavailable"}}';
 
-export const refuse = (res: ServerResponse, status: number, code?: string) => {
+export const pollBackoff = '{"source":"gateway","error":"slow_down"}';
+
+// Only the writer may return a single-field JSON refusal. A lost reply
+// cannot tell the caller whether the writer already applied the change.
+export const refuse = (
+  res: ServerResponse,
+  status: number,
+  json?: typeof unavailable | typeof pollBackoff
+) => {
   if (res.headersSent || res.destroyed) {
     res.destroy();
     return;
@@ -25,12 +33,18 @@ export const refuse = (res: ServerResponse, status: number, code?: string) => {
   if (status === 503) {
     res.setHeader("retry-after", "5");
   }
+  const body =
+    json ??
+    (status >= 500
+      ? "Gateway could not confirm the outcome."
+      : "Gateway refused the request.");
   res.writeHead(status, {
     connection: "close",
-    "content-type": "application/json",
+    "content-length": Buffer.byteLength(body),
+    "content-type": json ? "application/json" : "text/plain",
     "cache-control": "no-store",
   });
-  res.end(status === 503 ? unavailable : JSON.stringify({ error: code }));
+  res.end(body);
 };
 
 // A late result still belongs to the abandoned call. Close it without
