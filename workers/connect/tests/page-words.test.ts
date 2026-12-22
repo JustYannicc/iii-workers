@@ -40,10 +40,6 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
   ],
   ["auth-token", "Said only by auth::get_token, which stock workers call."],
   [
-    "check",
-    "The scheduled check's account reason, shown as text in the list, never a failure.",
-  ],
-  [
     "connecting",
     "Description checks at registration by workers, or nested in them.",
   ],
@@ -126,6 +122,17 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
 
 /** Phrases of tables that do reach the page, which never do themselves, grouped by why. */
 const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
+  [
+    "The scheduled check's account reason, shown as text in the list. As a failure only a code sign-in says one of its table, check.offline.",
+    [
+      "check.answered",
+      "check.identity-moved",
+      "check.key",
+      "check.no-longer-allowed",
+      "check.offline",
+      "check.sign-in",
+    ],
+  ],
   [
     "Only a worker registering a service sees these ownership checks.",
     [
