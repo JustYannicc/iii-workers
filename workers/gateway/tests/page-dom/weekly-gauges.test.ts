@@ -130,7 +130,13 @@ test.each([18_000, 604_800, null])(
         onOpenLab: constVoid,
       })
     );
-    assert.match(html, /Above reserve/u);
+    assert.match(html, /data-tone="good"/u);
+    assert.match(
+      html,
+      /class="pool-gauge-status" data-tone="warn">(?:Running low|Tight)<\/strong>/u
+    );
+    assert.match(html, /class="pool-caption">Above reserve · /u);
+    assert.match(html, /remaining. (?:Running low|Tight)\. Above reserve/u);
     if (seconds === null) {
       assert.match(html, /Running low/u);
       assert.match(html, /2 of 3 accounts used up/u);

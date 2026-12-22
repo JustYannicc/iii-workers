@@ -138,18 +138,17 @@ export const WeeklyGauges = ({
             );
           }
           const verdict = rows?.find((row) => row.lab === id)?.verdict;
+          const warning =
+            verdict?.tone === "warn" && weekly.share > 0 ? verdict : undefined;
           return (
             <GaugeCard
               key={id}
               {...shared}
               {...reading(weekly.share)}
+              warning={warning?.chip}
               label={`Weekly share left · ${reserve}% reserve`}
             >
-              {verdict?.tone === "warn" && weekly.share > 0 && (
-                <div className="pool-gauge-status" data-tone="warn">
-                  <strong>{verdict.chip}</strong> · {verdict.text}
-                </div>
-              )}
+              {warning && <div>{warning.text}</div>}
               {weekly.readAt !== null && (
                 <div>Oldest reading {formatMoment(weekly.readAt)}</div>
               )}
