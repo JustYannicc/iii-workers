@@ -10,9 +10,9 @@ import { WatchUnavailable } from "./failure.ts";
 import { verifyReading } from "./stored-reading.ts";
 
 const sizes = [
-  // Two cores, 2 GiB, 36 days: the slowest +20 read took 13.588 s.
+  // Two cores, 2 GiB, 36 days: +20 took up to 15.41 s, or 15.60 s in two stages.
   { windows: 68, maxAdded: 20 },
-  // At 94 windows the slowest +8 read took 13.999 s on the same machines.
+  // At 94 windows +8 took up to 14.38 s and the first gauges took 14.78 s.
   { windows: 94, maxAdded: 8 },
 ] as const;
 

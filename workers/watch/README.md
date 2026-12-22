@@ -319,20 +319,24 @@ For repeated size refusals, check the number of captures, accounts and windows, 
 
 Give Watch **two schedulable vCPUs on distinct cores and 2,048 MiB**. Budget separately for PostgreSQL and every other service. A forecast can take about ten seconds because each read starts a new thread and replays the history. Larger additions can require more trial account counts, so Watch limits the total people added per read.
 
-These times in seconds are for Node 26 and PostgreSQL 18 on Ubuntu 24.04 with 36 days of synthetic minute captures plus the current partial quarter. Opening Models reads gauges alongside status. Show forecast reads current enrolment. Plan adds the maximum for that row in a single stage. The monitor time starts at admission. At 68 windows the table uses the slowest repeated forecast reads. Each 94-window row is a sizing sample.
+These are the slowest times measured in seconds per CPU model with Node 26 and PostgreSQL 18 on Ubuntu 24.04, using 36 days of synthetic minute captures plus the current partial quarter. Opening Models reads gauges alongside status. Show forecast reads current enrolment. Plan adds the maximum for that row in a single stage. The monitor time starts at admission.
 
 | CPU | Windows | Maximum addition | First gauges | Show forecast | Plan | Monitor |
 | --- | --: | --: | --: | --: | --: | --: |
 | Xeon 6975P-C | 68 | 20 | 7.60 | 6.08 | 9.05 | 6.39 |
-| EPYC 7763 | 68 | 20 | 11.25 | 9.38 | 13.59 | 9.99 |
+| EPYC 7763 | 68 | 20 | 11.61 | 9.94 | 15.41 | 10.95 |
+| EPYC 9V74 | 68 | 20 | 8.56 | 6.90 | 10.76 | 7.34 |
 | Xeon 8573C | 68 | 20 | 9.38 | 7.58 | 11.59 | 8.09 |
 | Xeon 6975P-C | 94 | 8 | 8.89 | 7.11 | 8.79 | 7.69 |
-| EPYC 7763 | 94 | 8 | 13.71 | 11.01 | 14.00 | 12.55 |
+| EPYC 7763 | 94 | 8 | 14.78 | 12.33 | 14.38 | 13.33 |
+| EPYC 9V74 | 94 | 8 | 10.70 | 8.60 | 10.73 | 9.29 |
 | Xeon 8573C | 94 | 8 | 12.50 | 9.67 | 12.58 | 10.73 |
 
 Ten Claude accounts sharing six counters each across two models, plus four Codex accounts with two each, use 68 windows. Fourteen plus five use 94. Count distinct windows on your own accounts. A one-vCPU trial on an EPYC 9V45 with the earlier planner at 68 windows took 11.4 seconds for gauges, 9.4 for Show and 12.6 for eight more people. Leave room for simultaneous service work.
 
-**After setup**, time opening Models until gauges appear, then time **Show forecast** and **Plan** separately. Repeat after a restart with full history and fresh readings. A learning result skips work. If any ready read takes over 15 seconds with the slot free, give Watch more CPU or use a smaller pool.
+On the EPYC 7763 at 68 windows, adding 20 people in two stages (`[8, 12]`) took up to 15.6 seconds. That left 4.4 seconds before Watch's 20-second deadline. At 94 windows with a maximum addition of eight, the slowest read was the first gauges at 14.8 seconds. A slower or busier host can time out on the largest question.
+
+**After setup**, time opening Models until gauges appear, then time **Show forecast** and **Plan** separately with the largest allowed addition. Repeat after a restart with full history and fresh readings. A learning result skips work. If a plan runs close to the deadline, ask about fewer people at a time. If even the gauges or current forecast are slow with the slot free, give Watch more CPU or use a smaller pool.
 
 ### Storage measurements on a larger host
 
