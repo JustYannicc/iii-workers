@@ -497,16 +497,6 @@ const accountRow = (
     needsPerson: account.status === "needs_sign_in",
     siteBlocked: account.site_blocked === true,
     ...(note === undefined ? {} : { note }),
-    ...(account.check_pending === true &&
-    note === undefined &&
-    account.status === "connected"
-      ? {
-          pendingCheck: {
-            checkedAt:
-              account.key_unchecked === true ? undefined : account.checked_at,
-          },
-        }
-      : {}),
     on: on.map((member) => member.name),
     turnOn: members
       .filter(
@@ -532,6 +522,16 @@ const accountRow = (
       (member.inputs ?? []).map((input) => inputRow(account, member, input))
     ),
   };
+  if (
+    account.check_pending === true &&
+    note === undefined &&
+    !row.needsPerson
+  ) {
+    row.pendingCheck = {
+      checkedAt:
+        account.key_unchecked === true ? undefined : account.checked_at,
+    };
+  }
   if (waiting !== undefined) {
     row.renewalBlocked = true;
   }
