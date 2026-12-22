@@ -79,10 +79,16 @@ def without_status(engine, project):
           "device start text 503 without Retry-After after 11 seconds with real socket mounted")
 
 
+def panel_names():
+    names = [entry["name"] for entry in json.loads((HERE / "panels.json").read_bytes())]
+    assert {"pool", "gauges", "forecast", "tools"} <= set(names)
+    return names
+
+
 def panels(engine):
     # These contracts accept only the app. A command-line call cannot stand
     # in for a console read. Assert the actual registrations separately.
-    names = ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast", "planning-status")
+    names = panel_names()
     listing = run("docker", "exec", engine, "iii", "--no-update-check", "call", "engine::functions::list",
                   "include_internal=true", "prefix=gateway::team::", "--engine", ENGINE, "--no-follow", timeout=10)
     owned = {row["function_id"] for row in json.loads(listing)["functions"] if row.get("worker_name") == "gateway"}

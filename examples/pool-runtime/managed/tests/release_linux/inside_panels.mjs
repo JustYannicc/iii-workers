@@ -8,20 +8,12 @@ import { InvocationError, registerWorker } from "iii-sdk";
 
 import { consoleWorker } from "../../../../../packages/iii-effect-ui/src/console.ts";
 import { call } from "../../../../../packages/iii-effect/src/client-entry.ts";
-import {
-  teamClaudeWeeks,
-  teamForecast,
-  teamGauges,
-  teamHealth,
-  teamPlanningStatus,
-  teamPool,
-  teamTools,
-  teamUsage,
-} from "../../../../../workers/gateway/src/contracts.ts";
+import * as contracts from "../../../../../workers/gateway/src/contracts.ts";
 import {
   ForecastRetry,
   GaugeRetry,
 } from "../../../../../workers/gateway/src/team/panels-contract.ts";
+import panels from "./panels.json" with { type: "json" };
 
 const browserId = randomUUID();
 const app = registerWorker("ws://127.0.0.1:39869", {
@@ -85,39 +77,70 @@ function failure(error) {
   ].map((part) => (known.has(part) ? part : "unknown"));
 }
 
-const reads = [
-  [teamPool],
-  [teamHealth],
-  [teamGauges],
-  [teamClaudeWeeks],
-  [teamTools],
-  [teamUsage, { days: 7 }],
-  [teamForecast, { teamSizes: [8] }],
-  [teamPlanningStatus],
-];
+const mode = process.argv[2];
+const seeded = mode === "complete" || mode === "damaged";
+const complete = mode === "complete";
+const reads = panels.map(({ name, input, seeded: alternative }) => {
+  const spec = Object.values(contracts).find(
+    (item) => item?.id === `gateway::team::${name}`
+  );
+  assert.ok(spec);
+  return [spec, seeded ? (alternative ?? input) : input];
+});
+
+// Each of two accounts spends six 1,000-point loads out of 10,000.
+// Three people share that weekly demand. Each subscription supplies
+// 8,000 points after the 20% reserve. No five-hour window binds.
+const weekly = 2 * 6 * 1000;
+const spare = 100 - (100 * weekly) / 20_000;
+const required = (people) => Math.ceil((people * weekly) / (3 * 8000));
 
 function checked(spec, result) {
-  if (spec === teamPool) {
+  if (spec === contracts.teamPool) {
     assert.deepEqual(result, { protocol: 1, ready: true });
   }
-  if (spec === teamGauges) {
+  if (spec === contracts.teamGauges) {
     assert.equal(result.providers.length, 1);
     const [row] = result.providers;
     assert.equal(row.provider, "codex");
-    assert.equal(row.state, "learning");
     assert.ok(Number.isSafeInteger(row.observedAt));
+    assert.equal(row.state, complete ? "ready" : "learning");
+    if (complete) {
+      assert.equal(row.weeks, 4);
+      assert.equal(row.reservePercent, 20);
+      assert.equal(row.sparePercent, spare);
+      assert.equal(row.bound, "weekly");
+      return `ready ${row.sparePercent}`;
+    }
+    assert.ok(!("sparePercent" in row));
     return "learning";
   }
-  if (spec === teamForecast) {
+  if (spec === contracts.teamForecast) {
     assert.ok(result.enrolled > 0);
+    if (seeded) assert.equal(result.enrolled, 3);
     assert.equal(result.stages.length, 2);
-    for (const stage of result.stages) {
+    for (const [i, stage] of result.stages.entries()) {
       assert.equal(stage.providers.length, 1);
       const [row] = stage.providers;
       assert.equal(row.provider, "codex");
-      assert.equal(row.quality, "learning");
+      assert.equal(row.quality, complete ? "ready" : "learning");
+      if (!seeded) continue;
+      assert.equal(stage.headcount, 3 + 3 * i);
+      assert.equal(row.paid, 2);
+      assert.equal(row.healthy, 2);
+      const count = required(stage.headcount);
+      assert.equal(row.required, complete ? count : null);
+      assert.equal(row.additional, complete ? count - 2 : null);
+      if (!complete) {
+        assert.equal(
+          row.reason,
+          "Fewer than two complete comparable periods are available"
+        );
+      }
     }
-    return "learning";
+    return complete
+      ? `ready ${result.stages.map((stage) => stage.providers[0].required).join(" ")}`
+      : "learning";
   }
   return "ok";
 }
@@ -147,7 +170,9 @@ async function registered() {
 const pending = process.argv[2] === "--hold-tools";
 try {
   await registered();
-  for (const [spec, payload = {}] of pending ? [[teamTools]] : reads) {
+  for (const [spec, payload = {}] of pending
+    ? [[contracts.teamTools]]
+    : reads) {
     const name = spec.id.split("::").at(-1);
     try {
       const answer = await Effect.runPromise(

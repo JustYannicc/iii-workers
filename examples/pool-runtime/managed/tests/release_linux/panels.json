@@ -1,0 +1,14 @@
+[
+  { "name": "pool" },
+  { "name": "health" },
+  { "name": "gauges" },
+  { "name": "claude-weeks" },
+  { "name": "tools" },
+  { "name": "usage", "input": { "days": 7 } },
+  {
+    "name": "forecast",
+    "input": { "teamSizes": [8] },
+    "seeded": { "teamSizes": [3] }
+  },
+  { "name": "planning-status" }
+]

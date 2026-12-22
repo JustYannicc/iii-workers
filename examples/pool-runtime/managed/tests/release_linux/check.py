@@ -379,6 +379,7 @@ HOST_MODES = {
     "--build-with-restarts": "--host-restarts",
     "--build-with-gateway": "--host-gateway",
     "--build-supervised-front": "--host-supervised-front",
+    "--build-supervised-front-weeks": "--host-supervised-front-weeks",
     **{f"--build-watch-{phase}-{code}": f"--host-watch-{phase}-{code}"
        for phase in ("before", "after") for code in (81, 82)},
 }
@@ -392,9 +393,10 @@ def exercise_host(mode, work, host, tasks):
         phase, code = mode.split("-")[-2:]
         watch_stop.exercise(work, host, tasks, install, node_trust,
                             supervise, wait_ready, phase, int(code))
-    elif mode == "--host-supervised-front":
+    elif mode in ("--host-supervised-front", "--host-supervised-front-weeks"):
         import inside
-        inside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
+        inside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready,
+                        seeded=mode == "--host-supervised-front-weeks")
     elif mode == "--host-gateway":
         import gateway
         gateway.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
