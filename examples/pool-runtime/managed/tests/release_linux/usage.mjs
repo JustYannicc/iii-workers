@@ -1,6 +1,6 @@
 // Local counterpart of the Go proxy's SOCKS test listener. Accept only the
 // usage request and answer it here. No DNS lookup or outbound connection.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as httpsServer } from "node:https";
 import { createServer } from "node:net";
 
@@ -21,6 +21,23 @@ export function serveUsage(port) {
     },
     (request, response) => {
       const slot = request.headers["chatgpt-account-id"];
+      if (
+        request.method === "POST" &&
+        request.url === "/backend-api/codex/responses" &&
+        request.headers.host === host &&
+        (slot === "a1" || slot === "a2") &&
+        existsSync(`${state}/serve-turns`)
+      ) {
+        request.on("end", () => {
+          appendFileSync(`${state}/turns`, "1");
+          response.writeHead(200, { "content-type": "text/event-stream" });
+          response.end(
+            'data: {"type":"response.completed","response":{"id":"resp","model":"gpt-5","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}\n\n'
+          );
+        });
+        request.resume();
+        return;
+      }
       if (
         request.method !== "GET" ||
         request.url !== "/backend-api/wham/usage" ||

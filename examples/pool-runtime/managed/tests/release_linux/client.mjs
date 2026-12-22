@@ -104,6 +104,10 @@ for (const group of [team, admins]) {
       Operations: [{ op: "add", path: "members", value: [{ value: user.id }] }],
     });
 }
+if (cfg.directoryOnly) {
+  process.stdout.write("Directory ready");
+  process.exit(0);
+}
 const started = await post("/access/v1/device/start", {});
 assert.equal(started.status, 200);
 await delay((started.body.interval + 0.1) * 1000);
