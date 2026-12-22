@@ -175,8 +175,8 @@ class Front:
         # stop/generation latch. All external checks run on the probe worker.
         if not self._permitted(epoch):
             return False
-        require(time.monotonic() < deadline and self.ops.current(self.launch) is True)
-        return True
+        require(self.ops.current(self.launch) is True and time.monotonic() < deadline)
+        return self._permitted(epoch)
 
     def _veto(self):
         channel = self.channel
