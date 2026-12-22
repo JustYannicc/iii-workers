@@ -1,0 +1,83 @@
+name: Ordinary admission on late quota evidence
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/cliproxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - run: git rev-parse HEAD && go version && go mod download && go mod verify
+      - run: test -z "$(gofmt -l .)"
+      - run: GOPROXY=off go vet ./...
+      - name: Sidecar suite with race detection
+        if: ${{ !cancelled() }}
+        run: GOPROXY=off go test -race -count=1 ./...
+      - name: Repeat admission and ordering tests
+        if: ${{ !cancelled() }}
+        run: GOPROXY=off go test -race -count=20 -run '^Test(Ordinary|Unshared|Shared|ClaudeFallback|Snapshot|QuotaCache)' ./...
+
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [base, candidate]
+    env:
+      BASE: 422b64ecea2904ddf2347118ca80d74ff426da89
+      KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Build the unmodified sidecar
+        run: |
+          set -euo pipefail
+          source=examples/cliproxy
+          if [ "$KIND" = base ]; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            mkdir "$RUNNER_TEMP/base"
+            git archive "$BASE" examples/cliproxy | tar -x -C "$RUNNER_TEMP/base"
+            source="$RUNNER_TEMP/base/examples/cliproxy"
+          fi
+          (cd "$source" && go build -o "$RUNNER_TEMP/pool-proxy" .)
+          sha256sum "$RUNNER_TEMP/pool-proxy"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Managed writer, PostgreSQL, sidecar and synthetic TLS provider
+        run: |
+          set -euo pipefail
+          umask 077
+          bindir="$(pg_config --bindir)"
+          cluster="$(mktemp -d)"
+          export PROXY_TEST_PASSWORD="$(openssl rand -hex 32)"
+          export PROXY_TEST_PORT=45831
+          printf '%s\n' "$PROXY_TEST_PASSWORD" > "$cluster/password"
+          "$bindir/initdb" -U postgres -D "$cluster/db" -A scram-sha-256 --pwfile="$cluster/password" >/dev/null
+          "$bindir/pg_ctl" -D "$cluster/db" -o "-h 127.0.0.1 -p $PROXY_TEST_PORT -k $cluster" -w start -l "$cluster/server.log"
+          trap '"$bindir/pg_ctl" -D "$cluster/db" -m immediate -w stop' EXIT
+          cp examples/cliproxy/proof/quota-proof.mjs workers/gateway/tests/
+          python3 examples/cliproxy/proof/quota-proof.py "$RUNNER_TEMP/pool-proxy" "$KIND"
