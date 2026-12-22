@@ -19,9 +19,10 @@ import {
   invalidCapture,
   isInvalidCapture,
 } from "./failure.ts";
-import { monitorPlan, MonitorReply } from "./monitor-plan.ts";
+import { admittedPlan, monitorPlan, MonitorReply } from "./monitor-plan.ts";
 import type { MonitorRead } from "./monitor-plan.ts";
 import { PlanTimeout } from "./planning-inputs.ts";
+import { planBudgetMs } from "./planning-pressure.ts";
 import { readGauges, readProject } from "./queries.ts";
 import type { readSlot } from "./read-slot.ts";
 import { PlanTooLarge, PlanningLimit } from "./stored-reading.ts";
@@ -209,29 +210,30 @@ export const monitorThread =
     database: Redacted.Redacted,
     spawn: SpawnForecast,
     slot: ReturnType<typeof readSlot>,
-    deadline: Duration.Input = "25 seconds"
+    deadline: Duration.Input = planBudgetMs
   ): MonitorRead =>
-  (limit, { through, capture }) =>
+  (limit, cutoff, observe) =>
     slot.monitor(
-      readOnThread(
-        {
-          role: "watch-monitor",
-          database: Redacted.value(database),
-          limit,
-          through,
-          capture,
-        },
-        spawn,
-        MonitorReply
-      ).pipe(
-        Effect.map((reply) => ({
-          ...reply,
-          breaches: new Set(reply.breaches),
-        })),
-        Effect.timeoutOrElse({
-          duration: deadline,
-          orElse: () => Effect.fail(new PlanTimeout()),
-        })
+      admittedPlan(
+        readOnThread(
+          {
+            role: "watch-monitor",
+            database: Redacted.value(database),
+            limit,
+            through: cutoff.through,
+            capture: cutoff.capture,
+          },
+          spawn,
+          MonitorReply
+        ).pipe(
+          Effect.map((reply) => ({
+            ...reply,
+            breaches: new Set(reply.breaches),
+          }))
+        ),
+        cutoff,
+        deadline,
+        observe
       )
     );
 

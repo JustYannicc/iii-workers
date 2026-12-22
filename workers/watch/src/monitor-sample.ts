@@ -20,20 +20,26 @@ export const sampleCapacity = (config: Monitor, now: number) =>
     const expected = scopeOf(input);
     // Readiness and inventory may have waited past the next minute.
     const through = now;
-    const { status, routes, current, planningWarning, unconfirmed } =
-      yield* latestForMonitor(input, "scheduled", through).pipe(
-        Effect.tapError((error) =>
-          isInvalidCapture(error)
-            ? EvlogLogger.pipe(
-                Effect.tap((log) =>
-                  Effect.sync(() => {
-                    log.set({ planningFailure: "invalid_watch_capture" });
-                  })
-                )
+    const {
+      status,
+      routes,
+      current,
+      planningWarning,
+      planningInventory,
+      unconfirmed,
+    } = yield* latestForMonitor(input, "scheduled", through).pipe(
+      Effect.tapError((error) =>
+        isInvalidCapture(error)
+          ? EvlogLogger.pipe(
+              Effect.tap((log) =>
+                Effect.sync(() => {
+                  log.set({ planningFailure: "invalid_watch_capture" });
+                })
               )
-            : Effect.void
-        )
-      );
+            )
+          : Effect.void
+      )
+    );
     const cutoff = { through, capture: status.asOf };
     const missing =
       status.providers.length === 0 ||
@@ -56,6 +62,11 @@ export const sampleCapacity = (config: Monitor, now: number) =>
     return {
       status,
       planningWarning,
+      planningInventory: {
+        ...planningInventory,
+        complete:
+          planningInventory.complete && inventoryKnown(status, expected),
+      },
       unconfirmed,
       routes,
       current,
