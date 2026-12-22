@@ -530,10 +530,10 @@ try {
   const config: unknown = JSON.parse(readFileSync(file, "utf-8"));
   assert.ok(Schema.is(SettingsSchema)(config));
   const { policy } = config;
-  // Inject a loss of certainty after the directory write. The caller cannot
-  // assume rollback, even when this test transaction was actually rolled back.
-  const uncertainty = (auditOnly: boolean) =>
-    Effect.gen(function* uncertainWrite() {
+  // The final fence fails inside the transaction. Revocation observes
+  // rollback. A key list keeps its existing handling of an incidental audit.
+  const failFence = (auditOnly: boolean) =>
+    Effect.gen(function* rejectedWrite() {
       let passes = 0;
       const fence = Effect.gen(function* guard() {
         yield* checkLease(token);
@@ -545,25 +545,28 @@ try {
         }
       });
       const failure = yield* Effect.flip(
-        store(policy, fence).transact((tx) => {
-          if (auditOnly) {
-            manage(tx, admin);
-          } else {
-            manage(tx, admin, sibling.credential);
-          }
-        })
+        store(policy, fence).transact(
+          (tx) => {
+            if (auditOnly) {
+              manage(tx, admin);
+            } else {
+              manage(tx, admin, sibling.credential);
+            }
+          },
+          auditOnly ? "read" : "write"
+        )
       );
-      return { passes, failure };
+      return { passes, failure, auditOnly };
     });
   const outcomes = await Effect.runPromise(
-    Effect.all([uncertainty(false), uncertainty(true)]).pipe(
+    Effect.all([failFence(false), failFence(true)]).pipe(
       Effect.provide(pg),
       privateSql
     )
   );
-  for (const { passes, failure } of outcomes) {
-    assert.equal(failure.status, 500);
-    assert.equal(failure.code, "outcome_unknown");
+  for (const { passes, failure, auditOnly } of outcomes) {
+    assert.equal(failure.status, auditOnly ? 500 : 503);
+    assert.equal(failure.code, auditOnly ? "outcome_unknown" : "unavailable");
     assert.equal(passes, 2);
   }
   await checkSibling();
@@ -578,6 +581,14 @@ try {
   };
   await rejectAudit(true);
   try {
+    const denied = await request(
+      "/internal/keys/revoke",
+      { credential: sibling.credential },
+      admin
+    );
+    assert.equal(denied.status, 503);
+    assert.deepEqual(denied.value, { error: "unavailable" });
+    // The bound client cannot distinguish an older listener's generic 503.
     await assert.rejects(revoke(sibling.credential), isAccessOutcomeUnknown);
   } finally {
     await rejectAudit(false);
