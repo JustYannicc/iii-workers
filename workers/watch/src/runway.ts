@@ -809,12 +809,21 @@ export const forecast = (
   }
   const burn = estimateBurn(provider, history, now);
   const simulation = simulate(routes, burn, now);
-  // A partial history can contain consumption without supporting a
-  // forecast. Only defer to measured demand when it yields a projection.
-  const projectedDemand =
+  // The allocator skips windows with no measured demand for their model
+  // and unit. A busy request counter cannot project an empty token bucket.
+  const projectedLimits =
     simulation !== undefined &&
-    Object.values(burn.byUnit).some((demand) => demand.perMinute > 0);
-  if (!projectedDemand && confirmedEmptyBalance(routes, last, now)) {
+    routes.every((r) => {
+      const rates = burn.demands.get(r.model);
+      return (
+        !r.connected ||
+        r.windows.every(
+          (w) =>
+            w.remaining > w.reserved || (rates?.get(w.unit)?.perMinute ?? 0) > 0
+        )
+      );
+    });
+  if (!projectedLimits && confirmedEmptyBalance(routes, last, now)) {
     return { ...status, state: "exhausted", exhaustionAt: now };
   }
   return measuredStatus(status, simulation, now);
