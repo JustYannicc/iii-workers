@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { call, implement, serve } from "iii-effect";
+import { call, implement, serve, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -13,6 +13,7 @@ import {
   doctor,
   fillTranscripts,
   transcribeLive,
+  transcriptionWorker,
   voice,
 } from "../src/transcription.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
@@ -209,4 +210,28 @@ test("an unreadable file exhausts its own attempts without blocking a different 
   assert.equal(state.calls, 1);
   assert.equal(world.records.get(id)?.transcription?.status, "unreadable");
   assert.ok(world.records.get(second)?.transcript);
+});
+
+test("the background worker resumes a saved request on the next idle pass", async () => {
+  const { run, state, world } = await setup();
+  await run(recording(id));
+  await run(request);
+  await run(
+    Effect.scoped(
+      Effect.gen(function* resume() {
+        yield* Layer.build(transcriptionWorker);
+        yield* waitFor(
+          "the request to wait for Voice",
+          () => world.records.get(id)?.transcription?.status === "waiting"
+        );
+        state.installed = true;
+        yield* TestClock.adjust("1 minute");
+        yield* waitFor(
+          "the stored transcript",
+          () => world.records.get(id)?.transcript !== undefined
+        );
+      })
+    )
+  );
+  assert.equal(state.calls, 1);
 });
