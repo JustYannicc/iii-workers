@@ -4,9 +4,11 @@ The release is one archive with a SHA-256 digest. It contains the host commands,
 
 Use **canonical absolute paths** for every file and directory you supply. Use the real directory names throughout, without symlinks or `..`. Check the physical path with `realpath` on each existing input and on the parent of each new destination. A preflight refusal names the affected role, such as the input directory, task parent, Watch alias, sampler login or expected inventory.
 
-The supervisor sets `III_EFFECT_FAILURE_WIRE_MODE=redacted` for Watch only. This keeps free text out of Watch’s thrown failures, which the SDK can record on execution spans. Disabling trace payloads alone does not select this format.
+The supervisor sets `III_EFFECT_FAILURE_WIRE_MODE=redacted` for Pools, Access, Ledger and Watch. This keeps free text out of thrown failures, which the SDK can record on execution spans even with trace payloads disabled. It does not filter fields a worker explicitly logs. The first release establishes this format for later readers. No disclosure has been demonstrated.
 
-If preflight says Watch needs `redacted`, the generated task or the merged Compose configuration is wrong. If startup reports the format is unconfirmed, the supervisor waits for Watch to register both `watch::status` and the internal `watch::failure-detail` route. It never reads failure details. If the wait expires, the task stops without becoming ready. Verify the archive and its pinned images together and retry with a fresh task directory. For rollback use a compatible release that also enforces redaction, not a `legacy` override.
+Preflight names the worker if either the generated task or the merged Compose configuration lacks the required setting. Before admission, the supervisor waits for each worker to register its own `::status` and internal `::failure-detail` functions. It lists registrations without requesting any failure details. If the wait expires, the task stops. These extra checks run only at startup, including each automatic replacement.
+
+If preflight refuses the format or startup cannot confirm it, verify the archive and its pinned images together and retry in a fresh task directory. Use a compatible release that enforces the same format for rollback. Do not override the setting with `legacy`.
 
 ## 1. Prepare the release on a trusted builder
 

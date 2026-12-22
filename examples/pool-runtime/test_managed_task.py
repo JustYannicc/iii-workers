@@ -107,7 +107,7 @@ class TaskFiles(unittest.TestCase):
     def test_worker_mode_required_in_generated_and_rendered_environments_before_setup(self):
         key = "III_EFFECT_FAILURE_WIRE_MODE"
         original = self.prepare()
-        for role in ("pools", "access", "ledger"):
+        for role in ("pools", "access", "ledger", "watch"):
             for value in (None, "", "legacy", "private-input"):
                 for source in ("generated", "rendered", "both"):
                     generated, rendered = deepcopy(original), deepcopy(original)
@@ -119,9 +119,8 @@ class TaskFiles(unittest.TestCase):
                             else:
                                 env[key] = value
                     output = StringIO()
-                    self.driver.staged = None
+                    self.driver.staged = generated
                     with self.subTest(role=role, source=source, value=value), \
-                            patch.object(docker, "prepare", return_value=generated), \
                             patch.object(docker, "validate_report_zone"), patch.object(self.driver, "setup") as setup, \
                             patch.object(self.driver, "dc", return_value=json.dumps({"services": rendered}).encode()), \
                             redirect_stderr(output), self.assertRaises(ValueError):
@@ -488,7 +487,8 @@ class TaskFiles(unittest.TestCase):
 
     def test_sampling_grant_before_any_container(self):
         self.driver.sampling = True
-        with patch.object(docker, "prepare", return_value={"pools": {"environment": {"LEDGER_ZONE": "UTC"}}}), \
+        additions = self.prepare()
+        with patch.object(docker, "prepare", return_value=additions), \
                 patch.object(self.driver, "dc") as dc, patch.object(self.driver, "setup") as setup, \
                 patch.object(docker, "check_plan", return_value="backend"), patch.object(docker, "validate_report_zone"):
             dc.side_effect = [json.dumps({"name": self.driver.project, "services": {"pools": {"environment": {}}}}).encode(), b""]
