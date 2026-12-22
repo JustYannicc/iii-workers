@@ -221,7 +221,7 @@ python3 -IBS managed/installed.py upgrade --previous-archive "$PREVIOUS_ARCHIVE"
   --inputs "$INPUTS" --task "$TASK" --pool "$POOL_NAME" --origin "$ORIGIN" --sampling-inputs
 ```
 
-Only an upgrade from a verified manifest without `engineTracePolicy` may convert an existing valid legacy entry. The installer changes the three trace switches while holding the host lock, preserves other settings and records `trace_policy_migrated` when it writes. An upgrade from a declaring predecessor requires the policy already in place. Never pass an older archive to repair drift. Subsequent starts use `start`. Rollback leaves the entry in place. The earlier engine honors it but an older launcher without the declaration does not enforce it. Verify the retained policy and disabled archive independently before allowing traffic.
+Only an upgrade from a verified manifest without `engineTracePolicy` may convert an existing valid legacy entry. The installer records its intent before changing the three trace switches under the host lock. It preserves other settings and records `trace_policy_migrated` when it writes. An upgrade from a declaring predecessor requires the policy already in place. Never pass an older archive to repair drift. Subsequent starts use `start`. Rollback leaves the entry in place. The earlier engine honors it but an older launcher without the declaration does not enforce it. Verify the retained policy and disabled archive independently before allowing traffic.
 
 For an ordinary compatible rollback with sampling already enabled, retain `--sampling-inputs` and verify two new regular captures on the replacement task. Skip the snapshot-only bootstrap.
 

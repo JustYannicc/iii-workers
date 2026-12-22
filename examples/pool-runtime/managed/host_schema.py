@@ -81,10 +81,12 @@ VOLUME_CLEANUP = {
 
 
 # Reserved v1 combinations keep the same history readable after rollback.
+MIGRATION_INTENT = ("stage", "checking", "engine", "engine")
+MIGRATION_DONE = ("stage", "checking", "inspect", "engine")
 TRACE_EVENTS = {
     ("stage", "checking", "preflight", "engine"):
         ("trace_archive_present", "Previous trace archive retained at data/observability/traces. Review it offline."),
-    ("stage", "checking", "inspect", "engine"):
+    MIGRATION_DONE:
         ("trace_policy_migrated", "Applied the engine trace policy during upgrade."),
     ("failure", "input_file_invalid", "preflight", "engine"):
         ("trace_policy_invalid", "Cannot verify the stored trace policy. Reconcile the stopped host."),

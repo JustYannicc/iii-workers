@@ -351,12 +351,18 @@ def check_host(directory, *, now_ms=None):
     if snapshot["lifecycle"] == "active" and age > SNAPSHOT_MAX_AGE_MS:
         return {"status": "alarm", "reason": "stale_snapshot"}, 1
     snapshot["status"] = "fresh_snapshot" if snapshot["lifecycle"] == "active" else "terminal_history"
+    pending = None
     for event in snapshot["history"]:
         if event["state"] == "failure" and event["stage"] == "cleanup":
             detail = host_schema.VOLUME_CLEANUP.get(event["cause"])
             if detail:
                 event["volumeCause"], event["explanation"] = detail
-        trace = host_schema.TRACE_EVENTS.get((event["state"], event["cause"], event["stage"], event["service"]))
+        key = (event["state"], event["cause"], event["stage"], event["service"])
+        if key == host_schema.MIGRATION_INTENT:
+            pending = event
+        elif key == host_schema.MIGRATION_DONE:
+            pending = None
+        trace = host_schema.TRACE_EVENTS.get(key)
         if trace:
             event["traceCause"], event["explanation"] = trace
         if event["cause"] == "supervisor_stopped_writer":
@@ -364,6 +370,9 @@ def check_host(directory, *, now_ms=None):
                 "Database grace expired. The writer was still running, so the supervisor stopped it. "
                 "No automatic restart. Start manually after verification."
             )
+    if pending is not None:
+        pending["traceCause"] = "trace_policy_migration_pending"
+        pending["explanation"] = "Upgrade started without confirmation. Verify the policy on the stopped host."
     return snapshot, 0
 
 

@@ -119,5 +119,6 @@ def verify(project, cluster, host, reader, *, declared, baseline=None, legacy_up
                   if row["launchOrdinal"] == ordinal and "traceCause" in row]
         assert events.count("trace_archive_present") == int(baseline is not None)
         assert events.count("trace_policy_migrated") == int(legacy_upgrade)
+        assert "trace_policy_migration_pending" not in events
     print("Both managers confirmed", "stored status spans" if stock else "empty traces",
           "and two signed Events receipts at launch", ordinal)
