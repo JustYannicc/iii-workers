@@ -4,6 +4,7 @@ import errno
 from io import StringIO
 import json
 import os
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -98,6 +99,17 @@ class Loop(Fixture):
         self.assertEqual(self.control_run.launches, 1)
         self.assertEqual(self.observer.events[-1][:2], ("restart_blocked", "schema_refused"))
         self.assertEqual(self.observer.events[-1][3]["exitCode"], 75)
+
+    def test_connection_failure_waits_but_an_inconclusive_predecessor_check_blocks(self):
+        # These are generation command results, separate from writer exit codes.
+        replies = [subprocess.CalledProcessError(code, "generation") for code in (75, 74)]
+        with patch.object(self, "answer", side_effect=replies) as probe:
+            self.execute()
+        self.assertEqual(probe.call_count, 2)
+        self.assertEqual(self.clock.now, 32)
+        self.assertEqual(self.observer.events[-2][:2], ("restart_waiting", "database_unavailable"))
+        self.assertEqual(self.observer.events[-1][:2], ("restart_blocked", "lease_inconsistent"))
+        self.assertEqual(self.control_run.launches, 0)
 
     def test_startup_timeout_survives_the_separate_drain_deadline(self):
         self.startup_seconds = 180
