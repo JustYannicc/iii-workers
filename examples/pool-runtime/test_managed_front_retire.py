@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from managed import front_retire, launch, restart_stop
 from managed.front_lifecycle import Member
 from managed.front_peer import Unverified
+from managed.supervision import Terminal
 from test_managed_front_lifecycle import IDS, Operations
 from test_managed_launch import Driver
 
@@ -123,7 +124,13 @@ class Retirement(unittest.TestCase):
                     case = Teardown()
                     case.setUp()
                     try:
-                        case.driver.report_writer_exit.side_effect = None
+                        fault = "admission_deadline" if code == 81 else "freshness_expired"
+                        terminal = Terminal(7, fault, False, 10)
+                        def report(result, ident):
+                            case.driver.writer_exit = (code, False)
+                            case.driver.writer_terminal = terminal
+                        case.driver.report_writer_exit.side_effect = report
+                        case.driver.writer_evidence.deadline_exit.return_value = terminal
                         case.states["pools"] = f"exited {code} false 0 0"
                         case.stopping.begin.return_value = case.now + 119
                         task = launch.Task(case.driver, case.stopping)
@@ -142,6 +149,10 @@ class Retirement(unittest.TestCase):
                             case.driver.report_writer_exit.assert_called_once_with(
                                 f"exited {code} false".encode(), case.driver.started["pools"])
                             self.assertEqual(task.proof.confirmed_at, case.now)
+                            death = task.proof.finish(clean)
+                            self.assertIsNone(death.veto())
+                            self.assertEqual(death.exited, (code, False))
+                            self.assertEqual(death.declaration, terminal if code == 82 else None)
                         else:
                             case.driver.kill_writer.assert_called_once()
                             case.driver.report_writer_exit.assert_not_called()

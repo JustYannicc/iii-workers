@@ -99,13 +99,16 @@ class Control:
         self._current()
         return True
 
-    def send(self, verb, decided, *, permitted=None, guard=None):
+    def send(self, verb, decided, *, permitted=None, guard=None, inspect=None):
         """Use the monotonic time of the decision, before any scheduling or I/O."""
         try:
             if verb in ("OPEN", "RESUME"):
                 self._current()
                 require(decided <= time.monotonic() < decided + BUDGET[verb])
-                self.peer.verify(decided + BUDGET[verb])
+                if inspect is None:
+                    self.peer.verify(decided + BUDGET[verb])
+                elif not self.peer.verify(decided + BUDGET[verb], inspect=inspect):
+                    return False
             # Never hold the lifecycle decision lock over Docker or proc checks.
             with guard if guard is not None else nullcontext():
                 return self._send(verb, decided, permitted)

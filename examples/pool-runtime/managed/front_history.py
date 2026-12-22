@@ -57,16 +57,18 @@ class History:
         self.ready_ms = None
         self.failed = False
 
-    def record(self, phase, reason=None):
+    def record(self, phase, reason=None, *, observed=None, wall=None):
         require(phase in PHASES and (reason is None or reason in ALARMS))
         self.first = self.first or reason
         self.number += 1
-        elapsed = int((time.monotonic() - self.started) * 1000)
+        if observed is None:
+            observed = time.monotonic()
+        elapsed = int((observed - self.started) * 1000)
         if phase == "serving" and self.ready_ms is None:
             self.ready_ms = elapsed
         self.events = [*self.events[-(LIMIT - 1):], {
             "event": self.number, "phase": phase, "reason": reason, "elapsedMs": elapsed,
-            "at": time.time_ns() // 1_000_000,
+            "at": time.time_ns() // 1_000_000 if wall is None else wall,
         }]
         try:
             self.write({"version": 1, "runSequence": self.launch.run, "launchOrdinal": self.launch.ordinal,
