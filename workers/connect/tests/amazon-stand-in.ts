@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Schema } from "effect";
 
 export const PUBLIC_CODE = "CB7XK";
+export const POLL_SECONDS = 1;
 export const PRIVATE_CODE = "stand-in-private-code-0123456789";
 export const REFRESH_TOKEN = "Atnr|stand-in-refresh-token-0123456789";
 export const ADP_TOKEN = "{enc:stand-in-adp-token-0123456789}";
@@ -146,7 +147,7 @@ export const startAmazonStandIn = async (): Promise<AmazonStandIn> => {
       stand.codePairs.push(readCodePair(readJson(text)));
       json(response, 200, {
         expires_in: 600,
-        polling_interval_in_seconds: 1,
+        polling_interval_in_seconds: POLL_SECONDS,
         private_code: PRIVATE_CODE,
         public_code: PUBLIC_CODE,
       });

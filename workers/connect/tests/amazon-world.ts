@@ -2,7 +2,8 @@
 // is it, a description shaped like the audible worker's, and a sign-in the person finishes.
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { CurrentInvocation } from "iii-effect";
 import { onTestFinished } from "vitest";
 
@@ -10,7 +11,7 @@ import { AmazonSignIns } from "../src/amazon-sign-in.ts";
 import type { AmazonState } from "../src/amazon-sign-in.ts";
 import type { Service } from "../src/contracts.ts";
 import { registerServiceLive } from "../src/services.ts";
-import { startAmazonStandIn } from "./amazon-stand-in.ts";
+import { POLL_SECONDS, startAmazonStandIn } from "./amazon-stand-in.ts";
 import type { AmazonStandIn } from "./amazon-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { Intercept, WorldOptions } from "./harness.ts";
@@ -80,7 +81,10 @@ export const setUp = async (
   const stand = await startAmazonStandIn();
   inStandInMode(stand);
   const world = makeWorld({ ...options, amazon: () => stand.url }, intercept);
-  const opened = open(world);
+  const opened = open({
+    ...world,
+    layer: world.layer.pipe(Layer.provideMerge(TestClock.layer())),
+  });
   onTestFinished(async () => {
     await opened.close();
     await stand.close();
@@ -92,9 +96,16 @@ export const setUp = async (
 export const settled = (id: string) =>
   Effect.gen(function* settle() {
     const signIns = yield* AmazonSignIns;
+    const clock = yield* TestClock.testClockWith(Effect.succeed);
     let state: AmazonState | undefined = yield* signIns.state(id);
     while (state?._tag === "Waiting") {
-      yield* Effect.yieldNow;
+      // Advance only the stand-in's poll interval. While HTTP is in flight,
+      // leave the request and code deadlines alone.
+      const { sleeps, timestamp } = clock.stateUnsafe();
+      const interval = POLL_SECONDS * 1000;
+      yield* sleeps[0]?.[0] === timestamp + interval
+        ? clock.adjust(interval)
+        : Effect.yieldNow;
       state = yield* signIns.state(id);
     }
     return state;
