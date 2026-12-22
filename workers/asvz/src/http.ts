@@ -22,10 +22,13 @@ export interface Request {
 }
 
 /**
- * How long a signed-in request may take before it counts as lost: web-sessions waits up to its
- * `most_wait_ms` (30 seconds by default) for the account's turn, then sends.
+ * Up to 16 turns for a renewed GET at the default pace. Count the GET twice,
+ * restore and its fallback, four home visits, six turns for checks (the app may
+ * leave for the login during a gap or a check), and the two login cookie pages.
+ * 30 s for a busy first turn + 15 gaps of 2 s + 30 s on the app and its API
+ * + 28 s for the other loads and replies. Other traffic can still delay a turn.
  */
-export const SESSION_TIMEOUT_MS = 45_000;
+export const SESSION_TIMEOUT_MS = 118_000;
 
 export interface Answer {
   readonly status: number;
