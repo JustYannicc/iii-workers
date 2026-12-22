@@ -47,7 +47,7 @@ The worker registers two services of the Google suite, each with its own scopes,
 |  | `https://www.googleapis.com/auth/contacts.other.readonly` | Other contacts, people the person exchanged mail with but never saved: search, list, copy into saved contacts. `contacts` does not cover them |
 | `google-contacts-directory` (Google Contacts directory) | `https://www.googleapis.com/auth/directory.readonly` | The Workspace directory of the person's organization: `google-contacts::directory::search`, `::directory::list`, and `google-contacts::people::get` / `::get-many` of a directory person (`people/` and digits) |
 
-A personal Google account has no Workspace directory. For a work or school account that needs it, leave **Google Contacts directory** ticked when connecting, or tick it later under **Choose services** in the account's menu in **Connections**. You can also request a sign-in link with this command.
+A personal Google account has no Workspace directory. For a work or school account that needs it, tick **Google Contacts directory** when connecting (it starts unticked), or later under **Choose services** in the account's menu in **Connections**. You can also request a sign-in link with this command.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-contacts-directory","account":"work"}'

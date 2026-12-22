@@ -86,6 +86,17 @@ test("a tab can fail without an account event, and a read failure leaves the fal
   assert.equal(attemptWords("unknown.failure", "AWS"), GENERIC);
 });
 
+test("a sign-in that would have turned a service off, or met another, says what became of the account", () => {
+  assert.match(
+    attemptWords("sign-in.would-turn-off", "Google"),
+    /^Google did not allow everything the services already on need, so nothing was changed\./u
+  );
+  assert.equal(
+    attemptWords("sign-in.account-changed", "Google"),
+    "This account changed while you were signing in. Start again."
+  );
+});
+
 test("the mismatch on the row names the attempted callback without repeating provider text", async () => {
   const sent = "https://before.example.com:8443/connect/callback";
   const { registry, start, settled } = page(() => ({
