@@ -273,3 +273,29 @@ test("only complete weeks following enrollment recovery can size capacity", () =
     assert.equal(gauge?.state, delay === 0 ? "limited" : "learning");
   }
 });
+
+test("a verified Claude family raises the rounded floor without exceeding exact placement", () => {
+  const roster = {
+    since: start,
+    intervals: [{ team: "team", from: start, to: null, enrolled: 3 }],
+  };
+  const { request, verify } = prepareCapacity(
+    { ...source, roster },
+    [5, 9],
+    false,
+    true
+  );
+  const lower = projectCapacity(request, verify, "only");
+  // Per person the common week rounds to 0.1 and Sonnet to 0.2.
+  assert.deepEqual(
+    lower.stages.map((stage) => stage.providers[0]?.minimumAccounts),
+    [undefined, 2, 5]
+  );
+  const exact = projectCapacity(request, verify);
+  for (const [index, stage] of exact.stages.entries()) {
+    const required = stage.providers[0]?.required;
+    const floor = lower.stages[index]?.providers[0]?.minimumAccounts;
+    assert.ok(required !== undefined && required !== null);
+    assert.ok(floor === undefined || floor <= required);
+  }
+});
