@@ -155,8 +155,9 @@ const withUndo = (state: WaitState, wait: Waiting | undefined): WaitState => {
   ) {
     return state;
   }
+  const input = { account: wait.account, service: wait.inBrowser.service };
   const action: Action = {
-    input: { account: wait.account, service: wait.inBrowser.service },
+    input: wait.webReconnect === true ? { ...input, again: true } : input,
     kind: "sign-in",
   };
   return {

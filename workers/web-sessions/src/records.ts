@@ -235,6 +235,9 @@ export const saveAccount = (
     const moved = Option.match(before, {
       onNone: () => true,
       onSome: (b) =>
+        // A refused tab can leave the live set before its record is restored.
+        // Ending the stored attempt still ends the wait observers saw.
+        (b.attempt !== undefined && next.attempt === undefined) ||
         publicState(b).state !== publicState(next).state ||
         b.why !== next.why ||
         b.fix !== next.fix ||
