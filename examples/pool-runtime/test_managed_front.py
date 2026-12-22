@@ -1,5 +1,6 @@
 """Exercise approval and readback failures without Docker or a Gateway."""
 from contextlib import nullcontext
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -56,6 +57,28 @@ class FrontSettings(unittest.TestCase):
                     store.validate({**VALUE, key: bad})
             for accepted in (1, maximum):
                 store.validate({**VALUE, key: accepted})
+
+    def test_offline_inventory_refuses_a_live_bind_after_its_source_moves(self):
+        ident = "a" * 64
+        with tempfile.TemporaryDirectory() as tmp, patch.object(host_control, "require_empty_host"), \
+             patch.object(engine, "inventory", return_value=[ident]), patch.object(engine, "docker") as docker:
+            root = Path(tmp).resolve() / "front"
+            root.mkdir()
+            source = root.parent / "other"
+            source.mkdir()
+            mount = {"Type": "bind", "Source": str(source)}
+            source.rename(root / "config")
+            source.mkdir()
+            for status in ("running", "paused", "restarting"):
+                docker.return_value = json.dumps([ident, {}, [mount], status])[1:-1]
+                with self.subTest(status=status), self.assertRaises(ValueError):
+                    engine.isolated(root)
+            docker.return_value = json.dumps([ident, {}, [mount], "exited"])[1:-1]
+            engine.isolated(root)
+            mount["Source"] = str(root.parent)
+            docker.return_value = json.dumps([ident, {}, [mount], "created"])[1:-1]
+            with self.assertRaises(ValueError):
+                engine.isolated(root)
 
     def test_mount_must_match_in_both_modes(self):
         directory = Path("/example/config")

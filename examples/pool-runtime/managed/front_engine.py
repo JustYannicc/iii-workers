@@ -54,12 +54,13 @@ def isolated(root, own=None):
         require(own in ids)
         ids.remove(own)
     for ident in ids:
-        fields = '{{json .Id}},{{json .Config.Labels}},{{json .Mounts}}'
+        fields = '{{json .Id}},{{json .Config.Labels}},{{json .Mounts}},{{json .State.Status}}'
         result = docker("container", "inspect", "--format", fields, ident)
-        actual, labels, mounts = json.loads("[" + result + "]")
+        actual, labels, mounts, status = json.loads("[" + result + "]")
         require(actual == ident and LABEL not in (labels or {}))
         project = (labels or {}).get("com.docker.compose.project", "")
         require(not host_control.PROJECT.fullmatch(project))
+        require(status in {"created", "exited", "running"})
         for mount in mounts:
             if mount["Type"] == "tmpfs":
                 continue
@@ -69,7 +70,9 @@ def isolated(root, own=None):
                 volume, = json.loads(docker("volume", "inspect", mount["Name"]))
                 require(volume["Driver"] == "local" and not volume["Options"])
             else:
-                require(mount["Type"] == "bind")
+                # A live bind survives a rename and can point somewhere other
+                # than its recorded source. Require offline bind holders.
+                require(mount["Type"] == "bind" and status in {"created", "exited"})
 
 
 def inspect_store(row, store, writable):
