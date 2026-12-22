@@ -171,6 +171,37 @@ it("never falls back to device sign-in on a missing admin route", async () => {
 });
 
 it.each([
+  [
+    null,
+    "0",
+    /route unavailable.*No administrator session was issued.*Never resubmit/u,
+  ],
+  [
+    new Uint8Array(),
+    "0",
+    /route unavailable.*No administrator session was issued.*Never resubmit/u,
+  ],
+  [new Uint8Array([32]), "0", /unconfirmed.*Never resubmit/u],
+  [null, "1", /unconfirmed.*Never resubmit/u],
+  ["", "0", /unconfirmed.*Never resubmit/u],
+] as const)(
+  "requires the empty managed 404 on administrator completion (%#)",
+  async (body, length, warning) => {
+    const f = adminFixture({
+      completeReply: new Response(body, {
+        status: 404,
+        headers: { "content-length": length },
+      }),
+    });
+    await f.signed();
+    await expect(run(f.rt, keys)).rejects.toThrow(warning);
+    expect(f.adminRequests.map(endpoint)).toEqual(paths.slice(0, 2));
+    expect(f.requests).toEqual([]);
+    expect(f.notes).toEqual([]);
+  }
+);
+
+it.each([
   { status: 400, error: "expired_token", message: "expired" },
   { status: 400, error: "access_denied", message: "denied" },
   { status: 502, error: "outcome_unknown", message: "unconfirmed" },
