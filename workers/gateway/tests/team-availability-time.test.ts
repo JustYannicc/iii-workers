@@ -43,6 +43,13 @@ test("a slow shared inventory cannot distinguish a blank from a timed-out slot",
   }
   assert.equal(observe([blank], 20_007), undefined);
   assert.equal(observe([blank, peer], 20_007)?.reason, "candidate");
+  const blocked = new Set([blank.account]);
+  const held = (row: typeof route, inventoryMs: number) =>
+    teamAvailability(config, [row], empty, blocked, now, { inventoryMs });
+  assert.equal(held(blank, 10)?.reason, "blocked");
+  assert.equal(held(blank, 5000), undefined);
+  assert.equal(held({ ...blank, connected: true }, 10_000), undefined);
+  assert.equal(held({ ...route, observedAt: now - 61_000 }, 10), undefined);
   assert.equal(
     observe([{ ...blank, observedAt: now - 61_000 }], 10),
     undefined
