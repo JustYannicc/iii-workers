@@ -14,6 +14,7 @@ import { webAccountChanged } from "./contracts.ts";
 import { applyWebState, webMembers, webSites } from "./web-accounts.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import { keepWebReaders } from "./web-session-custody.ts";
+import { pendingBeforeRead } from "./web-waits.ts";
 
 /**
  * The id connect observes web-sessions' account events under, made at start: the engine gives an
@@ -40,11 +41,16 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
       });
       return;
     }
+    const pending = pendingBeforeRead(yield* accountsOf());
     const { accounts } = yield* call(
       webAccountsList,
-      site === undefined ? {} : { site }
+      site === undefined
+        ? { include_active: true }
+        : { site, include_active: true }
     );
-    yield* Effect.forEach(accounts, applyWebState, { discard: true });
+    yield* Effect.forEach(accounts, (state) => applyWebState(state, pending), {
+      discard: true,
+    });
     // A connected account web-sessions no longer lists (forgotten there, or its record lost) is
     // signed out as far as anyone can use it.
     const listed = new Set(

@@ -35,7 +35,7 @@ test("the site owner sees the account while only managers see tab results", asyn
     Effect.gen(function* visibility() {
       yield* call(register, site);
       const started = yield* asWorker(call(signIn, account));
-      const listed = call(listAccounts, {});
+      const listed = call(listAccounts, { include_active: true });
       const manager = yield* until(
         "the manager to see the result",
         asWorker(listed),
@@ -47,6 +47,8 @@ test("the site owner sees the account while only managers see tab results", asyn
       ]);
       assert.equal(owner.accounts[0]?.state, "connected");
       assert.equal(owner.accounts[0]?.sign_ins, undefined);
+      assert.equal(owner.accounts[0]?.active_sign_in, undefined);
+      assert.equal(manager.accounts[0]?.active_sign_in, null);
       yield* asWorker(call(signOut, account));
       const next = yield* asWorker(call(signIn, account));
       const again = yield* until(

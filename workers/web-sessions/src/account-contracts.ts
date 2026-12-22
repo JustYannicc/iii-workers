@@ -40,11 +40,20 @@ export const listAccounts = defineFunction({
     "Signed-in web accounts of the sites the calling worker registered (every site for an account manager such as connect), with their state (connected, needs_person and why, signing_in), never their sessions.",
   guard: { facts: () => ({ effect: "read" }) },
   id: "web-sessions::accounts::list",
-  input: Schema.Struct({ site: Schema.optionalKey(SiteId) }),
+  input: Schema.Struct({
+    site: Schema.optionalKey(SiteId),
+    include_active: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "For account managers, include each account's current sign-in id or null when no sign-in is active.",
+      })
+    ),
+  }),
   output: Schema.Struct({
     accounts: Schema.Array(
       Schema.Struct({
         ...AccountState.fields,
+        active_sign_in: Schema.optionalKey(Schema.NullOr(Schema.String)),
         sign_ins: Schema.optionalKey(
           Schema.Array(
             Schema.Struct({

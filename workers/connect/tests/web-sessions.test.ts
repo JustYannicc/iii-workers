@@ -1874,3 +1874,74 @@ test("only the opening that made an unclaimed row can take it back", async () =>
     late: "AccountNotFound",
   });
 });
+
+test("a failed retry after removal failed ends the tab without restoring the account", async () => {
+  const world = makeWorld();
+  const { run, close } = open(world);
+  const result = await run(
+    Effect.gen(function* retry() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      yield* connectedTab("original", "2026-01-01T00:00:00Z");
+      const input = { service: network.id, account: "work" };
+      world.storeDown = true;
+      yield* Effect.flip(removeAccountLive.handler(input));
+      world.storeDown = false;
+      const { attempt } = yield* webSignInLive.handler({
+        ...input,
+        again: true,
+      });
+      yield* applyWebState(
+        state("work", "connected", {
+          checked_at: "2026-01-01T00:00:00Z",
+          sign_ins: [{ id: "retry", state: "needs_person", why: "signed_out" }],
+        })
+      );
+      yield* expectEnded(attempt, network.id, {
+        key: "web-accounts.reason.signed-out",
+      });
+      return yield* listAccountsLive.handler({});
+    }).pipe(
+      Effect.provide(
+        keeperAs("web-sessions", {
+          opened: () => ({ tab: "t", sign_in_id: "retry" }),
+        })
+      )
+    )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.equal(result.value.accounts[0]?.status, "needs_sign_in");
+  const [row] = result.value.accounts;
+  assert.ok(row?.services !== undefined);
+  assert.match(row.reason ?? "", /could not be removed/u);
+});
+
+test("a failed direct reconnect leaves no announcement for a later routine check", async () => {
+  const world = makeWorld();
+  const { run, close } = open(world);
+  const result = await run(
+    Effect.gen(function* direct() {
+      yield* services.set(network.id, network);
+      yield* keep("home");
+      yield* connectedOn(1);
+      const checked_at = "2026-03-01T09:00:00Z";
+      yield* applyWebState(
+        state("home", "signing_in", { checked_at, active_sign_in: "direct" })
+      );
+      yield* applyWebState(
+        state("home", "connected", {
+          checked_at,
+          active_sign_in: null,
+          sign_ins: [
+            { id: "direct", state: "needs_person", why: "signed_out" },
+          ],
+        })
+      );
+      yield* connectedOn(2);
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.equal(world.events.length, 1);
+});

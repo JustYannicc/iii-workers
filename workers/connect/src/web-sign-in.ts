@@ -36,7 +36,6 @@ import { signInFailed } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { mayStart, notYet, findForStart } from "./start-service.ts";
-import { awaitSignIn } from "./web-accounts.ts";
 import { homesOf } from "./web-homes.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import {
@@ -51,6 +50,7 @@ import {
   keepWaitingWebAccount,
   takeBackWaitingWebAccount,
 } from "./web-session-custody.ts";
+import { awaitSignIn } from "./web-waits.ts";
 
 /** A web service's site in web-sessions; any other kind of sign-in is not started here. */
 const siteOf = (service: Service) =>
@@ -87,6 +87,7 @@ const waitForWebsite = Effect.fnUntraced(function* waitForWebsite(
   }
   awaitSignIn({
     account_id: opening.accountId,
+    tab: id,
     web_checked_at: kept.web_checked_at,
   });
   if (kept.status === "connected") {

@@ -32,6 +32,12 @@ import { AccountLabel } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import {
+  awaitSignIn,
+  older,
+  recoverWait,
+  shouldAnnounce,
+} from "./web-waits.ts";
 
 // What web-sessions' reasons mean to a person, each with the code as connect keeps it. A payment
 // to confirm is about one order, not the account: connect never shows it as a sign-in.
@@ -223,93 +229,6 @@ const checkedBy = (record: AccountRecord, state: WebState): AccountRecord =>
     ? record
     : { ...record, web_checked_at: state.checked_at };
 
-// Only a wait Connect has seen can finish with the same message twice in a row. Each is kept
-// with web-sessions' time when it started: an answer read before then cannot finish it.
-const signingIn = new Map<string, string | undefined>();
-
-/** A sign-in started for `record`: the next newer answer finishes it, even with the same reason. */
-export const awaitSignIn = (record: {
-  readonly account_id?: string | undefined;
-  readonly web_checked_at?: string | undefined;
-}) => {
-  const id = record.account_id;
-  if (id === undefined) {
-    return;
-  }
-  // Two signs of one start (its answer and a list read) keep the later time.
-  const held = signingIn.get(id);
-  signingIn.set(
-    id,
-    held !== undefined &&
-      (record.web_checked_at === undefined || held > record.web_checked_at)
-      ? held
-      : record.web_checked_at
-  );
-};
-
-const beforeWait = (id: string | undefined, checked: string) => {
-  const since = id === undefined ? undefined : signingIn.get(id);
-  return since !== undefined && checked <= since;
-};
-
-// A failed reconnect has its own result, even if the keeper's last successful
-// check was newer than Connect knew when it started waiting.
-const failedReconnect = (state: WebState, stored: AccountRecord) =>
-  state.state === "connected" &&
-  state.sign_ins?.some(
-    (result) =>
-      result.id === stored.web_pending && result.state === "needs_person"
-  ) === true;
-
-// Otherwise a pending reconnect needs a result newer than both the saved check and
-// any later check the keeper reported while opening the tab.
-const older = (state: WebState, stored: AccountRecord) => {
-  const checked = state.checked_at;
-  if (checked === undefined) {
-    // Connect's own signed-out state for a missing account has no keeper time.
-    return (
-      stored.web_pending !== undefined &&
-      stored.web_checked_at !== undefined &&
-      state.state === "connected"
-    );
-  }
-  const saved = stored.web_checked_at;
-  if (saved !== undefined && checked < saved) {
-    return true;
-  }
-  return (
-    stored.web_pending !== undefined &&
-    state.state !== "signing_in" &&
-    (checked === saved || beforeWait(stored.account_id, checked)) &&
-    !failedReconnect(state, stored)
-  );
-};
-
-/** Announce a change, or the end of a wait even when the answer is unchanged. */
-const shouldAnnounce = (
-  before: AccountRecord,
-  state: WebState,
-  changed: boolean
-) => {
-  const id = before.account_id;
-  if (failedReconnect(state, before)) {
-    if (id !== undefined) {
-      signingIn.delete(id);
-    }
-    return false;
-  }
-  if (id === undefined || !signingIn.has(id)) {
-    return changed;
-  }
-  // A state without a time is connect's own (web-sessions no longer lists the account), never
-  // a stale read of web-sessions', so it ends the wait.
-  if (state.checked_at !== undefined && beforeWait(id, state.checked_at)) {
-    return false;
-  }
-  signingIn.delete(id);
-  return true;
-};
-
 const sameReason = (stored: AccountRecord, reason: Said) =>
   stored.status === "needs_sign_in" &&
   stored.reason !== undefined &&
@@ -368,6 +287,17 @@ const finishTabs = (state: WebState, record: AccountRecord) =>
     yield* (yield* Attempts).webEnded(state.site, record, results);
   });
 
+// A refused account write cannot establish a successful sign-in, but a
+// tab's own refusal is still final even when the session has been removed.
+const finishFailedTabs = (state: WebState, record: AccountRecord) => {
+  const failures = state.sign_ins?.filter(
+    (result) => result.state === "needs_person"
+  );
+  return failures === undefined || failures.length === 0
+    ? Effect.void
+    : finishTabs({ ...state, sign_ins: failures }, record);
+};
+
 /**
  * Brings one account connect keeps in step with what web-sessions says of it: connected (announced
  * when it was not, and the suite's default when none is chosen), or needing a person with why
@@ -379,29 +309,37 @@ const finishTabs = (state: WebState, record: AccountRecord) =>
  * confirm is about one order.
  */
 export const applyWebState = Effect.fn("connect.applyWebState")(
-  function* applyWebState(state: WebState) {
+  function* applyWebState(
+    answer: WebState,
+    pending?: ReadonlyMap<string, string>
+  ) {
     const log = yield* EvlogLogger;
-    log.set({ connect: { site: state.site, state: state.state } });
-    if (state.why === "payment_confirmation" || !isLabel(state.account)) {
+    log.set({ connect: { site: answer.site, state: answer.state } });
+    if (answer.why === "payment_confirmation" || !isLabel(answer.account)) {
       return;
     }
-    const members = webMembers(yield* services.list, state.site);
+    const members = webMembers(yield* services.list, answer.site);
     const [first] = members;
     if (first === undefined) {
       return;
     }
     const suite = suiteOf(first);
     const stored = yield* storedAccount({
-      account: state.account,
+      account: answer.account,
       service: suite,
     });
-    if (Option.isNone(stored) || older(state, stored.value)) {
+    if (Option.isNone(stored)) {
       return;
+    }
+    const state = recoverWait(answer, stored.value, pending);
+    if (older(state, stored.value)) {
+      return yield* finishFailedTabs(state, stored.value);
     }
     const id = stored.value.account_id;
     if (state.state === "signing_in") {
       awaitSignIn({
         account_id: id,
+        tab: state.active_sign_in ?? undefined,
         web_checked_at: state.checked_at ?? stored.value.web_checked_at,
       });
       return yield* finishTabs(state, stored.value);
@@ -423,7 +361,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
         Effect.tap((change) =>
           Option.isSome(change)
             ? finishTabs(state, change.value.after)
-            : Effect.void
+            : finishFailedTabs(state, stored.value)
         ),
         attempts.withWebResult(state.site, stored.value.account_id)
       );
