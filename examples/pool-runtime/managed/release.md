@@ -227,6 +227,8 @@ Each rename is atomic on its own. If interrupted between them, reconcile the two
 
 **Add an account** by preparing a separate private input directory while the old task keeps sampling. Provision the new vault grants and update the new `accounts.json` and egress hosts. Both services pin accounts at startup. Never install an expanded declaration in the old task. For a known subscription plan, confirm the new account is already signed in outside this release. Copy the reviewed declaration into the new inputs as `expected-inventory.json` (administrator-owned, mode 0600). Check the validity interval. Append one entry to `accounts` with the exact `account` and `provider`, `service` and `inactive` both false, `bucket`, `shared` and a `models` list of objects with `model` and `restricted` (true for a non-null restriction). Only for Claude include `claudeWindows` with the exact window names including `five_hour`, `seven_day` and every optional window. Confirm them independently. Do not guess missing windows.
 
+If Claude reports a separate Fable week, include `seven_day_fable` once in that account’s `claudeWindows`, whether reported directly or as a Fable row in `weekly_scoped`. Recount distinct windows and replace the reviewed inventory when membership changes. An old declaration that omits a reported window makes sampling unavailable.
+
 Keep the old task and its inputs unchanged until the new set is reviewed. Stop as in step 5, start the replacement with the new inputs, a fresh task and `--sampling-inputs`, and verify two captures. An unreadable new subscription can remain unknown while fresh peers retain their readings. Redraft and confirm after a fresh observation. If the new plan cannot be verified in advance, leave the current task unchanged until a scheduled bootstrap window and repeat steps 2–6 with fresh task paths. Changing pinned accounts requires a replacement and a minute can be missed.
 
 ### After an automatic replacement
@@ -234,6 +236,8 @@ Keep the old task and its inputs unchanged until the new set is reviewed. Stop a
 Follow the [supervisor's restart rules](supervisor.md#automatic-replacement-after-a-serving-fault). Keep the original task path and observer project for the lifetime of the foreground supervisor. Use the new printed project name for container checks. For sampling status and inventory changes, set `TASK` to the active sibling, the original path followed by `.restart-N` with the current `launchOrdinal` in place of `N`. Confirm the new generation and two new captures. The original readers stay on their original mounts. If the reviewed inventory and the active copy differ, the supervisor stops for reconciliation.
 
 ## 5. Rehearse replacement and rollback
+
+Watch reads earlier captures without a Fable week. Older Watch builds reject captures containing `seven_day_fable` as invalid history, so keep a compatible reader when rolling back.
 
 Keep traffic closed. Send TERM to the foreground supervisor, expect exit zero, verify the old containers and Watch deliveries have ended and retire the old observers and disposable task files. After a forced stop follow the supervisor's failure procedure and wait for lease expiry. Never delete a lease. Repeat step 4 with fresh task storage. Require a higher generation, current health files and functioning alarms. Record both generations.
 

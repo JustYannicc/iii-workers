@@ -27,6 +27,12 @@ interface Inputs {
   readonly template: string | undefined;
 }
 
+// A mixed or common shortfall cannot establish that Fable alone ran out.
+const limitingWeek = (weeklyGap: number, peakGap: number, onlyFable: boolean) =>
+  weeklyGap === 0 && peakGap > 0 && onlyFable
+    ? { limitingWeek: "fable" as const }
+    : {};
+
 const replayFor = (
   provider: ProjectionProvider,
   frames: readonly Frame[],
@@ -51,6 +57,7 @@ const replayFor = (
     let peakGap = 0;
     let bindingAt: number | null = null;
     let missing = false;
+    let onlyFable = true;
     for (const peak of trial.peaks) {
       const matches =
         peak.models?.some((model) => models?.includes(model) === true) === true;
@@ -58,13 +65,22 @@ const replayFor = (
       if (gap > 0 && !matches) {
         missing = true;
       }
+      if (gap > 0 && !peak.fableWeek) {
+        onlyFable = false;
+      }
       if (gap > peakGap) {
         peakGap = gap;
         bindingAt = at;
       }
     }
     if (weeklyGap > 0 || peakGap > 0 || (extra > 0 && template === -1)) {
-      const result = { feasible: false, weeklyGap, peakGap, bindingAt };
+      const result = {
+        feasible: false,
+        weeklyGap,
+        peakGap,
+        bindingAt,
+        ...limitingWeek(weeklyGap, peakGap, onlyFable),
+      };
       return missing || template === -1
         ? { ...result, blocked: "template" }
         : result;

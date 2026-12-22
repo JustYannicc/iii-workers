@@ -46,14 +46,23 @@ const reading = (
   model: string,
   account: string,
   exhausted: boolean,
-  observedAt: number
+  observedAt: number,
+  fableEmpty = false
 ) => {
-  const r = route(model, account, exhausted ? [2] : []);
+  const r = route(model, account, exhausted && !fableEmpty ? [2] : []);
+  const [, week] = r.windows;
+  const windows =
+    fableEmpty && week
+      ? [
+          ...r.windows,
+          { ...week, bucket: `${account}-seven_day_fable`, remaining: 0 },
+        ]
+      : r.windows;
   return {
     ...r,
-    aliases: model === opus ? [] : r.aliases,
+    aliases: model === sonnet ? r.aliases : [],
     observedAt,
-    windows: r.windows.map((w) => ({
+    windows: windows.map((w) => ({
       ...w,
       observedAt,
       resetAt: observedAt + 3_600_000,
@@ -64,7 +73,7 @@ const reading = (
 export const proxy = (
   config: TeamConfig,
   beforeInventory?: (reply: () => void) => void,
-  retryFrom?: "ordinary" | "fallback"
+  retryFrom?: "ordinary" | "fallback" | "fable_empty"
 ) =>
   Effect.gen(function* listen() {
     const sql = yield* SqlClient.SqlClient;
@@ -75,6 +84,10 @@ export const proxy = (
     }[] = [];
     const proofs: string[] = [];
     const observedAt = Date.now() - 100;
+    const fableEmpty = retryFrom === "fable_empty";
+    const models = fableEmpty
+      ? [opus, sonnet, "claude-fable-5-2"]
+      : [opus, sonnet];
     const exhausted = (account: string) => {
       if (!retryFrom) {
         return account === "one";
@@ -100,8 +113,14 @@ export const proxy = (
           res.end(
             JSON.stringify(
               config.accounts.flatMap((account) =>
-                [opus, sonnet].map((model) =>
-                  reading(model, account, exhausted(account), observedAt)
+                models.map((model) =>
+                  reading(
+                    model,
+                    account,
+                    exhausted(account),
+                    observedAt,
+                    fableEmpty
+                  )
                 )
               )
             )
@@ -119,23 +138,31 @@ export const proxy = (
       if (Schema.is(Schema.String)(proof)) {
         proofs.push(proof);
       }
-      const expected =
-        account === "one" && exhausted(account)
-          ? Redacted.value(
-              fallbackProof(reading(sonnet, "one", true, observedAt))
-            )
-          : undefined;
+      const model = req.headers["x-pool-model"];
+      let expected: string | undefined;
+      if (
+        fableEmpty &&
+        Schema.is(Schema.String)(model) &&
+        Schema.is(Schema.String)(account)
+      ) {
+        expected = Redacted.value(
+          fallbackProof(reading(model, account, true, observedAt, true))
+        );
+      } else if (account === "one" && exhausted(account)) {
+        expected = Redacted.value(
+          fallbackProof(reading(sonnet, "one", true, observedAt))
+        );
+      }
       Effect.runPromise(sql`SELECT e->>'bucket' AS bucket FROM gateway_route_state,
        jsonb_array_elements(body::jsonb->'active') h,
        jsonb_array_elements(h->'estimates') e ORDER BY bucket`)
         .then((rows) => {
           calls.push({
             account: Schema.is(Schema.String)(account) ? account : undefined,
-            matches:
-              proof === expected && req.headers["x-pool-model"] === sonnet,
+            matches: proof === expected && (fableEmpty || model === sonnet),
             buckets: rows.map((row) => row.bucket),
           });
-          if (account === (retryFrom ? "one" : "two")) {
+          if (!fableEmpty && account === (retryFrom ? "one" : "two")) {
             res.writeHead(429, { "retry-after": "60" });
             res.end();
             return res;

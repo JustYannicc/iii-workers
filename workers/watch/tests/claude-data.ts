@@ -17,6 +17,7 @@ export const names: readonly (typeof ClaudeWindow.Type)[] = [
   "seven_day_sonnet",
   "seven_day_oauth_apps",
   "seven_day_cowork",
+  "seven_day_fable",
 ];
 export type Route = (typeof RecordedMinute.Type)["routes"][number];
 export const route = (

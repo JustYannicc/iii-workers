@@ -491,6 +491,21 @@ test("an unavailable provider explains the reason without adding a needle", () =
   );
 });
 
+test("the projected dial names a binding Fable week separately from the common allowance", () => {
+  const row = {
+    ...estimate,
+    provider: "claude",
+    bound: "pre_reset",
+    window: "fable",
+    bindingAt: at,
+  } as const;
+  const markup = renderToStaticMarkup(
+    createElement(ProviderGauge, { row, now: at })
+  );
+  assert.match(markup, /Fable weekly limit/u);
+  assert.doesNotMatch(markup, /Weekly allowance/u);
+});
+
 test("a gauge cannot show an estimate alongside an enrollment hold", async () => {
   const { panel } = await mount(() => ({
     enrollment: "unverified",

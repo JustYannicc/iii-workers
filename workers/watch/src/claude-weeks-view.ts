@@ -10,8 +10,12 @@ import { minute } from "./page-quarters.ts";
 import { consistentOwnership, DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
-const familyWeek = (w: WindowReading) =>
-  w.claudeWindow === "seven_day_opus" || w.claudeWindow === "seven_day_sonnet";
+const families = new Map<string, WeekReset["family"]>([
+  ["seven_day_opus", "opus"],
+  ["seven_day_sonnet", "sonnet"],
+  ["seven_day_fable", "fable"],
+]);
+const familyWeek = (w: WindowReading) => families.get(w.claudeWindow ?? "");
 
 const reported = (r: RouteReading) => {
   const names = new Set(r.windows.map((w) => w.claudeWindow));
@@ -46,6 +50,9 @@ const remainingModels = (
       !claudeWindowApplies(r.model, "seven_day_opus") &&
       !claudeWindowApplies(r.model, "seven_day_sonnet")
   );
+  if (applies("seven_day_opus") && applies("seven_day_sonnet")) {
+    return "other";
+  }
   if (applies("seven_day_opus")) {
     return other ? "opus_other" : "opus";
   }
@@ -106,17 +113,26 @@ const exhaustedFamilies = (
 ): WeekGroup["blocked"] | undefined => {
   const blocked = new Set<WeekReset["family"]>();
   for (const w of windows) {
-    if (w.remaining !== 0 || !familyWeek(w)) {
+    const family = familyWeek(w);
+    if (w.remaining !== 0 || !family) {
       continue;
     }
-    const family = w.claudeWindow === "seven_day_opus" ? "opus" : "sonnet";
     blocked.add(family);
     // Round up for display. The exact reset still expires this view.
     const at =
       w.resetAt === null ? null : Math.ceil(w.resetAt / minute) * minute;
     addReset(resets, family, at);
   }
-  return blocked.size === 2 ? "both" : blocked.values().next().value;
+  if (blocked.size === 3) {
+    return "all";
+  }
+  if (blocked.size !== 2) {
+    return blocked.values().next().value;
+  }
+  if (!blocked.has("fable")) {
+    return "both";
+  }
+  return blocked.has("opus") ? "opus_fable" : "sonnet_fable";
 };
 
 export const weekReport = (

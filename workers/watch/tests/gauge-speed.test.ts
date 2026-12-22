@@ -78,7 +78,7 @@ const weeks = (short: boolean, common: number, model: number) =>
     const n = current ? (at - now) / minute + 5 : i % 31;
     const used = n * (current ? common : 20);
     const other = n * (current ? model : 20);
-    const account = route(at, [used, used, other, other]);
+    const account = route(at, [used, used, other, other, 0, 0, other]);
     const windows = short ? account.windows : account.windows.slice(1);
     return sample(at, [{ ...account, windows }]);
   });

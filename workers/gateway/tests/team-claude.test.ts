@@ -222,3 +222,34 @@ test.each(["ordinary", "fallback"] as const)(
     );
   }
 );
+
+test("the first request can use a last resort when every private Fable week is empty", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* depleted() {
+      const dir = yield* directory;
+      const config = managedConfig(dir, ["one", "two"]);
+      const { calls, proofs } = yield* proxy(config, undefined, "fable_empty");
+      const active = yield* owner(config, yield* vaultFixture, 1);
+      const socket = `${dir}/models`;
+      const failed = yield* socketDoor(socket, accepting).open(active.door);
+      const ask = (model: string) =>
+        Effect.raceFirst(send(socket, model, "caller"), failed);
+      const refusal = yield* ask("claude-fable-5-2");
+      assert.equal(refusal.status, 429);
+      assert.match(refusal.body, /capacity/u);
+      assert.equal(calls.length, 0);
+      for (const model of [sonnet, opus]) {
+        const reply = yield* ask(model);
+        assert.equal(reply.status, 200);
+        assert.doesNotMatch(
+          JSON.stringify(reply),
+          /seven_day|fallback|one-|two-/iu
+        );
+        assert.equal(calls.at(-1)?.matches, true);
+        assert.doesNotMatch(JSON.stringify(calls.at(-1)?.buckets), /fable/u);
+      }
+      assert.equal(proofs.length, 2);
+      assert.equal(active.status.claudeFallbackObserved, true);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});

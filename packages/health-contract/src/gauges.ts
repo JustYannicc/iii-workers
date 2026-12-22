@@ -42,7 +42,7 @@ const estimate = Schema.Struct({
   additional: count,
   additionalAtZero: count,
   bound: Schema.NullOr(Schema.Literals(["weekly", "pre_reset"])),
-  window: Schema.NullOr(Schema.Literals(["week", "reset", "minute"])),
+  window: Schema.NullOr(Schema.Literals(["week", "reset", "minute", "fable"])),
   bindingAt: Schema.NullOr(count),
 });
 

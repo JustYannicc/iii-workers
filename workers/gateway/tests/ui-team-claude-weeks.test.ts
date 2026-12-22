@@ -90,3 +90,19 @@ test("the page calls only Gateway and clears stale or failed results independent
   registry.set(claudeWeeks.retry, undefined);
   assert.doesNotMatch(draw(await settled()), /09:00|planted/u);
 });
+
+test("Fable keeps its own reset alongside other exhausted weeks", () => {
+  const html = draw({
+    kind: "shown",
+    value: {
+      ...report,
+      groups: [{ accounts: 2, blocked: "opus_fable", alternative: "sonnet" }],
+      resets: [
+        ...report.resets,
+        { accounts: 2, family: "fable", at: now + 7_200_000 },
+      ],
+    },
+  });
+  assert.match(html, /out of Opus and Fable for the week/u);
+  assert.match(html, /Fable resets Mon 10:00 for 2 accounts/u);
+});

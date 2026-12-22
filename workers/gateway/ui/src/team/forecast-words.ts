@@ -98,6 +98,19 @@ export const forecastVerdict = (row: ForecastProviderView): LabVerdict => {
   };
 };
 
+const forecastName = (
+  now: ForecastProviderView,
+  added?: ForecastProviderView
+) => {
+  const name = providerName(now.provider);
+  if (now.limitingWeek === "fable") {
+    return `${name} · Fable weekly limit`;
+  }
+  return added?.limitingWeek === "fable"
+    ? `${name} · Fable weekly limit with added people`
+    : name;
+};
+
 /** The panel's lines from one answer: stage one is now, stage two the asked addition. */
 export const forecastModel = (view: ForecastView): ForecastModel => {
   const [now, added] = view.stages;
@@ -131,7 +144,7 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
         accounts: `${row.healthy} healthy · ${row.paid} paid`,
         added: later === undefined ? null : needs(later),
         key: row.provider,
-        name: providerName(row.provider),
+        name: forecastName(row, later),
         now: needs(row),
         review:
           (row.quality === "review" && row.exactNotComputed === true) ||

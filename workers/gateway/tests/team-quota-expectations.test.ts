@@ -286,7 +286,8 @@ test("Claude requires independent membership even when both mandatory windows ar
   ]) {
     assert.equal(from(missing), undefined);
   }
-  const slots = from(["five_hour", "seven_day", "seven_day_sonnet"]);
+  const prior = ["five_hour", "seven_day", "seven_day_sonnet"];
+  const slots = from([...prior, "seven_day_fable"]);
   assert.ok(slots);
   const second = {
     ...route,
@@ -306,10 +307,23 @@ test("Claude requires independent membership even when both mandatory windows ar
   );
   const [base] = second.windows;
   assert.ok(base);
-  const full = {
+  const earlier = {
     ...second,
     windows: [...second.windows, { ...base, bucket: "quota-seven_day_sonnet" }],
   };
+  const full = {
+    ...earlier,
+    windows: [...earlier.windows, { ...base, bucket: "quota-seven_day_fable" }],
+  };
+  const old = from(prior);
+  assert.ok(old);
+  assert.ok(
+    completeInventory(old, [...routes, earlier], caps, [route, earlier])
+  );
+  assert.ok(!completeInventory(old, [...routes, full], caps, [route, full]));
+  assert.ok(
+    !completeInventory(slots, [...routes, earlier], caps, [route, earlier])
+  );
   assert.ok(completeInventory(slots, [...routes, full], caps, [route, full]));
 });
 
