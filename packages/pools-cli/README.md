@@ -38,6 +38,8 @@ Close the client before configuring or removing its profile. Configure each clie
 | `pools configure claude` | `claude --settings "$HOME/.config/pools/claude.json"` | An extra settings file selects the gateway and `apiKeyHelper` for that invocation. Requires a POSIX shell. Use Claude models with the Messages API. |
 | `pools configure t3` | Restart T3 Code and select Pools. | Adds a Codex instance under `providerInstances` in `userdata/settings.json` under `T3CODE_HOME` or `~/.t3`. Start T3 Code once first. Requires an installed Codex CLI and support for instance launch arguments. |
 
+The Pools Codex profile and T3 Code instance disable provider web search because shared accounts refuse hosted tools. Run `pools configure codex` or `pools configure t3` again to update an unchanged older profile. A session that used provider web search cannot continue through a pool. Start a new session.
+
 A managed pool uses the same gateway origin, client profile and model API. Sign in with `pools login` to let the helper obtain a member key. A personal proxy key cannot identify a pool member. If the gateway returns HTTP 404, check the origin and ask the operator whether the route is enabled.
 
 Use a trusted project and shell free of provider credentials, custom headers, conflicting endpoints and launch overrides. Check active settings before sending a prompt. Managed policies and client settings can override local choices. Personal MCP servers remain under your control. No hooks are installed.
