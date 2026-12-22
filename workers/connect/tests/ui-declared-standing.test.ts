@@ -937,3 +937,113 @@ test("an account never reads as connected while the name declared for it holds a
     }
   }
 });
+
+/** What a declaration can keep of one service, for the account `home` or for another. */
+const { one_copy: _oneCopy, ...DECLARED } = COPIED;
+const KINDS = [
+  { declared: DECLARED, kind: "none" },
+  { declared: COPIED, kind: "free" },
+  { declared: { ...COPIED, kept_unreadable: true }, kind: "stuck" },
+  { declared: { ...DECLARED, copy_account: "home" }, kind: "named" },
+  {
+    declared: { ...DECLARED, copy_account: "home", kept_unreadable: true },
+    kind: "namedStuck",
+  },
+  {
+    declared: { ...DECLARED, copy_account: "team", kept_unreadable: true },
+    kind: "otherStuck",
+  },
+] as const;
+
+/** Every state of one service: what is kept of it, whether it is on, whether it can sign in. */
+const EACH = KINDS.flatMap((kept) =>
+  [true, false].flatMap((on) =>
+    [true, false].map((ready) => ({ ...kept, on, ready }))
+  )
+);
+type State = (typeof EACH)[number] & { readonly name: string };
+
+/** The names the row may blame, by the rules in words: none when nothing stands in the way. */
+const mayBlame = (
+  states: readonly State[],
+  takes: "key" | "sign_in",
+  pending: boolean
+): readonly string[] => {
+  const names = (these: readonly State[]) => these.map(({ name }) => name);
+  // The account's own declared name, while it has that service on.
+  const own = states.filter(({ kind, on }) => kind === "namedStuck" && on);
+  if (own.length > 0) {
+    return names(own);
+  }
+  const copied = states.filter(
+    ({ kind }) => kind === "free" || kind === "stuck"
+  );
+  const stuck = copied.filter(({ kind }) => kind === "stuck");
+  if (!pending) {
+    return [];
+  }
+  if (copied.some(({ on }) => on)) {
+    return names(stuck.filter(({ on }) => on));
+  }
+  // None is on. A key turns on every one that can sign in; a click turns on one.
+  const reachable = stuck.filter(({ ready }) => ready);
+  const free = copied.some(({ kind, ready }) => kind === "free" && ready);
+  if (takes === "sign_in" && free) {
+    return [];
+  }
+  return names(reachable.length > 0 || free ? reachable : stuck);
+};
+
+/** The account's row, with the services in these states. */
+const rowIn = (
+  states: readonly State[],
+  takes: "key" | "sign_in",
+  pending: boolean
+) => {
+  const account = {
+    ...keyAccount("acme", "home"),
+    services: states.flatMap(({ name, on }) =>
+      on ? [name.toLowerCase()] : []
+    ),
+  };
+  const [suite] = suitesOf(
+    states.map(({ declared, name, ready }): ServiceEntry => {
+      const plain = {
+        ...service(name.toLowerCase(), name, takes),
+        declared,
+        suite: "acme",
+      };
+      return ready ? plain : { ...plain, connecting: { not_yet: "Not yet." } };
+    }),
+    [pending ? { ...account, delivery_pending: true } : account]
+  );
+  return suite?.accounts[0];
+};
+
+test("a row blames a stuck name exactly when it stands in this account's way, in every state", () => {
+  const cases = (["key", "sign_in"] as const).flatMap((takes) =>
+    [true, false].flatMap((pending) =>
+      EACH.flatMap((files) =>
+        EACH.map((mail) => ({
+          pending,
+          states: [
+            { ...files, name: "Files" },
+            { ...mail, name: "Mail" },
+          ],
+          takes,
+        }))
+      )
+    )
+  );
+  for (const { pending, states, takes } of cases) {
+    const blamed = rowIn(states, takes, pending)?.copyBlocked;
+    const expected = mayBlame(states, takes, pending);
+    const said = JSON.stringify({ blamed, expected, pending, states, takes });
+    if (blamed === undefined) {
+      assert.deepEqual(expected, [], said);
+    } else {
+      assert.ok(expected.includes(blamed), said);
+    }
+  }
+  assert.equal(cases.length, 4 * EACH.length ** 2);
+});
