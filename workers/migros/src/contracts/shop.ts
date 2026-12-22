@@ -27,7 +27,7 @@ const limit = optional(
 export const searchProducts = defineFunction({
   ...readOnly,
   description:
-    "Searches Migros's online shop for products: price, size, unit price, what is on offer, and whether it can be delivered now. Needs no account.",
+    "Searches Migros's online shop for products: price, size, unit price, what is on offer, and whether the online shop sells it. Names are in German, and German words find most. Prices are the online shop's for a visitor. Needs no account.",
   error: Failure,
   id: "migros::product::search",
   input: Schema.Struct({
@@ -41,9 +41,15 @@ export const searchProducts = defineFunction({
 
 export const ProductDetail = Schema.Struct({
   ...Product.fields,
-  allergens: Schema.Array(Schema.String),
+  allergens: optional(
+    Schema.String,
+    "The allergens in the shop's own words, in German. One it does not name is not ruled out, and without this field the shop names none, which is not the same as there being none."
+  ),
   description: Schema.optionalKey(Schema.String),
-  ingredients: Schema.optionalKey(Schema.String),
+  ingredients: optional(
+    Schema.String,
+    "In German; in capitals what the shop marks as an allergen."
+  ),
   origin: Schema.optionalKey(Schema.String),
 });
 export type ProductDetail = typeof ProductDetail.Type;
@@ -51,7 +57,7 @@ export type ProductDetail = typeof ProductDetail.Type;
 export const viewProduct = defineFunction({
   ...readOnly,
   description:
-    "Reads one product: price, size, offer, availability, description, ingredients, allergens and origin. Needs no account.",
+    "Reads one product by the id a search gave: price, size, offer, availability, description, ingredients, allergens and origin, in German. Needs no account.",
   error: Failure,
   id: "migros::product::view",
   input: Schema.Struct({ product: Id }),
@@ -61,7 +67,7 @@ export const viewProduct = defineFunction({
 export const listOffers = defineFunction({
   ...readOnly,
   description:
-    "Lists what is on offer in the online shop this week, optionally narrowed by a word. Needs no account.",
+    "Lists what is on offer in the online shop this week, optionally narrowed by a word. Needs no account. The shop refuses it for now (ShopRefused): search instead, whose products say what is on offer.",
   error: Failure,
   id: "migros::offer::list",
   input: Schema.Struct({

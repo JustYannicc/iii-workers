@@ -54,15 +54,13 @@ export const Offer = Schema.Struct({
     description: "The offer as the shop words it, such as 20% or 3 for 2.",
   }),
   price: Schema.optionalKey(Money),
-  until: Schema.optionalKey(
-    Schema.String.annotate({ description: "Last day, YYYY-MM-DD." })
-  ),
 });
 export type Offer = typeof Offer.Type;
 
 export const Product = Schema.Struct({
   available: Schema.Boolean.annotate({
-    description: "Whether the online shop can deliver it now.",
+    description:
+      "Whether it is sold in the online shop. No stock check: it can still be sold out.",
   }),
   brand: Schema.optionalKey(Schema.String),
   id: Id,
@@ -76,7 +74,10 @@ export const Product = Schema.Struct({
     Schema.String.annotate({ description: "Such as 500 g or 6 x 1.5 l." })
   ),
   unitPrice: Schema.optionalKey(
-    Schema.String.annotate({ description: "Such as 1.18/100g." })
+    Schema.String.annotate({
+      description:
+        "Such as 1.18/100g. On an offer it is the offer's, while price is the usual one.",
+    })
   ),
 });
 export type Product = typeof Product.Type;

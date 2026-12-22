@@ -15,6 +15,7 @@ import {
 } from "web-sessions/site";
 import { withWebSessions } from "web-sessions/testing";
 
+import { swissDay } from "../src/catalogue.ts";
 import {
   listWatches,
   NeedsAnotherRoute,
@@ -23,6 +24,7 @@ import {
   searchProducts,
   UnexpectedAnswer,
   viewCart,
+  viewProduct,
   watchSlots,
 } from "../src/contracts.ts";
 import type { Failure as MigrosFailure } from "../src/contracts.ts";
@@ -47,7 +49,7 @@ test("the catalogue goes through web-sessions as a visitor, the cart as the acco
     { webSessions: throughShop(makeShop({ today: TODAY }), asked) }
   );
   assert.ok(result._tag === "Success");
-  assert.equal(result.success.found.products[0]?.name, "Whole milk");
+  assert.equal(result.success.found.products[0]?.name, "Alpine · Whole milk");
   assert.ok(asked.every((input) => input.site === "migros"));
   const search = asked.find((input) => input.path.endsWith("/products/search"));
   assert.equal(search?.guest, true);
@@ -55,6 +57,61 @@ test("the catalogue goes through web-sessions as a visitor, the cart as the acco
   const lists = asked.find((input) => input.path.endsWith("/lists/overview"));
   assert.equal(lists?.account, "home");
   assert.equal(lists?.guest, undefined);
+});
+
+test("the catalogue is asked for as the real shop answered it", async () => {
+  const asked: Asked[] = [];
+  const result = await withShop(
+    () =>
+      Effect.gen(function* read() {
+        const { products } = yield* call(searchProducts, {
+          limit: 1,
+          query: "milk",
+        });
+        const [product] = products;
+        assert.ok(product !== undefined);
+        yield* call(viewProduct, { product: product.id });
+      }),
+    { webSessions: throughShop(makeShop({ today: TODAY }), asked) }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  // A quarter past midnight in Switzerland is still the day before in UTC.
+  assert.equal(swissDay(Date.parse("2099-06-30T22:15:00Z")), "2099-07-01");
+  assert.deepEqual(
+    asked.map(({ body, path, query }) => ({ body, path, query })),
+    [
+      {
+        body: {
+          language: "de",
+          limit: 1,
+          query: "milk",
+          storeType: "ONLINE",
+          warehouseId: 2,
+        },
+        path: "/product-display/public/v2/products/search",
+        query: undefined,
+      },
+      {
+        body: {
+          offerFilter: {
+            ongoingOfferDate: `${swissDay(Date.now())}T00:00:00`,
+            storeType: "ONLINE",
+            warehouseId: 2,
+          },
+          productFilter: { uids: [100_000_002] },
+        },
+        path: "/product-display/public/v4/product-cards",
+        query: undefined,
+      },
+      {
+        body: undefined,
+        path: "/product-display/public/v2/product-detail",
+        query: { storeType: "ONLINE", uids: "100000002", warehouseId: "2" },
+      },
+    ]
+  );
+  const [shop] = site.site.apis ?? [];
+  assert.deepEqual(shop?.headers, { "accept-language": "de" });
 });
 
 test("until the token can be fetched, only a visitor's calls are sent to the real shop", async () => {
@@ -76,7 +133,7 @@ test("until the token can be fetched, only a visitor's calls are sent to the rea
     }
   );
   assert.ok(result._tag === "Success");
-  assert.equal(result.success.found.products[0]?.name, "Whole milk");
+  assert.equal(result.success.found.products[0]?.name, "Alpine · Whole milk");
   assert.ok(result.success.refused instanceof NeedsAnotherRoute);
   assert.match(result.success.refused.route, /Signing in again does not help/u);
   assert.ok(result.success.unwatched instanceof NeedsAnotherRoute);
@@ -85,14 +142,16 @@ test("until the token can be fetched, only a visitor's calls are sent to the rea
   assert.ok(asked.every((input) => input.guest === true));
 });
 
-test("Connect takes the service, and its row says that only the sign-in works", () => {
+test("Connect takes the service, and its row says what works", () => {
   const { service } = webService;
   // The stand-in throws for a description Connect would refuse.
   assert.doesNotThrow(() =>
     withConnect(Layer.empty, { body: {}, status: 200 }, { service })
   );
   assert.equal(service.id, site.site.id);
-  assert.match(service.name, /^Migros \(sign-in only/u);
+  assert.equal(service.name, "Migros (search only - no account needed)");
+  // A suite would join its row to another service's, and hide that name.
+  assert.equal(service.suite, undefined);
 });
 
 // The shop's header: the account button of a customer, whatever Cumulus card they have, and the
@@ -222,7 +281,7 @@ const matches = (pattern: string, path: string) =>
 test("every call the worker makes is one the site's description lists", () => {
   const made = [
     routes.search("milk", 1),
-    routes.cards(["1"]),
+    routes.cards([1], TODAY),
     routes.detail("1"),
     routes.offers(undefined, 1),
     routes.lists(),

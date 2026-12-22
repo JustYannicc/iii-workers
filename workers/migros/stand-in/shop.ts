@@ -12,7 +12,6 @@ import {
   num,
   rec,
   recs,
-  strings,
   sumOf,
   text,
   unit,
@@ -70,6 +69,18 @@ const totalMoved = (now: number) =>
 const words = (value: unknown) =>
   text(value).toLowerCase().split(/\s+/u).filter(Boolean);
 
+/** The fields that say something, as the shop leaves out the others. */
+const named = (fields: Readonly<Record<string, string | undefined>>) =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined)
+  );
+
+const OFFER_DAY = /^\d{4}-\d{2}-\d{2}T00:00:00$/u;
+
+/** The shop answers a visitor for its online shop's warehouse. */
+const inRegion = (given: Rec) =>
+  given.storeType === "ONLINE" && Number(given.warehouseId) === 2;
+
 /** Routes anyone may call: the visitor's token and the catalogue. */
 const open: Record<string, Handler> = {
   // The pages read the visitor's token from this answer's header and send it with every call.
@@ -79,17 +90,17 @@ const open: Record<string, Handler> = {
     status: 200,
   }),
   "GET /product-display/public/v2/product-detail": ({ world, query }) => {
-    const item = world.product(query.get("migrosIds") ?? "");
-    if (item === undefined) {
+    const item = world.product(query.get("uids") ?? "");
+    if (item === undefined || !inRegion(Object.fromEntries(query))) {
       return ok([]);
     }
     const { allergens, ingredients, origin } = item;
     return ok([
       {
         ...card(item),
-        allergens,
-        ...(ingredients === undefined ? {} : { ingredients }),
-        ...(origin === undefined ? {} : { origin }),
+        productInformation: {
+          mainInformation: named({ allergens, ingredients, origin }),
+        },
       },
     ]);
   },
@@ -98,21 +109,41 @@ const open: Record<string, Handler> = {
     body,
     limit,
   }) => {
+    if (text(body.language) === "" || !inRegion(body)) {
+      return refuse(400, "400", "search.query.region: must not be blank");
+    }
     const wanted = words(body.query);
     const hits = world.goods.filter((item) =>
       wanted.every((word) =>
         `${item.name} ${item.brand ?? ""}`.toLowerCase().includes(word)
       )
     );
-    return ok({ productIds: hits.slice(0, limit).map((item) => item.id) });
+    // The shop leaves `items` out when it finds nothing.
+    return ok(
+      hits.length === 0
+        ? { numberOfProducts: 0, offset: 0 }
+        : {
+            items: hits
+              .slice(0, limit)
+              .map((item) => ({ id: Number(item.id), type: "PRODUCT" })),
+            numberOfProducts: hits.length,
+            offset: 0,
+          }
+    );
   },
-  "POST /product-display/public/v4/product-cards": ({ world, body }) =>
-    ok(
-      strings(rec(body.productFilter).uids).flatMap((id) => {
-        const item = world.product(id);
+  "POST /product-display/public/v4/product-cards": ({ world, body }) => {
+    const filter = rec(body.offerFilter);
+    const { uids } = rec(body.productFilter);
+    if (!inRegion(filter) || !OFFER_DAY.test(text(filter.ongoingOfferDate))) {
+      return refuse(400, "400", "Bad Request");
+    }
+    return ok(
+      (Array.isArray(uids) ? uids : []).flatMap((uid) => {
+        const item = world.product(String(num(uid)));
         return item === undefined ? [] : [card(item)];
       })
-    ),
+    );
+  },
   "POST /product-display/public/web/v2/products/promotion/search": ({
     world,
     body,
