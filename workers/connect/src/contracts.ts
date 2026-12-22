@@ -1162,6 +1162,12 @@ const DisplayName = Schema.optionalKey(
 /** One sign-in to a service, as anyone may see it. It never holds a token. */
 export const Account = Schema.Struct({
   account: AccountLabel,
+  check_pending: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Connect couldn't finish the check and will try again. The previous result still stands.",
+    })
+  ),
   checked_at: Schema.optionalKey(Schema.String),
   connected_at: Schema.String,
   default: Schema.Boolean.annotate({
@@ -2313,6 +2319,16 @@ export const checkAccount = defineFunction({
   onBehalf: "nobody_else",
   input: AccountRef,
   output: Account,
+});
+
+export const checksFinished = defineFunction({
+  description:
+    "Tells the Connections page to read the accounts again after a retry.",
+  id: "connect::accounts::on-checks-finished",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({}),
+  private: true,
 });
 
 export const checkAccounts = defineFunction({

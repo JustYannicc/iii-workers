@@ -9,6 +9,7 @@ import {
   Layer,
   Option,
   PubSub,
+  Queue,
   Redacted,
   Schema,
   Stream,
@@ -38,6 +39,10 @@ export interface StoredReaders {
 }
 
 export interface TokenStoreShape {
+  /** The first successful read after a failed read, coalesced while a round is running. */
+  readonly resumed: Effect.Effect<void>;
+  /** A fresh check of the configured store also confirms it is answering. */
+  readonly answered: Effect.Effect<void>;
   /** The value stored under `name`, or none. */
   readonly read: (
     name: string
@@ -95,6 +100,39 @@ export interface TokenStoreShape {
 export class TokenStore extends Context.Service<TokenStore, TokenStoreShape>()(
   "connect/TokenStore"
 ) {}
+
+const watchReads = Effect.fnUntraced(function* watchReads(
+  store: Omit<TokenStoreShape, "resumed" | "answered">
+) {
+  const answers = yield* Queue.dropping<undefined>(1);
+  let silent = false;
+  const answered = Effect.suspend(() => {
+    if (!silent) {
+      return Effect.void;
+    }
+    silent = false;
+    return Queue.offer(answers, undefined).pipe(Effect.asVoid);
+  });
+  return TokenStore.of({
+    ...store,
+    answered,
+    resumed: Queue.take(answers),
+    read: (name) =>
+      store.read(name).pipe(
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            silent = true;
+          })
+        ),
+        // An absent name can be answered from metadata while the backend is down.
+        Effect.tap((value) => (Option.isSome(value) ? answered : Effect.void))
+      ),
+  });
+});
+
+export const tokenStoreLayer = (
+  store: Omit<TokenStoreShape, "resumed" | "answered">
+) => Layer.effect(TokenStore, watchReads(store));
 
 const PREFIX = "connect.";
 // The only reader of each sign-in: this worker, by the name the engine knows it under.
@@ -219,7 +257,7 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
         { capture: ["input"], function_id: "secrets::on-changed" },
         storeChanged
       ).pipe(Effect.orDie);
-      return TokenStore.of({
+      return yield* watchReads({
         changes: Stream.fromPubSub(changed),
         read: (name) =>
           resolveSecret(secretRef(name)).pipe(

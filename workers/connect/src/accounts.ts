@@ -28,6 +28,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
+import { CheckRetry } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import {
   Account,
@@ -105,6 +106,7 @@ const RecordFields = {
     "identity_unknown",
     "key_unchecked",
     "inputs_asked",
+    "check_pending",
   ]),
   // The inputs a request was refused for want of, each as service:name with the declared path that
   // request went to, until the person gives it or lets it go. An older connect ignores it, and
@@ -181,6 +183,7 @@ const RecordFields = {
   // shown it works yet. A key pasted again starts without it. An older connect ignores it, and
   // drops it when it writes the record back: the key then reads as not checked until it is used.
   key_worked_at: Schema.optionalKey(Schema.String),
+  check_retry: Schema.optionalKey(CheckRetry),
 };
 
 /** A record as connect works with it: why it needs a person, and why its last check failed, as phrases. */
@@ -211,7 +214,15 @@ const readRecord = ({
 }: typeof StoredRecord.Type): typeof KeptRecord.Encoded => {
   const kept: Types.Mutable<typeof KeptRecord.Encoded> = rest;
   const failed = readReason(lastError, lastErrorSaid);
-  if (failed !== undefined) {
+  // Older versions counted a silent store as a completed check. Its timestamp
+  // cannot tell us when the account last worked.
+  if (
+    rest.status === "connected" &&
+    failed?.id === "credentials.store-silent"
+  ) {
+    kept.check_retry = { attempts: 0, next: 0, early: false, store: true };
+    delete kept.checked_at;
+  } else if (failed !== undefined) {
     kept.last_error = failed;
   }
   const why = readReason(reason, reasonSaid);
@@ -993,6 +1004,7 @@ export const renewalInto = (
   const {
     begun_on_page: _mark,
     checked_at: _checked,
+    check_retry: _retry,
     client_id: _client,
     client_ref: _clientRef,
     expires_at: _expires,
@@ -1630,6 +1642,7 @@ const shown = (
       "inputs_asked",
       "key_revision",
       "key_worked_at",
+      "check_retry",
       "last_error",
       "left_out",
       "origin",
@@ -1645,6 +1658,9 @@ const shown = (
       on: turnedOn,
     }),
     ...reasonsShown(record),
+    ...(status === "connected" && record.check_retry !== undefined
+      ? { check_pending: true as const }
+      : {}),
     ...keyShown({ ...record, status }),
     ...askedShown(record, registered),
     status,
@@ -1734,7 +1750,7 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
     (onlyIf !== undefined && !onlyIf(current))
       ? Option.none()
       : Option.some({
-          ...Struct.omit(current, ["last_error"]),
+          ...Struct.omit(current, ["last_error", "check_retry"]),
           checked_at: at,
           ...(detail === undefined ? {} : { last_error: sayingOf(detail) }),
           reason: sayingOf(reason),

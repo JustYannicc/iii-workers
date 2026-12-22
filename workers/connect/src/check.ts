@@ -1,6 +1,6 @@
 // Checking an account against its service: is the saved sign-in or key still good, and who is it.
 // A revoked one is found here before something needs it; an unreachable service changes nothing.
-import { Clock, Effect, Option, Struct } from "effect";
+import { Clock, Effect, Option, Semaphore, Struct } from "effect";
 
 import {
   accountsOf,
@@ -16,6 +16,7 @@ import {
   personConflict,
   pickService,
   sameAccount,
+  sameKey,
   services,
   setDefault,
   storedAccount,
@@ -31,6 +32,8 @@ import {
   sendAs,
   whoIs,
 } from "./api.ts";
+import { missedCheck, retryDue } from "./check-retry.ts";
+import type { Wake } from "./check-retry.ts";
 import { isAmazon, isOAuth, readByOwner } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -55,17 +58,40 @@ import { accountOf, keyName, secretRef } from "./token-store.ts";
 
 export type Checked = typeof AccountStatus.Type | "unreachable";
 
-const noted = (record: AccountRecord, error: Said, at: string) =>
-  updateAccount(record, (current) => ({
-    ...current,
-    checked_at: at,
-    last_error: sayingOf(error),
-  }));
+const saveCheck = (
+  record: AccountRecord,
+  change: (current: AccountRecord) => AccountRecord
+) =>
+  updateAccount(record, (current) =>
+    current.status === "connected" &&
+    sameAccount(current, record) &&
+    sameKey(current, record)
+      ? change(current)
+      : current
+  );
+
+const noted = (record: AccountRecord, error: Said, at: string, wake: Wake) =>
+  saveCheck(record, (current) => {
+    const failure = sayingOf(error);
+    const retry = missedCheck(current, failure, Date.parse(at), wake);
+    if (retry !== undefined) {
+      return {
+        ...Struct.omit(current, ["last_error", "check_retry"]),
+        check_retry: retry,
+      };
+    }
+    return {
+      ...Struct.omit(current, ["check_retry"]),
+      checked_at: at,
+      last_error: failure,
+    };
+  });
 
 /** Ask the service who this account is. Renews the token on the way when it is due. */
 export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   service: Service,
-  record: AccountRecord
+  record: AccountRecord,
+  wake: Wake = "timer"
 ) {
   if (record.status === "needs_sign_in") {
     return "needs_sign_in";
@@ -115,7 +141,8 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
       failure._tag === "ServiceUnavailable" || failure._tag === "RequestRefused"
         ? fromSaid(failure)
         : kindSaid(failure._tag),
-      at
+      at,
+      wake
     );
     return "unreachable";
   }
@@ -129,13 +156,17 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
         answer: statusSaid(status),
         service: nameOf(service),
       }),
-      at
+      at,
+      wake
     );
     return "unreachable";
   }
-  yield* updateAccount(record, (current) => ({
+  yield* saveCheck(record, (current) => ({
     // A placeholder identity still named as a link once started is named as the account now.
-    ...Struct.omit(withNamedPlaceholder(current), ["last_error"]),
+    ...Struct.omit(withNamedPlaceholder(current), [
+      "last_error",
+      "check_retry",
+    ]),
     checked_at: at,
   }));
   return "connected";
@@ -173,7 +204,7 @@ const trialOf = (
           ),
           scopes,
         }
-      : Struct.omit(known, ["reason", "last_error"])),
+      : Struct.omit(known, ["reason", "last_error", "check_retry"])),
     account: owner.account,
     client_id: clientId,
     service: owner.service,
@@ -426,7 +457,11 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
           current.secret === reference &&
           sameAccount(current, record)
             ? Option.some({
-                ...Struct.omit(current, ["reason", "last_error"]),
+                ...Struct.omit(current, [
+                  "reason",
+                  "last_error",
+                  "check_retry",
+                ]),
                 checked_at: at,
                 status: "connected" as const,
               })
@@ -528,59 +563,77 @@ export const settlePending = Effect.fn("connect.settlePending")(
  */
 export const OWNER_READ_FLOOR_HOURS = 1;
 
-/**
- * Check every connected account that is due, or all of them with `force`; an account of a service
- * only its owner reads is forced only by its owner, and is otherwise checked when due, never more
- * often than OWNER_READ_FLOOR_HOURS.
- */
-export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
-  force: boolean
-) {
-  // The sweep's failure (a state call that died) never holds up the checks.
-  yield* settlePending().pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("pending sign-ins not settled this round", cause)
-    )
-  );
+// A timer, a successful read and the daily check can coincide. Read the records
+// inside the permit so a second round sees what the first already settled.
+const rounds = Semaphore.makeUnsafe(1);
+
+type Round = "due" | "force" | Wake;
+
+const due = (
+  record: AccountRecord,
+  members: readonly Service[],
+  at: number,
+  hours: number,
+  round: Round
+) => {
+  const age =
+    record.checked_at === undefined
+      ? Infinity
+      : at - Date.parse(record.checked_at);
+  if (members.some(readByOwner) && age < OWNER_READ_FLOOR_HOURS * 3_600_000) {
+    return false;
+  }
+  if (record.check_retry !== undefined) {
+    const wake = round === "force" || round === "due" ? "timer" : round;
+    return retryDue(record.check_retry, at, wake);
+  }
+  return (round === "force" || round === "due") && age >= hours * 3_600_000;
+};
+
+const sweep = Effect.fnUntraced(function* sweep(round: Round) {
   const { check_every_hours: hours } = yield* settings.get;
   const at = yield* Clock.currentTimeMillis;
-  const due = (record: AccountRecord, members: readonly Service[]) =>
-    record.checked_at === undefined ||
-    at - Date.parse(record.checked_at) >=
-      (members.some(readByOwner)
-        ? Math.max(hours, OWNER_READ_FLOOR_HOURS)
-        : hours) *
-        3_600_000;
-  const [records, known] = yield* Effect.all([accountsOf(), services.list], {
-    concurrency: "unbounded",
-  });
+  const ordinary = round === "force" || round === "due";
+  const records = (yield* accountsOf()).filter(
+    (record) =>
+      record.status === "connected" &&
+      (ordinary || record.check_retry !== undefined)
+  );
+  const known = records.length === 0 ? [] : yield* services.list;
   // A web account's session is web-sessions' to check and renew; its list keeps the record.
   const web = new Set(
     known
       .filter((service) => service.auth.type === "web_session")
       .map((service) => service.suite?.id ?? service.id)
   );
-  // A few at a time: each account has its own lock, so no renewal runs twice.
+  // One account at a time, even when all of them missed the same check.
   const results = yield* Effect.forEach(
-    records.filter(
-      (record) => record.status === "connected" && !web.has(record.service)
-    ),
+    records.filter((record) => !web.has(record.service)),
     Effect.fnUntraced(function* checkDue(record) {
       const members = known.filter(
         (member) => (member.suite?.id ?? member.id) === record.service
       );
       // A forced check reaches the accounts of a key only its owner reads only for that owner.
-      if (!(due(record, members) || (force && (yield* mayUseKeyOf(members))))) {
+      if (
+        !(
+          due(record, members, at, hours, round) ||
+          (round === "force" && (yield* mayUseKeyOf(members)))
+        )
+      ) {
         return [];
       }
       // Any service the account has on can say whether its sign-in still works.
       const service = pickService(members, record);
       const result: Checked = Option.isNone(service)
         ? "unreachable"
-        : yield* checkAccount(service.value, record);
+        : yield* checkAccount(
+            service.value,
+            record,
+            round === "store" ? "store" : "timer"
+          );
       return [[keyOf(record.service, record.account), result] as const];
     }),
-    { concurrency: 4 }
+    { concurrency: 1 }
   );
   const listed = (wanted: Checked) =>
     results
@@ -592,4 +645,21 @@ export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
     needs_sign_in: listed("needs_sign_in"),
     unreachable: listed("unreachable"),
   };
+});
+
+export const retryChecks = (wake: Wake) =>
+  sweep(wake).pipe(Semaphore.withPermits(rounds, 1));
+
+export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
+  force: boolean
+) {
+  // The sweep's failure (a state call that died) never holds up the checks.
+  yield* settlePending().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("pending sign-ins not settled this round", cause)
+    )
+  );
+  return yield* sweep(force ? "force" : "due").pipe(
+    Semaphore.withPermits(rounds, 1)
+  );
 });

@@ -18,6 +18,7 @@ rules:
   - "!connect::on-config-change"
   # The account event; only connect calls it, others observe it.
   - "!connect::accounts::on-changed"
+  - "!connect::accounts::on-checks-finished"
   # A sign-in in iii's browser that ended without connecting: connect raises it, the page observes it.
   - "!connect::accounts::on-sign-in-ended"
   # A sign-in's tab that came back: connect raises it, the page that waits for it observes it.
