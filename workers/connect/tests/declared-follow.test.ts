@@ -14,7 +14,8 @@ import { syncDeclared } from "../src/declared-copies.ts";
 import { copies, grantOf } from "../src/declared-copy-records.ts";
 import { takeOverDeliveries } from "../src/declared-deliveries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
-import { registerDeclared } from "../src/declared.ts";
+import { keptElsewhereFor } from "../src/declared-gate.ts";
+import { registerDeclared, replaceConsentLive } from "../src/declared.ts";
 import {
   listAccountsLive,
   removeAccountLive,
@@ -814,6 +815,48 @@ test("linking another key by reference to a suite with no stored default keeps t
         yield* linkKept("home");
         assert.deepEqual(yield* status, { active: ["work"], pending: [] });
         assert.equal(made.secrets.get(FIXED), "key-work");
+      }).pipe(under(keyed))
+    )
+  );
+});
+
+const refusal = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.isFailure(exit) ? String(exit.cause) : "";
+
+const paste = (
+  key: string,
+  to: { readonly account?: string; readonly replace?: string } = {}
+) => linkNewKeyLive.handler({ ...to, key, service: "slack" });
+const accountNames = listAccountsLive
+  .handler({})
+  .pipe(Effect.map(({ accounts }) => accounts.map(({ account }) => account)));
+
+test("another account is added unasked beside a key kept elsewhere, which only the chosen account's paste replaces", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* besides() {
+        yield* registerDeclared;
+        yield* paste("key-first");
+        const [first] = yield* accountNames;
+        made.secrets.set(FIXED, "kept-by-hand");
+        yield* paste("key-second");
+        const second = (yield* accountNames).find((name) => name !== first);
+        assert.ok(first !== undefined && second !== undefined);
+        assert.equal(yield* keptElsewhereFor(keyService, first), true);
+        assert.equal(yield* keptElsewhereFor(keyService, second), false);
+        yield* paste("key-second-new", { account: second });
+        const refused = yield* Effect.exit(
+          paste("key-first-new", { account: first })
+        );
+        assert.match(refusal(refused), /already kept/u);
+        assert.equal(made.secrets.get(FIXED), "kept-by-hand");
+        const { consent } = yield* replaceConsentLive.handler({
+          account: first,
+          service: "slack",
+        });
+        yield* paste("key-first-new", { account: first, replace: consent });
+        assert.equal(made.secrets.get(FIXED), "key-first-new");
       }).pipe(under(keyed))
     )
   );

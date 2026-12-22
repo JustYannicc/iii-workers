@@ -500,12 +500,10 @@ test("a pending switch says what the person has to do when no check can finish i
     [{ ...account, services: ["files", "mail"] }]
   );
   assert.equal(on?.accounts[0]?.switchNeeds, undefined);
+  const [pending] = off?.accounts ?? [];
+  assert.ok(off !== undefined && pending !== undefined);
   assert.match(
-    declaredAccountLine(row(KEPT), {
-      ...ACCOUNT,
-      deliveryPending: true,
-      switchNeeds: "Files",
-    }) ?? "",
+    declaredAccountLine(off, pending) ?? "",
     /^Turn on Files for this account to finish the switch\./u
   );
   // A later service of the sign-in waits for the person's Allow.
@@ -618,4 +616,54 @@ test("a key this page cannot replace is said so, not promised a retry", () => {
     Mail: { ...COPIED, kept_unreadable: true },
   });
   assert.match(declaredAccountLine(suite, home) ?? "", CANNOT_REPLACE);
+});
+
+test("only the account a name follows is asked to replace the key kept there", () => {
+  const kept = { ...BLOCKED, kept_elsewhere: true } as const;
+  for (const takes of ["key", "sign_in"] as const) {
+    const { suite } = acme(takes, { Files: kept });
+    assert.equal(waitsOnKey(suite, "home"), true, takes);
+    assert.equal(waitsOnKey(suite, "work"), false, takes);
+    // Another being added, whatever it will be called.
+    assert.equal(waitsOnKey(suite, undefined), false, takes);
+    assert.equal(waitsOnKey(suite, "new"), false, takes);
+    // The first account is the one the name will follow.
+    assert.equal(
+      waitsOnKey({ ...suite, accounts: [] }, undefined),
+      true,
+      takes
+    );
+  }
+  // A default account signed in elsewhere waits on its sign-in first, and still replaces the key.
+  const { suite } = acme("key", {
+    Files: {
+      ...COPIED,
+      kept_elsewhere: true,
+      sign_in_again_accounts: ["home"],
+    },
+  });
+  assert.equal(waitsOnKey(suite, "home"), true);
+  assert.equal(waitsOnKey(suite, "work"), false);
+});
+
+test("no account is told to reconnect while its row offers no reconnect", () => {
+  for (const stuck of [{ held: true }, { kept_unreadable: true }] as const) {
+    const { home, suite } = acme("sign_in", {
+      Files: { ...COPIED, ...stuck },
+      Mail: BLOCKED,
+    });
+    assert.equal(home.keptElsewhere, undefined);
+    assert.equal(reconnectPlace(suite, home).onRow, false);
+    assert.match(declaredAccountLine(suite, home) ?? "", CANNOT_REPLACE);
+  }
+});
+
+test("a key that is off for the service its row is drawn from is pasted again, not turned on", () => {
+  const { home, suite } = acme("key", { Files: COPIED }, ["mail"]);
+  assert.match(
+    declaredAccountLine(suite, home) ?? "",
+    /^Paste this account's key again to use it for Files too/u
+  );
+  const blocked = acme("key", { Files: BLOCKED }, ["mail"]);
+  assert.equal(waitsOnKey(blocked.suite, "home"), true);
 });

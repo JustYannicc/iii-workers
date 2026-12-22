@@ -857,7 +857,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     }
     // A copy whose one name holds a key connect did not write: nothing is kept until the person
     // says to replace it.
-    const may = yield* mayPaste(service, consent).pipe(
+    const may = yield* mayPaste(service, input.account, consent).pipe(
       Effect.mapError(notKept)
     );
     if (!may) {
