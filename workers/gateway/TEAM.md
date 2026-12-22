@@ -114,7 +114,7 @@ When Access cannot verify a key at the start of a managed inference request or a
 
 ### Team request fields
 
-Team Gateway refuses a top-level `generate: false` before reserving quota or contacting a provider. A POST to `/v1/responses`, `/v1/chat/completions` or `/v1/messages` returns HTTP 400 with `error.code` set to `prepare_unsupported`. A WebSocket `response.create` gets one `error` event with status 400 and the same code. The socket stays open. To generate, skip the warmup and send a separate turn with the full input. Shared accounts cannot continue from a `previous_response_id`. Use HTTP for Codex with a shared pool because a WebSocket tool follow-up can wait five minutes before Codex resends the full history.
+Team Gateway refuses a top-level `generate: false` before reserving quota or contacting a provider. A POST to `/v1/responses`, `/v1/chat/completions` or `/v1/messages` returns HTTP 400 with `error.code` set to `prepare_unsupported`. A WebSocket `response.create` gets one `error` event with status 400 and the same code. The socket stays open. To generate, skip the warmup and send a separate turn with the full input. Shared accounts cannot continue from a `previous_response_id`. Use HTTP for Codex as the pool profiles do. On WebSocket, an otherwise valid turn with a `previous_response_id` gets a `previous_response_not_found` error so Codex can resend the full history.
 
 Omit `generate` or set it to `true` for ordinary generation. A non-boolean value gives `invalid_request`. If the top-level `generate` key appears more than once, the last value wins.
 

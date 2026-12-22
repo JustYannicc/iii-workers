@@ -62,7 +62,7 @@ export const parseInference = (
   path: Operation,
   bytes: Buffer,
   websocket: boolean,
-  onUnsupported?: (field: RefusedField) => void
+  onUnsupported?: (field: RefusedField | "previous_response_id") => void
 ): Inference | undefined => {
   try {
     const value = decode(
@@ -76,12 +76,20 @@ export const parseInference = (
       onUnsupported?.("generate");
       return undefined;
     }
-    if (!name(value.model) || invalidGeneration(path, value)) {
+    // Only ask for full history if that would be the sole change needed.
+    // The delta itself must never reach dispatch.
+    const delta = websocket && name(value.previous_response_id);
+    const check = delta ? { ...value, previous_response_id: null } : value;
+    if (!name(value.model) || invalidGeneration(path, check)) {
       return undefined;
     }
     const field = unsupportedField(value, websocket);
     if (field !== undefined) {
       onUnsupported?.(field);
+      return undefined;
+    }
+    if (delta) {
+      onUnsupported?.("previous_response_id");
       return undefined;
     }
     // Re-encode once from the parsed object. A duplicate or differently escaped

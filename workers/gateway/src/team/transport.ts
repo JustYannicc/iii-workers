@@ -25,6 +25,7 @@ export interface Refusal {
   readonly status: 400 | 401 | 403 | 404 | 429 | 502 | 503;
   readonly code:
     | "invalid_request"
+    | "previous_response_not_found"
     | "unauthorized"
     | "forbidden"
     | "rate_limited"
@@ -135,9 +136,12 @@ const refusalEvent = (failure: Refusal | FieldRefusal) =>
   });
 
 const parseTurn = (path: Operation, data: Buffer, websocket: boolean) => {
-  let refusal: FieldRefusal | undefined;
+  let refusal: FieldRefusal | Refusal | undefined;
   const request = parseInference(path, data, websocket, (field) => {
-    refusal = { status: 400, field };
+    refusal =
+      field === "previous_response_id"
+        ? { status: 400, code: "previous_response_not_found" }
+        : { status: 400, field };
   });
   return request ?? refusal;
 };
@@ -397,8 +401,8 @@ const websocket = (
     data: Buffer
   ): Promise<readonly string[] | FieldRefusal> => {
     const request = parseTurn("/v1/responses", data, true);
-    if (!request) {
-      return [refusalBody(invalid)];
+    if (!request || "code" in request) {
+      return [refusalEvent(request ?? invalid)];
     }
     if ("status" in request) {
       return request;

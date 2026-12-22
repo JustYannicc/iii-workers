@@ -246,7 +246,7 @@ test("beta query and hosted tool search still fail before dispatch", async () =>
     );
     assert.equal(
       await frames.next(),
-      '{"error":{"code":"invalid_request","message":"invalid_request"}}'
+      '{"type":"error","status":400,"error":{"code":"invalid_request","message":"invalid_request"}}'
     );
     assert.deepEqual(d.turns, []);
   } finally {
