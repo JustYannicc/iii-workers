@@ -1,12 +1,10 @@
 import { uiClasses } from "@iii-dev/console-ui";
 import type { ReactNode } from "react";
 
-import type { PoolCapacityHistory } from "../../../src/history-contract.ts";
 import { whenText } from "../format.ts";
 import { readAgeText } from "../limits.ts";
 import { Button } from "./controls.tsx";
 import {
-  enoughRows,
   missingWeeklyText,
   uncountedText,
   weeklyText,
@@ -15,7 +13,7 @@ import type { EnoughRow } from "./enough-accounts.ts";
 import type { LabVerdict } from "./enough-verdict.ts";
 import { labIdentity } from "./lab-name.ts";
 import { LabMark } from "./lab.tsx";
-import type { PoolView, Result, PoolUsageSummaryResult } from "./pool-types.ts";
+import type { PoolView } from "./pool-types.ts";
 import { formatShare, plural } from "./summary-format.ts";
 
 const toneClass: Record<LabVerdict["tone"], string> = {
@@ -205,28 +203,17 @@ const columns = "pool-capacity-columns";
 /** "Do we have enough accounts?": one row per lab, in accounts' worth, from the host's account state. */
 export const EnoughAccounts = function EnoughAccounts({
   onOpenLab,
-  noHistory,
+  rows,
   onOpenAdd,
   view,
-  capacity,
-  summary,
-  failed,
   now,
 }: {
   onOpenLab: (lab: string) => void;
-  noHistory: boolean;
+  rows: readonly EnoughRow[] | undefined;
   onOpenAdd: () => void;
   view: PoolView | undefined;
-  capacity: Result<PoolCapacityHistory> | undefined;
-  summary: PoolUsageSummaryResult | undefined;
-  /** The usage read failed, so no capacity answer will follow it. */
-  failed: boolean;
   now: number;
 }) {
-  const rows =
-    view === undefined
-      ? undefined
-      : enoughRows(view, capacity, summary, now, failed, noHistory);
   // A pool without accounts shows its own first-account prompt instead.
 
   return (

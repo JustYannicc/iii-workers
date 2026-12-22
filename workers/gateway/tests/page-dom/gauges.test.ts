@@ -533,3 +533,80 @@ test("the enrollment restart explains when learning began in both panels", async
     );
   }
 });
+
+test("team zones follow the replay even when whole percentages coincide", async () => {
+  const { panel } = await mount(() => ({
+    providers: [
+      estimate,
+      { ...estimate, provider: "near", sparePercent: 20, distancePoints: 0 },
+      {
+        ...estimate,
+        provider: "at",
+        sparePercent: 20,
+        relation: "at",
+        distancePoints: 0,
+      },
+      {
+        ...estimate,
+        provider: "low",
+        sparePercent: 5,
+        relation: "below",
+        distancePoints: 15,
+        additional: 1,
+      },
+      {
+        ...estimate,
+        provider: "zero",
+        sparePercent: 0,
+        relation: "below",
+        distancePoints: 20,
+        additional: 1,
+      },
+      {
+        ...estimate,
+        provider: "short",
+        sparePercent: 0,
+        relation: "below",
+        distancePoints: 20,
+        additional: 2,
+        additionalAtZero: 1,
+      },
+      { provider: "waiting", state: "waiting", observedAt: null },
+    ],
+  }));
+  const cards = [...panel().querySelectorAll(".pool-gauge")];
+  const expected = [
+    ["good", "Enough"],
+    ["good", "Enough"],
+    ["warn", "At reserve"],
+    ["warn", "Using the reserve"],
+    ["warn", "Using the reserve"],
+    ["short", "Not enough"],
+  ] as const;
+  for (const [index, [tone, words]] of expected.entries()) {
+    const card = cards[index];
+    assert.ok(card);
+    assert.equal(card.querySelector("svg")?.dataset.tone, tone);
+    assert.deepEqual(
+      [...card.querySelectorAll<SVGPathElement>("[data-zone]")].map(
+        (zone) => zone.dataset.zone
+      ),
+      ["good", "warn", "short"]
+    );
+    assert.ok(card.querySelector(".pool-gauge-needle"));
+    assert.equal(card.querySelector(".pool-gauge-status")?.textContent, words);
+    assert.ok(
+      card
+        .querySelector("meter")
+        ?.getAttribute("aria-valuetext")
+        ?.includes(words) === true
+    );
+  }
+  const missing = cards.at(-1);
+  assert.ok(missing);
+  assert.ok(missing.querySelector(".pool-gauge-track"));
+  assert.equal(
+    missing.querySelector("meter, .pool-gauge-needle, [data-zone]"),
+    null
+  );
+});

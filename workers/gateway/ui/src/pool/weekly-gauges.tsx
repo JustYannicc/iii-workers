@@ -3,6 +3,8 @@ import { useMemo, useSyncExternalStore } from "react";
 import { isServing } from "../account-state.ts";
 import { providerName } from "../format.ts";
 import { accountWindow, poolWindows } from "../limits.ts";
+import { LOW_WEEKLY_SHARE } from "../verdict.ts";
+import type { EnoughRow } from "./enough-accounts.ts";
 import { GaugeCard } from "./gauge.tsx";
 import { formatMoment } from "./moments.ts";
 import type { PoolView } from "./pool-types.ts";
@@ -43,13 +45,37 @@ const useWeeklyTime = (view: PoolView, now: number) => {
   return useSyncExternalStore(clock.subscribe, clock.read, () => now);
 };
 
+const reserve = LOW_WEEKLY_SHARE * 100;
+const reading = (share: number) => {
+  const percent = share * 100;
+  if (percent === 0) {
+    return {
+      dial: { percent, reserve, tone: "short" },
+      status: "Empty",
+    } as const;
+  }
+  if (Math.abs(percent - reserve) < Number.EPSILON * 100) {
+    return {
+      dial: { percent: reserve, reserve, tone: "warn" },
+      status: "At reserve",
+    } as const;
+  }
+  const above = percent > reserve;
+  return {
+    dial: { percent, reserve, tone: above ? "good" : "warn" },
+    status: above ? "Above reserve" : "Using the reserve",
+  } as const;
+};
+
 export const WeeklyGauges = ({
   view,
+  rows,
   current,
   now,
   onOpenLab,
 }: {
   view: PoolView;
+  rows?: readonly EnoughRow[] | undefined;
   current: boolean;
   now: number;
   onOpenLab: (lab: string) => void;
@@ -67,6 +93,10 @@ export const WeeklyGauges = ({
       <div className="gateway-ui-section-head">
         <h2>Weekly quota remaining</h2>
       </div>
+      <p className="pool-caption">
+        Average weekly share left across serving accounts. The mark shows the
+        reserve.
+      </p>
       <ul className="pool-gauge-list">
         {view.providers.map(({ id }) => {
           const active = view.accounts.filter(
@@ -91,26 +121,38 @@ export const WeeklyGauges = ({
                 Date.parse(reset) <= read + week
               );
             });
+          const shared = {
+            name: providerName(id),
+            link: "View accounts",
+            onOpen: () => {
+              onOpenLab(id);
+            },
+          };
+          if (!complete) {
+            return (
+              <GaugeCard
+                key={id}
+                {...shared}
+                label="No complete weekly reading"
+              />
+            );
+          }
+          const verdict = rows?.find((row) => row.lab === id)?.verdict;
           return (
             <GaugeCard
               key={id}
-              name={providerName(id)}
-              link="View accounts"
-              onOpen={() => {
-                onOpenLab(id);
-              }}
-              dial={
-                complete
-                  ? { percent: Math.round(weekly.share * 100), tone: "plain" }
-                  : undefined
-              }
-              label={
-                complete ? "Weekly share left" : "No complete weekly reading"
-              }
+              {...shared}
+              {...reading(weekly.share)}
+              label={`Weekly share left · ${reserve}% reserve`}
             >
-              {complete && weekly.readAt !== null
-                ? `Oldest reading ${formatMoment(weekly.readAt)}`
-                : null}
+              {verdict?.tone === "warn" && weekly.share > 0 && (
+                <div className="pool-gauge-status" data-tone="warn">
+                  <strong>{verdict.chip}</strong> · {verdict.text}
+                </div>
+              )}
+              {weekly.readAt !== null && (
+                <div>Oldest reading {formatMoment(weekly.readAt)}</div>
+              )}
             </GaugeCard>
           );
         })}
