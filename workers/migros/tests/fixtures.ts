@@ -91,6 +91,8 @@ export const withShop = async <A, E>(
     readonly webSessions?: (
       input: typeof json.input.Type
     ) => Effect.Effect<typeof json.output.Type, typeof CallFailure.Type>;
+    /** Whose calls the real route makes; the account's too unless given. */
+    readonly calls?: "visitor" | "account";
     /**
      * Which worker: as it will be once every route is confirmed (default, tests/unconfirmed.ts),
      * or as the worker serves it now (`"served"`), its writes refusing.
@@ -104,7 +106,9 @@ export const withShop = async <A, E>(
   const world: World = { asked: [], events: [], shop, state: memoryState() };
   try {
     const route =
-      options.webSessions === undefined ? standIn(server.url) : webSessions;
+      options.webSessions === undefined
+        ? standIn(server.url)
+        : webSessions(options.calls ?? "account");
     const served = Layer.mergeAll(
       options.worker === "served" ? functions : onceConfirmed,
       serve(

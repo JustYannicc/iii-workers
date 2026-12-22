@@ -2,11 +2,14 @@
 // in, and every JSON call this worker makes (src/migros/routes.ts), and nothing else. web-sessions
 // refuses any call the description does not list.
 //
+// The bearer the pages send for a customer lives only in the page's memory. They get it in three
+// steps web-sessions cannot take yet: ask the shop for an address on login.migros.ch, open it in a
+// hidden frame, and trade the code it hands back. So no call is made as the account at the real
+// shop (`callsAs`): it would answer as if signed out, and the account would be marked so.
+//
 // What is still to be confirmed against what the shop's own pages call, with
-// `web-sessions::discover`, before the worker is used for real (README, "Routes to confirm"):
-// the guessed endpoints, and where the pages keep the bearer they send to the shop's API. Until
-// that bearer is declared under `apis[].auth`, the shop answers calls made as the account as
-// signed out, and they fail with NeedsPerson `signed_out`. There is no `sign_in` form either:
+// `web-sessions::discover`, before the worker is used for real (README, "Confirming a route"):
+// the guessed endpoints. There is no `sign_in` form either:
 // the person signs in in iii's Browser app, and the real login page's form is among the things to
 // confirm. A proof against the stand-in website on this machine (live/website.ts) sets
 // MIGROS_WEB_URL: the site is then described at that one address, with the stand-in's sign-in form,
@@ -38,6 +41,9 @@ const standInAt = (given: string | undefined): string | undefined => {
 
 const standIn = standInAt(process.env.MIGROS_WEB_URL);
 
+/** Whose calls can be made: the account's only at the stand-in, which takes the session alone. */
+export const callsAs = standIn === undefined ? "visitor" : "account";
+
 /** The stand-in website's sign-in form (live/website.ts). The real shop has none here. */
 const STAND_IN_SIGN_IN = {
   password: "#password",
@@ -53,6 +59,7 @@ const STAND_IN_SIGN_IN = {
  */
 export const originOf = (origin: string | undefined) => standIn ?? origin;
 
+const LOGIN_SITE = "https://login.migros.ch";
 const LIST = "/shopping-list/public";
 const CUMULUS = "/retentionapi/public/web/v1";
 const ORDERS = "/order/public/v1/orders";
@@ -76,6 +83,11 @@ const described: Site = {
       ],
       origin: SITE,
     },
+    // The shop asks this host on every load whether the person is signed in. It sets a cookie for
+    // itself alone, and its root redirects to the account site, where such a cookie cannot be read.
+    // Its robots.txt answers in place and is sent every cookie whose path is /. Which cookie carries
+    // a sign-in has not been seen.
+    { cookie_path: "/robots.txt", origin: LOGIN_SITE },
   ],
   endpoints: [
     { method: "GET", path: VISITOR_TOKEN },
@@ -119,10 +131,11 @@ const described: Site = {
   ],
   id: "migros",
   name: "Migros",
-  origins: [SITE, "https://login.migros.ch", ACCOUNT_SITE],
+  origins: [SITE, LOGIN_SITE, ACCOUNT_SITE],
   pages: ["/**"],
-  // Signed in when the Cumulus profile, which only an account has, answers.
-  signed_in: { endpoint: `${CUMULUS}/cumulus-profile` },
+  // The header draws the account button once the page has a customer's profile, and a login link in
+  // its place for a visitor. An account without a Cumulus card has it too.
+  signed_in: { css: "mo-my-account-flyout #nav-account", path: "/de" },
   // The site turns away clients that are not a browser: its JSON is called from inside a tab.
   transport: "page",
 };
@@ -133,10 +146,10 @@ export const site = defineSite(
     ? described
     : {
         ...described,
-        apis: (described.apis ?? []).map((api) => ({
-          ...api,
-          origin: standIn,
-        })),
+        // One address serves the whole stand-in, so it has no cookie page of its own.
+        apis: (described.apis ?? [])
+          .filter((api) => api.origin === SITE)
+          .map((api) => ({ ...api, origin: standIn })),
         endpoints: described.endpoints.map((endpoint) =>
           endpoint.origin === undefined
             ? endpoint
@@ -144,6 +157,8 @@ export const site = defineSite(
         ),
         name: "Migros (stand-in)",
         origins: [standIn],
+        // The stand-in's own test: a call only its signed-in session gets an answer to.
+        signed_in: { endpoint: `${CUMULUS}/cumulus-profile` },
         sign_in: STAND_IN_SIGN_IN,
       }
 );

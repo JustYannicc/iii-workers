@@ -10,5 +10,7 @@ export const webService = defineService({
   api: { base_url: SITE },
   auth: { site: site.site.id, type: "web_session" },
   id: site.site.id,
-  name: "Migros",
+  // The row on Connect's page says what connecting gives for now (README, "Routes and what is
+  // confirmed").
+  name: "Migros (sign-in only for now)",
 });

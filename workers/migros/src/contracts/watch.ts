@@ -33,7 +33,7 @@ export const watchSlots = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
   description:
-    "Watches for a delivery or pickup slot to open in a range of days; migros::on-slot-opened is raised when one does. The watch ends after its last day.",
+    "Watches for a delivery or pickup slot to open in a range of days; migros::on-slot-opened is raised when one does. Looks once before it starts, and fails without starting when it cannot. The watch ends after its last day.",
   error: Failure,
   id: "migros::slot::watch",
   input: Schema.Struct({
