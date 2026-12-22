@@ -286,6 +286,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       "AWS refused to start the sign-in without saying why. Try again in a moment.",
   ],
   ["check.offline", codeOffline],
+  // The service's description changed between this page's read and the click.
+  [
+    "connecting.not-yet",
+    (name) => `${name} cannot be connected yet. Reload the page to see why.`,
+  ],
   [
     "service-owners.kept",
     (name) =>
@@ -668,8 +673,9 @@ export const NOT_CONNECTED =
 /**
  * Why a sign-in does not open in iii's browser, in the page's words, from connect's code
  * (connect::accounts::can-sign-in-here's and sign-in-here's `why`). `not_oauth` is no failure: a
- * sign-in by a code to approve (Amazon's for Audible, AWS's) or an MCP server's opens in a new tab
- * on a short page of this server's, and the row says so before the click.
+ * sign-in by a code to approve (Amazon's for Audible) or an MCP server's opens in a new tab on a
+ * short page of this server's, and the row says so before the click. AWS's shows its code on the
+ * row, which then says nothing of a tab.
  */
 const NOT_HERE = new Map<typeof NotHere.Type, string>([
   [
@@ -741,6 +747,10 @@ export const signInEndedWords = (
 /** A sign-in in iii's browser that ran out before the person finished it (connect forgot it). */
 export const signInExpired = (name: string) =>
   `The ${name} sign-in expired before it was finished. Start it again.`;
+
+/** A renewal connect no longer knows, of an account that works either way. */
+export const signInLost = (name: string) =>
+  `iii lost track of this ${name} sign-in. The account is still connected. If you did not approve it, use Reconnect again.`;
 
 /** connect's failures that carry no phrase, each said in the page's own words. */
 const WITHOUT_PHRASE = new Map<string, string>([

@@ -499,6 +499,44 @@ test("a wait for an account not named yet ends with one connecting, not a check 
   ]);
 });
 
+test("a sign-in by code goes on when a check finds the old one broken, and ends once it connects", () => {
+  const entry = {
+    account: "main",
+    byCode: true,
+    name: "AWS",
+    suite: "aws",
+  } as const;
+  const started = waits(noWaits, { entry, type: "start" });
+  const broken = event("aws", "main", "needs_sign_in");
+  assert.deepEqual(waits(started, { event: broken, type: "event" }).waiting, [
+    entry,
+  ]);
+  const code = {
+    asked: { account: "main", service: "aws" },
+    code: "WXYZ-1234",
+    link: "https://device.example.com/",
+    worked: true,
+  };
+  const shown = waits(started, {
+    account: "main-2",
+    attempt: "example-attempt",
+    code,
+    type: "code",
+    wait: entry,
+  });
+  // The wait is for the account connect answered with.
+  assert.deepEqual(shown.waiting, [
+    { ...entry, account: "main-2", attempt: "example-attempt", code },
+  ]);
+  assert.deepEqual(
+    waits(shown, {
+      event: event("aws", "main-2", "connected"),
+      type: "event",
+    }).waiting,
+    []
+  );
+});
+
 test("a click that names its account waits for that account", () => {
   const google = suite("google");
   const work = google.accounts.find((row) => row.account === "work");

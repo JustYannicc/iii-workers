@@ -47,6 +47,8 @@ export const mountConnections = async (
   });
   const opened: PanelOpenRequest[] = [];
   const prompts: string[] = [];
+  /** What the page said out loud, by its number. */
+  const said = new Map<number, string>();
   const pages = new Map<string, PageRegistration>();
   const host: Parameters<typeof registerPages>[0] = {
     iii: client.iii,
@@ -69,7 +71,12 @@ export const mountConnections = async (
     PageShell: ({ children }) => createElement("div", null, children),
     PageHeader: ({ title }) => createElement("h1", null, title),
     PageMain: ({ children }) => createElement("main", null, children),
-    LiveRegion: () => null,
+    LiveRegion: ({ announcement }) => {
+      if (announcement !== null) {
+        said.set(announcement.seq, announcement.text);
+      }
+      return null;
+    },
     Confirmation: ({ children }) =>
       createElement(
         RowDialogs,
@@ -126,6 +133,8 @@ export const mountConnections = async (
     container,
     open,
     calls: client.calls,
+    timeouts: client.timeouts,
+    said,
     prompts,
     opened,
     tabs,
