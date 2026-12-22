@@ -6,8 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Effect, Schedule } from "effect";
 import { InvocationError, registerWorker } from "iii-sdk";
 
-import { call } from "../../../../../packages/iii-effect/src/client-entry.ts";
 import { consoleWorker } from "../../../../../packages/iii-effect-ui/src/console.ts";
+import { call } from "../../../../../packages/iii-effect/src/client-entry.ts";
 import {
   teamClaudeWeeks,
   teamForecast,
@@ -79,9 +79,10 @@ const known = new Set([
 ]);
 
 function failure(error) {
-  return [error?._tag ?? error?.name, error?.code ?? error?.reason ?? error?._tag].map(
-    (part) => (known.has(part) ? part : "unknown")
-  );
+  return [
+    error?._tag ?? error?.name,
+    error?.code ?? error?.reason ?? error?._tag,
+  ].map((part) => (known.has(part) ? part : "unknown"));
 }
 
 const reads = [
@@ -130,7 +131,12 @@ async function registered() {
       payload: {},
       timeoutMs: 3000,
     });
-    if (workers.some((row) => row.name === `browser:${browserId}` && row.status === "connected")) {
+    if (
+      workers.some(
+        (row) =>
+          row.name === `browser:${browserId}` && row.status === "connected"
+      )
+    ) {
       return;
     }
     await delay(40);
