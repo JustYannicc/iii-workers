@@ -14,7 +14,7 @@ import { framingOf } from "../upstream-request.ts";
 import { responsesEndings } from "./answer.ts";
 import { inferenceKey, toolUpload } from "./identity.ts";
 import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
-import type { Inference, Operation } from "./request.ts";
+import type { Inference, Operation, UnsupportedOperation } from "./request.ts";
 import { monitor, StaleOwnerError } from "./stream-guard.ts";
 import type { StreamAuthority } from "./stream-guard.ts";
 import { verifierUnavailable } from "./verification.ts";
@@ -23,7 +23,7 @@ export interface Refusal {
   readonly status: 400 | 401 | 403 | 404 | 429 | 502 | 503;
   readonly code:
     | "invalid_request"
-    | "prepare_unsupported"
+    | UnsupportedOperation
     | "unauthorized"
     | "forbidden"
     | "rate_limited"
@@ -37,10 +37,6 @@ export interface Refusal {
 
 const unauthorized: Refusal = { status: 401, code: "unauthorized" };
 const invalid: Refusal = { status: 400, code: "invalid_request" };
-const prepareUnsupported: Refusal = {
-  status: 400,
-  code: "prepare_unsupported",
-};
 const unavailable: Refusal = { status: 503, code: "unavailable" };
 
 export type Output = {
@@ -99,12 +95,19 @@ const success = Schema.decodeUnknownOption(
 const isSuccess = (event: string) => Option.isSome(success(event));
 const upstreamFailed: Refusal = { status: 502, code: "upstream_failed" };
 
+const refusalMessage = (code: Refusal["code"]) => {
+  if (code === "prepare_unsupported") {
+    return "Team requests do not support generate: false.";
+  }
+  if (code === "compaction_unsupported") {
+    return "Team requests do not support compaction.";
+  }
+  return code;
+};
+
 const refusalError = ({ code }: Refusal) => ({
   code,
-  message:
-    code === "prepare_unsupported"
-      ? "Team requests do not support generate: false."
-      : code,
+  message: refusalMessage(code),
 });
 
 const refusalBody = (failure: Refusal) =>
@@ -119,8 +122,8 @@ const refusalEvent = (failure: Refusal) =>
 
 const parseTurn = (path: Operation, data: Buffer, websocket: boolean) => {
   let refusal: Refusal | undefined;
-  const request = parseInference(path, data, websocket, () => {
-    refusal = prepareUnsupported;
+  const request = parseInference(path, data, websocket, (code) => {
+    refusal = { status: 400, code };
   });
   return request ?? refusal;
 };

@@ -108,6 +108,8 @@ Team Gateway refuses a top-level `generate: false` before reserving quota or con
 
 Omit `generate` or set it to `true` for ordinary generation. A non-boolean value gives `invalid_request`. If the top-level `generate` key appears more than once, the last value wins.
 
+Team Gateway cannot guarantee a summary-only response. On the same three POST routes and WebSocket `response.create`, a non-null top-level `compaction` gets status 400 with `compaction_unsupported` before Gateway reserves quota or contacts a provider. The socket stays open. The last top-level value wins, and `null` means absent. A nested `compaction` in message history or a tool definition does not select this operation. Removing the field asks for ordinary generation.
+
 With database pause tolerance enabled, an open stream holds output while its periodic key check is pending. If Access is unavailable, the writer waits for a new confirmed heartbeat and repeats only that read, once. A rejection, a second outage or expiry of the writer’s freshness window closes the stream without releasing held output. The writer never replays a model request to check a key.
 
 If the writer can still run when it loses the lease or reaches its freshness deadline, it aborts the upstream request and closes the client stream without a terminal event. The takeover test verifies that both sockets close before the database lease expires. The next writer can then acquire the lease, recover the unsettled turn and swap the account.
