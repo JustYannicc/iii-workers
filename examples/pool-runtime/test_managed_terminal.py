@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from managed import host_schema, run_socket, signals, supervision
+from managed.tests.release_linux.host_observer import writer_stop_detail
 
 
 class TerminalEvidence(unittest.TestCase):
@@ -158,10 +159,41 @@ raise SystemExit(82 if marker.is_file() else 1)
         handoff = Path(self.env["POOL_SUPERVISION_FILE"])
         with patch.object(run_socket.os, "fsync", side_effect=OSError):
             self.assertEqual(self.launch(82, write_failed=True), 84)
-        self.assertEqual(list(self.health.iterdir()), [])
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.detail(), "marker_recorded=no child_exit=82 firstFault=unknown")
         handoff.chmod(0o600)
         self.assertEqual(self.launch(0, write_failed=True), 84)
         self.assertFalse(self.marker.exists())
+
+    def detail(self, sequence=9, ordinal=0, generation=7):
+        return writer_stop_detail(self.health, sequence, ordinal, generation, expected_uid=os.geteuid())
+
+    def test_stop_evidence_is_private_and_specific_to_the_launch(self):
+        snapshot = {"version": 1, "source": "writer", "runSequence": 9, "launchOrdinal": 0,
+                    "generation": 7, "startedAt": 1, "checkedAt": 2, "sequence": 1,
+                    "firstFault": {"code": "lease_lost", "at": 2}, "stopRequested": True, "rows": []}
+        path = self.health / "operator.json"
+        path.write_text(json.dumps(snapshot))
+        path.chmod(0o600)
+        self.assertEqual(self.launch(81), 84)
+        self.assertEqual(self.detail(), "marker_recorded=yes child_exit=81 firstFault=lease_lost")
+        unknown = "marker_recorded=unknown child_exit=unknown firstFault=unknown"
+        self.assertEqual(self.detail(sequence=10), unknown)
+        self.assertEqual(self.detail(ordinal=1), unknown)
+        self.assertEqual(self.detail(generation=8), "marker_recorded=yes child_exit=81 firstFault=unknown")
+        snapshot["firstFault"] = None
+        path.write_text(json.dumps(snapshot))
+        self.assertEqual(self.launch(82), 84)
+        self.assertEqual(self.detail(), "marker_recorded=yes child_exit=82 firstFault=none")
+        snapshot["firstFault"] = {"code": "private", "at": 2}
+        path.write_text(json.dumps(snapshot))
+        result = self.health / "stop-result.json"
+        result.write_text(json.dumps({**json.loads(result.read_bytes()), "childExit": "private"}))
+        self.assertEqual(self.detail(), unknown)
+        result.unlink()
+        result.mkdir()
+        self.assertEqual(self.launch(0), 0)
+        self.assert_marker()
 
     def test_no_signal_does_not_claim_a_stop(self):
         self.assertEqual(self.launch(82, received=None), 82)
@@ -233,5 +265,6 @@ raise SystemExit(82 if marker.is_file() else 1)
         self.marker.symlink_to(self.root / "absent")
         self.assertTrue(veto(self.attempt))
         self.marker.unlink()
+        (self.health / "stop-result.json").unlink()
         self.health.rmdir()
         self.assertTrue(veto(self.attempt))
