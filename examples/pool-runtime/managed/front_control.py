@@ -1,4 +1,5 @@
 """One nonblocking supervisor control stream. The lifecycle owner drives every deadline."""
+from contextlib import nullcontext
 from dataclasses import dataclass
 import socket
 import time
@@ -72,7 +73,6 @@ class Control:
         else:
             require(self.phase == ("ready" if verb == "OPEN" else "paused"))
             require(not self.expected and not self.buffer)
-            self.peer.verify(decided + BUDGET[verb])
             require(callable(permitted))
             if not permitted():
                 return False
@@ -99,10 +99,16 @@ class Control:
         self._current()
         return True
 
-    def send(self, verb, decided, *, permitted=None):
+    def send(self, verb, decided, *, permitted=None, guard=None):
         """Use the monotonic time of the decision, before any scheduling or I/O."""
         try:
-            return self._send(verb, decided, permitted)
+            if verb in ("OPEN", "RESUME"):
+                self._current()
+                require(decided <= time.monotonic() < decided + BUDGET[verb])
+                self.peer.verify(decided + BUDGET[verb])
+            # Never hold the lifecycle decision lock over Docker or proc checks.
+            with guard if guard is not None else nullcontext():
+                return self._send(verb, decided, permitted)
         except BaseException:
             self.disconnect()
             raise
