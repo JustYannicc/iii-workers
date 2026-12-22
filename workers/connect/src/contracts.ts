@@ -1961,6 +1961,18 @@ export const listServices = defineFunction({
                   "For a one_time key: when it was given, while the copy is still what connect wrote.",
               })
             ),
+            on_allow: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "Its copy is kept only once the person allows it for one account, on the Allow page. Where the copy has one name (one_copy), choosing another account takes it away at once, and each choice needs a new Allow. Copies kept per account stay.",
+              })
+            ),
+            kept_for: Schema.optionalKey(
+              AccountLabel.annotate({
+                description:
+                  "With one_copy: the account the kept copy belongs to now, by the name it has now. Missing while no copy is kept.",
+              })
+            ),
             copy_account: Schema.optionalKey(
               AccountLabel.annotate({
                 description:

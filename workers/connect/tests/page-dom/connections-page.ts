@@ -5,6 +5,7 @@ import type {
   PageRenderProps,
   PanelOpenRequest,
 } from "@iii-dev/console-ui";
+import { ConfirmDialog } from "@iii-dev/console-ui";
 import { constVoid } from "effect/Function";
 import type { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
@@ -74,7 +75,7 @@ export const mountConnections = async (
         RowDialogs,
         {
           value: {
-            ConfirmDialog: () => null,
+            ConfirmDialog,
             confirm: async ({ title }) => {
               prompts.push(title);
               return await Promise.resolve(false);

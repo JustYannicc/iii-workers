@@ -5,6 +5,7 @@ import { Effect, Option, Predicate } from "effect";
 import { call } from "iii-effect";
 import { SERVICES } from "service-logos/services";
 
+import { accountsOf, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
 import type { listServices, Service } from "./contracts.ts";
 import {
@@ -13,7 +14,7 @@ import {
   keptAccess,
   keptElsewhere,
 } from "./declared-copies.ts";
-import { nameFor } from "./declared-copy-records.ts";
+import { copies, isFor, nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
 import { permissionFor } from "./declared-permission.ts";
@@ -218,6 +219,22 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
   }
 );
 
+/**
+ * The account the copy of a one-name service belongs to, as it is called now. It is found by its id:
+ * a renamed account keeps its copy, and another may have its name since.
+ */
+const holderOfCopy = Effect.fnUntraced(function* holderOfCopy(
+  service: Service
+) {
+  const copy = Option.getOrUndefined(yield* copies.get(service.id));
+  if (copy === undefined) {
+    return;
+  }
+  return (yield* accountsOf(suiteOf(service))).find((record) =>
+    isFor(copy, record)
+  )?.account;
+});
+
 /** How a declared service's row is drawn: never a worker's or a secret's name. */
 export const declaredRow = Effect.fn("connect.declaredRow")(
   function* declaredRow(
@@ -251,9 +268,16 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     if (kind === "key" && !perAccount) {
       if (handover.account === undefined) {
         row.one_copy = true;
+        const holder = yield* holderOfCopy(service);
+        if (holder !== undefined) {
+          row.kept_for = holder;
+        }
       } else {
         row.copy_account = handover.account;
       }
+    }
+    if (handover.onAllow === true) {
+      row.on_allow = true;
     }
     Object.assign(row, oneNameShown({ blocked, unknown, unreadable }));
     if (waiting.length > 0) {
