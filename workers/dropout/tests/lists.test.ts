@@ -13,7 +13,7 @@ import {
   ServiceFailed,
 } from "../src/contracts.ts";
 import { web } from "../src/service.ts";
-import { myList, storefront } from "../src/site.ts";
+import { browse, myList, storefront, watching } from "../src/site.ts";
 import {
   expectBothToFail,
   card,
@@ -201,36 +201,59 @@ test.each([
   '<form action="/login"><input type="email"></form>',
   '<form id="login-form-email"><input id="signin-email-input"></form>',
   '<input id="signin-password-input" type="password">',
-])(
-  "stale cards beside a guest marker fail both reads and the sign-in probe (%#)",
-  async (marker) => {
-    const stale = grid("My List", card("Stale", "/stale")).replace(
-      member,
-      `<div hidden>${member}</div>`
-    );
-    const html = marker + stale;
-    const h = await open({ ...pages, [myList]: html, "/browse": html });
-    try {
-      await expectBothToFail(h, "sign_in_required");
-      await h.connect("home");
-      const checked = await h.run(
-        call(check, { site: web.id, account: "home" })
-      );
-      assert.ok(checked._tag === "Success");
-      assert.equal(checked.success.state, "needs_person");
-      assert.ok(h.seen.some(({ path }) => path === myList));
-    } finally {
-      await h.close();
-    }
+])("stale cards beside a guest marker fail both reads (%#)", async (marker) => {
+  const stale = grid("My List", card("Stale", "/stale")).replace(
+    member,
+    `<div hidden>${member}</div>`
+  );
+  const h = await open({ ...pages, [myList]: marker + stale });
+  try {
+    await expectBothToFail(h, "sign_in_required");
+  } finally {
+    await h.close();
   }
-);
+});
 
-test("the account check accepts the signed-in My List heading", async () => {
-  const h = await open();
+// What the storefront's body says: Browse and the profile picker for a viewer, any storefront page
+// for a visitor, and the password reset page, which says neither.
+const viewerBody = "site-background-color logged-in browse browse-index sites";
+const pickerBody = "site-background-color logged-in profile-picker";
+const visitorBody =
+  "site-background-color logged-out browse browse-index sites";
+test.each([
+  ["connected", "Browse", `<body class="${viewerBody}">${member}</body>`],
+  ["connected", "the picker", `<body class="${pickerBody}"></body>`],
+  [
+    "needs_person",
+    "a visitor's Browse",
+    `<body class="${visitorBody}">${guest}</body>`,
+  ],
+  [
+    "needs_person",
+    "a visitor's page with a menu and a list",
+    `<body class="${visitorBody}">${grid("My List", card("Stale", "/stale"))}</body>`,
+  ],
+  [
+    "needs_person",
+    "a page saying both",
+    `<body class="logged-in logged-out"></body>`,
+  ],
+  ["needs_person", "a page saying neither", "<body data-branded-login></body>"],
+])("the account check answers %s on %s", async (state, _page, html) => {
+  // Nothing saved and nothing watched: the answer may not depend on either list.
+  const h = await open({
+    [browse]: html,
+    [myList]: grid("My List", ""),
+    [watching]: grid("Continue Watching", ""),
+  });
   try {
     const result = await h.run(call(check, { site: web.id, account: "home" }));
     assert.ok(result._tag === "Success");
-    assert.equal(result.success.state, "connected");
+    assert.equal(result.success.state, state);
+    assert.deepEqual(
+      h.seen.map(({ path }) => path),
+      [browse]
+    );
   } finally {
     await h.close();
   }

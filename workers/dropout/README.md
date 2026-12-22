@@ -28,7 +28,7 @@ pnpm call dropout::connections
 
 ## Quickstart
 
-In the console, open **Connections → Dropout → Connect**. Finish signing in on Dropout in iii's Browser. Choose a viewer profile if asked and press **Continue**. Connect keeps the saved session for that account. Repeat with another account name for a separate sign-in.
+In the console, open **Connections → Dropout → Connect**. Finish signing in on Dropout in iii's Browser. Choose a viewer profile if asked and press **Continue**. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Repeat with another account name for a separate sign-in.
 
 ```sh
 iii call watching::lists::list services='["dropout"]'
@@ -52,7 +52,7 @@ List discovery can identify a collection without counting its items. A bare grid
 
 ## Known gaps
 
-The public login form, Browse scripts, Continue Watching page and the Series and New Releases grids informed the selectors. Tests use synthetic accounts. The signed-in My List page, a populated Continue Watching page, the account menu and the current profile label have not been verified with a real viewer. Different headings, including translated ones, can prevent a read.
+The public login form, Browse scripts, Continue Watching page and the Series and New Releases grids informed the selectors. The sign-in check reads the `logged-in` and `logged-out` classes the storefront puts on its body: visitors' pages carry the second, and saved signed-in pages of the same platform the first. Tests use synthetic accounts. The signed-in My List page, a populated Continue Watching page, the account menu and the current profile label have not been verified with a real viewer. Different headings, including translated ones, can prevent a read.
 
 List edits, playback changes, membership changes, membership reads, releases, progress, history, series, episodes, search and profile enumeration return `NotOffered`. For example, adding an item returns the following message.
 
