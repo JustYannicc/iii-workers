@@ -122,7 +122,11 @@ export const settle = (
     })
   );
 
-export const dispatchOne = (token: Generation, target: Target) =>
+export const dispatchOne = (
+  token: Generation,
+  target: Target,
+  stopping?: AbortSignal
+) =>
   Effect.gen(function* dispatch() {
     const sql = yield* SqlClient.SqlClient;
     if (
@@ -132,8 +136,12 @@ export const dispatchOne = (token: Generation, target: Target) =>
     ) {
       return yield* new LeaseLost();
     }
+    const stopped = () => stopping?.aborted === true;
+    if (stopped()) {
+      return;
+    }
     const item = yield* take(token);
-    if (!item) {
+    if (!item || stopped()) {
       return;
     }
     const slot = yield* slotFor(item);
@@ -148,7 +156,18 @@ export const dispatchOne = (token: Generation, target: Target) =>
       yield* settle(token, item, { kind: "failed", failure: "transient" });
       return;
     }
-    const result = yield* deliver(item, target, slot, current.value?.current);
+    // The claim may have committed while TERM was pending. Leave it for
+    // lease recovery instead of dispatching after the generation stops.
+    if (stopped()) {
+      return;
+    }
+    const result = yield* deliver(
+      item,
+      target,
+      slot,
+      current.value?.current,
+      stopping
+    );
     yield* settle(token, item, result);
   }).pipe(privateSql);
 
@@ -167,20 +186,43 @@ export const deliveryFailed = Effect.gen(function* inspect() {
 export const deliveryService = (
   token: Generation,
   target: Target,
-  file: string
+  file: string,
+  stopping?: AbortSignal
 ) => {
   let polled: number;
   const markProgress = Effect.sync(() => {
     polled = performance.now();
   });
   let sample: HealthSample | undefined;
-  const send = dispatchOne(token, target).pipe(
+  const send = dispatchOne(token, target, stopping).pipe(
     Effect.tap(markProgress),
     // Swallowed on purpose: failed polls leave the stall timer running so deliveryFailed flags a stuck sender.
     Effect.ignoreCause,
     Effect.andThen(Effect.sleep(1000)),
     Effect.forever,
-    Effect.forkScoped
+    Effect.forkScoped,
+    Effect.tap((fiber) => {
+      if (!stopping) {
+        return Effect.void;
+      }
+      // Also cancel a call still waiting for the engine to know our name.
+      const stop = () => {
+        fiber.interruptUnsafe();
+      };
+      return Effect.acquireRelease(
+        Effect.sync(() => {
+          if (stopping.aborted) {
+            stop();
+          } else {
+            stopping.addEventListener("abort", stop, { once: true });
+          }
+        }),
+        () =>
+          Effect.sync(() => {
+            stopping.removeEventListener("abort", stop);
+          })
+      );
+    })
   );
   const publish = Effect.gen(function* publishHealth() {
     const current = sample;
