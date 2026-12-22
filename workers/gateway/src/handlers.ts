@@ -13,6 +13,7 @@ import {
 } from "./accounts.ts";
 import { defaultWeeklyReservePercent } from "./capacity-settings.ts";
 import { accountsList, modelsList, status, usageRead } from "./contracts.ts";
+import { speedsFor } from "./dial-readings.ts";
 import { present } from "./fields.ts";
 import { connect } from "./management.ts";
 import { readModels } from "./models.ts";
@@ -93,7 +94,11 @@ export const accountsListLive = implement(accountsList, ({ instance: name }) =>
         })),
       },
     });
+    const pace = includeEmail
+      ? yield* speedsFor(connection.instance, accounts, observedAt)
+      : undefined;
     return {
+      ...pace,
       accounts,
       weeklyReservePercent:
         (yield* settings.get).weeklyReservePercent ??

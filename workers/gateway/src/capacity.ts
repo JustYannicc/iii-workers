@@ -5,6 +5,7 @@
 import * as Schema from "effect/Schema";
 
 import { present } from "./fields.ts";
+import { SpeedSample } from "./personal-speed.ts";
 
 /** One account at one sample: its longest window's used share and when that window resets. */
 export const SampledAccountSchema = Schema.Struct({
@@ -20,6 +21,7 @@ export type SampledAccount = typeof SampledAccountSchema.Type;
 /** Every account of one instance at one time (milliseconds since the epoch). */
 export const CapacitySampleSchema = Schema.Struct({
   accounts: Schema.Array(SampledAccountSchema),
+  meters: Schema.optionalKey(Schema.Array(SpeedSample)),
   at: Schema.Finite,
 });
 export type CapacitySample = typeof CapacitySampleSchema.Type;

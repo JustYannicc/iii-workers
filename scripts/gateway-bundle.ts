@@ -53,6 +53,7 @@ const contracts = [
       "src/forecast.ts",
       "src/forecast-view.ts",
       "src/gauges.ts",
+      "src/quota-speed.ts",
       "src/gauge-source.ts",
       "src/claude-weeks.ts",
       "src/claude-weeks-source.ts",

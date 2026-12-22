@@ -213,3 +213,37 @@ test("a lower bound stays explicit and never moves the reserve to a whole accoun
   assert.match(html, /pool-gauge-notch" transform="rotate\(-18 76 76\)"/u);
   assert.equal(html.match(/pool-gauge-gap/gu)?.length, 13);
 });
+
+const projectedEmpty = (left: number) =>
+  renderToStaticMarkup(
+    createElement(WeeklyGauges, {
+      current: true,
+      now: SAMPLE_NOW,
+      onOpenLab: constVoid,
+      view: {
+        accounts: [weeklyAccount(left)],
+        providers: [{ id: "codex", name: "Codex" }],
+        speeds: [
+          {
+            kind: "codex",
+            window: "session",
+            multiple: 3,
+            percent: 0,
+            expiresAt: SAMPLE_NOW + 600_000,
+            until: SAMPLE_NOW + 3_600_000,
+            emptyAt: SAMPLE_NOW + 60_000,
+          },
+        ],
+      },
+    })
+  );
+
+test("an empty week takes precedence over a projected empty five-hour limit", () => {
+  const empty = projectedEmpty(0);
+  assert.doesNotMatch(empty, /faster than usual|If this keeps up/u);
+  assert.match(empty, /aria-valuetext="Empty\. Weekly limit used up"/u);
+  assert.match(
+    projectedEmpty(1),
+    /aria-valuetext="Empty\. 3× faster than usual"/u
+  );
+});

@@ -115,6 +115,7 @@ for (const file of [
   "packages/health-contract/src/forecast.ts",
   "packages/health-contract/src/forecast-view.ts",
   "packages/health-contract/src/gauges.ts",
+  "packages/health-contract/src/quota-speed.ts",
   "packages/health-contract/src/gauge-source.ts",
   "packages/health-contract/src/claude-weeks.ts",
   "packages/health-contract/src/claude-weeks-source.ts",

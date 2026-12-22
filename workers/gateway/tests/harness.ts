@@ -45,6 +45,7 @@ import {
 import { capacityDefaults } from "../src/capacity-settings.ts";
 import { capacityStoreLayer } from "../src/capacity-store.ts";
 import { AllowedDestinations } from "../src/destinations.ts";
+import { DialReadings } from "../src/dial-readings.ts";
 import {
   BalanceRules,
   HistoryCaFile,
@@ -341,6 +342,7 @@ export const harness = (
       )
     ),
     Layer.provide(balanceStoreLayer),
+    Layer.provide(DialReadings.layer),
     Layer.provide(capacityStoreLayer),
     Layer.provide(ManagementKeys.layer),
     Layer.provide(Layer.succeed(AccountEmails)(new Map())),

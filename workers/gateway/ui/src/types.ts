@@ -1,3 +1,4 @@
+import type { PersonalSpeed } from "../../src/contracts.ts";
 // What the page reads and sends, as plain types: the shapes of the gateway's contracts
 // (src/contracts.ts, src/accounts-contract.ts). tests/ui-contract.test.ts fails to type-check when
 // the two drift apart.
@@ -51,6 +52,8 @@ export interface Account {
 /** `gateway::accounts::list` */
 export interface AccountList {
   readonly weeklyReservePercent?: number;
+  readonly speeds?: readonly (typeof PersonalSpeed.Type)[];
+  readonly learningSpeed?: readonly string[];
   readonly accounts: readonly Account[];
   readonly instance: string;
   readonly observedAt: string;

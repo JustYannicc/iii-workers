@@ -2,7 +2,7 @@
 import { Clock, Effect, Layer } from "effect";
 import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
 
-import { readAccounts, toAccount } from "./accounts.ts";
+import { directoryKey, emailOf, readAccounts, toAccount } from "./accounts.ts";
 import { ruleAccount } from "./balance-rule-output.ts";
 import { ruleWindow } from "./balance-rule.ts";
 import {
@@ -14,6 +14,7 @@ import { keepSample, readSamples } from "./capacity-store.ts";
 import { runwayOf } from "./capacity.ts";
 import type { SampledAccount } from "./capacity.ts";
 import { findInstance } from "./destinations.ts";
+import { DialReadings } from "./dial-readings.ts";
 import { UnknownInstance } from "./failures.ts";
 import { present } from "./fields.ts";
 import { connect } from "./management.ts";
@@ -76,6 +77,7 @@ export const capacitySampleLive = implement(capacitySample, () =>
   Effect.gen(function* sampleHandler() {
     const log = yield* EvlogLogger;
     const { balance, capacityPaceHours, instances } = yield* settings.get;
+    const { meters } = yield* DialReadings;
     let accounts = 0;
     for (const instance of instances) {
       const connection = yield* connect(instance.name).pipe(
@@ -84,8 +86,11 @@ export const capacitySampleLive = implement(capacitySample, () =>
       const { entries } = yield* readAccounts(connection, false).pipe(
         Effect.mapError(unreadable)
       );
-      const sampled: SampledAccount[] = entries.map((entry) => {
-        const account = toAccount(connection.instance, entry);
+      const listed = entries.map((entry) => ({
+        ...toAccount(connection.instance, entry),
+        ...present({ email: emailOf(entry) }),
+      }));
+      const sampled: SampledAccount[] = listed.map((account) => {
         const window = ruleWindow(ruleAccount(account), balance.window);
         return {
           available: account.available,
@@ -101,7 +106,11 @@ export const capacitySampleLive = implement(capacitySample, () =>
       const at = yield* Clock.currentTimeMillis;
       yield* keepSample(
         instance.name,
-        { accounts: sampled, at },
+        {
+          accounts: sampled,
+          at,
+          meters: meters(listed, directoryKey(connection.instance)),
+        },
         capacityPaceHours
       ).pipe(Effect.mapError(unreadable));
       accounts += sampled.length;

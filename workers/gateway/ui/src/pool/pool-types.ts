@@ -3,7 +3,7 @@ import type {
   UsageOverview,
   UsageSeries,
 } from "../../../src/history-contract.ts";
-import type { Account } from "../types.ts";
+import type { Account, AccountList } from "../types.ts";
 import type { Breakdown, Metric } from "./summary-model.ts";
 import type { RangeChoice } from "./summary-range.ts";
 
@@ -30,6 +30,8 @@ export interface PoolView {
   readonly accountsCurrent?: boolean;
   readonly accounts: readonly Account[];
   readonly providers: readonly Provider[];
+  readonly speeds?: AccountList["speeds"];
+  readonly learningSpeed?: AccountList["learningSpeed"];
   readonly weeklyReservePercent?: number | undefined;
 }
 

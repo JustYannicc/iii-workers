@@ -28,6 +28,7 @@ import type { Announce } from "./focus.ts";
 import { providerName, whenText } from "./format.ts";
 import { Freshness } from "./freshness.tsx";
 import { SummaryOverview } from "./pool/summary-view.tsx";
+import { visibleAccounts } from "./pool/visible-accounts.ts";
 import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
 import * as State from "./state.ts";
@@ -106,7 +107,7 @@ const historyHasRows = (
 ) => (at !== undefined && at !== null) || (rows !== undefined && rows > 0);
 
 const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
-  const list = useAtomValue(State.accounts);
+  const list = useAtomValue(visibleAccounts);
   const data = AsyncResult.getOrElse(list, () => null);
   const handleRefresh = useAtomRefresh(State.accounts);
   const error = readError(list);
@@ -134,6 +135,8 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
             accountsCurrent,
             accounts: data.accounts,
             weeklyReservePercent: data.weeklyReservePercent,
+            speeds: data.speeds,
+            learningSpeed: data.learningSpeed,
             providers: [
               ...new Set(data.accounts.map((account) => account.kind)),
             ].map((id) => ({ id, name: providerName(id) })),

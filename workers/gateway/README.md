@@ -152,7 +152,7 @@ Each group tracks the first eight directories with qualifying settlements in its
 | Function | Input | Returns | Fails with |
 | --- | --- | --- | --- |
 | `gateway::status` | `{ "instance"?: string }` | version, commit, build date, `usageStatistics`, `routingStrategy`, accounts counted by vendor | any read failure |
-| `gateway::accounts::list` | `{ "instance"?: string }` | `weeklyReservePercent?` and every account: `label`, `email?`, `index`, `kind`, `plan`, `enabled`, `available`, `status`, `cooldowns`, `lastError`, `nextRetryAt`, `limits`, `modelLimits` | any read failure |
+| `gateway::accounts::list` | `{ "instance"?: string }` | `weeklyReservePercent?`, `speeds?`, `learningSpeed?` and every account: `label`, `email?`, `index`, `kind`, `plan`, `enabled`, `available`, `status`, `cooldowns`, `lastError`, `nextRetryAt`, `limits`, `modelLimits` | any read failure |
 | `gateway::models::list` | `{ "instance"?: string }` | the models, each with its vendors and number of accounts | any read failure |
 | `gateway::usage::overview` | `{ from, to, instance? }` | daily lab totals, the previous period, hourly patterns and recent failure counts | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::usage::series` | `{ from, to, instance? }` | daily model totals by lab | `HistoryReadFailure`, `DestinationNotAllowed` |
@@ -188,6 +188,10 @@ On a personal Gateway, **Weekly quota remaining** shows the average share of the
 Choose **Details → Change** or open **Gateway → Capacity forecast → Weekly reserve (%)**. The default is 10%, including on an older account list that omits `weeklyReservePercent`. Choose a whole percentage from 0 to 90. Zero removes the orange band and reserve mark. This setting also controls the weekly **Running low** warning and leaves routing weights alone. A projected run-out or blocked accounts can still trigger a warning when the weekly share is green.
 
 Each section of the orange and green arc represents one account. The reserve boundary can split a section. Above 24 accounts the dial groups them by five, increasing the group size by five for every 120 accounts. **Details** gives the exact count and the oldest reading time.
+
+On a personal Gateway the visible Models page reads the proxy’s account list about once a minute. It does not request fresh quota from the provider. Six readings supply five minutes of use. Gateway compares the pace with at least three active hour blocks from the previous six hours of capacity samples. Gateway uses a temporary key to match a subscription across samples without storing its email. An account without a reported email is matched by its proxy index and plan. Restarting Gateway discards the key. **Details** says **Learning the usual speed** while Gateway collects the minute readings and three active hours for comparison. Earlier samples remain readable for the runway. Readings ten minutes old, changed accounts, gaps, resets within a block and sparse use can leave the dial without a speed.
+
+A surge needs three separate increases. After dropping the largest increase and its duration, the rate must reach twice the median and at least 1.25 times the highest comparable hourly rate. Only then can the needle move below the weekly share left. Gateway projects use of the five-hour limit (or the weekly limit when there is no common five-hour reading) up to the first reset or five hours ahead, whichever comes first. The lower of that share and the weekly balance sets the needle. A burst does not change the runway or the balancing rule.
 
 On a team Gateway the overview reads `gateway::team::gauges {}` for [projected spare quota](TEAM.md#projected-spare-quota) against the reserve. Select **Show forecast** for the full capacity plan. Running it on request avoids a second costly replay when the page opens.
 
@@ -256,7 +260,7 @@ The estimate assumes separate, equal allowances. It requires a common known plan
 
 `gateway::capacity::runway` says when each kind of account runs dry at the pace of the last hours, so a person or an automation can see it coming and check it every half hour.
 
-- **Readings.** Every `capacitySampleMinutes` (10 by default) the gateway reads each instance's accounts and keeps, per account, its longest window: the used share and when the window resets. The readings live in iii's state, scope `gateway.capacity`, and are dropped after twice `capacityPaceHours`.
+- **Readings.** Every `capacitySampleMinutes` (10 by default) the gateway reads each instance's accounts and keeps, per account, its longest window: the used share and when the window resets. The readings live in iii's state, scope `gateway.balance`, and are dropped after twice `capacityPaceHours`.
 - **Pace.** The pace is how much the used shares grew over the last `capacityPaceHours` (3 by default), summed over the accounts of a kind, per hour. A window that reset between two readings adds nothing.
 - **Running dry.** The runway takes what is left now on the available accounts, uses it up at that pace, and gives an account's used share back when its window resets on the way. The answer per kind:
   - `dryAt`: when nothing is left;
