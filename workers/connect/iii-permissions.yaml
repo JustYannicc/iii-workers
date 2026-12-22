@@ -81,10 +81,12 @@ rules:
   # person's yes.
   - "!connect::accounts::replace-consent"
   # A web account's sign-in from the page: whether it can start, starting it in iii's Browser app,
-  # and its Continue. The page's own; each refuses every caller but connect and its page.
+  # its Continue, and checking again or discarding one that could not be confirmed. The page's own; each refuses every caller but connect and its page.
   - "!connect::accounts::web-can-sign-in"
   - "!connect::accounts::web-sign-in"
   - "!connect::accounts::web-continue"
+  - "!connect::accounts::web-check"
+  - "!connect::accounts::web-discard"
   # A sign-in in iii's browser from the page: whether it can open there, and opening it. The
   # page's own; each refuses every caller but connect and its page.
   - "!connect::accounts::can-sign-in-here"

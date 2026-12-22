@@ -102,6 +102,8 @@ export const AccountSignIn = ({
     return null;
   }
   const { title } = accountTitle(row);
+  // Beside Check again, another sign-in is the lesser choice.
+  const lesser = row.unconfirmed !== undefined;
   const again =
     (suite.takes === "web" || suite.signInWith !== undefined) && row.needsPerson
       ? "Sign in again"
@@ -114,6 +116,7 @@ export const AccountSignIn = ({
           onStart(suite, renewal);
         }}
         size="sm"
+        variant={lesser ? "outline" : "default"}
       >
         <NewTab action={renewal} suite={suite} />
         {again}
@@ -164,7 +167,16 @@ export const HereProblem = ({
   );
 
 /** Where the person finishes a sign-in the row waits for. */
-const waitingWords = (here: boolean, onContinue: (() => void) | undefined) => {
+const waitingWords = (
+  here: boolean,
+  onContinue: (() => void) | undefined,
+  checking: boolean
+) => {
+  if (checking) {
+    return onContinue === undefined
+      ? "Still checking your sign-in. One moment."
+      : "Still checking your sign-in. One moment. If the Browser panel asks you again, press Continue.";
+  }
   if (onContinue !== undefined) {
     return "Sign in through the Browser panel, then press Continue.";
   }
@@ -174,6 +186,7 @@ const waitingWords = (here: boolean, onContinue: (() => void) | undefined) => {
 };
 
 export const SignInProgress = ({
+  checking = false,
   retry,
   undo,
   onStart,
@@ -182,6 +195,8 @@ export const SignInProgress = ({
   onStopWaiting,
   onContinue,
 }: {
+  /** Whether the site is being asked if the sign-in worked: nothing here starts another. */
+  checking?: boolean;
   retry: Action | undefined;
   undo: Action | undefined;
   onStart: Start;
@@ -214,7 +229,7 @@ export const SignInProgress = ({
   return (
     <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
       <span className="min-w-0 flex-1 basis-48">
-        {waitingWords(here, onContinue)}
+        {waitingWords(here, onContinue, checking)}
       </span>
       {onContinue !== undefined && (
         <Button

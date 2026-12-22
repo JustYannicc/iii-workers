@@ -424,7 +424,38 @@ export const webContinue = defineFunction({
   description: "Presses Continue on a waiting sign-in in web-sessions.",
   id: "web-sessions::accounts::continue",
   input: Schema.Struct({ account: Schema.String, site: Schema.String }),
-  output: Schema.Struct({ continued: Schema.Boolean }),
+  output: Schema.Struct({
+    checking: Schema.optionalKey(Schema.Boolean),
+    continued: Schema.Boolean,
+  }),
+});
+
+/** web-sessions: a check asked for again too soon, and when it may be made. */
+export class WebTooFast extends Schema.TaggedError<WebTooFast>()("TooFast", {
+  retry_after_ms: Schema.Int,
+}) {}
+
+/**
+ * web-sessions: open the site as an account and ask whether it is signed in. On an account whose
+ * sign-in could not be confirmed, that is the sign-in kept for it. Only its codes are read.
+ */
+export const webCheck = defineFunction({
+  description: "Checks an account's sign-in to a site in web-sessions.",
+  error: WebTooFast,
+  id: "web-sessions::accounts::check",
+  input: Schema.Struct({ account: Schema.String, site: Schema.String }),
+  output: Schema.Struct({
+    state: Schema.String,
+    why: Schema.optionalKey(Schema.String),
+  }),
+});
+
+/** web-sessions: drop the sign-in kept for an account because it could not be confirmed. */
+export const webDiscard = defineFunction({
+  description: "Discards a sign-in web-sessions could not confirm.",
+  id: "web-sessions::accounts::discard",
+  input: Schema.Struct({ account: Schema.String, site: Schema.String }),
+  output: Schema.Struct({ discarded: Schema.Boolean }),
 });
 
 /**

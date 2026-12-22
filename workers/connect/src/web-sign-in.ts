@@ -53,7 +53,7 @@ import {
 import { awaitSignIn } from "./web-waits.ts";
 
 /** A web service's site in web-sessions; any other kind of sign-in is not started here. */
-const siteOf = (service: Service) =>
+export const siteOf = (service: Service) =>
   service.auth.type === "web_session"
     ? Effect.succeed(service.auth.site)
     : Effect.fail(
@@ -410,7 +410,7 @@ export const webContinueLive = implement(webContinueFn, (input) =>
         say("web-sign-in.no-keeper", { suite })
       );
     }
-    const { continued } = yield* call(webContinue, {
+    const { checking, continued } = yield* call(webContinue, {
       account: input.account,
       site,
     }).pipe(
@@ -418,7 +418,12 @@ export const webContinueLive = implement(webContinueFn, (input) =>
         signInFailed("service", say("web-sign-in.not-continued", { suite }))
       )
     );
-    log.set({ connect: { continued } });
-    return { continued };
+    // A keeper from before kept sign-ins never says it is still checking.
+    const answer =
+      checking === true
+        ? { checking: true as const, continued }
+        : { continued };
+    log.set({ connect: answer });
+    return answer;
   })
 );

@@ -40,7 +40,7 @@ import {
   goesHere,
   inBrowserOf,
 } from "./here.ts";
-import { accountTitle, renameInput } from "./look.ts";
+import { accountTitle, renameInput, unconfirmedAt } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import {
   ManualMcpConnection,
@@ -61,7 +61,9 @@ import {
   webReadiness,
   hereFallback,
   checkImportHere,
+  checkAgain,
   continueSignIn,
+  discardSignIn,
   forgetInput,
   giveInput,
   putAwayInputs,
@@ -276,6 +278,7 @@ const Body = ({
           fallen={fallen[suite.id] === true}
           give={give}
           manage={manage}
+          checking={wait?.checking === true}
           onContinue={
             wait?.inBrowser === undefined
               ? undefined
@@ -563,6 +566,8 @@ export const AccountsPage = ({
   const remove = useAtomSet(removeHere);
   const check = useAtomSet(checkImportHere, { mode: "promise" });
   const bringIn = useAtomSet(importHere, { mode: "promise" });
+  const askAgain = useAtomSet(checkAgain, { mode: "promise" });
+  const drop = useAtomSet(discardSignIn, { mode: "promise" });
   const manage = useMemo<Manage>(
     () => ({
       bringIn: async (given) => {
@@ -595,11 +600,33 @@ export const AccountsPage = ({
       remove: (suite, row) => {
         remove({ account: row.account, suite, who: accountTitle(row).title });
       },
+      checkAgain: async (suite, row) => {
+        const at = unconfirmedAt(suite, row);
+        if (at !== undefined) {
+          await askAgain(at);
+        }
+      },
+      discard: async (suite, row) => {
+        const at = unconfirmedAt(suite, row);
+        if (at !== undefined) {
+          await drop(at);
+        }
+      },
       rename: (suite, row, to) => {
         rename(renameInput(suite, row, to));
       },
     }),
-    [bringIn, check, label, leaveOut, remove, rename, setDefault]
+    [
+      askAgain,
+      bringIn,
+      check,
+      drop,
+      label,
+      leaveOut,
+      remove,
+      rename,
+      setDefault,
+    ]
   );
 
   const onStart = useCallback<Start>(

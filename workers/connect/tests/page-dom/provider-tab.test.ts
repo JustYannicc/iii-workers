@@ -189,7 +189,9 @@ const click = async (
           },
           manage: {
             bringIn: unexpected,
+            checkAgain: unexpected,
             checkImport: unexpected,
+            discard: unexpected,
             label: unexpected,
             leaveOut: unexpected,
             makeDefault: unexpected,

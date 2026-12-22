@@ -1357,6 +1357,44 @@ test("two web tabs for one account finish independently, even out of order", asy
   assert.ok(Exit.isSuccess(result), String(result));
 });
 
+for (const [stands, reason] of [
+  ["connected", "web-accounts.reason.not-confirmed-connected"],
+  ["needs_person", "web-accounts.reason.not-confirmed"],
+] as const) {
+  test(`a sign-in that is not confirmed on an account that is ${stands} says which`, async () => {
+    const { run, close } = open(makeWorld());
+    let listed: WebState[] = [];
+    const keeper = keeperAs("web-sessions", {
+      accounts: () => listed,
+      opened: () => ({ sign_in_id: "try-1", tab: "tab-1" }),
+    });
+    const result = await run(
+      Effect.gen(function* unsure() {
+        yield* services.set(network.id, network);
+        const opened = yield* webSignInLive.handler({
+          account: "work",
+          service: network.id,
+        });
+        const why = "not_confirmed";
+        const ended = {
+          sign_ins: [{ id: "try-1", state: "needs_person" as const, why }],
+        };
+        listed = [
+          state(
+            "work",
+            stands,
+            stands === "connected" ? ended : { ...ended, why }
+          ),
+        ];
+        yield* reconcileWebAccounts(network.id);
+        yield* expectEnded(opened.attempt, network.id, { key: reason });
+      }).pipe(Effect.provide(keeper))
+    );
+    await close();
+    assert.ok(Exit.isSuccess(result), String(result));
+  });
+}
+
 for (const readFirst of [true, false]) {
   test(`a web timeout stays readable when ${readFirst ? "read" : "reconciled"} at the deadline`, async () => {
     const { run, close } = open(makeWorld());

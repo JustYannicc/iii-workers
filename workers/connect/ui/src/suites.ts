@@ -139,6 +139,11 @@ export interface AccountRow {
   readonly keptAt?: readonly string[];
   readonly needsPerson: boolean;
   readonly siteBlocked?: boolean;
+  /**
+   * The person signed in and it could not be confirmed: the service its row checks that sign-in
+   * for, or discards it for (connect::accounts::web-check and web-discard).
+   */
+  readonly unconfirmed?: { readonly service: string };
   /** Every service this account has on is waiting to allow sign-in. */
   readonly renewalBlocked?: true;
   /** Why it needs a person, or why the last check did not go through. */
@@ -531,6 +536,9 @@ const accountRow = (
       checkedAt:
         account.key_unchecked === true ? undefined : account.checked_at,
     };
+  }
+  if (account.not_confirmed === true && on[0] !== undefined) {
+    row.unconfirmed = { service: on[0].id };
   }
   if (waiting !== undefined) {
     row.renewalBlocked = true;
