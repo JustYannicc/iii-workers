@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from managed import supervision, trace_policy as traces
+from managed import supervision, trace_admission
 from managed.check_layout import BindLayoutError, LayoutError, SocketMonitor, volume_holders
 from managed.failure_modes import check_children, label
 from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES
@@ -79,6 +79,7 @@ class DockerTask:
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
                  release_backend=None, trace_policy=None):
         self.trace_policy = trace_policy
+        self.expected_observability = None
         self.release_backend = release_backend
         self.snapshot_only = snapshot_only
         self.sampling = sampling
@@ -225,7 +226,7 @@ class DockerTask:
             raise
         if self.trace_policy:
             try:
-                self.trace_policy.prepare(self.supervision, self.observer)
+                self.expected_observability = self.trace_policy.prepare(self.supervision, self.observer)
             except Exception:
                 self.fail("input_file_invalid", "engine")
                 print("Engine trace policy refused. Reconcile the stopped host before starting.", file=sys.stderr)
@@ -402,7 +403,7 @@ class DockerTask:
                 self.fail("registration_missing", role if role in WORKERS else "engine")
         if not self.failure_cause and self.trace_policy:
             try:
-                if not traces.effective(self.call):
+                if not trace_admission.effective(self.call, self.expected_observability):
                     raise ValueError
             except Exception:
                 self.fail("readiness_failed", "engine")

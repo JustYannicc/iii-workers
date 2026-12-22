@@ -18,6 +18,7 @@ POLICY = "off-v1"
 ENTRY = "iii-observability"
 FILE = ENTRY + ".yaml"
 MAX_FILE = 1 << 20
+STOCK_VERSION = "${SERVICE_VERSION:__III_ENGINE_VERSION__}"
 # libyaml rejects raw controls and surrogate escapes. NEL and Unicode
 # separators also have different line folding rules across the two readers.
 UNSAFE_RAW = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\ufffe\uffff]")
@@ -29,7 +30,7 @@ KEEP = {
     "metrics_enabled": True, "metrics_exporter": "memory",
 }
 DEFAULTS = {
-    **KEEP, "service_name": "iii", "service_version": "${SERVICE_VERSION:__III_ENGINE_VERSION__}",
+    **KEEP, "service_name": "iii", "service_version": "0.28.0",
     "logs_console_output": True, "logs_max_count": 1000, "logs_retention_seconds": 3600,
     "metrics_max_count": 10000, "metrics_retention_seconds": 3600,
     "memory_max_spans": 1000000, "sampling_ratio": 0.0, "live_spans": False,
@@ -54,10 +55,7 @@ def valid_settings(value):
     require(type(value) is dict and "sampling" not in value)
     require(value.keys() <= DEFAULTS.keys() | {"service_namespace", "endpoint", "logs_batch_size",
                                                "logs_flush_interval_ms", "alerts", "level", "format", "collapse_spans"})
-    # A missing placeholder even in a nested rule invalidates the whole
-    # boot entry. Only iii's own default version template is expected.
-    require(all(literal(item) or (key == "service_version" and item == DEFAULTS[key])
-                for key, item in value.items()))
+    require(literal(value))
     for key in ("service_namespace", "service_name", "service_version", "endpoint", "level", "format"):
         if key in value:
             require(type(value[key]) is str)
@@ -97,9 +95,11 @@ def valid_settings(value):
         for duration in ("window_seconds", "cooldown_seconds"):
             require(type(rule.get(duration, 1)) is int and rule.get(duration, 1) >= 0)
         action = rule.get("action", {"type": "log"})
-        require(type(action) is dict and (action.get("type") == "log"
-                or (action.get("type") == "webhook" and type(action.get("url")) is str)
-                or (action.get("type") == "function" and type(action.get("path")) is str)))
+        require(type(action) is dict and (action == {"type": "log"}
+                or (action.get("type") == "webhook" and action.keys() == {"type", "url"}
+                    and type(action["url"]) is str)
+                or (action.get("type") == "function" and action.keys() == {"type", "path"}
+                    and type(action["path"]) is str)))
 
 
 def matches(value):
@@ -110,21 +110,6 @@ def matches(value):
             and value["trace_storage"].get("enabled") is False
             and ratio(value.get("logs_sampling_ratio"), 1)
             and all(value.get(k) is True if v is True else value.get(k) == v for k, v in KEEP.items()))
-
-
-def effective(call):
-    response = call("configuration::get", "--json", json.dumps({"id": ENTRY}))
-    if response.get("id") != ENTRY or not matches(response.get("value")):
-        return False
-    valid_settings(response["value"])
-    # A valid registration alone cannot rule out boot fallback or an attached archive.
-    result = call("engine::traces::spans", "--json", json.dumps(
-        {"limit": 1, "include_internal": True, "search_all_spans": True}))
-    storage = result.get("storage")
-    return (type(result.get("total")) is int and result["total"] == 0 and result.get("spans") == []
-            and type(storage) is dict and storage.get("archive") == "disabled"
-            and storage.get("completeness") == "complete" and "last_error" in storage
-            and storage["last_error"] is None and storage.get("known_dropped_spans") == 0)
 
 
 def read_entries(directory, names):
@@ -159,13 +144,15 @@ def read_entries(directory, names):
     result = subprocess.run(["node", command], input=json.dumps(documents).encode(), capture_output=True,
                             env={"PATH": os.environ["PATH"]}, check=True, timeout=5)
     entry, = json.loads(result.stdout, object_pairs_hook=unique_fields)
+    require(type(entry) is dict and entry.keys() == {"id", "name", "description", "value"})
     require(entry["id"] == ENTRY and type(entry["name"]) is str and type(entry["description"]) is str)
+    require(literal(entry["name"]) and literal(entry["description"]))
     return entry, original
 
 
 def publish(directory, entry, original=None):
     # Keep non-BMP characters as UTF-8, never JSON surrogate pairs.
-    text = json.dumps(entry, allow_nan=False, ensure_ascii=False) + "\n"
+    text = json.dumps(entry, sort_keys=True, allow_nan=False, ensure_ascii=False) + "\n"
     data = UNSAFE_RAW.sub(lambda match: f"\\u{ord(match[0]):04x}", text).encode()
     require(len(data) <= MAX_FILE)
     temp = ".observability-" + secrets.token_hex(12)
@@ -189,6 +176,7 @@ def publish(directory, entry, original=None):
         except FileNotFoundError:
             pass
     os.fsync(directory)
+    return entry["value"]
 
 
 def archive_present(root):
@@ -223,27 +211,37 @@ class InstalledPolicy:
             names = os.listdir(directory)
             require(FILE + ".tmp" not in names)
             if first and not names and not os.path.lexists(self.root / "state/worker-state"):
-                publish(directory, {"id": ENTRY, "name": "Observability",
-                                    "description": "Managed engine observability", "value": DEFAULTS})
-                return
+                return publish(directory, {"id": ENTRY, "name": "Observability",
+                                           "description": "Managed engine observability", "value": DEFAULTS})
             entry, original = read_entries(directory, names)
             value = entry["value"]
+            # Only an undeclared predecessor can carry iii's built-in placeholder.
+            # Pin its expansion here. The engine always receives literal data.
+            version_seed = legacy and type(value) is dict and value.get("service_version") == STOCK_VERSION
+            if version_seed:
+                value["service_version"] = DEFAULTS["service_version"]
             valid_settings(value)
-            if matches(value):
-                return
-            require(legacy)
+            migrating = version_seed or not matches(value)
+            require(not migrating or legacy)
+            require(ratio(value.get("logs_sampling_ratio"), 1))
             storage = value.get("trace_storage", {})
-            value.update(sampling_ratio=0.0, live_spans=False, trace_storage={**storage, "enabled": False})
+            value.update(sampling_ratio=0.0, logs_sampling_ratio=1.0, live_spans=False,
+                         trace_storage={**storage, "enabled": False})
             require(matches(value))
+            # Never boot from the input YAML. iii rewrites the entry at
+            # registration, so every launch must emit fresh canonical bytes.
+            if not migrating:
+                return publish(directory, entry, original)
             # History and configuration use separate files. Leave
             # durable intent if the replacement or confirmation is interrupted.
             require(not observer.failed)
             observer.record(*MIGRATION_INTENT)
             observer.publish()
             require(not observer.failed)
-            publish(directory, entry, original)
+            expected = publish(directory, entry, original)
             observer.record(*MIGRATION_DONE)
             observer.publish()
             require(not observer.failed)
+            return expected
         finally:
             os.close(directory)

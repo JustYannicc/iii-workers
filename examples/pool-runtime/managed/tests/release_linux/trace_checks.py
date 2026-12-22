@@ -72,6 +72,21 @@ def configuration(engine, off):
     assert value["logs_max_count"] == 1000 and value["logs_retention_seconds"] == 3600
     assert value["metrics_enabled"] is True and value["metrics_exporter"] == "memory"
     assert value["metrics_max_count"] == 10000 and value["metrics_retention_seconds"] == 3600
+    sampling = call(engine, "engine::sampling::rules", {})
+    rates = sampling["traces"]
+    assert type(rates["default_ratio"]) in (int, float) and rates["default_ratio"] == (0 if off else 1)
+    assert rates["rules"] == [] and rates["parent_based"] is True
+    assert type(sampling["logs"]["sampling_ratio"]) in (int, float) and sampling["logs"]["sampling_ratio"] == 1
+    health = call(engine, "engine::health::check", {})
+    assert health["status"] == "healthy"
+    components = health["components"]
+    assert all(components[name]["status"] == "healthy" for name in ("otel", "logs", "metrics", "spans"))
+    assert components["otel"]["details"]["enabled"] is True
+    assert components["logs"]["details"]["stored_logs"] > 0
+    spans = components["spans"]["details"]
+    assert spans["archive"]["archive"] == ("disabled" if off else "healthy")
+    if off:
+        assert spans["stored_spans"] == 0 and spans["dirty_backlog_spans"] == 0
 
 
 def readers(engine, off, since):

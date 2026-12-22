@@ -44,16 +44,46 @@ class TracePolicy(unittest.TestCase):
         self.file.chmod(0o600)
         return self.file.read_bytes()
 
-    def test_fresh_host_seeds_a_private_file_only_once(self):
+    def test_seed_and_rewrite_canonical_bytes_before_every_launch(self):
         self.launch.prepare(FIRST, self.observer)
         meta = self.file.lstat()
         self.assertEqual((stat.S_IMODE(meta.st_mode), meta.st_nlink, meta.st_uid), (0o600, 1, os.geteuid()))
         self.assertTrue(policy.matches(json.loads(self.file.read_bytes())["value"]))
-        self.launch.prepare(COLD, self.observer)
-        self.launch.prepare(REPLACEMENT, self.observer)
-        self.assertEqual(self.file.lstat().st_ino, meta.st_ino)
+        canonical = self.file.read_bytes()
+        self.assertEqual(canonical, (json.dumps(json.loads(canonical), sort_keys=True) + "\n").encode())
+        for attempt in (COLD, REPLACEMENT):
+            previous = self.file.stat()
+            self.assertEqual(self.launch.prepare(attempt, self.observer), policy.DEFAULTS)
+            self.assertNotEqual(self.file.stat().st_ino, previous.st_ino)
+            self.assertEqual(self.file.read_bytes(), canonical)
         self.assertEqual(list(self.directory.iterdir()), [self.file])
         self.observer.record.assert_not_called()
+
+    def test_registered_yaml_becomes_literal_json_before_boot(self):
+        value = json.dumps(policy.DEFAULTS)
+        raw = "id: iii-observability\nname: Observability\ndescription: fixture\nvalue: " + value + "\n"
+        self.file.write_text(raw)
+        self.file.chmod(0o640)
+        for previous in (None, lambda: False):
+            installed = policy.InstalledPolicy(self.root, previous)
+            self.assertEqual(installed.prepare(COLD, self.observer), policy.DEFAULTS)
+            self.assertEqual(self.file.read_text(), json.dumps(self.document(), sort_keys=True) + "\n")
+            self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o640)
+
+    def test_refuse_unknown_fields_templates_anchors_and_duplicate_keys(self):
+        entry = self.document()
+        valid = json.dumps(entry)
+        for raw in (json.dumps({**entry, "metadata": {}}), json.dumps(self.document(unknown=False)),
+                    json.dumps(self.document(service_version=policy.STOCK_VERSION)),
+                    json.dumps(self.document(alerts=[{"metric": "x", "name": "y", "threshold": 1,
+                                                      "action": {"type": "log", "extra": 1}}])),
+                    valid.replace('"fixture"', '&name "fixture"'),
+                    valid.replace('"fixture"', '"fixture", "description": "another"')):
+            self.file.write_text(raw)
+            self.file.chmod(0o600)
+            with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                self.launch.prepare(COLD, self.observer)
+            self.assertEqual(self.file.read_text(), raw)
 
     def test_never_seed_missing_or_displaced_existing_configuration(self):
         for attempt in (COLD, REPLACEMENT):
@@ -89,7 +119,8 @@ class TracePolicy(unittest.TestCase):
     def test_legacy_upgrade_preserves_unrelated_settings_and_reports_only_once(self):
         read = Mock(return_value=True)
         upgrade = policy.InstalledPolicy(self.root, read)
-        entry = self.document(sampling_ratio=1, live_spans=True, trace_storage={"enabled": True, "retention_seconds": 300},
+        entry = self.document(sampling_ratio=1, live_spans=True, service_version=policy.STOCK_VERSION,
+                              trace_storage={"enabled": True, "retention_seconds": 300},
                               logs_max_count=1700, logs_retention_seconds=170, service_name="local")
         self.write(entry)
         self.file.chmod(0o644)
@@ -167,7 +198,7 @@ class TracePolicy(unittest.TestCase):
                         {"logs_exporter": "both"}, {"logs_sampling_ratio": 0.99},
                         {"metrics_enabled": False}, {"logs_max_count": "invalid"}):
             original = self.write(self.document(**invalid))
-            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+            with self.subTest(invalid=invalid), self.assertRaises((ValueError, subprocess.CalledProcessError)):
                 upgrade.prepare(COLD, self.observer)
             self.assertEqual(self.file.read_bytes(), original)
 
@@ -189,6 +220,7 @@ class TracePolicy(unittest.TestCase):
         original = self.write(self.document(service_name="0b10"))
         self.launch.prepare(COLD, self.observer)
         for field, raw in (("sampling_ratio", "00"), ("logs_sampling_ratio", "01"),
+                           ("sampling_ratio", "1e-999"), ("logs_sampling_ratio", "0.99999999999999999"),
                            ("service_name", "0b10"), ("service_name", "-0xA")):
             entry = self.document(**{field: "replace-me"})
             text = json.dumps(entry).replace('"replace-me"', raw)
@@ -218,19 +250,6 @@ class TracePolicy(unittest.TestCase):
         self.assertIn(b"\\u007f\\u2028", data)
         self.assertEqual(json.loads(data)["value"]["service_name"], name)
         self.launch.prepare(COLD, self.observer)
-
-    def test_wrong_types_and_unavailable_reads_do_not_prove_zero(self):
-        config = self.document()
-        storage = {"archive": "disabled", "completeness": "complete", "last_error": None, "known_dropped_spans": 0}
-        empty = {"storage": storage, "total": 0, "spans": []}
-        self.assertTrue(policy.effective(Mock(side_effect=[config, empty])))
-        for invalid in ({"sampling": {"default": 1}}, {"live_spans": True}, {"sampling_ratio": False},
-                        {"logs_sampling_ratio": True}, {"logs_enabled": 1}, {"metrics_exporter": "otlp"},
-                        {"trace_storage": {"enabled": 0}}, {"enabled": False}):
-            self.assertFalse(policy.effective(Mock(side_effect=[self.document(**invalid), empty])))
-        for result in ({}, {**empty, "total": False}, {**empty, "total": 1}, {**empty, "spans": [{}]},
-                       {**empty, "storage": {**storage, "archive": "degraded"}}):
-            self.assertFalse(policy.effective(Mock(side_effect=[config, result])))
 
     def test_only_verified_legacy_archive_enables_migration(self):
         path = self.root / "release.tar.gz"

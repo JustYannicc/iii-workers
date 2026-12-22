@@ -14,6 +14,7 @@ const floats = new Set([
 // particular, iii reads 00 as a string and unquoted 0b10 as an integer.
 const decimal = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/u;
 const count = /^(?:0|[1-9][0-9]*)$/u;
+const ratio = /^(?:0|1)(?:\.0)?$/u;
 const radix = /^[+-]?0(?:b[01]+|o[0-7]+|x[0-9a-fA-F]+)$/u;
 
 function checkKey(text, key) {
@@ -74,6 +75,16 @@ const result = entries.map(([file, text]) => {
       }
       if (file !== "iii-observability.yaml") return;
       checkKey(text, pair.key);
+      // Check the token before a rounded or underflowed number can look
+      // like an exact zero or one. Only the stock and managed rates apply.
+      if (
+        pair.key.value === "sampling_ratio" ||
+        pair.key.value === "logs_sampling_ratio"
+      ) {
+        if (!isScalar(pair.value) || !ratio.test(pair.value.source ?? "")) {
+          throw new Error("Invalid sampling ratio");
+        }
+      }
       // JSON.stringify would erase the distinction between 1000.0 and
       // 1000. The engine refuses the former in an integer field at boot.
       if (
