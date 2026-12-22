@@ -49,10 +49,8 @@ def install(work, host, approval, revision, step):
         row, = json.loads(run("docker", "image", "inspect", ref))
         assert ref in row["RepoDigests"] and (row["Os"], row["Architecture"]) == ("linux", "arm64")
         print("Pinned", name, ref.split("@")[1])
-    restart = manifest.get("automaticWriterRestart", False)
-    assert type(restart) is bool
-    if not restart:
-        print(f"restart not asserted for {approval['commit']}: not supported")
+    restart = observe.declared_feature(
+        revision, "restart", manifest, "automaticWriterRestart", True, commit=approval["commit"])
     return release, images, restart
 
 
@@ -276,9 +274,7 @@ def exercise(work, host, tasks, *, with_restarts):
             host, release, first, tasks / "enabled", 1, token, check, cluster,
             phase="enabled", check_stop=with_restarts and original_restart, previous_run_sequence=run_sequence,
         )
-        replacement, second, restart = install(work, host, approved[1], 2, 2)
-        if with_restarts:
-            assert restart, "The candidate must declare automatic writer restart"
+        replacement, second, _ = install(work, host, approved[1], 2, 2)
         assert all(second[role] != ref for role, ref in first.items())
         upgraded = tasks / "replacement"
         token, run_sequence = generation(
@@ -309,8 +305,7 @@ def exercise_grace(work, host, tasks):
     ca = work / "ca"
     node_trust(host, ca)
     approval = json.loads((work / "approved.json").read_bytes())[1]
-    release, images, restart = install(work, host, approval, 2, 1)
-    assert restart
+    release, images, _ = install(work, host, approval, 2, 1)
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in images}))
     task = tasks / "grace"
