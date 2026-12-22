@@ -1,27 +1,13 @@
-import { Effect, Schema } from "effect";
-import { call, defineFunction, implement, isObserved, raise } from "iii-effect";
+import { Effect } from "effect";
+import { implement, isObserved, raise } from "iii-effect";
 
-import {
-  CaptureError,
-  get,
-  list,
-  put,
-  saved,
-  status,
-  transcribe,
-} from "./contracts.ts";
+import { CaptureError, get, list, put, saved, status } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
-import { rememberTranscript, transcriptFor, WakeTitles } from "./enrichment.ts";
+import { WakeTitles } from "./enrichment.ts";
 import type { Recording } from "./spool.ts";
-import { audioBytes, detail, recent, save } from "./store.ts";
+import { detail, recent, save } from "./store.ts";
+import { voice, WakeTranscription } from "./transcription.ts";
 import { maxInline, validAudio, validId, validItem } from "./validation.ts";
-
-export const voice = defineFunction({
-  description: "Transcribe a WAV through the voice worker.",
-  id: "voice::transcribe",
-  input: Schema.Struct({ audio_base64: Schema.String }),
-  output: Schema.Struct({ text: Schema.String }),
-});
 
 export const storageFailure = (error: {
   readonly reason: "conflict" | "missing" | "unavailable" | "too_large";
@@ -46,6 +32,9 @@ export const accept = (item: Item, bytes?: Buffer | Recording) =>
     );
     if (result.created) {
       yield* yield* WakeTitles;
+      if (item.audio === "wav") {
+        yield* yield* WakeTranscription;
+      }
     }
     if (result.created && (yield* isObserved(saved))) {
       yield* raise(saved, { id: item.id }, { timeout: "2 seconds" }).pipe(
@@ -88,31 +77,3 @@ export const statusLive = implement(status, () =>
 );
 
 export const savedLive = implement(saved, (event) => Effect.succeed(event));
-
-export const transcribeLive = implement(transcribe, ({ id }) =>
-  Effect.gen(function* transcribeCapture() {
-    if (!validId(id)) {
-      return yield* invalid();
-    }
-    const existing = yield* transcriptFor(id);
-    if (existing !== undefined) {
-      return { text: existing };
-    }
-    const bytes = yield* audioBytes(id).pipe(Effect.mapError(storageFailure));
-    if (bytes.length > maxInline) {
-      return yield* new CaptureError({ reason: "too_large" });
-    }
-    const result = yield* call(
-      voice,
-      { audio_base64: Buffer.from(bytes).toString("base64") },
-      { timeout: "300 seconds" }
-    ).pipe(
-      Effect.mapError(() => new CaptureError({ reason: "voice_unavailable" }))
-    );
-    // Silence is a valid reply. Keep it retryable without replacing the caption title.
-    if (!result.text.trim()) {
-      return result;
-    }
-    return { text: yield* rememberTranscript(id, result.text) };
-  })
-);

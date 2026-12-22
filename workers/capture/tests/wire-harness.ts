@@ -19,7 +19,12 @@ export const startListener = async (
   const configured =
     maxStoredMib === "unread"
       ? settings.layer
-      : settings.of({ maxStoredMib, titleModel: "", titleOlderNotes: false });
+      : settings.of({
+          transcribeNewRecordings: false,
+          maxStoredMib,
+          titleModel: "",
+          titleOlderNotes: false,
+        });
   const worker = admission.pipe(
     Layer.provide(configured),
     Layer.provideMerge(world.layer)

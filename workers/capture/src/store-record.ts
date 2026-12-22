@@ -2,6 +2,23 @@
 // storage. Small and free of the person's words: text and audio are only refs by hash.
 import { Schema } from "effect";
 
+import { TranscriptionStatusSchema } from "./contracts.ts";
+import { maxInline } from "./validation.ts";
+
+const TranscriptionSchema = Schema.Struct({
+  status: TranscriptionStatusSchema,
+  failures: Schema.Int,
+  nextAt: Schema.Int,
+  lease: Schema.optionalKey(Schema.String),
+});
+export type Transcription = typeof TranscriptionSchema.Type;
+
+export const requested = (bytes: number): Transcription => ({
+  status: bytes > maxInline ? "too_large" : "queued",
+  failures: 0,
+  nextAt: 0,
+});
+
 /** Where one piece of a capture is, and what it must read back as. */
 export const StoredObject = Schema.Struct({
   bytes: Schema.Int,
@@ -26,6 +43,7 @@ export const StoredCapture = Schema.Struct({
   titleRetryKey: Schema.optionalKey(Schema.String),
   titleSettingsResetAt: Schema.optionalKey(Schema.Int),
   transcript: Schema.optionalKey(StoredObject),
+  transcription: Schema.optionalKey(TranscriptionSchema),
   version: Schema.Literal(1),
   wav: Schema.NullOr(StoredObject),
 });

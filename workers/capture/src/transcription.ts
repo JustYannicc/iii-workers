@@ -1,0 +1,237 @@
+import { randomUUID } from "node:crypto";
+
+import { Clock, Context, Effect, Layer, Queue, Schema } from "effect";
+import { call, defineFunction, implement } from "iii-effect";
+
+import { CaptureError, isPending, transcribe } from "./contracts.ts";
+import type { TranscriptionStatus } from "./contracts.ts";
+import {
+  rememberTranscript,
+  transcriptFor,
+  voiceRecord,
+} from "./enrichment.ts";
+import { requested } from "./store-record.ts";
+import type { CaptureRecord, Transcription } from "./store-record.ts";
+import { enrich, listRefs } from "./store-state.ts";
+import { audioBytes } from "./store.ts";
+import { validId } from "./validation.ts";
+
+export const voice = defineFunction({
+  description: "Transcribe a WAV through the voice worker.",
+  id: "voice::transcribe",
+  input: Schema.Struct({ audio_base64: Schema.String }),
+  output: Schema.Struct({ text: Schema.String }),
+});
+
+export const doctor = defineFunction({
+  description: "Check the active file recognizer before reading a recording.",
+  id: "voice::doctor",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    stt: Schema.Struct({ backend: Schema.String, installed: Schema.Boolean }),
+  }),
+});
+
+export const WakeTranscription = Context.Reference<Effect.Effect<void>>(
+  "capture/WakeTranscription",
+  { defaultValue: () => Effect.void }
+);
+
+const MAX_FAILURES = 3;
+const LEASE_MS = 7 * 60_000;
+const unavailable = new CaptureError({ reason: "unavailable" });
+// Whisper requires an explicit install. Other backends can be remote or
+// install their own weights when called.
+const ready = call(doctor, {}, { timeout: "15 seconds" }).pipe(
+  Effect.map(({ stt }) => stt.backend !== "whisper_cpp" || stt.installed),
+  Effect.catch(() => Effect.succeed(false))
+);
+
+const updateAttempt = (id: string, lease: string, job: Transcription) =>
+  Effect.gen(function* update() {
+    for (let i = 0; i < 3; i += 1) {
+      const record = yield* voiceRecord(id);
+      if (record.transcription?.lease !== lease) {
+        return;
+      }
+      if (yield* enrich(record, { ...record, transcription: job })) {
+        return;
+      }
+    }
+    return yield* unavailable;
+  });
+
+const attempt = (record: CaptureRecord, job: Transcription) =>
+  Effect.gen(function* runAttempt() {
+    const lease = randomUUID();
+    const now = yield* Clock.currentTimeMillis;
+    const running: Transcription = {
+      status: "running",
+      failures: job.failures,
+      lease,
+      nextAt: now + LEASE_MS,
+    };
+    if (!(yield* enrich(record, { ...record, transcription: running }))) {
+      return "";
+    }
+    const { id } = record;
+    const fail = (
+      reason: "silent" | "voice_error" | "unreadable" | "waiting"
+    ) =>
+      Effect.gen(function* retry() {
+        const failures = job.failures + (reason === "waiting" ? 0 : 1);
+        const status =
+          reason === "waiting" || failures >= MAX_FAILURES
+            ? reason
+            : "retrying";
+        yield* updateAttempt(id, lease, {
+          failures,
+          status,
+          nextAt:
+            reason === "waiting"
+              ? 0
+              : (yield* Clock.currentTimeMillis) + 60_000 * failures,
+        });
+        return "";
+      });
+    const bytes = yield* audioBytes(id).pipe(Effect.option);
+    if (bytes._tag === "None") {
+      return yield* fail("unreadable");
+    }
+    if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
+      return "";
+    }
+    const answer = yield* call(
+      voice,
+      { audio_base64: Buffer.from(bytes.value).toString("base64") },
+      { timeout: "300 seconds" }
+    ).pipe(Effect.option);
+    if (answer._tag === "None") {
+      return yield* fail((yield* ready) ? "voice_error" : "waiting");
+    }
+    if (!answer.value.text.trim()) {
+      return yield* fail("silent");
+    }
+    if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
+      return "";
+    }
+    return yield* rememberTranscript(id, answer.value.text, lease).pipe(
+      Effect.catch(() => fail("unreadable"))
+    );
+  });
+
+const waiting: TranscriptionStatus = "waiting";
+const runOne = (
+  record: CaptureRecord,
+  job: Transcription,
+  available: boolean
+) =>
+  Effect.gen(function* transcribeOne() {
+    if (!available) {
+      if (job.status !== "waiting") {
+        yield* enrich(record, {
+          ...record,
+          transcription: { status: waiting, failures: job.failures, nextAt: 0 },
+        });
+      }
+      return "";
+    }
+    return yield* attempt(record, job);
+  });
+
+export const fillTranscripts = Effect.gen(function* drainTranscripts() {
+  const now = yield* Clock.currentTimeMillis;
+  const records = (yield* listRefs).filter(
+    ({ transcription: job, transcript, wav }) =>
+      wav !== null &&
+      !transcript &&
+      job !== undefined &&
+      isPending(job.status) &&
+      job.nextAt <= now
+  );
+  if (!records.length) {
+    return;
+  }
+  const available = yield* ready;
+  for (const record of records) {
+    if (record.transcription) {
+      yield* runOne(record, record.transcription, available).pipe(
+        Effect.catch(() =>
+          Effect.logWarning("A transcription is still pending.")
+        )
+      );
+    }
+  }
+});
+
+export const transcribeLive = implement(transcribe, ({ id, action }) =>
+  Effect.gen(function* transcribeCapture() {
+    if (!validId(id)) {
+      return yield* new CaptureError({ reason: "invalid" });
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const record = yield* voiceRecord(id);
+      if (record.transcript) {
+        return { text: (yield* transcriptFor(id)) ?? "" };
+      }
+      const { transcription: job, ...original } = record;
+      if (action === "cancel") {
+        if (
+          !job ||
+          !isPending(job.status) ||
+          (yield* enrich(record, original))
+        ) {
+          return { text: "" };
+        }
+        continue;
+      }
+      if (!record.wav) {
+        return yield* new CaptureError({ reason: "missing" });
+      }
+      if (
+        job &&
+        isPending(job.status) &&
+        (action === "queue" || job.status === "running")
+      ) {
+        return { text: "", transcription: job.status };
+      }
+      const next =
+        job && isPending(job.status) ? job : requested(record.wav.bytes);
+      if (next.status === "too_large") {
+        return yield* new CaptureError({ reason: "too_large" });
+      }
+      const queued = { ...record, transcription: next };
+      if (next !== job && !(yield* enrich(record, queued))) {
+        continue;
+      }
+      if (action === "queue") {
+        yield* yield* WakeTranscription;
+        return { text: "", transcription: next.status };
+      }
+      return { text: yield* runOne(queued, next, yield* ready) };
+    }
+    return yield* unavailable;
+  }).pipe(Effect.catchTag("CallFailed", () => Effect.fail(unavailable)))
+);
+
+export const transcriptionWorker = Layer.effect(
+  WakeTranscription,
+  Effect.gen(function* start() {
+    const queue = yield* Queue.dropping<boolean>(1);
+    const wake = Queue.offer(queue, true).pipe(Effect.asVoid);
+    yield* wake;
+    yield* Queue.take(queue).pipe(
+      Effect.timeoutOption("1 minute"),
+      Effect.andThen(
+        fillTranscripts.pipe(
+          Effect.catchCause(() =>
+            Effect.logWarning("Could not finish transcription requests.")
+          )
+        )
+      ),
+      Effect.forever,
+      Effect.forkScoped
+    );
+    return wake;
+  })
+);

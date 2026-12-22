@@ -1,13 +1,14 @@
 import { Button } from "console-blocks/ui/button";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { ArrowLeft, AudioLines } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { CaptureError } from "../../src/contracts.ts";
 import type { Preview } from "../../src/contracts.ts";
-import { detail, speech, when } from "./state.ts";
+import { detail, when } from "./state.ts";
+import { Transcription } from "./transcription.tsx";
 
 const detailError = (error: Error | undefined) => {
   if (error instanceof CaptureError && error.reason === "too_large") {
@@ -27,8 +28,6 @@ export const CaptureDetail = ({
 }) => {
   const result = useAtomValue(detail(id));
   const refresh = useAtomRefresh(detail(id));
-  const [speechResult, transcribe] = useAtom(speech);
-  const [requestedId, setRequestedId] = useState("");
   const root = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -88,8 +87,6 @@ export const CaptureDetail = ({
 
   const item = result.value;
   const { transcript = "" } = item;
-  const transcribing = requestedId === id && speechResult.waiting;
-  const failed = requestedId === id && AsyncResult.isFailure(speechResult);
 
   return (
     <article
@@ -133,27 +130,7 @@ export const CaptureDetail = ({
       ) : null}
 
       {item.audio === "wav" && !transcript ? (
-        <section className="capture-detail-section capture-detail-transcribe">
-          <h3>Transcript</h3>
-          <p aria-live="polite" className="capture-detail-transcription-state">
-            {transcribing && "Transcribing…"}
-            {!transcribing &&
-              failed &&
-              "Could not transcribe. Check Voice and the 10 MiB size limit. The original is saved."}
-            {!transcribing && !failed && "No transcript yet."}
-          </p>
-          <Button
-            disabled={speechResult.waiting}
-            onClick={() => {
-              setRequestedId(id);
-              transcribe({ id });
-            }}
-            type="button"
-            variant="outline"
-          >
-            Transcribe with Voice
-          </Button>
-        </section>
+        <Transcription id={id} status={item.transcription} />
       ) : null}
     </article>
   );

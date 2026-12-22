@@ -220,6 +220,7 @@ test("recent answers the 100 newest, newest first", async () => {
 const enabled = fillTitles.pipe(
   Effect.provide(
     settings.of({
+      transcribeNewRecordings: false,
       maxStoredMib: 65_536,
       titleModel: "test",
       titleOlderNotes: true,
@@ -238,6 +239,7 @@ test("one bounded model request titles a note without changing the original", as
       fillTitles.pipe(
         Effect.provide(
           settings.of({
+            transcribeNewRecordings: false,
             maxStoredMib: 65_536,
             titleModel: "",
             titleOlderNotes: true,

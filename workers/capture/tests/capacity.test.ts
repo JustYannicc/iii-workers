@@ -95,7 +95,12 @@ test("two concurrent saves cannot both claim the last space", async () => {
   const world = storeWorld(storage.base, storage.objects);
   const layer = admission.pipe(
     Layer.provide(
-      settings.of({ maxStoredMib: 1, titleModel: "", titleOlderNotes: false })
+      settings.of({
+        transcribeNewRecordings: false,
+        maxStoredMib: 1,
+        titleModel: "",
+        titleOlderNotes: false,
+      })
     ),
     Layer.provideMerge(world.layer)
   );
