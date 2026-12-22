@@ -11,6 +11,7 @@ import { LeaseLost, lookup } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { forecastLive } from "./capacity-forecast.ts";
+import { claudeWeeksLive, latestClaudeReading } from "./claude-weeks-source.ts";
 import { deliveryService } from "./dispatch.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { monitorThread, gaugeThread, threadRead } from "./forecast-thread.ts";
@@ -194,6 +195,7 @@ export const monitoring = (file: string, spawn: SpawnForecast) =>
             monitor(task),
             service?.layer ?? Layer.empty,
             serve(statusLive(readPageStatus())),
+            serve(claudeWeeksLive(latestClaudeReading)),
             // Off this thread: one read holds a thread for seconds.
             serve(
               gaugesLive(gaugeThread(config.database, spawn), undefined, slot)

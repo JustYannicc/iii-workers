@@ -5,6 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./claude-weeks": "./src/claude-weeks.ts",
+    "./claude-weeks-source": "./src/claude-weeks-source.ts",
     "./status": "./src/status.ts",
     "./dashboard-input": "./src/dashboard-input.ts",
     "./gauge-source": "./src/gauge-source.ts",

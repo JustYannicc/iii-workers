@@ -4,6 +4,10 @@ import { defineFunction } from "iii-effect/contract";
 
 import { ProviderStatus } from "./report.ts";
 
+export {
+  claudeWeeks,
+  ClaudeWeeksFailure,
+} from "health-contract/claude-weeks-source";
 export { GaugeFailure, gauges } from "health-contract/gauge-source";
 export { status, StatusRefused } from "health-contract/status";
 export {

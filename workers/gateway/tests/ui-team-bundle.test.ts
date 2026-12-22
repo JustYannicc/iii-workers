@@ -18,6 +18,7 @@ test("the Models page bundles only gateway function ids", async () => {
   const ids = [
     ...page.matchAll(/["'`](?<id>[a-z0-9_-]+(?:::[a-z0-9_-]+)+)["'`]/gu),
   ].map((match) => match.groups?.id ?? "");
+  assert.ok(ids.includes("gateway::team::claude-weeks"));
   assert.ok(ids.includes("gateway::team::pool"));
   assert.ok(ids.includes("gateway::team::tools"));
   assert.ok(ids.includes("gateway::team::gauges"));

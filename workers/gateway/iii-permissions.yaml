@@ -8,6 +8,7 @@ rules:
   - "!gateway::settings-status"
   - "!gateway::pool::mode"
   - "!gateway::team::health"
+  - "!gateway::team::claude-weeks"
   - "!gateway::team::pool"
   - "!gateway::team::tools"
   - "!gateway::team::usage"

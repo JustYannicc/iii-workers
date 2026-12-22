@@ -8,6 +8,7 @@ import { ReceivedStatusView } from "health-contract/view";
 import { teamUsage } from "../../../src/contracts.ts";
 import {
   GaugeRetry,
+  teamClaudeWeeks,
   TeamNotConfigured,
   teamForecast,
   teamGauges,
@@ -62,6 +63,33 @@ export const health = freshRead(
   {},
   (failure) => failure instanceof TeamNotConfigured
 );
+
+const weeklyLimits = freshRead(
+  teamClaudeWeeks,
+  {},
+  (failure) => failure instanceof TeamNotConfigured
+);
+
+export const claudeWeeks = {
+  retry: weeklyLimits.retry,
+  panel: Atom.make((get): Panel<typeof teamClaudeWeeks.output.Type> => {
+    const panel = get(weeklyLimits.panel);
+    if (panel.kind !== "shown") {
+      return panel;
+    }
+    const delay = panel.value.expiresAt - Date.now();
+    if (delay <= 0 || delay > 120_000) {
+      return { kind: "failed", timedOut: false };
+    }
+    const timer = setTimeout(() => {
+      get.refreshSelf();
+    }, delay);
+    get.addFinalizer(() => {
+      clearTimeout(timer);
+    });
+    return panel;
+  }),
+};
 
 export const tools = freshRead(
   teamTools,

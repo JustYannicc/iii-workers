@@ -12,6 +12,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { offlineForecast } from "./capacity-forecast.ts";
+import { claudeWeeksLive } from "./claude-weeks-source.ts";
 import {
   planLimits,
   isForecastData,
@@ -57,6 +58,7 @@ if (isMainThread) {
       config === undefined
         ? Layer.mergeAll(
             serve(offlineStatus),
+            serve(claudeWeeksLive()),
             serve(offlineForecast),
             serve(gaugesLive())
           )

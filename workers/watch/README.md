@@ -177,6 +177,7 @@ The internal readiness helper groups the observations into the last 24 completed
 | --- | --- |
 | `watch::runway` | Provider health, paid and healthy counts, first unmet minute, next reset, deficit and unit |
 | `watch::status` | Provider availability and open incidents for the gateway's [team dashboard](#team-dashboard) |
+| `watch::claude-weeks` | Grouped weekly limits and resets for the administrator's Models page |
 | `watch::gauges` | [Projected spare capacity](#projected-spare-capacity) for each provider at current enrolment |
 | `watch::forecast` | The planner's capacity forecast for the gateway's dashboard: per provider, the accounts current enrolment needs and what each asked addition of people would need ([capacity forecast](#capacity-forecast)) |
 
@@ -184,7 +185,7 @@ The `watch::runway` simulation uses the higher observed consumption rate over 15
 
 ## Permissions
 
-Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::gauges` and `watch::forecast`.
+Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor. The agent rules deny `watch::status`, `watch::claude-weeks`, `watch::gauges` and `watch::forecast`.
 
 ## Team dashboard
 
@@ -192,9 +193,9 @@ On Gateway’s Models page, Health reads `watch::status` through `gateway::team:
 
 The internal, read-only `watch::status` accepts `{}` only from the `gateway` worker. Watch always registers the function and checks the caller first. Other callers receive `StatusRefused`. Without `POOL_WATCH_CONFIG_FILE`, the gateway receives `WatchUnavailable` with the fixed message `Provider status unavailable`. With monitoring configured, Watch reads the private database after setup. Failed reads and unexpected errors return the same `WatchUnavailable`. Both that failure and the caller refusal retain their type under redaction even when the gateway cannot fetch failure details.
 
-The only dashboard field Watch adds to the wide event is `page`, with the value `ok`, `refused` or `unavailable`.
+The only Health field Watch adds to the wide event is `page`, with the value `ok`, `refused` or `unavailable`.
 
-The monitor uses scheduled metered inventory declarations. The dashboard uses stored readings for counts and levels and a built-in schedule for resets. It reads open incidents separately and never opens the declaration file.
+The monitor uses scheduled metered inventory declarations. Health uses stored readings for counts and levels and a built-in schedule for resets. It reads open incidents separately and never opens the declaration file.
 
 The privacy boundary is the pure view builder. It applies the same rules regardless of caller. The handler first checks for the worker name `gateway` and returns `StatusRefused` otherwise. This and the agent deny are extra layers. The engine cannot vouch for the identity behind a worker name.
 
@@ -208,13 +209,19 @@ The privacy boundary is the pure view builder. It applies the same rules regardl
 | Incident `openedAt` and `updatedAt` | Always null | Sort by provider, kind and severity to discard opening order. |
 | `deficit`, `exhaustionAt`, `unit`, `exactAt` | Always null | Reserved fields. Version 1 publishes no exact usage figures. |
 
-Even a fixed calendar date can reveal first use if it appears only after a request. The only dashboard schedule is the [Gemini API](https://github.com/JustYannicc/iii-workers/blob/main/examples/cliproxy/GEMINI.md) metered route for `gemini-3.6-flash`. Its proxy builds account and project limits locally, including when idle. Watch computes midnight in `America/Los_Angeles` for daily requests and midnight UTC on the first of the month for spending. The earlier boundary advances even when a balance is absent or still describes the preceding cycle. Watch checks each reported window against its schedule at observation time, including both UTC minute limits. A conflicting cadence, unit, kind, zone, duration or boundary withholds the whole provider’s reset.
+Even a fixed calendar date can reveal first use if it appears only after a request. The only schedule on Health is the [Gemini API](https://github.com/JustYannicc/iii-workers/blob/main/examples/cliproxy/GEMINI.md) metered route for `gemini-3.6-flash`. Its proxy builds account and project limits locally, including when idle. Watch computes midnight in `America/Los_Angeles` for daily requests and midnight UTC on the first of the month for spending. The earlier boundary advances even when a balance is absent or still describes the preceding cycle. Watch checks each reported window against its schedule at observation time, including both UTC minute limits. A conflicting cadence, unit, kind, zone, duration or boundary withholds the whole provider’s reset.
 
-Other providers have no declared dashboard reset. No `fixed` window contributes a reset time, including Claude’s five-hour and weekly windows and Codex’s primary and secondary windows. These limits can still affect the level when the schedule is known. When a five-hour account is exhausted, the panel cannot tell the operator when it will come back. The level returning to `ok` is the only recovery signal.
+Other providers have no declared reset on Health. No `fixed` window contributes a reset time, including Claude’s five-hour and weekly windows and Codex’s primary and secondary windows. These limits can still affect the level when the schedule is known. When a five-hour account is exhausted, the panel cannot tell the operator when it will come back. The level returning to `ok` is the only recovery signal.
 
 Ledger’s true day total minus a frozen reading can reveal one person’s use. Version 1 never reads Ledger for this view. Any future publication of exact figures would have to wait until after the day closed and the entire day was certified. That capability is absent.
 
 Watch omits the original forecast state, remaining balances, readiness, account and bucket labels, stream counts, holds and active request counts. Providers are sorted by name. Keep provider names free of private identifiers. Watch also omits all other incidents. In particular, forecasts can open `capacity` at either severity, member requests can open `failures`, and spend or demand can open `budget` and `reserve`. No independent check establishes `quota`. Watch's own monitor and alerts detect telemetry gaps. This answer cannot establish coverage.
+
+### Administrator view of Claude limits
+
+Only Gateway can call `watch::claude-weeks {}`. The Models page calls `gateway::team::claude-weeks {}` independently of Health. Both functions refuse observers. Keep the engine and console restricted to administrators and trace payloads off. The functions check the caller names assigned by iii. They rely on that engine boundary for administrator access.
+
+Watch uses the latest regular reading from the last two minutes. A failed capture, missing monitoring or an expired report cannot supply a previous result. An account with missing or inconsistent readings makes the report incomplete. The report counts each affected account once across its models. A separate list counts resets by family and minute without linking the two weekly times for any account. A missing time stays unknown. Neither list carries account identifiers. An administrator who already knows a reset schedule could recognise an account, especially in a small group.
 
 ### Availability level
 

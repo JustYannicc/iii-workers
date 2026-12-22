@@ -31,6 +31,7 @@ import { SummaryOverview } from "./pool/summary-view.tsx";
 import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
 import * as State from "./state.ts";
+import { WeeksPanel } from "./team/claude-weeks.tsx";
 import { ForecastPanel } from "./team/forecast-panel.tsx";
 import { GaugePanel } from "./team/gauge-panel.tsx";
 import { HealthPanel } from "./team/health-panel.tsx";
@@ -280,6 +281,7 @@ export const GatewayPage = (props: PageRenderProps) => {
               {teamPanelsFor(page).includes("pool") && <PoolStatus />}
               {teamPanelsFor(page).includes("gauges") && <GaugePanel />}
               {teamPanelsFor(page).includes("health") && <HealthPanel />}
+              {teamPanelsFor(page).includes("weeks") && <WeeksPanel />}
               {teamPanelsFor(page).includes("usage") && <UsagePanel />}
               {teamPanelsFor(page).includes("tools") && <ToolsPanel />}
               {teamPanelsFor(page).includes("forecast") && <ForecastPanel />}
