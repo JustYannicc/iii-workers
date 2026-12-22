@@ -198,6 +198,10 @@ test("slot counts survive history without changing measured inventory, alarms or
           [true, true, 1],
         ]
       );
+      assert.equal(
+        monitorReadings([latest], latest.at).planningInventory.complete,
+        false
+      );
       yield* checkGauges;
       return stored;
     }).pipe(Effect.provide(Layer.merge(live, TestClock.layer())))
@@ -221,6 +225,10 @@ test("slot counts survive history without changing measured inventory, alarms or
     undefined
   );
   const baseline = { ...plain, at: mixed.at };
+  assert.equal(
+    monitorReadings([mixed], mixed.at).planningInventory.complete,
+    true
+  );
   assert.deepEqual(
     monitorReadings([mixed], mixed.at),
     monitorReadings([baseline], mixed.at)
