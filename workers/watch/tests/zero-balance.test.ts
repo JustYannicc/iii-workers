@@ -52,9 +52,8 @@ test("a week that stays empty after earlier use is exhausted before a forecast e
   );
 });
 
-test("a measured decline keeps its forecast when the next minute includes a refill", () => {
-  const now = start + 60 * minute;
-  const history = week(true).map((row) => ({
+const decliningBeforeRefill = (now: number) =>
+  week(true).map((row) => ({
     ...row,
     routes: row.routes.map((r) => ({
       ...r,
@@ -63,12 +62,35 @@ test("a measured decline keeps its forecast when the next minute includes a refi
       ),
     })),
   }));
+
+test("a measured decline keeps its forecast when the next minute includes a refill", () => {
+  const now = start + 60 * minute;
+  const history = decliningBeforeRefill(now);
   assert.equal(forecast("claude", history, now).state, "healthy");
   assert.equal(
     forecast("claude", history.slice(0, 20), start + 19 * minute).state,
     "learning"
   );
 });
+
+test.each([99, 100])(
+  "an occupied peer reserving %i units cannot change a measured refill",
+  (reserved) => {
+    const now = start + 60 * minute;
+    const history = decliningBeforeRefill(now).map(({ at, routes }) => {
+      const peer = route(at, [9900, 1000], "b", "claude-sonnet-4-6");
+      const busy = {
+        ...peer,
+        streams: peer.maxStreams,
+        windows: peer.windows.map((w) => ({ ...w, reserved })),
+      };
+      return { at, regular: true, routes: [...routes, busy] };
+    });
+    const result = forecast("claude", history, now);
+    assert.equal(result.state, "healthy");
+    assert.equal(result.exhaustionAt, null);
+  }
+);
 
 test("a live peer or a valid family alternative prevents an all-empty verdict", () => {
   const empty = route(start, [1000, 10_000]);

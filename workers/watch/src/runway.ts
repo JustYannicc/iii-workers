@@ -377,6 +377,10 @@ interface Limit {
   readonly balance: Balance;
   readonly cost: number;
 }
+
+const canAllocate = (route: RouteReading) =>
+  route.connected && route.healthy && route.streams < route.maxStreams;
+
 const reserve = (
   routes: readonly RouteReading[],
   demands: ReadonlyMap<string, ReadonlyMap<string, Rate>>
@@ -409,9 +413,7 @@ const reserve = (
     }
     const alternatives = groups.get(route.model) ?? [];
     if (
-      route.connected &&
-      route.healthy &&
-      route.streams < route.maxStreams &&
+      canAllocate(route) &&
       [...rates].every(
         ([unit, r]) =>
           r.perMinute === 0 ||
@@ -652,9 +654,7 @@ const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
   ) {
     return false;
   }
-  const available = routes.filter(
-    (r) => r.connected && r.healthy && r.streams < r.maxStreams
-  );
+  const available = routes.filter(canAllocate);
   if (
     !available.every(
       (r) =>
@@ -809,14 +809,14 @@ export const forecast = (
   }
   const burn = estimateBurn(provider, history, now);
   const simulation = simulate(routes, burn, now);
-  // The allocator skips windows with no measured demand for their model
-  // and unit. A busy request counter cannot project an empty token bucket.
+  // Only routes open to allocation can change the projection. For those,
+  // a busy request counter cannot project an empty token bucket.
   const projectedLimits =
     simulation !== undefined &&
     routes.every((r) => {
       const rates = burn.demands.get(r.model);
       return (
-        !r.connected ||
+        !canAllocate(r) ||
         r.windows.every(
           (w) =>
             w.remaining > w.reserved || (rates?.get(w.unit)?.perMinute ?? 0) > 0
