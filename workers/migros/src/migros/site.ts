@@ -81,6 +81,8 @@ const described: Site = {
           },
         },
       ],
+      // Names, ingredients and allergens in German, as the search asks for them.
+      headers: { "accept-language": "de" },
       origin: SITE,
     },
     // The shop asks this host on every load whether the person is signed in. It sets a cookie for

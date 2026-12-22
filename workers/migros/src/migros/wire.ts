@@ -3,7 +3,7 @@
 // Field names follow Migros where they are known (routes.ts says which routes are); the rest are
 // the stand-in's, to be checked against the shop's own pages before real use. Anything not
 // named is dropped while decoding: payment details never get past this file.
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 import type {
   Address,
@@ -13,6 +13,7 @@ import type {
   Order,
   OrderState,
   Product,
+  ProductDetail,
   Slot,
   Substitution,
 } from "../contracts.ts";
@@ -22,73 +23,174 @@ export const Price = Schema.Struct({ value: Schema.Finite });
 export const centimes = (price: { readonly value: number }) =>
   Math.round(price.value * 100);
 
+/** A field the shop leaves out, or may say null for. */
+const maybe = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(Schema.NullOr(schema));
+
+/** A product's price: what the shop shows and charges for the size on its card. */
+const OnlinePrice = Schema.Struct({ effectiveValue: Schema.Finite });
+
 export const WireProduct = Schema.Struct({
-  availability: Schema.optionalKey(Schema.Struct({ status: Schema.String })),
-  brand: Schema.optionalKey(Schema.String),
-  migrosId: Schema.String,
+  brand: maybe(Schema.String),
   name: Schema.String,
   offer: Schema.Struct({
-    badges: Schema.optionalKey(
-      Schema.Array(Schema.Struct({ description: Schema.String }))
+    // Such as { type: "PERCENTAGE_PROMOTION", description: "30%" }; one of type PARTNER, on what
+    // another company sells here, is no offer.
+    badges: maybe(
+      Schema.Array(
+        Schema.Struct({
+          description: maybe(Schema.String),
+          type: Schema.String,
+        })
+      )
     ),
-    price: Price,
-    promotionDateRange: Schema.optionalKey(
-      Schema.Struct({ endDate: Schema.String })
-    ),
-    promotionPrice: Schema.optionalKey(Price),
-    quantity: Schema.optionalKey(Schema.String),
-    quantityPrice: Schema.optionalKey(Schema.String),
+    price: OnlinePrice,
+    promotionPrice: maybe(OnlinePrice),
+    quantity: maybe(Schema.String),
+    quantityPrice: maybe(Schema.String),
   }),
-  onlineOnly: Schema.optionalKey(Schema.Boolean),
+  // ONLINE_AND_INSTORE and ONLINE_ONLY have been seen.
+  productAvailability: Schema.String,
+  // The brand, the product and its kind: "Emmi · Yogi Drink · Himbeere", where the name alone is
+  // "Yogi Drink".
+  title: maybe(Schema.String),
+  // Every product has one. Its Migros number (migrosId) is missing on what is sold only online.
+  uid: Schema.Int,
 });
 export type WireProduct = typeof WireProduct.Type;
 
-export const WireProductDetail = Schema.Struct({
-  ...WireProduct.fields,
-  allergens: Schema.optionalKey(Schema.Array(Schema.String)),
-  description: Schema.optionalKey(Schema.String),
-  ingredients: Schema.optionalKey(Schema.String),
-  origin: Schema.optionalKey(Schema.String),
-});
-
 const given = <K extends string, V>(
   key: K,
-  value: V | undefined
+  value: V | null | undefined
 ): Partial<Record<K, V>> => {
   const field: Partial<Record<K, V>> = {};
-  if (value !== undefined) {
+  if (value !== undefined && value !== null) {
     field[key] = value;
   }
   return field;
 };
 
+const BOLD = /<(?<tag>strong|b)>(?<words>[^<>]*)<\/\k<tag>>/giu;
+const INLINE =
+  /<\/?(?:strong|b|em|i|u|span|sup|sub)(?:\s+[a-z-]+="[^"<>]*")*\s*\/?>/giu;
+const BLOCK = /<\/?(?:br|p|li|ul|ol|div)(?:\s+[a-z-]+="[^"<>]*")*\s*\/?>/giu;
+
+/**
+ * The shop's text without its markup, or nothing when no words are left. Only tags known to be
+ * markup go: anything else in angle brackets can be a word of the text, an allergen among them.
+ * The shop sets an allergen among the ingredients in bold, which becomes capitals.
+ */
+const plain = (text: string | null | undefined) => {
+  const words = text
+    ?.replaceAll(BOLD, (_all, _tag: string, bold: string) =>
+      bold.toLocaleUpperCase("de")
+    )
+    .replaceAll(INLINE, "")
+    .replaceAll(BLOCK, " ")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+  return words === "" ? undefined : words;
+};
+
+const PARTNER = "PARTNER";
+const isPromotion = (type: string) => type.includes("PROMOTION");
+
+/** The badge that words the offer: with a promotion price, one of a type not seen yet too. */
+const offerBadge = ({ badges, promotionPrice }: WireProduct["offer"]) =>
+  badges?.find(({ type }) => isPromotion(type)) ??
+  ((promotionPrice ?? undefined) === undefined
+    ? undefined
+    : badges?.find(({ type }) => type !== PARTNER));
+
+/** Badge types this worker does not know: they can be offers it does not name. */
+export const unknownBadges = (products: readonly WireProduct[]) => [
+  ...new Set(
+    products.flatMap(({ offer: { badges } }) =>
+      (badges ?? []).flatMap(({ type }) =>
+        type === PARTNER || isPromotion(type) ? [] : [type]
+      )
+    )
+  ),
+];
+
+/** Where the shop sells a product: both online values it has been seen to give. */
+const SOLD_ONLINE = new Set(["ONLINE_AND_INSTORE", "ONLINE_ONLY"]);
+
+const online = (price: typeof OnlinePrice.Type) =>
+  centimes({ value: price.effectiveValue });
+
 export const toProduct = (wire: WireProduct): Product => {
-  const badge = wire.offer.badges?.[0]?.description;
-  const promotion = wire.offer.promotionPrice;
+  const found = offerBadge(wire.offer);
+  const promotion = wire.offer.promotionPrice ?? undefined;
   return {
-    available: (wire.availability?.status ?? "AVAILABLE") === "AVAILABLE",
+    available: SOLD_ONLINE.has(wire.productAvailability),
     ...given("brand", wire.brand),
-    id: wire.migrosId,
-    name: wire.name,
-    ...(badge === undefined && promotion === undefined
+    id: String(wire.uid),
+    name: plain(wire.title) ?? wire.name,
+    ...(found === undefined && promotion === undefined
       ? {}
       : {
           offer: {
-            label: badge ?? "Offer",
-            ...given("price", promotion && centimes(promotion)),
-            ...given("until", wire.offer.promotionDateRange?.endDate),
+            label: plain(found?.description) ?? "Offer",
+            ...given("price", promotion && online(promotion)),
           },
         }),
-    onlineOnly: wire.onlineOnly ?? false,
-    price: centimes(wire.offer.price),
+    onlineOnly: wire.productAvailability === "ONLINE_ONLY",
+    price: online(wire.offer.price),
     ...given("size", wire.offer.quantity),
     ...given("unitPrice", wire.offer.quantityPrice),
   };
 };
 
-export const SearchAnswer = Schema.Struct({
-  productIds: Schema.Array(Schema.String),
+export const WireProductDetail = Schema.Struct({
+  ...WireProduct.fields,
+  description: maybe(Schema.String),
+  productInformation: maybe(
+    Schema.Struct({
+      mainInformation: maybe(
+        Schema.Struct({
+          allergens: maybe(Schema.String),
+          ingredients: maybe(Schema.String),
+          origin: maybe(Schema.String),
+        })
+      ),
+    })
+  ),
 });
+
+export const toProductDetail = (
+  wire: typeof WireProductDetail.Type
+): ProductDetail => {
+  const main = wire.productInformation?.mainInformation;
+  return {
+    ...toProduct(wire),
+    ...given("allergens", plain(main?.allergens)),
+    ...given("description", plain(wire.description)),
+    ...given("ingredients", plain(main?.ingredients)),
+    ...given("origin", plain(main?.origin)),
+  };
+};
+
+/** The products a search found, best first; without `items` when it found none. */
+export const SearchAnswer = Schema.Struct({
+  items: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Unknown))),
+});
+export const SearchHit = Schema.Struct({
+  id: Schema.Int,
+  type: Schema.String,
+});
+
+/** Each of `items` that can be read, and how many could not: one odd product hides no other. */
+export const readEach = <
+  S extends Schema.Top & { readonly DecodingServices: never },
+>(
+  schema: S,
+  items: readonly unknown[]
+) => {
+  const one = Schema.decodeUnknownOption(schema);
+  const read = items.flatMap((item) => Option.toArray(one(item)));
+  return { read, unread: items.length - read.length };
+};
 
 export const ListOverview = Schema.Array(
   Schema.Struct({
@@ -105,6 +207,8 @@ export const WireReplacement = Schema.Struct({
   productId: Schema.optionalKey(Schema.String),
 });
 
+// Whether `id` here is a product's `uid`, as `toProduct` gives it, or its Migros article number has
+// not been seen; the cart compares and sends it as the same (README, "Confirming a route").
 export const WireItem = Schema.Struct({
   id: Schema.String,
   note: Schema.optionalKey(Schema.String),
@@ -196,6 +300,7 @@ export const booked = (slot: Slot) => ({
   start: slot.start,
 });
 
+// `productId`: the same question as WireItem's `id`.
 export const WireLine = Schema.Struct({
   name: Schema.String,
   productId: Schema.String,

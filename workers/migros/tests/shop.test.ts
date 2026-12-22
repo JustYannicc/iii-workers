@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Duration, Effect, Fiber, Layer } from "effect";
+import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -19,10 +20,16 @@ import {
   setInCart,
   ShopRefused,
   substituteInCart,
+  UnexpectedAnswer,
   viewCart,
   viewList,
   viewProduct,
 } from "../src/contracts.ts";
+import {
+  toProduct,
+  toProductDetail,
+  unknownBadges,
+} from "../src/migros/wire.ts";
 import { paced, Route } from "../src/route.ts";
 import { eventOf, withShop } from "./fixtures.ts";
 
@@ -36,7 +43,7 @@ test("search finds products with price in centimes, offer and availability", asy
       available: true,
       id: "100000003",
       name: "Spaghetti",
-      offer: { label: "3 for 2", price: 73, until: "2099-12-31" },
+      offer: { label: "3 for 2", price: 73 },
       onlineOnly: false,
       price: 110,
       size: "500 g",
@@ -66,10 +73,210 @@ test("a product reads with allergens and origin; an unknown one is NotFound", as
     call(viewProduct, { product: "100000002" })
   );
   assert.ok(found._tag === "Success");
-  assert.deepEqual(found.success.allergens, ["milk"]);
+  assert.equal(found.success.allergens, "milk");
   assert.equal(found.success.origin, "Switzerland");
   const missing = await withShop(() => call(viewProduct, { product: "999" }));
   assert.ok(missing._tag === "Failure" && missing.failure instanceof NotFound);
+});
+
+test("a search that finds nothing is an empty list, and asks for no cards", async () => {
+  let routes = 0;
+  const result = await withShop((world) =>
+    call(searchProducts, { query: "qzxv" }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          routes =
+            JSON.stringify(world.events).split("product-cards").length - 1;
+        })
+      )
+    )
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.products, []);
+  assert.equal(routes, 0);
+});
+
+// Cards as the real shop answered them on 22 December 2026, signed out: the fields read here.
+const card = {
+  brand: "Emmi",
+  name: "Yogi Drink",
+  offer: {
+    price: { effectiveValue: 2.25 },
+    quantity: "2 × 120 g",
+    quantityPrice: "0.94/100g",
+  },
+  productAvailability: "ONLINE_AND_INSTORE",
+  title: "Emmi  · Yogi Drink · Himbeere",
+  uid: 100_139_227,
+};
+const product = {
+  available: true,
+  brand: "Emmi",
+  id: "100139227",
+  name: "Emmi · Yogi Drink · Himbeere",
+  onlineOnly: false,
+  price: 225,
+  size: "2 × 120 g",
+  unitPrice: "0.94/100g",
+};
+
+test("a partner's badge is no offer", () => {
+  const badges = [{ description: "Partner", type: "PARTNER" }];
+  assert.deepEqual(
+    toProduct({
+      ...card,
+      offer: { ...card.offer, badges },
+      productAvailability: "ONLINE_ONLY",
+    }),
+    { ...product, onlineOnly: true }
+  );
+});
+
+test("what is in a product reads as text, without the shop's markup", () => {
+  assert.deepEqual(
+    toProductDetail({
+      ...card,
+      productInformation: {
+        mainInformation: {
+          allergens: "Hafer und daraus gewonnene Erzeugnisse",
+          ingredients:
+            "Wasser, <strong>Hafer</strong>mehl * 14%, Salz <1%. \n* biologisch",
+        },
+      },
+    }),
+    {
+      ...product,
+      allergens: "Hafer und daraus gewonnene Erzeugnisse",
+      ingredients: "Wasser, HAFERmehl * 14%, Salz <1%. * biologisch",
+    }
+  );
+});
+
+for (const [sent, read] of [
+  ["", undefined],
+  [" ", undefined],
+  ["<p></p>", undefined],
+  [null, undefined],
+  ["Milch<br>Eier", "Milch Eier"],
+  ["<ul><li>Milch</li><li>Eier</li></ul>", "Milch Eier"],
+  ['<span class="a">Milch</span>', "Milch"],
+  ["Enthält <Milch>", "Enthält <Milch>"],
+  ["Fett <b 5% und Milch> 3%", "Fett <b 5% und Milch> 3%"],
+] as const) {
+  test(`allergens sent as ${JSON.stringify(sent)} lose no word, and none is no field`, () => {
+    const detail = toProductDetail({
+      ...card,
+      productInformation: { mainInformation: { allergens: sent } },
+    });
+    assert.deepEqual(
+      detail,
+      read === undefined ? product : { ...product, allergens: read }
+    );
+  });
+}
+
+test("a promotion of a type not seen before still says its condition", () => {
+  const badges = [
+    { description: "Partner", type: "PARTNER" },
+    { description: "3 für 2", type: "MULTI_BUY" },
+  ];
+  const wire = {
+    ...card,
+    offer: { ...card.offer, badges, promotionPrice: { effectiveValue: 1.5 } },
+  };
+  assert.deepEqual(toProduct(wire).offer, { label: "3 für 2", price: 150 });
+  assert.deepEqual(unknownBadges([wire]), ["MULTI_BUY"]);
+  // Without a price it may be anything: it is noted, and no offer is made up.
+  assert.equal(
+    toProduct({ ...card, offer: { ...card.offer, badges } }).offer,
+    undefined
+  );
+});
+
+test("a value that is not one the shop has been seen to give is not sold online", () => {
+  const { available } = toProduct({
+    ...card,
+    productAvailability: "ONLINE_SOLD_OUT",
+  });
+  assert.equal(available, false);
+});
+
+const answering = async (hits: Schema.Json, cards: Schema.Json) =>
+  await withShop(() => call(searchProducts, { query: "joghurt" }), {
+    webSessions: ({ path }) =>
+      Effect.succeed({
+        account: "_guest",
+        body: path.endsWith("/search") ? { items: hits } : cards,
+        status: 200,
+      }),
+  });
+
+test("one product that cannot be read hides no other", async () => {
+  const nulls = {
+    ...card,
+    brand: null,
+    offer: { ...card.offer, badges: null, promotionPrice: null },
+    title: "",
+  };
+  const result = await answering(
+    [
+      { id: 1, type: "PRODUCT" },
+      { id: "recipe-1", type: "RECIPE" },
+      { type: "BANNER" },
+    ],
+    [card, { ...card, offer: null }, { uid: 3 }, nulls]
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { brand: _brand, ...plainProduct } = product;
+  assert.deepEqual(result.success.products, [
+    product,
+    { ...plainProduct, name: "Yogi Drink" },
+  ]);
+});
+
+test("an answer of which nothing can be read is no empty result", async () => {
+  for (const [hits, cards] of [
+    [[{ id: "a" }], []],
+    [[{ id: 1, type: "PRODUCT" }], [{ uid: 1 }]],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other
+    const result = await answering(hits, cards);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof UnexpectedAnswer,
+      JSON.stringify(result)
+    );
+  }
+});
+
+test("a promotion gives its label and its price beside the usual one", () => {
+  const badges = [
+    { description: "Partner", type: "PARTNER" },
+    { description: "30%", type: "PERCENTAGE_PROMOTION" },
+  ];
+  assert.deepEqual(
+    toProduct({
+      ...card,
+      offer: {
+        ...card.offer,
+        badges,
+        price: { effectiveValue: 11.85 },
+        promotionPrice: { effectiveValue: 8.31 },
+      },
+    }),
+    { ...product, offer: { label: "30%", price: 831 }, price: 1185 }
+  );
+});
+
+test("a product whose allergens the shop does not name says nothing of them", async () => {
+  const found = await withShop(() =>
+    call(viewProduct, { product: "100000001" })
+  );
+  assert.ok(found._tag === "Success", JSON.stringify(found));
+  assert.equal("allergens" in found.success, false);
+  assert.equal(
+    found.success.ingredients,
+    "Water, oats 10%, sunflower oil, salt"
+  );
 });
 
 test("offers lists only what is on offer", async () => {

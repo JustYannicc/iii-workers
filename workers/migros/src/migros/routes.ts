@@ -1,4 +1,5 @@
-// Every call this worker makes, as the shop's own web app makes it. The lists, basket and Cumulus
+// Every call this worker makes, as the shop's own web app makes it. The search, product cards and
+// details are written from what the real shop answered a visitor. The lists, basket and Cumulus
 // routes were read from the site's JavaScript by open-source clients; the others are this worker's
 // best guess, served the same way by the stand-in, and are to be confirmed against what the shop's
 // own pages call before the worker is used for real. Nothing here is a route the site's pages
@@ -19,6 +20,9 @@ const strings = (query: Query | undefined) =>
           value === undefined ? [] : [[key, String(value)]]
         )
       );
+
+/** The online shop's own warehouse for a visitor who has given no address: its prices and offers. */
+const ONLINE = { storeType: "ONLINE", warehouseId: 2 } as const;
 
 const LIST = "/shopping-list/public";
 const CUMULUS = "/retentionapi/public/web/v1";
@@ -51,22 +55,24 @@ const visitor = (
 });
 
 export const routes = {
-  // Catalogue, signed out. Known.
+  // Catalogue, signed out. Confirmed: search, cards, detail.
   search: (query: string, limit: number) =>
     visitor("POST", "/product-display/public/v2/products/search", {
-      body: { limit, query, storeType: "ONLINE" },
+      body: { ...ONLINE, language: "de", limit, query },
     }),
-  cards: (ids: readonly string[]) =>
+  /** `day` (YYYY-MM-DD) is the one whose offers count. */
+  cards: (uids: readonly number[], day: string) =>
     visitor("POST", "/product-display/public/v4/product-cards", {
       body: {
-        offerFilter: { storeType: "ONLINE" },
-        productFilter: { uids: ids },
+        offerFilter: { ...ONLINE, ongoingOfferDate: `${day}T00:00:00` },
+        productFilter: { uids },
       },
     }),
-  detail: (id: string) =>
+  detail: (uid: string) =>
     visitor("GET", "/product-display/public/v2/product-detail", {
-      query: { migrosIds: id },
+      query: { ...ONLINE, uids: uid },
     }),
+  // Known, but refused by the shop as sent here: what it lacks has not been seen.
   offers: (query: string | undefined, limit: number) =>
     visitor(
       "POST",
@@ -82,6 +88,7 @@ export const routes = {
     as(account, "GET", `${LIST}/v2/list/details`, {
       query: { shoppingListId: id },
     }),
+  // The items' `id` is sent as search gives it, a `uid`: which number the shop takes is not seen yet.
   setItems: (
     account: string | undefined,
     id: string,

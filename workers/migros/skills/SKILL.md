@@ -1,7 +1,7 @@
 ---
 name: migros
 description: >-
-  Does a person's grocery shopping in Migros's online shop: finds products and offers, reads the cart, shopping lists, slots, orders, Cumulus points, coupons and receipts, and prices a checkout. Its writes (filling the cart, placing and changing orders after the person approves) refuse with NotOffered until their routes are confirmed against the shop. Use it when a person wants groceries from Migros, or asks about a Migros order, slot or Cumulus.
+  Finds products in Migros's online shop: price, size, what is on offer, ingredients, allergens and origin, without an account. The cart, shopping lists, slots, orders, Cumulus and checkout are built but refuse for now. Use it when a person asks what Migros sells, what something costs there or what is in it.
 ---
 
 # migros
@@ -10,7 +10,7 @@ This worker turns Migros's online shop (migros.ch) into functions, so an agent c
 
 **For now it only reads.** Every function that would change something in the shop (`migros::cart::add`, `set`, `remove`, `substitute`, `migros::list::to-cart`, `migros::order::reorder`, `migros::cumulus::activate`, `deactivate`, `migros::checkout::place`, `migros::order::edit`, `reslot`, `cancel`) fails with `NotOffered` and sends nothing, because nobody has yet seen the real shop answer its request. Do not retry it: tell the person what you would have done (the products and quantities, the slot and the quote from `migros::checkout::prepare`) so they can do it in the shop's own app.
 
-**At the real shop only the sign-in works for now.** The shop refuses `migros::product::search`, `migros::product::view` and `migros::offer::list` as they are sent, or answers in fields they do not read: they fail with `ShopRefused` or `UnexpectedAnswer`. Everything that reads the account, starting a slot watch included, fails with `NeedsAnotherRoute`, whose `route` names the missing token, and no event is raised. Tell the person it cannot shop at Migros yet. Do not ask them to sign in again: it does not help.
+**At the real shop, `migros::product::search` and `migros::product::view` work for now, and need no account.** Search in German; names, ingredients and allergens come back in German. Prices and offers are the online shop's for a visitor, and can differ for an address or in a store. Never tell a person that a product is free of an allergen: `allergens` is the shop's own sentence, and what it leaves out, or a product without it, is not ruled out. `available` is no stock check. `migros::offer::list` fails with `ShopRefused`; a search shows what is on offer among its products. Everything that reads the account, starting a slot watch included, fails with `NeedsAnotherRoute`, whose `route` names the missing token, and no event is raised. Tell the person it cannot shop at Migros for them yet. Do not ask them to sign in again: it does not help.
 
 Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it; the four that spend (`migros::checkout::place`, `migros::order::edit`, `migros::order::reslot`, `migros::order::cancel`) need it named, and take `currency: "CHF"` as the preview gave it, so the person approves which account pays and how much. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
 
@@ -19,7 +19,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 ## When to Use
 
 - A person wants "the usual": `migros::list::list`, then `migros::list::to-cart`, or `migros::order::list` and `migros::order::reorder` for a past order.
-- A person names things to buy: `migros::product::search`, then `migros::cart::add` with the product's id; `migros::offer::list` for what is cheaper this week.
+- A person names things to buy: `migros::product::search`, then `migros::cart::add` with the product's id.
 - A person asks what is in the cart, or wants it changed: `migros::cart::view`, `migros::cart::set` (0 removes), `migros::cart::substitute` for what happens if something is missing on the day.
 - A person wants it delivered or picked up: `migros::slot::list`, then `migros::checkout::prepare` with a free slot and the account, show the person the quote, then `migros::checkout::place` with it unchanged and the same account.
 - `migros::checkout::place` fails with `Changed` or `QuoteGone`: prepare again and show the new quote; never reuse the old one.
@@ -41,7 +41,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 ## Functions
 
 - `migros::product::search`, `migros::product::view` — find products; one product with ingredients and allergens.
-- `migros::offer::list` — what is on offer online this week.
+- `migros::offer::list` — what is on offer online this week; the shop refuses it for now.
 - `migros::favourite::list` — the account's favourites and products bought often.
 - `migros::list::list`, `migros::list::view` — shopping lists, and one with its products.
 - `migros::list::to-cart` — put a whole shopping list in the cart.

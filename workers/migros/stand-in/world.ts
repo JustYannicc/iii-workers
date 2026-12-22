@@ -13,10 +13,6 @@ export const recs = (value: unknown): Rec[] =>
   Array.isArray(value) ? value.map(rec) : [];
 export const text = (value: unknown): string =>
   typeof value === "string" ? value : "";
-export const strings = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value.filter((each): each is string => typeof each === "string")
-    : [];
 export const num = (value: unknown, otherwise = 0): number =>
   typeof value === "number" ? value : Number(value ?? otherwise);
 
@@ -35,24 +31,45 @@ export const sumOf = (
   lines: readonly { readonly total: { readonly value: number } }[]
 ) => lines.reduce((sum, line) => sum + Math.round(line.total.value * 100), 0);
 
+const availabilityOf = ({ available, onlineOnly }: StandInProduct) => {
+  if (!available) {
+    return "INSTORE_ONLY";
+  }
+  return onlineOnly ? "ONLINE_ONLY" : "ONLINE_AND_INSTORE";
+};
+
+/** A price as the shop's product cards write it. */
+const online = (centimes: number) => ({ effectiveValue: centimes / 100 });
+
+/**
+ * A product card, as the real shop answered one on 22 December 2026: only the fields read here. INSTORE_ONLY
+ * and QUANTITY_PROMOTION are this stand-in's own.
+ */
 export const card = (item: StandInProduct) => ({
-  availability: { status: item.available ? "AVAILABLE" : "SOLD_OUT" },
   ...(item.brand === undefined ? {} : { brand: item.brand }),
-  migrosId: item.id,
   name: item.name,
   offer: {
     ...(item.promotion === undefined
       ? {}
       : {
-          badges: [{ description: item.promotion.label }],
-          promotionDateRange: { endDate: item.promotion.until },
-          promotionPrice: chf(item.promotion.price),
+          badges: [
+            { description: "Partner", type: "PARTNER" },
+            {
+              description: item.promotion.label,
+              type: item.promotion.label.endsWith("%")
+                ? "PERCENTAGE_PROMOTION"
+                : "QUANTITY_PROMOTION",
+            },
+          ],
+          promotionPrice: online(item.promotion.price),
         }),
-    price: chf(item.price),
+    price: online(item.price),
     quantity: item.size,
     quantityPrice: item.unitPrice,
   },
-  onlineOnly: item.onlineOnly,
+  productAvailability: availabilityOf(item),
+  title: item.brand === undefined ? item.name : `${item.brand}  · ${item.name}`,
+  uid: Number(item.id),
 });
 
 /** Where an order whose slot is long gone was delivered: in the past. */

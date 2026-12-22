@@ -10,18 +10,17 @@ export interface StandInProduct {
   promotion?: {
     readonly price: number;
     readonly label: string;
-    readonly until: string;
   };
   available: boolean;
   readonly onlineOnly: boolean;
   readonly ingredients?: string;
-  readonly allergens: readonly string[];
+  /** In the shop's own words; missing where it names none. */
+  readonly allergens?: string;
   readonly origin?: string;
 }
 
 export const products = (): StandInProduct[] => [
   {
-    allergens: [],
     available: true,
     id: "100000001",
     name: "Oat drink",
@@ -33,7 +32,7 @@ export const products = (): StandInProduct[] => [
     ingredients: "Water, oats 10%, sunflower oil, salt",
   },
   {
-    allergens: ["milk"],
+    allergens: "milk",
     available: true,
     brand: "Alpine",
     id: "100000002",
@@ -45,18 +44,17 @@ export const products = (): StandInProduct[] => [
     unitPrice: "1.75/1l",
   },
   {
-    allergens: ["gluten"],
+    allergens: "gluten",
     available: true,
     id: "100000003",
     name: "Spaghetti",
     onlineOnly: false,
     price: 110,
-    promotion: { label: "3 for 2", price: 73, until: "2099-12-31" },
+    promotion: { label: "3 for 2", price: 73 },
     size: "500 g",
     unitPrice: "0.22/100g",
   },
   {
-    allergens: [],
     available: true,
     id: "100000004",
     name: "Bananas",
@@ -67,19 +65,19 @@ export const products = (): StandInProduct[] => [
     unitPrice: "2.95/1kg",
   },
   {
-    allergens: ["milk"],
+    allergens: "milk",
     available: true,
     brand: "Alpine",
     id: "100000005",
     name: "Gruyère cheese",
     onlineOnly: false,
     price: 640,
-    promotion: { label: "20%", price: 512, until: "2099-12-31" },
+    promotion: { label: "20%", price: 512 },
     size: "250 g",
     unitPrice: "2.56/100g",
   },
   {
-    allergens: ["gluten"],
+    allergens: "gluten",
     available: true,
     id: "100000006",
     name: "Wholemeal bread",
@@ -89,7 +87,6 @@ export const products = (): StandInProduct[] => [
     unitPrice: "0.68/100g",
   },
   {
-    allergens: [],
     available: true,
     id: "100000007",
     name: "Free-range eggs",
@@ -100,7 +97,6 @@ export const products = (): StandInProduct[] => [
     unitPrice: "0.98/1piece",
   },
   {
-    allergens: [],
     available: true,
     id: "100000008",
     name: "Sparkling water",
@@ -110,7 +106,6 @@ export const products = (): StandInProduct[] => [
     unitPrice: "0.50/1l",
   },
   {
-    allergens: [],
     available: true,
     id: "100000009",
     name: "Tomatoes",
@@ -121,7 +116,7 @@ export const products = (): StandInProduct[] => [
     unitPrice: "0.76/100g",
   },
   {
-    allergens: ["milk"],
+    allergens: "milk",
     available: true,
     id: "100000010",
     name: "Plain yoghurt",

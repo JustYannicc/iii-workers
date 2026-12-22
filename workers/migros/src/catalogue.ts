@@ -1,67 +1,104 @@
 // The catalogue, read signed out as any visitor would: a search gives product ids, and the shop's
 // product cards give their online price, size, offer and availability.
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
 import {
   listOffers,
   NotFound,
   searchProducts,
+  UnexpectedAnswer,
   viewProduct,
 } from "./contracts.ts";
 import { ask, noteOn } from "./migros/client.ts";
 import { routes } from "./migros/routes.ts";
 import {
+  readEach,
   SearchAnswer,
+  SearchHit,
   toProduct,
+  toProductDetail,
+  unknownBadges,
   WireProduct,
   WireProductDetail,
 } from "./migros/wire.ts";
+import type { ShopRequest } from "./route.ts";
 import { settings } from "./settings.ts";
 
 const found = noteOn("catalogue");
+
+const swiss = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich" });
+
+/** The day it is in Switzerland, YYYY-MM-DD: the one whose offers the shop is asked for. */
+export const swissDay = (now: number) => swiss.format(now);
+
+/** What can be read of the shop's answer; fails when it holds something and none of it can be. */
+const readable = <S extends Schema.Top & { readonly DecodingServices: never }>(
+  schema: S,
+  items: readonly unknown[],
+  { method, path }: ShopRequest
+) => {
+  const answer = readEach(schema, items);
+  return items.length > 0 && answer.read.length === 0
+    ? Effect.fail(
+        new UnexpectedAnswer({
+          reason: "nothing in the answer is in the shape this worker reads",
+          route: `${method} ${path}`,
+        })
+      )
+    : Effect.succeed(answer);
+};
+
+const Anything = Schema.Array(Schema.Unknown);
 
 export const searchProductsLive = implement(
   searchProducts,
   ({ limit, query }) =>
     Effect.gen(function* searching() {
-      const { searchLimit } = yield* settings.get;
-      const { productIds } = yield* ask(
-        routes.search(query, limit ?? searchLimit),
-        SearchAnswer
+      const most = limit ?? (yield* settings.get).searchLimit;
+      const search = routes.search(query, most);
+      const { items } = yield* ask(search, SearchAnswer);
+      const hits = yield* readable(SearchHit, items ?? [], search);
+      const ids = hits.read
+        .flatMap(({ id, type }) => (type === "PRODUCT" ? [id] : []))
+        .slice(0, most);
+      if (ids.length === 0) {
+        yield* found({ results: 0, unread: hits.unread });
+        return { products: [] };
+      }
+      const request = routes.cards(
+        ids,
+        swissDay(yield* Clock.currentTimeMillis)
       );
-      const ids = productIds.slice(0, limit ?? searchLimit);
-      const cards =
-        ids.length === 0
-          ? []
-          : yield* ask(routes.cards(ids), Schema.Array(WireProduct));
-      yield* found({ results: cards.length });
-      return { products: cards.map(toProduct) };
+      const cards = yield* readable(
+        WireProduct,
+        yield* ask(request, Anything),
+        request
+      );
+      const unknown = unknownBadges(cards.read);
+      yield* found({
+        results: cards.read.length,
+        unread: hits.unread + cards.unread,
+        ...(unknown.length === 0 ? {} : { unknown_badges: unknown }),
+      });
+      return { products: cards.read.map(toProduct) };
     })
 );
 
 export const viewProductLive = implement(viewProduct, ({ product }) =>
   Effect.gen(function* viewing() {
-    const details = yield* ask(
-      routes.detail(product),
-      Schema.Array(WireProductDetail)
+    const request = routes.detail(product);
+    const { read } = yield* readable(
+      WireProductDetail,
+      yield* ask(request, Anything),
+      request
     );
-    const [detail] = details;
+    const [detail] = read;
     if (detail === undefined) {
       return yield* new NotFound({ id: product, what: "product" });
     }
     yield* found({ product });
-    return {
-      ...toProduct(detail),
-      allergens: detail.allergens ?? [],
-      ...(detail.description === undefined
-        ? {}
-        : { description: detail.description }),
-      ...(detail.ingredients === undefined
-        ? {}
-        : { ingredients: detail.ingredients }),
-      ...(detail.origin === undefined ? {} : { origin: detail.origin }),
-    };
+    return toProductDetail(detail);
   })
 );
 
