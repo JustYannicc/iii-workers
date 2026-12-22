@@ -183,7 +183,12 @@ const invalidObject = (
   value: Schema.JsonObject,
   at: Position
 ) => {
-  const type = isString(value.type) ? value.type.trim() : "";
+  // Go's TrimSpace includes U+0085. Reject padded protocol types before
+  // the proxy can interpret them differently.
+  const type = isString(value.type) ? value.type : "";
+  if (/^[\s\u0085]|[\s\u0085]$/u.test(type)) {
+    return true;
+  }
   if (
     type === "item_reference" ||
     (type === "file" && value.id !== undefined) ||
