@@ -164,6 +164,7 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
 
     old_mask = os.umask(0o077) if role == "pools" else None
     process = None
+    published = False
     failed = False
     try:
         initial = socket_access.prepare(role)
@@ -171,18 +172,22 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
             # Do not start the writer until the read-only proxy mount has its
             # peer-specific ACLs. The outer supervisor also checks proxy HTTP.
             socket_access.check_side("pools", "proxy")
+        child_env = dict(environment)
+        if role == "proxy":
+            child_env["POOL_PROXY_MANAGED_EXITS"] = "1"
         process = spawn(
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env=dict(environment),
+            env=child_env,
         )
         socket_access.publish(
             role,
             alive=lambda: process.poll() is None and not stopping.is_set(),
             initial=initial,
         )
+        published = True
         if role == "proxy":
             proxy_live()
         else:
@@ -205,8 +210,12 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
                 failed = True
         if old_mask is not None:
             os.umask(old_mask)
-    # Packaged services have logging disabled. Preserve only typed managed
-    # Pools refusals and the established watchdog statuses for host inspection.
+    # A refused startup exits before the listener can be published.
+    # Never interpret a later proxy exit or a failed health check as one.
+    if role == "proxy" and process is not None and not published:
+        code = process.poll()
+        if code is not None and 90 <= code <= 95:
+            return code
     if role == "pools":
         code = process.poll() if process is not None else None
         if __name__ == "__main__":

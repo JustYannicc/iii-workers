@@ -9,12 +9,38 @@ import (
 // A startup failure says what is wrong and, for a slot, which one. Every
 // message is built from fixed text and a slot name that passed validation,
 // never from file contents, keys or credentials.
-type misconfigured struct{ what string }
+type misconfigured struct {
+	what string
+	exit int
+}
+
+// Only the managed server uses these exits. Keep the groups in sync with
+// the socket wrapper and the private host reader.
+const (
+	keysInvalid = 90 + iota
+	accountsUnreadable
+	accountsInvalid
+	entryInvalid
+	modelsInvalid
+	listenFailed
+)
 
 func (m misconfigured) Error() string { return m.what }
 func (misconfigured) Unwrap() error   { return unavailable }
 
-func refuse(what string) error { return misconfigured{what} }
+func refuse(what string) error { return misconfigured{what: what} }
+
+func grouped(exit int, what string) error {
+	return misconfigured{what: what, exit: exit}
+}
+
+func managedExit(err error) int {
+	var m misconfigured
+	if errors.As(err, &m) && m.exit >= keysInvalid && m.exit <= listenFailed {
+		return m.exit
+	}
+	return 1
+}
 
 // A slot is named by its configured account when that is a valid name, and
 // otherwise only by its position in the file.
@@ -25,8 +51,8 @@ func slotRef(i int, a account) string {
 	return fmt.Sprintf("slot %d", i+1)
 }
 
-func refuseSlot(i int, a account, what string) error {
-	return refuse(fmt.Sprintf("POOL_ACCOUNTS_FILE: %s: %s", slotRef(i, a), what))
+func refuseSlot(exit, i int, a account, what string) error {
+	return grouped(exit, fmt.Sprintf("POOL_ACCOUNTS_FILE: %s: %s", slotRef(i, a), what))
 }
 
 // Say once per inert slot that it is configured and will not be used.
