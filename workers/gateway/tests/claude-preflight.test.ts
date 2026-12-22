@@ -95,6 +95,22 @@ test("only the final checked reading supplies the fingerprint for an alias", asy
         Redacted.value(proof),
         "b2d052bd44b7440cf204341dc90234d224cf818f43b0673354f894248e6b08c2"
       );
+      update([
+        {
+          ...r,
+          windows: r.windows.slice(0, 3).map((w) => ({ ...w, resetAt: null })),
+        },
+      ]);
+      const undated = yield* router.checkDispatch(
+        second,
+        principal,
+        request.model
+      );
+      assert.ok(undated);
+      assert.equal(
+        Redacted.value(undated),
+        "d7c59abdb2afccd76faebc2f251176470f37d69078195bee9568fa34954b6ff3"
+      );
     }).pipe(Effect.provide(environment))
   );
 });

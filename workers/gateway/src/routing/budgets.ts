@@ -57,6 +57,7 @@ export const validMeter = (route: Route) => {
     shared.some((w) => w.kind === "spend" && w.unit === "micros") &&
     route.windows.every(
       (w) =>
+        w.resetAt !== null &&
         w.cadence !== undefined &&
         w.timeZone !== undefined &&
         Option.isSome(DateTime.zoneMakeNamed(w.timeZone))
@@ -76,6 +77,9 @@ export const compatibleBudget = (
   for (const route of inventory) {
     if (route.provider === provider && route.billing === "metered") {
       for (const w of route.windows) {
+        if (w.resetAt === null) {
+          return false;
+        }
         limits.set(identity(route.account, w), w.resetAt);
       }
     }

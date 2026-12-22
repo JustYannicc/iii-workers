@@ -145,6 +145,52 @@ test("an unknown account counts once across both model routes and withholds capa
   ]);
 });
 
+test("four weeks of paired readings keep an idle day and first use measurable after its clock appears", () => {
+  const firstUse = start + 24 * 60 * minute;
+  const clockAppears = firstUse + 60 * minute;
+  const cache: LayoutCache = new Map();
+  const history = Array.from({ length: (4 * week) / minute + 1 }, (_, i) => {
+    const at = start + i * minute;
+    const used = at < firstUse ? 0 : 1;
+    const routes = models.map((model) => {
+      const row = route(
+        at,
+        Array.from({ length: 7 }, () => used),
+        "a",
+        model
+      );
+      return {
+        ...row,
+        windows: row.windows.map((window) => {
+          const period =
+            window.periodMs ??
+            (window.claudeWindow === "five_hour" ? session : week);
+          return {
+            ...window,
+            resetAt:
+              at < clockAppears
+                ? null
+                : firstUse +
+                  (Math.floor((at - firstUse) / period) + 1) * period,
+          };
+        }),
+      };
+    });
+    return sample(at, routes, cache);
+  });
+  const prepared = prepareCapacity({ ...source, history }, [1], false);
+  const claude = prepared.request.providers.find(
+    (provider) => provider.provider === "claude"
+  );
+  assert.ok(claude);
+  assert.equal(claude.unknownLimit, false);
+  assert.equal(claude.unavailableReason, undefined);
+  const [stage] = projectCapacity(prepared.request, prepared.verify).stages;
+  assert.ok(stage);
+  const provider = stage.providers.find((row) => row.provider === "claude");
+  assert.equal(provider?.quality, "ready");
+});
+
 test("a conflicting historical counter explains the refusal without exposing a label", () => {
   const at = start + minute;
   const bad = route(at, [0, 0, 0, 0, 0, 0]);

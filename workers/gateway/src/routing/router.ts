@@ -164,6 +164,7 @@ export const inventoryValid = (
       (completeMeter(r) &&
         r.windows.every(
           (w) =>
+            w.resetAt !== null &&
             w.resetAt > now &&
             w.observedAt <= now &&
             w.observedAt >= now - maxAgeMs

@@ -5,6 +5,7 @@ import type { RouteReading, WindowReading } from "./readings.ts";
 
 export type ObservedWindow = WindowReading &
   Window & {
+    readonly resetAt: number;
     readonly reserved: number;
     readonly cadence: "fixed" | "calendar_day" | "calendar_month";
   };

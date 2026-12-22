@@ -9,6 +9,7 @@ import {
   providersOf,
   includesProvider,
 } from "./capture-format.ts";
+import { trackFirstReset } from "./claude-first-reset.ts";
 import { deltaHistory } from "./delta-history.ts";
 import type { WindowDelta } from "./delta-history.ts";
 import { recordPeak, withWeeklyRate, weightedTotal } from "./projection.ts";
@@ -593,6 +594,7 @@ const windowsInReading = (reading: Reading, provider: string) => {
 // Keep the last observation of each kind, including retired counters.
 // Only adjacent captures need complete maps for the debit calculation.
 const windowFacts = () => ({
+  continuous: trackFirstReset(),
   observed: new Map<string, WindowSample>(),
   weekly: new Map<string, WindowSample>(),
   models: new Map<string, Set<string>>(),
@@ -620,6 +622,13 @@ const collectWindows = (
     if (replaced) {
       continue;
     }
+    if (
+      provider === "claude" &&
+      sample.kind === "quota" &&
+      !facts.continuous(key, sample)
+    ) {
+      ambiguous?.add(reading.at);
+    }
     facts.observed.set(key, sample);
     if (
       sample.kind === "quota" &&
@@ -638,6 +647,36 @@ interface TransitionUsage {
   readonly ambiguous: boolean;
 }
 
+// A Claude balance may precede its first reset. Only a previously
+// reported boundary can establish a refill when the next clock is absent.
+const fixedQuotaPair = (previous: WindowSample, current: WindowSample) =>
+  current.provider === "claude" &&
+  current.kind === "quota" &&
+  previous.cadence === "fixed" &&
+  current.cadence === "fixed" &&
+  previous.periodMs !== null &&
+  previous.periodMs === current.periodMs &&
+  previous.limit !== null &&
+  previous.limit === current.limit &&
+  previous.observedAt <= current.observedAt;
+
+const startsReportingReset = (previous: WindowSample, current: WindowSample) =>
+  previous.resetAt === null &&
+  current.resetAt !== null &&
+  current.resetAt > current.observedAt &&
+  current.periodMs !== null &&
+  current.resetAt - current.observedAt <= current.periodMs &&
+  (previous.remaining === previous.limit ||
+    current.resetAt - current.periodMs <= previous.observedAt) &&
+  fixedQuotaPair(previous, current);
+
+const expiredIntoIdle = (previous: WindowSample, current: WindowSample) =>
+  previous.resetAt !== null &&
+  current.resetAt === null &&
+  previous.resetAt <= current.observedAt &&
+  current.remaining === current.limit &&
+  fixedQuotaPair(previous, current);
+
 const transitionUsage = (
   provider: string,
   key: string,
@@ -655,12 +694,17 @@ const transitionUsage = (
   let from = beforeAt;
   let used = 0;
   let ambiguous = false;
-  if (previous.resetAt === current.resetAt) {
+  if (
+    previous.resetAt === current.resetAt ||
+    startsReportingReset(previous, current)
+  ) {
     if (current.remaining <= previous.remaining) {
       used = previous.remaining - current.remaining;
     } else {
       ambiguous = true;
     }
+  } else if (expiredIntoIdle(previous, current)) {
+    return { delta: null, ambiguous: false };
   } else if (
     previous.resetAt !== null &&
     current.resetAt !== null &&
@@ -796,7 +840,7 @@ const refillAt = (
     if (m.kind !== "quota" || !prior) {
       continue;
     }
-    if (prior.resetAt === m.resetAt) {
+    if (prior.resetAt === m.resetAt || startsReportingReset(prior, m)) {
       continuing = true;
     } else if (prior.resetAt !== null) {
       cut ??= prior.resetAt;

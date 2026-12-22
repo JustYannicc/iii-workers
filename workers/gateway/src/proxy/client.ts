@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 
 import { Data, Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
+import { validUndatedLimits } from "pool-routing/claude-windows";
 
 import { rememberUsageCheck, usageHeader } from "./usage-shape.ts";
 
@@ -66,11 +67,11 @@ const routes = Schema.Array(
         periodMs: Schema.Int,
         timeZone: Schema.optionalKey(Schema.String),
         remaining: Schema.Int,
-        resetAt: Schema.Int,
+        resetAt: Schema.NullOr(Schema.Int),
         shared: Schema.Boolean,
       })
     ),
-  })
+  }).check(Schema.makeFilter(validUndatedLimits))
 );
 
 const snapshot = Schema.Struct({

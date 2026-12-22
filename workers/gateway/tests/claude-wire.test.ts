@@ -10,6 +10,7 @@ import { Redacted } from "effect";
 import { test } from "vitest";
 
 import { proxyClient } from "../src/proxy/client.ts";
+import { route, sonnet } from "./claude-routes.ts";
 
 test("only a bounded preflight fingerprint reaches the private socket", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "quota-"));
@@ -82,6 +83,56 @@ test("only a bounded preflight fingerprint reaches the private socket", async ()
       )
     );
     assert.equal(calls.length, 2);
+  } finally {
+    proxy.closeAllConnections();
+    proxy.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("inventory and snapshots require an explicit null on complete Claude counters", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "quota-"));
+  const socket = path.join(home, "proxy");
+  const slot = route(sonnet, "one", []);
+  const windows = slot.windows.map((w) => ({ ...w, resetAt: null }));
+  const valid = { ...slot, windows };
+  const invalid = [
+    { ...valid, provider: "codex" },
+    { ...valid, windows: windows.slice(1) },
+    ...[undefined, "", false].map((resetAt) => ({
+      ...valid,
+      windows: windows.map((w) => ({ ...w, resetAt })),
+    })),
+  ];
+  const inventory = [valid, ...invalid];
+  const snapshots = [...inventory];
+  const proxy = createServer((req, res) => {
+    req.resume();
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify(
+        req.url === "/snapshot"
+          ? { inventory: [snapshots.shift()], capabilities: [] }
+          : [inventory.shift()]
+      )
+    );
+  });
+  try {
+    proxy.listen(socket);
+    await once(proxy, "listening");
+    const client = proxyClient(socket, randomBytes(32).toString("hex"));
+    assert.deepEqual(await client.inventory(), [valid]);
+    const read = async () =>
+      await client.snapshot(AbortSignal.timeout(5000), 65_536);
+    const snapshot = await read();
+    assert.deepEqual(snapshot.inventory, [valid]);
+    await Promise.all(
+      invalid.flatMap(() => [
+        assert.rejects(client.inventory()),
+        assert.rejects(read()),
+      ])
+    );
+    assert.equal(inventory.length + snapshots.length, 0);
   } finally {
     proxy.closeAllConnections();
     proxy.close();

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { select, validWindowReading } from "pool-routing";
+import { select, validWindowReadings } from "pool-routing";
 import type { Route, Selection, Snapshot } from "pool-routing";
 
 import { accountLimit, constrained } from "./account-limit.ts";
@@ -76,7 +76,9 @@ const delay = (routes: readonly Route[], view: Snapshot, now: number) => {
     ) {
       return 1000;
     }
-    return Math.min(...r.windows.map((w) => w.resetAt - now));
+    return Math.min(
+      ...r.windows.map((w) => (w.resetAt === null ? 1000 : w.resetAt - now))
+    );
   });
   const seconds = Math.ceil(Math.min(...hints) / 1000);
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1;
@@ -178,7 +180,7 @@ export const unavailableReading = (
     !fresh(route.observedAt) ||
     !route.windows.some((w) => w.kind === "quota") ||
     new Set(route.windows.map((w) => w.bucket)).size !== route.windows.length ||
-    route.windows.some((w) => !validWindowReading(w, { now, maxAgeMs })) ||
+    !validWindowReadings(route, { now, maxAgeMs }) ||
     !currentReadings(route, state)
   );
 };
@@ -332,7 +334,9 @@ export const reserve = (
       observedAt: w.observedAt,
       metered,
       unit: w.unit,
-      resetAt: w.resetAt,
+      // The private store requires an integer. Zero means undated here
+      // only. Quota holds reconcile by observation, never by this field.
+      resetAt: w.resetAt ?? 0,
       amount: estimate[w.unit] ?? 0,
     })),
   };
@@ -350,7 +354,10 @@ export const reserve = (
       !c.metered ||
       c.provider !== provider ||
       !route.windows.some(
-        (w) => w.bucket === c.bucket && c.settledAt < w.resetAt - w.periodMs
+        (w) =>
+          w.bucket === c.bucket &&
+          w.resetAt !== null &&
+          c.settledAt < w.resetAt - w.periodMs
       )
   );
   return {

@@ -64,7 +64,7 @@ const worse = (a: Candidate, b: Candidate) =>
   severity[a] >= severity[b] ? a : b;
 
 const idle = (w: WindowReading, end: number) =>
-  w.cadence === "fixed" && (w.resetAt === null || w.resetAt <= end);
+  w.cadence === "fixed" && w.resetAt !== null && w.resetAt <= end;
 
 const activePressure = (
   limit: number,
@@ -105,13 +105,21 @@ const pressure = (
   adverse: boolean,
   calendar: Calendar
 ): Candidate | undefined => {
-  const { limit, remaining, resetAt, observedAt } = w;
+  const { cadence, limit, remaining, resetAt, observedAt } = w;
   if (
     !fresh(observedAt, at, end) ||
     remaining < 0 ||
     (limit !== null && (limit <= 0 || remaining > limit))
   ) {
     return;
+  }
+  // A missing fixed reset confirms the reported balance, but gives no
+  // future refill time.
+  if (cadence === "fixed" && resetAt === null) {
+    if (limit === null || !Number.isSafeInteger(remaining)) {
+      return;
+    }
+    return remaining === 0 ? "exhausted" : "ok";
   }
   // Idle fixed windows need a fresh capability check but no live balance.
   if (idle(w, end)) {

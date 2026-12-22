@@ -4,6 +4,7 @@ import { Clock, Effect, Logger, References } from "effect";
 import type { Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Generation } from "iii-effect-adapters/generation";
+import { validUndatedLimits } from "pool-routing/claude-windows";
 import { keepsBalances } from "watch/collector";
 
 import type { Capability, Route } from "../proxy/client.ts";
@@ -84,10 +85,12 @@ const balanceCurrent = (
   const fresh = (observed: number) =>
     observed > 0 && observed <= at && through - observed <= maxAgeMs;
   return (
+    validUndatedLimits(route) &&
     fresh(route.observedAt) &&
     route.windows.every(
       (window) =>
-        fresh(window.observedAt) && (!requireOpen || window.resetAt > through)
+        fresh(window.observedAt) &&
+        (!requireOpen || window.resetAt === null || window.resetAt > through)
     )
   );
 };

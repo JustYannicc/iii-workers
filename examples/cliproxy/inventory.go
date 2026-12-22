@@ -78,6 +78,23 @@ type window struct {
 	PeriodMs   int64  `json:"periodMs"`
 	Shared     bool   `json:"shared"`
 }
+
+// ResetAt uses zero internally for a provider window with no published reset.
+// Keep that distinction visible to callers without putting a synthetic time
+// on the wire.
+func (w window) MarshalJSON() ([]byte, error) {
+	type plainWindow window
+	type encodedWindow struct {
+		plainWindow
+		ResetAt *int64 `json:"resetAt"`
+	}
+	var reset *int64
+	if w.ResetAt != 0 {
+		reset = &w.ResetAt
+	}
+	return json.Marshal(encodedWindow{plainWindow: plainWindow(w), ResetAt: reset})
+}
+
 type reading struct {
 	blocked usageBlocks
 	version string
@@ -235,7 +252,7 @@ func (r reading) fresh(now int64) bool {
 		return false
 	}
 	for _, w := range r.Windows {
-		if w.ResetAt <= now || w.Remaining < 0 {
+		if w.ResetAt != 0 && w.ResetAt <= now || w.Remaining < 0 {
 			return false
 		}
 	}
@@ -258,7 +275,7 @@ func (c *readingClock) time() time.Time {
 func (a *slot) admissionReading(at time.Time) reading {
 	r := a.reading
 	api, local := a.meter.(*geminiAPI)
-	if !local || !slices.ContainsFunc(r.Windows, func(w window) bool { return w.ResetAt <= at.UnixMilli() }) {
+	if !local || !slices.ContainsFunc(r.Windows, func(w window) bool { return w.ResetAt != 0 && w.ResetAt <= at.UnixMilli() }) {
 		return r
 	}
 	// Never replace a missing, depleted or otherwise different set of limits.
@@ -364,6 +381,15 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 			continue
 		}
 		r.Windows = slices.Clone(r.Windows)
+		knownResets := make(map[string]int64, len(r.Windows))
+		if !includeKnownResets(knownResets, r.Windows) {
+			r.Healthy = false
+			r.Windows = []window{}
+			continue
+		}
+		mergedAt := r.ObservedAt
+		hasUndated := slices.ContainsFunc(r.Windows, func(w window) bool { return w.ResetAt == 0 })
+		mixedReset := false
 		for _, other := range original {
 			if other.retired || other.Provider != a.Provider || p.slots[other.Account].Bucket != a.Bucket {
 				continue
@@ -375,15 +401,27 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 				r.Healthy = false
 				break
 			}
+			if !includeKnownResets(knownResets, other.Windows) {
+				r.Healthy = false
+				break
+			}
+			mergedAt = min(mergedAt, other.ObservedAt)
 			for j, w := range other.Windows {
 				own := &r.Windows[j]
 				if !sameWindow(*own, w) {
 					r.Healthy = false
 					break
 				}
+				if (own.ResetAt == 0) != (w.ResetAt == 0) {
+					mixedReset = true
+				}
 				own.Remaining = min(own.Remaining, w.Remaining)
 				own.ObservedAt = min(own.ObservedAt, w.ObservedAt)
+				own.ResetAt = conservativeReset(own.ResetAt, w.ResetAt)
 			}
+		}
+		if hasUndated || mixedReset {
+			r.ObservedAt = mergedAt
 		}
 		if !r.Healthy {
 			r.Windows = []window{}
@@ -459,8 +497,7 @@ func (p *pool) describe(rows []route, now int64) []capability {
 	return caps
 }
 
-// Every inventory row passes here. The gateway decodes windows as a list and
-// refuses the whole inventory over a null, so a row never carries one.
+// Every inventory row passes here before it reaches the gateway.
 func (a *slot) project(m model, r reading, at time.Time) route {
 	row := route{model: m, reading: r, Inactive: a.Inactive, Provider: a.Provider, Account: a.Account, Billing: "quota", MaxStreams: a.MaxStreams}
 	if a.meter != nil {

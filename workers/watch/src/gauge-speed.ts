@@ -2,6 +2,7 @@ import { DateTime, Option } from "effect";
 import { unusualSpeed, usageRate } from "health-contract/quota-speed";
 import type { QuotaPoint } from "health-contract/quota-speed";
 
+import { trackFirstReset } from "./claude-first-reset.ts";
 import { limit, session, week } from "./claude-inventory.ts";
 import { consistentAccount } from "./claude-weeks.ts";
 import type { EnrollmentTimeline } from "./history.ts";
@@ -102,8 +103,9 @@ const counters = (row: Reading, provider: string, period: number) => {
       w.unit !== "basis_points" ||
       w.limit !== limit ||
       w.cadence !== "fixed" ||
-      w.resetAt === null ||
-      w.resetAt > w.observedAt + period ||
+      (w.resetAt === null
+        ? provider !== "claude"
+        : w.resetAt > w.observedAt + period) ||
       values.has(w.bucket)
     ) {
       return;
@@ -123,6 +125,7 @@ const rate = (
   recent: boolean
 ) => {
   const points: QuotaPoint[] = [];
+  const continuous = trackFirstReset();
   let prior: Meters | undefined;
   for (const row of span.rows) {
     const values = counters(row, provider, period);
@@ -135,8 +138,9 @@ const rate = (
       const before = prior?.get(key);
       if (
         !expected.has(key) ||
+        !continuous(key, w) ||
         (before &&
-          (w.resetAt !== before.resetAt ||
+          ((before.resetAt !== null && w.resetAt !== before.resetAt) ||
             w.remaining > before.remaining ||
             w.observedAt - before.observedAt < minute / 2 ||
             w.observedAt - before.observedAt >= 1.5 * minute))

@@ -21,7 +21,11 @@ const readingDeadline = (r: Route, maxAgeMs: number, now: number) => {
   // The sidecar also refuses a quota observation older than one minute.
   let deadline = r.observedAt + Math.min(maxAgeMs, 60_000);
   for (const w of r.windows) {
-    deadline = Math.min(deadline, w.observedAt + maxAgeMs, w.resetAt);
+    deadline = Math.min(
+      deadline,
+      w.observedAt + maxAgeMs,
+      w.resetAt ?? deadline
+    );
   }
   return deadline;
 };

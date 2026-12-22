@@ -63,6 +63,12 @@ func TestClaudeFallbackWire(t *testing.T) {
 	if !a.fallbackMatches(r, at, model, proof) {
 		t.Fatal("matching preflight refused")
 	}
+	undated := r
+	undated.Windows, _ = a.windows([]byte(strings.ReplaceAll(body, fmt.Sprintf("%q", reset), "null")), at)
+	const noClock = "d7c59abdb2afccd76faebc2f251176470f37d69078195bee9568fa34954b6ff3"
+	if !a.fallbackMatches(undated, at, model, noClock) || a.fallbackMatches(undated, at, model, proof) || a.fallbackMatches(r, at, model, noClock) {
+		t.Fatal("preflight did not bind the presence of a reset")
+	}
 	for _, value := range []string{"", proof[1:], proof + "a", strings.Repeat(proof, 128)} {
 		if a.fallbackMatches(r, at, model, value) {
 			t.Fatal("invalid preflight accepted")

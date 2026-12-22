@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const infiniteQuotaExpiry int64 = 1<<63 - 1
+
 // Every completed subscription read publishes here, before anything decides
 // whether to display it. An unshared subscription is a group of one. Readers
 // take one immutable view of the bucket, even during a slow vault read or drain.
@@ -169,8 +171,18 @@ func (m *quotaMember) veto(order uint64, r reading) {
 	now := time.Now().UnixMilli()
 	active := []quotaSample{{published: m.begin(), exhaustion: zero, veto: true}}
 	for _, old := range next.active {
-		// An idle slot makes a scheduled read every minute. Keep no history.
-		if !old.veto || old.until > now {
+		if !old.veto {
+			active = append(active, old)
+			continue
+		}
+		if old.commonUntil == infiniteQuotaExpiry {
+			// A fresh perpetual common zero replaces the previous one. Keep
+			// an older zero beside a transient veto until an active read clears it.
+			if zero.commonUntil != infiniteQuotaExpiry {
+				active = append(active, old)
+			}
+		} else if old.until > now {
+			// Preserve ordinary finite vetoes only for their existing lifetime.
 			active = append(active, old)
 		}
 	}
@@ -182,7 +194,11 @@ func bounds(r reading) exhaustion {
 	var until int64
 	for _, w := range r.Windows {
 		if w.Remaining <= 0 {
-			until = max(until, min(w.ResetAt, r.ObservedAt+quotaAgeMs+1))
+			if w.ResetAt == 0 {
+				until = infiniteQuotaExpiry
+			} else {
+				until = max(until, min(w.ResetAt, r.ObservedAt+quotaAgeMs+1))
+			}
 		}
 	}
 	zero := exhaustion{at: r.ObservedAt, until: until, commonUntil: until, blocked: r.blocked}
@@ -200,10 +216,20 @@ func (z exhaustion) denies(now int64, model string) bool {
 func unexpired(bounds []exhaustion) []exhaustion {
 	now := time.Now().UnixMilli()
 	var kept []exhaustion
+	var latest exhaustion
 	for _, b := range bounds {
-		if b.until > now {
+		if b.commonUntil == infiniteQuotaExpiry {
+			// Departed members veto only older readings. The newest
+			// undated common zero covers every earlier one.
+			if b.at >= latest.at {
+				latest = b
+			}
+		} else if b.until > now {
 			kept = append(kept, b)
 		}
+	}
+	if latest.commonUntil != 0 {
+		kept = append(kept, latest)
 	}
 	return kept
 }
@@ -250,6 +276,10 @@ func (a *slot) checkQuota(model string) error {
 // credentials of a shared subscription have to agree. On a single one, a
 // reset that moved between two of its own readings is no worse evidence.
 func (v quotaView) allows(selected reading, now int64, model string) bool {
+	knownResets := make(map[string]int64)
+	if !includeKnownResets(knownResets, selected.Windows) {
+		return false
+	}
 	for _, peer := range v {
 		for _, zero := range peer.departed {
 			if selected.ObservedAt <= zero.at && zero.denies(now, model) {
@@ -257,14 +287,17 @@ func (v quotaView) allows(selected reading, now int64, model string) bool {
 			}
 		}
 		for _, sample := range peer.active {
-			if now < sample.at || now-sample.at > quotaAgeMs {
+			if now < sample.at || now-sample.at > quotaAgeMs && sample.until != infiniteQuotaExpiry && sample.commonUntil != infiniteQuotaExpiry {
 				continue
 			}
 			if sample.denies(now, model) {
 				return false
 			}
-			if len(v) == 1 || sample.veto || slices.ContainsFunc(sample.windows, func(w window) bool { return w.ResetAt <= now }) {
+			if len(v) == 1 || sample.veto || slices.ContainsFunc(sample.windows, func(w window) bool { return w.ResetAt != 0 && w.ResetAt <= now }) {
 				continue
+			}
+			if !includeKnownResets(knownResets, sample.windows) {
+				return false
 			}
 			if !slices.EqualFunc(selected.Windows, sample.windows, sameWindow) {
 				return false
@@ -274,9 +307,32 @@ func (v quotaView) allows(selected reading, now int64, model string) bool {
 	return true
 }
 
+// Null means unknown. Known reset times must still agree across every active
+// reading, even when an intervening member had no clock.
+func includeKnownResets(known map[string]int64, windows []window) bool {
+	for _, w := range windows {
+		if w.ResetAt == 0 {
+			continue
+		}
+		if at := known[w.Bucket]; at != 0 && at != w.ResetAt {
+			return false
+		}
+		known[w.Bucket] = w.ResetAt
+	}
+	return true
+}
+
 func sameWindow(a, b window) bool {
-	return a.Bucket == b.Bucket && a.Cadence == b.Cadence && a.PeriodMs == b.PeriodMs && a.ResetAt == b.ResetAt &&
+	return a.Bucket == b.Bucket && a.Cadence == b.Cadence && a.PeriodMs == b.PeriodMs && (a.ResetAt == 0 || b.ResetAt == 0 || a.ResetAt == b.ResetAt) &&
 		a.Kind == b.Kind && a.Unit == b.Unit && a.Shared == b.Shared && a.Limit == b.Limit && a.TimeZone == b.TimeZone
+}
+
+// A shared reading with no reset time cannot inherit another member's clock.
+func conservativeReset(a, b int64) int64 {
+	if a == 0 || b == 0 {
+		return 0
+	}
+	return min(a, b)
 }
 
 // Set on a refusal made before any provider byte, because this process's own
@@ -293,7 +349,9 @@ func (quotaRefusal) Error() string { return "quota refused" }
 func (r reading) refusal(now int64) quotaRefusal {
 	until := r.ObservedAt + reuseMs
 	for _, w := range r.Windows {
-		until = min(until, w.ResetAt)
+		if w.ResetAt != 0 {
+			until = min(until, w.ResetAt)
+		}
 	}
 	return quotaRefusal{max(1, (until-now+999)/1000)}
 }
