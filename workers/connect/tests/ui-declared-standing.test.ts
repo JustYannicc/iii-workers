@@ -1444,6 +1444,11 @@ test("a service that is off is turned on before it is allowed, never sent to the
     `Mail ${UNSIGNED}`
   );
   assert.equal(switching("key", { Mail: HELD }, ["files"]), undefined);
+  // Its own, with the service off since, goes at once though nothing else can move.
+  assert.equal(
+    switching("sign_in", { Mail: { ...HELD, kept_for: "work" } }, ["files"]),
+    `Mail ${AT_ONCE}. It isn't turned on for this account.`
+  );
   // A name connect may not read takes nothing once it is on, so it is not said to be turned on.
   const stuck = drawn(
     "sign_in",

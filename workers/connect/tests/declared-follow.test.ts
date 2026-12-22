@@ -939,6 +939,11 @@ test("the list says whose a copy is by the account, whatever it is called now", 
       Effect.gen(function* renamed() {
         yield* setup;
         assert.equal((yield* rowOf)?.kept_for, "work");
+        // One that waits for its person writes nothing, so its copy keeps the name it had.
+        yield* updateAccount(
+          yield* findAccount("slack", "work"),
+          (account) => ({ ...account, status: "needs_sign_in" as const })
+        );
         yield* renameAccountLive.handler({
           account: "work",
           service: "slack",
