@@ -77,7 +77,12 @@ const Limit = ({
   );
 };
 
-const AgentSetup = ({ shown }: { shown: Partial<Shown> }) => {
+/** A connect answer, of which only this is read here; an older connect leaves either out. */
+interface Setup extends Partial<Pick<Shown, "create" | "endpoint">> {
+  readonly clients: unknown;
+}
+
+const AgentSetup = ({ shown }: { shown: Setup }) => {
   const { create, endpoint } = shown;
   if (!endpoint || endpoint.state === "not_configured") {
     return <p className="text-sm">{addressLine(endpoint)}</p>;
