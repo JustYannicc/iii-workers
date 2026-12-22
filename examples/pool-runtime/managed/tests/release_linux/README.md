@@ -81,7 +81,7 @@ Pause the disposable database for 11 seconds and separately interrupt the Gatewa
 
 After each of exits 81 and 82, check the old IDs and socket volumes are gone and a new Gateway serves. Record writer exit to writer readiness separately from readiness to the first successful turn. Exercise TERM at each startup phase and during service, including with a stopped Gateway process. Require 502 and `x-should-retry: false` on both a silent request and an upgrade pending its 101. Repeat with a tools panel read held at its database query. Report each client outcome and the time from supervisor TERM until Gateway exits. A reset, timeout, forced kill or exit at five seconds or later fails the rehearsal. Roll back to six services, then refuse removal of the exact Gateway ID during a writer failure. The host must block with its original project and no new launch. Discard the runner.
 
-### Check capacity after four complete weeks
+### Check capacity after four complete UTC weeks
 
 Run these commands on **separate fresh hosted ARM64 runners** with the same release pair. The first exercises supervision and shutdown. The second exercises the figures, one automatic writer replacement and a missing quarter. Allow 45 minutes per runner.
 
