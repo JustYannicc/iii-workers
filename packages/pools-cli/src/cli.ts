@@ -184,7 +184,19 @@ const toolCounters = async (rt: Terminal, target: string | undefined) => {
   const identity = await current(rt);
   // Acquire before draining. A failed grant request leaves counts pending.
   // A submitted batch and its grant are never reused, even after a lost reply.
-  const { key: grant } = await issue(rt, identity, "tools");
+  let grant: string;
+  try {
+    const issued = await issue(rt, identity, "tools");
+    grant = issued.key;
+  } catch (error) {
+    const reason =
+      error instanceof NoticeError
+        ? error.message
+        : "The tools grant may have succeeded. Check the audit log before retrying.";
+    throw new NoticeError(
+      `${reason} This command did not drain local counters.`
+    );
+  }
   const result = await upload(identity.origin, grant, rt.home);
   if (result === "unavailable") {
     throw new NoticeError(
