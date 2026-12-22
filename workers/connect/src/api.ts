@@ -1493,7 +1493,10 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       destination,
       service.identity?.from === "id_token" ? "confirmation" : "identity-check",
       onRateLimit
-    ).pipe(Effect.option);
+    ).pipe(
+      // Swallowed on purpose: a failed identity check cannot confirm a refusal. The caller still gets the original response.
+      Effect.option
+    );
     const confirmed = Option.isSome(check) && check.value.status === 401;
     return {
       keyRefused: keyRefused && confirmed,
