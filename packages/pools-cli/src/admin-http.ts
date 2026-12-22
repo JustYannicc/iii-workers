@@ -114,17 +114,35 @@ const conflict = (route: Route) => {
   return new NoticeError("Administrator request failed (HTTP 409).");
 };
 
-// Only these refusals precede the hold. A 503 can also follow a lost result.
-const disconnectRefusals = new Map([
+const commonRefusals = [
   [400, "invalid_request"],
   [401, "access_denied"],
   [403, "access_denied"],
-  [409, "blocked"],
   [413, "request_too_large"],
   [429, "rate_limited"],
-]);
+] as const;
 
-const disconnectReply = async (response: Response, limit: number) => {
+const writeRefusals = {
+  // Only these refusals precede the hold. A 503 can also follow a lost result.
+  disconnect: [...commonRefusals, [409, "blocked"]],
+  set: [
+    ...commonRefusals,
+    [400, "model_unavailable"],
+    [409, "conflict"],
+    [503, "managed_unavailable"],
+  ],
+  revoke: [
+    ...commonRefusals,
+    [404, "key_missing"],
+    [503, "managed_unavailable"],
+  ],
+} as const;
+
+const managedBytes = async (
+  route: Route,
+  response: Response,
+  limit: number
+) => {
   const bytes = await boundedBytes(response, limit).catch(() => null);
   const length = response.headers.get("content-length");
   if (
@@ -133,33 +151,22 @@ const disconnectReply = async (response: Response, limit: number) => {
       "application/json" ||
     (length !== null && length !== String(bytes.length))
   ) {
-    throw unconfirmed("disconnect");
+    throw unconfirmed(route);
   }
-  if (response.status === 200) {
-    for (const state of ["disconnected", "disconnecting"]) {
-      if (bytes.equals(Buffer.from(JSON.stringify({ state })))) {
-        return { state };
-      }
-    }
-  }
-  const error = disconnectRefusals.get(response.status);
-  if (
-    error === undefined ||
-    !bytes.equals(Buffer.from(JSON.stringify({ error })))
-  ) {
-    throw unconfirmed("disconnect");
-  }
-  const reason =
-    error === "blocked"
-      ? "Disconnect blocked. Check pools admin status <account> --url <same-origin> and any open grant."
-      : `Disconnect refused (HTTP ${response.status}).`;
-  throw new NoticeError(`${reason} No change was made by this attempt.`);
+  return bytes;
 };
 
 const failure = (route: Route, status: number, body: Schema.Json) => {
   const code = Schema.is(Schema.Struct({ error: Schema.String }))(body)
     ? body.error
     : undefined;
+  if (route === "disconnect") {
+    const reason =
+      code === "blocked"
+        ? "Disconnect blocked. Check pools admin status <account> --url <same-origin> and any open grant."
+        : `Disconnect refused (HTTP ${status}).`;
+    return new NoticeError(`${reason} No change was made by this attempt.`);
+  }
   if (status === 400) {
     return badRequest(route, code);
   }
@@ -191,6 +198,37 @@ const failure = (route: Route, status: number, body: Schema.Json) => {
   return new NoticeError(`Administrator request failed (HTTP ${status}).`);
 };
 
+const confirmedWrite = (
+  route: keyof typeof writeRefusals,
+  bytes: Buffer,
+  input: Schema.Json
+): Schema.Json => {
+  if (route === "disconnect") {
+    for (const state of ["disconnected", "disconnecting"]) {
+      if (bytes.equals(Buffer.from(JSON.stringify({ state })))) {
+        return { state };
+      }
+    }
+  }
+  if (route === "revoke" && bytes.equals(Buffer.from('{"revoked":true}'))) {
+    return { revoked: true };
+  }
+  if (
+    route === "set" &&
+    Schema.is(Schema.Struct({ revision: Schema.Int }))(input)
+  ) {
+    for (const revision of [input.revision, input.revision + 1]) {
+      if (
+        Number.isSafeInteger(revision) &&
+        bytes.equals(Buffer.from(JSON.stringify({ revision })))
+      ) {
+        return { revision };
+      }
+    }
+  }
+  throw unconfirmed(route);
+};
+
 export const adminPost = async (
   rt: Runtime,
   origin: string,
@@ -213,8 +251,19 @@ export const adminPost = async (
     throw unconfirmed(route);
   });
   const limit = route === "policy" ? 65_536 : 16_384;
-  if (route === "disconnect") {
-    return await disconnectReply(response, limit);
+  if (route === "disconnect" || route === "set" || route === "revoke") {
+    const bytes = await managedBytes(route, response, limit);
+    if (response.status === 200) {
+      return confirmedWrite(route, bytes, body);
+    }
+    const refusal = writeRefusals[route].find(
+      ([status, error]) =>
+        status === response.status &&
+        bytes.equals(Buffer.from(JSON.stringify({ error })))
+    );
+    throw refusal
+      ? failure(route, response.status, { error: refusal[1] })
+      : unconfirmed(route);
   }
   if (response.status !== 200) {
     const data = await bounded(response, limit).catch(() => null);

@@ -59,6 +59,25 @@ const principal = {
   entitlements: [],
 };
 
+it("preserves every byte of an Access refusal for the managed relay", async () => {
+  const body = '\uFEFF{"error":"unavailable"}';
+  const listener = await endpoint(503, body);
+  try {
+    const response = await listener.client.exchange(
+      "/access/v1/logout",
+      Buffer.from("{}"),
+      secret(),
+      AbortSignal.timeout(5000)
+    );
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(
+      Buffer.from(body)
+    );
+    expect(listener.requests()).toBe(1);
+  } finally {
+    listener.close();
+  }
+});
+
 it.each([
   [401, "access_denied", "denied"],
   [403, "access_denied", "forbidden"],
