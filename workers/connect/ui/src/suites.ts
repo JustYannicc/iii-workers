@@ -53,6 +53,8 @@ export type ProviderReview = NonNullable<ClientEntry["first_sign_ins"]>[number];
  */
 export interface Action {
   readonly first?: ProviderReview;
+  /** Consume the picker choice only once its sign-in opens. */
+  readonly onClientUsed?: () => void;
   readonly origin?: string;
   readonly appAccount?: string;
   readonly kind: "sign-in";

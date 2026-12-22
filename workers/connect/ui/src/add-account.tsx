@@ -49,7 +49,11 @@ export const NameAnother = ({
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(first ? "main" : "");
   const [site, setSite] = useState("");
-  const choice = useClientChoice(suite, open ? site : "");
+  const choice = useClientChoice(suite, site);
+  const close = () => {
+    choice.handleChange(undefined);
+    setOpen(false);
+  };
   const [region, setRegion] = useState("");
   const [problem, setProblem] = useState<{
     field: "name" | "site" | "region";
@@ -126,18 +130,16 @@ export const NameAnother = ({
                 Use a private tab
               </Button>
             )}
-            <Button
-              onClick={() => {
-                setOpen(false);
-              }}
-              type="button"
-              variant="outline"
-            >
+            <Button onClick={close} type="button" variant="outline">
               Cancel
             </Button>
           </>
         }
-        onOpenChange={setOpen}
+        onOpenChange={(next) => {
+          if (!next) {
+            close();
+          }
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           const nameProblem = whyNotName(suite, account);

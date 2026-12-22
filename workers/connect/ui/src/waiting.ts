@@ -8,6 +8,10 @@ import type { Action } from "./suites.ts";
 
 export interface Waiting {
   readonly attempt?: string;
+  readonly registration?: {
+    readonly client: string;
+    readonly callback: string;
+  };
   /** A check started before Reconnect can still announce the old account's status. */
   readonly webReconnect?: true;
   readonly retry?: Action;
@@ -35,17 +39,22 @@ export const stopWaiting = (
   suite: string
 ): readonly Waiting[] => waiting.filter((each) => each.suite !== suite);
 
+const registrationFields = (registration: Waiting["registration"]) =>
+  registration === undefined ? {} : { registration };
+
 /** The account a wait is for, now that connect has made the link. */
 export const nameWaiting = (
   waiting: readonly Waiting[],
   suite: string,
   account: string,
-  attempt: string
+  attempt: string,
+  registration?: Waiting["registration"]
 ): readonly Waiting[] =>
   waiting.map((each) =>
     each.suite === suite
       ? {
           ...each,
+          ...registrationFields(registration),
           account: each.account ?? account,
           attempt,
         }
@@ -112,6 +121,7 @@ export type WaitAction =
   | { readonly type: "start"; readonly entry: Waiting }
   | {
       readonly type: "name";
+      readonly registration?: Waiting["registration"];
       readonly attempt: string;
       readonly suite: string;
       readonly account: string;
@@ -175,7 +185,8 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
           state.waiting,
           action.suite,
           action.account,
-          action.attempt
+          action.attempt,
+          action.registration
         ),
       };
     }

@@ -30,9 +30,13 @@ const address = "https://now.example.com:8443";
 export const current = `${address}/connect/callback`;
 const next = "https://later.example.com";
 export const target = `${next}/connect/callback`;
-export const draw = async (service: Service, more: Service[] = []) => {
+export const draw = async (
+  service: Service,
+  more: Service[] = [],
+  planned = next
+) => {
   const { run, close } = open(
-    makeWorld({ public_address: address, next_public_url: next })
+    makeWorld({ public_address: address, next_public_url: planned })
   );
   onTestFinished(close);
   const start = await run(

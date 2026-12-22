@@ -593,18 +593,17 @@ export const AccountsPage = ({
       // opened here, in the click; a web account's sign-in opens iii's Browser panel and no tab.
       const here = goesHere(readiness, suite, action, way);
       const inBrowser = inBrowserOf(way);
+      if (suite.providerTab === true) {
+        given.confirm = confirm;
+      }
       if (here && inBrowser !== undefined) {
         given.inBrowser = inBrowser;
       } else if (suite.providerTab === true) {
         // The confirmation click opens the provider tab. A refusal opens nothing.
-        given.browser =
-          action.first === undefined
-            ? {
-                host: window.location.hostname,
-                open: () => window.open("", "_blank"),
-              }
-            : ui.openTab();
-        given.confirm = confirm;
+        given.browser = {
+          host: window.location.hostname,
+          open: () => window.open("", "_blank"),
+        };
       } else if (webSignInOf(suite, action) === undefined) {
         given.browser = ui.openTab();
       }

@@ -46,7 +46,6 @@ import { deliverAll } from "./deliver.ts";
 import { startDeviceSignIn } from "./device-route.ts";
 import { fromSaid } from "./failures.ts";
 import { link } from "./keys.ts";
-import { redirects } from "./oauth-client-list.ts";
 import { formOf, postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
@@ -55,7 +54,7 @@ import { ownPlace } from "./place.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
-import { SignIns } from "./sign-in.ts";
+import { refusedRedirect, SignIns } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
 import { findForStart, mayStart } from "./start-service.ts";
 import { findStepService } from "./steps-records.ts";
@@ -798,7 +797,12 @@ export const callbackPageLive = implement(
         // The page waiting for a sign-in in iii's browser hears that it ended, and how, in a word.
         // Said with the tab it was in, so the page ends that attempt's wait and no other.
         if (Option.isSome(ended) && ended.value.tab !== undefined) {
+          const mismatch =
+            refusedRedirect(finished.failure) === undefined
+              ? undefined
+              : { redirect_mismatch: true as const };
           yield* raise(signInEnded, {
+            ...mismatch,
             account: ended.value.account,
             tab: ended.value.tab,
             outcome:
@@ -812,21 +816,12 @@ export const callbackPageLive = implement(
             Effect.ignore
           );
         }
-        // Only the page adds the public callback. A failure's phrase never carries an address.
-        const { reason, said } = finished.failure;
-        if (said?.id !== "sign-in.redirect-mismatch") {
-          return pages.failedPage(400, reason);
-        }
-        const addresses = yield* redirects;
-        const target =
-          "next_redirect_uri" in addresses
-            ? addresses.next_redirect_uri
-            : addresses.redirect_uri;
-        const wait =
-          target === addresses.redirect_uri
-            ? "Sign in again after saving."
-            : "Wait until Connect switches to this address and it is reachable before signing in again.";
-        return pages.failedPage(400, `${reason} ${target} ${wait}`);
+        const { reason } = finished.failure;
+        const sent = refusedRedirect(finished.failure);
+        return pages.failedPage(
+          400,
+          sent === undefined ? reason : `${reason} This sign-in sent ${sent}`
+        );
       }
       // The same address again (a reload): it already finished, and nothing is done twice.
       if (finished.success.again === true) {

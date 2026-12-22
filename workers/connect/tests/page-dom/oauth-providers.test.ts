@@ -66,12 +66,13 @@ const type = (form: HTMLFormElement, part: string, text: string) => {
 const checkRegistration = async (form: HTMLElement) => {
   assert.deepEqual(
     [...form.querySelectorAll("dd code")].map((item) => item.textContent),
-    [target]
+    [current, target]
   );
-  assert.ok(!form.textContent.includes(current));
+  await click(form, "Copy the redirect address");
+  assert.equal(await navigator.clipboard.readText(), current);
   await click(form, "Copy the planned redirect address");
   assert.equal(await navigator.clipboard.readText(), target);
-  assert.match(form.textContent, /Wait until the new address/u);
+  assert.match(form.textContent, /Not in use yet/u);
 };
 const add = async (
   container: HTMLElement,
@@ -153,7 +154,7 @@ const choose = async (
 for (const { service, more, site } of providers) {
   test(`${suiteOf(service)} manages named OAuth apps from Connections`, async () => {
     const { container } = await draw(service, more);
-    assert.equal(container.querySelector("code")?.textContent, target);
+    assert.equal(container.querySelector("code")?.textContent, current);
     assert.equal(container.querySelector("details button"), null);
     const from = service.connecting?.app_from;
     assert.ok(from?.how !== undefined && from.url !== undefined);
@@ -275,6 +276,16 @@ test("each site keeps its own default and choices", async () => {
   await choose(container, zendesk.service, "east");
 });
 
+test("without a planned address the sign-in button is available immediately", async () => {
+  const { container } = await draw(planetscale.service, [], "");
+  assert.equal(
+    button(container, `Connect ${planetscale.service.name}`).disabled,
+    false
+  );
+  assert.doesNotMatch(container.textContent, /Not in use yet|After the move/u);
+  assert.equal(container.querySelector("dd code")?.textContent, current);
+});
+
 test("optional app setup leaves automatic registration available after removal", async () => {
   const { container } = await draw(planetscale.service);
   await add(container, "Add client", "Work");
@@ -295,11 +306,14 @@ test("an app added during a move keeps sign-in history separate from registratio
       label.nextElementSibling?.querySelector("code")?.textContent,
     ]);
   assert.deepEqual(addresses(), [
-    ["After the move", target],
     ["Now", current],
+    ["After the move", target],
     ["Sign-in address at setup", current],
   ]);
+  assert.equal(button(container, "Connect Google").disabled, false);
+  assert.match(container.textContent, /Not in use yet/u);
   await act(move);
+  assert.equal(button(container, "Connect Google").disabled, false);
   assert.deepEqual(addresses(), [
     ["Now", target],
     ["Sign-in address at setup", current],

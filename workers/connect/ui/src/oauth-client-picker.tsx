@@ -43,23 +43,33 @@ export const withClientChoice = (
 
 /** Forget a removed client and consume a choice only for this suite's own sign-in. */
 export const useClientChoice = (suite: SuiteRow, site?: string) => {
-  const [selected, setSelected] = useState<string | undefined>();
-  const value = usableClientChoice(suite, selected, site);
-  if (selected !== value) {
+  const [selected, setSelected] = useState<{ ref: string }>();
+  const value = usableClientChoice(suite, selected?.ref, site);
+  if (selected?.ref !== value) {
     setSelected(undefined);
   }
   return {
     value,
-    handleChange: setSelected,
+    handleChange: (ref: string | undefined) => {
+      setSelected(ref === undefined ? undefined : { ref });
+    },
     take: (row: SuiteRow, action: Action) => {
       if (row.id !== suite.id || value === undefined) {
         return action;
       }
-      setSelected(undefined);
-      return withClientChoice(
-        action,
-        usableClientChoice(row, value, action.input.site)
-      );
+      const ref = usableClientChoice(row, value, action.input.site);
+      if (ref === undefined) {
+        return action;
+      }
+      return {
+        ...withClientChoice(action, ref),
+        onClientUsed: () => {
+          // A late start must not consume a newer choice, even of the same client.
+          setSelected((current) =>
+            current === selected ? undefined : current
+          );
+        },
+      };
     },
   };
 };

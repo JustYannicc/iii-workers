@@ -27,6 +27,8 @@ const providerAddress = (
     target.password !== "" ||
     target.hash !== "" ||
     target.pathname.endsWith("/connect/start") ||
+    (review.registration !== null &&
+      target.searchParams.get("client_id") !== review.registration.id) ||
     target.searchParams.get("redirect_uri") !== review.callback ||
     target.searchParams.get("response_type") !== "code" ||
     target.searchParams.get("code_challenge_method") !== "S256" ||
@@ -38,7 +40,7 @@ const providerAddress = (
   return target;
 };
 
-const validateReview = (review: ProviderReview, host: string) => {
+const validateReview = (review: ProviderReview, host: string | undefined) => {
   const callback = signInAddress(review.callback, host);
   if ("why" in callback) {
     throw new SaidHere({ message: callback.why });
@@ -57,15 +59,22 @@ const validateReview = (review: ProviderReview, host: string) => {
   }
 };
 
-/** Confirm on Connections before opening a tab. Cancellation never requests a sign-in URL. */
-export const openProvider = async (
-  action: Action,
-  browser: Opener,
-  confirm: ConfirmProvider,
-  ask: (
+export interface ProviderCheck {
+  pending?: { readonly client: string; readonly callback: string };
+  readonly confirm: ConfirmProvider;
+  readonly registered: Map<string, string>;
+  readonly ask: (
     input: typeof signInTab.input.Type
-  ) => Promise<typeof signInTab.output.Type>
+  ) => Promise<typeof signInTab.output.Type>;
+}
+
+/** Only a client registered by hand needs confirmation. The server resolves defaults and bindings. */
+export const reviewProvider = async (
+  action: Action,
+  provider: ProviderCheck,
+  externalHost?: string
 ) => {
+  const { confirm, registered, ask } = provider;
   const review = action.first ?? (await ask(action.input));
   if (
     !("confirm" in review) ||
@@ -75,8 +84,16 @@ export const openProvider = async (
   ) {
     throw new SaidHere({ message: GENERIC });
   }
-  if (action.first === undefined) {
-    validateReview(review, browser.host);
+  // The Browser panel returns to the engine's own machine. Only an external tab
+  // needs to reach the callback from the console host.
+  validateReview(review, externalHost);
+  const app = review.registration;
+  const key =
+    app === null
+      ? undefined
+      : JSON.stringify([review.address, app.ref, app.id]);
+  const check = key !== undefined && registered.get(key) !== review.callback;
+  if (check || (externalHost !== undefined && action.first === undefined)) {
     const changes = review.moves.map(
       ({ name, from, to }) => `${name} moved from ${from} to ${to}.`
     );
@@ -85,20 +102,43 @@ export const openProvider = async (
       description: [
         `Connect ${review.services.join(", ")} as ${review.account} using ${review.client}.`,
         ...changes,
-      ].join(" "),
-      confirmLabel: "Continue",
+        check
+          ? `Confirm that client ${app?.id} allows this exact redirect URI for sign-in now: ${review.callback}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      confirmLabel: check ? "This URI is allowed" : "Continue",
     });
     if (!accepted) {
       return;
     }
   }
+  if (key !== undefined) {
+    // A provider can reject the URI without ever calling back. Only a completed
+    // attempt can restore this client's confirmation for another sign-in.
+    registered.delete(key);
+    provider.pending = { client: key, callback: review.callback };
+  }
+  return review;
+};
+
+/** Cancellation never requests a provider URL or opens a tab. */
+export const openProvider = async (
+  action: Action,
+  browser: Opener,
+  provider: ProviderCheck
+) => {
+  const review = await reviewProvider(action, provider, browser.host);
+  if (review === undefined) {
+    return;
+  }
   return await openSignIn(
     action,
     {
       signIn: async (input) => {
-        validateReview(review, browser.host);
         const confirmed = { ...input, confirm: review.confirm };
-        const started = await ask(
+        const started = await provider.ask(
           action.replace === undefined
             ? confirmed
             : { ...confirmed, replace: action.replace }

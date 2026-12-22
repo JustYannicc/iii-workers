@@ -1960,6 +1960,12 @@ export const accountAttempt = defineFunction({
     }),
     Schema.Struct({
       reason: Schema.Struct({ key: Schema.String, text: SaidReason }),
+      redirect_uri: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Only on a redirect mismatch, the public callback sent for this attempt.",
+        })
+      ),
       service: ServiceId,
       state: Schema.Literal("failed"),
     }),
@@ -2026,6 +2032,12 @@ const ProviderReview = Schema.Struct({
   address: Schema.String,
   callback: Schema.String,
   client: Schema.String,
+  registration: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      ref: ClientRef,
+    })
+  ),
   confirm: Schema.String,
   moves: Schema.Array(
     Schema.Struct({
@@ -3660,6 +3672,7 @@ export const signInHereFn = defineFunction({
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::sign-in-here",
   input: Schema.Struct({
+    confirm: Schema.optionalKey(Schema.String),
     account: Schema.optionalKey(AccountLabel),
     client_ref: Schema.optionalKey(
       ClientRef.annotate({
@@ -3726,6 +3739,7 @@ export const signInHereFn = defineFunction({
  * service's reason, never anything the callback carried.
  */
 export const SignInEnded = Schema.Struct({
+  redirect_mismatch: Schema.optionalKey(Schema.Literal(true)),
   account: AccountLabel,
   outcome: Schema.Literals(["declined", "failed"]).annotate({
     description:

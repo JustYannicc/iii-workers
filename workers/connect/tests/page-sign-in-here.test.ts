@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { waitFor } from "iii-effect";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import type { NotHere } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
@@ -654,4 +654,121 @@ test("an ending that comes while the tab opens, after the person stopped waiting
   assert.deepEqual(registry.get(problems), {});
   assert.deepEqual(registry.get(hereFallback), {});
   assert.deepEqual(registry.get(waitState).waiting, []);
+});
+
+test("the panel remembers only the confirmed client and callback, and a mismatch asks again", async () => {
+  let callback = "http://127.0.0.1:3111/connect/callback";
+  let client = "first";
+  let mismatch = false;
+  const detail = Promise.withResolvers<object>();
+  let accepted = false;
+  const prompts: string[] = [];
+  const host = fakeConsole(
+    connect({
+      "connect::accounts::sign-in-tab": () => ({
+        account: "work",
+        service: "todoist",
+        services: ["Todoist"],
+        moves: [],
+        client: "Work",
+        address: "https://consent.example.com",
+        callback,
+        confirm: "reviewed",
+        registration: { ref: client, id: client },
+      }),
+      "connect::accounts::attempt": async () =>
+        mismatch
+          ? await detail.promise
+          : { state: "done", account: "work", service: "todoist" },
+      "connect::accounts::sign-in-here": () => ({
+        account: "work",
+        outcome: "opened",
+        tab: "here",
+        attempt: crypto.randomUUID(),
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    })
+  );
+  const registry = await ready(host);
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  const start = async () => {
+    registry.set(startSignIn, {
+      suite: { ...todoist(), providerTab: true },
+      action: {
+        kind: "sign-in",
+        input: { service: "todoist", account: "work" },
+      },
+      inBrowser: { private: true },
+      confirm: async ({ description }) => {
+        prompts.push(JSON.stringify(description));
+        return await Promise.resolve(accepted);
+      },
+    });
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
+    );
+    if (mismatch) {
+      return;
+    }
+    await Effect.runPromise(
+      waitFor(
+        "the attempt to finish",
+        () => registry.get(waitState).waiting.length === 0,
+        { within: "5 seconds" }
+      )
+    );
+  };
+  await start();
+  assert.deepEqual(
+    calledWith(host.calls, "connect::accounts::sign-in-here"),
+    []
+  );
+  assert.deepEqual(registry.get(waitState).waiting, []);
+  accepted = true;
+  await start();
+  await start();
+  assert.equal(prompts.length, 2);
+  assert.ok(prompts[1]?.includes(callback) === true);
+  assert.deepEqual(
+    calledWith(host.calls, "connect::accounts::sign-in-here")[0],
+    {
+      service: "todoist",
+      account: "work",
+      private: true,
+      confirm: "reviewed",
+    }
+  );
+  client = "second";
+  await start();
+  assert.equal(prompts.length, 3);
+  assert.ok(prompts[2]?.includes(client) === true);
+  callback = "https://new.example.com/connect/callback";
+  mismatch = true;
+  await start();
+  assert.ok(prompts[3]?.includes(callback) === true);
+  await host.fire("connect::accounts::on-sign-in-ended", {
+    account: "work",
+    outcome: "failed",
+    service: "todoist",
+    tab: "here",
+    redirect_mismatch: true,
+  });
+  assert.equal(registry.get(waitState).waiting.length, 1);
+  detail.resolve({
+    state: "failed",
+    service: "todoist",
+    redirect_uri: callback,
+    reason: { key: "sign-in.redirect-mismatch", text: PLANTED },
+  });
+  await Effect.runPromise(
+    waitFor(
+      "the exact callback",
+      () => registry.get(problems).todoist?.includes(callback) === true,
+      { within: "5 seconds" }
+    )
+  );
+  await start();
+  assert.equal(prompts.length, 5);
 });
