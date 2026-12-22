@@ -18,6 +18,7 @@ import binds
 import build
 import database
 import fixtures
+import front_check
 import grace
 import host_observer
 import observe
@@ -284,6 +285,7 @@ def exercise(work, host, tasks, *, with_restarts):
         )
         replacement, second, _ = install(work, host, approved[1], 2, 2)
         assert all(second[role] != ref for role, ref in first.items())
+        front_check.exercise(host, tasks, replacement, (work / "front-image").read_text(), second["gateway"])
         upgraded = tasks / "replacement"
         token, run_sequence = generation(
             host, replacement, second, upgraded, 2, token, check, cluster,
@@ -415,7 +417,7 @@ if __name__ == "__main__":
             print(type(error).__name__)
             for frame, number in traceback.walk_tb(error.__traceback__):
                 path = Path(frame.f_code.co_filename)
-                if path.parent == HERE:
+                if path.parent == HERE or path.name in {"front_engine.py", "front_settings.py", "front_store.py"}:
                     print("Failed at", path.name, frame.f_code.co_name, number)
             error = error.__cause__ or error.__context__
         sys.exit(1)

@@ -250,6 +250,9 @@ def build(work, pins, *, offline_backend):
             if offline_backend:
                 import offline_backend_check
                 offline_backend_check.exercise(work, source, number, result["runtime"])
+    import front_check
+    image = front_check.build_image(work, source, approved[1]["runtime"])
+    (work / "front-image").write_text(image)
     one, two = approved
     assert one["runtime"] != two["runtime"] and one["stage"] != two["stage"]
     (work / "approved.json").write_text(json.dumps(approved))
