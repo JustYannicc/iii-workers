@@ -192,7 +192,7 @@ const relay = async (
   signal: AbortSignal,
   sending: Sending,
   fallback: Redacted.Redacted | undefined,
-  continuous: () => boolean
+  continuous: (() => boolean) | undefined
 ): Promise<Result> => {
   const start = performance.now();
   const { proxy, fresh } = services;
@@ -283,6 +283,45 @@ export const leaseCheck = (services: Services) =>
     services.stopped() ? Effect.fail(unavailable()) : services.check
   );
 
+// A completed suspension can be invisible to both freshness checks. A
+// last-resort proof keeps the observation from before its first wait,
+// across waits and repeated preflights. An ordinary attempt observes from
+// the start of each preflight: after a suspension that ended within it, the
+// same ticket is checked once more, and a second one sends nothing. Either
+// guard also stops a send when one ends before the socket write.
+const pauseWatch = (services: Pick<Services, "proxy">) => {
+  const count = () => services.proxy.completedPauses?.();
+  const first = count();
+  const continuous = () => first !== undefined && first === count();
+  let checked: number | undefined;
+  let rechecked = false;
+  return {
+    start: () => {
+      checked = count();
+    },
+    after: (proof: Redacted.Redacted | undefined) => {
+      if (proof !== undefined) {
+        return continuous() ? "proceed" : "stop";
+      }
+      if (checked === count()) {
+        return "proceed";
+      }
+      if (rechecked) {
+        return "stop";
+      }
+      rechecked = true;
+      return "recheck";
+    },
+    guard: (proof: Redacted.Redacted | undefined) => {
+      if (proof !== undefined) {
+        return continuous;
+      }
+      const baseline = checked;
+      return baseline === undefined ? undefined : () => baseline === count();
+    },
+  };
+};
+
 export const send = (
   services: Services,
   ticket: Ticket,
@@ -330,11 +369,7 @@ export const send = (
       });
       // Only preflight is repeatable. Once relay has a chance to send,
       // any ambiguous outcome belongs to this ticket's settlement.
-      // A completed suspension can be invisible to both freshness checks.
-      // Keep this observation across waits, including a repeated preflight.
-      const pauses = services.proxy.completedPauses?.();
-      const continuous = () =>
-        pauses !== undefined && pauses === services.proxy.completedPauses?.();
+      const watch = pauseWatch(services);
       let fallback: Redacted.Redacted | undefined;
       while (true) {
         if (services.waitForConfirmation) {
@@ -346,6 +381,7 @@ export const send = (
           }
           return unsent;
         }
+        watch.start();
         const permit = yield* Effect.result(preflight);
         if (Attempt.isFailure(permit)) {
           if (
@@ -357,14 +393,19 @@ export const send = (
           }
           return { ...unsent, failure: routingFailure(permit.failure) };
         }
-        if (services.stopped() || (permit.success && !continuous())) {
+        const step = watch.after(permit.success);
+        if (services.stopped() || step === "stop") {
           return unsent;
+        }
+        if (step === "recheck") {
+          continue;
         }
         if (!services.waitForConfirmation || services.fresh()) {
           fallback = permit.success;
           break;
         }
       }
+      const guard = watch.guard(fallback);
       return yield* Effect.tryPromise({
         try: async (signal) => {
           const result = await relay(
@@ -375,7 +416,7 @@ export const send = (
             combined(signal),
             sending,
             fallback,
-            continuous
+            guard
           );
           return drain?.aborted === true && sending.started
             ? interrupted

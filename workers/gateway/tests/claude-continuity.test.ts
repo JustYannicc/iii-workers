@@ -56,41 +56,46 @@ test("only a completed suspension advances the local observation", async () => {
   );
 });
 
-test("a pause completed before socket connection leaves no bytes on the wire", async () => {
-  const socket = path.join(directory(), "connect.sock");
-  const closed = Promise.withResolvers<number>();
-  const server = createServer((req, res) => {
-    req.resume();
-    res.end();
-  });
-  server.once("connection", (peer) => {
-    peer.once("close", () => {
-      closed.resolve(peer.bytesRead);
+test.each(["last-resort", "ordinary"])(
+  "a pause completed before socket connection leaves no %s bytes on the wire",
+  async (kind) => {
+    const socket = path.join(directory(), "connect.sock");
+    const closed = Promise.withResolvers<number>();
+    const server = createServer((req, res) => {
+      req.resume();
+      res.end();
     });
-  });
-  server.listen(socket);
-  await once(server, "listening");
-  try {
-    let pauses = 0;
-    const client = proxyClient(
-      socket,
-      randomBytes(32).toString("hex"),
-      undefined,
-      () => true
-    );
-    const pending = client.dispatch(
-      { id: "test", account: "one", model: sonnet, provider: "claude" },
-      "/v1/messages",
-      Buffer.from("{}"),
-      undefined,
-      Redacted.make(randomBytes(32).toString("hex")),
-      () => pauses === 0
-    );
-    pauses += 1;
-    await assert.rejects(pending, isBlockedBeforeSend);
-    assert.equal(await closed.promise, 0);
-  } finally {
-    server.closeAllConnections();
-    server.close();
+    server.once("connection", (peer) => {
+      peer.once("close", () => {
+        closed.resolve(peer.bytesRead);
+      });
+    });
+    server.listen(socket);
+    await once(server, "listening");
+    try {
+      let pauses = 0;
+      const client = proxyClient(
+        socket,
+        randomBytes(32).toString("hex"),
+        undefined,
+        () => true
+      );
+      const pending = client.dispatch(
+        { id: "test", account: "one", model: sonnet, provider: "claude" },
+        "/v1/messages",
+        Buffer.from("{}"),
+        undefined,
+        kind === "ordinary"
+          ? undefined
+          : Redacted.make(randomBytes(32).toString("hex")),
+        () => pauses === 0
+      );
+      pauses += 1;
+      await assert.rejects(pending, isBlockedBeforeSend);
+      assert.equal(await closed.promise, 0);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   }
-});
+);
