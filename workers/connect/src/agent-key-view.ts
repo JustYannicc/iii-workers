@@ -68,7 +68,7 @@ const body = (endpoint: string, token: string) => `${STYLE}
 <fieldset><legend>What it may use</legend>
 <label class="check"><input type="radio" name="limit" value="all" checked>Everything the door can read</label>
 <label class="check"><input type="radio" name="limit" value="only">Only these functions</label>
-<label id="list" for="functions" hidden>One full function id per line<textarea id="functions" name="functions" rows="6" spellcheck="false" autocapitalize="off" placeholder="swiss-open-data::holidays::list"></textarea></label>
+<div id="list" hidden><label for="functions">One full function id per line<textarea id="functions" name="functions" rows="6" spellcheck="false" autocapitalize="off" aria-describedby="unchecked" placeholder="swiss-open-data::holidays::list"></textarea></label><p class="muted" id="unchecked">The names aren’t checked. A mistyped one opens nothing.</p></div>
 </fieldset>
 <button class="button" type="submit">Create key</button></form>
 <p class="note" id="said" role="alert" tabindex="-1" hidden></p>

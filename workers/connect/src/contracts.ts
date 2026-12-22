@@ -2476,9 +2476,13 @@ export const ClientFunctions = Schema.Array(ClientFunction).check(
   Schema.isUnique()
 );
 
-/** One client of the MCP door as connect stores it: the door's fields and when it was made. */
+/**
+ * One client of the MCP door that may use everything, as connect stores it: the door's fields and
+ * when it was made. A record that names functions is not one, so a list is never read as no limit.
+ */
 export const KeptMcpClient = Schema.Struct({
   ...McpClient.fields,
+  functions: Schema.optionalKey(Schema.Never),
   made: madeAt,
 });
 

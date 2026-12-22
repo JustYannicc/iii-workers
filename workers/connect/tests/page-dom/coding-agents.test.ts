@@ -175,3 +175,28 @@ test("coming back from the key page reads the list again", async () => {
   });
   assert.deepEqual(client.calls, [read, read]);
 });
+
+test("a long list can be opened to every function it holds, and a short one is said whole", async () => {
+  const long = ["a::b", "a::c", "a::d", "a::e"];
+  const { container } = await draw({
+    clients: [
+      { functions: long, id: "long", label: "Long" },
+      { functions: ["a::b"], id: "short", label: "Short" },
+    ],
+    endpoint: configured,
+  });
+  const lists = [...container.querySelectorAll("details")];
+  assert.equal(lists.length, 1);
+  assert.match(
+    lists[0]?.querySelector("summary")?.textContent ?? "",
+    /and 1 more/u
+  );
+  assert.deepEqual(
+    [...(lists[0]?.querySelectorAll("li") ?? [])].map(
+      ({ textContent }) => textContent
+    ),
+    long
+  );
+  assert.match(container.textContent, /Can use only a::b/u);
+  assert.match(container.textContent, /unless the key is held to a list/u);
+});

@@ -11,7 +11,7 @@ export const ACCESS_SETUP =
   "Create key opens a page that saves the key with your other credentials and shows it once, with the line to run in Claude Code, Codex or T3 Code.";
 
 export const ACCESS_PERMISSIONS =
-  "Anyone with this key can use read-only tools to access anything your connected accounts can read, including sensitive data. Calls that need approval are refused. No other tool can approve them.";
+  "Anyone with a key can use read-only tools to access anything your connected accounts can read, including sensitive data, unless the key is held to a list of functions. Calls that need approval are refused. No other tool can approve them.";
 
 type Endpoint = (typeof mcpClientsShown.output.Type)["endpoint"];
 
@@ -90,14 +90,17 @@ export const revokeAfterAsking = async (
   return sure;
 };
 
+/** How many functions a row names before the rest are behind a press. */
+export const NAMED_AT_ONCE = 3;
+
 /** What an agent may use, as its row shows it: the functions it is held to, the first three by id. */
 export const limitLine = (functions: readonly string[] | undefined): string => {
   if (functions === undefined) {
     return "Can use everything offered here";
   }
-  const rest = functions.length - 3;
+  const rest = functions.length - NAMED_AT_ONCE;
   const more = rest > 0 ? ` and ${rest} more` : "";
-  return `Can use only ${functions.slice(0, 3).join(", ")}${more}`;
+  return `Can use only ${functions.slice(0, NAMED_AT_ONCE).join(", ")}${more}`;
 };
 
 /** When an agent was added, as its row shows it; nothing for one added before that was kept. */

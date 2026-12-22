@@ -50,6 +50,9 @@ const AGAIN: Readonly<Record<Keeper, string>> = {
   unknown: LOST,
 };
 
+/** The longest form this page sends: 256 ids of 128 characters, encoded, and its short fields. */
+const MOST_FORM = 98_304;
+
 const RELOAD = "This page is too old to use. Reload it and try again.";
 
 /** Why a key was not saved, and so opens nothing. */
@@ -186,12 +189,17 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
     if (!postedHere({ headers: request.headers, method: "POST" }, base)) {
       return keyPages.answer(403, "Use the Create key button on this page.");
     }
+    if (Number(request.headers["content-length"]) > MOST_FORM) {
+      return keyPages.answer(
+        413,
+        "That list is too long. Name at most 256 functions, one per line."
+      );
+    }
     // From the body alone: an address can be sent by what cannot send a body of its choosing.
-    const form = yield* formOf({
-      ...request,
-      method: "POST",
-      query_params: {},
-    });
+    const form = yield* formOf(
+      { ...request, method: "POST", query_params: {} },
+      MOST_FORM
+    );
     const token = form.token ?? "";
     if (!(yield* tokens.holds(token, login))) {
       return keyPages.answer(403, RELOAD);

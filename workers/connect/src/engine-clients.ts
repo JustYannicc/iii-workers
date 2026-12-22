@@ -18,6 +18,7 @@ import {
   NotOwnerOf,
 } from "./contracts.ts";
 import { unavailable as serviceUnavailable } from "./failures.ts";
+import { DOOR_SCOPES } from "./mcp-clients.ts";
 import { collection } from "./records.ts";
 import { say } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -26,10 +27,9 @@ import { TokenStore } from "./token-store.ts";
 const CHECKER = "client-auth";
 
 const ENGINE_SCOPE = "connect.engine-clients";
-const DOOR_SCOPE = "connect.mcp-clients";
 const clients = collection(ENGINE_SCOPE, KeptEngineClient);
-/** The MCP door's clients: an engine client whose digest one of them holds is left out here. */
-const doorClients = collection(DOOR_SCOPE, KeptMcpClient);
+/** The MCP door's clients that may use everything: a new engine client takes none of their ids. */
+const doorClients = collection(DOOR_SCOPES.all, KeptMcpClient);
 
 /** A scope's values as stored, before any decoding, so a record that fails its schema is still seen. */
 const stored = (scope: string) =>
@@ -88,7 +88,7 @@ const leftOut = (
   return undefined;
 };
 
-/** Digests held by more than one record, either store. */
+/** Digests held by more than one record, whichever store each is in. */
 const sharedDigests = (digests: readonly string[]) => {
   const seen = new Set<string>();
   const shared = new Set<string>();
@@ -130,7 +130,11 @@ export const engineClientsListLive = implement(engineClientsList, (input) =>
     // Read as stored: a record that does not decode is counted as broken, and its digest still
     // counts as held, so the record sharing it is left out too.
     const engineValues = yield* stored(ENGINE_SCOPE);
-    const doorValues = yield* stored(DOOR_SCOPE);
+    // Every client of the MCP door, held to a list or not: a digest is one client's alone.
+    const doorValues = [
+      ...(yield* stored(DOOR_SCOPES.all)),
+      ...(yield* stored(DOOR_SCOPES.bounded)),
+    ];
     const shared = sharedDigests(
       [...engineValues, ...doorValues].flatMap((value) =>
         Option.toArray(decodeDigest(value)).map(({ digest }) => digest)
