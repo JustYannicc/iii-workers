@@ -1,0 +1,7 @@
+# Internal hook targets. Only a call from the harness has an effect.
+version: 1
+
+rules:
+  - "!browser-hints::tools"
+  - "!browser-hints::reason"
+  - "!browser-hints::visit"

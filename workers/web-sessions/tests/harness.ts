@@ -41,6 +41,7 @@ import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { canSignInLive, continueSignInLive } from "../src/sign-in-ready.ts";
 import { signInResultsLayer } from "../src/sign-in-results.ts";
+import { siteHostsLive } from "../src/site-hosts.ts";
 import type { Approval } from "../src/step-shape.ts";
 import { memorySessions, Sessions, StoreFailed } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
@@ -200,6 +201,7 @@ export const harness = (
     jsonLive,
     downloadLive,
     registerLive,
+    siteHostsLive,
     listAccountsLive,
     signInLive,
     canSignInLive,
