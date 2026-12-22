@@ -120,7 +120,10 @@ const onWebSessions = async <A, E>(
     functions: Layer.mergeAll(
       onceConfirmed,
       serve(tryPlaceLive(build), gate.consume)
-    ).pipe(Layer.provide(webSessions), Layer.provide(settings.of(defaults))),
+    ).pipe(
+      Layer.provide(webSessions("account")),
+      Layer.provide(settings.of(defaults))
+    ),
   });
   try {
     const result = await h.run(effect(gate), { caller: "harness" });

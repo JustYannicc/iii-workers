@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { withConnect } from "connect/testing";
+import { Effect, Layer } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect";
 import { test } from "vitest";
+import { check as checkAccount } from "web-sessions/contracts";
 import type { CallFailure, json } from "web-sessions/contracts";
 import {
   NeedsPerson as SessionNeedsPerson,
@@ -11,19 +13,23 @@ import {
   TooFast,
   UnknownSite,
 } from "web-sessions/site";
+import { withWebSessions } from "web-sessions/testing";
 
 import {
+  listWatches,
   NeedsAnotherRoute,
   NeedsPerson,
   RateLimited,
   searchProducts,
   UnexpectedAnswer,
   viewCart,
+  watchSlots,
 } from "../src/contracts.ts";
 import type { Failure as MigrosFailure } from "../src/contracts.ts";
 import { routes, spends } from "../src/migros/routes.ts";
+import { webService } from "../src/migros/service.ts";
 import { site } from "../src/migros/site.ts";
-import { SITE } from "../src/route.ts";
+import { ACCOUNT_SITE, SITE } from "../src/route.ts";
 import { makeShop } from "../stand-in/shop.ts";
 import { throughShop, TODAY, withShop } from "./fixtures.ts";
 
@@ -49,6 +55,100 @@ test("the catalogue goes through web-sessions as a visitor, the cart as the acco
   const lists = asked.find((input) => input.path.endsWith("/lists/overview"));
   assert.equal(lists?.account, "home");
   assert.equal(lists?.guest, undefined);
+});
+
+test("until the token can be fetched, only a visitor's calls are sent to the real shop", async () => {
+  const asked: Asked[] = [];
+  const result = await withShop(
+    () =>
+      Effect.gen(function* both() {
+        const found = yield* call(searchProducts, { query: "milk" });
+        const refused = yield* Effect.flip(call(viewCart, { account: "home" }));
+        const unwatched = yield* Effect.flip(
+          call(watchSlots, { account: "home", kind: "delivery" })
+        );
+        const { watches } = yield* call(listWatches, {});
+        return { found, refused, unwatched, watches };
+      }),
+    {
+      calls: "visitor",
+      webSessions: throughShop(makeShop({ today: TODAY }), asked),
+    }
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.found.products[0]?.name, "Whole milk");
+  assert.ok(result.success.refused instanceof NeedsAnotherRoute);
+  assert.match(result.success.refused.route, /Signing in again does not help/u);
+  assert.ok(result.success.unwatched instanceof NeedsAnotherRoute);
+  assert.deepEqual(result.success.watches, []);
+  assert.ok(asked.length > 0);
+  assert.ok(asked.every((input) => input.guest === true));
+});
+
+test("Connect takes the service, and its row says that only the sign-in works", () => {
+  const { service } = webService;
+  // The stand-in throws for a description Connect would refuse.
+  assert.doesNotThrow(() =>
+    withConnect(Layer.empty, { body: {}, status: 200 }, { service })
+  );
+  assert.equal(service.id, site.site.id);
+  assert.match(service.name, /^Migros \(sign-in only/u);
+});
+
+// The shop's header: the account button of a customer, whatever Cumulus card they have, and the
+// login link of a visitor. Neither is drawn while the page still asks who it is.
+test.each([
+  [
+    "connected",
+    "a customer",
+    '<mo-header><mo-my-account-flyout class="nav my-account"><button id="nav-account">AB</button></mo-my-account-flyout></mo-header>',
+  ],
+  [
+    "needs_person",
+    "a visitor",
+    '<mo-header><mo-m-login-button-login class="nav mlogin"><a class="m-login-button">Login</a></mo-m-login-button-login></mo-header>',
+  ],
+  ["needs_person", "a page without its header", "<lsp-shop></lsp-shop>"],
+])("the account is %s when the shop shows %s", async (state, _who, html) => {
+  const h = await withWebSessions(site, {
+    "/de": html,
+    // Says nothing of the sign-in: the shop refuses it without the token, whoever asks.
+    "/retentionapi/public/web/v1/cumulus-profile": { json: {}, status: 401 },
+  });
+  try {
+    const result = await h.run(
+      call(checkAccount, { account: "personal", site: "migros" })
+    );
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.state, state);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a check opens the login host's page that answers in place, not only its root", async () => {
+  const login = "https://login.migros.ch";
+  const h = await withWebSessions(site, {
+    "/de":
+      '<mo-header><mo-my-account-flyout><button id="nav-account">AB</button></mo-my-account-flyout></mo-header>',
+    [`${login}/`]: { redirect: `${ACCOUNT_SITE}/account` },
+    [`${login}/robots.txt`]: "",
+    [`${ACCOUNT_SITE}/account`]: "",
+  });
+  try {
+    const result = await h.run(
+      call(checkAccount, { account: "personal", site: "migros" })
+    );
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.state, "connected");
+    assert.ok(
+      h.seen.some(
+        ({ origin, path }) => origin === login && path === "/robots.txt"
+      )
+    );
+  } finally {
+    await h.close();
+  }
 });
 
 const failing = (failure: typeof CallFailure.Type) => (_input: Asked) =>

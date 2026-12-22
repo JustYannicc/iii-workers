@@ -20,6 +20,9 @@ import { originOf, site } from "./site.ts";
 const NOT_RUNNING =
   "web-sessions, which makes the shop's own calls from a browser session it holds for the account; it is not answering on this engine.";
 
+const NO_TOKEN =
+  "the token the shop's pages fetch for a signed-in customer, which web-sessions cannot fetch yet. Signing in again does not help.";
+
 type Asked = Omit<typeof json.input.Type, "site">;
 
 const AsSent = Schema.fromJsonString(Schema.Json);
@@ -90,17 +93,30 @@ export const failureOf = (
     )
   );
 
-export const webSessions = Layer.effect(
-  Route,
-  Effect.gen(function* webSessionsRoute() {
-    const context = yield* Effect.context<IIIWorker>();
-    return {
-      send: (request) =>
-        site.json(asked(request)).pipe(
-          Effect.map(({ body, status }) => ({ body, status })),
-          Effect.mapError(failureOf(request)),
-          Effect.provide(context)
-        ),
-    };
-  })
-);
+/**
+ * The route, for a visitor's calls alone or for the account's too. A call as the account that the
+ * shop would answer as signed out is refused here, with nothing sent: sent, it would mark an
+ * account that is signed in as needing its person.
+ */
+export const webSessions = (calls: "visitor" | "account") =>
+  Layer.effect(
+    Route,
+    Effect.gen(function* webSessionsRoute() {
+      const context = yield* Effect.context<IIIWorker>();
+      return {
+        send: (request) =>
+          request.guest || calls === "account"
+            ? site.json(asked(request)).pipe(
+                Effect.map(({ body, status }) => ({ body, status })),
+                Effect.mapError(failureOf(request)),
+                Effect.provide(context)
+              )
+            : Effect.fail(
+                new NeedsAnotherRoute({
+                  capability: "Acting as the account in Migros's online shop",
+                  route: NO_TOKEN,
+                })
+              ),
+      };
+    })
+  );

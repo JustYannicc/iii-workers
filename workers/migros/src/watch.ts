@@ -58,6 +58,8 @@ export const watchSlotsLive = implement(watchSlots, (input) =>
       id: crypto.randomUUID(),
       kind: input.kind,
     };
+    // Look once first: a watch that cannot see the slots is refused, never kept in silence.
+    yield* slotsOf(watch);
     yield* save(`watch:${watch.id}`, StoredWatch, { ...watch, type: "watch" });
     const log = yield* EvlogLogger;
     log.set({ watch: { id: watch.id, kind: watch.kind } });

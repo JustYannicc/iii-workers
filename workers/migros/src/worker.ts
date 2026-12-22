@@ -9,7 +9,7 @@ import manifest from "../package.json" with { type: "json" };
 import { watchJob } from "./contracts.ts";
 import type { functions as served } from "./functions.ts";
 import { webService } from "./migros/service.ts";
-import { site } from "./migros/site.ts";
+import { callsAs, site } from "./migros/site.ts";
 import { webSessions } from "./migros/web-sessions.ts";
 import { paced, standIn } from "./route.ts";
 import { settings } from "./settings.ts";
@@ -37,7 +37,9 @@ export const runWorker = (functions: typeof served) => {
       Effect.map(({ paceMillis }) => Duration.millis(paceMillis))
     )
   ).pipe(
-    Layer.provide(standInAt === undefined ? webSessions : standIn(standInAt))
+    Layer.provide(
+      standInAt === undefined ? webSessions(callsAs) : standIn(standInAt)
+    )
   );
   runMain(
     Layer.mergeAll(
