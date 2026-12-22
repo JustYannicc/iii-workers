@@ -5,7 +5,7 @@ import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { get, list, transcribe } from "../../src/contracts.ts";
 import type { Preview, TranscriptionStatus } from "../../src/contracts.ts";
@@ -26,12 +26,19 @@ const note: Preview = {
   truncated: false,
 };
 
-const pane = async (recording = false, initial?: TranscriptionStatus) => {
+const pane = async (
+  recording = false,
+  initial?: TranscriptionStatus,
+  progress?: { offline: boolean; finished: boolean }
+) => {
   let status = initial;
   const item = recording ? { ...note, audio: "wav" } : note;
   const host = fakeConsole((id, input) => {
     if (id === list.id) {
-      return [{ ...note, id: "first", title: "Bag" }, item];
+      return [
+        { ...note, id: "first", title: "Bag" },
+        progress?.finished === true ? { ...item, title: "Train" } : item,
+      ];
     }
     if (id === transcribe.id) {
       const cancelling = status === "waiting";
@@ -44,6 +51,12 @@ const pane = async (recording = false, initial?: TranscriptionStatus) => {
     }
     assert.equal(id, get.id);
     assert.deepEqual(input, { id: note.id });
+    if (progress?.offline === true) {
+      throw new Error("temporary outage");
+    }
+    if (progress?.finished === true) {
+      return { ...item, transcript: "Take the train" };
+    }
     return status ? { ...item, transcription: status } : item;
   });
   const container = document.createElement("div");
@@ -129,4 +142,28 @@ test("a failed recording shows its reason and a retry", async () => {
   await click(opener(page));
   assert.match(page.textContent, /Voice returned no speech/u);
   assert.match(page.textContent, /Retry transcription/u);
+});
+
+test("an offline poll keeps the note and the next result refreshes history on Back", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const progress = { offline: false, finished: false };
+  const page = await pane(true, "waiting", progress);
+  await click(opener(page));
+  progress.offline = true;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  assert.match(page.textContent, /Showing the last update/u);
+  assert.match(page.textContent, /Remember the keys/u);
+  progress.offline = false;
+  progress.finished = true;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  assert.match(page.textContent, /Take the train/u);
+  await click(page.querySelector("button"));
+  assert.ok(page.querySelector('button[aria-label="Open capture: Train"]'));
 });

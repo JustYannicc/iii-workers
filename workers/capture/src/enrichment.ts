@@ -10,7 +10,7 @@ import { putDerived, readText, titleContext, withSample } from "./history.ts";
 import { removeObject } from "./store-objects.ts";
 import type { TransferFailed } from "./store-objects.ts";
 import type { CaptureRecord } from "./store-record.ts";
-import { enrich, getRef } from "./store-state.ts";
+import { enrich, finishTitle, getRef } from "./store-state.ts";
 import { StoreBucket } from "./store.ts";
 import { InvalidCaptureTitle } from "./titles.ts";
 
@@ -197,7 +197,7 @@ const failTitleAttempt = (
           titleFailures: failures,
           titleRetryAt: now + delay,
         };
-    yield* enrich(reserved, failed).pipe(
+    yield* finishTitle(reserved, failed).pipe(
       Effect.asVoid,
       Effect.catchCause(() =>
         Effect.logWarning("Could not record a capture title failure.")
@@ -238,7 +238,7 @@ export const titleOne = <R, REnabled>(
       return;
     }
     if (!(yield* isEnabled())) {
-      yield* enrich(reserved, indexed).pipe(
+      yield* finishTitle(reserved, indexed).pipe(
         Effect.asVoid,
         Effect.catch(() =>
           Effect.logWarning("Could not release a disabled capture title lease.")
@@ -263,7 +263,7 @@ export const titleOne = <R, REnabled>(
         ...withoutRetry
       } = withoutLease;
       if (
-        !(yield* enrich(reserved, {
+        !(yield* finishTitle(reserved, {
           ...withoutRetry,
           title,
         }))

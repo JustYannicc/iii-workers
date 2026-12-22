@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, Context, Effect, Layer, Queue, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Queue, Result, Schema } from "effect";
 import { call, defineFunction, implement, sayingChanges } from "iii-effect";
 
 import { CaptureError, isPending, transcribe } from "./contracts.ts";
@@ -42,10 +42,13 @@ const LEASE_MS = 7 * 60_000;
 const unavailable = new CaptureError({ reason: "unavailable" });
 // Whisper requires an explicit install. Other backends can be remote or
 // install their own weights when called.
-const ready = call(doctor, {}, { timeout: "15 seconds" }).pipe(
+const modelAvailable = call(doctor, {}, { timeout: "15 seconds" }).pipe(
   sayingChanges("checking Voice readiness", { say: "kind" }),
   Effect.map(({ stt }) => stt.backend !== "whisper_cpp" || stt.installed),
-  Effect.catch(() => Effect.succeed(false))
+  Effect.option
+);
+const ready = modelAvailable.pipe(
+  Effect.map((result) => result._tag === "Some" && result.value)
 );
 
 const updateAttempt = (id: string, lease: string, job: Transcription) =>
@@ -68,7 +71,8 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
     const now = yield* Clock.currentTimeMillis;
     const running: Transcription = {
       status: "running",
-      failures: job.failures,
+      // Reserve the attempt before work starts so even a worker crash is bounded.
+      failures: job.failures + 1,
       lease,
       nextAt: now + LEASE_MS,
     };
@@ -80,7 +84,7 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
       reason: "silent" | "voice_error" | "unreadable" | "waiting"
     ) =>
       Effect.gen(function* retry() {
-        const failures = job.failures + (reason === "waiting" ? 0 : 1);
+        const failures = reason === "waiting" ? job.failures : running.failures;
         const status =
           reason === "waiting" || failures >= MAX_FAILURES
             ? reason
@@ -111,18 +115,28 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
       { timeout: "300 seconds" }
     ).pipe(
       sayingChanges("transcribing a recording", { say: "kind" }),
-      Effect.option
+      Effect.result
     );
-    if (answer._tag === "None") {
-      return yield* fail((yield* ready) ? "voice_error" : "waiting");
+    if (Result.isFailure(answer)) {
+      const { code } = answer.failure;
+      if (code === "function_not_found") {
+        return yield* fail("waiting");
+      }
+      if (code !== "invocation_stopped" && code !== "TIMEOUT") {
+        const after = yield* modelAvailable;
+        if (after._tag === "Some" && !after.value) {
+          return yield* fail("waiting");
+        }
+      }
+      return yield* fail("voice_error");
     }
-    if (!answer.value.text.trim()) {
+    if (!answer.success.text.trim()) {
       return yield* fail("silent");
     }
     if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
       return "";
     }
-    return yield* rememberTranscript(id, answer.value.text, lease).pipe(
+    return yield* rememberTranscript(id, answer.success.text, lease).pipe(
       sayingChanges("saving a transcript", { say: "kind" }),
       Effect.catch(() => fail("unreadable"))
     );
@@ -135,6 +149,17 @@ const runOne = (
   available: boolean
 ) =>
   Effect.gen(function* transcribeOne() {
+    if (job.failures >= MAX_FAILURES) {
+      yield* enrich(record, {
+        ...record,
+        transcription: {
+          status: "voice_error",
+          failures: job.failures,
+          nextAt: 0,
+        },
+      });
+      return "";
+    }
     if (!available) {
       if (job.status !== "waiting") {
         yield* enrich(record, {

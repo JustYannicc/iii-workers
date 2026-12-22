@@ -1,4 +1,5 @@
 import { Button } from "console-blocks/ui/button";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
 import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
@@ -34,7 +35,8 @@ export const CaptureDetail = ({
     root.current?.focus();
   }, []);
 
-  if (!AsyncResult.isSuccess(result)) {
+  const item = Option.getOrUndefined(AsyncResult.value(result));
+  if (!item) {
     if (AsyncResult.isFailure(result)) {
       const error = failureOf(result);
       return (
@@ -85,7 +87,6 @@ export const CaptureDetail = ({
     );
   }
 
-  const item = result.value;
   const { transcript = "" } = item;
 
   return (
@@ -115,6 +116,9 @@ export const CaptureDetail = ({
         ) : null}
       </header>
 
+      {AsyncResult.isFailure(result) && (
+        <output>Couldn’t refresh this capture. Showing the last update.</output>
+      )}
       {item.text ? (
         <section className="capture-detail-section">
           <h3>{item.audio === "wav" ? "Original text" : "Capture"}</h3>

@@ -7,8 +7,10 @@ import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { transcribe } from "../src/contracts.ts";
+import { titleOne } from "../src/enrichment.ts";
 import { admission, settings } from "../src/settings.ts";
 import { detail, save } from "../src/store.ts";
+import { InvalidCaptureTitle } from "../src/titles.ts";
 import {
   doctor,
   fillTranscripts,
@@ -235,3 +237,83 @@ test("the background worker resumes a saved request on the next idle pass", asyn
   );
   assert.equal(state.calls, 1);
 });
+
+test("a crashing recognizer or expired final reservation cannot retry forever", async () => {
+  const { run, state, world } = await setup();
+  await run(recording(id));
+  await run(request);
+  state.installed = true;
+  world.failures.set(voice.id, "invocation_stopped");
+  await run(
+    Effect.forEach([1, 2, 3, 4], () =>
+      fillTranscripts.pipe(Effect.andThen(TestClock.adjust("10 minutes")))
+    )
+  );
+  const attempts = world.sent.filter((entry) => entry.functionId === voice.id);
+  assert.equal(attempts.length, 3);
+  assert.equal(
+    world.sent.filter((entry) => entry.functionId === doctor.id).length,
+    3
+  );
+  const record = world.records.get(id);
+  assert.equal(record?.transcription?.status, "voice_error");
+  world.records.set(id, {
+    ...record,
+    transcription: {
+      status: "running",
+      nextAt: 0,
+      failures: 3,
+      lease: "expired",
+    },
+  });
+  await run(fillTranscripts);
+  assert.equal(world.records.get(id)?.transcription?.status, "voice_error");
+  assert.equal(
+    world.sent.filter((entry) => entry.functionId === voice.id).length,
+    3
+  );
+});
+
+test.each([true, false])(
+  "a waiting transcription preserves the title result (success %s)",
+  async (success) => {
+    const { world, run } = await setup();
+    await run(
+      save(
+        {
+          id,
+          source: "mac",
+          audio: "wav",
+          text: "Check the train",
+          createdAt: 1,
+        },
+        new Uint8Array([2])
+      )
+    );
+    await run(request);
+    const original = world.records.get(id);
+    assert.ok(original);
+    await run(
+      titleOne(original, () =>
+        fillTranscripts.pipe(
+          Effect.orDie,
+          Effect.andThen(
+            success
+              ? Effect.succeed("Train")
+              : Effect.fail(
+                  new InvalidCaptureTitle({ reason: "invalid_output" })
+                )
+          )
+        )
+      )
+    );
+    const record = world.records.get(id);
+    assert.equal(record?.transcription?.status, "waiting");
+    assert.equal(record?.titleLeaseUntil, undefined);
+    if (success) {
+      assert.ok(record?.title);
+    } else {
+      assert.equal(record?.titleAttempts, 1);
+    }
+  }
+);
