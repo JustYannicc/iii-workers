@@ -7,6 +7,7 @@ import { onTestFinished, test } from "vitest";
 
 import { findAccount, services } from "../src/accounts.ts";
 import { retryMissedChecks } from "../src/check-recovery.ts";
+import { offline } from "../src/check-retry.ts";
 import { checkAll, retryChecks } from "../src/check.ts";
 import { checksFinished } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
@@ -146,37 +147,40 @@ test.each(["a successful read", "a fresh vault check"])(
   }
 );
 
-test("a restart and recovery together clear an older store error only once", async () => {
-  const { world, run } = setup();
-  const exit = await run(
-    Effect.gen(function* restart() {
-      const before = yield* linked;
-      world.changeAccount(service.id, before.account, (record) => ({
-        ...record,
-        last_error: sayingOf(say("credentials.store-silent")),
-      }));
-      const [row] = (yield* listAccountsLive.handler({})).accounts;
-      assert.ok(row);
-      assert.equal(row.check_pending, true);
-      assert.equal(row.last_error, undefined);
-      assert.equal(row.checked_at, undefined);
-      const calls = provider.apiCalls.length;
-      const results = yield* Effect.all(
-        [retryChecks("start"), retryChecks("store"), checkAll(false)],
-        { concurrency: "unbounded" }
-      );
-      assert.deepEqual(
-        results.flatMap((result) => result.checked),
-        ["search:reader-example-com"]
-      );
-      assert.equal(provider.apiCalls.length - calls, 1);
-    })
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-});
+test.each(["credentials.store-silent", "oauth.store-silent"] as const)(
+  "a restart and recovery together clear an older %s error only once",
+  async (id) => {
+    const { world, run } = setup();
+    const exit = await run(
+      Effect.gen(function* restart() {
+        const before = yield* linked;
+        world.changeAccount(service.id, before.account, (record) => ({
+          ...record,
+          last_error: sayingOf(say(id)),
+        }));
+        const [row] = (yield* listAccountsLive.handler({})).accounts;
+        assert.ok(row);
+        assert.equal(row.check_pending, true);
+        assert.equal(row.last_error, undefined);
+        assert.equal(row.checked_at, undefined);
+        const calls = provider.apiCalls.length;
+        const results = yield* Effect.all(
+          [retryChecks("start"), retryChecks("store"), checkAll(false)],
+          { concurrency: "unbounded" }
+        );
+        assert.deepEqual(
+          results.flatMap((result) => result.checked),
+          ["search:reader-example-com"]
+        );
+        assert.equal(provider.apiCalls.length - calls, 1);
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  }
+);
 
 test("a server without a route retries, a service error waits for tomorrow", async () => {
-  const { run } = setup();
+  const { world, run } = setup();
   const exit = await run(
     Effect.gen(function* network() {
       const before = yield* linked;
@@ -208,7 +212,13 @@ test("a server without a route retries, a service error waits for tomorrow", asy
       yield* checkAll(false);
       assert.equal(provider.apiCalls.length, calls);
       yield* TestClock.adjust("1 hour");
-      assert.deepEqual((yield* checkAll(false)).checked, [
+      world.readsDown = true;
+      yield* checkAll(false);
+      const waiting = yield* findAccount(service.id, before.account);
+      assert.deepEqual(waiting.last_error, failed.last_error);
+      assert.equal(waiting.checked_at, failed.checked_at);
+      world.readsDown = false;
+      assert.deepEqual((yield* retryChecks("store")).checked, [
         "search:reader-example-com",
       ]);
     }).pipe(Effect.provide(TestClock.layer()))
@@ -239,4 +249,43 @@ test("a real refusal on recovery needs a person and stops retries", async () => 
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a forbidden read and an absent service do not keep waking the page", async () => {
+  const { world, run } = setup();
+  const exit = await run(
+    Effect.gen(function* noAccess() {
+      const before = yield* linked;
+      assert.ok(before.secret !== undefined);
+      const name = before.secret.slice("secret://".length);
+      world.readsDown = true;
+      yield* checkAll(true);
+      world.readsDown = false;
+      yield* services.remove(service.id);
+      assert.deepEqual((yield* retryChecks("store")).unreachable, []);
+      yield* services.set(service.id, service);
+      world.forbidden.add(name);
+      assert.equal((yield* retryChecks("start")).unreachable.length, 1);
+      const after = yield* findAccount(service.id, before.account);
+      assert.equal(after.last_error?.id, "token-store.read-denied");
+      assert.equal(after.check_retry, undefined);
+      assert.deepEqual((yield* retryChecks("start")).unreachable, []);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an unreachable first address alone does not make the server offline", () => {
+  const noRoute = Object.assign(new Error("no route"), { code: "ENETUNREACH" });
+  const refused = Object.assign(new Error("refused"), { code: "ECONNREFUSED" });
+  const mixed = Object.assign(
+    new AggregateError([noRoute, refused], "failed"),
+    { code: noRoute.code }
+  );
+  assert.equal(offline(new TypeError("fetch failed", { cause: mixed })), false);
+  assert.equal(offline(new AggregateError([noRoute, noRoute], "failed")), true);
+  assert.equal(
+    offline(Object.assign(new Error("one host"), { code: "EHOSTUNREACH" })),
+    false
+  );
 });

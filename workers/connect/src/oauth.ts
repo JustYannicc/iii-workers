@@ -42,7 +42,7 @@ import {
   statusSaid,
   suiteNameOf,
 } from "./said.ts";
-import { keyName, TokenStore } from "./token-store.ts";
+import { deniedRead, keyName, TokenStore } from "./token-store.ts";
 import { withingsTransport } from "./withings-oauth.ts";
 
 /** Nobody can sign in yet: the service needs an OAuth app from whoever runs the engine. */
@@ -605,7 +605,13 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       }
       const secret = yield* store.read(name).pipe(
         // The store's own message is iii's secrets worker's text, so only the fact is said.
-        Effect.mapError(() => oauthUnavailable(say("oauth.store-silent")))
+        Effect.mapError((failure) =>
+          oauthUnavailable(
+            deniedRead(failure)
+              ? say("token-store.read-denied")
+              : say("oauth.store-silent")
+          )
+        )
       );
       if (Option.isNone(secret)) {
         return yield* oauthUnavailable(

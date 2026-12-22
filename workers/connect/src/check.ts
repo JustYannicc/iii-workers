@@ -32,7 +32,7 @@ import {
   sendAs,
   whoIs,
 } from "./api.ts";
-import { missedCheck, retryDue } from "./check-retry.ts";
+import { CheckingAccount, missedCheck, retryDue } from "./check-retry.ts";
 import type { Wake } from "./check-retry.ts";
 import { isAmazon, isOAuth, readByOwner } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
@@ -76,7 +76,7 @@ const noted = (record: AccountRecord, error: Said, at: string, wake: Wake) =>
     const retry = missedCheck(current, failure, Date.parse(at), wake);
     if (retry !== undefined) {
       return {
-        ...Struct.omit(current, ["last_error", "check_retry"]),
+        ...current,
         check_retry: retry,
       };
     }
@@ -128,7 +128,7 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
           undefined,
           "identity-check"
         )
-  ).pipe(Effect.result);
+  ).pipe(Effect.provideService(CheckingAccount, true), Effect.result);
   const at = yield* now;
   if (answer._tag === "Failure") {
     const { failure } = answer;
@@ -624,6 +624,11 @@ const sweep = Effect.fnUntraced(function* sweep(round: Round) {
       }
       // Any service the account has on can say whether its sign-in still works.
       const service = pickService(members, record);
+      // The service may have been removed. Leave its retry for registration,
+      // without notifying the page of a check that never ran.
+      if (!ordinary && Option.isNone(service)) {
+        return [];
+      }
       const result: Checked = Option.isNone(service)
         ? "unreachable"
         : yield* checkAccount(

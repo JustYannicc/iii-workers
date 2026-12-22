@@ -38,6 +38,7 @@ import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { DeviceGrants } from "./amazon-identity.ts";
 import type { DeviceFacts, DurableDevice } from "./amazon-identity.ts";
 import { Amazon, profileOf } from "./amazon.ts";
+import { CheckingAccount, missedCheck, missedRead } from "./check-retry.ts";
 import {
   amazonDomain,
   isAmazon,
@@ -93,7 +94,14 @@ import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { siteRefusal } from "./sites.ts";
-import { accountOf, keyName, tokenName, TokenStore } from "./token-store.ts";
+import type { TokenStoreFailed } from "./token-store-failed.ts";
+import {
+  accountOf,
+  deniedRead,
+  keyName,
+  tokenName,
+  TokenStore,
+} from "./token-store.ts";
 
 /**
  * Whether a service replaces its refresh token at every renewal. Identity Center's and an Amazon
@@ -110,8 +118,11 @@ const askedBy = (member: Service): readonly string[] =>
     : [];
 
 // The store's own message is iii's secrets worker's text, so only the fact is said.
-const unavailable = (service: string) => () =>
-  serviceUnavailable(service, say("credentials.store-silent"));
+const unavailable = (service: string) => (failure: TokenStoreFailed) =>
+  serviceUnavailable(
+    service,
+    deniedRead(failure) ? fromSaid(failure) : say("credentials.store-silent")
+  );
 
 interface OAuthBinding {
   readonly address: string;
@@ -830,6 +841,27 @@ const credentialsOnly: Layer.Layer<
       );
     });
 
+    // A wait longer than the setting means the clock moved back. A failed
+    // client secret read never reached the provider, so a recovery can retry it.
+    const coolingReason = (
+      name: string,
+      at: number,
+      wait: number,
+      retryingStore: boolean
+    ) => {
+      const cool = cooling.get(name);
+      if (
+        cool === undefined ||
+        cool.until <= at ||
+        cool.until - at > wait * 1000
+      ) {
+        return;
+      }
+      return retryingStore && missedRead(sayingOf(cool.reason))
+        ? undefined
+        : cool.reason;
+    };
+
     // Runs under the account's lock.
     const renew = Effect.fn("credentials.renew")(function* renew(
       service: SignedInService,
@@ -913,7 +945,7 @@ const credentialsOnly: Layer.Layer<
               // The store's backend away (secrets restarted while 1Password is down): renew from
               // the grant held here, which the write then checks against what was last stored.
               Effect.catchTag("TokenStoreFailed", (failure) =>
-                known === undefined
+                known === undefined || deniedRead(failure)
                   ? Effect.fail(failure)
                   : Effect.succeed(
                       Option.some(Redacted.make(encodeGrant(known)))
@@ -962,16 +994,16 @@ const credentialsOnly: Layer.Layer<
         );
       }
 
-      const cool = cooling.get(name);
-      const at = yield* Clock.currentTimeMillis;
+      const checking = yield* CheckingAccount;
       const { renew_again_seconds: wait } = yield* settings.get;
-      // A wait longer than the setting means the clock moved back: it has passed.
-      if (
-        cool !== undefined &&
-        cool.until > at &&
-        cool.until - at <= wait * 1000
-      ) {
-        return yield* serviceUnavailable(service.id, cool.reason);
+      const coolingFor = coolingReason(
+        name,
+        yield* Clock.currentTimeMillis,
+        wait,
+        checking && record.check_retry?.store === true
+      );
+      if (coolingFor !== undefined) {
+        return yield* serviceUnavailable(service.id, coolingFor);
       }
 
       // From the request to the save nothing may cut in: once the service has replaced the
@@ -1012,15 +1044,30 @@ const credentialsOnly: Layer.Layer<
           Effect.catchTag("OAuthUnavailable", (failure) =>
             Effect.gen(function* coolDown() {
               const reason = fromSaid(failure);
-              cooling.set(name, {
-                reason,
-                until: (yield* Clock.currentTimeMillis) + wait * 1000,
-              });
-              yield* updateAccount(record, (account) =>
-                mayWrite(account, record, exact)
-                  ? { ...account, last_error: sayingOf(reason) }
-                  : account
-              );
+              const failedAt = yield* Clock.currentTimeMillis;
+              cooling.set(name, { reason, until: failedAt + wait * 1000 });
+              if (!checking && assumed === undefined) {
+                yield* updateAccount(record, (account) => {
+                  if (
+                    !mayWrite(account, record, exact) ||
+                    account.status !== "connected"
+                  ) {
+                    return account;
+                  }
+                  const said = sayingOf(reason);
+                  const retry = missedCheck(account, said, failedAt, "timer");
+                  if (retry !== undefined) {
+                    return {
+                      ...account,
+                      check_retry: account.check_retry ?? retry,
+                    };
+                  }
+                  return {
+                    ...Struct.omit(account, ["check_retry"]),
+                    last_error: said,
+                  };
+                });
+              }
               return yield* serviceUnavailable(service.id, reason);
             })
           )
@@ -1305,8 +1352,8 @@ const credentialsOnly: Layer.Layer<
           lastStored.delete(old);
           return unsaved.delete(old);
         }).pipe(
-          Effect.catchTag("TokenStoreFailed", () =>
-            Effect.fail(unavailable(service)())
+          Effect.catchTag("TokenStoreFailed", (failure) =>
+            Effect.fail(unavailable(service)(failure))
           ),
           Effect.asVoid,
           // Always in the same order, so two renames between the same names cannot wait on

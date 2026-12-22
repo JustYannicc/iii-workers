@@ -28,7 +28,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
-import { CheckRetry } from "./check-retry.ts";
+import { CheckRetry, missedRead } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import {
   Account,
@@ -218,7 +218,8 @@ const readRecord = ({
   // cannot tell us when the account last worked.
   if (
     rest.status === "connected" &&
-    failed?.id === "credentials.store-silent"
+    failed !== undefined &&
+    missedRead(failed)
   ) {
     kept.check_retry = { attempts: 0, next: 0, early: false, store: true };
     delete kept.checked_at;
