@@ -32,13 +32,11 @@ const weeklyWindow = (account: Account) => {
   ) {
     return window;
   }
-  if (
-    account.kind === "codex" &&
+  return account.kind === "codex" &&
     window.windowMinutes === 10_080 &&
     (window.name === "primary" || window.name === "secondary")
-  ) {
-    return window;
-  }
+    ? window
+    : undefined;
 };
 
 const spentWeek = (account: Account, now: number) => {
@@ -55,9 +53,9 @@ const spentWeek = (account: Account, now: number) => {
   }
   const observed = Date.parse(account.limits.observedAt ?? "");
   const reset = Date.parse(window.resetsAt ?? "");
-  if (observed <= now && now < reset && reset <= observed + week) {
-    return { observed, reset };
-  }
+  return observed <= now && now < reset && reset <= observed + week
+    ? { observed, reset }
+    : undefined;
 };
 
 // Use the same subscription identity as the personal limits display.
