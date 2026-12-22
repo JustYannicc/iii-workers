@@ -42,6 +42,7 @@ Layers and tools beside iii's own workers.
 | [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
 | [anki](workers/anki) | Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server. |
 | [apple-health](workers/apple-health) | Imports an Apple Health export into the health worker and reads what it has no kind for from the export. |
+| [browser-hints](workers/browser-hints) | Points agents to installed functions when they open a website, while leaving the browser available. |
 | [capture](workers/capture) | Keep original text and voice captures for later processing. |
 | [chat-history](workers/chat-history) | Searches and reads your past conversations with AI assistants, starting with ChatGPT. |
 | [chat-history-chatgpt](workers/chat-history-chatgpt) | Brings your ChatGPT conversations into chat-history from ChatGPT's data export. |
