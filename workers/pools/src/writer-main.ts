@@ -19,9 +19,11 @@ export const runWriter = (
     report: ManagedStartupReporter
   ) => Layer.Layer<never, unknown>
 ) => {
+  let declare: ((deadlineAt: number) => void) | undefined;
   const guard = writerWatchdog(
     Number(process.env.POOL_DRAIN_MS ?? 90_000),
-    (code) => process.exit(code)
+    (code) => process.exit(code),
+    (deadlineAt) => declare?.(deadlineAt)
   );
   process.on("SIGTERM", guard.shutdown);
   process.on("SIGINT", guard.shutdown);
@@ -31,7 +33,7 @@ export const runWriter = (
     observeWriter(file).pipe(
       Effect.tap((signals) =>
         Effect.sync(() => {
-          ({ faulted } = signals);
+          ({ faulted, declare } = signals);
         })
       )
     );

@@ -74,3 +74,29 @@ test("a lease reply already past its freshness limit gives no new runway", () =>
   guard.confirmed(-1);
   assert.deepEqual(exits, [82]);
 });
+
+test("only accepted confirmations declare the armed deadline", () => {
+  const deadlines: number[] = [];
+  const exits: number[] = [];
+  const guard = writerWatchdog(
+    90_000,
+    (code) => {
+      exits.push(code);
+    },
+    (at) => {
+      deadlines.push(at);
+    }
+  );
+  const start = performance.timeOrigin + performance.now();
+  guard.confirmed(25_000);
+  vi.advanceTimersByTime(5000);
+  guard.confirmed(1000);
+  assert.deepEqual(deadlines, [
+    Math.ceil(start + 25_000),
+    Math.ceil(start + 6000),
+  ]);
+  vi.advanceTimersByTime(1000);
+  assert.deepEqual(exits, [82]);
+  guard.confirmed(25_000);
+  assert.equal(deadlines.length, 2);
+});

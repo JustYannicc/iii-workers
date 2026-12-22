@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -48,7 +49,7 @@ class TerminalEvidence(unittest.TestCase):
         self.assertEqual(value["freshnessDeadlineAt"], declared)
         self.assertEqual(value["firstFault"], "first_fault_unknown")
 
-    def launch(self, code, *, received=signal.SIGTERM, after_exit=False):
+    def launch(self, code, *, received=signal.SIGTERM, after_exit=False, write_failed=False):
         handlers = {}
 
         class Process:
@@ -67,7 +68,7 @@ class TerminalEvidence(unittest.TestCase):
                 handlers[received](received, None)
 
         def stop(writer, _seconds, _deadline):
-            if received is not None and self.health.exists():
+            if received is not None and not write_failed:
                 self.assert_marker()
             forwarded.append(True)
             writer.status = code
@@ -100,6 +101,35 @@ class TerminalEvidence(unittest.TestCase):
         self.assertIn("freshness_deadline_declared", host_schema.TRIGGERS)
         self.assertNotIn("freshness_deadline_declared", signals.FAULT_CODES)
 
+    def test_packaged_wrapper_marks_a_real_term_before_forwarding(self):
+        # Use the image layout and real entrypoint. Only the socket checks
+        # and the child are stand-ins. The child sees the marker on TERM.
+        pool = self.root / "pool"
+        pool.mkdir()
+        shutil.copyfile(run_socket.__file__, pool / "run_socket.py")
+        shutil.copyfile(run_socket.supervisor_path, self.root / "supervise.py")
+        (pool / "socket_access.py").write_text("""
+def prepare(role): pass
+def check_side(*args): pass
+def publish(*args, **kwargs): pass
+""")
+        child = pool / "node"
+        child.write_text(f"""#!{sys.executable}
+import os, signal
+from pathlib import Path
+signal.alarm(5)
+signal.pthread_sigmask(signal.SIG_BLOCK, {{signal.SIGTERM}})
+os.kill(os.getppid(), signal.SIGTERM)
+signal.sigwait({{signal.SIGTERM}})
+marker = Path(os.environ["POOLS_OPERATOR_HEALTH"]).with_name("stop.json")
+raise SystemExit(82 if marker.is_file() else 1)
+""")
+        child.chmod(0o700)
+        result = subprocess.run([sys.executable, "-IBS", pool / "run_socket.py", "pools"],
+                                env={**self.env, "PATH": str(pool)}, capture_output=True, timeout=12)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (84, b"", b""))
+        self.assert_marker()
+
     def test_a_stop_observed_while_reaping_the_writer_vetoes_a_watchdog_exit(self):
         handlers = {}
 
@@ -120,6 +150,19 @@ class TerminalEvidence(unittest.TestCase):
         self.assertEqual(result, 84)
         self.assert_marker()
 
+    def test_stop_while_polling_a_clean_exit_preserves_zero(self):
+        self.assertEqual(self.launch(0, after_exit=True), 0)
+        self.assert_marker()
+
+    def test_unsafe_handoff_or_failed_sync_leaves_no_marker_and_still_forwards(self):
+        handoff = Path(self.env["POOL_SUPERVISION_FILE"])
+        with patch.object(run_socket.os, "fsync", side_effect=OSError):
+            self.assertEqual(self.launch(82, write_failed=True), 84)
+        self.assertEqual(list(self.health.iterdir()), [])
+        handoff.chmod(0o600)
+        self.assertEqual(self.launch(0, write_failed=True), 84)
+        self.assertFalse(self.marker.exists())
+
     def test_no_signal_does_not_claim_a_stop(self):
         self.assertEqual(self.launch(82, received=None), 82)
         self.assertFalse(self.marker.exists())
@@ -135,7 +178,7 @@ class TerminalEvidence(unittest.TestCase):
         self.health.rmdir()
         for code in (0, 81, 82, 83, 130):
             with self.subTest(code=code):
-                self.assertEqual(self.launch(code), 84)
+                self.assertEqual(self.launch(code, write_failed=True), 84)
 
     def test_the_marker_precedes_forwarding_and_survives_a_killed_writer(self):
         handlers = {}

@@ -1,8 +1,10 @@
 """Start one managed socket service and publish its private listener."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -40,6 +42,57 @@ class ServiceShutdown(Shutdown):
         if self.deadline is None:
             self.deadline = time.monotonic() + self.budget
         return self.deadline
+
+
+def write_stop_marker(env):
+    """Persist only the launch counters, before forwarding a Pools stop."""
+    handoff = Path(env["POOL_SUPERVISION_FILE"])
+    health = Path(env["POOLS_OPERATOR_HEALTH"])
+    if (not handoff.is_absolute() or not health.is_absolute() or health.name != "operator.json"
+            or health.parent.resolve(strict=True) != health.parent
+            or handoff.parent.resolve(strict=True) != handoff.parent):
+        raise ValueError
+    fd = os.open(handoff, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o400
+                or info.st_nlink != 1 or info.st_uid != os.geteuid() or not 0 < info.st_size <= 4096):
+            raise ValueError
+        data = source.read(4097)
+    if len(data) != info.st_size:
+        raise ValueError
+    launch = json.loads(data, object_pairs_hook=supervisor.unique_fields)
+    if (not isinstance(launch, dict) or launch.keys() != {"version", "runSequence", "launchOrdinal", "previous"}
+            or type(launch["version"]) is not int or launch["version"] != 1):
+        raise ValueError
+    run, ordinal = launch["runSequence"], launch["launchOrdinal"]
+    if type(run) is not int or not 1 <= run < 2**53 or type(ordinal) is not int or not 0 <= ordinal < 2**53:
+        raise ValueError
+    marker = json.dumps({"version": 1, "runSequence": run, "launchOrdinal": ordinal,
+                         "stopRequested": True}).encode("ascii")
+    directory = os.open(health.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError
+        temporary = ".stop-" + os.urandom(12).hex()
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                os.fchmod(fd, 0o600)
+                output.write(marker)
+                output.flush()
+                os.fsync(fd)
+            os.replace(temporary, "stop.json", src_dir_fd=directory, dst_dir_fd=directory)
+            os.fsync(directory)
+        except Exception:
+            try:
+                os.unlink(temporary, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+            raise
+    finally:
+        os.close(directory)
 
 
 def drain_seconds(env):
@@ -87,8 +140,27 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
     if spawn is None:
         spawn = subprocess.Popen
     stopping = ServiceShutdown(stop_seconds + 6)
-    for event in (signal.SIGINT, signal.SIGTERM):
-        register(event, stopping.begin)
+    # Internal cleanup also starts the drain clock. Only an actual signal
+    # to the wrapper is evidence that the task was told to stop.
+    requested = False
+    recorded = False
+
+    def request_stop(*_):
+        nonlocal requested, recorded
+        if requested:
+            return
+        requested = True
+        stopping.begin()
+        try:
+            write_stop_marker(environment)
+            recorded = True
+        except Exception:
+            # Keep forwarding even if the marker failed. Exit 84 is the veto.
+            pass
+
+    events = (signal.SIGINT, signal.SIGTERM)
+    for event in events:
+        register(event, request_stop if role == "pools" else stopping.begin)
 
     old_mask = os.umask(0o077) if role == "pools" else None
     process = None
@@ -116,8 +188,9 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
         else:
             socket_access.check_side("pools", "pools")
         while not stopping.is_set():
-            if process.poll() is not None:
-                failed = True
+            status = process.poll()
+            if status is not None:
+                failed = not (requested and status == 0)
                 break
             sleeper(0.1)
     except (OSError, RuntimeError, ValueError, socket_access.LayoutError, subprocess.SubprocessError):
@@ -134,10 +207,20 @@ def launch(role, env=None, spawn=None, sleeper=time.sleep, register=signal.signa
             os.umask(old_mask)
     # Packaged services have logging disabled. Preserve only typed managed
     # Pools refusals and the established watchdog statuses for host inspection.
-    if role == "pools" and process is not None:
-        code = process.poll()
+    if role == "pools":
+        code = process.poll() if process is not None else None
+        if __name__ == "__main__":
+            # Commit the process exit after the last poll, without another
+            # handler racing the decision during interpreter shutdown.
+            signal.pthread_sigmask(signal.SIG_BLOCK, events)
+            if signal.sigpending().intersection(events):
+                request_stop()
+        if requested and (not recorded or code in (81, 82)):
+            return 84
         if code is not None and (70 <= code <= 78 or code in (81, 82, 83, 130)):
             return code
+        if requested and code != 0:
+            return 1
     return 1 if failed else 0
 
 
