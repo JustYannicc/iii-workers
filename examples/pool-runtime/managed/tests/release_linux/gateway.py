@@ -96,7 +96,7 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                         gateway_cases.direct_login(host, cluster)
                 sample(candidate, upgrade, now())
                 with observe_case(failures, "writer exchanges"), gateway_cases.instrumented(images, project) as wire:
-                    gateway_cases.controls(host, wire, cluster)
+                    gateway_cases.controls(host, wire, cluster, lambda name: observe_case(failures, name))
                 with observe_case(failures, "CLI failures"), gateway_cases.instrumented(images, project) as wire:
                     gateway_cases.failures(host, wire)
                 sample(candidate, upgrade, now())
