@@ -104,6 +104,10 @@ The SDK has no structured reset time. When its error includes the documented ret
 - **No answer.** A request gets 2.5 seconds, and a read or a delete that got no answer is sent up to twice more in that time, since a server that has just started may reset its first connections.
 - **What `status` proves.** That the server answered and its token saw the vault, at most 15 seconds ago. The server answers from its copy, so `ok` does not prove that it reaches 1Password: a value changed there may be late, and a write may still fail.
 
+## Items left behind
+
+An item can stay in the vault with no secret pointing at it: `secrets` or this worker stopped abruptly while a new item was being made, or `secrets` gave up waiting for it. The worker is not told that its caller has gone, so it logs such a create as done. This can happen as a service account too. After a stop like that, run `iii call onepassword::items`: it lists every item of this worker's that no current secret references. Delete one in 1Password only once you know that no write is still under way ([Items](#items)).
+
 ## Items
 
 Neither token is ever kept in a `secrets` store whose backend is this worker: it would be stored in the vault it unlocks. Each comes from this worker's environment or a token file only.
@@ -122,4 +126,4 @@ Agents may call `onepassword::status`. They may not list items. The three backen
 
 ## Observability
 
-Each backend call adds its operation (`put`, `get` or `delete`) and outcome to the wide event. A successful call records `created`, `read` or `deleted` as a boolean. A refusal records only a fixed error code alongside the operation, even when the caller is unknown. The worker leaves secret names, values, item references and SDK error messages and class names out of these fields. The usual iii invocation and caller metadata still applies.
+Each backend call adds its operation (`put`, `get` or `delete`) and outcome to the wide event, under `backend`: the engine's logs would print a field named `secret` as `[REDACTED]`. A successful call records `created`, `read` or `deleted` as a boolean. A refusal records only a fixed error code alongside the operation, even when the caller is unknown. The worker leaves secret names, values, item references and SDK error messages and class names out of these fields. The usual iii invocation and caller metadata still applies.

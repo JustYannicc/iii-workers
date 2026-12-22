@@ -289,7 +289,7 @@ test.each(names)("rotate %s without logging it", async (name) => {
   assert.deepEqual(answers.again, { deleted: false });
   assert.equal(items.size, 0);
   assert.deepEqual(
-    events.map((event) => event.secret),
+    events.map((event) => event.backend),
     [
       { created: true, op: "put" },
       { op: "get", read: true },
@@ -329,7 +329,7 @@ const attempts = (name: string, caller: string) =>
 
 const refusedEvents = (events: WideEvent[], code: string) => {
   assert.deepEqual(
-    events.map((event) => event.secret),
+    events.map((event) => event.backend),
     ["put", "get", "delete"].map((op) => ({ code, op }))
   );
   for (const event of events) {
@@ -570,7 +570,7 @@ test("1Password's failures become fixed codes, and its message goes nowhere", as
     assert.equal(answer.error.code, code);
     assert.equal(JSON.stringify(answer).includes(VALUE), false);
     assert.equal(JSON.stringify(events).includes(VALUE), false);
-    assert.deepEqual(events[0]?.secret, { code, op: "get" });
+    assert.deepEqual(events[0]?.backend, { code, op: "get" });
     assert.equal(events[0]?.onepassword, undefined);
   }
 });

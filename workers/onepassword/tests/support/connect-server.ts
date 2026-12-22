@@ -63,6 +63,10 @@ export const connectServer = async (
   const items = new Map<string, Item>();
   const arrived: Arrived[] = [];
   const state = {
+    /** Waited for before a request is answered. */
+    beforeAnswer: async (_: Arrived): Promise<void> => {
+      await Promise.resolve();
+    },
     /** How many looks a write takes to show. */
     behind: options.behind ?? 0,
     /** Answers for the next requests, or for every one a method makes. */
@@ -148,6 +152,7 @@ export const connectServer = async (
       path: request.url ?? "",
     };
     arrived.push(one);
+    await state.beforeAnswer(one);
     const instead = state.instead(one);
     if (instead === "hang") {
       return;
