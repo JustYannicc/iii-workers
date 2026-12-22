@@ -17,6 +17,10 @@ FAILURE_CAUSES = frozenset("""
     readiness_grace_expired database_grace_expired
 """.split())
 
+PROXY_EXITS = {
+    90: "proxy_keys_invalid", 91: "proxy_accounts_unreadable", 92: "proxy_accounts_invalid",
+    93: "proxy_entry_invalid", 94: "proxy_models_invalid", 95: "proxy_listen_failed",
+}
 WRITER_EXITS = {
     0: "writer_clean", 70: "writer_config_refused", 71: "writer_files_refused",
     72: "writer_identity_refused", 73: "writer_database_refused", 74: "writer_lease_refused",
@@ -43,6 +47,7 @@ RESTART = {
 CAUSES = {
     "stage": {"checking", "starting", "task_ready", "draining", "cleaning_up"},
     "failure": FAILURE_CAUSES,
+    "proxy_exit": set(PROXY_EXITS.values()),
     "writer_exit": set(WRITER_EXITS.values()) | {"oom", "unclassified_exit"},
     "terminal": {"task_stopped", "task_blocked"},
     **RESTART,
@@ -103,7 +108,9 @@ def transition(row):
     code = row["exitCode"]
     if code is not None:
         integer(code, 0, 255)
-        require(state == "writer_exit" or state in RESTART)
+        require(state in ("writer_exit", "proxy_exit") or state in RESTART)
+    if state == "proxy_exit":
+        require(service == "proxy" and stage == "inspect" and PROXY_EXITS.get(code) == cause)
     if state == "writer_exit":
         require(service == "pools" and code is not None and stage == "inspect")
         require(cause == "oom" or cause == WRITER_EXITS.get(code, "unclassified_exit"))
