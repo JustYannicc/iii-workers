@@ -14,6 +14,7 @@ import {
   declaredAccountLine,
   declaredLines,
   declaredStanding,
+  replacesAt,
 } from "../ui/src/declared.ts";
 import type { Standing } from "../ui/src/declared.ts";
 import {
@@ -512,4 +513,52 @@ test("a pending switch says what the person has to do when no check can finish i
     [{ ...account, services: ["files", "mail"] }]
   );
   assert.deepEqual(review?.accounts[0]?.review, { url });
+});
+
+test("a key kept elsewhere is replaced for the very service it blocks", () => {
+  const declared = {
+    kind: "key",
+    one_copy: true,
+    owner: "running",
+    readers: "owner",
+  } as const;
+  const files = {
+    ...service("files", "Files", "sign_in"),
+    declared,
+    suite: "acme",
+  };
+  const mail = {
+    ...service("mail", "Mail", "sign_in"),
+    declared,
+    suite: "acme",
+  };
+  const account = {
+    ...keyAccount("acme", "home"),
+    delivery_pending: true as const,
+    services: ["files", "mail"],
+  };
+  const [blocked] = suitesOf(
+    [
+      files,
+      { ...mail, declared: { ...declared, kept_elsewhere_accounts: ["home"] } },
+    ],
+    [account]
+  );
+  assert.ok(blocked !== undefined);
+  assert.equal(blocked.accounts[0]?.keptElsewhere, true);
+  assert.equal(blocked.accounts[0]?.again?.input.service, "mail");
+  assert.equal(replacesAt(blocked, "home"), "mail");
+  // Another account of the sign-in still goes to the service the row is drawn from.
+  assert.equal(replacesAt(blocked, "work"), "files");
+  // One this page cannot replace is said so, not promised a retry.
+  const [stuck] = suitesOf(
+    [files, { ...mail, declared: { ...declared, kept_unreadable: true } }],
+    [account]
+  );
+  const [home] = stuck?.accounts ?? [];
+  assert.ok(stuck !== undefined && home !== undefined);
+  assert.match(
+    declaredAccountLine(stuck, home) ?? "",
+    /^A key for Mail is already kept on this server, and this page can't replace it\./u
+  );
 });

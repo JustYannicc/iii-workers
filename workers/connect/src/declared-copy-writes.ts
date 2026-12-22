@@ -132,6 +132,12 @@ const unchanged = (copy: Copy, next: Written, decision: Decision) =>
   copy.allowed === decision.allowed &&
   sameReview(copy, next.account, decision.reviewed);
 
+/** Whether two values are of one account, by its id when both say it: a rename keeps it. */
+const sameAccount = (a: Written, b: Written) =>
+  a.holder?.account_id === undefined || b.holder?.account_id === undefined
+    ? a.account === b.account
+    : a.holder.account_id === b.holder.account_id;
+
 /**
  * The copy as the store has it, once a write that was never read back is looked at: the value
  * being written when the store took it, with the one before it left behind if that has another
@@ -147,7 +153,7 @@ export const settled = Effect.fn("connect.declared.settled")(function* settled(
   // What a person decided was for the account before: it stays only when that is the same one.
   const { allowed: _allowed, reviewed: _reviewed, ...undecided } = before;
   const taken: Copy = {
-    ...(copy.account === writing.account ? before : undecided),
+    ...(sameAccount(copy, writing) ? before : undecided),
     ...writing,
   };
   return sameName(copy.secret, writing.secret)
