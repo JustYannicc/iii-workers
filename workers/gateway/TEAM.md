@@ -6,6 +6,10 @@ Keep the pool writer’s clock within one second of PostgreSQL. The writer is Po
 
 `gateway::team::live-limits {}` reads [pooled subscription balances](../watch/README.md#administrator-view-of-subscription-balances) from Watch for the administrator console. A balance measures a single limit. Another limit, a hold or a busy route can still prevent a request. A partial reading covers only the stated number of subscriptions.
 
+In **Left right now**, the sections show the number of subscriptions and the fill shows the pooled balance. Above 24 subscriptions the bar groups sections and shows the count. Hover, focus or tap a live row for its first reset. The amount restored appears only when all measured subscriptions reset together. The lighter end of a snapshot bar shows the whole ten-point band. Its colour uses the lower edge, so a band that crosses the reserve warns early.
+
+The visible page reads stored balances every minute while it has live rows. A page with only bands waits for the next quarter hour. An expired reading disappears until a fresh one arrives.
+
 Restrict the console, engine and logs to administrators and disable trace payloads. The read carries no account identifiers, individual segments or paired reset times. An administrator can still infer usage from changes in the pooled balance or recognise an account in a small group. For small teams, Watch sends only ten-point bands at quarter-hour closes and omits reset times. This rule covers live percentages and leaves the [separate report of exhausted Claude weeks](../watch/README.md#administrator-view-of-claude-limits) unchanged. Both functions refuse observers and deny agents.
 
 ## Claude weekly limits

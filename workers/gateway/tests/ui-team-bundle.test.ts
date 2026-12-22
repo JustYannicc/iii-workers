@@ -22,6 +22,7 @@ test("the Models page bundles only gateway function ids", async () => {
   assert.ok(ids.includes("gateway::team::pool"));
   assert.ok(ids.includes("gateway::team::planning-status"));
   assert.ok(ids.includes("gateway::team::tools"));
+  assert.ok(ids.includes("gateway::team::live-limits"));
   assert.ok(ids.includes("gateway::team::gauges"));
   assert.ok(!page.includes("happy-dom"));
   assert.ok(ids.includes("gateway::team::forecast"));

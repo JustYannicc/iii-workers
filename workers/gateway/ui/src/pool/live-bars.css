@@ -113,3 +113,23 @@
   display: grid;
   gap: 4px;
 }
+[data-iii-ui="gateway"] .pool-live-snapshot {
+  display: grid;
+  gap: 5px;
+  padding: 7px 0;
+  font-size: 13px;
+}
+[data-iii-ui="gateway"] .pool-live-pooled {
+  display: flex;
+  mask-image: linear-gradient(to right, black calc(100% - 2px), transparent 0);
+}
+[data-iii-ui="gateway"] .pool-live-pooled .pool-live-fill {
+  border-radius: 0;
+}
+[data-iii-ui="gateway"] .pool-live-band {
+  width: 10%;
+  opacity: 0.42;
+}
+[data-iii-ui="gateway"] .pool-live-pooled[data-level="empty"] .pool-live-band {
+  background: var(--pool-danger);
+}
