@@ -46,18 +46,20 @@ const waitingTab = (record: AccountRecord) => {
   );
 };
 
+export type PendingBeforeRead = ReadonlyMap<
+  string,
+  AccountRecord["web_pending"]
+>;
+
 // The saved marker outlives Connect. A direct start is known only from the
 // keeper's list. Capture both before reading so an old answer cannot retire a new wait.
-export const pendingBeforeRead = (accounts: readonly AccountRecord[]) => {
-  const pending = new Map<string, string>();
+export const pendingBeforeRead = (
+  accounts: readonly AccountRecord[]
+): PendingBeforeRead => {
+  const pending = new Map<string, AccountRecord["web_pending"]>();
   for (const record of accounts) {
     const tab = waitingTab(record);
-    if (
-      record.account_id !== undefined &&
-      record.status === "connected" &&
-      tab !== undefined &&
-      tab !== true
-    ) {
+    if (record.account_id !== undefined && record.status === "connected") {
       pending.set(record.account_id, tab);
     }
   }
@@ -83,13 +85,55 @@ const newerCheck = (state: WebState, stored: AccountRecord) =>
     state.checked_at > stored.web_checked_at) &&
   !beforeWait(stored.account_id, state.checked_at);
 
+type CheckedState = WebState & {
+  readonly interrupted?: {
+    readonly id: string;
+    readonly tab: AccountRecord["web_pending"];
+  };
+};
+
+// Older keepers lost the previous status when opening a tab. A row still
+// signing in with no live tab refuses ordinary calls until checked again.
+const interruptedSignIn = (
+  state: WebState,
+  stored: AccountRecord,
+  pending?: PendingBeforeRead
+): CheckedState | undefined => {
+  const id = stored.account_id;
+  const tab = waitingTab(stored);
+  if (
+    id === undefined ||
+    pending?.has(id) !== true ||
+    pending.get(id) !== tab
+  ) {
+    return undefined;
+  }
+  const why = "sign_in_incomplete";
+  const results = state.sign_ins ?? [];
+  return {
+    ...state,
+    interrupted: { id, tab },
+    state: "needs_person",
+    why,
+    sign_ins:
+      tab !== undefined &&
+      tab !== true &&
+      !results.some((result) => result.id === tab)
+        ? [...results, { id: tab, state: "needs_person", why }]
+        : results,
+  };
+};
+
 // A restart can lose a completed tab result before Connect reads it. Only
 // retire the same wait observed before the read, never a later opening.
 export const recoverWait = (
   state: WebState,
   stored: AccountRecord,
-  pending?: ReadonlyMap<string, string>
-): WebState => {
+  pending?: PendingBeforeRead
+): CheckedState | undefined => {
+  if (state.state === "signing_in" && state.active_sign_in === null) {
+    return interruptedSignIn(state, stored, pending);
+  }
   const tab = waitingTab(stored);
   if (
     state.state !== "connected" ||
@@ -114,8 +158,20 @@ export const recoverWait = (
 
 // Otherwise a pending reconnect needs a result newer than both the saved check and
 // any later check the keeper reported while opening the tab.
-export const older = (state: WebState, stored: AccountRecord) => {
+export const older = (state: CheckedState, stored: AccountRecord) => {
   const checked = state.checked_at;
+  const saved = stored.web_checked_at;
+  if (saved !== undefined && checked !== undefined && checked < saved) {
+    return true;
+  }
+  if (state.interrupted !== undefined) {
+    // Check again on each compare-and-set, including after a concurrent start.
+    return (
+      stored.account_id !== state.interrupted.id ||
+      stored.status !== "connected" ||
+      waitingTab(stored) !== state.interrupted.tab
+    );
+  }
   if (checked === undefined) {
     // Connect's own signed-out state for a missing account has no keeper time.
     return (
@@ -123,10 +179,6 @@ export const older = (state: WebState, stored: AccountRecord) => {
       stored.web_checked_at !== undefined &&
       state.state === "connected"
     );
-  }
-  const saved = stored.web_checked_at;
-  if (saved !== undefined && checked < saved) {
-    return true;
   }
   return (
     stored.web_pending !== undefined &&
@@ -139,10 +191,14 @@ export const older = (state: WebState, stored: AccountRecord) => {
 /** Announce a change, or the end of a wait even when the answer is unchanged. */
 export const shouldAnnounce = (
   before: AccountRecord,
-  state: WebState,
+  state: CheckedState,
   changed: boolean
 ) => {
   const id = before.account_id;
+  if (state.interrupted !== undefined) {
+    signingIn.delete(state.interrupted.id);
+    return changed;
+  }
   if (failedReconnect(state, before)) {
     const announce = before.status !== "connected" || newerCheck(state, before);
     if (id !== undefined) {

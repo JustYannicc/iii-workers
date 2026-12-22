@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -193,4 +194,40 @@ test("an unavailable check after a failed retry leaves the last verified status 
   assert.equal(result.success.failure, "SiteUnavailable");
   assert.equal(result.success.after.accounts[0]?.state, "connected");
   assert.deepEqual(result.success.listed, result.success.after);
+});
+
+test("the previous keeper's interrupted tab stays unavailable until a check verifies the saved session", async () => {
+  const h = harness({
+    browser: fakeBrowser({
+      send: async () => await Promise.resolve(new Response(member)),
+    }),
+  });
+  h.kept.set("stand-in/personal", {
+    cookies: [],
+    hosts: [...hostsOf(site)],
+    saved_at: connected.checked_at,
+    storage: {},
+  });
+  const result = await h.run(
+    Effect.gen(function* upgrade() {
+      yield* call(register, site);
+      yield* call(stateSet, {
+        key: "stand-in/personal",
+        scope: "web-sessions.accounts",
+        value: {
+          ...connected,
+          state: "signing_in",
+          fix: "Sign-in in progress. Reference old-tab",
+        },
+      });
+      const before = yield* call(listAccounts, { include_active: true });
+      const checked = yield* call(check, who);
+      return { before, checked };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before.accounts, [
+    { ...connected, state: "signing_in", active_sign_in: null },
+  ]);
+  assert.equal(result.success.checked.state, "connected");
 });

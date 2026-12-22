@@ -45,6 +45,7 @@ import {
   webContinueLive,
   webSignInLive,
 } from "../src/web-sign-in.ts";
+import { pendingBeforeRead } from "../src/web-waits.ts";
 import { expectWaiting, expectEnded } from "./attempt-checks.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
 
@@ -727,3 +728,61 @@ for (const replaced of [false, true]) {
     );
   });
 }
+
+test("a reconnect interrupted under the previous keeper needs attention until the session is checked", async () => {
+  await exercise(({ finish, report }) =>
+    Effect.gen(function* upgrade() {
+      const checked_at = "2026-01-02T00:00:00Z";
+      yield* webSignInLive.handler(chosen);
+      yield* webContinueLive.handler(web);
+      yield* placeSession;
+      finish(checked_at);
+      yield* read();
+      const before = pendingBeforeRead([
+        Option.getOrThrow(yield* storedAccount(web)),
+      ]);
+      const retry = yield* webSignInLive.handler({ ...web, again: true });
+      const interrupted = {
+        site,
+        account: "work",
+        state: "signing_in" as const,
+        checked_at,
+        active_sign_in: null,
+      };
+      // Neither a delayed list nor a live sign-in can retire this wait.
+      yield* applyWebState(interrupted, before);
+      report({ ...interrupted, active_sign_in: "tab-2" });
+      yield* read();
+      yield* expectWaiting(retry.attempt, site);
+      assert.equal((yield* getAccountLive.handler(web)).status, "connected");
+      report({ ...interrupted, checked_at: "2026-01-01T00:00:00Z" });
+      yield* read();
+      yield* expectWaiting(retry.attempt, site);
+      report(interrupted);
+      yield* read();
+      assert.equal(
+        (yield* getAccountLive.handler(web)).status,
+        "needs_sign_in"
+      );
+      yield* expectEnded(retry.attempt, site, {
+        key: "web-accounts.reason.sign-in-incomplete",
+      });
+      assert.equal(
+        (yield* getAccountLive.handler(work)).web_accounts,
+        undefined
+      );
+      report({
+        ...interrupted,
+        state: "connected",
+        checked_at: "2026-01-03T00:00:00Z",
+      });
+      yield* read();
+      assert.deepEqual((yield* getAccountLive.handler(work)).web_accounts, {
+        shop: "work",
+      });
+      report(interrupted);
+      yield* read();
+      assert.equal((yield* getAccountLive.handler(web)).status, "connected");
+    })
+  );
+});
