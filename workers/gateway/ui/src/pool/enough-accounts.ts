@@ -9,11 +9,12 @@ import type { LabVerdict } from "./enough-verdict.ts";
 import { readerFormat } from "./moments.ts";
 import type { DisplayFormat } from "./moments.ts";
 import type { PoolUsageSummaryResult, PoolView, Result } from "./pool-types.ts";
+import { weeklyShortfall } from "./weekly-shortfall.ts";
+import type { WeeklyShortfall } from "./weekly-shortfall.ts";
 
 // One row per lab for "Do we have enough accounts?". Units are accounts' worth: each account's
-// window counts as one, so plan multiples never surface. Every figure is a reading held until its
-// window resets, or a forecast the pool already has; where neither says anything, the row says so
-// in plain words. A reading's age is shown, never used: the collector re-reads idle accounts only
+// window counts as one. Only matching plans can give a shortfall at the current weekly pace.
+// A reading's age is shown, never used: the collector re-reads idle accounts only
 // once their reading is due, so any age cut-off would flip the verdict in every cycle.
 
 export interface LabWindow {
@@ -46,6 +47,7 @@ export interface EnoughRow {
   readonly serving: number;
   /** A plan in the lab has a 5-hour limit, so a missing share is unread rather than absent. */
   readonly fiveHourExpected: boolean;
+  readonly shortfall: WeeklyShortfall;
   readonly verdict: LabVerdict | null;
 }
 
@@ -72,7 +74,12 @@ export const enoughRows = function enoughRows(
       ).length;
       const name =
         view.providers.find((entry) => entry.id === lab)?.name ?? labName(lab);
+      const shortfall: WeeklyShortfall =
+        weekly !== null && weekly.left > 0
+          ? { reason: "quota-left" }
+          : weeklyShortfall(active, now, view.accountsCurrent !== false);
       const verdict = labVerdict({
+        shortfall,
         display,
         lab,
         name,
@@ -92,6 +99,7 @@ export const enoughRows = function enoughRows(
       });
       return {
         lab,
+        shortfall,
         accounts: members.length,
         plans: [
           ...new Set(

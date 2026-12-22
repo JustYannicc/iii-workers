@@ -240,6 +240,12 @@ A weight is the share as a whole number out of 100. Only an account skipped by a
 
 The gateway keeps the latest result for each instance and vendor at `latest/<instance>/<vendor>` in iii's `gateway.balance` state scope. It names accounts by index and label.
 
+## Weekly shortfall
+
+When every serving account reports 100% of its weekly quota used, **Do we have enough accounts?** estimates how many more accounts of the same plan would cover use until the first reset. For example, three accounts spent in five days suggest another 1.2 allowances for the two days left, or about two accounts. The page rounds up after dropping partial minutes. It waits until at least two days have passed in the week that resets first.
+
+The estimate assumes separate, equal allowances. It requires a common known plan, valid readings and reset times, and distinct sign-ins for multiple accounts. It counts only the current accounts and their current weekly windows. Staggered resets, a recent change in accounts or time spent empty can hide earlier demand. A burst that ends can make the estimate too high. Five-hour and model-specific limits can still stop requests.
+
 ## Capacity runway
 
 `gateway::capacity::runway` says when each kind of account runs dry at the pace of the last hours, so a person or an automation can see it coming and check it every half hour.
