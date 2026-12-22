@@ -37,17 +37,18 @@ type contribution struct {
 // A veto is a scheduled read's zero. It carries no windows, since it can
 // only refuse a request, never confirm the terms of another reading.
 type quotaSample struct {
-	published      uint64
-	at             int64
-	windows        []window
-	exhaustedUntil int64
-	veto           bool
+	published uint64
+	exhaustion
+	windows []window
+	veto    bool
 }
 
 // A second departure may have an earlier reset. Keep the time bounds
 // independently until the corresponding observations expire.
 type exhaustion struct {
-	at, until int64
+	at, until   int64
+	commonUntil int64
+	blocked     usageBlocks
 }
 
 func (p *pool) linkQuotas() {
@@ -109,8 +110,8 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	}
 	next := contribution{departed: unexpired(prior.departed)}
 	for _, sample := range prior.active {
-		if sample.exhaustedUntil > 0 {
-			next.departed = append(next.departed, exhaustion{sample.at, sample.exhaustedUntil})
+		if sample.until > 0 {
+			next.departed = append(next.departed, sample.exhaustion)
 		}
 	}
 	m.store(next)
@@ -121,17 +122,20 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 // is held during the provider call.
 func (m *quotaMember) publish(order uint64, r reading) {
 	if !r.Healthy || !r.Connected {
+		if r.blocked.all {
+			m.veto(order, r)
+		}
 		return
 	}
 	m.group.mu.Lock()
 	defer m.group.mu.Unlock()
-	sample := quotaSample{at: r.ObservedAt, windows: slices.Clone(r.Windows), exhaustedUntil: exhaustedUntil(r)}
+	sample := quotaSample{exhaustion: bounds(r), windows: slices.Clone(r.Windows)}
 	prior := (*m.group.view.Load())[m.index]
 	// A late read never raises what the group believes. Its zero was still
 	// observed through this subscription, so it bounds older readings.
 	if order <= m.fenced {
-		if sample.exhaustedUntil > 0 {
-			prior.departed = append(unexpired(prior.departed), exhaustion{sample.at, sample.exhaustedUntil})
+		if sample.until > 0 {
+			prior.departed = append(unexpired(prior.departed), sample.exhaustion)
 			m.store(prior)
 		}
 		return
@@ -150,23 +154,23 @@ func (m *quotaMember) publish(order uint64, r reading) {
 // through this subscription. Keep it beside every active sample until an
 // active read starts after it and observes later, or until it expires.
 func (m *quotaMember) veto(order uint64, r reading) {
-	until := exhaustedUntil(r)
-	if m == nil || !r.Healthy || !r.Connected || until == 0 {
+	zero := bounds(r)
+	if m == nil || (!r.Healthy && !r.blocked.all) || !r.Connected || zero.until == 0 {
 		return
 	}
 	m.group.mu.Lock()
 	defer m.group.mu.Unlock()
 	next := (*m.group.view.Load())[m.index]
 	if order <= m.fenced {
-		next.departed = append(unexpired(next.departed), exhaustion{r.ObservedAt, until})
+		next.departed = append(unexpired(next.departed), zero)
 		m.store(next)
 		return
 	}
 	now := time.Now().UnixMilli()
-	active := []quotaSample{{published: m.begin(), at: r.ObservedAt, exhaustedUntil: until, veto: true}}
+	active := []quotaSample{{published: m.begin(), exhaustion: zero, veto: true}}
 	for _, old := range next.active {
 		// An idle slot makes a scheduled read every minute. Keep no history.
-		if !old.veto || old.exhaustedUntil > now {
+		if !old.veto || old.until > now {
 			active = append(active, old)
 		}
 	}
@@ -174,13 +178,22 @@ func (m *quotaMember) veto(order uint64, r reading) {
 	m.store(next)
 }
 
-func exhaustedUntil(r reading) (until int64) {
+func bounds(r reading) exhaustion {
+	var until int64
 	for _, w := range r.Windows {
 		if w.Remaining <= 0 {
 			until = max(until, min(w.ResetAt, r.ObservedAt+quotaAgeMs+1))
 		}
 	}
-	return until
+	zero := exhaustion{at: r.ObservedAt, until: until, commonUntil: until, blocked: r.blocked}
+	if r.blocked.all || len(r.blocked.models) > 0 {
+		zero.until = r.ObservedAt + quotaAgeMs + 1
+	}
+	return zero
+}
+
+func (z exhaustion) denies(now int64, model string) bool {
+	return now < z.commonUntil || now < z.until && z.blocked.denies(model)
 }
 
 // Returns a new slice, so appending never writes into a published view.
@@ -207,10 +220,10 @@ func (m *quotaMember) store(next contribution) {
 // once on a change, then refuse rather than wait for a quiet group.
 // A change is no evidence of exhaustion, so ask only for a short wait then.
 // It needs the gate held.
-func (a *slot) checkQuota() error {
+func (a *slot) checkQuota(model string) error {
 	if a.quota == nil {
 		at := a.clock.time()
-		if !a.admissionReading(at).usableAt(at.UnixMilli()) {
+		if a.reading.blocked.denies(model) || !a.admissionReading(at).usableAt(at.UnixMilli()) {
 			return unavailable
 		}
 		return nil
@@ -221,7 +234,7 @@ func (a *slot) checkQuota() error {
 		now := a.clock.time().UnixMilli()
 		after := view.Load()
 		if before == after {
-			if !a.reading.usableAt(now) || !before.allows(a.reading, now) {
+			if !a.reading.usableAt(now) || a.reading.blocked.denies(model) || !before.allows(a.reading, now, model) {
 				return a.reading.refusal(now)
 			}
 			return nil
@@ -236,10 +249,10 @@ func (a *slot) checkQuota() error {
 // a drain can have a newer observation than its ordinary cache. Only the
 // credentials of a shared subscription have to agree. On a single one, a
 // reset that moved between two of its own readings is no worse evidence.
-func (v quotaView) allows(selected reading, now int64) bool {
+func (v quotaView) allows(selected reading, now int64, model string) bool {
 	for _, peer := range v {
 		for _, zero := range peer.departed {
-			if selected.ObservedAt <= zero.at && now < zero.until {
+			if selected.ObservedAt <= zero.at && zero.denies(now, model) {
 				return false
 			}
 		}
@@ -247,7 +260,7 @@ func (v quotaView) allows(selected reading, now int64) bool {
 			if now < sample.at || now-sample.at > quotaAgeMs {
 				continue
 			}
-			if sample.exhaustedUntil > now {
+			if sample.denies(now, model) {
 				return false
 			}
 			if len(v) == 1 || sample.veto || slices.ContainsFunc(sample.windows, func(w window) bool { return w.ResetAt <= now }) {

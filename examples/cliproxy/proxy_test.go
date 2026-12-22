@@ -517,9 +517,9 @@ func TestClaudeQuota(t *testing.T) {
 	for _, tc := range []struct {
 		v    string
 		want int
-	}{{"0.5", 5000}, {"50", 5000}, {"1", 0}, {"0", 10000}} {
+	}{{"0", 10000}, {"0.4", 9960}, {"1", 9900}, {"1.5", 9850}, {"50", 5000}, {"99.6", 40}, {"100", 0}} {
 		body := fmt.Sprintf(`{"five_hour":{"utilization":%s,"resets_at":%q},"seven_day":{"utilization":50,"resets_at":%q}}`, tc.v, now.Add(time.Hour).Format(time.RFC3339), now.Add(48*time.Hour).Format(time.RFC3339))
-		windows := a.windows([]byte(body), now.UnixMilli())
+		windows, _ := a.windows([]byte(body), now.UnixMilli())
 		if len(windows) != 2 || windows[0].Remaining != tc.want {
 			t.Fatal("bad limit", tc.v, windows)
 		}
@@ -571,4 +571,8 @@ func TestUnsupportedAccountsNeverLeaveProcess(t *testing.T) {
 	if f.grants.Load() != 0 || f.hits.Load() != 0 {
 		t.Fatal("unsupported provider contact")
 	}
+}
+
+func (a *slot) admit(ctx context.Context, end context.CancelCauseFunc) (credential, func() bool, error) {
+	return a.admitModel(ctx, end, "")
 }

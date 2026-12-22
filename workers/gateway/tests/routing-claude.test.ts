@@ -222,3 +222,30 @@ test("Opus and other known models drop only unrelated family counters", () => {
     ])
   );
 });
+
+const exhausted = (model: string) => {
+  const r = route(model, "a", []);
+  const [, week] = r.windows;
+  assert.ok(week);
+  return {
+    ...r,
+    windows: [
+      ...r.windows,
+      { ...week, bucket: "a-seven_day_fable", remaining: 0 },
+    ],
+  };
+};
+test("an exhausted seventh window only excludes Fable on a known private slot", () => {
+  refuse(admit([exhausted("claude-fable-5-2")]));
+  refuse(admit([exhausted("claude-fable-5-3")]));
+  const r = exhausted(sonnet);
+  const { hold, state } = ok(admit([r]));
+  assert.deepEqual(buckets(hold.estimates), [
+    "a-five_hour",
+    "a-seven_day",
+    "a-seven_day_cowork",
+    "a-seven_day_oauth_apps",
+    "a-seven_day_sonnet",
+  ]);
+  assert.ok(reservationValid(r, hold, state, now, age));
+});

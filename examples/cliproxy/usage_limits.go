@@ -1,0 +1,279 @@
+package main
+
+import (
+	"cmp"
+	"encoding/json"
+	"io"
+	"math"
+	"slices"
+	"strings"
+	"time"
+)
+
+const weekMs int64 = 7 * 24 * 60 * 60 * 1000
+
+// Only exhaustion is portable across unknown limits. Keep it off the wire
+// and out of the capture, without inventing a balance for a common window.
+type usageBlocks struct {
+	all    bool
+	models []string
+}
+
+func (b usageBlocks) denies(model string) bool {
+	if b.all || model == "" && len(b.models) > 0 {
+		return true
+	}
+	id := strings.ToLower(model)
+	for _, name := range b.models {
+		if id == name || strings.HasPrefix(id, name+"-") {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *usageBlocks) refuse(name string) {
+	if name == "" {
+		b.all = true
+		return
+	}
+	b.models = append(b.models, name)
+}
+
+type usageWindows struct {
+	slot    *slot
+	now     int64
+	result  []window
+	blocked usageBlocks
+}
+
+func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
+	u := usageWindows{slot: a, now: now}
+	var ok bool
+	switch a.Provider {
+	case "claude":
+		ok = u.claude(data)
+		slices.SortFunc(u.result, func(a, b window) int { return cmp.Compare(a.Bucket, b.Bucket) })
+	case "codex":
+		ok = u.codex(data)
+	}
+	if !ok || u.blocked.all {
+		return nil, u.blocked
+	}
+	return u.result, u.blocked
+}
+
+func (u *usageWindows) notice() {
+	if u.slot.report != nil && u.slot.usageNotice.CompareAndSwap(false, true) {
+		io.WriteString(u.slot.report, "pool-proxy: unrecognized or inconsistent usage data\n")
+	}
+}
+
+func (u *usageWindows) add(name string, percent *float64, period, reset int64) bool {
+	if percent == nil || *percent < 0 || *percent > 100 || period <= 0 || period > 31*86400000 || reset <= u.now || reset-u.now > period+60000 {
+		return false
+	}
+	bucket := u.slot.Bucket + "-" + name
+	remaining := 10000 - int(math.Ceil(*percent*100))
+	for i, w := range u.result {
+		if w.Bucket != bucket {
+			continue
+		}
+		// The list can round a reset to the minute. The required legacy
+		// counter supplies the clock when common resets disagree by more.
+		if max(reset, w.ResetAt)-min(reset, w.ResetAt) > 60000 || w.PeriodMs != period {
+			u.notice()
+			if name != "five_hour" && name != "seven_day" {
+				return false
+			}
+			reset = w.ResetAt
+		}
+		if max(remaining, w.Remaining)-min(remaining, w.Remaining) > 100 {
+			u.notice()
+		}
+		u.result[i].Remaining = min(w.Remaining, remaining)
+		u.result[i].ResetAt = min(w.ResetAt, reset)
+		return true
+	}
+	u.result = append(u.result, window{Cadence: "fixed", Bucket: bucket, Unit: "basis_points", Kind: "quota", Limit: 10000, Remaining: remaining, PeriodMs: period, ResetAt: reset, ObservedAt: u.now, Shared: u.slot.Shared})
+	return true
+}
+
+func (u *usageWindows) claude(data []byte) bool {
+	var body map[string]json.RawMessage
+	if json.Unmarshal(data, &body) != nil {
+		return false
+	}
+	common := 0
+	for name, raw := range body {
+		if string(raw) == "null" {
+			continue
+		}
+		period := weekMs
+		switch name {
+		case "five_hour":
+			period = 18000000
+			common++
+		case "seven_day":
+			common++
+		case "seven_day_opus", "seven_day_sonnet", "seven_day_fable", "seven_day_oauth_apps", "seven_day_cowork":
+		case "extra_usage":
+			var extra struct {
+				Enabled *bool `json:"is_enabled"`
+			}
+			if json.Unmarshal(raw, &extra) != nil || extra.Enabled == nil || *extra.Enabled {
+				return false
+			}
+			continue
+		case "limits":
+			continue
+		default:
+			u.unfamiliar(raw)
+			continue
+		}
+		var w struct {
+			Used  *float64  `json:"utilization"`
+			Reset time.Time `json:"resets_at"`
+		}
+		if json.Unmarshal(raw, &w) != nil || !u.add(name, w.Used, period, w.Reset.UnixMilli()) {
+			if model := familyScope(name); model != "" {
+				u.notice()
+				u.blocked.refuse(model)
+				continue
+			}
+			return false
+		}
+	}
+	if raw := body["limits"]; raw != nil && !u.claudeLimits(raw) {
+		return false
+	}
+	// Keep the existing history layout until readers recognize this counter.
+	u.result = slices.DeleteFunc(u.result, func(w window) bool {
+		if w.Bucket != u.slot.Bucket+"-seven_day_fable" {
+			return false
+		}
+		if w.Remaining == 0 {
+			u.blocked.refuse("claude-fable")
+		}
+		return true
+	})
+	return common == 2
+}
+
+func familyScope(name string) string {
+	switch name {
+	case "seven_day_opus", "seven_day_sonnet", "seven_day_fable":
+		return "claude-" + strings.TrimPrefix(name, "seven_day_")
+	}
+	return ""
+}
+
+type claudeScope struct {
+	Model *struct {
+		Name string `json:"display_name"`
+	} `json:"model"`
+}
+
+func (s claudeScope) model() string {
+	if s.Model == nil {
+		return ""
+	}
+	return claudeModelScope(s.Model.Name)
+}
+
+func claudeModelScope(label string) string {
+	name := strings.ToLower(strings.TrimSpace(label))
+	switch name {
+	case "":
+		return ""
+	case "fable 5", "fable 5.1", "fable 5.2":
+		return "claude-fable"
+	}
+	return "claude-" + strings.TrimPrefix(strings.NewReplacer(" ", "-", ".", "-").Replace(name), "claude-")
+}
+
+func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
+	var rows []json.RawMessage
+	if json.Unmarshal(raw, &rows) != nil {
+		return false
+	}
+	for _, entry := range rows {
+		var row struct {
+			Kind  string      `json:"kind"`
+			Scope claudeScope `json:"scope"`
+		}
+		if json.Unmarshal(entry, &row) != nil || row.Kind == "" {
+			return false
+		}
+		name, model, period := "", "", weekMs
+		switch row.Kind {
+		case "session":
+			name, period = "five_hour", 18000000
+		case "weekly_all":
+			name = "seven_day"
+		case "weekly_scoped":
+			model = row.Scope.model()
+			switch model {
+			case "claude-opus", "claude-sonnet", "claude-fable":
+				name = "seven_day_" + strings.TrimPrefix(model, "claude-")
+			}
+		}
+		if name == "" {
+			u.unfamiliar(entry)
+			continue
+		}
+		var w struct {
+			Percent *float64        `json:"percent"`
+			Reset   json.RawMessage `json:"resets_at"`
+		}
+		var reset time.Time
+		if json.Unmarshal(entry, &w) != nil || json.Unmarshal(w.Reset, &reset) != nil || !u.add(name, w.Percent, period, reset.UnixMilli()) {
+			u.notice()
+			if model == "" {
+				// The percentage can still tighten a valid mandatory window
+				// even if its duplicate has no usable clock.
+				for _, legacy := range u.result {
+					if legacy.Bucket == u.slot.Bucket+"-"+name {
+						u.add(name, w.Percent, period, legacy.ResetAt)
+						break
+					}
+				}
+				continue
+			}
+			u.blocked.refuse(model)
+		}
+	}
+	return true
+}
+
+// Look only for explicit exhaustion. New descriptive fields and model
+// labels never become public bucket names.
+func (u *usageWindows) unfamiliar(raw json.RawMessage) {
+	u.notice()
+	var value any
+	if json.Unmarshal(raw, &value) == nil {
+		u.checkExtra(value)
+	}
+}
+
+func (u *usageWindows) checkExtra(value any) {
+	switch entry := value.(type) {
+	case []any:
+		for _, row := range entry {
+			u.checkExtra(row)
+		}
+	case map[string]any:
+		// A future metadata field may use a different type. Only explicit
+		// evidence of exhaustion should disqualify the account.
+		percent, _ := entry["percent"].(float64)
+		used, _ := entry["utilization"].(float64)
+		usedPercent, _ := entry["used_percent"].(float64)
+		remaining, hasRemaining := entry["remaining"].(float64)
+		if max(percent, used, usedPercent) >= 100 || entry["limit_reached"] == true || entry["exhausted"] == true || entry["allowed"] == false || hasRemaining && remaining <= 0 {
+			scope, _ := entry["scope"].(map[string]any)
+			model, _ := scope["model"].(map[string]any)
+			label, _ := model["display_name"].(string)
+			u.blocked.refuse(claudeModelScope(label))
+		}
+	}
+}

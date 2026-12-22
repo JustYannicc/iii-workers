@@ -12,38 +12,38 @@ import (
 
 func TestClaudeFamilyTable(t *testing.T) {
 	for model, mask := range map[string]string{
-		"claude-opus-4-20250514":     "111011",
-		"claude-opus-4-1-20250805":   "111011",
-		"claude-opus-4-5-20251101":   "111011",
-		"claude-opus-4-6":            "111011",
-		"claude-opus-4-7":            "111011",
-		"claude-opus-4-8":            "111011",
-		"claude-opus-5":              "111011",
-		"claude-opus-5-5":            "111011",
-		"claude-3-7-sonnet-20250219": "110111",
-		"claude-sonnet-4-20250514":   "110111",
-		"claude-sonnet-4-5-20250929": "110111",
-		"claude-sonnet-4-6":          "110111",
-		"claude-sonnet-5":            "110111",
-		"claude-sonnet-5-5":          "110111",
-		"claude-3-5-haiku-20241022":  "110011",
-		"claude-haiku-4-5-20251001":  "110011",
-		"claude-haiku-5-5":           "110011",
-		"claude-fable-5":             "110011",
-		"claude-fable-5-1":           "110011",
-		"claude-fable-5-2":           "110011",
-		"opus":                       "111111",
-		"sonnet":                     "111111",
-		"claude-sonnet-4-5":          "111111",
-		"CLAUDE-OPUS-5-5":            "111111",
-		"claude-opus-5-5-high":       "111111",
-		"claude-sonnet-5.5":          "111111",
-		"claude-fable-5-3":           "111111",
-		"claude-haiku-5-5-20261201":  "111111",
-		"claude-sonnet-5-opus":       "111111",
-		"placeholder":                "111111",
+		"claude-opus-4-20250514":     "1110110",
+		"claude-opus-4-1-20250805":   "1110110",
+		"claude-opus-4-5-20251101":   "1110110",
+		"claude-opus-4-6":            "1110110",
+		"claude-opus-4-7":            "1110110",
+		"claude-opus-4-8":            "1110110",
+		"claude-opus-5":              "1110110",
+		"claude-opus-5-5":            "1110110",
+		"claude-3-7-sonnet-20250219": "1101110",
+		"claude-sonnet-4-20250514":   "1101110",
+		"claude-sonnet-4-5-20250929": "1101110",
+		"claude-sonnet-4-6":          "1101110",
+		"claude-sonnet-5":            "1101110",
+		"claude-sonnet-5-5":          "1101110",
+		"claude-3-5-haiku-20241022":  "1100110",
+		"claude-haiku-4-5-20251001":  "1100110",
+		"claude-haiku-5-5":           "1100110",
+		"claude-fable-5":             "1100111",
+		"claude-fable-5-1":           "1100111",
+		"claude-fable-5-2":           "1100111",
+		"opus":                       "1111111",
+		"sonnet":                     "1111111",
+		"claude-sonnet-4-5":          "1111111",
+		"CLAUDE-OPUS-5-5":            "1111111",
+		"claude-opus-5-5-high":       "1111111",
+		"claude-sonnet-5.5":          "1111111",
+		"claude-fable-5-3":           "1111111",
+		"claude-haiku-5-5-20261201":  "1111111",
+		"claude-sonnet-5-opus":       "1111111",
+		"placeholder":                "1111111",
 	} {
-		for i, name := range []string{"five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork"} {
+		for i, name := range []string{"five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork", "seven_day_fable"} {
 			if claudeBinds(model, name) != (mask[i] == '1') {
 				t.Errorf("%s %s", model, name)
 			}
@@ -57,7 +57,8 @@ func TestClaudeFallbackWire(t *testing.T) {
 	a := &slot{account: account{Provider: "claude", Account: "a", Bucket: "a"}}
 	reset := time.UnixMilli(at + 3600000).UTC().Format(time.RFC3339)
 	body := fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%[1]q},"seven_day":{"utilization":10,"resets_at":%[1]q},"seven_day_opus":{"utilization":100,"resets_at":%[1]q}}`, reset)
-	r := reading{Healthy: true, Connected: true, ObservedAt: at, Windows: a.windows([]byte(body), at)}
+	windows, _ := a.windows([]byte(body), at)
+	r := reading{Healthy: true, Connected: true, ObservedAt: at, Windows: windows}
 	const proof = "b2d052bd44b7440cf204341dc90234d224cf818f43b0673354f894248e6b08c2"
 	if !a.fallbackMatches(r, at, model, proof) {
 		t.Fatal("matching preflight refused")
