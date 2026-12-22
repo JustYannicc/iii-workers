@@ -172,8 +172,6 @@ test("a file is taken from its field, which is empty from the moment it is sent"
   };
   const { button, click, container } = mount(
     createElement(InputForm, {
-      account: "main",
-      field: undefined,
       input,
       onGive: async (value: InputValue) => {
         given.push(value);
@@ -292,8 +290,6 @@ test("a file read that ends after the form went hands nothing on", async () => {
   const given: InputValue[] = [];
   const { click, container, unmount } = mount(
     createElement(InputForm, {
-      account: "main",
-      field: undefined,
       input: fileInput,
       onGive: async (value: InputValue) => {
         given.push(value);
@@ -336,8 +332,6 @@ test("a chosen file is let go when the page's pane is hidden", () => {
       PaneContext,
       { value: pane },
       createElement(InputForm, {
-        account: "main",
-        field: undefined,
         input: fileInput,
         onGive: async () => {
           await unanswered();
@@ -358,13 +352,18 @@ test("a chosen file is let go when the page's pane is hidden", () => {
   assert.equal(field.files?.length ?? 0, 0, "the field holds no file");
 });
 
-test("a reference typed where the console has no secrets field is taken from its field, never React's", () => {
+const textInput: InputRow = {
+  ...fileInput,
+  kind: "text",
+  label: "the token",
+  name: "token",
+};
+
+test("a text given for an input is taken from its field as typed, sent once, and never React's", () => {
   const given: InputValue[] = [];
-  const { click, container } = mount(
+  const { button, click, container } = mount(
     createElement(InputForm, {
-      account: "main",
-      field: undefined,
-      input: { ...fileInput, kind: "text", label: "the token" },
+      input: textInput,
       onGive: async (value: InputValue) => {
         given.push(value);
         await unanswered();
@@ -372,21 +371,58 @@ test("a reference typed where the console has no secrets field is taken from its
     })
   );
   const field = masked(container);
+  click();
+  assert.deepEqual(given, [], "nothing typed, nothing sent");
+  assert.match(container.textContent ?? "", /Type or paste it first/u);
 
-  // The secret itself pasted where a reference goes: refused, blanked, never sent.
+  const typed = ` ${MARKER} `;
+  act(() => {
+    type(field, typed);
+  });
+  assert.equal(fibersReach(container, MARKER), false, "React holds the text");
+  click();
+  click();
+  assert.equal(field.value, "", "the field is blank once it is sent");
+  assert.deepEqual(given, [{ text: typed }]);
+  assert.equal(button.disabled, true, "inert until connect answers");
+  assert.equal(fibersReach(container, MARKER), false, "React holds the text");
+});
+
+test("a text typed for an input is blanked when the page's pane is hidden, and asked for again", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  let paneShown = true;
+  const { click, container } = mount(
+    createElement(
+      PaneContext,
+      { value: { canTell: true, shown: () => paneShown } },
+      createElement(InputForm, {
+        input: textInput,
+        onGive: () => assert.fail("nothing is sent"),
+      })
+    )
+  );
+  const field = masked(container);
   act(() => {
     type(field, MARKER);
   });
-  assert.equal(fibersReach(container, MARKER), false, "React holds the paste");
-  click();
-  assert.equal(field.value, "");
-  assert.deepEqual(given, []);
-  assert.equal(fibersReach(container, MARKER), false, "React holds the paste");
-
+  paneShown = false;
   act(() => {
-    type(field, "secret://INPUT_NOTES_TOKEN");
+    vi.advanceTimersByTime(PANE_CHECK_MS);
   });
-  click();
   assert.equal(field.value, "");
-  assert.deepEqual(given, [{ secret: "secret://INPUT_NOTES_TOKEN" }]);
+  click();
+  assert.match(container.textContent ?? "", /cleared for safety/u);
+});
+
+test("no field, label or button of an input shows where it is kept", () => {
+  const { container } = mount(
+    createElement(InputForm, {
+      input: textInput,
+      onGive: () => assert.fail("nothing is sent"),
+    })
+  );
+  assert.doesNotMatch(container.innerHTML, /INPUT__|secret:\/\//u);
 });

@@ -32,7 +32,6 @@ import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { useInstallations } from "./app-settings.ts";
 import { OpenTailscale, usePanelReturn } from "./exit-route.tsx";
-import type { SecretField } from "./give.tsx";
 import {
   NO_READINESS,
   ReadinessContext,
@@ -64,6 +63,7 @@ import {
   continueSignIn,
   forgetInput,
   giveInput,
+  putAwayInputs,
   openingNow,
   importHere,
   labelHere,
@@ -395,13 +395,10 @@ export const AccountsPage = ({
   panelContext,
   onRequestClose,
   panels,
-  secretField,
 }: PageRenderProps & {
   ui: ConsoleUi;
   /** The console's panels (host.panels), which a web account's sign-in opens iii's Browser in. */
   panels?: Panels | undefined;
-  /** The console's secrets field (host.components.SecretKeyField), when it has one. */
-  secretField?: SecretField | undefined;
 }) => {
   const { LiveRegion, PageHeader, PageMain, PageShell, Confirmation } = ui;
   const { confirm } = useRowDialogs();
@@ -474,10 +471,10 @@ export const AccountsPage = ({
   const askConsent = useAtomSet(consentHere, { mode: "promise" });
   const giveOne = useAtomSet(giveInput, { mode: "promise" });
   const forgetOne = useAtomSet(forgetInput);
+  const putAway = useAtomSet(putAwayInputs);
   const give = useMemo<Give>(
     () => ({
-      field: secretField,
-      // A pasted key, an input's reference or a file's bytes go in a holder the call empties, as
+      // A pasted key, an input's text or a file's bytes go in a holder the call empties, as
       // an app's secret does, so the atom keeps nothing of them.
       pending: (key) => sends.has(key),
       consent: async (suite, account, service) =>
@@ -494,7 +491,7 @@ export const AccountsPage = ({
           await link(keyForPage(suite, given));
         });
       },
-      giveInput: async (suite, row, input, { fileBase64, secret }) => {
+      giveInput: async (suite, row, input, { fileBase64, text }) => {
         const { account } = row;
         const given: Mutable<InputGiven> = {
           account,
@@ -507,8 +504,8 @@ export const AccountsPage = ({
         if (fileBase64 !== undefined) {
           given.fileBase64 = pastedOnce(fileBase64);
         }
-        if (secret !== undefined) {
-          given.secret = pastedOnce(secret);
+        if (text !== undefined) {
+          given.text = pastedOnce(text);
         }
         await sends.run(inputSend(account, input), async () => {
           await giveOne(given);
@@ -522,6 +519,13 @@ export const AccountsPage = ({
           service: input.service,
           suite,
           who: accountTitle(row).title,
+        });
+      },
+      putAwayInputs: (suite, row, inputs) => {
+        putAway({
+          account: row.account,
+          inputs: inputs.map(({ name, service }) => ({ input: name, service })),
+          suite,
         });
       },
       removeApp: async (suite, ref) => {
@@ -540,7 +544,7 @@ export const AccountsPage = ({
         });
       },
     }),
-    [askConsent, discard, forgetOne, giveOne, link, save, secretField, sends]
+    [askConsent, discard, forgetOne, giveOne, link, putAway, save, sends]
   );
 
   const setDefault = useAtomSet(makeDefault);

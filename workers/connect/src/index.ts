@@ -71,7 +71,11 @@ import {
 import { identityCenterLayer } from "./identity-center.ts";
 import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
-import { removeInputLive, setInputLive } from "./input-functions.ts";
+import {
+  inputChangedLive,
+  removeInputLive,
+  setInputLive,
+} from "./input-functions.ts";
 import { dropStaleInputs } from "./inputs.ts";
 import {
   keeperSettingsChangedLive,
@@ -270,6 +274,7 @@ const functions = serve(
   deviceStateLive,
   setInputLive,
   removeInputLive,
+  inputChangedLive,
   importLive,
   checkImportLive,
   listClientsLive,

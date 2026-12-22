@@ -4,6 +4,7 @@
 import { Button } from "console-blocks/ui/button";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { keySend } from "./actions.ts";
 import type { Give } from "./actions.ts";
@@ -59,7 +60,7 @@ export const useKeySheet = (
 };
 
 /** The words and look of a button that opens a key's sheet on a row, or an account's row. */
-export type KeyButtonLabel = "first" | "paste" | "reconnect" | "replace";
+export type KeyButtonLabel = "first" | "paste" | "reconnect";
 
 export const KeyButton = ({
   suite,
@@ -81,19 +82,6 @@ export const KeyButton = ({
         size="sm"
       >
         Reconnect
-      </Button>
-    );
-  }
-  if (label === "replace") {
-    const client = suite.keyHere?.labels !== undefined;
-    return (
-      <Button
-        aria-label={`Replace the ${client ? "client secret" : "key"} of ${account ?? ""} at ${suite.name}`}
-        onClick={onClick}
-        size="sm"
-        variant="outline"
-      >
-        {client ? "Replace secret" : "Replace key"}
       </Button>
     );
   }
@@ -136,17 +124,21 @@ export const AddButton = ({
   </Button>
 );
 
+/** What a key's sheet is for: a button of its own, another account, or an account's Replace key. */
+export type KeyAdderLabel = KeyButtonLabel | "another" | "replace";
+
 export interface KeyAdderProps {
   readonly suite: SuiteRow;
   readonly give: Give;
   readonly problem: string | null;
   /**
    * The button's words and look: the first key's, a new key's beside a saved one (a link, so the
-   * saved key stays the one action), another account's, an account's whose declared copy waits
-   * on a key kept elsewhere or that was signed in somewhere else (Reconnect, on its row), or the
-   * key of an account whose declared copy has one name (Replace key, on its row).
+   * saved key stays the one action), another account's, or an account's whose declared copy waits
+   * on a key kept elsewhere or that was signed in somewhere else (Reconnect, on its row).
    */
-  readonly label: KeyButtonLabel | "another";
+  readonly label: KeyAdderLabel;
+  /** Draws what opens the sheet: an account's menu, for Replace key, which has no button here. */
+  readonly button?: (open: () => void) => ReactNode;
   /** The account the paste is for, when it is one account's: its copy's name binds the consent. */
   readonly account?: string | undefined;
   /** That account's title, as its row shows it: what its button and sheet name. */
@@ -159,7 +151,7 @@ export interface KeyAdderProps {
  * as already linked; for any other, the key as it is.
  */
 export const sentFor = (
-  label: KeyButtonLabel | "another",
+  label: KeyAdderLabel,
   account: string | undefined,
   sent: KeyInput
 ): KeyInput =>
@@ -176,6 +168,7 @@ export const KeyAdderView = ({
   account,
   title,
   ask,
+  button,
 }: KeyAdderProps & { readonly ask: AskReplace }) => {
   const named = title ?? account;
   const sheet = useKeySheet(suite, problem);
@@ -192,10 +185,11 @@ export const KeyAdderView = ({
     );
     sheet.answered();
   };
-  const button =
-    label === "another" ? (
-      <AddButton onClick={sheet.handleOpen} suite={suite} />
-    ) : (
+  let opener = button?.(sheet.handleOpen);
+  if (label === "another") {
+    opener = <AddButton onClick={sheet.handleOpen} suite={suite} />;
+  } else if (label !== "replace") {
+    opener = (
       <KeyButton
         account={named}
         label={label}
@@ -203,9 +197,10 @@ export const KeyAdderView = ({
         suite={suite}
       />
     );
+  }
   return (
     <>
-      {button}
+      {opener}
       <KeySheet
         onLink={onLink}
         onOpenChange={sheet.handleOpenChange}

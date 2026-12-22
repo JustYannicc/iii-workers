@@ -189,7 +189,7 @@ test("a named account is titled by its name with who it is under it; Rename send
   assert.deepEqual(seen, [["rename", "work", "Work phone"]]);
 });
 
-test("an account not yet named is titled by who it is and offers Name it", () => {
+test("an account not yet named is titled by who it is and offers Rename", () => {
   const row: StepRow = {
     ...ROW,
     accounts: [
@@ -423,7 +423,7 @@ test("a connected account whose worker went says Can't check, who it was, and of
     (button) => button.textContent
   );
   // Naming it reaches nothing but the page, so it is offered while its worker is away.
-  assert.deepEqual(labels, ["Name it", "Remove"]);
+  assert.deepEqual(labels, ["Rename", "Remove"]);
 });
 
 test("a row the engine could not check says so, never connected and never gone", () => {

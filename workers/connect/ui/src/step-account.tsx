@@ -114,7 +114,7 @@ export const NameStepAccount = ({
   );
 };
 
-/** Rename, beside the account's title: Name it until the person has named it. */
+/** Rename, beside the account's title. */
 const RenameStepAccount = ({
   row,
   account,
@@ -137,7 +137,7 @@ const RenameStepAccount = ({
         variant="ghost"
       >
         <Pencil aria-hidden data-icon="inline-start" />
-        {account.title === undefined ? "Name it" : "Rename"}
+        Rename
       </Button>
       <OneLine
         check={(typed) => whyNotStepTitle(row, account, tidyTitle(typed))}

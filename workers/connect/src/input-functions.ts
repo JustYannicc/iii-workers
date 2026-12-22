@@ -1,7 +1,7 @@
-// Giving, replacing and removing one of an account's inputs: the person's acts on the Accounts
-// page, which only connect and its page may call. A text is given through the console's secrets
-// field, under the name connect derives; a file's bytes come to connect, which keeps them itself.
-import { Effect, Option, Redacted } from "effect";
+// Giving, replacing and removing one of an account's inputs: the person's acts on the Connections
+// page, which only connect and its page may call. Connect keeps the text or the file's bytes itself,
+// under a name it derives and the page never shows.
+import { Effect, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -10,12 +10,19 @@ import {
   suiteOf,
   updateAccount,
 } from "./accounts.ts";
-import { removeInput, setInput } from "./contracts.ts";
+import { inputChanged, removeInput, setInput } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { inputRefused, unavailable as serviceUnavailable } from "./failures.ts";
-import { givenKey, inputSecret, whyNotFile } from "./inputs.ts";
+import {
+  givenKey,
+  inputSecret,
+  tellInput,
+  whyNotFile,
+  withInput,
+  withoutAsked,
+} from "./inputs.ts";
 import { nameOf, say } from "./said.ts";
-import { secretRef, sharedBeyondConnect, TokenStore } from "./token-store.ts";
+import { TokenStore } from "./token-store.ts";
 
 // The secret store's own message is iii's secrets worker's text, so only the fact is said.
 const unavailable = (service: Service) => () =>
@@ -55,52 +62,38 @@ export const setInputLive = implement(setInput, (input) =>
         say("input-functions.not-declared", { service: nameOf(service) })
       );
     }
+    const isFile = declared.kind === "file";
+    const value = isFile ? input.file_base64 : input.text;
+    if (value === undefined) {
+      return yield* inputRefused(
+        say(
+          isFile ? "input-functions.file-needed" : "input-functions.text-needed"
+        )
+      );
+    }
+    const bad = isFile ? whyNotFile(declared, value) : undefined;
+    if (bad !== undefined) {
+      return yield* inputRefused(bad);
+    }
+    // Written for connect alone (no other reader), replacing whatever was kept.
     const name = inputSecret(service.id, record.account, declared.name);
     const store = yield* TokenStore;
-    if (declared.kind === "file") {
-      const base64 = input.file_base64;
-      if (base64 === undefined) {
-        return yield* inputRefused(say("input-functions.file-needed"));
-      }
-      const bad = whyNotFile(declared, base64);
-      if (bad !== undefined) {
-        return yield* inputRefused(bad);
-      }
-      // Written for connect alone (no other reader), replacing whatever was kept.
-      const before = yield* store
-        .read(name)
-        .pipe(Effect.mapError(unavailable(service)));
-      const written = yield* store
-        .write(name, Redacted.make(base64), before)
-        .pipe(Effect.mapError(unavailable(service)));
-      if (!written) {
-        return yield* serviceUnavailable(
-          service.id,
-          say("input-functions.not-kept")
-        );
-      }
-    } else {
-      // A text comes from the console's secrets field, under the name connect derives, and is
-      // taken only while connect is its one reader.
-      if (input.secret !== secretRef(name)) {
-        return yield* inputRefused(say("input-functions.given-on-page"));
-      }
-      const present = yield* store
-        .readersOf(name)
-        .pipe(Effect.mapError(unavailable(service)));
-      if (Option.isNone(present) || (yield* sharedBeyondConnect(name))) {
-        return yield* inputRefused(say("input-functions.not-alone"));
-      }
+    const before = yield* store
+      .read(name)
+      .pipe(Effect.mapError(unavailable(service)));
+    const written = yield* store
+      .write(name, Redacted.make(value), before)
+      .pipe(Effect.mapError(unavailable(service)));
+    if (!written) {
+      return yield* serviceUnavailable(
+        service.id,
+        say("input-functions.not-kept")
+      );
     }
-    yield* updateAccount(record, (current) => ({
-      ...current,
-      inputs: [
-        ...new Set([
-          ...(current.inputs ?? []),
-          givenKey(service.id, declared.name),
-        ]),
-      ],
-    }));
+    yield* updateAccount(record, (current) =>
+      withInput(current, givenKey(service.id, declared.name))
+    );
+    yield* tellInput(record, service.id, declared.name, "given");
     return {
       account: record.account,
       input: declared.name,
@@ -112,19 +105,35 @@ export const setInputLive = implement(setInput, (input) =>
 export const removeInputLive = implement(removeInput, (input) =>
   Effect.gen(function* removeInputHandler() {
     const { record, service } = yield* resolveInput(input);
-    yield* (yield* TokenStore)
-      .remove(inputSecret(service.id, record.account, input.input))
-      .pipe(Effect.mapError(unavailable(service)));
-    yield* updateAccount(record, (current) => ({
-      ...current,
-      inputs: (current.inputs ?? []).filter(
-        (each) => each !== givenKey(service.id, input.input)
-      ),
-    }));
+    const given = givenKey(service.id, input.input);
+    if (input.asked_only !== true) {
+      yield* (yield* TokenStore)
+        .remove(inputSecret(service.id, record.account, input.input))
+        .pipe(Effect.mapError(unavailable(service)));
+    }
+    yield* updateAccount(record, (current) => {
+      const left = withoutAsked(current, given);
+      return input.asked_only === true
+        ? left
+        : {
+            ...left,
+            inputs: (left.inputs ?? []).filter((each) => each !== given),
+          };
+    });
+    yield* tellInput(record, service.id, input.input, "not_given");
     return {
       account: record.account,
       input: input.input,
       service: service.id,
     };
+  })
+);
+
+/** connect::inputs::on-changed: what it is raised with is what observers see. */
+export const inputChangedLive = implement(inputChanged, (event) =>
+  Effect.gen(function* inputChangedHandler() {
+    const log = yield* EvlogLogger;
+    log.set({ connect: event });
+    return {};
   })
 );

@@ -92,13 +92,13 @@ const mount = (suite: SuiteRow) => {
         suite,
         problem: null,
         give: {
-          field: undefined,
           pending: () => false,
           saveApp: unexpected,
           consent: unexpected,
           forgetInput: unexpected,
           giveInput: unexpected,
           linkKey: unexpected,
+          putAwayInputs: () => assert.fail("nothing is put away"),
           removeApp: async (row, ref) => {
             assert.equal(row.id, "google");
             removed.push(ref);

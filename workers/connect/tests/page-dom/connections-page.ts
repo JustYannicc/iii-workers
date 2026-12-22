@@ -49,7 +49,6 @@ export const mountConnections = async (
   const pages = new Map<string, PageRegistration>();
   const host: Parameters<typeof registerPages>[0] = {
     iii: client.iii,
-    components: {},
     pages: {
       register: (page) => {
         pages.set(page.id, page);

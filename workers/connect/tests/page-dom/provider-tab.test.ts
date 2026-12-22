@@ -175,11 +175,11 @@ const click = async (
           problem: null,
           give: {
             consent: unexpected,
-            field: undefined,
             forgetInput: unexpected,
             giveInput: unexpected,
             linkKey: unexpected,
             pending: () => false,
+            putAwayInputs: () => assert.fail("nothing is put away"),
             removeApp: unexpected,
             saveApp: unexpected,
           },

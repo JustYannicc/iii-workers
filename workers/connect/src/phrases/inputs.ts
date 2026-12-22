@@ -12,9 +12,11 @@ export const inputsPhrases = {
   "inputs.refused": "{{service}}: {{reason}}",
   "inputs.no-such-input": "it declares no such input",
   "inputs.not-given":
-    "the input is not given for this account: give it on the Accounts page",
+    "this needs something only the person can give, and it is not given for this account: they give it on the Connections page, under the account",
   "inputs.no-longer-alone":
-    "the input is no longer connect's alone: give it again on the Accounts page",
+    "the input is no longer connect's alone: the person gives it again on the Connections page, under the account",
+  "inputs.store-silent":
+    "the secret store that keeps an input did not answer; try again shortly",
   "inputs.json-only":
     "that path hands back a secret connect keeps, so its answer comes back as JSON only",
   "inputs.api-only": "an input goes only to the service's API",

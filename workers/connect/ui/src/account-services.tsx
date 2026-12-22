@@ -67,7 +67,7 @@ export const InputLabel = ({
     {suite.services.length > 1 && (
       <ConnectionLogo decorative service={input.service} size={16} />
     )}
-    <span className="min-w-0 text-sm font-medium">
+    <span className="min-w-0">
       {input.label}
       {suite.services.length > 1 ? ` · ${input.serviceName}` : ""}
     </span>

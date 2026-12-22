@@ -460,6 +460,9 @@ const AmazonDevice = Schema.Struct({
   ),
 });
 
+/** The longest key or text the page hands connect. */
+export const MOST_KEY_LENGTH = 4096;
+
 /** The most a file input may hold, whatever a service declares: 5 MiB. */
 export const MOST_INPUT_BYTES = 5 * 1024 * 1024;
 /** What a file input may hold when its service declares no less: 1 MiB. */
@@ -467,7 +470,7 @@ export const DEFAULT_INPUT_BYTES = 1024 * 1024;
 
 /**
  * A secret of the person's that a request of this service may carry: the person gives it on the
- * Accounts page, connect keeps it for itself alone, and a request names it as {"$input": name}
+ * Connections page, connect keeps it for itself alone, and a request names it as {"$input": name}
  * exactly where the input declares it goes, and nowhere else.
  */
 export const ServiceInput = Schema.Struct({
@@ -478,6 +481,17 @@ export const ServiceInput = Schema.Struct({
     description:
       "What the person is asked for, such as Your S/MIME certificate (.p12).",
   }),
+  purpose: Schema.optionalKey(
+    ConnectingText(
+      "What it is for and who needs it, for the person, such as Only for signing mail with your company's certificate."
+    )
+  ),
+  needed: Schema.optionalKey(
+    Schema.Literals(["on_demand", "always"]).annotate({
+      description:
+        "on_demand, unless given: only some functions need it, so the page asks for it once a request that carries it was refused, and lists it in the account's menu until then. always: the service cannot work without it, so the page asks for it at once.",
+    })
+  ),
   max_bytes: Schema.optionalKey(
     Schema.Int.check(
       Schema.isBetween({ maximum: MOST_INPUT_BYTES, minimum: 1 })
@@ -501,6 +515,11 @@ export const ServiceInput = Schema.Struct({
         description:
           "A request path template under api.base_url, as a request writes it, such as /users/{user}. Never {+name} or {name*}.",
       }),
+      doing: Schema.optionalKey(
+        ConnectingText(
+          "What a request there does, as the words that follow tried to, such as create a user. The page says it when that request was refused for want of this input."
+        )
+      ),
       pointers: Schema.Array(Schema.String).annotate({
         description:
           "The JSON pointers (RFC 6901) in that request's body where its marker stands and connect puts the value, such as /password. At least one.",
@@ -808,7 +827,7 @@ export const Service = Schema.Struct({
     inputs: Schema.optionalKey(
       Schema.Array(ServiceInput).annotate({
         description:
-          "Secrets of the person's a request may carry, each given on the Accounts page and named in a request's body as {\"$input\": name}; connect fills it in only at its declared paths.",
+          "Secrets of the person's a request may carry, each given on the Connections page and named in a request's body as {\"$input\": name}; connect fills it in only at its declared paths.",
       })
     ),
     captures: Schema.optionalKey(
@@ -1172,6 +1191,17 @@ export const Account = Schema.Struct({
     Schema.Array(Schema.String).annotate({
       description:
         "The inputs the person has given for this account, each as service:name, such as gmail:smime-pkcs12.",
+    })
+  ),
+  inputs_asked: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        doing: Schema.optionalKey(Schema.String),
+        input: Schema.String,
+      })
+    ).annotate({
+      description:
+        "The inputs a request was refused for want of and the person has not given since, each as service:name, with what that request does when the service's description says (doing, such as create a user).",
     })
   ),
   fields: Schema.optionalKey(
@@ -1792,11 +1822,13 @@ export const listServices = defineFunction({
               kind: ServiceInput.fields.kind,
               label: Schema.String,
               name: Schema.String,
+              needed: ServiceInput.fields.needed,
               once: Schema.optionalKey(Schema.Boolean),
+              purpose: ServiceInput.fields.purpose,
             })
           ).annotate({
             description:
-              "Secrets of the person's its requests may carry, each given per account on the Accounts page.",
+              "Secrets of the person's its requests may carry, each given per account on the Connections page.",
           })
         ),
         suite: ServiceId.annotate({
@@ -2203,7 +2235,7 @@ export class InputRefused extends Schema.TaggedError<InputRefused>()(
 
 export const setInput = defineFunction({
   description:
-    "Keeps one of a service's declared inputs for an account, given by the person on the Accounts page: a text by the reference the console's secrets field made (secret://INPUT__<SERVICE>__<ACCOUNT>__<NAME>, each dash written _H, connect its only reader), or a file's bytes, base64, which connect keeps itself. Replaces the one kept before; it takes effect at the next request.",
+    "Keeps one of a service's declared inputs for an account, given by the person on the Connections page: a text as they typed it, or a file's bytes, base64. Connect keeps it in the secret store with itself as the only reader. Replaces the one kept before; it takes effect at the next request.",
   error: Schema.Union([
     UnknownService,
     AccountNotFound,
@@ -2211,14 +2243,20 @@ export const setInput = defineFunction({
     ServiceUnavailable,
   ]),
   id: "connect::inputs::set",
-  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  // Only the Connections page: the value passes through it, so no worker, agent's session or observer.
   callers: "app",
+  observable: false,
   onBehalf: "nobody_else",
   input: Schema.Struct({
     ...AccountRef.fields,
     file_base64: Schema.optionalKey(Schema.String),
     input: Schema.String,
-    secret: Schema.optionalKey(SecretReference),
+    text: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(MOST_KEY_LENGTH)
+      )
+    ),
   }),
   output: Schema.Struct({
     account: AccountLabel,
@@ -2229,18 +2267,40 @@ export const setInput = defineFunction({
 
 export const removeInput = defineFunction({
   description:
-    "Forgets one input of an account and deletes its secret. The account stays.",
+    "Forgets one input of an account and deletes its secret. The account stays. With asked_only it deletes nothing: the page stops asking for an input a refused request wanted, until another request is refused for want of it.",
   error: Schema.Union([UnknownService, AccountNotFound, ServiceUnavailable]),
   id: "connect::inputs::remove",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
   callers: "app",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ ...AccountRef.fields, input: Schema.String }),
+  input: Schema.Struct({
+    ...AccountRef.fields,
+    asked_only: Schema.optionalKey(Schema.Literal(true)),
+    input: Schema.String,
+  }),
   output: Schema.Struct({
     account: AccountLabel,
     input: Schema.String,
     service: ServiceId,
   }),
+});
+
+/**
+ * `connect::inputs::on-changed`: an input of an account was asked for, given or let go. It names the
+ * input as its service declares it, and never holds its value or what the request was.
+ */
+export const inputChanged = defineFunction({
+  description:
+    "Called by connect when a request was refused because an input it carries is not given (asked), when the person gave one or an answer brought it (given), and when it is no longer there or no longer asked for (not_given). Only connect calls it.",
+  id: "connect::inputs::on-changed",
+  input: Schema.Struct({
+    account: AccountLabel,
+    input: Schema.String,
+    service: ServiceId,
+    status: Schema.Literals(["asked", "given", "not_given"]),
+  }),
+  output: Schema.Struct({}),
+  private: true,
 });
 
 export const renameAccount = defineFunction({
@@ -2304,9 +2364,6 @@ export const linkKey = defineFunction({
   }),
   output: Account,
 });
-
-/** The longest key the page hands connect. */
-export const MOST_KEY_LENGTH = 4096;
 
 /**
  * `connect::accounts::link-new-key`: the Connections page's one step for a key. Connect keeps the

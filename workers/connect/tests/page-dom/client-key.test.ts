@@ -65,13 +65,13 @@ const ClientRow = () => {
   const [row] = suite.accounts;
   const give: Give = {
     consent: unused,
-    field: undefined,
     forgetInput: unused,
     giveInput: unused,
     linkKey: async (service, input) => {
       await link(keyForPage(service, input));
     },
     pending: () => false,
+    putAwayInputs: () => assert.fail("nothing is put away"),
     removeApp: unused,
     saveApp: unused,
   };
@@ -79,6 +79,8 @@ const ClientRow = () => {
     actions: createElement(KeyAdderView, {
       account: row?.account,
       ask: unused,
+      button: (open) =>
+        createElement("button", { onClick: open }, "Replace secret"),
       give,
       label: row === undefined ? "first" : "replace",
       problem: failures[suite.id] ?? null,

@@ -103,7 +103,14 @@ const RecordFields = {
     "site_blocked",
     "identity_unknown",
     "key_unchecked",
+    "inputs_asked",
   ]),
+  // The inputs a request was refused for want of, each as service:name with the declared path that
+  // request went to, until the person gives it or lets it go. An older connect ignores it, and
+  // drops it when it writes the record back: the next refused request asks again.
+  inputs_asked: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ input: Schema.String, path: Schema.String }))
+  ),
   // Set once the person chose the account's name; a record from before, or one under the name
   // connect gave it, has none.
   named: Schema.optionalKey(Schema.Literal(true)),
@@ -1060,6 +1067,17 @@ export const createAccount = (
   record: AccountRecord & { readonly account_id: string }
 ) => accounts.create(keyOf(record.service, record.account), record);
 
+const INPUT_FIELDS = ["inputs", "inputs_asked"] as const;
+
+/**
+ * A record made anew for an account already there (signed in again for more services, its key
+ * replaced), with the inputs the account had: a sign-in says nothing of them, and their secrets stay.
+ */
+export const keepingInputs = (
+  record: AccountRecord,
+  stored: Pick<AccountRecord, "inputs" | "inputs_asked">
+): AccountRecord => ({ ...Struct.pick(stored, INPUT_FIELDS), ...record });
+
 /**
  * A sign-in's record that is no renewal (one that may make the account or turn more on), written
  * by compare-and-set against what it read: made only while there is still none, replaced only while
@@ -1078,7 +1096,7 @@ export const saveSignIn = Effect.fnUntraced(function* saveSignIn(
     keyOf(record.service, record.account),
     (stored) =>
       sameAccount(stored, checked)
-        ? Option.some(withAccountId(record, stored))
+        ? Option.some(withAccountId(keepingInputs(record, stored), stored))
         : Option.none()
   );
   return Option.isSome(written);
@@ -1523,6 +1541,29 @@ const blockedSite = (
     : undefined;
 };
 
+/** What refused requests wanted of the person, each with what its request does, as declared now. */
+const askedShown = (
+  { inputs_asked: asked = [] }: AccountRecord,
+  registered: readonly Service[]
+): Pick<Account, "inputs_asked"> => {
+  const known = asked.flatMap(({ input, path }) => {
+    const declared = registered
+      .flatMap(({ api, id }) =>
+        (api.inputs ?? []).map((each) => ({
+          ...each,
+          key: `${id}:${each.name}`,
+        }))
+      )
+      .find((each) => each.key === input);
+    if (declared === undefined) {
+      return [];
+    }
+    const doing = declared.fills.find((fill) => fill.path === path)?.doing;
+    return [doing === undefined ? { input } : { doing, input }];
+  });
+  return known.length === 0 ? {} : { inputs_asked: known };
+};
+
 const shown = (
   record: AccountRecord,
   base: string,
@@ -1566,6 +1607,7 @@ const shown = (
       "grant_generation",
       "identity_hashed",
       "identity_origin",
+      "inputs_asked",
       "key_revision",
       "key_worked_at",
       "last_error",
@@ -1577,6 +1619,7 @@ const shown = (
     ]),
     ...reasonsShown(record),
     ...keyShown({ ...record, status }),
+    ...askedShown(record, registered),
     status,
     default: isDefault,
     display_name: displayName(record, peers, suite, placeholder),

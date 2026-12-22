@@ -9,8 +9,9 @@ import { Pencil } from "lucide-react";
 import { useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
+import { ExtraInputs } from "./account-inputs.tsx";
 import { AccountOptions } from "./account-options.tsx";
-import type { Start } from "./actions.ts";
+import type { Give, Start } from "./actions.ts";
 import { accountAt, removalWords, renameStart } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
@@ -49,7 +50,7 @@ const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
     : null;
 };
 
-type Asking = "labels" | "remove" | null;
+type Asking = "extras" | "labels" | "remove" | null;
 
 /**
  * Rename, beside the account's name: the name the person gives it, which is how they and anything
@@ -77,7 +78,7 @@ export const RenameAccount = ({
         variant="ghost"
       >
         <Pencil aria-hidden data-icon="inline-start" />
-        {row.named ? "Rename" : "Name it"}
+        Rename
       </Button>
       <OneLine
         check={(typed) => whyNotRename(suite, row.account, tidyName(typed))}
@@ -102,11 +103,19 @@ export const AccountMenu = ({
   row,
   suite,
   manage,
+  give,
+  problem,
   reconnect,
+  onReplaceKey,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   manage: Manage;
+  give: Give;
+  /** What connect said of the suite's last try, shown in the sheet the menu opens. */
+  problem: string | null;
+  /** Opens the key form of a key's account that works; left out for any other. */
+  onReplaceKey?: (() => void) | undefined;
   /** Signs a working account in again; left out while the row has the button itself. */
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
 }) => {
@@ -121,6 +130,7 @@ export const AccountMenu = ({
       <AccountOptions
         ask={setAsking}
         makeDefault={manage.makeDefault}
+        onReplaceKey={onReplaceKey}
         reconnect={reconnect}
         row={row}
         suite={suite}
@@ -138,6 +148,14 @@ export const AccountMenu = ({
         placeholder="personal, work"
         submit="Save labels"
         title={`Labels of ${named}`}
+      />
+      <ExtraInputs
+        give={give}
+        onOpenChange={closeOr("extras")}
+        open={asking === "extras"}
+        problem={problem}
+        row={row}
+        suite={suite}
       />
       <ConfirmDialog
         confirmLabel="Remove"

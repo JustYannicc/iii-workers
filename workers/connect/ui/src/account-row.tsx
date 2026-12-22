@@ -1,23 +1,17 @@
 // One account of a suite: who it is at the service (its identity, never connect's name for it),
-// its state, the services it has on with their logos, what its services still ask of the person,
+// its state, the services it has on with their logos, what a service wants of the person right now,
 // and what can be done with it. connect's name for it is a tag the person may rename.
 
 import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { statusToneClasses } from "console-blocks/blocks/status-label";
-import { Tag } from "console-blocks/blocks/tag";
 import { Button, buttonVariants } from "console-blocks/ui/button";
 import { ExternalLink } from "lucide-react";
 
-import {
-  AccountLabels,
-  AccountServices,
-  InputLabel,
-} from "./account-services.tsx";
-import { inputSend } from "./actions.ts";
+import { AskedInputs } from "./account-inputs.tsx";
+import { AccountLabels, AccountServices } from "./account-services.tsx";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
 import { declaredAccountLine } from "./declared.ts";
-import { InputForm } from "./give.tsx";
 import { QUIET, accountLook, accountTitle, reconnectPlace } from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
@@ -26,79 +20,8 @@ import {
   OAuthClientPicker,
   useClientChoice,
 } from "./oauth-client-picker.tsx";
-import { useRowDialogs } from "./row-dialogs.ts";
 import { AccountSignIn, NewTab } from "./sign-in-buttons.tsx";
-import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
-
-/** An account's inputs: what each service asks of the person, given or not, with its form. */
-const Inputs = ({
-  row,
-  suite,
-  give,
-}: {
-  row: AccountRow;
-  suite: SuiteRow;
-  give: Give;
-}) => {
-  const { confirm } = useRowDialogs();
-  const { title } = accountTitle(row);
-  const forget = async (input: InputRow) => {
-    const sure = await confirm({
-      confirmLabel: "Forget",
-      description: `What you gave for ${title} is deleted. Requests that need it are refused until you give it again.`,
-      title: `Forget ${input.label}?`,
-      tone: "danger",
-    });
-    if (sure) {
-      give.forgetInput(suite, row, input);
-    }
-  };
-  return (
-    <ul className="flex flex-col gap-3">
-      {row.inputs.map((input) => (
-        <li
-          className="flex flex-col gap-2 rounded-lg border p-3"
-          key={`${input.service}:${input.name}`}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <InputLabel input={input} suite={suite} />
-            <Tag tone={input.given ? "good" : "warning"}>
-              {input.given ? "Given" : "Not given"}
-            </Tag>
-            {input.given && (
-              <Button
-                aria-label={`Forget ${input.label} for ${title}`}
-                className="ml-auto"
-                onClick={() => {
-                  void forget(input);
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                Forget
-              </Button>
-            )}
-          </div>
-          {input.once && (
-            <p className={QUIET}>
-              Used once: it&rsquo;s forgotten after the first request that
-              carries it goes through.
-            </p>
-          )}
-          <InputForm
-            account={row.account}
-            field={give.field}
-            input={input}
-            onGive={async (value) => {
-              await give.giveInput(suite, row, input, value);
-            }}
-            pending={give.pending(inputSend(row.account, input))}
-          />
-        </li>
-      ))}
-    </ul>
-  );
-};
+import type { AccountRow, SuiteRow } from "./suites.ts";
 
 /** What can be done with an account: its sign-ins, and its menu. */
 const AccountActions = ({
@@ -120,6 +43,21 @@ const AccountActions = ({
   const { byKey, inMenu, replaceKey } = reconnectPlace(suite, row);
   const { title } = accountTitle(row);
   const reviewAt = row.review?.url;
+  const menu = (onReplaceKey?: () => void) => (
+    <AccountMenu
+      give={give}
+      manage={manage}
+      onReplaceKey={onReplaceKey}
+      problem={problem}
+      reconnect={
+        inMenu && renewal !== undefined
+          ? { action: renewal, onStart }
+          : undefined
+      }
+      row={row}
+      suite={suite}
+    />
+  );
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2">
       {reviewAt !== undefined && (
@@ -159,27 +97,20 @@ const AccountActions = ({
           title={title}
         />
       )}
-      {replaceKey && (
+      <AccountSignIn row={row} suite={suite} onStart={onStart} />
+      {replaceKey ? (
         <KeyAdder
           account={row.account}
+          button={menu}
           give={give}
           label="replace"
           problem={problem}
           suite={suite}
           title={title}
         />
+      ) : (
+        menu()
       )}
-      <AccountSignIn row={row} suite={suite} onStart={onStart} />
-      <AccountMenu
-        manage={manage}
-        reconnect={
-          inMenu && renewal !== undefined
-            ? { action: renewal, onStart }
-            : undefined
-        }
-        row={row}
-        suite={suite}
-      />
     </div>
   );
 };
@@ -253,9 +184,7 @@ export const AccountItem = ({
             {row.note}
           </p>
         )}
-        {row.inputs.length > 0 && (
-          <Inputs give={give} row={row} suite={suite} />
-        )}
+        <AskedInputs give={give} row={row} suite={suite} />
       </div>
       <AccountActions
         give={give}

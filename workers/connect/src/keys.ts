@@ -10,6 +10,7 @@ import {
   createAccount,
   findAccount,
   membersOf,
+  keepingInputs,
   modifyAccount,
   namedBy,
   now,
@@ -435,7 +436,7 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
         : Option.isSome(
             yield* modifyAccount(stored, (latest) =>
               JSON.stringify(latest) === JSON.stringify(existing)
-                ? Option.some(record)
+                ? Option.some(keepingInputs(record, latest))
                 : Option.none()
             )
           );

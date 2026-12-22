@@ -182,13 +182,9 @@ const PLAIN = new Map<string, string>([
     "input-functions.store-silent",
     "Something on this server didn't answer just now. Try again in a moment.",
   ],
-  ["input-functions.not-kept", "The file could not be kept. Give it again."],
+  ["input-functions.not-kept", "It could not be kept. Give it again."],
   ["input-functions.file-needed", "This input is a file: choose one."],
-  ["input-functions.given-on-page", "Give this input in its field here."],
-  [
-    "input-functions.not-alone",
-    "Other parts of this server can read that secret too. Give it in its field here.",
-  ],
+  ["input-functions.text-needed", "Type or paste it first."],
   [
     "functions.not-removed",
     "It could not be removed: its session could not be deleted. Remove it again.",
