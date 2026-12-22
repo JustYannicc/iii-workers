@@ -288,6 +288,7 @@ def main():
         raise SystemExit("run with assertions enabled")
     tests = ("test_managed_front_control.py", "test_managed_front_peer.py",
              "test_managed_front_lifecycle.py", "test_managed_front_retire.py", "test_managed_front_dispatch.py",
+             "test_managed_front_process.py",
              "test_managed_restart.py", "test_managed_restart_files.py",
              "test_managed_restart_loop.py", "test_managed_restart_stop.py", "test_managed_membership.py",
              "test_managed_terminal.py", "test_managed_supervision.py", "test_managed_launch.py", "test_managed_grace.py",
