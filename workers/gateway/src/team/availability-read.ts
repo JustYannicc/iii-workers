@@ -34,6 +34,8 @@ export const readAvailability = (
       FROM gateway_route_state r JOIN pool_leases l USING (pool)
       WHERE octet_length(r.body) <= 4194304 AND r.pool = ${token.pool} AND l.owner = ${token.owner}
       AND l.generation = ${token.generation} AND l.expires_at > clock_timestamp()
+      AND EXISTS (SELECT 1 FROM pg_catalog.pg_class
+        WHERE oid = ${regclass} AND relkind IN ('r','p'))
       AND NOT pg_catalog.row_security_active(${regclass})
       AND NOT pg_catalog.row_security_active('gateway_route_state')`;
           if (!row || config.pool !== token.pool) {

@@ -148,6 +148,12 @@ test.each([true, false])(
           );
         assert.equal((yield* observe()).reason, "candidate");
         assert.equal(yield* holds, 0);
+        yield* sql`ALTER TABLE pool_account_audit RENAME TO original_journal`;
+        yield* sql`CREATE VIEW pool_account_audit AS SELECT * FROM original_journal WHERE false`;
+        assert.equal(yield* Effect.isFailure(observe()), true);
+        yield* sql`DROP VIEW pool_account_audit`;
+        yield* sql`ALTER TABLE original_journal RENAME TO pool_account_audit`;
+        assert.equal((yield* observe()).reason, "candidate");
         if (grants.drain) {
           const attempt = yield* drainGrantAttempt(
             token,

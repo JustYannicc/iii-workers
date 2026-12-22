@@ -655,7 +655,7 @@ const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
 
 // Demand attribution needs a common scope per model. A zero needs only
 // agreement among readings that actually refer to the same bucket.
-const emptySharedBalance = (
+const confirmedEmptyBalance = (
   routes: readonly RouteReading[],
   last: Reading | undefined,
   now: number
@@ -778,7 +778,7 @@ export const forecast = (
   if (!consistentScopes(routes)) {
     // Shared primary and weekly windows can prove a current zero even
     // when demand in their common unit cannot be attributed.
-    if (emptySharedBalance(routes, last, now)) {
+    if (confirmedEmptyBalance(routes, last, now)) {
       return { ...status, state: "exhausted", exhaustionAt: now };
     }
     return { ...status, state: "learning" };
@@ -789,11 +789,12 @@ export const forecast = (
   }
   const burn = estimateBurn(provider, history, now);
   const simulation = simulate(routes, burn, now);
-  if (
-    last &&
-    Object.values(burn.byUnit).every((demand) => demand.perMinute === 0) &&
-    noQuota(routes, last.at, now)
-  ) {
+  // A partial history can contain consumption without supporting a
+  // forecast. Only defer to measured demand when it yields a projection.
+  const projectedDemand =
+    simulation !== undefined &&
+    Object.values(burn.byUnit).some((demand) => demand.perMinute > 0);
+  if (!projectedDemand && confirmedEmptyBalance(routes, last, now)) {
     return { ...status, state: "exhausted", exhaustionAt: now };
   }
   return measuredStatus(status, simulation, now);

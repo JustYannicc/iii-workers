@@ -40,6 +40,17 @@ test("a fresh empty week is exhausted before and after learning, even with flat 
   assert.equal(view?.level, "exhausted");
 });
 
+test("a week that stays empty after earlier use is exhausted before a forecast exists", () => {
+  const history = week().slice(0, 31);
+  const [first] = history;
+  assert.ok(first);
+  first.routes = [route(start, [1000, 9999], "a", "claude-opus-4-6")];
+  assert.equal(
+    forecast("claude", history, start + 30 * minute).state,
+    "exhausted"
+  );
+});
+
 test("a measured decline keeps its forecast when the next minute includes a refill", () => {
   const now = start + 60 * minute;
   const history = week(true).map((row) => ({
