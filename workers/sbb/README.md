@@ -12,7 +12,7 @@ Public timetables, real time, fares and disruptions need no account and are the 
 iii call compose::add worker=sbb worker=swiss-open-data worker=connect worker=web-sessions worker=browser
 ```
 
-On the Connections page, choose **Sign in** for SBB. Sign in with SwissPass in the private browser tab and return to SBB before continuing. [Web sessions](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) keeps the session. It checks for the account menu shown in [SBB’s signed-in example](https://github.com/sbb-design-systems/lyne-components/blob/main/src/docs/pages/home/home-logged-in.ts). The [signed-out example](https://github.com/sbb-design-systems/lyne-components/blob/main/src/docs/pages/home/home.ts) has the same user icon without the menu. The check has been tested against those examples only.
+On the Connections page, choose **Sign in** for SBB. Sign in with SwissPass in the private browser tab and return to SBB before continuing. [Web sessions](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) keeps the session. It opens the home page and checks for the account menu, which the site's own script draws once the page holds the person's token. A visitor gets a sign-in button in its place. The check has been tested against that markup, not with a real SwissPass account.
 
 **Sign-in is the only supported account operation.** The functions below still return `NeedsAnotherRoute` or `NotPossible` after sign-in. No tickets are read, bought or refunded, and no events are raised.
 
@@ -77,7 +77,7 @@ The SBB login is an account in [`connect`](https://github.com/JustYannicc/iii-wo
 | Told when a travelcard is about to run out (event) | `sbb::on-travelcard-expiring` | Web |
 | Told when a journey with a ticket is disrupted, as the app's journey alerts do (event) | `sbb::on-journey-disrupted`, joining the tickets with `swiss-open-data::on-disruption` | Web |
 
-- **Web:** Web sessions keeps the session for www.sbb.ch only. When that session expires the person may need to sign in with SwissPass again. Only the home page is registered for checking the sign-in. No JSON calls are allowed.
+- **Web:** Web sessions keeps the session for www.sbb.ch only. When that session expires the person may need to sign in with SwissPass again. Only the home page, and its English address, are registered for checking the sign-in. No JSON calls are allowed.
 - **Phone:** EasyRide records a trip from the phone's location and motion sensors, so a check-in is valid only from the phone the traveller carries. The route is the SBB app on that phone, driven where the person is; a server cannot check anyone in or out. Checking in starts a trip that costs money, so it needs approval like buying.
 - **Events** carry the ticket, the travelcard with `days_left`, or the ticket's journey with the disruption. The worker does not raise these events yet.
 

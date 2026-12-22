@@ -21,21 +21,22 @@ test("SBB offers the registered site to Connect without a route or app", () => {
   assert.deepEqual(site.site.endpoints, []);
 });
 
-// Both examples have the user icon. Only the signed-in header opens the account menu.
+// The site's own header: a visitor's sign-in button and a signed-in person's account menu.
 test.each([
   [
     "connected",
-    '<sbb-header-button icon-name="user-small" id="user-menu-trigger">Member</sbb-header-button>',
+    '<sbb-header-button id="user-menu-trigger" data-testid="user-menu-trigger">Member</sbb-header-button>',
   ],
   [
     "needs_person",
-    '<sbb-header-button icon-name="user-small">Sign in</sbb-header-button>',
+    '<sbb-header-button icon-name="user-small" data-testid="login">Sign in</sbb-header-button>',
   ],
 ])(
   "the SBB header tells web-sessions the account is %s",
   async (state, header) => {
     const h = await withWebSessions(site, {
-      "/": `<sbb-header>${header}</sbb-header>`,
+      "/": "",
+      "/en": `<sbb-header>${header}</sbb-header>`,
     });
     try {
       const result = await h.run(
