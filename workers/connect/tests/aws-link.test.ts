@@ -36,6 +36,7 @@ const AS_GIVEN: readonly string[] = [
   `https://us-gov-west-1.sso.signin.amazonaws-us-gov.com${PLATFORM}`,
   `https://cn-north-1.sso.signin.amazonaws.cn${PLATFORM}`,
   `https://eusc-de-east-1.signin.amazonaws-eusc.eu${PLATFORM}`,
+  `https://signin.amazonaws-eusc.eu${PLATFORM}`,
   `${SIGN_IN}?request_uri=urn:ietf:params:oauth:request_uri:${REFERENCE}`,
   // Access portals.
   `https://view.awsapps.com/start/#/device?user_code=${CODE}`,
@@ -53,6 +54,7 @@ const AS_GIVEN: readonly string[] = [
   // check-public: allow-next-line AWS's public dual-stack device page, with a sample code
   `https://device.sso.eu-west-1.api.aws/?user_code=${CODE}`,
   `https://device.sso.cn-northwest-1.amazonaws.com.cn/?user_code=${CODE}`,
+  `https://device.sso.cn-northwest-1.amazonaws.cn/?user_code=${CODE}`,
 ];
 
 test("every form of link AWS hands out opens AWS's page with the code filled in", () => {
@@ -229,18 +231,59 @@ test("a refused link is said to be iii's fault, and its host is in the log witho
   assert.doesNotMatch(log, /acme|secret-path|WXYZ/u);
 });
 
-test("AWS refusing the portal or region says to check them", async () => {
-  const { stand, start } = await setUp();
-  stand.refusal = { code: "invalid_request", status: 400 };
-  const exit = await start();
-  assert.match(String(exit), /Check both and try again/u);
+const APP_REFUSED = /refused iii as the app asking/u;
+const TROUBLE = /AWS had trouble starting/u;
+
+// Only a refusal of the request that carries the portal says to check it.
+for (const [at, status, code, said] of [
+  [
+    "/device_authorization",
+    400,
+    "invalid_request",
+    /Check both and try again/u,
+  ],
+  ["/device_authorization", 401, "invalid_client", APP_REFUSED],
+  ["/device_authorization", 400, "slow_down", TROUBLE],
+  ["/device_authorization", 503, "server_error", TROUBLE],
+  ["/client/register", 400, "invalid_client_metadata", APP_REFUSED],
+  ["/client/register", 400, "slow_down", TROUBLE],
+  ["/client/register", 429, "slow_down", TROUBLE],
+] as const) {
+  test(`AWS answering ${at} with ${status} ${code} is said as what it is`, async () => {
+    const { stand, start } = await setUp();
+    stand.refusal = { at, code, status };
+    assert.match(String(await start()), said);
+  });
+}
+
+test("the link with the code filled in goes first, and the other stands in for one connect does not know", async () => {
+  const { lines, stand, start } = await setUp();
+  const portal = `https://view.awsapps.com/start/#/device?user_code=${CODE}`;
+  stand.link = `${SIGN_IN}?flow=device&request_uri=${REQUEST}`;
+  stand.page = "https://view.awsapps.com/start/#/device";
+  const first = await start();
+  assert.ok(Exit.isSuccess(first) && first.value?._tag === "Waiting");
+  assert.equal(first.value.link, `${SIGN_IN}?request_uri=${REQUEST}`);
+  // What was left out is named, never its value.
+  assert.match(
+    lines.join("\n"),
+    /shown without what connect does not know: flow$/mu
+  );
+  stand.link = `https://login.example.com/?user_code=${CODE}`;
+  const second = await start();
+  assert.ok(Exit.isSuccess(second) && second.value?._tag === "Waiting");
+  assert.equal(second.value.link, portal);
 });
 
-test("AWS having trouble does not blame what the person entered", async () => {
-  const { stand, start } = await setUp();
-  stand.refusal = { code: "server_error", status: 503 };
-  const exit = await start();
-  assert.match(String(exit), /AWS had trouble starting the sign-in/u);
+test("the log names the host of each of AWS's links when both are refused", async () => {
+  const { lines, stand, start } = await setUp();
+  stand.link = "https://eu-west-1.login.example.com/x?c=1";
+  stand.page = `https://${PORTAL}/start/`;
+  assert.ok(Exit.isFailure(await start()));
+  assert.match(
+    lines.join("\n"),
+    /host eu-west-1\.login\.example\.com, .*; host \*\.awsapps\.com, /u
+  );
 });
 
 test("a region AWS does not answer in is said as that", async () => {

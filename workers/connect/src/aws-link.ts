@@ -21,7 +21,7 @@ const hosts = (...forms: readonly string[]) =>
   new RegExp(`^(?:${forms.join("|")})$`, "u");
 
 const DEVICE_HOST = hosts(
-  `device\\.sso\\.${REGION}\\.amazonaws\\.(?:com|com\\.cn|eu)`,
+  `device\\.sso\\.${REGION}\\.amazonaws\\.(?:com|com\\.cn|cn|eu)`,
   `device\\.sso\\.${REGION}\\.api\\.(?:aws|amazonwebservices\\.com\\.cn|amazonwebservices\\.eu)`
 );
 
@@ -34,7 +34,8 @@ const PORTAL_HOST = hosts(
 );
 
 const PLATFORM_HOST = hosts(
-  `${REGION}\\.(?:sso\\.)?signin\\.(?:aws|amazonaws\\.cn|amazonaws-eusc\\.eu)`,
+  `${REGION}\\.(?:sso\\.)?signin\\.(?:aws|amazonaws\\.cn)`,
+  `(?:${REGION}\\.)?(?:sso\\.)?signin\\.amazonaws-eusc\\.eu`,
   `(?:${REGION}\\.)?signin\\.aws\\.amazon\\.com`,
   `${REGION}\\.(?:sso\\.)?signin(?:-fips)?\\.amazonaws-us-gov\\.com`
 );
@@ -90,6 +91,26 @@ const platformLink = ({
   }
   const from = store === undefined ? "" : `&identitystore_id=${store}`;
   return `https://${hostname}${PLATFORM_PATH}?request_uri=${request}${from}`;
+};
+
+/** A query's name as AWS writes them; a code, in capitals, is never one. */
+const QUERY_NAME = /^[a-z][a-z_]{1,31}$/u;
+
+/**
+ * The names in a sign-in platform link's query that connect leaves out, for the log: were one of
+ * them needed, AWS's page would not open.
+ */
+export const leftOutOf = (given: string): readonly string[] => {
+  const url = URL.parse(given);
+  if (url === null || !PLATFORM_HOST.test(url.hostname)) {
+    return [];
+  }
+  return [...url.searchParams.keys()].flatMap((name) => {
+    if (name === "request_uri" || name === "identitystore_id") {
+      return [];
+    }
+    return [QUERY_NAME.test(name) ? name : "*"];
+  });
 };
 
 /** Whether an address is plain https: no user, no password and no port. */
