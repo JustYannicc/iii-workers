@@ -3,6 +3,7 @@ import { constUndefined } from "effect/Function";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { UsageCheck } from "../proxy/usage-shape.ts";
 import type { TeamAvailability } from "./writer-signals.ts";
 import { WriterSignals } from "./writer-signals.ts";
 
@@ -25,6 +26,7 @@ export const inventorySkipped = Symbol("inventorySkipped");
 
 interface Inventory<A> {
   readonly read: Effect.Effect<A, unknown>;
+  readonly usageCheck?: (routes: A) => UsageCheck | undefined;
   readonly assess?: (routes: A) => Effect.Effect<TeamAvailability, unknown>;
   readonly pauses?: () => number | undefined;
 }
@@ -78,7 +80,10 @@ export const idleProbe = <A>(
       }
       const ok = result !== false;
       signals?.record(
-        ok ? "scheduled_inventory_available" : "scheduled_inventory_unavailable"
+        ok
+          ? "scheduled_inventory_available"
+          : "scheduled_inventory_unavailable",
+        result === false ? undefined : inventory.usageCheck?.(result.routes)
       );
       const { assess } = inventory;
       if (

@@ -11,6 +11,7 @@ export {
   writerFaults,
   WriterSignals,
 } from "./writer-signals.ts";
+export type { UsageCheck } from "../proxy/usage-shape.ts";
 export type {
   TeamAvailability,
   WriterCondition,

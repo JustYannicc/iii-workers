@@ -22,6 +22,7 @@ import {
 } from "../proxy/account-audit.ts";
 import { proxyClient } from "../proxy/client.ts";
 import { refreshCommits } from "../proxy/refresh-recovery.ts";
+import { usageCheck } from "../proxy/usage-shape.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
@@ -384,6 +385,7 @@ export const recover = (
       proxy,
       inventory: {
         read: inventory.read,
+        usageCheck,
         ...(signals?.availabilityEntry && {
           assess: assessInventory(
             signals.availabilityEntry,

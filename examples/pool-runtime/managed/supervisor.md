@@ -201,6 +201,20 @@ Check `ageMs` on **Unknown**. Wait for a new sample after a missed or failed pro
 
 A private companion file, `operator.json.availability`, must match the writer's run, launch, generation, publication and observation. Keep both files together. Older readers ignore the companion. Older writers give no verdict. Allow one short separate database connection and one observer thread after an inventory. The writer requests termination after 900 ms and accepts no result after one second. No further observation starts until the thread exits. The check makes no extra provider call. To bound work on the writer, more than 512 routes, 4,096 windows and aliases combined or 262,144 characters of route text give **Unknown**. These limits apply only to the report.
 
+Read `usageShape` in the same private report. `checked` lists each provider whose inventory included a parsed usage response for every active subscription with an account. Empty or retired slots do not count. Require the provider in `checked` and no relevant warning in `codes` before relying on a clean check. Missing evidence, an older proxy or an unmatched `operator.json.usage-shape` file leaves the check unconfirmed. `counts` increases once per code until a complete check clears it. A writer restart resets the counts. These signals never control readiness or admission.
+
+| Code | What to check |
+| --- | --- |
+| `claude_extra_usage_enabled` | Turn off Extra usage and wait for a new reading. |
+| `claude_unknown_field` | Check support for a new field or limit kind. |
+| `claude_unknown_exhausted` | Verify which models the exhausted limit covers. |
+| `claude_conflicting_windows` | Compare duplicate counters for differences over one percentage point or one minute. |
+| `claude_invalid_usage` | Check required windows, scoped limits and the extra usage setting. |
+| `codex_invalid_usage` | Check the required primary and secondary windows. |
+| `codex_additional_limit` | Verify the scope of an additional rate limit. |
+| `codex_additional_blocked` | Check the extra limit for exhaustion, refusal or missing data. |
+| `invalid_header` | Check that the proxy and writer agree on the usage header format. |
+
 With sampling on, Watch can open a critical capacity incident for a flat zero subscription balance even without an hour of demand. Health confirms Exhausted over two quarter ends. The healthy account count there measures connection evidence, so it can stay positive at the limit.
 
 In `pools-observer` also check `/health/usage.json`. Alarm on `expiredPending=true` or a missing, malformed, future or older-than-90-second reading. Investigate expired deliveries across replacements. Never replay them.

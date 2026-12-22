@@ -47,7 +47,7 @@ func (u *usageWindows) codex(data []byte) bool {
 		return false
 	}
 	for _, raw := range body.Extra {
-		u.notice()
+		u.notice(additionalLimit)
 		var extra struct {
 			Name string    `json:"limit_name"`
 			Rate codexRate `json:"rate_limit"`
@@ -58,6 +58,7 @@ func (u *usageWindows) codex(data []byte) bool {
 			if strings.EqualFold(extra.Name, "gpt-5.3-codex-spark") {
 				model = "gpt-5.3-codex-spark"
 			}
+			u.blocked.flags |= additionalBlocked
 			u.blocked.refuse(model)
 		}
 	}

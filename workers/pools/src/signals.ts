@@ -1,11 +1,13 @@
 import { writerConditions, writerFaults } from "gateway/managed";
 import type {
   TeamAvailability,
+  UsageCheck,
   WriterCondition,
   WriterFault,
 } from "gateway/managed";
 
 import { signalPublisher } from "./signal-publisher.ts";
+import { usageHistory } from "./usage-shape.ts";
 
 interface Supervision {
   readonly runSequence: number;
@@ -160,6 +162,7 @@ export const writerSignals = (
     };
   };
 
+  const usage = usageHistory();
   let observation = 0;
   let sample:
     | {
@@ -174,6 +177,24 @@ export const writerSignals = (
       return;
     }
     const row = rows.get("scheduled_inventory_available");
+    const binding = {
+      version: 1,
+      runSequence,
+      launchOrdinal,
+      generation,
+      startedAt,
+      sequence: writer.sequence,
+      checkedAt: writer.checkedAt,
+      observedAt: row?.observedAt,
+    };
+    const check = usage.snapshot();
+    const files = {
+      writer,
+      ...(check &&
+        row?.current === true && {
+          usageCheck: JSON.stringify({ ...binding, ...check }),
+        }),
+    };
     if (
       !sample ||
       row?.current !== true ||
@@ -185,7 +206,7 @@ export const writerSignals = (
       sample.value.until <= writer.checkedAt
     ) {
       sample = undefined;
-      return { writer };
+      return files;
     }
     // A paused writer stops admitting before its process watchdog fires.
     // Project the same monotonic proof used by admission on every publication.
@@ -202,19 +223,12 @@ export const writerSignals = (
         : Infinity
     );
     if (until <= writer.checkedAt) {
-      return { writer };
+      return files;
     }
     return {
-      writer,
+      ...files,
       availability: JSON.stringify({
-        version: 1,
-        runSequence,
-        launchOrdinal,
-        generation,
-        startedAt,
-        sequence: writer.sequence,
-        checkedAt: writer.checkedAt,
-        observedAt: row.observedAt,
+        ...binding,
         reason: sample.value.reason,
         until,
       }),
@@ -288,12 +302,15 @@ export const writerSignals = (
           };
         },
       }),
-    record(code: WriterCondition) {
+    record(code: WriterCondition, check?: UsageCheck) {
       const row = rows.get(code);
       if (closePromise || row === undefined) {
         return;
       }
       if (code.startsWith("scheduled_inventory_")) {
+        usage.observe(
+          code === "scheduled_inventory_available" ? check : undefined
+        );
         observation = increment(observation);
         sample = undefined;
       }

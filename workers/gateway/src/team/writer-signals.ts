@@ -2,6 +2,8 @@ import { Context } from "effect";
 import type { Effect, Scope } from "effect";
 import { constUndefined } from "effect/Function";
 
+import type { UsageCheck } from "../proxy/usage-shape.ts";
+
 export const writerFaults = [
   "admission_unknown",
   "admission_deadline",
@@ -86,7 +88,7 @@ export interface WriterRecorder {
   ) => (sample: TeamAvailability) => void;
   readonly generation: (value: number) => void;
   readonly fault: (phase: WriterFault) => boolean;
-  readonly record: (code: WriterCondition) => void;
+  readonly record: (code: WriterCondition, usage?: UsageCheck) => void;
 }
 
 export type OpenSignals = (

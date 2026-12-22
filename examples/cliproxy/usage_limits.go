@@ -15,6 +15,7 @@ const weekMs int64 = 7 * 24 * 60 * 60 * 1000
 // Only exhaustion is portable across unknown limits. Keep it off the wire
 // and out of the capture, without inventing a balance for a common window.
 type usageBlocks struct {
+	flags  usageFlags
 	all    bool
 	models []string
 }
@@ -57,13 +58,21 @@ func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
 	case "codex":
 		ok = u.codex(data)
 	}
+	// An early refusal may have skipped another field. Keep any warnings
+	// we saw, but only a complete pass can clear previous ones.
+	if ok {
+		u.blocked.flags |= usageChecked
+	} else if u.blocked.flags&extraEnabled == 0 {
+		u.blocked.flags |= invalidUsage
+	}
 	if !ok || u.blocked.all {
 		return nil, u.blocked
 	}
 	return u.result, u.blocked
 }
 
-func (u *usageWindows) notice() {
+func (u *usageWindows) notice(flag usageFlags) {
+	u.blocked.flags |= flag
 	if u.slot.report != nil && u.slot.usageNotice.CompareAndSwap(false, true) {
 		io.WriteString(u.slot.report, "pool-proxy: unrecognized or inconsistent usage data\n")
 	}
@@ -82,14 +91,14 @@ func (u *usageWindows) add(name string, percent *float64, period, reset int64) b
 		// The list can round a reset to the minute. The required legacy
 		// counter supplies the clock when common resets disagree by more.
 		if max(reset, w.ResetAt)-min(reset, w.ResetAt) > 60000 || w.PeriodMs != period {
-			u.notice()
+			u.notice(conflictingWindows)
 			if name != "five_hour" && name != "seven_day" {
 				return false
 			}
 			reset = w.ResetAt
 		}
 		if max(remaining, w.Remaining)-min(remaining, w.Remaining) > 100 {
-			u.notice()
+			u.notice(conflictingWindows)
 		}
 		u.result[i].Remaining = min(w.Remaining, remaining)
 		u.result[i].ResetAt = min(w.ResetAt, reset)
@@ -121,7 +130,11 @@ func (u *usageWindows) claude(data []byte) bool {
 			var extra struct {
 				Enabled *bool `json:"is_enabled"`
 			}
-			if json.Unmarshal(raw, &extra) != nil || extra.Enabled == nil || *extra.Enabled {
+			if json.Unmarshal(raw, &extra) != nil || extra.Enabled == nil {
+				return false
+			}
+			if *extra.Enabled {
+				u.blocked.flags |= extraEnabled
 				return false
 			}
 			continue
@@ -137,7 +150,7 @@ func (u *usageWindows) claude(data []byte) bool {
 		}
 		if json.Unmarshal(raw, &w) != nil || !u.add(name, w.Used, period, w.Reset.UnixMilli()) {
 			if model := familyScope(name); model != "" {
-				u.notice()
+				u.notice(invalidUsage)
 				u.blocked.refuse(model)
 				continue
 			}
@@ -228,7 +241,7 @@ func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
 		}
 		var reset time.Time
 		if json.Unmarshal(entry, &w) != nil || json.Unmarshal(w.Reset, &reset) != nil || !u.add(name, w.Percent, period, reset.UnixMilli()) {
-			u.notice()
+			u.notice(invalidUsage)
 			if model == "" {
 				// The percentage can still tighten a valid mandatory window
 				// even if its duplicate has no usable clock.
@@ -249,7 +262,7 @@ func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
 // Look only for explicit exhaustion. New descriptive fields and model
 // labels never become public bucket names.
 func (u *usageWindows) unfamiliar(raw json.RawMessage) {
-	u.notice()
+	u.notice(unknownField)
 	var value any
 	if json.Unmarshal(raw, &value) == nil {
 		u.checkExtra(value, "")
@@ -276,6 +289,7 @@ func (u *usageWindows) checkExtra(value any, inherited string) {
 		usedPercent, _ := entry["used_percent"].(float64)
 		remaining, hasRemaining := entry["remaining"].(float64)
 		if max(percent, used, usedPercent) >= 100 || entry["limit_reached"] == true || entry["exhausted"] == true || entry["allowed"] == false || hasRemaining && remaining <= 0 {
+			u.blocked.flags |= unknownExhausted
 			u.blocked.refuse(inherited)
 			return
 		}
