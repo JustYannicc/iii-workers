@@ -109,6 +109,7 @@ class Loop(Fixture):
         self.assertEqual(self.clock.now, 32)
         self.assertEqual(self.observer.events[-2][:2], ("restart_waiting", "database_unavailable"))
         self.assertEqual(self.observer.events[-1][:2], ("restart_blocked", "lease_inconsistent"))
+        self.assertEqual([event[3]["exitCode"] for event in self.observer.events[-2:]], [81, 81])
         self.assertEqual(self.control_run.launches, 0)
 
     def test_startup_timeout_survives_the_separate_drain_deadline(self):
