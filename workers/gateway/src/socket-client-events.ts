@@ -52,6 +52,11 @@ const kindOf = (message: Message): Kind => {
 export const clientEvents = () => {
   const pending: ClientEvent[] = [];
   const active = new Set<ClientEvent>();
+  // An accepted steer may start a generation before queued creates.
+  let successor = false;
+  const steered = () => {
+    successor = true;
+  };
   let overflow = 0;
   let overflowPreparation = false;
 
@@ -84,6 +89,14 @@ export const clientEvents = () => {
   };
 
   const unnamed = (prewarm: boolean) => {
+    if (successor && !prewarm) {
+      successor = false;
+      // A later unmarked preparation must still have a candidate. Without
+      // output or a client reference, do not count a possible warm-up.
+      return pending.some((item) => item.kind === "prepare")
+        ? "ambiguous"
+        : "generate";
+    }
     const waiting = pending.filter((item) => item.kind !== "control");
     const frame = prewarm
       ? waiting.find((item) => item.kind === "prepare")
@@ -94,7 +107,6 @@ export const clientEvents = () => {
     }
     const mixed =
       overflowPreparation ||
-      waiting.some((item) => item.kind === "ambiguous") ||
       (waiting.some((item) => item.kind === "prepare") &&
         (overflow > 0 || waiting.some((item) => item.kind === "generate")));
     if (mixed) {
@@ -138,12 +150,16 @@ export const clientEvents = () => {
     };
   };
 
-  const refused = (event: Message, error: Message | undefined) => {
+  const refused = (
+    event: Message,
+    error: Message | undefined,
+    idleQuota: boolean
+  ) => {
     const key = keyOf(error?.event_id) ?? keyOf(event.event_id);
     if (key === undefined) {
-      // An anonymous refusal can settle a sole pending create. Leave
-      // competing requests alone when the proxy omitted its reference.
-      if (pending.length === 1 && pending[0]?.kind === "prepare") {
+      // Control errors can arrive ahead of a queued create. Only an idle
+      // quota refusal with a single candidate can retire it without an ID.
+      if (idleQuota && pending.length === 1 && overflow === 0) {
         pending.shift();
       }
       return false;
@@ -163,5 +179,5 @@ export const clientEvents = () => {
       overflowPreparation = true;
     }
   };
-  return { sent, link, refused, restorePreparation };
+  return { sent, link, refused, restorePreparation, steered };
 };
