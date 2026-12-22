@@ -83,6 +83,8 @@ Browser launch supports macOS or Linux with Python 3 and PyGObject. The CLI rese
 
 If sign-in is blocked or the result is unconfirmed, run `pools admin status <account> --url <same-origin>` before doing anything else. This reads the current slot state. It cannot confirm which attempt succeeded. Never resubmit a callback.
 
+If no link came back, Proxy may already have started sign-in. Each new command uses a fresh administrator session and cannot finish the previous session's sign-in. Wait up to five minutes for the pending sign-in to expire before starting again.
+
 - `pending` — Wait for completion or expiry and check again.
 - `uncertain` — Stop and reconcile the journal with the private audit log.
 - `connected` — Status can't tell which provider account is connected. An older credential may still be active. If you tried to switch accounts, confirm with the account owner or start a new sign-in on the same gateway and check the identity on the provider's consent page.

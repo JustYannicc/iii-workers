@@ -216,6 +216,7 @@ The CLI exits with code 1 if it times out waiting for a reply. It attempts logou
 - For a model change, the 15-second timeout produces `Policy change unconfirmed.` Run `pools admin models --url <same-origin>` and compare the revision and settings with the private audit log before making another change.
 - For a disconnect, the 160-second timeout, longer than the route's own 150 seconds, produces `Disconnect unconfirmed.` Running the same disconnect again is safe. Do not sign the account in again until status reads `admin_disconnected`.
 - For sign-in completion, the 30-second timeout produces `Account connection unconfirmed.` Run `pools admin status <account> --url <same-origin>` and compare the slot state with the private audit log. Status alone cannot identify which sign-in succeeded. Never resubmit the callback.
+- For sign-in start, Proxy may already hold the slot when the reply is lost. If the administrator audit fails after Proxy starts sign-in, Pools withholds the link and returns `502 outcome_unknown`. Check status and wait up to five minutes for expiry. A new administrator session gets `409 blocked` while that start is pending.
 
 A slow inventory check alone has a different outcome. A model change stops before writing if inventory takes too long. After a confirmed sign-in write, Pools waits at most one second for inventory. If the CLI says `Sign-in stored.`, retry only the status read.
 

@@ -271,6 +271,32 @@ it("does not retry a denied exchange with a different account", async () => {
   expect(f.output).toEqual([]);
 });
 
+it("warns about a possible pending sign-in without retrying a withheld link", async () => {
+  const f = fixture();
+  await f.signed();
+  f.replies.push(
+    Response.json({ error: "outcome_unknown" }, { status: 502 }),
+    Response.json({ error: "blocked" }, { status: 409 })
+  );
+  const result = run(f.rt, login);
+  await expect(result).rejects.toThrow(
+    /may have started.*No link was returned.*pools admin status.*five minutes/u
+  );
+  await expect(result).rejects.not.toThrow("slot-a");
+  expect(f.requests).toHaveLength(1);
+  expect(f.adminRequests.at(-1)?.url).toBe(
+    "https://example.com/access/v1/logout"
+  );
+  await expect(run(f.rt, login)).rejects.toThrow("Sign-in blocked");
+  expect(new Set(f.sessions).size).toBe(2);
+  expect(f.requests.map((r) => new URL(r.url).pathname)).toEqual([
+    "/pool/v1/sign-in/start",
+    "/pool/v1/sign-in/start",
+  ]);
+  expect(f.notes).toEqual([]);
+  expect(f.output).toEqual([]);
+});
+
 it("never resubmits an unconfirmed provider callback", async () => {
   const f = fixture();
   const pending = attempt();
