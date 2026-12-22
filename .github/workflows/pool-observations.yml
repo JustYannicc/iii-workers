@@ -1,0 +1,283 @@
+name: Pool observations
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  observations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          git rev-parse HEAD HEAD^
+          test "$(git rev-parse HEAD^)" = 2fb875b8b0423acc18e7cdf48ac4df3eef5e58cc
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Collect synthetic inventory and passive snapshots
+        working-directory: examples/cliproxy
+        run: |
+          cat > evidence_test.go <<'GO'
+          package main
+
+          import (
+           "encoding/json"
+           "fmt"
+           "net/http"
+           "os"
+           "testing"
+           "time"
+          )
+
+          func TestPoolEvidence(t *testing.T) {
+           for _, name := range []string{"expired","disconnected","cold","weekly","slow","budget"} {
+            t.Run(name, func(t *testing.T) {
+             f := setup(t)
+             a := f.slots["one"]
+             b:=f.slots["two"]
+             f.slots = map[string]*slot{"one":a}
+             if name=="slow" { f.slots["two"]=b; loginSlot(t,b) }
+             if name != "disconnected" { loginSlot(t,a) }
+             if name == "expired" {
+              plant(t,a,"old",time.Time{},-time.Minute)
+              hold := make(chan struct{})
+              f.store.mu.Lock()
+              f.store.hold = hold
+              f.store.mu.Unlock()
+              defer func(){close(hold); awaitCommit(t,a)}()
+             }
+             if name == "slow" {
+              for _,s := range f.slots {
+               s.reading=reading{}
+               s.transport = transportFunc(func(req *http.Request)(*http.Response,error){
+                <-req.Context().Done()
+                return nil,req.Context().Err()
+               })
+              }
+             }
+             if name == "weekly" {
+              f,a = quotaSlot(t,"codex",func(w http.ResponseWriter,_ *http.Request){fmt.Fprint(w,quotaBody("codex",100))})
+              a.Models=[]model{{Model:"gpt-5",Aliases:[]string{}}}
+              a.MaxStreams=3
+             }
+             if name == "budget" || name == "cold" {
+              if !a.gate.enter(t.Context(),false) { t.Fatal("gate") }
+              defer a.gate.leave()
+             }
+             if err:=f.enableSnapshot("1"); err!=nil {t.Fatal(err)}
+             start:=time.Now()
+             var rows []route
+             if name=="cold" {
+              f.publishSnapshot()
+              rows=getSnapshot(t,f.pool).Inventory
+             } else {
+              rows=f.inventory(t.Context())
+             }
+             elapsed:=time.Since(start)
+             if name=="expired" {
+              awaitClaim(t,f,make(chan struct{}))
+              rows=f.inventory(t.Context())
+             }
+             f.publishSnapshot()
+             snap:=getSnapshot(t,f.pool)
+             if len(rows)!=len(f.slots) || rows[0].usable() || rows[len(rows)-1].usable() || f.hits.Load()!=0 { t.Fatal("expected no usable account") }
+             if name=="budget" && elapsed<inventoryBudget {t.Fatal("budget did not expire")}
+             if name=="slow" && elapsed<12*time.Second {t.Fatal("usage did not time out")}
+             t.Logf("OBS proxy %s ms=%d slots=%d connected=%t healthy=%t windows=%d passive=%s cold=%t",name,elapsed.Milliseconds(),len(rows),rows[0].Connected,rows[0].Healthy,len(rows[0].Windows),snap.Capabilities[0].Status,snap.Capabilities[0].ObservedAt==0)
+             data,err:=json.Marshal(map[string]any{"rows":rows,"snap":snap})
+             if err!=nil {t.Fatal(err)}
+             if err=os.WriteFile(os.Getenv("RUNNER_TEMP")+"/"+name+".json",data,0600);err!=nil{t.Fatal(err)}
+            })
+           }
+          }
+          GO
+          go test -count=1 -run '^TestPoolEvidence$' -v .
+      - name: Measure the managed HTTP response and accounting
+        if: always()
+        working-directory: workers/gateway
+        run: |
+          head -n 20 tests/team-inventory-deadline.test.ts > tests/evidence.test.ts
+          cat >> tests/evidence.test.ts <<'TS'
+          import { teamDoor } from "../src/team/transport.ts";
+          import { readStatus } from "../src/team/managed.ts";
+          import { WriterSignals } from "../src/team/writer-signals.ts";
+          import { accumulate, empty } from "../../ledger/src/aggregate.ts";
+          import { writeFileSync } from "node:fs";
+
+          test.each(["expired","disconnected","cold","weekly","slow","budget","budget_repeat"])("managed %s", async name=>{
+           const signals:string[]=[];
+           await Effect.runPromise(Effect.gen(function*(){
+            const {rows}=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/"+name.split("_")[0]+".json","utf8"));
+            const base=configFor(yield* directory);
+            const config={...base,accounts:rows.map(r=>r.account),slots:rows.map(({account,provider})=>({account,provider,service:false,inactive:false}))};
+            let sends=0,reads=0,stallAt=0;
+            const late=Promise.withResolvers<void>();
+            const server=createServer((req,res)=>{
+             req.resume();
+             if(req.url==="/vault-ready") return res.end(JSON.stringify(config.slots));
+             if(req.url==="/accounting") return res.end("[]");
+             if(req.url==="/inventory") {
+              reads++;
+              if(stallAt===reads){late.resolve();return;}
+              const at=Date.now()-50;
+              return res.end(JSON.stringify(rows.map(r=>({...r,observedAt:r.observedAt?at:0,windows:r.windows.map(w=>({...w,observedAt:at,resetAt:at+3600000}))}))));
+             }
+             sends++;res.writeHead(500).end();
+            });
+            yield* Effect.addFinalizer(()=>Effect.sync(()=>{server.closeAllConnections();server.close()}));
+            server.listen(config.proxySocket);
+            yield* Effect.promise(()=>once(server,"listening"));
+            const active=yield* owner(config,yield* vaultFixture,1);
+            yield* active.scheduler.adjust(100);
+            yield* Effect.sleep(50);
+            const door=teamDoor(active.door);
+            yield* Effect.addFinalizer(()=>Effect.sync(()=>{door.server.closeAllConnections();door.close()}));
+            door.server.listen(0,"127.0.0.1");
+            yield* Effect.promise(()=>once(door.server,"listening"));
+            if(name==="budget_repeat") stallAt=reads+2;
+            const pending=(async()=>{
+             const res=await fetch("http://127.0.0.1:"+door.server.address().port+"/v1/responses",{method:"POST",headers:{authorization:"Bearer "+accessKey(),"content-type":"application/json"},body:JSON.stringify({model:rows[0].model})});
+             return {status:res.status,code:(await res.json()).error?.code,retry:res.headers.get("retry-after")};
+            })();
+            if(stallAt) {
+             yield* Effect.promise(()=>Promise.race([late.promise,pending.then(()=>assert.fail("expected label read"))]));
+             yield* active.scheduler.adjust(10001);
+            }
+            const reply=yield* Effect.promise(()=>pending);
+            const status=yield* Effect.promise(()=>readStatus(active.status));
+            const ready=yield* Effect.promise(()=>active.door.health("/readyz"));
+            const sql=yield* SqlClient.SqlClient;
+            const turns=yield* sql`SELECT turn FROM gateway_outbox`;
+            const totals=empty();
+            for(const {turn} of turns) accumulate(totals,{turn,cost:null,estimate:null,stale:false});
+            const {requests,blocked,throttles,failures}=totals;
+            console.log("OBS writer",name,JSON.stringify({status,ready,signals,reads,sends,reply,turns:turns.map(t=>t.turn.status),requests,blocked,throttles,failures}));
+            writeFileSync(process.env.RUNNER_TEMP+"/"+name+".status",JSON.stringify(status));
+            assert.equal(sends,0);
+            assert.equal(reply.status,429);
+           }).pipe(Effect.scoped,Effect.provide(postgres),Effect.provideService(WriterSignals,{record:code=>signals.push(code),generation:()=>{},fault:()=>false})));
+          });
+          TS
+          pnpm test tests/evidence.test.ts tests/team-inventory-deadline.test.ts tests/team-idle-probe.test.ts
+      - name: Check supervisor admission and host events
+        if: always()
+        working-directory: examples/pool-runtime
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, types
+          from test_managed_launch import Driver
+          from managed.launch import Task
+          from managed.host_signals import Observer
+          from managed.serving import Serving
+          for path in pathlib.Path(os.environ['RUNNER_TEMP']).glob('*.status'):
+              driver = Driver()
+              driver.observer = Observer(types.SimpleNamespace(run_sequence=1,launch_ordinal=1,recovered=0),driver.stopping)
+              original = driver.status
+              status = json.loads(path.read_text())
+              driver.status = lambda name: ({"state":"ready"} if name=="ledger" else status if name=="pools" and "access" in driver.trace else original(name))
+              driver.serving_registered = driver.registered
+              task = Task(driver,driver.stopping)
+              task.run(16)
+              observed = Serving(driver,driver.stopping,driver.owner).observe()
+              row = driver.observer.events[-1]
+              print("OBS supervisor",path.stem,driver.admitted,observed,row['state'],row['cause'])
+              assert observed==(True,False) and row["cause"]=="task_ready" and driver.admitted
+          PY
+      - name: Check Watch and the Health panel
+        if: always()
+        working-directory: workers/watch
+        run: |
+          sed '/^for (const delivery of/,$d' tests/monitor-health.test.ts > tests/evidence.test.ts
+          cat >> tests/evidence.test.ts <<'TS'
+          import { capture } from "../src/collector.ts";
+          import { latest, readPageStatus } from "../src/queries.ts";
+          import { pageStatus } from "../src/page-status.ts";
+          import { healthModel } from "../../gateway/ui/src/team/health-words.ts";
+          import { fenced } from "iii-effect-adapters/generation";
+
+          test.each(["expired","disconnected","cold","weekly","slow","budget","withdrawn"])("observations %s",async name=>{
+           const {snap}=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/"+(name==="withdrawn"?"disconnected":name)+".json","utf8"));
+           const {config,run,reported}=await fixture(null,()=>ready);
+           await run(Effect.gen(function*(){
+            for(let i=0;i<=31;i++){
+             const stamp=at(i);
+             const rows=snap.inventory.map(r=>({...r,observedAt:r.observedAt?stamp:0,windows:r.windows.map(w=>({...w,observedAt:stamp,resetAt:at(60)}))}));
+             const caps=snap.capabilities.map(c=>name==="withdrawn"?{...c,observedAt:stamp,status:"admin_disconnected",hold:{kind:"admin_disconnected"}}:{...c,observedAt:c.observedAt?stamp:0});
+             yield* timed(stamp,fenced(config.token,capture(rows,{charges:[],streams:[]},caps,"regular",()=>true,stamp,r=>r.observedAt>0)));
+             yield* timed(fire(i),checkMinute(config).pipe(Effect.provideService(EvlogLogger,createLogger()),Effect.provide(services)));
+             if(i===0||i===1||i===31){
+              const {status}=yield* timed(fire(i),latest);
+              const panel=healthModel(pageStatus(yield* timed(fire(i),readPageStatus())));
+              console.log("OBS watch",name,i,JSON.stringify({healthy:reported().healthy,states:status.providers.map(r=>[r.state,r.healthy,r.withdrawn]),incidents:status.incidents.map(r=>r.kind),panel:panel.providers.map(p=>[p.accounts,p.level.label]),shown:panel.incidents.map(r=>r.text)}));
+             }
+            }
+           }));
+          });
+          TS
+          pnpm test tests/evidence.test.ts
+  clients:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: "26.15.0"
+      - name: Check default HTTP retries with synthetic keys and loopback replies
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/clients" @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+          export PATH="$RUNNER_TEMP/clients/node_modules/.bin:$PATH"
+          python3 - <<'PY'
+          import http.server,os,subprocess,threading,time,tempfile,json
+          from pathlib import Path
+          class Stub(http.server.BaseHTTPRequestHandler):
+              def log_message(self,*args): pass
+              def do_GET(self):
+                  self.send_error(404)
+              def do_POST(self):
+                  self.rfile.read(int(self.headers.get("content-length",0)))
+                  if self.path.split("?")[0] not in ("/v1/responses","/v1/messages"):
+                      self.send_error(404)
+                      return
+                  self.server.calls.append(time.monotonic())
+                  status,code,hint=self.server.case if len(self.server.calls)==1 else (400,"invalid_request",None)
+                  body=json.dumps({"error":{"message":code,"code":code}}).encode()
+                  self.send_response(status)
+                  if hint: self.send_header("Retry-After",str(hint))
+                  self.send_header("Content-Type","application/json")
+                  self.send_header("Content-Length",str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+          for client in ("codex","claude"):
+              print(subprocess.check_output([client,"--version"],text=True).strip())
+              for case in [(429,"capacity",1),(429,"inventory_unavailable",1),(503,"inventory_unavailable",1),(503,"inventory_unavailable",None),(503,"inventory_unavailable",4)]:
+                  with tempfile.TemporaryDirectory() as home, http.server.ThreadingHTTPServer(("127.0.0.1",0),Stub) as server:
+                      url="http://127.0.0.1:"+str(server.server_port)
+                      server.calls=[]
+                      server.case=case
+                      threading.Thread(target=server.serve_forever,daemon=True).start()
+                      env=dict(PATH=os.environ["PATH"],HOME=home,NO_PROXY="127.0.0.1",HTTPS_PROXY="http://127.0.0.1:1",HTTP_PROXY="http://127.0.0.1:1",CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",ANTHROPIC_BASE_URL=url,ANTHROPIC_API_KEY="synthetic",CODEX_HOME=home,OPENAI_API_KEY="synthetic",OPENAI_BASE_URL=url+"/v1")
+                      Path(home,"config.toml").write_text('model_provider="fixture"\n[model_providers.fixture]\nname="fixture"\nbase_url="'+url+'/v1"\nenv_key="OPENAI_API_KEY"\nwire_api="responses"\nsupports_websockets=false\n')
+                      cmd=["codex","exec","--skip-git-repo-check","--ephemeral","-m","gpt-5","Reply OK"] if client=="codex" else ["claude","-p","--model","sonnet","--tools","","Reply OK"]
+                      try:
+                          result=subprocess.run(cmd,cwd=home,env=env,capture_output=True,timeout=24,text=True)
+                          output=(result.stdout+result.stderr).lower()
+                          flags=[s for s in ("quota","usage limit","rate limit","too many requests","retry","reconnecting","inventory_unavailable","invalid_request","capacity") if s in output]
+                          exitcode=result.returncode
+                      except subprocess.TimeoutExpired:
+                          exitcode="timeout"
+                          flags=[]
+                      server.shutdown()
+                      times=[round(t-server.calls[0],3) for t in server.calls]
+                      print("OBS client",client,case,exitcode,times,flags,flush=True)
+          PY
