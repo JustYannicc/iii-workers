@@ -310,6 +310,16 @@ const stillThatAccount = (stored: AccountRecord, record: AccountRecord) =>
   stored.site === record.site &&
   stored.region === record.region;
 
+/**
+ * Whether what one call learned may be written on the record now under the name. For an exact
+ * account only on its own: the name may have gone to another since.
+ */
+const mayWrite = (
+  current: AccountRecord,
+  record: AccountRecord,
+  exact: boolean | undefined
+) => exact !== true || sameAccount(current, record);
+
 /** The account for a log line, left out where the caller named it by its id. */
 const named = (record: AccountRecord, exact: boolean | undefined) =>
   exact === true ? "" : ` of ${record.account}`;
@@ -842,7 +852,7 @@ const credentialsOnly: Layer.Layer<
                 service.name,
                 reason,
                 detail,
-                (current) => exact !== true || sameAccount(current, record)
+                (current) => mayWrite(current, record, exact)
               )
             : yield* linkOf(record);
         return yield* signInRequired({
@@ -1006,10 +1016,11 @@ const credentialsOnly: Layer.Layer<
                 reason,
                 until: (yield* Clock.currentTimeMillis) + wait * 1000,
               });
-              yield* updateAccount(record, (account) => ({
-                ...account,
-                last_error: sayingOf(reason),
-              }));
+              yield* updateAccount(record, (account) =>
+                mayWrite(account, record, exact)
+                  ? { ...account, last_error: sayingOf(reason) }
+                  : account
+              );
               return yield* serviceUnavailable(service.id, reason);
             })
           )
@@ -1048,7 +1059,7 @@ const credentialsOnly: Layer.Layer<
         yield* Effect.logInfo(
           `renewed the ${record.service} sign-in${named(record, exact)}; refresh token ${replaced ? "replaced" : "kept"}`
         );
-        yield* updateAccount(record, (account) => ({
+        const renewedRecord = (account: AccountRecord) => ({
           ...Struct.omit(account, ["last_error"]),
           ...expiry(renewed),
           identity:
@@ -1062,7 +1073,10 @@ const credentialsOnly: Layer.Layer<
           // An account from before this was kept is bound from its first renewal on.
           ...(account.signed_in_at === undefined ? signInBinding(service) : {}),
           renewed_at: new Date(renewedAt).toISOString(),
-        }));
+        });
+        yield* updateAccount(record, (account) =>
+          mayWrite(account, record, exact) ? renewedRecord(account) : account
+        );
         return renewed;
       }).pipe(Effect.uninterruptible);
       return Redacted.make(next.access_token);
@@ -1223,8 +1237,7 @@ const credentialsOnly: Layer.Layer<
           reason,
           detail,
           (current) =>
-            sameKey(current, record) &&
-            (exact !== true || sameAccount(current, record))
+            sameKey(current, record) && mayWrite(current, record, exact)
         ).pipe(
           Semaphore.withPermits(
             lockOf(tokenName(record.service, record.account)),
