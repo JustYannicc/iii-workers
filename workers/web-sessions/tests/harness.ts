@@ -69,10 +69,19 @@ export const defaults: Settings = {
   sign_in_minutes: 1,
 };
 
+/**
+ * A store whose writes fail while `failing` is set. With `landing`, they are made all the same: the
+ * store took them, and its answer was lost.
+ */
+interface Writes {
+  failing: boolean;
+  readonly landing?: boolean;
+}
+
 /** The sessions in memory, with writes that fail while `writes.failing` is set. */
 const failingWrites = (
   sessions: ReturnType<typeof memorySessions>,
-  writes: { failing: boolean }
+  writes: Writes
 ) =>
   Layer.effect(
     Sessions,
@@ -82,11 +91,18 @@ const failingWrites = (
         ...kept,
         write: (site, account, saved) =>
           writes.failing
-            ? Effect.fail(
-                new StoreFailed({
-                  operation: "write",
-                  reason: "the store did not answer",
-                })
+            ? (writes.landing === true
+                ? kept.write(site, account, saved)
+                : Effect.void
+              ).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new StoreFailed({
+                      operation: "write",
+                      reason: "the store did not answer",
+                    })
+                  )
+                )
               )
             : kept.write(site, account, saved),
       });
@@ -165,7 +181,7 @@ export const harness = (
     /** Told of every call the worker makes to another worker, before it is answered. */
     readonly onCall?: (request: Intercepted) => void;
     /** While `failing` is set, every session write fails, as a store that stopped answering. */
-    readonly writes?: { failing: boolean };
+    readonly writes?: Writes;
     /** While `failing` is set, every session read fails, as a store that stopped answering. */
     readonly reads?: { failing: boolean };
     /** Who a call made from the test comes from (the agent harness, for an approval). */

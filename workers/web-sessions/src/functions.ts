@@ -39,6 +39,7 @@ import { spendingOf } from "./spent.ts";
 import { commitsAt } from "./step-shape.ts";
 import { runSteps } from "./steps.ts";
 import { Sessions } from "./store.ts";
+import type { Saved } from "./store.ts";
 import { withhold } from "./withhold.ts";
 
 export const runLive = implement(run, (input) =>
@@ -96,6 +97,10 @@ export const runLive = implement(run, (input) =>
     }
     // The tokens the run's json steps sent: withheld from what it returns, as they are.
     const used: string[] = [];
+    // The sessions the run began and ended with, saved or not: withheld as well.
+    const held: Saved[] = [];
+    // A read's answer stands when its session cannot be saved; after a write that is MaybeDone.
+    const answers = input.intent === "read";
     // Whether every step of a write ran: what fails after that (saving the session the tab ended
     // with, marking the account) is MaybeDone, never a failure that reads as nothing done.
     const ran = { all: false };
@@ -110,7 +115,7 @@ export const runLive = implement(run, (input) =>
         saved,
         turn,
         (current) =>
-          asAccount(site, rec, current, (tab) =>
+          asAccount(site, rec, current, { answers, held }, (tab) =>
             runSteps(
               tab,
               site,
@@ -144,7 +149,12 @@ export const runLive = implement(run, (input) =>
         yield* markConnected(rec);
       }
       const sessions = yield* Sessions;
-      const after = Option.toArray(yield* sessions.read(site.id, rec.account));
+      const stored = sessions.read(site.id, rec.account);
+      const after = Option.toArray(
+        yield* answers
+          ? stored.pipe(Effect.orElseSucceed(() => Option.none<Saved>()))
+          : stored
+      );
       log.set({ web: { results: Object.keys(results).length, stopped } });
       const answer = {
         account: rec.account,
@@ -152,7 +162,7 @@ export const runLive = implement(run, (input) =>
         results: Object.fromEntries(
           Object.entries(results).map(([as, value]) => [
             as,
-            withhold([saved, ...after], value, used),
+            withhold([saved, ...after, ...held], value, used),
           ])
         ),
       };

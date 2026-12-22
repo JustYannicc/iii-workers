@@ -17,7 +17,7 @@ import {
   siteFor,
   turnOf,
 } from "./account-of.ts";
-import { asAccount, saveChanges } from "./accounts.ts";
+import { asAccount, saveChanges, savedOrLogged } from "./accounts.ts";
 import { headersFor } from "./auth.ts";
 import { BrowserFailed } from "./browser.ts";
 import type { Answer, Browser } from "./browser.ts";
@@ -214,6 +214,10 @@ const callSite = (input: Request, kind: Kind) =>
 
     // The tokens this call sent: credentials by definition, withheld without guessing.
     const used: string[] = [];
+    // The sessions the call sent and was left with, saved or not: withheld as well.
+    const held: Saved[] = [];
+    // Once the site has answered, that is the answer, whether its session could be saved or not.
+    const answered = { answers: true, held };
     const once = (
       current: Saved
     ): Effect.Effect<
@@ -247,7 +251,7 @@ const callSite = (input: Request, kind: Kind) =>
           });
         const hosts = hostsOf(site);
         if (site.transport === "page") {
-          return yield* asAccount(site, rec, current, (tab) =>
+          return yield* asAccount(site, rec, current, answered, (tab) =>
             Effect.gen(function* page() {
               yield* turnTaken;
               yield* tab.go(`${url.origin}/`);
@@ -305,6 +309,11 @@ const callSite = (input: Request, kind: Kind) =>
         // Over HTTP: the token endpoints first, then the call, each a turn; cookies the site
         // sets on the way are kept.
         let latest = current;
+        // What the store last took, and what it was given since that failed: the next save goes on
+        // from whichever it holds.
+        let kept = current;
+        let tried: readonly Saved[] = [];
+        held.push(current);
         const overHttp = (
           method: string,
           at: URL,
@@ -317,17 +326,28 @@ const callSite = (input: Request, kind: Kind) =>
             ),
             Effect.map((answer) => {
               latest = answer.saved;
+              held.push(latest);
               return answer;
             })
           );
         // What the token endpoints rotated (a refresh cookie) is saved at once, whatever happens to
         // the call after: the old one is already spent.
-        const saveFrom = (base: Saved) =>
-          Effect.suspend(() =>
-            JSON.stringify(latest.cookies) === JSON.stringify(base.cookies)
-              ? Effect.void
-              : saveChanges(site, rec.account, base, latest).pipe(Effect.ignore)
-          );
+        const save = Effect.suspend(() => {
+          const next = latest;
+          return tried.length === 0 &&
+            JSON.stringify(next.cookies) === JSON.stringify(kept.cookies)
+            ? Effect.void
+            : savedOrLogged(
+                saveChanges(site, rec.account, kept, next, tried)
+              ).pipe(
+                Effect.tap((done) =>
+                  Effect.sync(() => {
+                    kept = done ? next : kept;
+                    tried = done ? [] : [...tried, next];
+                  })
+                )
+              );
+        });
         const tokens = yield* tokenHeaders(
           site,
           rec.account,
@@ -339,9 +359,8 @@ const callSite = (input: Request, kind: Kind) =>
             }),
           nowMs,
           guest
-        ).pipe(Effect.ensuring(saveFrom(current)));
+        ).pipe(Effect.ensuring(save));
         used.push(...Object.values(tokens));
-        const afterTokens = latest;
         const derived = { ...headersFor(site, latest, url, nowMs), ...tokens };
         const clash = clashes(derived);
         if (clash.length > 0) {
@@ -353,7 +372,7 @@ const callSite = (input: Request, kind: Kind) =>
           limit,
         });
         if (guest || !signedOut(site, answer)) {
-          yield* saveFrom(afterTokens);
+          yield* save;
         }
         return answer;
       }).pipe(
@@ -390,12 +409,14 @@ const callSite = (input: Request, kind: Kind) =>
       yield* markConnected(rec);
     }
     log.set({ web: { status: answer.status } });
-    // The session as the call left it too: a renewal or a rotated cookie is withheld as well.
-    const after = yield* sessions.read(site.id, rec.account);
+    // The session as it is stored now too, while the store answers: the call has its answer.
+    const after = yield* sessions
+      .read(site.id, rec.account)
+      .pipe(Effect.orElseSucceed(() => Option.none<Saved>()));
     return {
       account: rec.account,
       answer,
-      seen: [saved, ...Option.toArray(after)],
+      seen: [saved, ...Option.toArray(after), ...held],
       used,
     };
   }).pipe(

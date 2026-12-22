@@ -26,10 +26,18 @@ import { settings } from "./settings.ts";
 import { isSignedIn, vaultSignIn } from "./signing.ts";
 import type { Turn } from "./steps.ts";
 import { Sessions } from "./store.ts";
-import type { Saved } from "./store.ts";
+import type { Saved, StoreFailed } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 
 const TAB_MS = 10 * 60_000;
+
+/** What an answer needs of the sessions behind it. */
+interface Kept {
+  /** The answer stands when its session cannot be saved: a read's, or a call already sent. */
+  readonly answers: boolean;
+  /** Takes the sessions the work began and ended with, saved or not: withheld from the answer. */
+  readonly held: Saved[];
+}
 
 /**
  * Runs `use` in a private tab signed in as the account, and saves the session the tab ends with
@@ -40,10 +48,11 @@ const inTab = <A, E, R>(
   rec: Account,
   saved: Saved,
   use: (tab: Tab, renewal: RenewalWindow) => Effect.Effect<A, E, R>,
-  checking = false
+  options: { readonly checking?: boolean } & Partial<Kept> = {}
 ) =>
   Effect.scoped(
     Effect.gen(function* signedIn() {
+      const { answers = false, checking = false, held } = options;
       const pace = yield* Pace;
       const turn = turnOf(site, yield* settings.get);
       const tab = yield* openTab(site, rec.account, {
@@ -89,11 +98,16 @@ const inTab = <A, E, R>(
         after =
           renewal === undefined ? yield* optional : Option.some(yield* read);
       }
+      held?.push(saved, ...Option.toArray(after));
       let latest = saved;
       if (Option.isSome(after) && differs(saved, after.value)) {
+        const changes = saveChanges(site, rec.account, saved, after.value);
+        const unchecked = answers
+          ? savedOrLogged(changes).pipe(Effect.as(after.value))
+          : changes;
         const written = checking
           ? saveIfCurrent(site, rec, saved, after.value, false)
-          : saveChanges(site, rec.account, saved, after.value);
+          : unchecked;
         if (Exit.isSuccess(result)) {
           latest = yield* written;
         } else {
@@ -109,8 +123,9 @@ export const asAccount = <A, E, R>(
   site: Site,
   rec: Account,
   saved: Saved,
+  kept: Kept,
   use: (tab: Tab) => Effect.Effect<A, E, R>
-) => inTab(site, rec, saved, use).pipe(Effect.map(({ value }) => value));
+) => inTab(site, rec, saved, use, kept).pipe(Effect.map(({ value }) => value));
 
 /** Return the session the check actually saved, including any concurrent changes. */
 export const checkSession = (
@@ -124,7 +139,7 @@ export const checkSession = (
     rec,
     saved,
     (tab, renewal) => isSignedIn(tab, site, rec.account, turn, renewal),
-    true
+    { checking: true }
   );
 
 /** One lock per account around a session's read and write: one worker serves an engine's sessions. */
@@ -144,7 +159,8 @@ const persist = (
   account: string,
   before: Saved,
   after: Saved,
-  fresh: boolean
+  fresh: boolean,
+  tried: readonly Saved[] = []
 ) =>
   Effect.gen(function* writeSession() {
     const sessions = yield* Sessions;
@@ -153,7 +169,13 @@ const persist = (
     const stored = account === GUEST ? visitorsOwn(site, kept) : kept;
     const next = Option.match(stored, {
       onNone: () => after,
-      onSome: (latest) => rebased(latest, before, after),
+      onSome: (latest) => {
+        let session = latest;
+        for (const from of [...tried.toReversed(), before]) {
+          session = rebased(session, from, after);
+        }
+        return session;
+      },
     });
     yield* sessions.write(
       site.id,
@@ -166,16 +188,33 @@ const persist = (
 
 /**
  * Saves what a call changed in a session onto what is stored now (see `rebased`): calls that
- * overlap each other or a renewal do not write their old snapshots over newer sessions.
+ * overlap each other or a renewal do not write their old snapshots over newer sessions. `tried`
+ * are this call's own saves since `before` that failed, oldest first: one whose answer was lost may
+ * be what is stored, and then it is this call's to replace, not somebody else's newer session.
  */
 export const saveChanges = (
   site: Site,
   account: string,
   before: Saved,
-  after: Saved
+  after: Saved,
+  tried: readonly Saved[] = []
 ) =>
-  persist(site, account, before, after, false).pipe(
+  persist(site, account, before, after, false, tried).pipe(
     withSessionLock(site.id, account)
+  );
+
+/**
+ * A save for work whose answer is already here: one that fails goes to the log, and the answer
+ * stands. Whether it was saved.
+ */
+export const savedOrLogged = <R>(save: Effect.Effect<Saved, StoreFailed, R>) =>
+  save.pipe(
+    Effect.as(true),
+    Effect.catchTag("StoreFailed", ({ reason }) =>
+      Effect.logWarning(
+        `the session was not saved after the call: ${reason}`
+      ).pipe(Effect.as(false))
+    )
   );
 
 /** Saves a sign-in onto the latest session, keeping concurrent origin and cookie changes. */

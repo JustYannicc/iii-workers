@@ -14,7 +14,7 @@ import {
   siteFor,
   turnOf,
 } from "./account-of.ts";
-import { saveChanges } from "./accounts.ts";
+import { saveChanges, savedOrLogged } from "./accounts.ts";
 import type { Requested } from "./browser.ts";
 import { discover, discoveries, Seen, SiteUnavailable } from "./contracts.ts";
 import type { RouteUnavailable, Site } from "./contracts.ts";
@@ -144,7 +144,8 @@ const browse = (
       );
       const { dropped, entries } = yield* tab.requests;
       const after = yield* capture(tab, saved, site);
-      yield* saveChanges(site, account, saved, after);
+      // What the pages called is kept even when the session is not.
+      yield* savedOrLogged(saveChanges(site, account, saved, after));
       const at = new Date(yield* Clock.currentTimeMillis).toISOString();
       yield* call(stateSet, {
         key: `${site.id}/${account}`,
