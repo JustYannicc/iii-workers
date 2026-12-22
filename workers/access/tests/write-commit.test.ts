@@ -145,3 +145,62 @@ test("a lost ROLLBACK response combined with an audit rejection stays unknown", 
     }).pipe(Effect.provide(db), privateSql)
   );
 });
+
+test("a ROLLBACK command tag at COMMIT proves the transaction aborted", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* aborted() {
+      const { sql, session } = yield* prepared;
+      const before = yield* snapshot;
+      let checks = 0;
+      const directory = store(
+        policy,
+        Effect.suspend(() => {
+          checks += 1;
+          // Leave the transaction aborted, so the backend answers COMMIT
+          // with ROLLBACK rather than an ErrorResponse.
+          return checks === 2 ? Effect.ignore(sql`SELECT 1 / 0`) : Effect.void;
+        })
+      );
+      const failure = yield* Effect.flip(
+        directory.transact((tx) => logout(tx, session))
+      );
+      assert.equal(checks, 2);
+      assert.equal(failure.code, "unavailable");
+      assert.deepEqual(yield* snapshot, before);
+    }).pipe(Effect.provide(postgres), privateSql)
+  );
+});
+
+test("cancellation while COMMIT is returning withholds the result even if the write landed", async () => {
+  const cancel = new AbortController();
+  let armed = false;
+  const db = postgresWithLoss((response) => {
+    if (armed && response.includes("COMMIT\0")) {
+      armed = false;
+      cancel.abort();
+    }
+    return false;
+  });
+  await Effect.runPromise(
+    Effect.gen(function* cancelCommit() {
+      const { directory, session, sql } = yield* prepared;
+      const run = Effect.runPromiseExitWith(
+        yield* Effect.context<SqlClient.SqlClient>()
+      );
+      armed = true;
+      const exit = yield* Effect.promise(
+        async () =>
+          await run(
+            directory.transact((tx) => logout(tx, session)),
+            { signal: cancel.signal }
+          )
+      );
+      assert.ok(cancel.signal.aborted);
+      assert.ok(Exit.hasInterrupts(exit));
+      assert.deepEqual(
+        yield* sql`SELECT action FROM access_audit WHERE action='logout'`,
+        [{ action: "logout" }]
+      );
+    }).pipe(Effect.provide(db), privateSql)
+  );
+});
