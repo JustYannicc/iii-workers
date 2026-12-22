@@ -159,7 +159,12 @@ export const settings = defineSettings({
     },
     {
       title: "Capacity forecast",
-      fields: ["capacitySampleMinutes", "capacityPaceHours", "balance"],
+      fields: [
+        "weeklyReservePercent",
+        "capacitySampleMinutes",
+        "capacityPaceHours",
+        "balance",
+      ],
     },
     {
       title: "Limits and timeouts",

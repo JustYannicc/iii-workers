@@ -152,6 +152,7 @@ export const harness = (
   answers: Readonly<Record<string, Answer>>,
   options: {
     readonly instances?: readonly Instance[];
+    readonly weeklyReservePercent?: number;
     readonly caller?: string | null;
     readonly destinations?: Effect.Success<typeof AllowedDestinations>;
     readonly balance?: Partial<BalanceValues>;
@@ -205,6 +206,8 @@ export const harness = (
   const config = {
     ...historyDefaults,
     ...capacityDefaults,
+    weeklyReservePercent:
+      options.weeklyReservePercent ?? capacityDefaults.weeklyReservePercent,
     caps: [],
     timeZone: "UTC",
     ...options.history,

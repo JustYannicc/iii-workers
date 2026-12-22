@@ -50,6 +50,7 @@ export interface Account {
 
 /** `gateway::accounts::list` */
 export interface AccountList {
+  readonly weeklyReservePercent?: number;
   readonly accounts: readonly Account[];
   readonly instance: string;
   readonly observedAt: string;

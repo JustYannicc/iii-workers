@@ -133,6 +133,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
         : {
             accountsCurrent,
             accounts: data.accounts,
+            weeklyReservePercent: data.weeklyReservePercent,
             providers: [
               ...new Set(data.accounts.map((account) => account.kind)),
             ].map((id) => ({ id, name: providerName(id) })),

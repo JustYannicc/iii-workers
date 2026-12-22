@@ -30,6 +30,7 @@ export interface PoolView {
   readonly accountsCurrent?: boolean;
   readonly accounts: readonly Account[];
   readonly providers: readonly Provider[];
+  readonly weeklyReservePercent?: number | undefined;
 }
 
 export type Result<T> =
