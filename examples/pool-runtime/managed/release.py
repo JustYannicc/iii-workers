@@ -121,6 +121,7 @@ def stage(args):
         stage_host(root / "host")
         (root / "inputs.json").write_text(json.dumps({
             "runtime": args.runtime, "backend": args.backend, "automaticWriterRestart": True,
+            "managedSocketStatusProducer": 1,
         }))
         checksum = fingerprint(root)
         root.rename(args.output)

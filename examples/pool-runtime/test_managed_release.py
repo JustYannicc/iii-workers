@@ -125,6 +125,7 @@ class Release(unittest.TestCase):
                                 cwd=directory, capture_output=True, check=True)
         self.assertIn(b"--limits", result.stdout)
         self.assertIn(b"--snapshot-only", result.stdout)
+        self.assertEqual(json.dumps(installed.read_json(directory / "release.json")["managedSocketStatusProducer"]), "1")
         return installed.read_json(directory / "release.json")["images"]
 
     def test_installed_launcher_loads_its_own_serving_checks(self):

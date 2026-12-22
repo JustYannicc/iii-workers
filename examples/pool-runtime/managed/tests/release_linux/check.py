@@ -51,6 +51,9 @@ def install(work, host, approval, revision, step):
         print("Pinned", name, ref.split("@")[1])
     restart = observe.declared_feature(
         revision, "restart", manifest, "automaticWriterRestart", True, commit=approval["commit"])
+    observe.declared_feature(
+        revision, "managed socket status producer", manifest, "managedSocketStatusProducer", 1,
+        commit=approval["commit"])
     return release, images, restart
 
 
