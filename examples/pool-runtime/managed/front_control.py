@@ -44,6 +44,7 @@ class Control:
         self.deadline = hello_deadline
         self.expected = [launch.hello()]
         self.buffer = b""
+        self.partial = None
         self.received_at = None
 
     def disconnect(self):
@@ -83,7 +84,7 @@ class Control:
             else:
                 raise Unverified("Unexpected Gateway input")
         if verb in ("PAUSE", "CLOSE"):
-            self._before_veto()
+            self._drain(discard=True)
         self.deadline = decided + BUDGET[verb]
         self.sequence += 1
         require(self.sequence <= MAX_SAFE_INTEGER)
@@ -98,19 +99,6 @@ class Control:
         self._current()
         return True
 
-    def _before_veto(self):
-        # An ACK already queued for an unsent veto cannot prove a fence.
-        try:
-            data = self.stream.recv(384, socket.MSG_PEEK)
-        except BlockingIOError:
-            return
-        require(data)
-        pending = self.buffer + data
-        possible = [b""]
-        for item in self.expected:
-            possible += [prefix + item for prefix in possible]
-        require(any(candidate.startswith(pending) for candidate in possible))
-
     def send(self, verb, decided, *, permitted=None):
         """Use the monotonic time of the decision, before any scheduling or I/O."""
         try:
@@ -119,13 +107,14 @@ class Control:
             self.disconnect()
             raise
 
-    def _consume(self, line):
+    def _consume(self, line, discard):
         self._current()
-        require(line in self.expected)
+        require(line in self.expected and (self.partial is None or line in self.partial))
+        self.partial = None
         # A veto may cross zero or more exact, still outstanding ACKs.
         # Skipped transitions can never be acknowledged later.
         del self.expected[:self.expected.index(line) + 1]
-        if self.expected:
+        if self.expected or discard:
             return
         self.phase = {"starting": "ready", "opening": "permitted", "pausing": "paused",
                       "resuming": "permitted", "closing": "closed"}[self.phase]
@@ -133,10 +122,9 @@ class Control:
         require(self.received_at < self.deadline)
         self.deadline = None
 
-    def _poll(self):
-        self._current()
-        if self.phase not in ("closing", "closed"):
-            self.peer.check()
+    def _drain(self, *, discard):
+        # Consume queued replies before a veto without granting permission.
+        # A split line belongs only to commands outstanding when it began.
         while True:
             self._current()
             try:
@@ -149,16 +137,21 @@ class Control:
             self.buffer += data
             while b"\n" in self.buffer:
                 line, _, self.buffer = self.buffer.partition(b"\n")
-                self._consume(line + b"\n")
-            require(not self.buffer or (len(self.buffer) < 128
-                                        and any(item.startswith(self.buffer) for item in self.expected)))
+                self._consume(line + b"\n", discard)
+            if self.buffer:
+                if self.partial is None:
+                    self.partial = tuple(self.expected)
+                require(len(self.buffer) < 128 and any(item.startswith(self.buffer) for item in self.partial))
         self._current()
         return self.phase
 
     def poll(self):
         """Never wait for bytes. Poll again on readability and at the absolute deadline."""
         try:
-            return self._poll()
+            self._current()
+            if self.phase not in ("closing", "closed"):
+                self.peer.check()
+            return self._drain(discard=False)
         except BaseException:
             self.phase = "failed"
             self.disconnect()

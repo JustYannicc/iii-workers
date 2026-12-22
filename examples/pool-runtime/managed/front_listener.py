@@ -23,6 +23,11 @@ def entry(path, mode, group):
     return info.st_dev, info.st_ino
 
 
+def identity(path):
+    info = path.lstat()
+    return info.st_dev, info.st_ino
+
+
 def parent():
     require(os.getresuid() == (0, 0, 0) and os.getresgid() == (0, 0, 0))
     identity_map(Path("/proc/self"))
@@ -41,21 +46,33 @@ class Listener:
         self.directory = BASE / secrets.token_hex(12)
         self.path = self.directory / "control.sock"
         self.directory.mkdir(mode=0o700)
-        os.chown(self.directory, 0, GID, follow_symlinks=False)
-        self.directory.chmod(0o710)
-        self.folder = entry(self.directory, stat.S_IFDIR | 0o710, GID)
-        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.folder = identity(self.directory)
+        self.leaf = None
         try:
-            self.server.setblocking(False)
-            self.server.bind(str(self.path))
-            os.chown(self.path, 0, GID, follow_symlinks=False)
-            self.path.chmod(0o660)
-            self.leaf = entry(self.path, stat.S_IFSOCK | 0o660, GID)
-            self.check()
-            require(not self.server.get_inheritable() and self.server.getsockname() == str(self.path))
-            self.server.listen(1)
+            os.chown(self.directory, 0, GID, follow_symlinks=False)
+            self.directory.chmod(0o710)
+            require(entry(self.directory, stat.S_IFDIR | 0o710, GID) == self.folder)
+            self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                self.server.setblocking(False)
+                self.server.bind(str(self.path))
+                self.leaf = identity(self.path)
+                os.chown(self.path, 0, GID, follow_symlinks=False)
+                self.path.chmod(0o660)
+                self.check()
+                require(not self.server.get_inheritable() and self.server.getsockname() == str(self.path))
+                self.server.listen(1)
+            except BaseException:
+                self.server.close()
+                raise
         except BaseException:
-            self.server.close()
+            # No container received this path. Preserve changed or unknown
+            # entries for manual reconciliation instead of following them.
+            require(parent() == self.base and identity(self.directory) == self.folder)
+            if self.leaf is not None:
+                require(identity(self.path) == self.leaf and stat.S_ISSOCK(self.path.lstat().st_mode))
+                self.path.unlink()
+            self.directory.rmdir()
             raise
 
     def check(self):
