@@ -155,6 +155,62 @@ test("a WebSocket preparation gets one error and the next full turn can run", as
   }
 });
 
+test.each([
+  [{}, "previous_response_not_found"],
+  [{ file_id: "file" }, "invalid_request"],
+  [{ tools: [{ type: "web_search" }] }, "invalid_request"],
+  [{ input: [{ previous_response_id: "nested" }] }, "invalid_request"],
+  [{ previous_response_id: 42 }, "invalid_request"],
+  [{ model: "" }, "invalid_request"],
+  [{ generate: "false" }, "invalid_request"],
+  [{ n: 2 }, "n_unsupported"],
+] as const)(
+  "WebSocket delta with %j gets %s before dispatch and permits full history",
+  async (extra, code) => {
+    const d = await listen();
+    try {
+      const ws = new WebSocket(d.ws, { headers: d.headers });
+      const frames = inbox(ws);
+      await once(ws, "open");
+      const full = {
+        type: "response.create",
+        model: "alias",
+        input: [
+          { type: "function_call_output", call_id: "call", output: "ok" },
+        ],
+      };
+      const delta = { ...full, previous_response_id: "prior" };
+      ws.send(JSON.stringify({ ...delta, ...extra }));
+      const message =
+        code === "n_unsupported" ? "Team requests do not support n." : code;
+      assert.equal(
+        await frames.next(),
+        JSON.stringify({ type: "error", status: 400, error: { code, message } })
+      );
+      assert.deepEqual(d.turns, []);
+      ws.send(
+        JSON.stringify({
+          ...full,
+          input: [
+            {
+              type: "function_call",
+              call_id: "call",
+              name: "read",
+              arguments: "{}",
+            },
+            ...full.input,
+          ],
+        })
+      );
+      assert.equal(await frames.next(), '{"type":"response.created"}');
+      assert.equal(await frames.next(), '{"type":"response.completed"}');
+      assert.equal(d.seen.length, 1);
+    } finally {
+      d.close();
+    }
+  }
+);
+
 test("a non-boolean generate is malformed and never dispatched", async () => {
   const d = await listen();
   try {
