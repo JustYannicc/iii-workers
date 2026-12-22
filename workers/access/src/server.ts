@@ -249,7 +249,7 @@ const unexpectedReply = (req: IncomingMessage, directory: boolean) =>
     ? new DeniedError(500, "outcome_unknown")
     : new DeniedError(503, "unavailable");
 
-const dispatch = async (
+export const dispatch = async (
   req: IncomingMessage,
   res: ServerResponse,
   handle: Listener,
