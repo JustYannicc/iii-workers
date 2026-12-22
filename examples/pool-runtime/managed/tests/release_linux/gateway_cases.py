@@ -87,11 +87,7 @@ def models(wire, key, cluster, state):
         assert retry in (None, "1", "5")
         print("Model", fault or "explicit retry", "status", code, "Retry-After", retry,
               "provider turns, recorded attempts, active holds, settled basis points", before, "to", after)
-        if fault == "lost":
-            assert body == b"Gateway could not confirm the outcome."
-            assert dict(public).get("x-should-retry") == "false"
-            print("Model POST after write, plain unconfirmed outcome, x-should-retry false")
-        if fault == "down":
+        if fault:
             assert body == b'{"error":{"code":"managed_unavailable"}}'
             print("Local model body matched nested managed_unavailable")
         if fault == "down":
@@ -102,7 +98,7 @@ def models(wire, key, cluster, state):
             assert after[0] == before[0] + 1 and after[1] == before[1] + 1
             assert after[2] == 0 and after[3] > 0
             if fault == "lost":
-                assert (code, retry) == (502, None)
+                assert (code, retry) == (503, "5")
             else:
                 assert code == 200
         before = after

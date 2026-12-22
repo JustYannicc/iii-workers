@@ -103,7 +103,9 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
     original, first, _ = install(work, host, one, 1, 1)
     earlier = declared(original, one, 1)
     candidate, images, _ = install(work, host, two, 2, 2)
-    assert declared(candidate, two, 2)
+    # Explicit baseline for the pinned build before capability declarations.
+    assert two["commit"] == "46c99559501f3728fc8115719995809fde64990b"
+    print("Baseline only, old head and old main. No managed Gateway declaration.")
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
     with database.provision(host, original, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:

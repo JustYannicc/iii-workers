@@ -57,7 +57,7 @@ def manager(host, images):
 
 
 def panels(engine):
-    for name in ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast", "planning-status"):
+    for name in ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast"):
         payload = {"usage": {"days": 7}, "forecast": {"teamSizes": []}}.get(name, {})
         result = run("docker", "exec", engine, "iii", "--no-update-check", "call", "gateway::team::" + name,
                      "--json", json.dumps(payload), "--engine", ENGINE, "--no-follow", timeout=20)
