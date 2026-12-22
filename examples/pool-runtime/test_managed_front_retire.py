@@ -110,7 +110,10 @@ class Retirement(unittest.TestCase):
         self.assertEqual(proof.observe.call_count, int(watch_ok))
         self.assertEqual(driver.kill_writer.call_count, int(not watch_ok))
         if watch_ok:
-            self.assertEqual(driver.budgets["pools"][0], 96)
+            self.assertEqual(proof.observe.call_args.args[1], 96)
+            remaining, end = driver.budgets["pools"]
+            self.assertTrue(0 < remaining <= 96)
+            self.assertEqual(end, driver.stopping.deadline - launch.CLIENT_SECONDS - launch.COMPOSE_SECONDS)
         else:
             self.assertNotIn("pools", driver.budgets)
         self.assertEqual(front.history.first, "gateway_killed")
