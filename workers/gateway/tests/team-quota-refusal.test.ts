@@ -16,6 +16,7 @@ import { accepting } from "./team-socket-fixture.ts";
 import { directory, vaultFixture } from "./team-vault-fixture.ts";
 
 const quota = { "x-pool-refusal": "quota", "retry-after": "7" };
+const later = { ...quota, "retry-after": "9" };
 
 interface State {
   readonly active: readonly unknown[];
@@ -73,10 +74,11 @@ const cases = [
     name: "every account refuses",
     refusals: [
       ["one", quota],
-      ["two", quota],
+      ["two", later],
     ],
     accounts: ["one", "two"],
     status: 503,
+    hint: "9",
     calls: ["one", "two"],
     charged: served.charged,
     pins: served.pins,
@@ -120,6 +122,19 @@ const cases = [
     pins: served.pins,
     cooling: ["one"],
     turns: ["denied false", "failed true", "ok true"],
+  },
+  {
+    // As above, but the other account has run out by then.
+    name: "the other account runs out before its final check",
+    refusals: [["one", quota]],
+    accounts: ["one", "two"],
+    exhaustedAtCheck: 3,
+    status: 503,
+    calls: ["one"],
+    charged: served.charged,
+    pins: served.pins,
+    cooling: ["one"],
+    turns: ["denied false", "denied true", "ok true"],
   },
   {
     // Only the exact marker proves that nothing was sent.
@@ -168,6 +183,10 @@ test.each(cases)(
             ("lostAtCheck" in want &&
               account === "two" &&
               checks.count() === want.lostAtCheck),
+          exhausted: (account) =>
+            "exhaustedAtCheck" in want &&
+            account === "two" &&
+            checks.count() === want.exhaustedAtCheck,
         });
         const active = yield* owner(config, yield* vaultFixture, 1);
         const services = observed.mock.calls[0]?.[0];
@@ -203,11 +222,14 @@ test.each(cases)(
           want.cooling
         );
         for (const { retryAt } of after.cooldowns) {
-          assert.ok(retryAt >= before + 7000 && retryAt <= Date.now() + 7000);
+          assert.ok(retryAt >= before + 7000 && retryAt <= Date.now() + 9000);
         }
         if (want.status === 503) {
           const names = response.headers.map((value) => value.toLowerCase());
-          assert.equal(response.headers[names.indexOf("retry-after") + 1], "7");
+          assert.equal(
+            response.headers[names.indexOf("retry-after") + 1],
+            "hint" in want ? want.hint : "7"
+          );
           assert.ok(response.body.includes("unavailable"));
           assert.ok(!response.body.includes("inventory_unavailable"));
         }
