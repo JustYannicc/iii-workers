@@ -69,4 +69,4 @@ A key cannot reach a person's own Maps data (saved places, lists, labels, their 
 - `google-maps::live-view::open` — Live View or Immersive View (not possible: on the phone).
 - `google-maps::incidents::report` — report a road incident (not possible: only while navigating in the app).
 
-The language, region and units come from the worker's settings `language`, `region` and `units`; a call's own `language` or `region` wins.
+The language, region and units come from the worker's settings `language`, `region` and `units`; a call's own `language` or `region` wins. The setting `matrixTripsMost` limits a matrix, and no call can raise it.

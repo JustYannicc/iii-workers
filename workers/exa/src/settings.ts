@@ -39,7 +39,7 @@ export const resultCount = Schema.Int.check(
 
 export const settings = defineSettings({
   description:
-    "What exa::web::search, exa::web::answer and exa::pages::read do when the caller does not say.",
+    "What exa::web::search, exa::web::answer and exa::pages::read do when the caller does not say, and the most pages one call may ask for.",
   schema: Schema.Struct({
     answerModel: withDefault(AnswerModel, "exa"),
     pagesMost: withDefault(
@@ -59,7 +59,8 @@ export const settings = defineSettings({
     ),
     results: withDefault(
       resultCount.annotate({
-        description: "How many results a search returns.",
+        description:
+          "How many results a search returns when the call does not say, never more than Most pages per call.",
       }),
       10
     ),
@@ -73,6 +74,8 @@ export const settings = defineSettings({
     ),
     searchType: withDefault(SearchType, "auto"),
   }),
+  // A call in the worker's first seconds must not run on a limit a person lowered.
+  wait: "10 seconds",
 });
 
 export type ExaSettings = typeof settings.schema.Type;

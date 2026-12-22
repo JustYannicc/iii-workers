@@ -175,7 +175,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | File | For |
 | --- | --- |
 | `src/service.ts` | The five services of the `google-maps` suite, and how the key is sent |
-| `src/settings.ts` | Language, region and units |
+| `src/settings.ts` | Language, region, units and the most trips per matrix |
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts, one file per area; `planned.ts` holds those waiting for a route, `impossible.ts` those no route reaches |
 | `src/google-places.ts` | Places answers as the worker reads them, and the fields it names |
 | `src/google-routes.ts` | Routes answers as the worker reads them, and the fields it names |
