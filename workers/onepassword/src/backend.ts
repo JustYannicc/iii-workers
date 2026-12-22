@@ -1,13 +1,13 @@
 // The handlers. The three backend functions answer only the secrets worker, and answer every
 // failure as a reply `{ error: { code, message } }` with a fixed message: never a value, never
 // what the SDK said. The wide event gets only the operation and its outcome.
-import { Effect, Option, Redacted } from "effect";
+import { Clock, Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { Callers } from "./callers.ts";
 import type { ErrorReply, StatusReason } from "./contracts.ts";
 import { get, put, remove, status } from "./contracts.ts";
-import { PROBLEMS, Refused, refusedBy } from "./refusals.ts";
+import { Refused, refusedBy, saidOf } from "./refusals.ts";
 import type { Problem } from "./refusals.ts";
 import { settings } from "./settings.ts";
 import { OnePassword } from "./store.ts";
@@ -136,14 +136,15 @@ const ownItem = (vault: string, item: string) =>
 /** Forget cached answers on an authentication failure and return only fixed text. */
 export const refusal = (problem: Problem) =>
   Effect.gen(function* refusalReply() {
+    const store = yield* OnePassword;
     if (problem === "auth_failed") {
-      const store = yield* OnePassword;
       recentStatus.delete(store);
       lastFresh.delete(store);
       vaultFound.delete(store);
     }
-    const [code, message] = PROBLEMS[problem];
-    return { error: { code, message } } satisfies typeof ErrorReply.Type;
+    return {
+      error: saidOf(problem, store),
+    } satisfies typeof ErrorReply.Type;
   });
 
 /**
@@ -178,26 +179,35 @@ const answer = <A, R>(
   );
 
 export const putLive = implement(put, (input) =>
-  answer(
-    "put",
-    input._caller_worker_id,
-    Effect.gen(function* store() {
-      const log = yield* EvlogLogger;
-      const op = yield* OnePassword;
-      const value = Redacted.make(input.value);
-      const { vault: wanted } = yield* settings.get;
-      const vault = yield* vaultNamed(wanted);
-      const item = yield* op
-        .create({ tags: [TAG], title: input.name, value, vaultId: vault.id })
-        .pipe(Effect.mapError(refusedBy("vault_not_found")));
-      log.set({ secret: { created: true } });
-      const reference = referenceTo(vault.id, item);
-      if (probeNames.has(input.name)) {
-        probeItems.add(reference);
-      }
-      return { reference };
-    })
-  )
+  Effect.gen(function* putInTime() {
+    const askedAt = yield* Clock.currentTimeMillis;
+    return yield* answer(
+      "put",
+      input._caller_worker_id,
+      Effect.gen(function* store() {
+        const log = yield* EvlogLogger;
+        const op = yield* OnePassword;
+        const value = Redacted.make(input.value);
+        const { vault: wanted } = yield* settings.get;
+        const vault = yield* vaultNamed(wanted);
+        const item = yield* op
+          .create({
+            askedAt,
+            tags: [TAG],
+            title: input.name,
+            value,
+            vaultId: vault.id,
+          })
+          .pipe(Effect.mapError(refusedBy("vault_not_found")));
+        log.set({ secret: { created: true } });
+        const reference = referenceTo(vault.id, item);
+        if (probeNames.has(input.name)) {
+          probeItems.add(reference);
+        }
+        return { reference };
+      })
+    );
+  })
 );
 
 export const getLive = implement(get, (input) =>
@@ -261,6 +271,8 @@ export const removeLive = implement(remove, (input) =>
 
 const STATUS_REASONS: ReadonlySet<string> = new Set<Reason>([
   "auth_failed",
+  "connect_server_address_invalid",
+  "connect_server_unreachable",
   "permission_denied",
   "rate_limited",
   "token_file_exposed",
@@ -313,14 +325,35 @@ const keptFor = (
     : undefined;
 };
 
-/** The vault's answer now, as a status reason. `again` looks it up past the remembered vault. */
+/**
+ * The last fresh look, while another may not be made. Through a Connect server one always may: its
+ * reads cost no limit, and an older answer would deny that it has stopped, or is back.
+ */
+const keptFresh = (store: ItemStore, key: string) =>
+  store.through === undefined
+    ? keptFor(lastFresh, store, key, FRESH_AT_MOST_EVERY_MS)
+    : undefined;
+
+/**
+ * The vault's answer now, as a status reason. `again` looks it up past the remembered vault, as is
+ * always done through a Connect server: its reads cost no limit, and it may have stopped since.
+ */
 const vaultReason = (wanted: string, again: boolean) =>
-  vaultNamed(wanted, again).pipe(
-    Effect.as<Reason>("ok"),
-    Effect.catchTag("Refused", ({ problem }) =>
-      Effect.succeed<Reason>(isStatusReason(problem) ? problem : "unreachable")
-    )
-  );
+  Effect.gen(function* reasonNow() {
+    const { through } = yield* OnePassword;
+    const unanswered: Reason =
+      through === undefined ? "unreachable" : "connect_server_unreachable";
+    return yield* vaultNamed(wanted, again || through !== undefined).pipe(
+      Effect.as<Reason>("ok"),
+      Effect.catchTag("Refused", ({ problem }) =>
+        Effect.succeed<Reason>(
+          isStatusReason(problem) && problem !== "unreachable"
+            ? problem
+            : unanswered
+        )
+      )
+    );
+  });
 
 // A cached success cannot speak for a throttled read. A local refusal must not
 // advance the time of the last provider check or delay the first recovery probe.
@@ -338,6 +371,10 @@ const readLimit = (store: ItemStore, token: boolean, wanted: string) => {
   return limit;
 };
 
+/** What a status says of a Connect server; nothing as a service account. */
+const reachedThrough = ({ through }: ItemStore) =>
+  through === undefined ? {} : { through };
+
 export const statusLive = implement(status, (input) =>
   Effect.gen(function* check() {
     const log = yield* EvlogLogger;
@@ -350,6 +387,7 @@ export const statusLive = implement(status, (input) =>
     const limit = readLimit(store, token, wanted);
     if (limit?.blocked === true) {
       const held = {
+        ...reachedThrough(store),
         reachable: false,
         reason: "rate_limited",
         token,
@@ -362,7 +400,7 @@ export const statusLive = implement(status, (input) =>
     }
     // A fresh call within the window gets the last fresh look; a plain one the kept status.
     const remembered = fresh
-      ? keptFor(lastFresh, store, key, FRESH_AT_MOST_EVERY_MS)
+      ? keptFresh(store, key)
       : keptFor(recentStatus, store, key, STATUS_CACHE_MS);
     // Asks 1Password now, past the kept status and the remembered vault.
     const again = fresh && remembered === undefined;
@@ -386,6 +424,7 @@ export const statusLive = implement(status, (input) =>
     const seen = { cached: remembered !== undefined, reason };
     log.set({ vault: fresh ? { ...seen, asked_again: again } : seen });
     const said = {
+      ...reachedThrough(store),
       reachable: reason === "ok",
       reason,
       token,

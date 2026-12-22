@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
 import { stepsWorkersChanged } from "../../src/contracts.ts";
+import { connectionsListPhrases } from "../../src/phrases/connections-list.ts";
 import { useInstallations } from "../../ui/src/app-settings.ts";
 import { catalogue } from "../../ui/src/service-list.ts";
 import { Services } from "../../ui/src/services.tsx";
@@ -218,7 +219,7 @@ test.each([true, false])(
     assert.equal(access?.textContent, "Sign in to 1Password");
     assert.equal(
       access?.getAttribute("href"),
-      "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/"
+      "https://start.1password.com/developer-tools"
     );
     const settings = first
       .querySelector('a[href^="#/configuration"]')
@@ -263,3 +264,28 @@ test.each([true, false])(
     assert.doesNotMatch(row()?.textContent ?? "", /Connected/u);
   }
 );
+
+test("a 1Password server of the person's own that is down is said as theirs, with no link to 1Password", async () => {
+  const other = answers([]);
+  const said =
+    connectionsListPhrases["connections-list.connect_server_unreachable"];
+  const client = fakeConsole((id, payload) =>
+    id === "connect::connections::list"
+      ? {
+          workers: [
+            {
+              ...vault,
+              status: { down: "own_server", said, state: "cant_check" },
+            },
+          ],
+        }
+      : other(id, payload)
+  );
+  const row = (await mount(client, "1Password"))();
+  assert.ok(row);
+  assert.match(row.textContent, /Down on your server/u);
+  assert.ok(row.textContent.includes(said));
+  assert.equal(row.querySelector('a[target="_blank"]'), null);
+  assert.doesNotMatch(row.textContent, /sets up access/u);
+  assert.match(row.textContent, /Check now/u);
+});

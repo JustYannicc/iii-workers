@@ -6,6 +6,7 @@ import { call, connectionsContract, EvlogLogger, implement } from "iii-effect";
 import { workersList } from "./callees.ts";
 import { listConnections } from "./contracts.ts";
 import { onePasswordAvailability, vaultSettings } from "./keeper.ts";
+import { downOnOwnServer } from "./own-server.ts";
 import { say } from "./said.ts";
 import { RUNNING } from "./service-owners.ts";
 import { StockConnections } from "./stock-connections.ts";
@@ -18,7 +19,11 @@ const AT_ONCE = 8;
 const onePasswordStatus = onePasswordAvailability(false).pipe(
   Effect.map(({ state, reason }) => {
     const explanation = reason ?? (state === "working" ? "ok" : "unavailable");
-    return { state, said: say(`connections-list.${explanation}`).text };
+    return {
+      ...downOnOwnServer(reason),
+      state,
+      said: say(`connections-list.${explanation}`).text,
+    };
   })
 );
 

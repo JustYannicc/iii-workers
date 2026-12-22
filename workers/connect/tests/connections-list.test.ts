@@ -19,6 +19,7 @@ import { test } from "vitest";
 import { configurationList, workersList } from "../src/callees.ts";
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
+import { connectionsListPhrases } from "../src/phrases/connections-list.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
 
 /** The engine lists these workers; `reader` and `exa` declare, `configuration` serves none. */
@@ -186,6 +187,20 @@ test("one installed 1Password row, with the worker's settings and only its ordin
     await listed({ ...ready, reachable: false, reason: "rate_limited" }),
     rowWith("cant_check", "1Password is limiting requests. Try again later.")
   );
+});
+
+test("a Connect server that is down is marked as the person's own", async () => {
+  const { workers } = await listed({
+    ...ready,
+    reachable: false,
+    reason: "connect_server_unreachable",
+    through: "connect_server",
+  });
+  assert.deepEqual(workers[0]?.status, {
+    down: "own_server",
+    said: connectionsListPhrases["connections-list.connect_server_unreachable"],
+    state: "cant_check",
+  });
 });
 
 test.each([

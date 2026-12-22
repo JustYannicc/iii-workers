@@ -2,7 +2,7 @@
 // sentence each. Nothing here quotes a value or what the SDK said.
 import { Data } from "effect";
 
-import type { FailureKind, StoreFailed } from "./store.ts";
+import type { FailureKind, ItemStore, StoreFailed } from "./store.ts";
 
 /** Why a call was refused. Each is one code and one fixed sentence. */
 export const PROBLEMS = {
@@ -23,9 +23,25 @@ export const PROBLEMS = {
     "CALLER_LOOKUP_FAILED",
     "Could not identify the calling worker: engine::workers::list failed.",
   ],
+  connect_server_address_invalid: [
+    "ONEPASSWORD_UNAVAILABLE",
+    "OP_CONNECT_HOST is not an address a 1Password Connect server may be reached at: only an origin, over https, or over http to this machine (127.0.0.1, [::1] or localhost).",
+  ],
+  connect_server_unreachable: [
+    "ONEPASSWORD_UNAVAILABLE",
+    "The 1Password Connect server OP_CONNECT_HOST names could not be reached, or answered with an error. The service account is not used in its place.",
+  ],
+  create_unconfirmed: [
+    "ONEPASSWORD_CREATE_UNCONFIRMED",
+    "The 1Password Connect server gave no clear answer to the new item: it may have been made. onepassword::items lists it if it was.",
+  ],
   forbidden: [
     "SECRET_FORBIDDEN",
     "Only the secrets worker may call this function.",
+  ],
+  not_synced: [
+    "ONEPASSWORD_NOT_SYNCED",
+    "The new item was made but did not read back from the 1Password Connect server in time, so it is not used and is being removed.",
   ],
   permission_denied: [
     "PERMISSION_DENIED",
@@ -75,6 +91,35 @@ export const PROBLEMS = {
 
 export type Problem = keyof typeof PROBLEMS;
 
+/** The same refusals through a 1Password Connect server, where the words name another token. */
+const THROUGH_CONNECT_SERVER: Partial<Record<Problem, string>> = {
+  auth_failed:
+    "The 1Password Connect server refused the Connect token: it is wrong, expired or revoked. The service account is not used in its place.",
+  permission_denied: "The Connect token may not do this in that vault.",
+  rate_limited:
+    "The 1Password Connect server said too many requests; try again later.",
+  token_file_exposed:
+    "The file OP_CONNECT_TOKEN_FILE names could be read or replaced by another user (a symbolic link, another owner, group or other rights on it, or a folder others may write to), so its token is not used; make it this user's own, mode 600, in a folder only this user writes to.",
+  token_missing:
+    "No Connect token: OP_CONNECT_TOKEN is unset and the file OP_CONNECT_TOKEN_FILE names holds none. The service account is not used in its place.",
+  unreachable:
+    "The 1Password Connect server could not be asked in time, after the requests before this one. Try again. The service account is not used in its place.",
+  vault_not_found:
+    "The Connect token sees no vault with the name or id in the `vault` setting.",
+};
+
+/** A refusal as it is answered: its code, and its sentence for the way 1Password is reached. */
+export const saidOf = (problem: Problem, { through }: ItemStore) => {
+  const [code, message] = PROBLEMS[problem];
+  return {
+    code,
+    message:
+      through === undefined
+        ? message
+        : (THROUGH_CONNECT_SERVER[problem] ?? message),
+  };
+};
+
 export class Refused extends Data.TaggedError("Refused")<{
   readonly problem: Problem;
 }> {}
@@ -82,7 +127,11 @@ export class Refused extends Data.TaggedError("Refused")<{
 const BY_KIND: Readonly<Record<FailureKind, Problem>> = {
   auth: "auth_failed",
   conflict: "conflict",
+  connect_server_address_invalid: "connect_server_address_invalid",
+  connect_server_unreachable: "connect_server_unreachable",
+  create_unconfirmed: "create_unconfirmed",
   not_found: "secret_not_found",
+  not_synced: "not_synced",
   other: "unreachable",
   permission: "permission_denied",
   rate_limited: "rate_limited",

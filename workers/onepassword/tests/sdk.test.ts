@@ -21,8 +21,9 @@ import type { Item, ItemCreateParams } from "@1password/sdk";
 import { Option, Redacted } from "effect";
 import { test } from "vitest";
 
-import { portOver, tokenFrom } from "../src/sdk.ts";
+import { portOver } from "../src/sdk.ts";
 import type { SdkClient } from "../src/sdk.ts";
+import { tokenFrom } from "../src/token.ts";
 
 const standIn = () => {
   const items = new Map<string, Item>();

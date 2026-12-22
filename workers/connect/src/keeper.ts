@@ -25,6 +25,8 @@ const ASK_WITHIN = "10 seconds";
  */
 const STATE_OF = {
   auth_failed: "needs_attention",
+  connect_server_address_invalid: "needs_attention",
+  connect_server_unreachable: "cant_check",
   ok: "working",
   permission_denied: "needs_attention",
   rate_limited: "cant_check",
@@ -214,7 +216,7 @@ const keeperAnswer = (fresh: boolean) =>
         keeper: "onepassword",
       } as const;
     }
-    // A service account can work even when another backend takes new keys.
+    // 1Password can work even when another backend takes new keys.
     // No answer alone is not evidence that 1Password is installed.
     const vault =
       said.state === "working" ||

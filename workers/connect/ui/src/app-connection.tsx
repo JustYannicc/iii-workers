@@ -32,6 +32,9 @@ const appLook = ({ needs, status }: Installation): Look => {
     if (status.state === "working") {
       return { status: "connected" };
     }
+    if (status.down === "own_server") {
+      return { label: "Down on your server", status: "error" };
+    }
     return status.state === "needs_attention"
       ? { label: "Needs attention", status: "error" }
       : { label: "Can't check", status: "disconnected" };
@@ -48,33 +51,44 @@ const appLook = ({ needs, status }: Installation): Look => {
   };
 };
 
-// 1Password authenticates the owner on its own site. The service account
-// belongs to the server. Opening the site never changes the row's status.
-const SERVICE_ACCOUNTS =
-  "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/";
+// 1Password authenticates the owner on its own site. The service account or
+// Connect server belongs to the server. Opening the site never changes the
+// row's status.
+const DEVELOPER_TOOLS = "https://start.1password.com/developer-tools";
 
-const CheckAvailability = ({ needsAccess }: { needsAccess: boolean }) => {
-  const label = needsAccess ? "Sign in to 1Password" : "Manage access";
+/** What the link to 1Password is for; none while the fault is on the person's own server. */
+const accessLabel = ({ status }: Installation) => {
+  if (status?.down === "own_server") {
+    return;
+  }
+  return status?.state === "needs_attention"
+    ? "Sign in to 1Password"
+    : "Manage access";
+};
+
+const CheckAvailability = ({ label }: { label: string | undefined }) => {
   const [check, request] = useAtom(checkInstalledVault);
   const listing = useAtomValue(installed);
   const checking = listing.waiting || check.waiting;
   return (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        nativeButton={false}
-        render={
-          <a
-            aria-label={label}
-            href={SERVICE_ACCOUNTS}
-            target="_blank"
-            rel="noopener noreferrer"
-          />
-        }
-      >
-        {label}
-      </Button>
+      {label !== undefined && (
+        <Button
+          size="sm"
+          variant="outline"
+          nativeButton={false}
+          render={
+            <a
+              aria-label={label}
+              href={DEVELOPER_TOOLS}
+              target="_blank"
+              rel="noopener noreferrer"
+            />
+          }
+        >
+          {label}
+        </Button>
+      )}
       <Button
         size="sm"
         variant="outline"
@@ -108,7 +122,7 @@ export const AppConnection = ({ app }: { app: Installation }) => {
       actions={
         <>
           {app.worker === "onepassword" && app.status !== undefined && (
-            <CheckAvailability needsAccess={look.status === "error"} />
+            <CheckAvailability label={accessLabel(app)} />
           )}
           {settings !== undefined && (
             <Button
@@ -142,12 +156,13 @@ export const AppConnection = ({ app }: { app: Installation }) => {
         : app.status.said !== undefined && (
             <p className={QUIET}>{app.status.said}</p>
           )}
-      {app.worker === "onepassword" && look.status === "error" && (
-        <p className={QUIET}>
-          Access requires a service account set up by the server owner. After
-          setup or renewal, choose Check now.
-        </p>
-      )}
+      {app.worker === "onepassword" &&
+        app.status?.state === "needs_attention" && (
+          <p className={QUIET}>
+            The server owner sets up access to 1Password. After setup or
+            renewal, choose Check now.
+          </p>
+        )}
     </ConnectionRow>
   );
 };

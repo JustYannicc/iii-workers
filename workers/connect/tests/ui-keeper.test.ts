@@ -132,18 +132,26 @@ test("only a vault answer confirms access, even with saved records or a working 
   );
 });
 
+const UNCHECKED: ReadonlySet<string> = new Set([
+  "unreachable",
+  "rate_limited",
+  "connect_server_unreachable",
+]);
+
 test("the fallback explains every refusal in the same words as the installed app", () => {
   for (const reason of [
     ...ATTENTION_REASONS,
     "unreachable",
     "rate_limited",
+    "connect_server_unreachable",
   ] as const) {
-    const state =
-      reason === "unreachable" || reason === "rate_limited"
-        ? "cant_check"
-        : "needs_attention";
+    const state = UNCHECKED.has(reason) ? "cant_check" : "needs_attention";
     const status = vaultStatus({ keeper: "onepassword", state, reason });
     assert.equal(status?.state, state);
+    assert.equal(
+      status.down,
+      reason === "connect_server_unreachable" ? "own_server" : undefined
+    );
     assert.ok(status.said !== undefined && status.said.length > 0);
     assert.equal(brokenRule(status.said), undefined);
   }

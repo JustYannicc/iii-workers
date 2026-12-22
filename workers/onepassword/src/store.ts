@@ -1,8 +1,10 @@
 // The 1Password store as the functions see it: list vaults, and create, read and delete one
-// item. `src/sdk.ts` builds it over 1Password's SDK; tests build it over a map. Values
+// item. `src/sdk.ts` builds it over 1Password's SDK, `src/connect-server.ts` over a 1Password
+// Connect server; tests build it over a map. Values
 // are `Redacted` from here on, so a stray log line prints `<redacted>`.
 
 import {
+  Clock,
   Context,
   Effect,
   Layer,
@@ -15,6 +17,7 @@ import {
 import { cooldowns } from "./cooldown.ts";
 import type { Operation } from "./cooldown.ts";
 import { classify, StoreFailed } from "./failures.ts";
+import type { FailureKind } from "./failures.ts";
 import { readQueue } from "./read-queue.ts";
 
 export { classify, StoreFailed } from "./failures.ts";
@@ -48,18 +51,34 @@ export interface StoredItem {
 export interface Port {
   readonly vaults: () => Promise<readonly Vault[]>;
   readonly items: (vaultId: string) => Promise<readonly Overview[]>;
-  /** Creates an item; answers its id. */
-  readonly create: (item: {
+  /** Creates an item; answers its id. `askedAt` is when it was asked for, before any wait. */
+  readonly create: (
+    item: {
+      readonly vaultId: string;
+      readonly title: string;
+      readonly tags: readonly string[];
+      readonly value: string;
+    },
+    askedAt?: number
+  ) => Promise<string>;
+  /**
+   * Settles once a new item can be read, for a store that shows it later than it makes it. It
+   * writes nothing the caller must wait for, so the next write may start meanwhile.
+   */
+  readonly shown?: (made: {
+    readonly askedAt: number;
+    readonly itemId: string;
     readonly vaultId: string;
-    readonly title: string;
-    readonly tags: readonly string[];
-    readonly value: string;
-  }) => Promise<string>;
+  }) => Promise<void>;
+  /** Starts removing a new item nobody was told of. It settles once begun, and never rejects. */
+  readonly discard?: (vaultId: string, itemId: string) => Promise<void>;
   readonly read: (vaultId: string, itemId: string) => Promise<StoredItem>;
   readonly remove: (vaultId: string, itemId: string) => Promise<void>;
 }
 
 export interface ItemStore {
+  /** Set when 1Password is reached through a Connect server rather than as a service account. */
+  readonly through?: "connect_server";
   /** Whether a usable token is there, asked again each time: a token file may appear or change. */
   readonly token: () => TokenState;
   /** A short hash of the token in use now, "" without one: what status remembers its answer by. */
@@ -72,6 +91,8 @@ export interface ItemStore {
   ) => Effect.Effect<readonly Overview[], StoreFailed>;
   readonly vaults: Effect.Effect<readonly Vault[], StoreFailed>;
   readonly create: (item: {
+    /** When the caller asked, so what it waited for before this counts too. Else now. */
+    readonly askedAt?: number;
     readonly vaultId: string;
     readonly title: string;
     readonly tags: readonly string[];
@@ -102,7 +123,22 @@ export const CONFLICT_TRIES = 3;
 export const CONFLICT_PAUSE_MS = 250;
 
 /** A usable token, or why there is none. */
-export type TokenState = "present" | "token_missing" | "token_file_exposed";
+export type TokenState =
+  | "present"
+  | "token_missing"
+  | "token_file_exposed"
+  | "connect_server_address_invalid";
+
+/** Failures that say nothing of whether a rate limit is over. */
+const INCONCLUSIVE: ReadonlySet<FailureKind> = new Set([
+  "connect_server_address_invalid",
+  "connect_server_unreachable",
+  "create_unconfirmed",
+  "other",
+  "token_changed",
+  "token_file_exposed",
+  "token_missing",
+]);
 
 const quotaOutcome = (
   failure: StoreFailed,
@@ -112,12 +148,18 @@ const quotaOutcome = (
   if (failure.kind === "rate_limited") {
     return { message: error.message, signingIn };
   }
-  return failure.kind === "other" ||
-    failure.kind === "token_changed" ||
-    failure.kind === "token_missing" ||
-    failure.kind === "token_file_exposed"
-    ? "inconclusive"
-    : undefined;
+  return INCONCLUSIVE.has(failure.kind) ? "inconclusive" : undefined;
+};
+
+/** How `work` failed, if it did. It never rejects, so nobody has to be waiting for it. */
+const failureOf = async (work: Promise<void> | undefined) => {
+  let failure: StoreFailed | undefined;
+  try {
+    await work;
+  } catch (error) {
+    failure = classify(error instanceof Error ? error : new Error("unknown"));
+  }
+  return failure;
 };
 
 /**
@@ -261,12 +303,34 @@ export const storeOver = (
       );
     });
   return {
-    create: ({ value, ...item }) =>
-      use(
-        "write",
-        async (each) =>
-          await each.create({ ...item, value: Redacted.value(value) })
-      ),
+    create: ({ askedAt: asked, value, ...item }) =>
+      Effect.suspend(() => {
+        // Set once an item is there. Whoever asked is told of it, or it is discarded.
+        let drop: (() => Promise<void>) | undefined;
+        const discard = Effect.promise(async () => {
+          await drop?.();
+        });
+        return Effect.gen(function* createItem() {
+          const askedAt = asked ?? (yield* Clock.currentTimeMillis);
+          const { itemId, shown } = yield* use("write", async (each) => {
+            const made = await each.create(
+              { ...item, value: Redacted.value(value) },
+              askedAt
+            );
+            drop = async () => {
+              await each.discard?.(item.vaultId, made);
+            };
+            return {
+              itemId: made,
+              shown: failureOf(
+                each.shown?.({ askedAt, itemId: made, vaultId: item.vaultId })
+              ),
+            };
+          });
+          const failure = yield* Effect.promise(async () => await shown);
+          return failure === undefined ? itemId : yield* failure;
+        }).pipe(Effect.onError(() => discard));
+      }),
     items: (vaultId) => use("read", async (each) => await each.items(vaultId)),
     read: (vaultId, itemId) =>
       use("read", async (each) => await each.read(vaultId, itemId)).pipe(

@@ -10,6 +10,7 @@ import {
   stepsWorkersChanged,
   storeChanged,
 } from "../../src/contracts.ts";
+import { downOnOwnServer } from "../../src/own-server.ts";
 import { connectionsListPhrases } from "../../src/phrases/connections-list.ts";
 import type { Installation } from "./page-lists.ts";
 
@@ -29,6 +30,7 @@ export const vaultStatus = (answer: KeeperAnswer): VaultStatus | undefined => {
   }
   const explanation = reason ?? (state === "working" ? "ok" : "unavailable");
   return {
+    ...downOnOwnServer(reason),
     state,
     said: connectionsListPhrases[`connections-list.${explanation}`],
   };
