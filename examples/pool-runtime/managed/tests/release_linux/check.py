@@ -157,9 +157,17 @@ def generation(host, release, images, task, revision, previous, check, cluster, 
             if replace_writer:
                 active, project, token = replacements.exercise(
                     child, host_reader, cluster, task, project, container, token)
+            stopping = time.monotonic_ns()
             child.terminate()
-            assert child.wait(timeout=270) == 0
-            assert not (active / "ready").exists() and not observe.containers(project)
+            try:
+                assert child.wait(timeout=270) == 0
+                assert not (active / "ready").exists() and not observe.containers(project)
+            except (AssertionError, subprocess.TimeoutExpired):
+                elapsed = (time.monotonic_ns() - stopping) // 1_000_000
+                result = child.returncode if child.returncode is not None else "timeout"
+                print(f"Stop phase={phase} rc={result} elapsed_ms={elapsed}",
+                      host_reader.stop_detail(run_sequence, token), flush=True)
+                raise
             print("TERM removed readiness and drained all services")
     for volume in ("managed-socket", "inbound", "outbound"):
         assert project + "_" + volume not in run("docker", "volume", "ls", "-q").splitlines()
