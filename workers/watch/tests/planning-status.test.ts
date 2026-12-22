@@ -7,6 +7,7 @@ import { call, eventText, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { planningStatus } from "../src/contracts.ts";
+import { WatchUnavailable } from "../src/failure.ts";
 import { planningPressure } from "../src/planning-pressure.ts";
 import { planningStatusLive } from "../src/planning-status.ts";
 
@@ -99,7 +100,7 @@ test("an offline or replaced monitor cannot report a current result", async () =
   const sources = [
     undefined,
     Effect.succeed(undefined),
-    Effect.fail(new Error("private marker")),
+    Effect.fail(new WatchUnavailable({ message: "private marker" })),
   ];
   const refusals = await Promise.all(
     sources.map(
