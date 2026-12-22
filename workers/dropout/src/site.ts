@@ -29,8 +29,8 @@ const guest = [
   `a:is(${loginSelector("href")})`,
   `form:is(${loginSelector("action")})`,
 ].join(", ");
-// Browse and the profile picker say on their body whether the session is signed in. Browse opens
-// for a visitor too, so the answer never depends on what a viewer has saved or watched.
+// The storefront's pages say on their body whether the session is signed in; the sign-in page does
+// not. Browse opens for a visitor too, so the check never depends on what a viewer saved or watched.
 const member = "body:is(.logged-in):not(.logged-out)";
 // A local storefront for integration tests. The override can never name another public host.
 const local = URL.parse(process.env.DROPOUT_SITE_ORIGIN ?? "");
@@ -70,6 +70,10 @@ export const visibleViewer = {
 const title = ".collection-title";
 const grid = ".collection-container ul.js-load-more-items-container";
 const more = ".js-load-more-link";
+// Comes after the grid on every list page: with it there, the cards have arrived too.
+const footer = "footer.footer--site";
+const anyCard =
+  ".collection-container :is(.js-collection-item, .browse-item-link)";
 
 // A field reads only its first match. Count all matches, including hidden ones,
 // without collecting the text of unrelated cards or menus.
@@ -83,6 +87,8 @@ export const collectionSteps = (path: string) =>
       as: "page",
       do: "read",
       fields: {
+        card: { attr: "class", css: anyCard },
+        footer: { attr: "class", css: footer },
         member: {
           attr: "class",
           css: ".btn-logout-form, .user-dropdown, .child-profile-nav",
@@ -90,6 +96,7 @@ export const collectionSteps = (path: string) =>
         next: { attr: "href", css: `a${more}` },
         profile: { css: viewer },
         visitor: { attr: "class", css: "body.logged-out" },
+        signedIn: { attr: "class", css: member },
         signedOut: {
           css: guest,
         },
