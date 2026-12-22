@@ -74,12 +74,20 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = aarch64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          # On a pull request, build its base and the exact merge GitHub tested.
-          # On a scheduled or manual run, roll back to the first parent.
+          # Always roll back to the checked-out commit's first parent.
           earlier=$(git rev-parse HEAD^1)
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            test "$earlier" = "$PR_BASE"
-            test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+            [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] || exit 1
+            test "$(git cat-file -t "$PR_BASE")" = commit
+            parents=$(git rev-list --parents -1 HEAD)
+            test "$parents" = "$GITHUB_SHA $earlier $PR_HEAD"
+            test "$earlier" != "$PR_HEAD"
+            # The base can advance between the event snapshot and GitHub's
+            # test merge. Prove the move using only the checked-out history.
+            if ! git merge-base --is-ancestor "$PR_BASE" "$earlier"; then
+              echo "::error::Cannot verify event base $PR_BASE as an ancestor of first parent $earlier."
+              exit 1
+            fi
           fi
           echo "Rollback $earlier, candidate $GITHUB_SHA"
           # build.revisions shares these inputs across both builds. Pin upgrades
