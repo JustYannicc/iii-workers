@@ -1,11 +1,12 @@
-import { limit, valueAt } from "./claude-inventory.ts";
+import { limit, noReset, valueAt } from "./claude-inventory.ts";
 import type { Frame, Slot } from "./claude-inventory.ts";
 import type { Step } from "./claude-usage.ts";
 import { reserveUnits, scaledBalance } from "./projection.ts";
 import type { Balance, ProjectionReplayRequest } from "./projection.ts";
 
 interface Credit extends Balance {
-  resetAt: number;
+  resetAt: number | null;
+  initialized: boolean;
   available: number;
   minutes: number;
 }
@@ -17,6 +18,59 @@ interface Candidate {
   rate: number;
   credits: Credit[];
 }
+
+const resetAfter = (next: number, at: number, period: number) => {
+  if (next === noReset) {
+    return noReset;
+  }
+  return next <= at ? next + period : next;
+};
+
+const restoreCycle = (
+  credit: Credit,
+  reset: number,
+  opening: number,
+  reserve: number
+) => {
+  credit.remaining = Math.max(0, opening - reserve);
+  credit.enrolled = 1;
+  credit.remainder = undefined;
+  credit.resetAt = reset;
+  credit.initialized = true;
+};
+
+const refreshCredit = (
+  credit: Credit,
+  reset: number,
+  at: number,
+  opening: number,
+  reserve: number
+) => {
+  if (!credit.initialized) {
+    restoreCycle(credit, reset, opening, reserve);
+    return;
+  }
+  if (reset === noReset) {
+    if (
+      credit.resetAt !== null &&
+      credit.resetAt !== noReset &&
+      credit.resetAt <= at
+    ) {
+      restoreCycle(credit, reset, limit, reserve);
+      return;
+    }
+    credit.resetAt = noReset;
+    return;
+  }
+  if (credit.resetAt === noReset) {
+    // The first real date starts the clock without opening a new cycle.
+    credit.resetAt = reset;
+    return;
+  }
+  if (reset !== credit.resetAt) {
+    restoreCycle(credit, reset, limit, reserve);
+  }
+};
 
 const keyFor = (slot: Slot) => JSON.stringify(slot.models);
 const candidates = (frame: Frame, count: number, template: number) => {
@@ -38,7 +92,8 @@ const candidates = (frame: Frame, count: number, template: number) => {
       streams: 0,
       rate: 0,
       credits: slot.counters.map(() => ({
-        resetAt: 0,
+        resetAt: null,
+        initialized: false,
         remaining: 0,
         enrolled: 1,
         available: 0,
@@ -82,21 +137,17 @@ const refresh = (step: Step, accounts: Candidate[], reserve: number) => {
       // Closing loads share the last poll. Earlier refills in that gap
       // have already restored credit, with outstanding holds still due.
       const next = valueAt(values, w.offset + 3);
-      const reset = next <= at ? next + w.period : next;
-      if (reset !== credit.resetAt) {
-        const opening =
-          credit.resetAt || account.clone
-            ? limit
-            : valueAt(values, w.offset + 1) +
-              valueAt(step.debit, slot.start + i);
-        credit.remaining = Math.max(0, opening - reserve);
-        credit.enrolled = 1;
-        credit.remainder = undefined;
-        credit.resetAt = reset;
-      }
+      const reset = resetAfter(next, at, w.period);
+      const opening = account.clone
+        ? limit
+        : valueAt(values, w.offset + 1) + valueAt(step.debit, slot.start + i);
+      refreshCredit(credit, reset, at, opening, reserve);
       const held = account.clone ? 0 : valueAt(values, w.offset + 2);
       credit.available = scaledBalance(credit, enrolled) - held * enrolled;
-      credit.minutes = Math.max(1, (reset - at) / 60_000);
+      credit.minutes =
+        reset === noReset
+          ? Math.max(1, w.period / 60_000)
+          : Math.max(1, (reset - at) / 60_000);
       account.rate = Math.min(account.rate, credit.available / credit.minutes);
     }
   }

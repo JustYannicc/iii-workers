@@ -217,6 +217,46 @@ test("history uses quota decreases, reset windows and sealed buckets", () => {
   assert.equal(projectionPeriod?.personWeeks, 2);
 });
 
+test("first use keeps an idle Claude week complete and counts only the observed draw", () => {
+  const { input, provider, to } = makeHistoryFixture();
+  const first = 90;
+  const period = (idle: boolean, prior = 10_000, reset = to) =>
+    aggregateHistory({
+      ...input,
+      providers: [
+        {
+          ...provider,
+          provider: "claude",
+          unit: "basis_points",
+          weeklyCapacityPerAccount: 10_000,
+        },
+      ],
+      readings: input.readings.map((reading, index) => ({
+        ...reading,
+        routes: reading.routes.map((r) => ({
+          ...r,
+          provider: "claude",
+          windows: r.windows.slice(0, 1).map((w) => ({
+            ...w,
+            cadence: "fixed" as const,
+            unit: "basis_points",
+            limit: 10_000,
+            remaining: index < first ? prior : 9700,
+            resetAt: idle && index < first ? null : reset,
+          })),
+        })),
+      })),
+    }).periods[0]?.providers.claude;
+  const result = period(true);
+  assert.equal(result?.complete, true);
+  assert.equal(result?.resetsAmbiguous, false);
+  assert.equal(result?.burn, 300);
+  assert.equal(result.burn, period(false)?.burn);
+  const startsAtFirst = to + first * MINUTE;
+  assert.equal(period(true, 10_000, startsAtFirst)?.burn, 300);
+  assert.equal(period(true, 9800, startsAtFirst)?.resetsAmbiguous, true);
+});
+
 test("each reserve check uses the inventory before its own week boundary", () => {
   const now = Date.parse("2026-04-06T00:00:00.000Z");
   const from = now - 2 * WEEK;

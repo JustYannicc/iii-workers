@@ -104,6 +104,9 @@ test("reset and freshness boundaries withhold old facts and never invent a reset
   assert.deepEqual(weekReport(changed(null), start)?.resets, [
     { accounts: 1, family: "opus", at: null },
   ]);
+  assert.deepEqual(weekReport(changed(null), start)?.groups, [
+    { accounts: 1, blocked: "opus", alternative: "sonnet" },
+  ]);
   const boundary = start + minute;
   assert.equal(weekReport(changed(boundary), start)?.expiresAt, boundary);
   assert.equal(weekReport(changed(boundary), boundary)?.incomplete, true);

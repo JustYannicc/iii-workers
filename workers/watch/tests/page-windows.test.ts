@@ -234,6 +234,29 @@ for (const [provider, session, weekly] of [
   });
 }
 
+test("Claude and Codex honor a no-reset balance without inventing its reset", () => {
+  for (const [provider, bucket] of [
+    ["claude", "five_hour"],
+    ["codex", "primary"],
+  ] as const) {
+    const read = (remaining: number) =>
+      providerView((at) => [
+        {
+          ...route(provider, "only", at, 0),
+          windows: [
+            { ...window(at, bucket, 5 * hour, remaining), resetAt: null },
+          ],
+        },
+      ]);
+    assert.equal(read(1000).level, "ok");
+    assert.equal(read(500).level, "ok");
+    assert.equal(read(0).level, "exhausted");
+    assert.equal(read(1000).nextResetAt, null);
+    assert.equal(read(500).nextResetAt, null);
+    assert.equal(read(0).nextResetAt, null);
+  }
+});
+
 test("Gemini first use leaves every sample unchanged below threshold", () => {
   const next = compareSamples((at, used) => {
     const r = metered(at, "only", 1000, 1000);

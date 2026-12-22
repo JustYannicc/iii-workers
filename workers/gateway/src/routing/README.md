@@ -30,6 +30,8 @@ A session pin stops influencing account selection at its deadline. An active tur
 
 Try normal selection first on every attempt, including session preference and every reported window. If no route qualifies, an unshared Claude subscription may still serve a known model when its only obstacle is an observed zero in another family’s week. For example, Sonnet can use an account whose Opus week is empty. The five-hour and all-model weekly limits always apply, as do OAuth apps and Cowork when reported. Unknown models and shared subscriptions get no exception.
 
+A Claude limit can have a balance before it has a reset time. The proxy sends `resetAt: null` for a valid percentage with a missing or null clock. The router ranks that balance over the full five hours or week and applies the usual freshness cutoff. An exhausted limit stays empty until the proxy measures a new balance. A time appearing on its own releases no reservation. The private hold and the fallback fingerprint use zero for an absent reset. Neither supplies a date to Watch or the page.
+
 A last-resort turn creates no pin. It reserves and charges only applicable counters. If ordinary capacity returns before the dispatch check, the check refuses the exception. Pass the redacted result of a successful check directly to the private proxy client for that attempt only. The managed writer must have database pause tracking enabled. A missing pause counter or a suspension that ends between the first preflight wait and the socket write invalidates the exception, even when the lease is fresh again. The proxy checks the complete observation again before accepting the request. A provider can still change a balance after it was measured.
 
 ### When uncertain usage stops counting

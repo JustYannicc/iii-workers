@@ -1,5 +1,6 @@
 import {
   limit,
+  noReset,
   refusal,
   valueAt,
   week as weeklyPeriod,
@@ -46,6 +47,9 @@ const weekUsage = (range: EpochRange, enrolledAt: (at: number) => number) => {
       if (counter.name === "seven_day") {
         burn += debit;
       }
+      if (end === noReset) {
+        return;
+      }
       const key = JSON.stringify([slot.models, counter.name, end]);
       const prior = cycles.get(key);
       if (prior) {
@@ -80,7 +84,7 @@ const weekUsage = (range: EpochRange, enrolledAt: (at: number) => number) => {
   };
 };
 
-const previousValue = (frame: Frame, i: number, j: number, k: number) => {
+const counterValue = (frame: Frame, i: number, j: number, k: number) => {
   const meter = frame.slots[i]?.counters[j];
   if (!meter) {
     throw new RangeError("Missing prior counter");
@@ -88,11 +92,47 @@ const previousValue = (frame: Frame, i: number, j: number, k: number) => {
   return valueAt(frame.values, meter.offset + k);
 };
 
+const followsReset = (
+  last: number,
+  end: number,
+  period: number,
+  crossed: boolean
+) => {
+  if (last === noReset) {
+    return true;
+  }
+  return crossed ? end === noReset || end === last + period : end === last;
+};
+
+// The opening sample can already include spend. Its first published
+// clock tells us whether that spend belongs to the training period.
+// The same cycle and cutoff checks below still have to pass.
+const openingBalance = (
+  frames: readonly Frame[],
+  slot: number,
+  counter: number,
+  period: number,
+  start: number,
+  remaining: number
+) => {
+  if (remaining !== limit) {
+    for (const frame of frames) {
+      const end = counterValue(frame, slot, counter, 3);
+      if (end !== noReset) {
+        return end - period >= start ? limit : remaining;
+      }
+    }
+  }
+  return remaining;
+};
+
 const changes = (
+  frames: readonly Frame[],
   previous: Frame | undefined,
   frame: Frame,
   start: number,
-  totals: Uint32Array
+  totals: Uint32Array,
+  undated: Map<number, number>
 ) => {
   const debit = new Uint16Array(totals.length);
   let index = 0;
@@ -100,18 +140,31 @@ const changes = (
     for (const [j, w] of s.counters.entries()) {
       const end = valueAt(frame.values, w.offset + 3);
       const remaining = valueAt(frame.values, w.offset + 1);
-      let opening = end - w.period >= start ? limit : remaining;
+      const observed = valueAt(frame.values, w.offset);
+      let opening: number;
       if (previous) {
-        const last = previousValue(previous, i, j, 3);
-        const crossed = last <= frame.at;
-        const observed = valueAt(frame.values, w.offset);
-        if (
-          end !== (crossed ? last + w.period : last) ||
-          observed < previousValue(previous, i, j, 0)
-        ) {
+        const last = counterValue(previous, i, j, 3);
+        if (observed < counterValue(previous, i, j, 0)) {
           return refusal.reset;
         }
-        opening = crossed ? limit : previousValue(previous, i, j, 1);
+        const crossed = last !== noReset && last <= observed;
+        if (!followsReset(last, end, w.period, crossed)) {
+          return refusal.reset;
+        }
+        opening = crossed ? limit : counterValue(previous, i, j, 1);
+      } else {
+        opening = openingBalance(frames, i, j, w.period, start, remaining);
+      }
+      if (end === noReset) {
+        if (remaining < limit && !undated.has(index)) {
+          undated.set(index, observed);
+        }
+      } else if (undated.size) {
+        const firstDraw = undated.get(index);
+        if (firstDraw !== undefined && end - w.period > firstDraw) {
+          return refusal.reset;
+        }
+        undated.delete(index);
       }
       if (remaining > opening) {
         return refusal.reset;
@@ -124,6 +177,35 @@ const changes = (
   return debit;
 };
 
+const closingEstimate = (
+  frame: Frame,
+  window: Counter,
+  through: number,
+  cutoff: number
+) => {
+  const end = valueAt(frame.values, window.offset + 3);
+  if (end === noReset) {
+    return;
+  }
+  const boundary = Math.min(end, cutoff);
+  if (boundary > through) {
+    return;
+  }
+  const observed = valueAt(frame.values, window.offset);
+  const extra =
+    observed === boundary - 1
+      ? 0
+      : closingDebit(
+          limit - valueAt(frame.values, window.offset + 1),
+          boundary - (end - window.period),
+          boundary - observed
+        );
+  if (extra === undefined) {
+    return refusal.reset;
+  }
+  return { boundary, end, extra };
+};
+
 // Each account-minute is one load with a component for each *reported*
 // ceiling. Fractions of different ceilings cannot be subtracted.
 export const measureUsage = (
@@ -132,18 +214,26 @@ export const measureUsage = (
   enrolledAt: (at: number) => number
 ) => {
   const [first] = frames;
-  const start = ranges[0]?.from;
-  const cutoff = ranges.at(-1)?.to;
-  if (!first || start === undefined || cutoff === undefined) {
+  const [opening] = ranges;
+  const closingRange = ranges.at(-1);
+  if (!(first && opening && closingRange)) {
     return refusal.unknown;
   }
+  const start = opening.from;
+  const cutoff = closingRange.to;
   const weeks = ranges.map((r) => weekUsage(r, enrolledAt));
   const steps: Step[] = [];
   const size = first.slots.reduce((n, s) => n + s.counters.length, 0);
   const totals = new Uint32Array(size);
+  // Count a draw immediately. Only a real clock covering it can place
+  // that debit in a cycle. Never let a later week date a closed one.
+  const undated = new Map<number, number>();
   let period = 0;
   let previous: Frame | undefined;
   const flush = (frame: Frame) => {
+    if (undated.size) {
+      return false;
+    }
     const week = weeks[period];
     if (!week) {
       throw new RangeError("Missing usage week");
@@ -157,45 +247,36 @@ export const measureUsage = (
       }
     }
     totals.fill(0);
+    return true;
   };
   const close = (frame: Frame, through: number): Refusal | undefined => {
     let index = 0;
     let closing: Map<number, Uint16Array> | undefined;
     for (const s of frame.slots) {
       for (const w of s.counters) {
-        const end = valueAt(frame.values, w.offset + 3);
-        const boundary = Math.min(end, cutoff);
-        if (boundary <= through) {
-          // A continuing balance has less than one cycle of exposure
-          // at the training cutoff. Its actual refill stays unchanged.
-          const observed = valueAt(frame.values, w.offset);
-          // An observation at the last included millisecond is complete.
-          const extra =
-            observed === boundary - 1
-              ? 0
-              : closingDebit(
-                  limit - valueAt(frame.values, w.offset + 1),
-                  boundary - (end - w.period),
-                  boundary - observed
-                );
-          if (extra === undefined) {
-            return refusal.reset;
-          }
-          const used = totals[index] ?? 0;
-          if (used) {
-            weeks[period]?.add(s, w, end, used);
-          }
-          totals[index] = 0;
-          if (extra) {
-            // Like replay, date the closing load just before refill. A
-            // local week can start between the last poll and that instant.
-            const after = boundary > (ranges[period]?.to ?? cutoff);
-            weeks[after ? period + 1 : period]?.add(s, w, end, extra);
-            closing ??= new Map();
-            const tail = closing.get(boundary) ?? new Uint16Array(size);
-            tail[index] = extra;
-            closing.set(boundary, tail);
-          }
+        const estimate = closingEstimate(frame, w, through, cutoff);
+        if (estimate === undefined) {
+          index += 1;
+          continue;
+        }
+        if ("reason" in estimate) {
+          return estimate;
+        }
+        const { boundary, end, extra } = estimate;
+        const used = totals[index] ?? 0;
+        if (used) {
+          weeks[period]?.add(s, w, end, used);
+        }
+        totals[index] = 0;
+        if (extra) {
+          // Like replay, date the closing load just before refill. A
+          // local week can start between the last poll and that instant.
+          const after = boundary > (ranges[period]?.to ?? cutoff);
+          weeks[after ? period + 1 : period]?.add(s, w, end, extra);
+          closing ??= new Map();
+          const tail = closing.get(boundary) ?? new Uint16Array(size);
+          tail[index] = extra;
+          closing.set(boundary, tail);
         }
         index += 1;
       }
@@ -226,11 +307,13 @@ export const measureUsage = (
         return reason;
       }
       if (frame.at >= (ranges[period]?.to ?? cutoff)) {
-        flush(previous);
+        if (!flush(previous)) {
+          return refusal.reset;
+        }
         period += 1;
       }
     }
-    const debit = changes(previous, frame, start, totals);
+    const debit = changes(frames, previous, frame, start, totals, undated);
     if ("reason" in debit) {
       return debit;
     }
@@ -248,6 +331,7 @@ export const measureUsage = (
   if (reason) {
     return reason;
   }
-  flush(previous);
-  return { steps, weeks: weeks.map((w) => w.finish()) };
+  return flush(previous)
+    ? { steps, weeks: weeks.map((w) => w.finish()) }
+    : refusal.reset;
 };

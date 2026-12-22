@@ -175,3 +175,35 @@ test.each([1, 100, 200, 500])(
     assert.ok(recovery <= 4);
   }
 );
+
+const clockless = (rows: ReturnType<typeof live>, through: number) =>
+  rows.map((row, i) =>
+    sample(
+      row.at,
+      row.routes.map((r) => ({
+        ...r,
+        windows: r.windows.map((w) =>
+          i <= through ? { ...w, resetAt: null } : w
+        ),
+      }))
+    )
+  );
+
+test("the first reported reset preserves the observed rate without adding a draw", () => {
+  for (const last of [0, 2, 5]) {
+    assert.equal(speed([...baseline(3), ...clockless(fast, last)]), 3);
+    assert.equal(
+      speed([...baseline(3), ...clockless(live([0, 0, 0, 0, 0, 0]), last)]),
+      undefined
+    );
+  }
+});
+
+test("a newly reported cycle must cover every undated draw in the speed comparison", () => {
+  const delayed = fast.map(({ at }, i) =>
+    reading(at, 5000 + 60 * i, now - 4 * minute)
+  );
+  assert.equal(speed([...baseline(3), ...clockless(delayed, 2)]), undefined);
+  const idle = fast.map(({ at }, i) => reading(at, 60 * i, now - 4 * minute));
+  assert.equal(speed([...baseline(3), ...clockless(idle, 2)]), 3);
+});

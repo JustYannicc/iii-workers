@@ -5,6 +5,7 @@ import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import type { Route } from "pool-routing";
+import { validUndatedLimits } from "pool-routing/claude-windows";
 import {
   capture,
   captureUnavailable,
@@ -122,6 +123,7 @@ const matchesBinding = (
 ) =>
   route.billing === binding.billing &&
   (binding.billing !== "metered" || route.quotaScope === binding.quotaScope) &&
+  validUndatedLimits(route) &&
   positive(route.maxStreams) &&
   count(route.observedAt) &&
   route.windows.every(
@@ -132,7 +134,7 @@ const matchesBinding = (
       w.remaining <= w.limit &&
       positive(w.periodMs) &&
       count(w.observedAt) &&
-      count(w.resetAt) &&
+      (w.resetAt === null || count(w.resetAt)) &&
       (w.timeZone === undefined ||
         (w.timeZone.length > 0 && w.timeZone.length <= 128))
   );

@@ -689,7 +689,9 @@ it("refuses any missing or misclassified metered ceiling including on inactive k
         windows: paid.windows.filter((w) => w !== window),
       })
     ).toBe(false);
+    assert.ok(window.resetAt !== null);
     for (const change of [
+      { resetAt: null },
       { resetAt: window.resetAt + 1 },
       { unit: "basis_points" as const },
       { shared: !window.shared },

@@ -49,6 +49,23 @@ test.each([
 const partial = (at: number, account = "a") =>
   route(at, opusWeek, account, sonnet);
 
+test("an undated exhausted week still constrains only its own family", () => {
+  for (const [model, expected] of [
+    [opus, "exhausted"],
+    [sonnet, "limited"],
+  ] as const) {
+    assert.equal(
+      level((at) => {
+        const r = route(at, opusWeek, "a", model);
+        return [
+          { ...r, windows: r.windows.map((w) => ({ ...w, resetAt: null })) },
+        ];
+      }),
+      expected
+    );
+  }
+});
+
 test("shared, incomplete, unnamed and conflicting counters cannot establish an exception", () => {
   for (const change of [
     (r: Route) => r.windows.map((w) => ({ ...w, shared: true })),
@@ -57,7 +74,6 @@ test("shared, incomplete, unnamed and conflicting counters cannot establish an e
     (r: Route) => [...r.windows, ...r.windows.slice(0, 1)],
     (r: Route) => r.windows.map((w) => ({ ...w, unit: "tokens" })),
     (r: Route) => r.windows.map((w) => ({ ...w, periodMs: null })),
-    (r: Route) => r.windows.map((w) => ({ ...w, resetAt: null })),
   ]) {
     assert.notEqual(
       level((at) => {

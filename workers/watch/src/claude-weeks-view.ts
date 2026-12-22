@@ -72,9 +72,7 @@ const alternative = (
   if (windows.some((w) => w.remaining === 0 && !familyWeek(w))) {
     return "common";
   }
-  return windows.some((w) => w.resetAt === null)
-    ? "unknown"
-    : remainingModels(models);
+  return remainingModels(models);
 };
 
 const addReset = (

@@ -68,7 +68,6 @@ const invalidTerms = (
   observedAt: number,
   now: number
 ) =>
-  w.shared ||
   w.cadence !== "fixed" ||
   w.timeZone !== undefined ||
   w.kind !== "quota" ||
@@ -76,10 +75,58 @@ const invalidTerms = (
   w.limit !== 10_000 ||
   w.observedAt !== observedAt ||
   w.periodMs !== (name === "five_hour" ? 18_000_000 : 604_800_000) ||
-  w.resetAt === null ||
-  !Number.isSafeInteger(w.resetAt) ||
-  w.resetAt <= now ||
-  w.resetAt - w.observedAt > w.periodMs;
+  (w.resetAt !== null &&
+    (!Number.isSafeInteger(w.resetAt) ||
+      w.resetAt <= now ||
+      w.resetAt - w.observedAt > w.periodMs));
+
+// Only the Claude reader can attest to a balance without a clock. Check
+// every counter together, including those a model-specific route may omit.
+export const validUndatedLimits = (route: {
+  readonly provider: string;
+  readonly billing: string;
+  readonly quotaScope?: string | undefined;
+  readonly observedAt: number;
+  readonly windows: readonly (Counter & { readonly bucket: string })[];
+}) => {
+  if (!route.windows.some((w) => w.resetAt === null)) {
+    return true;
+  }
+  if (
+    route.provider !== "claude" ||
+    route.billing !== "quota" ||
+    route.quotaScope !== undefined ||
+    route.windows.length > names.size
+  ) {
+    return false;
+  }
+  const [first] = route.windows;
+  if (!first) {
+    return false;
+  }
+  const prefix = first.bucket.slice(0, first.bucket.lastIndexOf("-"));
+  if (!/^[a-z][a-z0-9-]{0,47}$/u.test(prefix)) {
+    return false;
+  }
+  const seen = new Set<string>();
+  for (const w of route.windows) {
+    const name = w.bucket.slice(prefix.length + 1);
+    if (
+      !w.bucket.startsWith(`${prefix}-`) ||
+      !names.has(name) ||
+      seen.has(name) ||
+      w.shared !== first.shared ||
+      !Number.isSafeInteger(w.remaining) ||
+      w.remaining < 0 ||
+      w.remaining > 10_000 ||
+      invalidTerms(w, name, route.observedAt, w.observedAt)
+    ) {
+      return false;
+    }
+    seen.add(name);
+  }
+  return seen.has("five_hour") && seen.has("seven_day");
+};
 
 // A zero must belong exclusively to a different family. The live caller
 // supplies checked bucket suffixes. History retains names beside opaque aliases.
@@ -111,6 +158,7 @@ export const positiveClaudeWindows = <W extends Counter>(
       name === undefined ||
       !names.has(name) ||
       seen.has(name) ||
+      w.shared ||
       invalidTerms(w, name, route.observedAt, now) ||
       (w.remaining === 0 && claudeWindowApplies(route.model, name))
     ) {

@@ -79,7 +79,11 @@ func (u *usageWindows) notice(flag usageFlags) {
 }
 
 func (u *usageWindows) add(name string, percent *float64, period, reset int64) bool {
-	if percent == nil || *percent < 0 || *percent > 100 || period <= 0 || period > 31*86400000 || reset <= u.now || reset-u.now > period+60000 {
+	return u.addAt(name, percent, period, reset, false)
+}
+
+func (u *usageWindows) addAt(name string, percent *float64, period, reset int64, allowMissingReset bool) bool {
+	if percent == nil || *percent < 0 || *percent > 100 || period <= 0 || period > 31*86400000 || reset == 0 && !allowMissingReset || reset != 0 && (reset <= u.now || reset-u.now > period+60000) {
 		return false
 	}
 	bucket := u.slot.Bucket + "-" + name
@@ -90,28 +94,54 @@ func (u *usageWindows) add(name string, percent *float64, period, reset int64) b
 		}
 		// The list can round a reset to the minute. The required legacy
 		// counter supplies the clock when common resets disagree by more.
-		if max(reset, w.ResetAt)-min(reset, w.ResetAt) > 60000 || w.PeriodMs != period {
+		clockConflict := reset != 0 && w.ResetAt != 0 && max(reset, w.ResetAt)-min(reset, w.ResetAt) > 60000
+		termsConflict := w.PeriodMs != period
+		if clockConflict || termsConflict {
 			u.notice(conflictingWindows)
 			if name != "five_hour" && name != "seven_day" {
 				return false
 			}
-			reset = w.ResetAt
 		}
 		if max(remaining, w.Remaining)-min(remaining, w.Remaining) > 100 {
 			u.notice(conflictingWindows)
 		}
 		u.result[i].Remaining = min(w.Remaining, remaining)
-		u.result[i].ResetAt = min(w.ResetAt, reset)
+		mergedReset := knownReset(w.ResetAt, reset)
+		if clockConflict || termsConflict {
+			mergedReset = w.ResetAt
+		}
+		u.result[i].ResetAt = mergedReset
 		return true
 	}
 	u.result = append(u.result, window{Cadence: "fixed", Bucket: bucket, Unit: "basis_points", Kind: "quota", Limit: 10000, Remaining: remaining, PeriodMs: period, ResetAt: reset, ObservedAt: u.now, Shared: u.slot.Shared})
 	return true
 }
 
-// Legacy counters and list rows must agree on what counts as a clock.
+// Two provider fields can describe one counter. Keep the clock if either
+// field supplies it, and use the earlier clock when both do.
+func knownReset(a, b int64) int64 {
+	if a == 0 {
+		return b
+	}
+	if b == 0 {
+		return a
+	}
+	return min(a, b)
+}
+
 func (u *usageWindows) addClaude(name string, percent *float64, period int64, raw json.RawMessage) bool {
-	var reset time.Time
-	return json.Unmarshal(raw, &reset) == nil && u.add(name, percent, period, reset.UnixMilli())
+	var reset int64
+	if len(raw) != 0 && strings.TrimSpace(string(raw)) != "null" {
+		var at time.Time
+		if err := json.Unmarshal(raw, &at); err != nil {
+			return false
+		}
+		reset = at.UnixMilli()
+		if reset == 0 {
+			return false
+		}
+	}
+	return u.addAt(name, percent, period, reset, true)
 }
 
 func (u *usageWindows) claude(data []byte) bool {
@@ -242,7 +272,7 @@ func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
 				// even if its duplicate has no usable clock.
 				for _, legacy := range u.result {
 					if legacy.Bucket == u.slot.Bucket+"-"+name {
-						u.add(name, w.Percent, period, legacy.ResetAt)
+						u.addAt(name, w.Percent, period, legacy.ResetAt, true)
 						break
 					}
 				}

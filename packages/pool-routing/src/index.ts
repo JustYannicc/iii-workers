@@ -1,4 +1,6 @@
 // Provider observations and reservation arithmetic shared by dispatch and capacity replay.
+import { validUndatedLimits } from "./claude-windows.ts";
+
 export interface Window {
   readonly bucket: string;
   readonly unit: "basis_points" | "tokens" | "requests" | "micros";
@@ -10,7 +12,8 @@ export interface Window {
   readonly cadence?: "fixed" | "calendar_month" | "calendar_day" | undefined;
   readonly timeZone?: string | undefined;
   readonly remaining: number;
-  readonly resetAt: number;
+  /** Claude can report usage before supplying the first reset. */
+  readonly resetAt: number | null;
   readonly shared: boolean;
 }
 
@@ -95,9 +98,13 @@ export const spendable = (
     }
     // Local hard ceilings are not fresh provider balances. A poll cannot
     // replenish them. The period starts at the previous real reset boundary.
-    const cutoff = charge.metered
-      ? window.resetAt - window.periodMs
-      : window.observedAt;
+    let cutoff = window.observedAt;
+    if (charge.metered) {
+      if (window.resetAt === null) {
+        return 0;
+      }
+      cutoff = window.resetAt - window.periodMs;
+    }
     if (charge.settledAt === null || charge.settledAt >= cutoff) {
       remaining -= charge.amount;
     }
@@ -106,7 +113,7 @@ export const spendable = (
 };
 
 /** A zero balance is a valid reading even though it cannot fund a turn. */
-export const validWindowReading = (
+const validBalance = (
   window: Window,
   input: Pick<Selection, "now" | "maxAgeMs">
 ) =>
@@ -116,26 +123,43 @@ export const validWindowReading = (
   window.remaining >= 0 &&
   window.remaining <= window.limit &&
   fresh(window.observedAt, input) &&
-  positive(window.periodMs) &&
+  positive(window.periodMs);
+
+// An isolated counter cannot establish a plan with an undated limit.
+export const validWindowReading = (
+  window: Window,
+  input: Pick<Selection, "now" | "maxAgeMs">
+) =>
+  validBalance(window, input) &&
+  window.resetAt !== null &&
   positive(window.resetAt) &&
   window.resetAt > input.now &&
   window.resetAt - window.observedAt <= window.periodMs;
 
+export const validWindowReadings = (
+  route: Route,
+  input: Pick<Selection, "now" | "maxAgeMs">
+) =>
+  validUndatedLimits(route) &&
+  route.windows.every((w) =>
+    w.resetAt === null ? validBalance(w, input) : validWindowReading(w, input)
+  );
+
 const rate = (provider: string, window: Window, input: Selection) => {
   const { estimate, now, snapshot } = input;
   const units = estimate[window.unit];
-  if (
-    !positive(units) ||
-    !positive(window.remaining) ||
-    !validWindowReading(window, input)
-  ) {
+  if (!positive(units) || !positive(window.remaining)) {
     return 0;
   }
   const available = spendable(provider, window, snapshot);
+  // Score a clockless limit over its full duration. This does not date
+  // the window or give it a future refill.
+  const duration =
+    window.resetAt === null ? window.periodMs : window.resetAt - now;
   // Compare different units in estimated turns per minute.
   return available < units
     ? 0
-    : available / units / Math.max(1, (window.resetAt - now) / 60_000);
+    : available / units / Math.max(1, duration / 60_000);
 };
 
 const complete = ({ billing, windows }: Route) => {
@@ -162,7 +186,8 @@ const candidate = (route: Route, input: Selection) => {
     !route.healthy ||
     !fresh(route.observedAt, input) ||
     !positive(route.maxStreams) ||
-    !complete(route)
+    !complete(route) ||
+    !validWindowReadings(route, input)
   ) {
     return;
   }

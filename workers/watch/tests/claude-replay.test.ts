@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { inventory, refusal } from "../src/claude-inventory.ts";
+import {
+  inventory,
+  noReset,
+  refusal,
+  session,
+} from "../src/claude-inventory.ts";
 import { replayClaude } from "../src/claude-replay.ts";
 import { closingDebit } from "../src/claude-usage.ts";
 import { minute, minutes, route, sample, start } from "./claude-data.ts";
@@ -17,6 +22,29 @@ const trial = (accountCount: number, reserve: number) => ({
   peaks: [],
   reserve,
 });
+
+const expiryReadings = (count: number) =>
+  minutes(count, (at, index) => {
+    const row = route(at, [index >= 300 ? 100 : 0, 0]);
+    return [
+      {
+        ...row,
+        windows: row.windows.map((window, counter) => {
+          let { resetAt } = window;
+          if (counter === 0) {
+            if (index === 300) {
+              resetAt = null;
+            } else if (index > 300) {
+              resetAt = start + 2 * session;
+            } else {
+              resetAt = start + session;
+            }
+          }
+          return { ...window, resetAt };
+        }),
+      },
+    ];
+  });
 
 test("each copy of a burst sees the rate after the previous debit", () => {
   const result = minutes(2, (at, index) => [
@@ -181,6 +209,108 @@ test("only a short uncovered interval at a verified reset can be estimated", () 
           ...w,
           resetAt: (w.resetAt ?? 0) - i,
         })),
+      },
+    ];
+  });
+  assert.equal(result, refusal.reset);
+});
+
+test("idle counters without a reset stay usable without creating a forecast cycle", () => {
+  const result = minutes(3, (at) => {
+    const row = route(at, [0, 0]);
+    return [
+      {
+        ...row,
+        windows: row.windows.map((window) => ({ ...window, resetAt: null })),
+      },
+    ];
+  });
+  assert.ok(!("reason" in result));
+  assert.deepEqual(result.weeks[0], { burn: 0, peaks: [] });
+  assert.ok(
+    result.steps.every((step) => step.debit.every((debit) => debit === 0))
+  );
+  assert.equal(replayClaude(result.steps, trial(1, 0), 0), null);
+  assert.equal(noReset, -1);
+});
+
+test("a real reset appearing after an idle no-reset reading does not open a new quota cycle", () => {
+  const result = minutes(3, (at, index) => {
+    const row = route(at, [0, index === 2 ? 200 : 0], "a", "opus", start);
+    return [
+      {
+        ...row,
+        windows: row.windows.map((window) => ({
+          ...window,
+          resetAt: index < 2 ? null : window.resetAt,
+        })),
+      },
+    ];
+  });
+  assert.ok(!("reason" in result));
+  assert.deepEqual(
+    result.steps.map((step) => [...step.debit]),
+    [
+      [0, 0],
+      [0, 0],
+      [0, 200],
+    ]
+  );
+  assert.equal(result.weeks[0]?.burn, 200);
+  assert.equal(result.weeks[0]?.peaks.length, 2);
+  assert.deepEqual(
+    result.weeks[0]?.peaks.map((peak) => peak.demand).toSorted((a, b) => a - b),
+    [0, 200]
+  );
+  assert.equal(replayClaude(result.steps, trial(1, 0), 0), null);
+});
+
+test.each([0, -minute])(
+  "the first clock dates opening usage relative to training (cycle offset %i)",
+  (offset) => {
+    const result = minutes(3, (at, i) => {
+      const row = route(at, [0, 200 + i], "a", "opus", start + offset);
+      return [
+        {
+          ...row,
+          windows: row.windows.map((w) => ({
+            ...w,
+            resetAt: i === 2 ? w.resetAt : null,
+          })),
+        },
+      ];
+    });
+    assert.ok(!("reason" in result));
+    const opening = offset === 0 ? 200 : 0;
+    assert.deepEqual(
+      result.steps.map((step) => step.debit[1]),
+      [opening, 1, 1]
+    );
+    assert.equal(result.weeks[0]?.burn, opening + 2);
+    assert.equal(replayClaude(result.steps, trial(1, 0), 0), null);
+  }
+);
+
+test("a dated expiry can justify one no-reset observation when the next reading confirms its cycle", () => {
+  assert.equal(expiryReadings(301), refusal.reset);
+  const result = expiryReadings(302);
+  assert.ok(!("reason" in result));
+  assert.deepEqual(result.steps.at(-2)?.debit, new Uint16Array([100, 0]));
+  const [week] = result.weeks;
+  assert.ok(week);
+  assert.ok(
+    week.peaks.some((peak) => peak.weekly !== true && peak.demand === 100)
+  );
+  assert.equal(replayClaude(result.steps, trial(1, 0), 0), null);
+});
+
+test("a balance increase with no reported reset remains unexplained", () => {
+  const result = minutes(2, (at, index) => {
+    const row = route(at, [index === 0 ? 1000 : 0, 0]);
+    return [
+      {
+        ...row,
+        windows: row.windows.map((window) => ({ ...window, resetAt: null })),
       },
     ];
   });

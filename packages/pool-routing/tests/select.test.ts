@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+
 import { expect, it } from "vitest";
 
 import { select, spendable } from "../src/index.ts";
@@ -249,6 +251,7 @@ it("retains local spending across refresh, rejects unit drift, and accounts acro
     periodMs: 23 * 3_600_000,
     timeZone: "America/Los_Angeles",
   };
+  assert.ok(spend.resetAt !== null);
   const start = spend.resetAt - spend.periodMs;
   const debit = {
     provider: "lab",

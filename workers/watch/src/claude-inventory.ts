@@ -8,6 +8,9 @@ import type { Reading } from "./readings.ts";
 export const session = 18_000_000;
 export const week = 604_800_000;
 export const limit = 10_000;
+// Compact captures already use -1 to preserve an absent reset without
+// creating a timestamp that could look like a provider observation.
+export const noReset = -1;
 export const refusal = {
   duplicate: { reason: quotaReasons.duplicate },
   unknown: { reason: quotaReasons.unknown },
@@ -255,7 +258,7 @@ export const inventory = (latest: Reading) => {
         if (time > row.at || row.at - time >= DEFAULT_MAX_SAMPLE_GAP_MS) {
           return refusal.stale;
         }
-        if (reset <= row.at || reset - time > w.period) {
+        if (reset !== noReset && (reset <= row.at || reset - time > w.period)) {
           return refusal.reset;
         }
         if (remaining > limit || valueAt(values, w.offset + 2) > remaining) {

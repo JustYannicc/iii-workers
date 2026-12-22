@@ -82,7 +82,7 @@ export const fallbackProof = (route: Route) => {
       [
         w.bucket,
         w.periodMs,
-        w.resetAt,
+        w.resetAt ?? 0,
         w.remaining,
         Number(claudeWindowApplies(route.model, suffix(w.bucket))),
       ].join(":")

@@ -43,7 +43,7 @@ const chargesFor = ({ route, turn, end }: Attempt, at: number): Charge[] =>
     bucket,
     unit,
     metered: route.billing === "metered",
-    resetAt,
+    resetAt: resetAt ?? 0,
     provider: route.provider,
     settledAt: end > at ? null : end,
     amount:
@@ -83,7 +83,10 @@ export const replay = (
   const pins = new Map<string, { account: string; end: number }>();
   const cooldowns = new Map<string, number>();
   const attempts: Attempt[] = [];
-  const windows = new Map<string, { provider: string; window: Window }>();
+  const windows = new Map<
+    string,
+    { provider: string; window: Window & { resetAt: number } }
+  >();
   for (const turn of turns.toSorted((a, b) => a.at - b.at)) {
     if (turn.at > until) {
       break;
@@ -113,12 +116,13 @@ export const replay = (
         for (const window of readings) {
           if (
             window.kind === "quota" &&
+            window.resetAt !== null &&
             window.resetAt <= until &&
             window.resetAt > turn.at
           ) {
             windows.set(
               JSON.stringify([provider, window.bucket, window.resetAt]),
-              { provider, window }
+              { provider, window: { ...window, resetAt: window.resetAt } }
             );
           }
         }

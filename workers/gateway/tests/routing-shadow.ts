@@ -161,6 +161,7 @@ interface Turn {
 }
 
 const reset = (window: Window, state: State, turns: readonly Turn[]) => {
+  assert.ok(window.resetAt !== null);
   const used = new Map<string, number>();
   for (const { team, accounts: attempts, completedAt } of turns) {
     if (
