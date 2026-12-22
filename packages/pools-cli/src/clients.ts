@@ -158,10 +158,13 @@ const table = (
     .map(([key, value]) => `${key} = ${JSON.stringify(value)}`)
     .join("\n");
 
-const profile = (layout: Layout, origin: string) => {
+type ProfileVersion = "current" | "legacy";
+
+const profile = (layout: Layout, origin: string, version: ProfileVersion) => {
   const { auth, ...provider } = codex(layout, origin);
   return [
     'model_provider = "pools"',
+    ...(version === "current" ? ['web_search = "disabled"'] : []),
     "[model_providers.pools]",
     table(provider),
     "[model_providers.pools.auth]",
@@ -202,7 +205,7 @@ const flags = (
     ([name, value]) => `-c '${prefix}${name}=${JSON.stringify(value)}'`
   );
 
-const instance = (layout: Layout, origin: string) => {
+const instance = (layout: Layout, origin: string, version: ProfileVersion) => {
   const { auth, ...provider } = codex(layout, origin);
   return {
     driver: "codex",
@@ -211,6 +214,7 @@ const instance = (layout: Layout, origin: string) => {
       setupMode: "existing",
       launchArgs: [
         "-c 'model_provider=\"pools\"'",
+        ...(version === "current" ? ["-c 'web_search=\"disabled\"'"] : []),
         ...flags("model_providers.pools.", provider),
         ...flags("model_providers.pools.auth.", auth),
       ].join(" "),
@@ -254,6 +258,7 @@ const document = (raw: string) => {
 const updateT3 = (
   before: string | undefined,
   expected: ReturnType<typeof instance>,
+  legacy: ReturnType<typeof instance> | undefined,
   undo: boolean
 ) => {
   if (before === undefined) {
@@ -267,18 +272,22 @@ const updateT3 = (
     return conflict();
   }
   const instances = Object.fromEntries(Object.entries(existing));
-  if (Object.hasOwn(instances, "pools")) {
-    if (!isDeepStrictEqual(instances.pools, expected)) {
+  const installed = Object.hasOwn(instances, "pools");
+  if (installed) {
+    const current = isDeepStrictEqual(instances.pools, expected);
+    if (!current && !isDeepStrictEqual(instances.pools, legacy)) {
       return conflict();
     }
-    if (!undo) {
+    if (current && !undo) {
+      return before;
+    }
+  }
+  if (undo) {
+    if (!installed) {
       return before;
     }
     delete instances.pools;
   } else {
-    if (undo) {
-      return before;
-    }
     instances.pools = expected;
   }
   settings.providerInstances = instances;
@@ -301,7 +310,8 @@ const edit = (
   layout: Layout,
   client: Client,
   origin: string,
-  undo: boolean
+  undo: boolean,
+  legacy: Layout | undefined
 ) => {
   const { home, env } = layout;
   if (client === "t3") {
@@ -322,7 +332,13 @@ const edit = (
     }
     directory(paths.dirname(file));
     const before = previous(file);
-    replace(file, before, updateT3(before, instance(layout, origin), undo));
+    const after = updateT3(
+      before,
+      instance(layout, origin, "current"),
+      legacy && instance(legacy, origin, "legacy"),
+      undo
+    );
+    replace(file, before, after);
     return undo
       ? "Removed Pools from T3 Code."
       : "Restart T3 Code and select the Pools provider.";
@@ -336,9 +352,19 @@ const edit = (
       : paths.join(home, ".config", "pools", "claude.json");
   directory(paths.dirname(file));
   const expected =
-    client === "codex" ? profile(layout, origin) : claude(layout, origin);
+    client === "codex"
+      ? profile(layout, origin, "current")
+      : claude(layout, origin);
   const before = previous(file);
-  if (before !== undefined && before !== expected) {
+  if (
+    before !== undefined &&
+    before !== expected &&
+    !(
+      client === "codex" &&
+      legacy &&
+      before === profile(legacy, origin, "legacy")
+    )
+  ) {
     return conflict();
   }
   replace(file, before, undo ? undefined : expected);
@@ -353,7 +379,11 @@ const edit = (
 // Retain the original helper paths so that a package or runtime upgrade
 // cannot strand a profile. Never execute paths read from this record.
 const Installation = Schema.fromJsonString(
-  Schema.Struct({ node: Schema.String, script: Schema.String })
+  Schema.Struct({
+    node: Schema.String,
+    script: Schema.String,
+    profileVersion: Schema.optionalKey(Schema.Literal(2)),
+  })
 );
 export const configure = (
   layout: Layout,
@@ -372,20 +402,29 @@ export const configure = (
   const id = createHash("sha256").update(target).digest("hex").slice(0, 16);
   const record = paths.join(folder, `${client}-${id}.json`);
   const before = previous(record);
+  const saved =
+    before === undefined || (client === "claude" && !undo)
+      ? undefined
+      : Schema.decodeUnknownSync(Installation)(before);
+  const original = saved
+    ? { ...layout, node: saved.node, script: saved.script }
+    : layout;
+  // Removing the search setting from a current profile is a user edit.
+  const legacy = saved?.profileVersion === undefined ? original : undefined;
   if (undo) {
-    const original =
-      before === undefined
-        ? layout
-        : { ...layout, ...Schema.decodeUnknownSync(Installation)(before) };
-    const result = edit(original, client, origin, true);
+    const result = edit(original, client, origin, true, legacy);
     replace(record, before, undefined);
     return result;
   }
-  const result = edit(layout, client, origin, false);
+  const result = edit(layout, client, origin, false, legacy);
   replace(
     record,
     before,
-    JSON.stringify({ node: layout.node, script: layout.script })
+    JSON.stringify({
+      node: layout.node,
+      script: layout.script,
+      ...(client !== "claude" && { profileVersion: 2 }),
+    })
   );
   return result;
 };
