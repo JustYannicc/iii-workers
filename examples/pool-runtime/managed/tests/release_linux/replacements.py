@@ -173,6 +173,26 @@ def replacement(child, reader, cluster, root, task, project, container, token, o
     return sibling, successor, active["pools"]["Id"], token + 1
 
 
+def first_watch(root, task, ident):
+    # A new Watch can start just after the minute's :15 tick. The old
+    # file was cleared before launch. Wait only for the first publication.
+    ready = (task / "ready").stat().st_mtime_ns
+    remaining = 75 - (time.time_ns() - ready) / 1e9
+    deadline = time.monotonic() + remaining
+    source = root / "watch-health/watch.json"
+    while not source.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Missing first replacement Watch reading")
+        time.sleep(0.25)
+    elapsed = (source.stat().st_mtime_ns - ready) // 1_000_000
+    print("First replacement Watch publication ms relative to readiness", elapsed)
+    assert elapsed <= 75_000
+    # Require the original reader to see it. Never retry a failed mount
+    # or a malformed reading. Capacity is checked after the regular sample.
+    value = json.loads(run("docker", "exec", ident, "cat", "/health/watch.json", timeout=10))
+    assert type(value["checkedAt"]) is int and value["checkedAt"] <= time.time_ns() // 1_000_000
+
+
 def exercise(child, reader, cluster, root, project, container, token):
     """Keep the original independent readers running during both replacements."""
     readers = observe.processes(project + "-observers")
@@ -181,13 +201,15 @@ def exercise(child, reader, cluster, root, project, container, token):
     for ordinal, code in enumerate((81, 82)):
         previous = task
         before_hold = held(cluster)
-        task, project, container, token = replacement(
-            child, reader, cluster, root, previous, project, container, token, ordinal, code)
+        with reader.continuous(code):
+            task, project, container, token = replacement(
+                child, reader, cluster, root, previous, project, container, token, ordinal, code)
         # Wait for a scheduled inventory probe and a later regular minute.
         # The held account must still be absent from the healthy set.
         since = time.time_ns() // 1_000_000
         sweep = (since - 35_000) // 60_000 * 60_000 + 95_000
         deadline = time.monotonic() + 150
+        first_watch(root, task, readers["watch-observer"]["Id"])
         while time.monotonic() < deadline:
             capture = sampling.capture(sampling.status(reader.release, task), since=sweep + 21_000)
             if capture is not None and capture[0] >= sweep + 21_000:
@@ -198,6 +220,7 @@ def exercise(child, reader, cluster, root, project, container, token):
             raise TimeoutError("No regular capture after automatic replacement")
         for name, leaf in (("pools", "audit"), ("pools", "usage"), ("watch", "watch")):
             ident = readers[name + "-observer"]["Id"]
+            print("Checking replacement reader", leaf, "generation", token)
             # Watch evaluates separately from the sampler. Give it a full
             # tick to observe the new capture, then require a healthy report.
             until = time.monotonic() + 105
