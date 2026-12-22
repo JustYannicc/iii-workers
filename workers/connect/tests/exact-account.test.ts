@@ -787,6 +787,30 @@ const renewedWhileTaken = async (down: boolean) => {
   return exit.value;
 };
 
+test("an exact account's own record is marked when its sign-in has ended", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* ended() {
+      const ids = yield* two;
+      provider.expireAccessToken();
+      provider.revoked = true;
+      const error = yield* Effect.flip(get(exactly(ids.other)));
+      const own = yield* findAccount(SERVICE, "other");
+      const main = yield* findAccount(SERVICE, "main");
+      return { error, main, own };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { error, main, own } = exit.value;
+  assert.ok(error instanceof ExactAccountRefused, String(error));
+  assert.equal(own.status, "needs_sign_in");
+  assert.equal(main.status, "connected");
+});
+
+test("nobody may observe an exact read, whose answer is what the account may see", () => {
+  assert.equal(requestExact.observable, false);
+});
+
 test("a renewal writes nothing on the record of an account that took the name", async () => {
   const renewed = await renewedWhileTaken(false);
   assert.deepEqual(renewed.holder, { ...renewed.main, account: "other" });
@@ -909,7 +933,11 @@ test("the kit passes every field of an exact read on", async () => {
 
 test("connect's stand-in refuses what connect refuses of an exact account", async () => {
   const { account_id } = exactly("33333333-3333-4333-8333-333333333333");
-  const ask = async (service: Service, reply: Answer | SignInRequired) => {
+  const ask = async (
+    service: Service,
+    reply: Answer | SignInRequired,
+    path = "/api/me"
+  ) => {
     const { run, sent } = withConnect(Layer.empty, reply, {
       account: { account: "named", account_id },
       service,
@@ -917,8 +945,8 @@ test("connect's stand-in refuses what connect refuses of an exact account", asyn
     const answered = await run(
       call(requestExact, {
         account: exactly(account_id),
-        path: "/api/me",
-        service: SERVICE,
+        path,
+        service: service.id,
       })
     );
     assert.ok(
@@ -937,6 +965,44 @@ test("connect's stand-in refuses what connect refuses of an exact account", asyn
     fine
   );
   assert.deepEqual(key.sent, []);
+  const { identity: _identity, ...rest } = provider.service;
+  const { base_url: base } = provider.service.api;
+  // Only its address is written per region; the host is right, so nothing else refuses it.
+  const portal = await ask(
+    {
+      ...rest,
+      api: { base_url: `${base}/{region}` },
+      auth: { scopes: ["sso:account:access"], type: "aws_identity_center" },
+      site: {
+        example: "example.awsapps.com",
+        kind: "host",
+        name: "AWS access portal URL",
+        region: "Identity Center region",
+      },
+    },
+    fine
+  );
+  assert.deepEqual(portal.sent, []);
+  const captured = await ask(
+    {
+      ...provider.service,
+      api: {
+        ...provider.service.api,
+        captures: [{ field: "token", input: "minted", path: "/api/mint" }],
+        inputs: [
+          {
+            fills: [{ path: "/api/body", pointers: ["/minted"] }],
+            kind: "text",
+            label: "A minted token",
+            name: "minted",
+          },
+        ],
+      },
+    },
+    fine,
+    "/api/mint"
+  );
+  assert.deepEqual(captured.sent, []);
   const { run } = await ask(
     provider.service,
     new SignInRequired({

@@ -9,15 +9,29 @@ import { call, CallFailed, CurrentInvocation, serve } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { engineClientsList } from "../src/contracts.ts";
+import { services, storedAccount } from "../src/accounts.ts";
 import {
-  engineBearerName,
+  engineClientsCreate,
+  engineClientsList,
+  ExactAccountRefused,
+} from "../src/contracts.ts";
+import type { ClientLimit } from "../src/contracts.ts";
+import {
   engineClientsCreateLive,
   engineClientsListLive,
   engineClientsRevokeLive,
 } from "../src/engine-clients.ts";
 import { mcpClientsListLive } from "../src/mcp-clients.ts";
-import { makeWorld, open } from "./harness.ts";
+import { engineBearerName } from "../src/secret-names.ts";
+import { connect, makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const LIMIT = {
+  account: "3f2b8c1d-5a6e-4f70-8b9c-0d1e2f3a4b5c",
+  host: "gitlab.example.com",
+  repositories: ["group/project"],
+  service: "gitlab",
+};
 
 const asWorker =
   (worker: string) =>
@@ -43,10 +57,7 @@ interface Stored {
   readonly functions?: readonly string[];
   readonly id: string;
   readonly label: string;
-  readonly scope?: readonly {
-    readonly account: string;
-    readonly service: string;
-  }[];
+  readonly scope?: readonly unknown[];
 }
 
 const keep = (scope: string, key: string, value: Stored) =>
@@ -102,7 +113,7 @@ test("a client's bearer goes to the secret store, and client-auth alone reads it
   assert.deepEqual(mcp.clients, []);
 });
 
-test("leaves out records that are not the engine's, broken, scoped without support, or share a digest", async () => {
+test("leaves out records that are not the engine's, broken, limited without support, or share a digest", async () => {
   const { run } = world();
   const good = digestOf("a".repeat(64));
   const shared = digestOf("b".repeat(64));
@@ -142,8 +153,25 @@ test("leaves out records that are not the engine's, broken, scoped without suppo
         digest: digestOf("f".repeat(64)),
         id: "scoped",
         label: "Scoped",
-        scope: [{ account: "a", service: "github" }],
+        scope: [LIMIT],
       });
+      // Limits nobody could enforce: no host, none left, or two for one account.
+      for (const [id, limits] of [
+        ["no-host", [{ account: LIMIT.account, service: "gitlab" }]],
+        ["no-limits-left", []],
+        ["twice", [LIMIT, { ...LIMIT, repositories: ["group/other"] }]],
+        ["pattern-path", [{ ...LIMIT, repositories: ["group/*"] }]],
+        ["group", [{ ...LIMIT, repositories: ["group"] }]],
+        ["option", [{ ...LIMIT, repositories: ["-group/project"] }]],
+      ] as const) {
+        yield* keep(scope, id, {
+          ...base,
+          digest: digestOf(id),
+          id,
+          label: id,
+          scope: limits,
+        });
+      }
       yield* keep(scope, "twin-1", {
         ...base,
         digest: shared,
@@ -173,7 +201,7 @@ test("leaves out records that are not the engine's, broken, scoped without suppo
         .handler({ supports_functions: true })
         .pipe(asWorker("client-auth"));
       const scoping = yield* engineClientsListLive
-        .handler({ supports_functions: true, supports_scope: true })
+        .handler({ supports_functions: true, supports_limits: true })
         .pipe(asWorker("client-auth"));
       return { plain, scoping };
     })
@@ -188,6 +216,84 @@ test("leaves out records that are not the engine's, broken, scoped without suppo
     "good",
     "scoped",
   ]);
+  assert.deepEqual(scoping.clients.find(({ id }) => id === "scoped")?.limits, [
+    LIMIT,
+  ]);
+});
+
+const viewerWith = (limits: readonly (typeof ClientLimit.Type)[]) =>
+  engineClientsCreateLive.handler({
+    functions: ["forge-reads::gitlab::mr::list"],
+    label: "Viewer",
+    limits,
+  });
+
+test("a client's limits are kept as given once each names an account connect has on its host", async () => {
+  const provider = await startProvider();
+  const service = provider.service.id;
+  const { host } = new URL(provider.service.api.base_url);
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* limited() {
+      yield* connect(provider, "main");
+      yield* services.set("keyed", {
+        ...provider.service,
+        auth: { in: "header", name: "x-api-key", type: "api_key" },
+        id: "keyed",
+      });
+      const kept = Option.getOrThrow(
+        yield* storedAccount({ account: "main", service })
+      );
+      const limit = {
+        account: kept.account_id ?? "",
+        host,
+        repositories: ["Group/Sub/project.name"],
+        service,
+      };
+      const refusals = yield* Effect.forEach(
+        [
+          [{ ...limit, account: LIMIT.account }],
+          [{ ...limit, host: "gitlab.example.com" }],
+          [{ ...limit, service: "nobody" }],
+          [{ ...limit, service: "keyed" }],
+          [limit, { ...limit, repositories: ["Group/other"] }],
+          [limit, { ...limit, account: LIMIT.account }],
+        ],
+        (limits) => Effect.flip(viewerWith(limits))
+      );
+      const bearerMade = made.secrets.has(engineBearerName("viewer"));
+      const created = yield* viewerWith([limit]);
+      const listed = yield* engineClientsListLive
+        .handler({ supports_functions: true, supports_limits: true })
+        .pipe(asWorker("client-auth"));
+      const stored = yield* call(stateGet, {
+        key: created.id,
+        scope: "connect.engine-clients",
+      });
+      return { bearerMade, created, limit, listed, refusals, stored };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { bearerMade, created, limit, listed, refusals, stored } = exit.value;
+  for (const [at, refused] of refusals.entries()) {
+    assert.ok(refused instanceof ExactAccountRefused, String(at));
+    assert.deepEqual(Object.keys(refused), ["_tag"], String(at));
+  }
+  assert.equal(bearerMade, false, "a bearer was made for a refused client");
+  assert.deepEqual(
+    listed.clients.map(({ id, limits }) => ({ id, limits })),
+    [{ id: created.id, limits: [limit] }]
+  );
+  // Under this name a connect from before the limits leaves the client out, not its limits.
+  const { scope } = Schema.decodeUnknownSync(
+    Schema.Struct({ scope: Schema.Unknown })
+  )(stored);
+  assert.deepEqual(scope, [limit]);
+});
+
+test("nobody may observe what a client is limited to", () => {
+  assert.equal(engineClientsCreate.observable, false);
+  assert.equal(engineClientsList.observable, false);
 });
 
 test("a client taken back is gone at once, and the MCP door's clients keep reading as before", async () => {

@@ -2,6 +2,10 @@
 // connection carries. Pure: no engine, no clock.
 import { createHash, timingSafeEqual } from "node:crypto";
 
+import type { ClientLimit } from "connect/contracts";
+
+import type { LimitKind } from "./contracts.ts";
+
 /** A client's id, as connect makes them: lower case, digits and dashes. */
 const CLIENT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const DIGEST = /^[0-9a-f]{64}$/u;
@@ -18,20 +22,33 @@ const GENERATION_HEX = 12;
 const PINNED =
   /^rbac-proxy:c\.(?<id>[a-z0-9][a-z0-9-]{0,63})\.(?<generation>[0-9a-f]{12})::/u;
 
+export type Limit = typeof ClientLimit.Type;
+
 export interface Listed {
   readonly digest: string;
   readonly functions: readonly string[];
   readonly id: string;
-  readonly scope?: readonly unknown[] | undefined;
+  readonly limits?: readonly Limit[] | undefined;
 }
 
-export type Refusal = "malformed" | "duplicate" | "above_ceiling" | "scoped";
+/**
+ * Why a record is refused. `limits_missing`: a function enforces limits and the record has none, or
+ * none that name a repository where it needs one. `limits_ignored`: the record has limits and a
+ * function does not enforce them.
+ */
+export type Refusal =
+  | "malformed"
+  | "duplicate"
+  | "above_ceiling"
+  | "limits_missing"
+  | "limits_ignored";
 
 export interface Client {
   readonly digest: Buffer;
   readonly functions: readonly string[];
   readonly generation: string;
   readonly id: string;
+  readonly limits: readonly Limit[];
 }
 
 export interface Sorted {
@@ -42,6 +59,10 @@ export interface Sorted {
   }[];
 }
 
+/** The account a limit is for, as one text: a record names each once. */
+const accountOf = ({ account, host, service }: Limit) =>
+  [service, host, account].join(" ");
+
 const wellFormed = (record: Listed) =>
   CLIENT_ID.test(record.id) &&
   DIGEST.test(record.digest) &&
@@ -50,7 +71,10 @@ const wellFormed = (record: Listed) =>
   new Set(record.functions).size === record.functions.length &&
   record.functions.every(
     (id) => id.length <= MAX_FUNCTION_ID && FUNCTION_ID.test(id)
-  );
+  ) &&
+  (record.limits === undefined ||
+    (record.limits.length > 0 &&
+      new Set(record.limits.map(accountOf)).size === record.limits.length));
 
 /** A digest's generation: a one-way tag of the key, so a new key under the same id is told apart. */
 export const generationOf = (digest: string) =>
@@ -68,13 +92,52 @@ const counted = (values: readonly string[]) => {
 };
 
 /**
+ * Why a record's functions cannot be given with its limits, or undefined when they can. Every
+ * function has to enforce what the record has: one that does not would answer past it.
+ */
+const functionsRefused = (
+  record: Listed,
+  grantable: (id: string) => LimitKind | "none" | undefined
+): Refusal | undefined => {
+  const applied = record.functions.map(grantable);
+  if (applied.includes(undefined)) {
+    return "above_ceiling";
+  }
+  if (record.limits === undefined) {
+    return applied.every((applies) => applies === "none")
+      ? undefined
+      : "limits_missing";
+  }
+  if (applied.includes("none")) {
+    return "limits_ignored";
+  }
+  return applied.includes("repository") &&
+    record.limits.some((limit) => limit.repositories === undefined)
+    ? "limits_missing"
+    : undefined;
+};
+
+/**
+ * What a function that applies limits this way is told of them. One that reads no repository is
+ * told of none.
+ */
+export const limitsFor = (client: Client, applies: LimitKind) =>
+  applies === "repository"
+    ? client.limits
+    : client.limits.map(({ account, host, service }) => ({
+        account,
+        host,
+        service,
+      }));
+
+/**
  * Splits connect's answer into the clients that may sign in and the ones refused, with why. A
  * record is never narrowed: one that asks for anything above the ceiling is refused whole. Two
  * records sharing an id or a digest are both refused.
  */
 export const sort = (
   records: readonly Listed[],
-  grantable: (id: string) => boolean
+  grantable: (id: string) => LimitKind | "none" | undefined
 ): Sorted => {
   const ids = counted(records.map((record) => record.id));
   const digests = counted(records.map((record) => record.digest));
@@ -89,17 +152,19 @@ export const sort = (
       (digests.get(record.digest) ?? 0) > 1
     ) {
       refused.push({ client, reason: "duplicate" });
-    } else if (record.scope !== undefined) {
-      refused.push({ client, reason: "scoped" });
-    } else if (record.functions.every(grantable)) {
-      admitted.push({
-        digest: Buffer.from(record.digest, "hex"),
-        functions: record.functions,
-        generation: generationOf(record.digest),
-        id: record.id,
-      });
     } else {
-      refused.push({ client, reason: "above_ceiling" });
+      const reason = functionsRefused(record, grantable);
+      if (reason === undefined) {
+        admitted.push({
+          digest: Buffer.from(record.digest, "hex"),
+          functions: record.functions,
+          generation: generationOf(record.digest),
+          id: record.id,
+          limits: record.limits ?? [],
+        });
+      } else {
+        refused.push({ client, reason });
+      }
     }
   }
   return { admitted, refused };

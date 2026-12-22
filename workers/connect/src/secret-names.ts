@@ -1,7 +1,9 @@
 // Names connect gives secrets it keeps for a key a person gave on the page: the name the page used
-// to save under, and the one connect keeps a pasted key under. Every other name connect makes lives
-// beside what makes it (client-secrets.ts, kept-client-secrets.ts, input-names.ts, mcp-clients.ts,
-// token-store.ts); declared-names.ts reserves them all, by calling these.
+// to save under, and the one connect keeps a pasted key under. An engine client's bearer is named
+// here too: engine-clients.ts loads what sends requests, which loads declared-names.ts. Every other
+// name connect makes lives beside what makes it (client-secrets.ts, kept-client-secrets.ts,
+// input-names.ts, mcp-clients.ts, token-store.ts); declared-names.ts reserves them all, by calling
+// these.
 
 /**
  * The beginning of a secret made for an import (importer.ts): only one is read as a refresh token,
@@ -21,6 +23,10 @@ export const savedKeyName = (service: string) =>
 /** The name the page used to save under, when a run of dashes became a single underscore. */
 export const formerSavedKeyName = (service: string) =>
   `${service.toUpperCase().replaceAll(/[^A-Z0-9]+/gu, "_")}_MAIN_KEY`;
+
+/** Where the bearer of a client of the engine's signed-in listener is kept in the secret store. */
+export const engineBearerName = (id: string) =>
+  `ENGINE_CLIENT_${id.toUpperCase().replaceAll("-", "_")}_TOKEN`;
 
 /** A key kept for the page: named for the suite and nothing the person is shown. */
 export const keptKeyName = (suite: string) =>

@@ -4,23 +4,27 @@
 // straight into the secret store and keeps only its digest; client-auth alone reads the digests.
 import { createHash, randomBytes } from "node:crypto";
 
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Result, Schema } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { stateGet, stateList } from "iii-effect/state";
 
-import { now } from "./accounts.ts";
+import { now, services } from "./accounts.ts";
 import {
   engineClientsCreate,
   engineClientsList,
   engineClientsRevoke,
+  ExactAccountRefused,
   KeptEngineClient,
   KeptMcpClient,
   NotOwnerOf,
 } from "./contracts.ts";
+import type { ClientLimit } from "./contracts.ts";
+import { heldTo } from "./exact-account.ts";
 import { unavailable as serviceUnavailable } from "./failures.ts";
 import { DOOR_SCOPES } from "./mcp-clients.ts";
 import { collection } from "./records.ts";
 import { say } from "./said.ts";
+import { engineBearerName } from "./secret-names.ts";
 import { TokenStore } from "./token-store.ts";
 
 /** The worker that checks bearers on the signed-in listener, and the only one answered. */
@@ -45,17 +49,21 @@ const decodeDigest = Schema.decodeUnknownOption(
   Schema.Struct({ digest: Schema.String })
 );
 
-/** Where a client's bearer is kept in the secret store. */
-export const engineBearerName = (id: string) =>
-  `ENGINE_CLIENT_${id.toUpperCase().replaceAll("-", "_")}_TOKEN`;
-
 const FUNCTION_ID = /^[a-z0-9][a-z0-9_-]*(?:::[a-z0-9][a-z0-9_-]*)+$/u;
 const DIGEST = /^[0-9a-f]{64}$/u;
 const MOST_FUNCTIONS = 256;
 const LONGEST_FUNCTION = 128;
 
 type Kept = typeof KeptEngineClient.Type;
-type LeftOut = "broken" | "shared_digest" | "not_engine" | "scoped";
+type LeftOut = "broken" | "shared_digest" | "not_engine" | "limited";
+
+/** Whether two limits are for one account on one host, which could then say different things. */
+const repeats = (limits: readonly (typeof ClientLimit.Type)[]) =>
+  new Set(
+    limits.map(({ account, host, service }) =>
+      [service, host, account].join(" ")
+    )
+  ).size !== limits.length;
 
 const broken = (client: Kept) =>
   !DIGEST.test(client.digest) ||
@@ -65,13 +73,14 @@ const broken = (client: Kept) =>
   !client.functions.every(
     (id) => id.length <= LONGEST_FUNCTION && FUNCTION_ID.test(id)
   ) ||
-  new Set(client.doors).size !== client.doors.length;
+  new Set(client.doors).size !== client.doors.length ||
+  repeats(client.scope ?? []);
 
 /** Why a kept record is not answered, or undefined when it is. */
 const leftOut = (
   client: Kept,
   shared: ReadonlySet<string>,
-  scopes: boolean
+  limited: boolean
 ): LeftOut | undefined => {
   if (broken(client)) {
     return "broken";
@@ -82,8 +91,8 @@ const leftOut = (
   if (!client.doors.includes("engine")) {
     return "not_engine";
   }
-  if (client.scope !== undefined && !scopes) {
-    return "scoped";
+  if (client.scope !== undefined && !limited) {
+    return "limited";
   }
   return undefined;
 };
@@ -140,13 +149,13 @@ export const engineClientsListLive = implement(engineClientsList, (input) =>
         Option.toArray(decodeDigest(value)).map(({ digest }) => digest)
       )
     );
-    const scopes = input.supports_scope === true;
+    const limited = input.supports_limits === true;
     const reasons: Record<string, number> = {};
     const answered = engineValues.flatMap((value) => {
       const decoded = decodeKept(value);
       const why = Option.isNone(decoded)
         ? "broken"
-        : leftOut(decoded.value, shared, scopes);
+        : leftOut(decoded.value, shared, limited);
       if (why !== undefined || Option.isNone(decoded)) {
         const reason = why ?? "broken";
         reasons[reason] = (reasons[reason] ?? 0) + 1;
@@ -164,7 +173,7 @@ export const engineClientsListLive = implement(engineClientsList, (input) =>
               digest: client.digest,
               functions: client.functions,
               id: client.id,
-              scope: client.scope,
+              limits: client.scope,
             },
       ];
     });
@@ -178,9 +187,37 @@ export const engineClientsListLive = implement(engineClientsList, (input) =>
   })
 );
 
+/**
+ * Why a limit cannot be kept, as one word, or undefined when it can: it names an account connect
+ * has, of a service whose requests it can hold to one account, on the host that account is on.
+ */
+const whyNotKept = Effect.fnUntraced(function* whyNotKept(
+  limit: typeof ClientLimit.Type
+) {
+  const known = yield* services.get(limit.service);
+  if (Option.isNone(known)) {
+    return "service";
+  }
+  const held = yield* heldTo(known.value, "", {
+    account_id: limit.account,
+    host: limit.host,
+  });
+  return Result.isFailure(held) ? held.failure : undefined;
+});
+
 export const engineClientsCreateLive = implement(engineClientsCreate, (input) =>
   Effect.gen(function* createEngineClient() {
     const log = yield* EvlogLogger;
+    // Before any bearer is made: a limit nothing can match would only surface as refused calls.
+    const limits = input.limits ?? [];
+    let why: string | undefined = repeats(limits) ? "repeated" : undefined;
+    for (const limit of limits) {
+      why ??= yield* whyNotKept(limit);
+    }
+    if (why !== undefined) {
+      log.set({ connect: { refused: why } });
+      return yield* new ExactAccountRefused();
+    }
     const store = yield* TokenStore;
     const kept = yield* clients.list;
     const door = yield* doorClients.list;
@@ -205,6 +242,7 @@ export const engineClientsCreateLive = implement(engineClientsCreate, (input) =>
       id,
       label: input.label,
       made: at,
+      ...(input.limits !== undefined && { scope: input.limits }),
     });
     if (!made) {
       // Another client took the id meanwhile: its bearer is not this one, so this one goes.

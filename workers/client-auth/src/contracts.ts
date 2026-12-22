@@ -3,6 +3,7 @@
 // signed-in client reads its own grant with `client-auth::self`; a worker that serves clients asks
 // `client-auth::check` at each call whether the calling client may still call that function.
 // Callers import this file (`import { check } from "client-auth/contracts"`).
+import { ClientLimit } from "connect/contracts";
 import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
@@ -17,6 +18,13 @@ export class NotAllowed extends Schema.TaggedError<NotAllowed>()(
 ) {}
 
 const FunctionIds = Schema.Array(Schema.String);
+
+/**
+ * What a function compares its target with before it answers a client: the account, or the
+ * account and the repository.
+ */
+export const Applies = Schema.Literals(["account", "repository"]);
+export type LimitKind = typeof Applies.Type;
 
 export const authenticate = defineFunction({
   description:
@@ -74,10 +82,16 @@ export const self = defineFunction({
 
 export const check = defineFunction({
   description:
-    "Whether the connection a call came from is a client that may call that function now: read fresh at each call, so a client removed or narrowed is refused at once. Fails with NotAllowed otherwise, and with CallFailed when connect or the engine cannot answer: refuse the call on both.",
+    "Whether the connection a call came from is a client that may call that function now, and the client's limits when the function enforces them: read fresh at each call, so a client removed or narrowed is refused at once. Fails with NotAllowed otherwise, and with CallFailed when connect or the engine cannot answer: refuse the call on both.",
   error: Schema.Union([NotAllowed, CallFailed]),
   id: "client-auth::check",
   input: Schema.Struct({
+    applies: Schema.optionalKey(
+      Applies.annotate({
+        description:
+          "What the function compares its target with before it answers: the account, or the account and the repository. Refused unless the deployment lists the function so; left out by one that enforces no limits, and refused if it is listed as one that does.",
+      })
+    ),
     function_id: Schema.String.annotate({
       description: "The function the client called.",
     }),
@@ -87,12 +101,31 @@ export const check = defineFunction({
     }),
   }),
   internal: true,
+  // The answer says what the client may read.
+  observable: false,
   output: Schema.Struct({
     client: Schema.String.annotate({
       description:
         "The client's id, the same across its connections and new keys.",
     }),
+    limits: Schema.optionalKey(
+      Schema.Array(ClientLimit).check(Schema.isMinLength(1)).annotate({
+        description:
+          "There when `applies` was given, never empty: an answer without it is a client-auth that knows no limits, so refuse the call. The target must match one entry whole: service, host, account and, for a repository, its exact path. Without a match, refuse the call.",
+      })
+    ),
   }),
+  readOnly: true,
+});
+
+export const refuseObserver = defineFunction({
+  description:
+    "rbac-proxy's hook for a client that asks to observe a function: always refuses, since it would see what other callers send and get.",
+  error: NotAllowed,
+  id: "client-auth::refuse-observer",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({}),
   readOnly: true,
 });
 
@@ -115,7 +148,8 @@ export const status = defineFunction({
           "malformed",
           "duplicate",
           "above_ceiling",
-          "scoped",
+          "limits_missing",
+          "limits_ignored",
         ]),
       })
     ),

@@ -16,11 +16,11 @@
 // sign-ins, a suite's client secret and the ones it keeps, keys the page saved or connect kept,
 // inputs, the bearers of MCP and engine clients, imports): a declared name overlapping any of them is refused.
 import { clientSecretName } from "./client-secrets.ts";
-import { engineBearerName } from "./engine-clients.ts";
 import { inputSecret } from "./input-names.ts";
 import { keptName } from "./kept-client-secrets.ts";
 import { bearerName } from "./mcp-clients.ts";
 import {
+  engineBearerName,
   formerSavedKeyName,
   IMPORT_PREFIX,
   keptKeyName,

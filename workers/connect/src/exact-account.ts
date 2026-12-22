@@ -1,7 +1,7 @@
 // One account and one host, for a caller that has already decided on both: found by the account's
 // own id, sent to the host it named or not at all, and never redirected. A name is never used to
 // find it, so a rename, or another account that takes the name, cannot change where a request goes.
-import { Effect, Option } from "effect";
+import { Effect, Option, Result } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { findAccountById, suiteOf } from "./accounts.ts";
@@ -13,7 +13,7 @@ import {
   requestExact,
   signsIn,
 } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import type { ExactAccount, Service } from "./contracts.ts";
 import { requestRefused } from "./failures.ts";
 import { observeAnswer } from "./limits.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -41,6 +41,29 @@ export const holds = (service: Service, path: string) =>
   !(service.api.captures ?? []).some((capture) => capture.path === path);
 
 /**
+ * The account with this id and the service at its own address, when connect can hold a request to
+ * both and that address is on this host; otherwise why not, as one word.
+ */
+export const heldTo = Effect.fnUntraced(function* heldTo(
+  found: Service,
+  path: string,
+  account: Pick<ExactAccount, "account_id" | "host">
+) {
+  if (!holds(found, path)) {
+    return Result.fail("not_exact");
+  }
+  const kept = yield* findAccountById(suiteOf(found), account.account_id);
+  if (Option.isNone(kept)) {
+    return Result.fail("account");
+  }
+  const record = kept.value;
+  const service = atSite(found, record.site, record.region);
+  return new URL(service.api.base_url).host === account.host
+    ? Result.succeed({ record, service })
+    : Result.fail("host");
+});
+
+/**
  * The account is read by its id here, and again with its sign-in before each try, a renewed one's
  * included (credentials.ts). The wide event has the service, the path's template and one word for a
  * refusal, never the account, the host or a value.
@@ -59,19 +82,11 @@ export const requestExactLive = implement(requestExact, (input) =>
     if (wrong !== undefined) {
       return yield* requestRefused(wrong);
     }
-    if (!holds(found, input.path)) {
-      return yield* refuse("not_exact");
+    const held = yield* heldTo(found, input.path, account);
+    if (Result.isFailure(held)) {
+      return yield* refuse(held.failure);
     }
-    const { account_id: accountId, host } = account;
-    const kept = yield* findAccountById(suiteOf(found), accountId);
-    if (Option.isNone(kept)) {
-      return yield* refuse("account");
-    }
-    const record = kept.value;
-    const service = atSite(found, record.site, record.region);
-    if (new URL(service.api.base_url).host !== host) {
-      return yield* refuse("host");
-    }
+    const { record, service } = held.success;
     const response = yield* sendAs(
       service,
       record,

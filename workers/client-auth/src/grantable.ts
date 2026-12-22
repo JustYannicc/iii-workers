@@ -4,7 +4,11 @@
 import defaultDeny from "agent-guard/default-deny.json" with { type: "json" };
 import { matchesGlob } from "agent-guard/globs";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+
+import { Applies } from "./contracts.ts";
+import type { LimitKind } from "./contracts.ts";
 
 /**
  * What no agent may call by default, no client may be given either: `pnpm check:worker` keeps every
@@ -64,25 +68,47 @@ export const FORBIDDEN = [
   "engine::log::warn",
 ] as const;
 
-const FunctionIds = Schema.fromJsonString(Schema.Array(Schema.String));
+/** What each function a client may be given does with a client's limits. */
+export type Grantable = ReadonlyMap<string, LimitKind | "none">;
+
+const Entries = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Union([
+      Schema.String,
+      Schema.Struct({ id: Schema.String, limits: Applies }),
+    ])
+  )
+);
 
 /**
- * The grantable set from the file's text: a JSON array of exact function ids. Anything else, an
- * id the floor holds back among them, is refused whole, so a bad file grants nothing.
+ * What may be granted, from the file's text: a JSON array of exact function ids, one that enforces
+ * a client's limits as `{ id, limits }`. Anything else is refused whole, so a bad file grants
+ * nothing: an id the floor holds back, or one named twice, whose two entries could disagree.
  */
-export const parseGrantable = (text: string): ReadonlySet<string> => {
+export const parseGrantable = (text: string): Grantable => {
   // Its own failure is dropped: it quotes the text, which may be another file named by mistake.
-  const parsed = Schema.decodeUnknownOption(FunctionIds)(text);
+  const parsed = Schema.decodeUnknownOption(Entries, {
+    onExcessProperty: "error",
+  })(text);
   if (Option.isNone(parsed)) {
     throw new Error("the grantable list is not a JSON array of function ids");
   }
-  const held = parsed.value.filter(neverGrantable);
+  const entries = parsed.value.map((entry) =>
+    Predicate.isString(entry)
+      ? ([entry, "none"] as const)
+      : ([entry.id, entry.limits] as const)
+  );
+  const held = entries.filter(([id]) => neverGrantable(id));
   if (held.length > 0) {
     throw new Error(
       `the grantable list names ${held.length} function(s) no client may be given`
     );
   }
-  return new Set(parsed.value);
+  const grantable = new Map(entries);
+  if (grantable.size !== entries.length) {
+    throw new Error("the grantable list names a function twice");
+  }
+  return grantable;
 };
 
 /** The grantable list could not be used; why, in words that name no value from the file. */
