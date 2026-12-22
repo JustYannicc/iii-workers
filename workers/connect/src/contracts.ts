@@ -1888,6 +1888,12 @@ export const listServices = defineFunction({
                   "Its copy is kept only once the person allows it for one account, on the Allow page. Where the copy has one name (one_copy), choosing another account takes it away at once, and each choice needs a new Allow. Copies kept per account stay.",
               })
             ),
+            not_allowed_accounts: Schema.optionalKey(
+              Schema.Array(AccountLabel).annotate({
+                description:
+                  "With on_allow: the accounts it is for that have no Allow now, whatever else they wait for. Nothing of theirs is copied. One whose Allow could not be checked is in review_unknown_accounts instead.",
+              })
+            ),
             copy_account: Schema.optionalKey(
               AccountLabel.annotate({
                 description:

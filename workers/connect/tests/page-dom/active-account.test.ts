@@ -275,7 +275,7 @@ test("Make active says first which service the server loses, and switches only a
   assert.ok(dialog instanceof HTMLElement);
   assert.match(
     dialog.textContent ?? "",
-    /This server can't use Notes any more until you paste this account's key again to turn it on\./u
+    /Notes stops working on this server at once\. To use Notes with this account, paste its key again\./u
   );
   assert.deepEqual(choices(), []);
   const yes = dialog.querySelector("button");

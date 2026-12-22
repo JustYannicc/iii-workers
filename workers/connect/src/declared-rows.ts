@@ -207,6 +207,7 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
     const again: string[] = [];
     const review: string[] = [];
     const unchecked: string[] = [];
+    const notAllowed: string[] = [];
     for (const record of yield* accountsFor(service, handover)) {
       const key = deliveryKey(service.id, record.account, perAccount);
       const name = nameFor(handover, record.account);
@@ -215,6 +216,9 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
           Effect.succeed("unavailable" as const)
         )
       );
+      if (handover.onAllow === true && permission === undefined) {
+        notAllowed.push(record.account);
+      }
       if (permission === "unavailable") {
         unchecked.push(record.account);
       } else if (permission !== undefined) {
@@ -227,7 +231,7 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
         review.push(record.account);
       }
     }
-    return { again, review, unchecked, waiting };
+    return { again, notAllowed, review, unchecked, waiting };
   }
 );
 
@@ -254,10 +258,10 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const { blocked, unknown, unreadable } = perAccount
       ? { blocked: false, unknown: false, unreadable: false }
       : yield* oneName(service.id, handover.secret);
-    const { again, review, unchecked, waiting } =
+    const { again, notAllowed, review, unchecked, waiting } =
       kind === "key"
         ? yield* accountStates(service, handover, blocked)
-        : { again: [], review: [], unchecked: [], waiting: [] };
+        : { again: [], notAllowed: [], review: [], unchecked: [], waiting: [] };
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
     const row: DeclaredShown = { kind, owner, readers, ...logo };
@@ -274,6 +278,9 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     }
     if (handover.onAllow === true) {
       row.on_allow = true;
+      if (notAllowed.length > 0) {
+        row.not_allowed_accounts = notAllowed;
+      }
     }
     Object.assign(row, oneNameShown({ blocked, unknown, unreadable }));
     if (waiting.length > 0) {

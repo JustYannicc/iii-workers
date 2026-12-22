@@ -1,6 +1,7 @@
 // What the page says before an account is made active, against what happens: every pair of copies a
 // sign-in or a key can keep, whatever the chosen account has on or waits for, through the real
-// handlers, doing afterwards only what was said and what the account's row offers.
+// handlers. Afterwards it does what was said, in the order it was said, each step once, and only
+// where the account's row offers it.
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
@@ -32,8 +33,10 @@ const provider = await startProvider();
 const { operatorApp, signInOnPage, slack } = reviewFixture(provider);
 
 const KINDS = ["none", "store_as", "on_allow"] as const;
-type Kind = (typeof KINDS)[number];
-const TAKES = ["sign_in", "key"] as const;
+type Kind = (typeof KINDS)[number] | "own" | "unreadable";
+/** One sign-in whose services ask for the same scopes, one where each asks for its own, a key. */
+const TAKES = ["sign_in", "sign_in by scope", "key"] as const;
+type Takes = (typeof TAKES)[number];
 const WAITS = ["nothing", "first sign-in here", "reconnect"] as const;
 const suite = { id: "slack", name: "Slack" };
 const IDS = {
@@ -48,34 +51,40 @@ const ALL = [...NAMES, "Gamma"] as const;
 type Copied = (typeof NAMES)[number];
 /** What the chosen account may have on. */
 const ON: readonly (readonly Copied[])[] = [[], ["Alpha"], ["Beta"], NAMES];
-const SECRETS = {
-  Alpha: "ALPHA_COPY",
-  Beta: "BETA_COPY",
-  Gamma: "GAMMA_COPY",
-} as const;
 
-const serviceOf = (takes: (typeof TAKES)[number], name: Name) =>
-  takes === "sign_in"
-    ? { ...slack, id: IDS[name], name, suite }
-    : ({
-        api: { base_url: provider.service.api.base_url },
-        auth: { in: "header", name: "x-api-key", type: "api_key" },
-        connecting: { key_from: { url: "https://example.com/keys" } },
-        id: IDS[name],
-        name,
-        suite,
-      } satisfies Service);
-
-const entryOf = (description: Service, name: Name, kind: Kind) => ({
-  description,
-  owner: "slack",
-  ...(kind === "store_as" && {
-    store_as: { readers: ["slack"], secret: SECRETS[name] },
-  }),
-  ...(kind === "on_allow" && {
-    deliver_on_allow: { reader: "slack", secret: SECRETS[name] },
-  }),
+const oauthOf = (name: Name, scoped: boolean) => ({
+  ...slack,
+  auth: scoped
+    ? { ...slack.auth, scopes: [`${name.toLowerCase()}:read`] }
+    : slack.auth,
+  id: IDS[name],
+  name,
+  suite,
 });
+const keyOf = (name: Name): Service => ({
+  api: { base_url: provider.service.api.base_url },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  connecting: { key_from: { url: "https://example.com/keys" } },
+  id: IDS[name],
+  name,
+  suite,
+});
+
+const secretOf = (name: Name, kind: Kind) =>
+  `${name.toUpperCase()}${kind === "own" ? "_{ACCOUNT}" : ""}_COPY`;
+const entryOf = (description: Service, name: Name, kind: Kind) => {
+  const secret = secretOf(name, kind);
+  return {
+    description,
+    owner: "slack",
+    ...((kind === "store_as" || kind === "unreadable") && {
+      store_as: { readers: ["slack"], secret },
+    }),
+    ...((kind === "on_allow" || kind === "own") && {
+      deliver_on_allow: { reader: "slack", secret },
+    }),
+  };
+};
 
 const shown = Effect.gen(function* shown() {
   const { services } = yield* listServicesLive.handler({});
@@ -91,98 +100,146 @@ const accountIn = (row: SuiteRow, name: string): AccountRow => {
   return found;
 };
 
-/** The person's Allow of one service for one account. */
-const allows = (service: string, account: string) =>
-  Effect.gen(function* allowsOne() {
-    const page = yield* deliverPageLive.handler({
-      headers: { "tailscale-user-login": "op@example.com" },
-      query_params: { account, service },
-    });
-    const offer = /offer=(?<token>[\w-]{32})/u.exec(page.body)?.groups?.token;
-    assert.ok(offer !== undefined, page.body);
-    assert.equal((yield* answer(offer)).status_code, 200);
-  });
-
-/** Every Review the account's row shows, one after the other. */
+/** Every Review the account's row shows, one after the other, each once: how many there were. */
 const allowsAll = (account: string) =>
   Effect.gen(function* allowsEach() {
-    for (const _name of NAMES) {
+    let count = 0;
+    for (const _name of ALL) {
       const { review } = accountIn(yield* shown, account);
       if (review?.url !== undefined) {
-        const service = new URL(review.url).searchParams.get("service");
-        yield* allows(service ?? "", account);
+        const service = new URL(review.url).searchParams.get("service") ?? "";
+        const page = yield* deliverPageLive.handler({
+          headers: { "tailscale-user-login": "op@example.com" },
+          query_params: { account, service },
+        });
+        const offer = /offer=(?<token>[\w-]{32})/u.exec(page.body)?.groups
+          ?.token;
+        assert.ok(offer !== undefined, page.body);
+        assert.equal((yield* answer(offer)).status_code, 200);
+        count += 1;
       }
     }
     assert.equal(accountIn(yield* shown, account).review, undefined);
+    return count;
   });
 
-/** The copies kept now, by service, with the account each holds. */
+/** The copies kept now, each as its service and the account it holds. */
 const kept = copies.list.pipe(
-  Effect.map(
-    (all) =>
-      new Map(
-        NAMES.flatMap((name) => {
-          const copy = all.find(({ service }) => service === IDS[name]);
-          return copy?.account === undefined ? [] : [[name, copy.account]];
-        })
+  Effect.map((all) =>
+    NAMES.flatMap((name) =>
+      all.flatMap(({ account, service }) =>
+        service === IDS[name] && account !== undefined
+          ? [`${name} of ${account}`]
+          : []
       )
+    )
   )
 );
 
 const namesIn = (said: string | undefined): readonly Copied[] =>
   NAMES.filter((name) => said?.includes(name) === true);
 
-const STATES = TAKES.flatMap((takes) =>
-  KINDS.flatMap((alpha) =>
-    KINDS.flatMap((beta) =>
-      ON.flatMap((on) =>
-        WAITS.map((waits) => ({ alpha, beta, on, takes, waits }))
+/** What was said, taken apart: every sentence is one of these. */
+const readSaid = (said: string) => {
+  const rest = new Set(said === "" ? [] : said.split(/(?<=\.) /u));
+  const take = (pattern: RegExp): string => {
+    const found = [...rest].find((each) => pattern.test(each)) ?? "";
+    rest.delete(found);
+    return found;
+  };
+  const now = namesIn(take(/ working on this server at once\.$/u));
+  const later = namesIn(take(/ once another service has switched/u));
+  const again = take(/^(?:It starts|They start) again when you press Review/u);
+  const steps = take(/^To use .* with this account, /u);
+  const ends = namesIn(take(/^That can end the Allow/u));
+  const stuck = namesIn(take(/^This page can't start /u));
+  const also = take(/^To use (?:it|them) again, switch back\.$/u);
+  const back = take(/^Switching back needs a new Allow/u);
+  assert.deepEqual([...rest], [], said);
+  assert.equal(stuck.length > 0, also !== "", said);
+  const [use = "", todo = ""] = steps.split(" with this account, ");
+  return {
+    allows: again !== "" || todo.includes("Review and Allow"),
+    back: back !== "",
+    ends,
+    later,
+    now,
+    pastes: todo.startsWith("paste its key again"),
+    reconnects: todo.startsWith("reconnect it"),
+    stuck,
+    turnsOn: namesIn(
+      /^turn (?:it|them) on/u.test(todo)
+        ? use
+        : /^turn on (?<names>[^,.]*)/u.exec(todo)?.groups?.names
+    ),
+    use: steps === "" ? now.filter(() => again !== "") : namesIn(use),
+  };
+};
+
+interface State {
+  readonly alpha: Kind;
+  readonly beta: Kind;
+  readonly on: readonly Copied[];
+  readonly takes: Takes;
+  readonly waits: (typeof WAITS)[number];
+}
+
+const statesOf = (
+  alphas: readonly Kind[],
+  betas: readonly Kind[]
+): readonly State[] =>
+  TAKES.flatMap((takes) =>
+    alphas.flatMap((alpha) =>
+      betas.flatMap((beta) =>
+        ON.flatMap((on) =>
+          WAITS.map((waits) => ({ alpha, beta, on, takes, waits }))
+        )
       )
     )
-  )
-).filter(({ alpha, beta }) => alpha !== "none" || beta !== "none");
+  );
+
+const STATES = [
+  ...statesOf(KINDS, KINDS).filter(
+    ({ alpha, beta }) => alpha !== "none" || beta !== "none"
+  ),
+  // A copy per account beside one that follows the default, and a name connect may not read.
+  ...statesOf(["on_allow", "store_as"], ["own"]),
+  ...statesOf(["unreadable"], ["on_allow", "store_as"]),
+];
 
 test.each(STATES)(
   "$takes: Alpha $alpha, Beta $beta, the chosen account has $on on and waits for $waits",
   async ({ alpha, beta, on, takes, waits }) => {
     const kinds = { Alpha: alpha, Beta: beta, Gamma: "none" as const };
-    const services = {
-      Alpha: serviceOf(takes, "Alpha"),
-      Beta: serviceOf(takes, "Beta"),
-      Gamma: serviceOf(takes, "Gamma"),
-    };
+    const byKey = takes === "key";
+    const oauth = (name: Name) => oauthOf(name, takes === "sign_in by scope");
     const { made, run } = world();
+    const follows = NAMES.filter(
+      (name) => kinds[name] === "store_as" || kinds[name] === "on_allow"
+    );
 
     /** Signs the account in for one service; a key goes to every service at once. */
     const connects = (account: string | undefined, name: Name) =>
       Effect.gen(function* connectsOne() {
-        const service = services[name];
-        if ("type" in service.auth && service.auth.type === "oauth2") {
-          provider.person = {
-            email: `${account}@example.com`,
-            id: `${account}`,
-          };
-          yield* signInOnPage(account ?? "", {
-            ...slack,
-            id: IDS[name],
-            name,
-            suite,
-          });
-        } else {
+        if (byKey) {
           yield* linkNewKeyLive.handler({
             ...(account !== undefined && { account }),
             key: `key-${account ?? "new"}-${made.secrets.size}`,
             service: IDS.Alpha,
           });
+        } else {
+          provider.person = {
+            email: `${account}@example.com`,
+            id: `${account}`,
+          };
+          yield* signInOnPage(account ?? "", oauth(name));
         }
         yield* syncDeclared();
       });
-    const added = (name: string) =>
+    const added = (name: string, services: readonly Name[]) =>
       Effect.gen(function* adds() {
-        if (takes === "sign_in") {
-          for (const each of name === "home"
-            ? ALL
-            : [...on, "Gamma" as const]) {
+        if (!byKey) {
+          for (const each of services) {
             yield* connects(name, each);
           }
           return name;
@@ -202,19 +259,22 @@ test.each(STATES)(
       Effect.gen(function* switches() {
         yield* operatorApp;
         yield* registerDeclared;
-        const home = yield* added("home");
+        const home = yield* added("home", ALL);
         yield* allowsAll(home);
-        const work = yield* added("work");
+        const work = yield* added("work", [...on, "Gamma"]);
+        // What the account has on is set before its own copy is allowed, what it waits for after.
+        made.changeAccount("slack", work, (stored): AccountRecord => ({
+          ...stored,
+          on: Object.fromEntries(
+            Object.entries(stored.on ?? {}).filter(
+              ([id]) => id === IDS.Gamma || on.some((name) => IDS[name] === id)
+            )
+          ),
+        }));
+        yield* syncDeclared();
+        yield* allowsAll(work);
         made.changeAccount("slack", work, (stored): AccountRecord => {
-          const { begun_on_page: mark, ...rest } = {
-            ...stored,
-            on: Object.fromEntries(
-              Object.entries(stored.on ?? {}).filter(
-                ([id]) =>
-                  id === IDS.Gamma || on.some((name) => IDS[name] === id)
-              )
-            ),
-          };
+          const { begun_on_page: mark, ...rest } = stored;
           return {
             ...rest,
             ...(mark !== undefined &&
@@ -222,121 +282,106 @@ test.each(STATES)(
             ...(waits === "reconnect" && { status: "needs_sign_in" as const }),
           };
         });
+        // As the check after a sign-in elsewhere: a copy it may no longer write is taken back.
+        yield* syncDeclared();
+        if (alpha === "unreadable") {
+          yield* copies.remove(IDS.Alpha);
+          made.forbidden.add(secretOf("Alpha", alpha));
+        }
         const row = yield* shown;
         const before = yield* kept;
-        assert.deepEqual(
-          [...before.keys()],
-          NAMES.filter((name) => kinds[name] !== "none")
+        const lostFrom = (now: readonly string[]) =>
+          follows.filter(
+            (name) =>
+              before.includes(`${name} of ${home}`) &&
+              !now.some((each) => each.startsWith(`${name} of `))
+          );
+        assert.deepEqual(lostFrom(before), []);
+
+        const text = lostBySwitch(row, accountIn(row, work)) ?? "";
+        const said = readSaid(text);
+        assert.equal(
+          said.back,
+          said.now.some((name) => kinds[name] === "on_allow"),
+          text
         );
-        assert.equal(suiteLook(row).status, "connected");
 
-        const said = lostBySwitch(row, accountIn(row, work)) ?? "";
-        const [ends = "", taken = ""] = [
-          /^.*Switching back needs a new Allow[^.]*\./u.exec(said)?.[0],
-          /(?:Once this account|This server) .*$/u.exec(said)?.[0],
-        ];
-        assert.equal([ends, taken].filter(Boolean).join(" "), said);
-
-        /** The badge never says Connected while the server has nothing of the chosen account. */
+        /** The badge never says Connected while no copy that follows is the chosen account's. */
         const honest = Effect.gen(function* honest() {
           const now = yield* shown;
-          const inUse = [...(yield* kept).values()].includes(work);
-          if (!inUse) {
-            assert.notEqual(suiteLook(now).status, "connected");
-            assert.ok(needsAttention(now));
+          const copied = yield* kept;
+          if (!follows.some((name) => copied.includes(`${name} of ${work}`))) {
+            assert.notEqual(suiteLook(now).status, "connected", text);
+            assert.ok(needsAttention(now), text);
           }
           return now;
         });
-        /** Whether what is said to be taken away later is there still. */
-        const takenIs = (there: boolean) =>
-          Effect.gen(function* checksTaken() {
-            const now = yield* kept;
-            for (const name of namesIn(taken)) {
-              assert.equal(now.has(name), there, `${name}: ${said}`);
-            }
-          });
 
         yield* setDefaultAccountLive.handler({
           account: work,
           service: "slack",
         });
-        const after = yield* kept;
-        // What ends at once is exactly what was said to, and what the first words of the other say.
-        assert.deepEqual(
-          [...before.keys()].filter((name) => !after.has(name)),
-          NAMES.filter(
-            (name) =>
-              namesIn(ends).includes(name) ||
-              (taken.startsWith("This") && namesIn(taken).includes(name))
-          ),
-          said
-        );
-        yield* honest;
+        // What ends at once is exactly what was said to.
+        assert.deepEqual(lostFrom(yield* kept), said.now, text);
+        const chosen = accountIn(yield* honest, work);
+        const place = reconnectPlace(yield* shown, chosen);
 
-        // Then what was said to do, each only as the row offers it.
-        const reconnects =
-          waits !== "nothing" &&
-          (takes === "key" ? /paste/u : /reconnect/u).test(said);
-        if (reconnects) {
-          yield* takenIs(true);
-          const now = yield* shown;
-          const chosen = accountIn(now, work);
-          const { byKey, onRow, replaceKey } = reconnectPlace(now, chosen);
-          assert.equal(takes === "key" ? byKey || replaceKey : onRow, true);
+        // Then what was said to do, in that order, each only as the row offers it.
+        if (said.pastes) {
+          assert.ok(place.byKey || place.replaceKey, text);
+          yield* connects(work, "Alpha");
+        }
+        if (said.reconnects) {
+          assert.equal(place.onRow, true, text);
           const at = ALL.find(
             (name) => IDS[name] === chosen.again?.input.service
           );
           assert.ok(at !== undefined);
           yield* connects(work, at);
-          yield* honest;
-          yield* takenIs(!taken.startsWith("Once this account is reconnected"));
         }
-        for (const name of namesIn(ends)) {
-          const now = yield* shown;
-          const chosen = accountIn(now, work);
-          if (chosen.services?.includes(IDS[name]) !== true) {
-            assert.match(
-              ends,
-              takes === "key" ? /paste/u : /turn (?:it|them) on/u
-            );
-            if (takes === "key") {
-              assert.equal(reconnectPlace(now, chosen).replaceKey, true, said);
-            } else {
-              assert.ok(chosen.turnOn.some((each) => each.name === name));
-            }
-            yield* connects(work, name);
-            yield* honest;
-          }
-        }
-        yield* takenIs(taken.startsWith("Once this account is allowed"));
-        yield* allowsAll(work);
-        yield* honest;
-        yield* takenIs(false);
-
-        // Nothing else is missing; what is, comes back as said.
-        const now = yield* kept;
-        assert.deepEqual(
-          [...before.keys()].filter((name) => !now.has(name)),
-          namesIn(taken),
-          said
-        );
-        for (const name of namesIn(taken)) {
+        for (const name of said.turnsOn) {
+          assert.ok(
+            accountIn(yield* honest, work).turnOn.some(
+              (each) => each.name === name
+            ),
+            text
+          );
           yield* connects(work, name);
         }
-        // A new key needs a new Allow, which the row asks for.
-        yield* allowsAll(work);
-        const last = yield* kept;
-        if ([...last.values()].includes(work)) {
-          assert.deepEqual(
-            [...last],
-            [...before.keys()].map((name) => [name, work])
-          );
-          assert.equal(suiteLook(yield* shown).status, "connected");
+        yield* honest;
+        for (const name of said.stuck) {
+          const now = accountIn(yield* shown, work);
+          assert.ok(!now.turnOn.some((each) => each.name === name), text);
+        }
+        const allowed = yield* allowsAll(work);
+        if (said.now.length > 0 && !said.allows) {
+          assert.equal(allowed, 0, text);
+        }
+        yield* honest;
+
+        // Everything it said comes back is in use now, and nothing was lost that it did not say.
+        const after = yield* kept;
+        for (const name of said.use) {
+          assert.ok(after.includes(`${name} of ${work}`), `${name}: ${text}`);
+        }
+        const lost = lostFrom(after);
+        assert.ok(
+          lost.every((name) => said.stuck.includes(name)),
+          `${lost.join(",")}: ${text}`
+        );
+        // The account's own copy is there as before, allowed again when it was said to end.
+        if (before.includes(`Beta of ${work}`) && beta === "own") {
+          assert.ok(after.includes(`Beta of ${work}`), text);
+          if (allowed > said.use.length) {
+            assert.deepEqual(said.ends, ["Beta"], text);
+          }
         }
       }).pipe(
         under(
           readOf(
-            ...ALL.map((name) => entryOf(services[name], name, kinds[name]))
+            ...ALL.map((name) =>
+              entryOf(byKey ? keyOf(name) : oauth(name), name, kinds[name])
+            )
           )
         )
       )

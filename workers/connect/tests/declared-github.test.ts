@@ -284,3 +284,26 @@ test("switching GitHub to another account says it stops, and the row waits until
   );
   assert.ok(Exit.isSuccess(result), String(result));
 });
+
+test("nothing is said to stop when the active account was never allowed, though its sign-in ran out", async () => {
+  const world = makeWorld({ allow_logins: [LOGIN], public_address: SERVE });
+  const { run, close } = open(world);
+  onTestFinished(close);
+  const result = await run(
+    Effect.gen(function* neverAllowed() {
+      yield* registerDeclared;
+      provider.person = { email: "example-login", id: "101" };
+      yield* signIn;
+      provider.person = { email: "other-login", id: "202" };
+      yield* signInAs("second");
+      assert.equal(yield* asked("second"), undefined);
+      world.changeAccount(github.id, "main", (stored) => ({
+        ...stored,
+        status: "needs_sign_in",
+      }));
+      assert.equal(yield* asked("second"), undefined);
+      assert.equal(world.secrets.has("GH_TOKEN"), false);
+    }).pipe(declared(), Effect.provide(running))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});

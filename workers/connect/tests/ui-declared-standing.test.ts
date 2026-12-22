@@ -1155,11 +1155,11 @@ const switching = (
 test("making an account active says which services the server loses, and only when it loses one", () => {
   const all = { Files: COPIED, Mail: COPIED, Notes: COPIED };
   const mail =
-    "This server can't use Mail any more until you turn it on for this account.";
+    "Mail stops working on this server at once. To use Mail with this account, turn it on.";
   assert.equal(switching("sign_in", all, ["files", "notes"]), mail);
   assert.equal(
     switching("key", all, ["files"]),
-    "This server can't use Mail and Notes any more until you paste this account's key again to turn them on."
+    "Mail and Notes stop working on this server at once. To use Mail and Notes with this account, paste its key again."
   );
   // Every one is on, the one that is off has no copy, or none is on and nothing moves yet.
   assert.equal(
@@ -1189,14 +1189,14 @@ test("making an account active says which services the server loses, and only wh
   const first = { ...COPIED, sign_in_before_switch_accounts: ["work"] };
   assert.match(
     switching("sign_in", { Files: first, Mail: first }, ["files"]) ?? "",
-    /^Once this account is reconnected, this server can't use Mail any more/u
+    /^Mail stops working on this server once another service has switched to this account\./u
   );
   // One that waits for a sign-in takes nothing before it has it.
   assert.equal(
     switching("sign_in", { Files: COPIED, Mail: COPIED }, ["files"], {
       work: { status: "needs_sign_in" },
     }),
-    `Once this account is reconnected, this server ${mail.slice("This server ".length)}`
+    mail.replace("at once", "once another service has switched to this account")
   );
 });
 
@@ -1210,7 +1210,7 @@ test("while an earlier switch waits, a copy still held for another account is na
   const waiting = { delivery_pending: true, services: ["notes"] };
   assert.equal(
     switching("sign_in", both, ["files"], { home: waiting }, [third]),
-    "This server can't use Mail any more until you turn it on for this account."
+    "Mail stops working on this server at once. To use Mail with this account, turn it on."
   );
   // With no switch waiting, the copies are the default's, and it has that service off.
   assert.equal(
@@ -1253,49 +1253,62 @@ test("a service is told from another of the same name", () => {
   );
   const work = suite?.accounts.find((each) => each.account === "work");
   assert.ok(suite !== undefined && work !== undefined);
-  assert.match(lostBySwitch(suite, work) ?? "", /can't use Files any more/u);
+  assert.match(lostBySwitch(suite, work) ?? "", /^Files stops working/u);
 });
 
 test("a service kept only on the person's Allow is said to stop at once, with every step that starts it again", () => {
   const allowed = { ...COPIED, on_allow: true } as const;
   const back = "Switching back needs a new Allow too.";
-  // It stops though nothing can move: the account has it off, or waits for a sign-in.
-  assert.equal(
-    switching("sign_in", { Files: allowed }, ["notes"]),
-    `Files stops working on this server at once. It starts again when you turn it on for this account and press Review and Allow. ${back}`
-  );
-  assert.equal(
-    switching("sign_in", { Files: allowed, Mail: allowed }, ["files", "mail"], {
-      work: { status: "needs_sign_in" },
-    }),
-    `Files and Mail stop working on this server at once. They start again when you reconnect this account and press Review and Allow for each of them. Switching back needs a new Allow for each of them too.`
-  );
-  // A new key ends the Allows given before it, so the one paste comes ahead of both.
-  const pasted = `Files and Mail stop working on this server at once. They start again when you paste this account's key again and press Review and Allow for each of them. Switching back needs a new Allow for each of them too.`;
-  assert.equal(
-    switching("key", { Files: allowed, Mail: allowed }, ["files"]),
-    pasted
-  );
-  assert.equal(
-    switching("key", { Files: allowed, Mail: allowed }, ["files", "mail"], {
-      work: { status: "needs_sign_in" },
-    }),
-    pasted
-  );
-  // Beside one that only follows the default, each is said for what happens to it.
-  assert.equal(
-    switching("sign_in", { Files: allowed, Mail: COPIED }, ["files"]),
-    `Files stops working on this server at once. It starts again when you press Review and Allow for this account. ${back} Once this account is allowed, this server can't use Mail any more until you turn it on for this account.`
-  );
-  // Off for the account while the other one moves: said once.
-  assert.equal(
-    switching("sign_in", { Files: allowed, Mail: COPIED }, ["mail"]),
-    `Files stops working on this server at once. It starts again when you turn it on for this account and press Review and Allow. ${back}`
-  );
+  const stops = "stops working on this server at once.";
+  const cases: readonly (readonly [string | undefined, string])[] = [
+    [
+      switching("sign_in", { Files: allowed }, ["files"]),
+      `Files ${stops} It starts again when you press Review and Allow for this account. ${back}`,
+    ],
+    // It stops though nothing can move: the account has it off, or waits for a sign-in.
+    [
+      switching("sign_in", { Files: allowed }, ["notes"]),
+      `Files ${stops} To use Files with this account, turn it on, then press Review and Allow. ${back}`,
+    ],
+    [
+      switching(
+        "sign_in",
+        { Files: allowed, Mail: allowed },
+        ["files", "mail"],
+        { work: { status: "needs_sign_in" } }
+      ),
+      "Files and Mail stop working on this server at once. To use Files and Mail with this account, reconnect it, then press Review and Allow for each service it asks about. Switching back needs a new Allow for each of them too.",
+    ],
+    [
+      switching("sign_in", { Files: allowed, Mail: allowed }, [
+        "files",
+        "mail",
+      ]),
+      "Files and Mail stop working on this server at once. They start again when you press Review and Allow for each of them on this account. Switching back needs a new Allow for each of them too.",
+    ],
+    // Every sign-in or paste is said before any Allow, which it could end.
+    [
+      switching("sign_in", { Files: allowed, Mail: COPIED }, ["files"]),
+      `Files ${stops} Mail stops working on this server once another service has switched to this account. To use Files and Mail with this account, turn on Mail, then press Review and Allow. ${back}`,
+    ],
+    [
+      switching("key", { Files: allowed, Mail: allowed, Notes: COPIED }, [
+        "files",
+      ]),
+      "Files and Mail stop working on this server at once. To use Files and Mail with this account, paste its key again, then press Review and Allow for each service it asks about. Switching back needs a new Allow for each of them too.",
+    ],
+    // Off for the account while the other one moves: said once.
+    [
+      switching("sign_in", { Files: allowed, Mail: COPIED }, ["mail"]),
+      `Files ${stops} To use Files with this account, turn it on, then press Review and Allow. ${back}`,
+    ],
+  ];
+  for (const [said, expected] of cases) {
+    assert.equal(said, expected);
+  }
   // Not allowed for the default account either, or never its own: nothing stops.
   for (const waits of [
-    { review_accounts: [{ account: "home" }] },
-    { sign_in_again_accounts: ["home"] },
+    { not_allowed_accounts: ["home"] },
     { kept_elsewhere: true as const },
   ]) {
     assert.equal(
@@ -1303,6 +1316,72 @@ test("a service kept only on the person's Allow is said to stop at once, with ev
       undefined
     );
   }
+});
+
+const stuck = (name: string) =>
+  `This page can't start ${name} for this account right now. To use it again, switch back.`;
+
+test("what this page cannot start for an account is said so, with no step the row does not offer", () => {
+  const allowed = { ...COPIED, on_allow: true } as const;
+  // The key goes to the row's own service, whose name connect may not read.
+  assert.equal(
+    switching(
+      "key",
+      { Files: { ...COPIED, kept_unreadable: true }, Mail: allowed },
+      ["files"]
+    ),
+    `Mail stops working on this server at once. ${stuck("Mail")} Switching back needs a new Allow too.`
+  );
+  // One of two can come back: it is named, and the other is not promised.
+  assert.equal(
+    switching("sign_in", { Files: allowed, Mail: allowed }, ["files"], {
+      work: { site_blocked: true },
+    }),
+    `Files and Mail stop working on this server at once. Files starts again when you press Review and Allow for this account. ${stuck("Mail")} Switching back needs a new Allow for each of them too.`
+  );
+  // No sign-in can start where the site refuses the account.
+  assert.equal(
+    switching("sign_in", { Files: COPIED, Mail: COPIED }, ["files"], {
+      work: { site_blocked: true },
+    }),
+    `Mail stops working on this server at once. ${stuck("Mail")}`
+  );
+  assert.equal(
+    switching("sign_in", { Files: allowed }, ["files"], {
+      work: { site_blocked: true, status: "needs_sign_in" },
+    }),
+    `Files stops working on this server at once. ${stuck("Files")} Switching back needs a new Allow too.`
+  );
+  // A new sign-in can end the Allow of the account's own copy, which is named.
+  const { one_copy: _one, ...own } = allowed;
+  assert.match(
+    switching("sign_in", { Files: allowed, Mail: own }, ["mail"]) ?? "",
+    /turn it on, then press Review and Allow\. That can end the Allow this account has for Mail, which its row then asks for again\./u
+  );
+});
+
+test("an account whose sign-in ran out goes to a service no other key blocks, and asks about the blocked one after", () => {
+  const { home, suite } = acme("sign_in", { Files: BLOCKED, Mail: COPIED });
+  assert.equal(home.again?.input.service, "files");
+  assert.equal(home.keptElsewhere, true);
+  const expired = (services: readonly string[]) => {
+    const [found] = suitesOf(
+      ["Files", "Mail"].map((name): ServiceEntry => ({
+        ...service(name.toLowerCase(), name, "sign_in"),
+        declared: name === "Files" ? BLOCKED : COPIED,
+        suite: "acme",
+      })),
+      [{ ...keyAccount("acme", "home"), services, status: "needs_sign_in" }]
+    );
+    const [first] = found?.accounts ?? [];
+    assert.ok(found !== undefined && first !== undefined);
+    return { first, found };
+  };
+  const free = expired(["files", "mail"]);
+  assert.equal(free.first.again?.input.service, "mail");
+  assert.equal(waitsOnKey(free.found, "home", "mail"), false);
+  assert.equal(expired(["files"]).first.again?.input.service, "files");
+  assert.equal(waitsOnKey(suite, "home", "files"), true);
 });
 
 test("a service reads as connected only while the account its copy follows is in use", () => {
@@ -1386,12 +1465,19 @@ test("a service that is off is turned on before it is allowed, never sent to the
     assert.equal(on.home.copyNeeds, undefined);
     assert.equal(reconnectPlace(on.suite, on.home).replaceKey, false);
   }
-  // Left off while the account's other copy is in use, nothing is asked. Nor for a copy that needs
-  // no Allow, or while nobody has the service on and the row is not its own.
-  const left = drawn("key", { ...COPIED, ...waits }, COPIED);
-  assert.equal(left.home.copyNeeds, undefined);
-  assert.equal(suiteLook(left.suite).status, "connected");
-  assert.equal(drawn("key", COPIED).home.copyNeeds, undefined);
+  // Left off while another copy of the account is in use, nothing is asked: one that follows the
+  // default, or one per account.
+  for (const copy of [
+    { ...COPIED, ...waits },
+    { ...DECLARED, ...waits },
+  ]) {
+    const left = drawn("key", copy, COPIED);
+    assert.equal(left.home.copyNeeds, undefined);
+    assert.equal(suiteLook(left.suite).status, "connected");
+  }
+  // One that needs no Allow is said too, once nothing else of the row's is kept. Nor is anything
+  // asked while nobody has the service on and the row is not its own.
+  assert.deepEqual(drawn("key", COPIED).home.copyNeeds, ["Files"]);
   const plain = drawn("key", DECLARED, { ...COPIED, on_allow: true }, [
     "files",
   ]);

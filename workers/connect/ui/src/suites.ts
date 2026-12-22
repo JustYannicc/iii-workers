@@ -114,6 +114,8 @@ export interface AccountRow {
    * waits on the person's Allow while its service is off (allowOf).
    */
   readonly copyNeeds?: readonly string[];
+  /** The names of its services with a copy of its own that the person has allowed. */
+  readonly ownAllowed?: readonly string[];
   /** A service whose copy waits on a key kept there that this page cannot replace for it. */
   readonly copyBlocked?: string;
   /** Every service whose copy for this account waits on a key connect did not write. */
@@ -269,6 +271,8 @@ export interface OAuthApp {
 export interface Follower {
   readonly id: string;
   readonly name: string;
+  /** Whether it can be connected now: not one that waits for something the row cannot give. */
+  readonly canConnect: boolean;
   /** Another key is kept under its name, so no switch writes it or takes it away. */
   readonly taken: boolean;
   /**
@@ -642,6 +646,11 @@ const blockedRow = (
     : { ...waits, copyBlocked: blocked.name };
 };
 
+/** Whether a sign-in of this account at a service would meet a key kept under its copy's name. */
+const isBlockedFor = (row: AccountRow, member: ServiceEntry): boolean =>
+  row.keptAt?.includes(member.id) === true ||
+  member.declared?.kept_unreadable === true;
+
 /**
  * Where an account to be signed in again here goes: to a service it has on that no other key
  * blocks, when there is one. That sign-in needs no answer about a key, and writes its copy at
@@ -652,9 +661,7 @@ const againAt = (
   account: Account | undefined,
   members: readonly ServiceEntry[]
 ): Action | undefined => {
-  const isBlocked = (member: ServiceEntry) =>
-    row.keptAt?.includes(member.id) === true ||
-    member.declared?.kept_unreadable === true;
+  const isBlocked = (member: ServiceEntry) => isBlockedFor(row, member);
   const goes = members.find((member) => member.id === row.again?.input.service);
   const free = members.find(
     (member) =>
@@ -669,6 +676,41 @@ const againAt = (
     ? row.again
     : againOf(account, free);
 };
+
+/**
+ * An account whose sign-in ran out, sent to a service it has on that no other key blocks, when
+ * there is one. It asks about the blocked one once it is signed in.
+ */
+const freeAgain = (
+  row: AccountRow,
+  account: Account | undefined,
+  members: readonly ServiceEntry[]
+): AccountRow | undefined => {
+  if (!row.needsPerson || members[0]?.takes === "key") {
+    return undefined;
+  }
+  const again = againAt(row, account, members);
+  const goes = members.find((member) => member.id === again?.input.service);
+  return goes === undefined || isBlockedFor(row, goes)
+    ? undefined
+    : { ...row, again };
+};
+
+/** The services with a copy of this account's own that the person has allowed for it. */
+const ownAllowedOf = (
+  members: readonly ServiceEntry[],
+  account: Account | undefined,
+  label: string
+): readonly string[] =>
+  members.flatMap(({ declared, id, name }) =>
+    declared?.on_allow === true &&
+    declared.one_copy !== true &&
+    (declared.copy_account ?? label) === label &&
+    account?.services.includes(id) === true &&
+    declared.not_allowed_accounts?.includes(label) !== true
+      ? [name]
+      : []
+  );
 
 /**
  * The Allow a copy of this account waits for. The Allow page takes only a service the account has
@@ -687,10 +729,19 @@ const allowOf = (
     const isOn = account === undefined || account.services.includes(member.id);
     return review === undefined ? [] : [{ isOn, member, review }];
   });
+  // One left off while another copy of the account is kept is off on purpose.
+  const keepsOne = members.some(
+    (member) =>
+      account?.services.includes(member.id) === true &&
+      member.declared?.readers !== "no_copy"
+  );
   return {
-    needs: waits.find(
-      ({ isOn, member }) => !isOn && member.declared?.one_copy !== true
-    )?.member.name,
+    needs: keepsOne
+      ? undefined
+      : waits.find(
+          ({ isOn, member }) => !isOn && member.declared?.one_copy !== true
+        )?.member.name,
+    ownAllowed: ownAllowedOf(members, account, label),
     review: waits.find(({ isOn }) => isOn)?.review,
   };
 };
@@ -743,7 +794,10 @@ const waitingRow = (
   if (namedIn("sign_in_again_accounts") !== undefined) {
     return { ...row, again: againAt(row, account, members), signInAgain: true };
   }
-  const { needs, review } = allowOf(on, account, row.account);
+  const { needs, ownAllowed, review } = allowOf(on, account, row.account);
+  if (ownAllowed.length > 0) {
+    row.ownAllowed = ownAllowed;
+  }
   if (needs !== undefined) {
     row.copyNeeds = [needs];
   }
@@ -757,6 +811,10 @@ const waitingRow = (
   // An approval that could not be checked says nothing of a copy another service waits with.
   const withUnknown = (seen: AccountRow): AccountRow =>
     unknown ? { ...seen, reviewUnknown: true } : seen;
+  const free = freeAgain(row, account, members);
+  if (free !== undefined) {
+    return withUnknown(free);
+  }
   const [drawn] = members;
   const byKey = drawn?.takes === "key";
   // A copy is kept for a service the account has on. One that is off is turned on first, which a
@@ -786,10 +844,12 @@ const waitingRow = (
 
 /** How a service's copy follows the suite's default account, which is `account` now. */
 const followerOf = (
-  { declared, id, name }: ServiceEntry,
+  member: ServiceEntry,
   account: string | undefined
 ): Follower => {
+  const { declared, id, name } = member;
   const follower: Follower = {
+    canConnect: canConnect(member),
     id,
     name,
     taken:
@@ -800,16 +860,14 @@ const followerOf = (
   }
   const waits =
     account === undefined ||
-    declared.sign_in_again_accounts?.includes(account) === true ||
-    declared.review_accounts?.some((each) => each.account === account) === true;
+    declared.not_allowed_accounts?.includes(account) === true;
   return { ...follower, onAllow: waits ? "waits" : "allowed" };
 };
 
 /**
  * What the default account has to turn on before any copy can follow it: set only while it has none
- * of those services on, one of them is kept only on the person's Allow, and that one was in use
- * from another account or is what the row is drawn from. Such a copy ends with the switch, so
- * nothing kept is left to say that the switch still waits.
+ * of those services on, and another account has one, or the row is drawn from one. A copy that
+ * ended with a switch, or went with a removed account, leaves nothing kept that would say so.
  */
 const copyNeedsOf = (
   follows: readonly ServiceEntry[],
@@ -823,9 +881,7 @@ const copyNeedsOf = (
     chosen === undefined ||
     follows.some((member) => isOn(member, chosen)) ||
     !follows.some(
-      (member) =>
-        member.declared?.on_allow === true &&
-        (member === drawn || peers.some((peer) => isOn(member, peer)))
+      (member) => member === drawn || peers.some((peer) => isOn(member, peer))
     )
   ) {
     return undefined;
