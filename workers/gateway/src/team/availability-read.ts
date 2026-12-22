@@ -39,6 +39,7 @@ export const readAvailability = (
           if (layout?.valid !== true || config.pool !== token.pool) {
             return yield* unknown;
           }
+          const started = yield* Clock.monotonicTimeNanos;
           // Filtering oversize bodies in WHERE could hide a duplicate.
           const [row, duplicate] = yield* sql<{
             body: string | null;
@@ -76,11 +77,11 @@ export const readAvailability = (
           } else {
             yield* requireNoGrantStore;
           }
-          return { row, blocked };
+          return { row, blocked, started };
         })
       )
       .pipe(
-        Effect.flatMap(({ row, blocked }) =>
+        Effect.flatMap(({ row, blocked, started }) =>
           Effect.gen(function* assess() {
             const state = yield* decode(row.body);
             if (
@@ -90,9 +91,13 @@ export const readAvailability = (
               return yield* unknown;
             }
             const now = yield* Clock.currentTimeMillis;
+            const elapsed = (yield* Clock.monotonicTimeNanos) - started;
+            const databaseAgeMs = Math.ceil(Number(elapsed) / 1_000_000);
             const databaseTime = Number(row.ms);
             if (
               !Number.isSafeInteger(databaseTime) ||
+              databaseAgeMs < 0 ||
+              Math.abs(now - databaseAgeMs - databaseTime) > 1000 ||
               Math.abs(now - databaseTime) > 1000
             ) {
               return yield* unknown;
@@ -103,8 +108,7 @@ export const readAvailability = (
               state,
               blocked,
               now,
-              databaseTime,
-              inventoryMs
+              { databaseTime, databaseAgeMs, inventoryMs }
             );
             return sample ?? (yield* unknown);
           })

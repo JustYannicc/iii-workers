@@ -47,7 +47,7 @@ const exhausted = {
 
 test("only a current enabled team route supplies a candidate", () => {
   const assess = (rows: readonly (typeof route)[], state = empty) =>
-    teamAvailability(config, rows, state, new Set(), now, now, 10);
+    teamAvailability(config, rows, state, new Set(), now, { inventoryMs: 10 });
   assert.deepEqual(assess([route]), {
     reason: "candidate",
     until: now + 60_000,
@@ -105,7 +105,7 @@ test("a fresh candidate and its expiry are independent of inventory order", () =
     windows: other.windows.map((w) => ({ ...w, remaining: 0 })),
   };
   const assess = (rows: readonly (typeof route)[]) =>
-    teamAvailability(config, rows, empty, new Set(), now, now, 10);
+    teamAvailability(config, rows, empty, new Set(), now, { inventoryMs: 10 });
   for (const peer of [other, stale, limited]) {
     for (const rows of [
       [route, peer],
