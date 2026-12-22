@@ -63,6 +63,7 @@ const recordDenial = (
   if (error.reason !== "capacity" && error.reason !== "queue_full") {
     return Effect.void;
   }
+  let writing = false;
   return Effect.gen(function* denied() {
     const { router, outbox } = services;
     const check = leaseCheck(services);
@@ -73,7 +74,7 @@ const recordDenial = (
     // A denied request only needs a label. Keep its shorter wait even
     // when it joins a longer read already in progress for admission.
     const target = yield* router
-      .resolveAuthorized(principal, request.model)
+      .resolveAuthorized(principal, request.model, "quota")
       .pipe(Effect.timeout(10_000));
     // An owner stopped while the target was resolved opens no transaction.
     if (services.stopped()) {
@@ -86,6 +87,7 @@ const recordDenial = (
     const id = randomUUID();
     // The denial's delivery may commit without this process knowing, as a
     // settlement may: it is watched the same way.
+    writing = true;
     yield* watched(
       services.fault,
       "settlement_deadline",
@@ -108,7 +110,9 @@ const recordDenial = (
           if (services.stopped()) {
             return yield* Effect.fail(unavailable());
           }
-          yield* outbox.finish(id, "denied");
+          yield* error.inventory
+            ? outbox.finish(id, "failed", "never_dispatched")
+            : outbox.finish(id, "denied");
           yield* check;
           // A stop during the write or the last lease check rolls it back.
           if (services.stopped()) {
@@ -118,9 +122,12 @@ const recordDenial = (
       )
     );
   }).pipe(
-    // A failed denial record cannot change the original capacity answer.
-    // The write watchdog has already stopped the owner if its outcome is unknown.
-    Effect.catchCause(() => Effect.logWarning("denial_record_failed"))
+    // Missing labels cannot create usage. Never suggest retrying an uncertain write.
+    Effect.catchCause(() =>
+      writing && error.inventory
+        ? Effect.fail(unavailable())
+        : Effect.logWarning("denial_record_failed")
+    )
   );
 };
 
@@ -241,6 +248,11 @@ const dispatch = (
       const admission = phase();
       let ticket = yield* router.admit(request, begin(admission)).pipe(
         close(fault, admission, "admission_unknown", () => admission.started),
+        Effect.mapError((error) =>
+          error.inventory && (admission.started || services.stopped())
+            ? unavailable()
+            : error
+        ),
         Effect.tapError((error) =>
           admission.started || output.signal.aborted
             ? Effect.void
@@ -327,7 +339,9 @@ const dispatch = (
         if (Attempt.isFailure(retried)) {
           // Either write's outcome is unknown and has stopped this owner.
           if (readmission.started || progress.stage === "settling") {
-            return routingFailure(retried.failure);
+            return routingFailure(
+              retried.failure.inventory ? unavailable() : retried.failure
+            );
           }
           // The first settlement committed and the new admission was refused
           // before it began: record the throttle. A stopped owner writes
@@ -359,13 +373,26 @@ const dispatch = (
               })
             )
           ).pipe(Effect.mapError(unavailable));
-          return retried.failure.reason === "capacity"
+          return retried.failure.reason === "capacity" ||
+            retried.failure.inventory
             ? result.failure
             : routingFailure(retried.failure);
         }
         ticket = retried.success;
-        result = yield* attempt(ticket);
+        const throttle = result.failure;
+        result = yield* attempt(ticket).pipe(
+          Effect.map((next) =>
+            next.failure?.code === "inventory_unavailable" && throttle
+              ? { ...next, failure: throttle }
+              : next
+          )
+        );
       }
+      const inventoryFailure = result.failure?.code === "inventory_unavailable";
+      const withoutUsage = () =>
+        inventoryFailure
+          ? outbox.finish(ticket.id, "failed", "never_dispatched")
+          : outbox.finish(ticket.id, result.status);
       yield* settle(
         ticket,
         result.outcome,
@@ -377,9 +404,11 @@ const dispatch = (
               "terminal",
               owners.get(ticket.id)
             )
-          : outbox.finish(ticket.id, result.status)
+          : withoutUsage()
       ).pipe(Effect.mapError(unavailable));
-      return result.failure;
+      return inventoryFailure && services.stopped()
+        ? routingFailure(unavailable())
+        : result.failure;
     })
   ).pipe(
     Effect.match({ onFailure: routingFailure, onSuccess: (value) => value })

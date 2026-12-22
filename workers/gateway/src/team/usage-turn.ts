@@ -83,13 +83,13 @@ export const completed = (
   delivery: Delivery,
   status: Turn["status"],
   final: boolean,
-  usage?: AnswerUsage
+  usage?: AnswerUsage | "never_dispatched"
 ) =>
   validate({
     deliveryId: delivery.deliveryId,
     turn: {
       ...delivery.turn,
-      ...(status === "denied"
+      ...(status === "denied" || usage === "never_dispatched"
         ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, actualUsd: 0 }
         : measurements(usage)),
       status,

@@ -168,7 +168,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
     const finish = (
       id: string,
       status: Turn["status"],
-      answer?: AnswerUsage,
+      answer?: AnswerUsage | "never_dispatched",
       stage: "terminal" | "reselecting" | "retried" = "terminal",
       caller?: string
     ) =>

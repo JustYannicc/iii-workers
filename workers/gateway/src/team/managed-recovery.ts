@@ -25,7 +25,7 @@ import { refreshCommits } from "../proxy/refresh-recovery.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
-import { makeRouter, shareInventory } from "../routing/router.ts";
+import { makeRouter, RoutingError, shareInventory } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
 import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
@@ -170,7 +170,17 @@ export const managedInventory = (
           catch: unavailable,
         });
       }).pipe(
-        Effect.timeout(inventoryDeadlineMs),
+        Effect.timeoutOrElse({
+          duration: inventoryDeadlineMs,
+          orElse: () =>
+            Effect.fail(
+              new RoutingError({
+                reason: "unavailable",
+                inventory: "timeout",
+                retryAfterSeconds: 5,
+              })
+            ),
+        }),
         Effect.mapError((failure) => (started ? failure : inventorySkipped))
       );
     })

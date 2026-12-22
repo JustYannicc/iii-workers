@@ -25,6 +25,8 @@ import {
   reservationValid,
   reserve,
   snapshot,
+  unavailableReading,
+  unreadable,
 } from "./reservations.ts";
 import { digest, guarded, makeStore } from "./store.ts";
 import type { Hold, State } from "./store.ts";
@@ -207,6 +209,24 @@ const samePrincipal = (
 
 const advertises = (route: Route, name: string) =>
   route.model === name || route.aliases.includes(name);
+
+const partitionRoutes = (
+  eligible: readonly Route[],
+  blocked: readonly Slot[],
+  previous?: string
+) => {
+  const choices: Route[] = [];
+  const excluded: Route[] = [];
+  for (const r of eligible) {
+    if (r.account !== previous) {
+      const list = blocked.some((exclusion) => blocks(exclusion, r))
+        ? excluded
+        : choices;
+      list.push(r);
+    }
+  }
+  return { choices, excluded };
+};
 
 export const makeRouter = (options: AdmissionOptions) =>
   routerWithStore(options, makeStore(options));
@@ -478,14 +498,11 @@ export const routerWithStore = (
             // Inventory was read before acquiring the pool lock. A grant may
             // have started since then, even on a pinned or retry account.
             const blocked = yield* blockedSlots;
-            const choices = eligible.filter(
-              (r) =>
-                r.account !== previous?.account &&
-                !blocked.some((exclusion) => blocks(exclusion, r))
+            const { choices, excluded } = partitionRoutes(
+              eligible,
+              blocked,
+              previous?.account
             );
-            if (!choices.length && !previous) {
-              return yield* refusal("capacity");
-            }
             if (!choices.length && previous) {
               const until =
                 state.cooldowns.find(
@@ -505,7 +522,8 @@ export const routerWithStore = (
               choices,
               { ...request, principal },
               previous ? 2 : 1,
-              previous?.account ?? null
+              previous?.account ?? null,
+              excluded
             );
             if (decision instanceof RoutingError) {
               return yield* decision;
@@ -608,12 +626,12 @@ export const routerWithStore = (
             ) {
               return yield* refusal("model_unavailable");
             }
-            if (
-              blocked.some((exclusion) => blocks(exclusion, ticket)) ||
-              !compatibleBudget(state, routes, ticket.provider, now)
-            ) {
+            if (!compatibleBudget(state, routes, ticket.provider, now)) {
               return yield* refusal("capacity");
             }
+            const excluded = blocked.some((exclusion) =>
+              blocks(exclusion, ticket)
+            );
             const alternatives = hold.lastResort
               ? candidates.filter(
                   (r) =>
@@ -622,6 +640,7 @@ export const routerWithStore = (
                 )
               : [];
             if (
+              excluded ||
               !reservationValid(
                 route,
                 hold,
@@ -631,7 +650,17 @@ export const routerWithStore = (
                 alternatives
               )
             ) {
-              return yield* refusal("capacity");
+              return yield* ticket.attempt === 1 &&
+              unavailableReading(
+                route,
+                state,
+                now,
+                options.maxAgeMs,
+                excluded,
+                ticket.id
+              )
+                ? unreadable()
+                : refusal("capacity");
             }
             return hold.lastResort ? fallbackProof(route) : undefined;
           })
