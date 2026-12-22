@@ -273,7 +273,7 @@ it.each(["code", "state", "codeVerifier", "session"] as const)(
 const disconnect = ["admin", "disconnect", "slot-a"];
 // Repeating a disconnect is safe; signing in before it is confirmed is not.
 const unconfirmedDisconnect =
-  /unconfirmed.*same pools admin disconnect.*again is safe.*Do not sign the account in again until.*disconnected by an administrator/u;
+  /Disconnect unconfirmed.*pools admin status.*pool_account_audit.*pool_admin_audit.*same disconnect is safe before any new sign-in.*Do not sign in again until.*disconnected by an administrator/u;
 it("disconnects one slot with a fresh administrator session and no provider login", async () => {
   const f = adminFixture();
   await f.signed();
@@ -292,7 +292,7 @@ it.each([
   [
     200,
     { state: "disconnecting" },
-    /Routing to this account has stopped.*to finish/u,
+    /Routing stopped\. The credential clear is unconfirmed.*to finish/u,
   ],
   [409, { error: "blocked" }, /No change/u],
   [502, { error: "outcome_unknown" }, unconfirmedDisconnect],
@@ -334,7 +334,9 @@ it("distinguishes a deliberate disconnection from a broken login", async () => {
   await run(f.rt, slot);
   expect(f.notes[0]).toMatch(/disconnected by an administrator/u);
   expect(f.notes[0]).not.toContain("sign-in");
-  expect(f.notes[1]).toMatch(/Routing to this account has stopped/u);
+  expect(f.notes[1]).toMatch(
+    /Routing stopped\. The credential clear is unconfirmed/u
+  );
 });
 
 it("says the same thing when the gateway never answers a disconnect", async () => {

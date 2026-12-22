@@ -57,10 +57,7 @@ export const clock = {
   },
 };
 
-export const bounded = async (
-  response: Response,
-  limit: number
-): Promise<Schema.Json> => {
+export const boundedBytes = async (response: Response, limit: number) => {
   if (!response.body) {
     throw malformed();
   }
@@ -76,8 +73,16 @@ export const bounded = async (
     }
     bytes.push(chunk);
   }
+  return Buffer.concat(bytes);
+};
+
+export const bounded = async (
+  response: Response,
+  limit: number
+): Promise<Schema.Json> => {
+  const bytes = await boundedBytes(response, limit);
   return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
-    Buffer.concat(bytes).toString("utf-8")
+    bytes.toString("utf-8")
   );
 };
 

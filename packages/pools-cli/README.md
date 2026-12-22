@@ -88,6 +88,14 @@ If sign-in is blocked or the result is unconfirmed, run `pools admin status <acc
 - `connected` — Status can't tell which provider account is connected. An older credential may still be active. If you tried to switch accounts, confirm with the account owner or start a new sign-in on the same gateway and check the identity on the provider's consent page.
 - `disconnected` — Start a fresh sign-in on the same gateway.
 
+### Disconnect one account
+
+Run `pools admin disconnect <account> --url <same-origin>`. A confirmed disconnect stops routing and clears the stored credential. Revoke access at the provider separately.
+
+The HTTPS entry point must pass the writer's replies through unchanged and must never generate managed error replies itself. The CLI reports no change only for an exact refusal before this attempt could stop routing. An earlier disconnect may still be in effect.
+
+If the CLI says `Disconnect unconfirmed`, run `pools admin status <account> --url <same-origin>`. Check `pool_account_audit` for the slot's `account.retire` state and `pool_admin_audit` for `accounts.disconnect`. A missing administrator audit row cannot rule out a change. If routing stopped but the clear is unconfirmed, the clear may already have succeeded. Repeating the same disconnect is safe before any new sign-in. Wait for status to confirm disconnection by an administrator before signing in again.
+
 ### Revoke one key
 
 Administrators can revoke a member's key across teams in the directory. Run `pools admin keys` in a private terminal. It lists active key references, their kinds and expiry times in UTC. It cannot identify an owner. Obtain the entire UUID and key kind from a trusted source. Pages can shift, so list again before deciding.
