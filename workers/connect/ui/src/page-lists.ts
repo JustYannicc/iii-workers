@@ -8,6 +8,7 @@ import {
   ListedAccount,
   isServiceAccount,
   listAccounts,
+  McpDoorEndpoint,
   mcpClientsShown,
   listConnections,
   listServices,
@@ -147,12 +148,14 @@ export const servicesForPage = {
   json: { ...listServices.json, output: services },
 };
 
-// An older server omits the address. Keep its rows available for Revoke even
-// when a newer server reports an endpoint the page doesn't understand.
+// An older server omits where a key is made, and one before it the address. Keep its rows for
+// Revoke, and what it does say, even when a newer server reports what the page doesn't understand.
 const { id, label, made } = KeptMcpClient.fields;
+const rows = Schema.Array(Schema.Struct({ id, label, made }));
 const agentList = Schema.Union([
   mcpClientsShown.json.output,
-  Schema.Struct({ clients: Schema.Array(Schema.Struct({ id, label, made })) }),
+  Schema.Struct({ clients: rows, endpoint: McpDoorEndpoint }),
+  Schema.Struct({ clients: rows }),
 ]);
 export const agentsForPage = {
   ...mcpClientsShown,

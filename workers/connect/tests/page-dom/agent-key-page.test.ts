@@ -1,0 +1,174 @@
+// @vitest-environment happy-dom
+// The key page's own script, run on the page as connect sends it: it sends the key once, in the form's
+// body, and shows it only once connect said where it is saved; and leaving the page takes it away.
+import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
+import { runInNewContext } from "node:vm";
+
+import { onTestFinished, test } from "vitest";
+
+import { AGENT_KEY_PATH, makeKeyPage } from "../../src/agent-key-view.ts";
+
+const DOOR = "https://mcp.example.org/mcp";
+const SAVED = "Saved in 1Password as MCP_SERVER_CLIENT_LAPTOP_TOKEN.";
+
+interface Sent {
+  readonly path: string;
+  readonly method: string;
+  readonly fields: Record<string, string>;
+}
+
+/** Lets the page's own promises finish. */
+const settle = async () => {
+  for (let turn = 0; turn < 20; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each turn runs what the last one queued
+    await setImmediate();
+  }
+};
+
+const at = (id: string) => {
+  const found = document.querySelector<HTMLElement>(`#${id}`);
+  assert.ok(found, id);
+  return found;
+};
+
+/** Types a label and presses Create key. */
+const create = async (label: string) => {
+  const input = document.querySelector<HTMLInputElement>("#label");
+  assert.ok(input);
+  input.value = label;
+  at("make").dispatchEvent(
+    new Event("submit", { bubbles: true, cancelable: true })
+  );
+  await settle();
+};
+
+/** The page in a document, its script run once, with `answer` standing for connect. */
+const openPage = (answer: () => Promise<Response>) => {
+  const { body } = makeKeyPage(DOOR, "nonce");
+  const main = /<main>(?<main>[\s\S]*)<\/main>/u.exec(body)?.groups?.main ?? "";
+  const script = /<script nonce="nonce">(?<script>[\s\S]*)<\/script>/u.exec(
+    main
+  )?.groups?.script;
+  assert.ok(script !== undefined);
+  document.body.innerHTML = main.replace(/<script[\s\S]*<\/script>/u, "");
+  onTestFinished(() => {
+    document.body.innerHTML = "";
+  });
+  const sent: Sent[] = [];
+  const copied: string[] = [];
+  const leaving: (() => void)[] = [];
+  runInNewContext(script, {
+    FormData,
+    TextEncoder,
+    URLSearchParams,
+    Uint8Array,
+    addEventListener: (type: string, listener: () => void) => {
+      assert.equal(type, "pagehide");
+      leaving.push(listener);
+    },
+    crypto: globalThis.crypto,
+    document,
+    fetch: async (
+      path: string,
+      init: { readonly body: URLSearchParams; readonly method: string }
+    ) => {
+      sent.push({
+        fields: Object.fromEntries(init.body),
+        method: init.method,
+        path,
+      });
+      return await answer();
+    },
+    location: { pathname: AGENT_KEY_PATH },
+    navigator: {
+      clipboard: {
+        writeText: async (text: string) => {
+          copied.push(text);
+          await Promise.resolve();
+        },
+      },
+    },
+  });
+  return { copied, leaving, sent };
+};
+
+const kept = async () => await Promise.resolve(Response.json({ saved: SAVED }));
+
+test("the key is sent once and shown with where it is saved and each agent's line", async () => {
+  const page = openPage(kept);
+  assert.equal(at("made").hidden, true);
+  await create(" Work laptop ");
+  const key = at("key").textContent;
+  assert.match(key, /^[0-9a-f]{64}$/u);
+  assert.deepEqual(page.sent, [
+    {
+      fields: {
+        key,
+        label: " Work laptop ",
+      },
+      method: "POST",
+      path: AGENT_KEY_PATH,
+    },
+  ]);
+  assert.equal(at("made").hidden, false);
+  assert.equal(at("make").hidden, true);
+  assert.equal(at("named").textContent, "Work laptop");
+  assert.equal(at("saved").textContent, SAVED);
+  assert.equal(
+    at("claude").textContent,
+    `claude mcp add --scope user --transport http iii ${DOOR} --header "Authorization: Bearer ${key}"`
+  );
+  assert.ok(!at("codex").textContent.includes(key));
+  assert.equal(at("t3").textContent, `Bearer ${key}`);
+  document.querySelector<HTMLButtonElement>('[data-copy="key"]')?.click();
+  await settle();
+  assert.deepEqual(page.copied, [key]);
+  for (const leave of page.leaving) {
+    leave();
+  }
+  assert.ok(!document.body.innerHTML.includes(key));
+});
+
+test("two keys are never the same", async () => {
+  const keys = new Set<string>();
+  for (let made = 0; made < 3; made += 1) {
+    openPage(kept);
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time in the one document
+    await create("Laptop");
+    keys.add(at("key").textContent);
+  }
+  assert.equal(keys.size, 3);
+});
+
+test("a refusal says why and shows no key; the person can try again", async () => {
+  openPage(
+    async () =>
+      await Promise.resolve(
+        Response.json({ reason: "Give the key a label." }, { status: 400 })
+      )
+  );
+  await create("Laptop");
+  assert.equal(at("said").textContent, "Give the key a label.");
+  assert.equal(at("made").hidden, true);
+  assert.equal(at("key").textContent, "");
+  assert.equal(
+    document.querySelector("#make button")?.hasAttribute("disabled"),
+    false
+  );
+});
+
+test("a lost answer shows no key and says where to look", async () => {
+  openPage(async () => await Promise.reject(new Error("gone")));
+  await create("Laptop");
+  assert.match(at("said").textContent, /may or may not have been added/u);
+  assert.match(at("said").textContent, /revoke it there/u);
+  assert.equal(at("key").textContent, "");
+});
+
+test("no label sends nothing", async () => {
+  const page = openPage(kept);
+  await create("  ");
+  assert.deepEqual(page.sent, []);
+  assert.match(at("said").textContent, /label first/u);
+});

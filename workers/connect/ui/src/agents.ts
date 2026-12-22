@@ -1,6 +1,6 @@
-// What the coding agents page says, in the person's words: its purpose, setup and permissions; an
-// agent key added or revoked; when each was made; and why a name is needed. Kept apart from React
-// so tests read it directly.
+// What the coding agents page says, in the person's words: its purpose, setup and permissions; why
+// no key can be made; a key revoked; and when each was made. Kept apart from React so tests read it
+// directly.
 import type { mcpClientsShown } from "../../src/contracts.ts";
 import { dayOf } from "./declared.ts";
 
@@ -8,7 +8,7 @@ export const ACCESS_PURPOSE =
   "Give each coding tool, such as Claude Code or Codex, its own key so you can revoke access separately.";
 
 export const ACCESS_SETUP =
-  "Add this address as a remote server in your tool’s MCP settings. Choose Bearer authentication. This page can’t show the key, so ask your server administrator for help setting it up.";
+  "Create key opens a page that saves the key with your other credentials and shows it once, with the line to run in Claude Code, Codex or T3 Code.";
 
 export const ACCESS_PERMISSIONS =
   "Anyone with this key can use read-only tools to access anything your connected accounts can read, including sensitive data. Calls that need approval are refused. No other tool can approve them.";
@@ -35,8 +35,20 @@ const addressLines = {
 export const addressLine = (endpoint?: AgentEndpoint) =>
   addressLines[endpoint?.state ?? "unknown"];
 
-export const agentAdded = (label: string): string =>
-  `Created a key for ${label}. The server keeps it with your other secrets. Ask your server administrator to help add it to your tool’s MCP settings.`;
+type Create = (typeof mcpClientsShown.output.Type)["create"];
+
+/** Why no key can be made here, in words; nothing when one can. */
+export const noKeyLine = (create?: Create): string | null => {
+  if (create === undefined) {
+    return "Keys can’t be made here until iii is updated.";
+  }
+  if (create.state === "open") {
+    return null;
+  }
+  return create.why === "no_tailnet"
+    ? "Keys can only be made over your tailnet, and this server has no tailnet address set."
+    : "Keys can only be made by a person this server is told to trust, and it names nobody yet.";
+};
 
 /** What the page says once Revoke went through, or found the key already gone. */
 export const agentRevoked = (label: string, revoked: boolean): string =>
@@ -77,15 +89,6 @@ export const revokeAfterAsking = async (
   }
   return sure;
 };
-
-/** The key label the form uses, trimmed; none when nothing but spaces was typed. */
-export const nameOf = (typed: string): string | null => {
-  const name = typed.trim();
-  return name === "" ? null : name;
-};
-
-/** What the label field says when Create key is pressed with no label. */
-export const NAME_NEEDED = "Give this key a label first, such as laptop.";
 
 /** When an agent was added, as its row shows it; nothing for one added before that was kept. */
 export const madeLine = (made: string | undefined, now?: Date): string | null =>

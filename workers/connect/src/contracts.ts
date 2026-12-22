@@ -2422,32 +2422,6 @@ export const mcpClientsList = defineFunction({
   readOnly: true,
 });
 
-/**
- * `connect::mcp-clients::create`: a new client of iii's MCP door, from the Connections page.
- * Connect makes its bearer and keeps it in the secret store for the person to copy from there; the
- * answer is the client's id and label, never a secret or its name.
- */
-export const mcpClientsCreate = defineFunction({
-  callers: "app",
-  description:
-    "Makes a client of iii's MCP door for a coding agent: its bearer goes straight to the secret store, and only the client's id and label come back. For connect's own page.",
-  error: Schema.Union([ServiceUnavailable]),
-  id: "connect::mcp-clients::create",
-  input: Schema.Struct({
-    label: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(MOST_FIELD_LENGTH)
-    ),
-  }),
-  internal: true,
-  onBehalf: "nobody_else",
-  output: Schema.Struct({
-    id: slug("The client's id."),
-    label: Schema.String,
-  }),
-  visibility: ["app"],
-});
-
 /** `connect::mcp-clients::revoke`: a client of the MCP door taken back, and its bearer deleted. */
 export const mcpClientsRevoke = defineFunction({
   callers: "app",
@@ -2684,11 +2658,21 @@ export const engineClientsRevoke = defineFunction({
   visibility: ["app"],
 });
 
+/** The address coding agents use for iii's MCP door, as the operator set it, or that none is set. */
+export const McpDoorEndpoint = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("not_configured") }),
+  Schema.Struct({
+    auth: Schema.Literal("bearer"),
+    state: Schema.Literal("configured"),
+    url: Schema.String,
+  }),
+]);
+
 /** `connect::mcp-clients::shown`: the clients and MCP address for the Connections page. */
 export const mcpClientsShown = defineFunction({
   callers: "app",
   description:
-    "The clients of iii's MCP door by id, label and when each was made, never a secret or its name. The endpoint is the address the operator set. Configured does not mean reachable. For connect's own page.",
+    "The clients of iii's MCP door by id, label and when each was made, never a secret or its name. The endpoint is the address the operator set. Configured does not mean reachable. A key is made on connect's own page, never through a function. For connect's own page.",
   id: "connect::mcp-clients::shown",
   input: Schema.Struct({}),
   internal: true,
@@ -2700,14 +2684,17 @@ export const mcpClientsShown = defineFunction({
         made: madeAt,
       })
     ),
-    endpoint: Schema.Union([
-      Schema.Struct({ state: Schema.Literal("not_configured") }),
+    create: Schema.Union([
+      Schema.Struct({ state: Schema.Literal("open"), url: Schema.String }),
       Schema.Struct({
-        auth: Schema.Literal("bearer"),
-        state: Schema.Literal("configured"),
-        url: Schema.String,
+        state: Schema.Literal("unavailable"),
+        why: Schema.Literals(["no_tailnet", "no_login"]),
       }),
-    ]),
+    ]).annotate({
+      description:
+        "The page of connect's own where a person makes a key, or why there is none: connect has no tailnet address, or the operator named nobody.",
+    }),
+    endpoint: McpDoorEndpoint,
   }),
   readOnly: true,
   visibility: ["app"],
@@ -4117,6 +4104,14 @@ export const deliverPage = page(
 export const deliverAllowPage = page(
   "connect::pages::deliver-allow",
   "A person's allow, from the deliver page's own form with its one-time token (POST /connect/deliver)."
+);
+export const agentKeyPage = page(
+  "connect::pages::agent-key",
+  "Where a person makes a key for a coding agent, shown once in their browser (GET /connect/agents/new)."
+);
+export const agentKeyMadePage = page(
+  "connect::pages::agent-key-made",
+  "Saves a key that page made in the person's browser, then lets it work; the answer never holds it (POST /connect/agents/new)."
 );
 export const pickPage = page(
   "connect::pages::pick",

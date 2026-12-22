@@ -20,34 +20,22 @@ import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { findAccount, findService } from "./accounts.ts";
+import { allowedLogin, loginUntrusted } from "./allowed-person.ts";
 import { deliverAllowPage, deliverPage } from "./contracts.ts";
 import { askOnAllow, confirmOnAllow } from "./declared-allows.ts";
 import { onAllowFor } from "./declared-entries.ts";
 import { confirmDelivery, declaredHere } from "./deliver.ts";
 import { askedOf, offer, takeOffer } from "./delivery-offers.ts";
 import { checkDelivery, proposalOf } from "./delivery-rules.ts";
-import { Operator } from "./operator.ts";
 import { postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { allowPlace } from "./place.ts";
-import { SelfFetch } from "./self-fetch.ts";
 import { liveServices } from "./service-owners.ts";
-
-/** The Tailscale login of the person on the page, when it is one the operator allows. */
-const allowedLogin = Effect.fn("connect.allowedLogin")(function* allowedLogin(
-  headers: Readonly<Record<string, string>>
-) {
-  const { allowLogins } = yield* Operator;
-  const login = (headers["tailscale-user-login"] ?? "").trim().toLowerCase();
-  return login !== "" && allowLogins.includes(login)
-    ? Option.some(login)
-    : Option.none<string>();
-});
 
 /** The page to answer instead while iii's web worker can fetch this engine's own address. */
 const whileSelfFetching = Effect.gen(function* whileSelfFetching() {
-  const refusal = yield* SelfFetch.use((self) => self.check);
+  const refusal = yield* loginUntrusted;
   if (Option.isNone(refusal)) {
     return Option.none<pages.PageResponse>();
   }
