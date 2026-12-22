@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 
-import { UnknownService, webClaim } from "connect/contracts";
+import {
+  AccountNotFound as MissingAccount,
+  UnknownService,
+  webClaim,
+} from "connect/contracts";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
@@ -228,6 +232,16 @@ test("a direct start cannot borrow Connect's opening id and a refused claim open
   const refused = serve(
     implement(webClaim, (input) => {
       claims.push(input);
+      if (input.opening_id !== undefined) {
+        return Effect.fail(
+          new MissingAccount({
+            account: input.account,
+            service: input.site,
+            available: [],
+            sign_in_url: "https://example.com/connect",
+          })
+        );
+      }
       return Effect.fail(
         new UnknownService({ known: [], service: input.site })
       );
@@ -244,15 +258,17 @@ test("a direct start cannot borrow Connect's opening id and a refused claim open
       const direct = yield* Effect.flip(asWorker(call(signIn, input)));
       const page = yield* Effect.flip(call(signIn, input));
       return {
-        direct: direct._tag,
-        page: page._tag,
+        direct,
+        page,
         listed: yield* call(listAccounts, {}),
       };
     }).pipe(Effect.provide(h.worker))
   );
   assert.deepEqual(claims, [account, { ...account, opening_id: "first" }]);
-  assert.equal(result.direct, "SiteUnavailable");
-  assert.equal(result.page, "SiteUnavailable");
+  assert.equal(result.direct._tag, "SiteUnavailable");
+  assert.match(result.direct.reason, /register.*Connect/u);
+  assert.equal(result.page._tag, "SiteUnavailable");
+  assert.match(result.page.reason, /add.*Connect/u);
   assert.deepEqual(result.listed.accounts, []);
   assert.equal(h.browser.opened.count, 0);
 });

@@ -252,10 +252,10 @@ const beforeWait = (id: string | undefined, checked: string) => {
   return since !== undefined && checked <= since;
 };
 
-// A failed reconnect has a tab result but no new account check.
+// A failed reconnect has its own result, even if the keeper's last successful
+// check was newer than Connect knew when it started waiting.
 const failedReconnect = (state: WebState, stored: AccountRecord) =>
   state.state === "connected" &&
-  state.checked_at === stored.web_checked_at &&
   state.sign_ins?.some(
     (result) =>
       result.id === stored.web_pending && result.state === "needs_person"

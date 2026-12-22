@@ -4143,7 +4143,12 @@ export class NotAKeeper extends Schema.TaggedError<NotAKeeper>()("NotAKeeper", {
 export const webClaim = defineFunction({
   description:
     "Keep a new waiting web account while a keeper starts a sign-in. Only keepers may call this. Creates no account or session.",
-  error: Schema.Union([NotAKeeper, UnknownService, ServiceUnavailable]),
+  error: Schema.Union([
+    NotAKeeper,
+    UnknownService,
+    AccountNotFound,
+    ServiceUnavailable,
+  ]),
   id: "connect::web-sessions::claim",
   input: Schema.Struct({
     account: AccountLabel,

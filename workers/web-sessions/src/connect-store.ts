@@ -137,8 +137,11 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
               : { site, account, opening_id: opening }
           ).pipe(
             Effect.asVoid,
-            Effect.mapError(() =>
-              failed("start sign-in", "Connect could not reserve the account")
+            Effect.mapError(({ _tag }) =>
+              failed(
+                "start sign-in",
+                REASONS.get(_tag) ?? "Connect could not reserve the account"
+              )
             ),
             provide
           ),

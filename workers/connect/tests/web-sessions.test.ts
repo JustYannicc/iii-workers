@@ -1871,6 +1871,6 @@ test("only the opening that made an unclaimed row can take it back", async () =>
     wrong: false,
     own: true,
     refused: "NotAKeeper",
-    late: "ServiceUnavailable",
+    late: "AccountNotFound",
   });
 });

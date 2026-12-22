@@ -177,7 +177,7 @@ export const webClaimLive = implement(
   webClaim,
   ({ account, site, opening_id: opening }) =>
     Effect.gen(function* claim() {
-      const { suite } = yield* forKeeper(site);
+      const { first, suite } = yield* forKeeper(site);
       const key = { account, service: suite };
       const change = yield* modifyAccount(key, ({ web_start: start, ...row }) =>
         start === undefined || start === opening
@@ -188,11 +188,8 @@ export const webClaimLive = implement(
         return {};
       }
       // Cleanup may have won the swap. Never open a tab for a missing row.
-      const kept = yield* storedAccount(key);
-      if (
-        Option.isNone(kept) ||
-        (kept.value.web_start !== undefined && kept.value.web_start !== opening)
-      ) {
+      const kept = yield* findAccount(suite, account, first.id);
+      if (kept.web_start !== undefined && kept.web_start !== opening) {
         return yield* serviceUnavailable(
           site,
           say("web-session-custody.removed-meanwhile")

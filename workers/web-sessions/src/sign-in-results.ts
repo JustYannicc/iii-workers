@@ -3,7 +3,7 @@
 import { Clock, Context, Effect, Layer } from "effect";
 
 import type { Why } from "./contracts.ts";
-import { accountKey } from "./records.ts";
+import { accountKey, activeSignIn } from "./records.ts";
 import type { Account } from "./records.ts";
 
 interface Outcome {
@@ -40,18 +40,39 @@ const make = () => {
         });
         tidy(now);
       }),
-    byAccount: Clock.currentTimeMillis.pipe(
-      Effect.map((now) => {
-        tidy(now);
-        const answers = new Map<string, Outcome[]>();
-        for (const { key, result } of recent.values()) {
-          const results = answers.get(key) ?? [];
-          results.push(result);
-          answers.set(key, results);
-        }
-        return answers;
-      })
-    ),
+    byAccount: (accounts: readonly Account[]) =>
+      Clock.currentTimeMillis.pipe(
+        Effect.map((now) => {
+          tidy(now);
+          const answers = new Map<string, Outcome[]>();
+          for (const { key, result } of recent.values()) {
+            const results = answers.get(key) ?? [];
+            results.push(result);
+            answers.set(key, results);
+          }
+          // A restart loses the live tab but keeps its id alongside the saved check.
+          // A list read racing a finish must keep the real outcome when it exists.
+          for (const row of accounts) {
+            if (
+              row.state !== "connected" ||
+              row.attempt === undefined ||
+              activeSignIn(row) ||
+              recent.has(row.attempt)
+            ) {
+              continue;
+            }
+            const key = accountKey(row.site, row.account);
+            const results = answers.get(key) ?? [];
+            results.push({
+              id: row.attempt,
+              state: "needs_person",
+              why: "sign_in_incomplete",
+            });
+            answers.set(key, results);
+          }
+          return answers;
+        })
+      ),
     forget: (key: string) =>
       Effect.sync(() => {
         for (const [id, entry] of recent) {

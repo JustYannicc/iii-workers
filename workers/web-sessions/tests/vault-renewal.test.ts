@@ -227,3 +227,40 @@ test("a call signed out again after its own renewal leaves the account needing i
   assert.equal(result.success.after.accounts[0]?.state, "needs_person");
   assert.equal(result.success.after.accounts[0]?.why, "signed_out");
 });
+
+test("a vault outage during Reconnect leaves the successful account check and session intact", async () => {
+  let offline = false;
+  const browser = fakeBrowser({
+    send: async (url) => {
+      if (offline) {
+        throw new Error("browser offline");
+      }
+      return await Promise.resolve(
+        new Response(url.pathname === "/login" ? form : success)
+      );
+    },
+  });
+  const h = harness({ browser, vault });
+  const result = await h.run(
+    Effect.gen(function* retry() {
+      yield* call(register, site);
+      yield* call(signIn, { ...who, login });
+      const before = yield* call(listAccounts, {});
+      const saved = structuredClone(h.kept.get("stand-in/personal"));
+      offline = true;
+      const failure = yield* Effect.flip(call(signIn, { ...who, again: true }));
+      return {
+        before,
+        saved,
+        failure: failure._tag,
+        after: yield* call(listAccounts, {}),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.before.accounts[0]?.state, "connected");
+  assert.ok(result.success.saved);
+  assert.equal(result.success.failure, "SiteUnavailable");
+  assert.deepEqual(result.success.after, result.success.before);
+  assert.deepEqual(h.kept.get("stand-in/personal"), result.success.saved);
+});
