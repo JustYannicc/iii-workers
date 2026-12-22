@@ -15,6 +15,23 @@ const floats = new Set([
 const decimal = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/u;
 const count = /^(?:0|[1-9][0-9]*)$/u;
 const radix = /^[+-]?0(?:b[01]+|o[0-7]+|x[0-9a-fA-F]+)$/u;
+
+function checkKey(text, key) {
+  // libyaml requires the colon on the same line within 1024 characters.
+  // Leave room for six-character escapes in the installer's JSON output.
+  const [start, end] = key.range;
+  const colon = text.indexOf(":", end);
+  if (
+    key.value.length > 160 ||
+    colon < end ||
+    colon - start > 1024 ||
+    /[\r\n]/u.test(text.slice(start, colon)) ||
+    !/^ *$/u.test(text.slice(end, colon))
+  ) {
+    throw new Error("Invalid configuration key layout");
+  }
+}
+
 const entries = JSON.parse(readFileSync(0, "utf8"));
 const result = entries.map(([file, text]) => {
   const doc = parseDocument(text, { uniqueKeys: true, strict: true });
@@ -34,30 +51,38 @@ const result = entries.map(([file, text]) => {
         throw new Error("Configuration nesting too deep");
       }
       if (node.anchor || node.tag) throw new Error("Unexpected YAML node");
-      if (isScalar(node) && typeof node.value === "number") {
-        if (
-          !Number.isFinite(node.value) ||
-          Math.abs(node.value) > Number.MAX_SAFE_INTEGER
-        ) {
-          throw new Error("Invalid configuration number");
+      if (!isScalar(node)) return;
+      const { source, type, value } = node;
+      if (file === "iii-observability.yaml" && type === "PLAIN") {
+        // This includes keys and list elements in optional metadata.
+        if (radix.test(source ?? "")) throw new Error("Quote numeric strings");
+        if (typeof value === "number" && !decimal.test(source ?? "")) {
+          throw new Error("Invalid numeric spelling");
         }
+      }
+      if (typeof value !== "number") return;
+      if (
+        !Number.isFinite(value) ||
+        Math.abs(value) > Number.MAX_SAFE_INTEGER
+      ) {
+        throw new Error("Invalid configuration number");
       }
     },
     Pair(_, pair) {
       if (!isScalar(pair.key) || typeof pair.key.value !== "string") {
         throw new Error("Invalid configuration key");
       }
+      if (file !== "iii-observability.yaml") return;
+      checkKey(text, pair.key);
       // JSON.stringify would erase the distinction between 1000.0 and
       // 1000. The engine refuses the former in an integer field at boot.
-      if (file !== "iii-observability.yaml" || !isScalar(pair.value)) return;
-      const { source, type, value } = pair.value;
-      if (typeof value === "number") {
-        const syntax = floats.has(pair.key.value) ? decimal : count;
-        if (!syntax.test(source ?? "")) {
-          throw new Error("Invalid numeric spelling");
-        }
-      } else if (type === "PLAIN" && radix.test(source ?? "")) {
-        throw new Error("Quote numeric strings");
+      if (
+        isScalar(pair.value) &&
+        typeof pair.value.value === "number" &&
+        !floats.has(pair.key.value) &&
+        !count.test(pair.value.source ?? "")
+      ) {
+        throw new Error("Expected an unsigned configuration integer");
       }
     },
   });
