@@ -8,9 +8,9 @@ import unittest
 from contextlib import redirect_stderr
 from io import StringIO
 from typing import Optional
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from managed import docker_task, run_socket, supervision
+from managed import check_layout, docker_task, run_socket, supervision
 
 IMAGE = "example@sha256:" + "a" * 64
 
@@ -43,6 +43,50 @@ class ManagedHostProbes(unittest.TestCase):
         with redirect_stderr(StringIO()):
             with self.assertRaises((OSError, ValueError, subprocess.SubprocessError)):
                 self.driver.preflight()
+
+    def test_volume_check_is_bounded_and_only_lists_holders(self):
+        writer, proxy, extra = ("a" * 64, "b" * 64, "c" * 64)
+        monitor = check_layout.SocketMonitor(self.driver.project, {"pools": writer, "proxy": proxy})
+        both = (writer + "\n" + proxy).encode()
+        allowed = [both, both, writer.encode()]
+        docker = Mock(side_effect=allowed)
+        self.assertIsNone(monitor.check(docker))
+        self.assertEqual(len(docker.call_args_list), 3)
+        for call, volume, count in zip(docker.call_args_list, ("inbound", "outbound", "managed-socket"),
+                                       ("3", "3", "2"), strict=True):
+            self.assertEqual(call.args, ("ps", "-aq", "--no-trunc", "--last", count,
+                                         "--filter", "volume=" + self.driver.project + "_" + volume))
+            self.assertEqual(call.kwargs, {"timeout": 1})
+        for index in range(3):
+            replies = allowed.copy()
+            replies[index] += b"\n" + extra.encode()
+            docker = Mock(side_effect=replies)
+            warning = monitor.check(docker)
+            self.assertIn("Unexpected socket volume holder", warning)
+            self.assertNotIn(extra, warning)
+            self.assertTrue(all(call.args[0] == "ps" for call in docker.call_args_list))
+        for bad in (b"", b"private", both + b"\n" + both, subprocess.TimeoutExpired("private", 1)):
+            warning = monitor.check(Mock(side_effect=[bad, both, writer.encode()]))
+            self.assertIn("inspection unavailable", warning)
+            self.assertNotIn("private", warning)
+        monitor.stop()
+        docker = Mock()
+        self.assertIsNone(monitor.check(docker))
+        docker.assert_not_called()
+
+    def test_removal_diagnoses_only_a_fresh_listing_and_never_forces_or_signals(self):
+        name = self.driver.project + "_managed-socket"
+        failure = subprocess.CalledProcessError(1, "private")
+        for reply, cause in ((b"f" * 64, "host_not_empty"), (b"", "command_failed"),
+                             (failure, "host_state_unverified"), (b"private", "host_state_unverified")):
+            with patch.object(self.driver, "docker", side_effect=[name.encode(), failure, reply]) as docker:
+                with self.assertRaises(docker_task.SocketCleanupError) as raised:
+                    self.driver.remove_socket_volume("managed-socket")
+                self.assertEqual(raised.exception.cause, cause)
+                listing, removal, probe = docker.call_args_list
+                self.assertEqual(listing.args[-1], "label=com.docker.compose.project=" + self.driver.project)
+                self.assertEqual(removal.args, ("volume", "rm", name))
+                self.assertEqual(probe.args, ("ps", "-aq", "--no-trunc", "--last", "1", "--filter", "volume=" + name))
 
     def test_private_pool_refusal_has_a_fixed_cause(self):
         self.driver.pool = "bad pool"

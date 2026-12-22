@@ -6,7 +6,8 @@ import sys
 import tempfile
 
 from managed import host_control
-from managed.docker_task import DockerTask
+from managed.docker_task import DockerTask, SocketCleanupError
+from managed.host_schema import VOLUME_CLEANUP
 from managed.restart import Health, Recovery
 from managed.restart_files import Changed, RunFiles, storage_failure
 from managed.supervision import Attempt
@@ -66,7 +67,10 @@ def cleanup(driver):
     observer.record("stage", "cleaning_up", "cleanup")
     try:
         driver.cleanup()
-    except Exception:
+    except Exception as error:
+        if isinstance(error, SocketCleanupError):
+            observer.record("failure", error.cause, "cleanup")
+            print(VOLUME_CLEANUP[error.cause][1], file=sys.stderr)
         observer.record("failure", "cleanup_failed", "cleanup")
         sys.exit("Task cleanup failed. Check project containers and private volumes.")
     try:

@@ -132,6 +132,22 @@ In a `writer_exit` event, `writerSequence` identifies the final observation veri
 
 A clean writer exit is 0. An unrelated failure can still exit 1. Check the writer's own `firstFault` separately for 81–83. The host’s `stopRequested` records an actual TERM or INT received by the supervisor. Failure cleanup alone never sets it. A stop request always rules out automatic replacement, even when the writer also recorded a fault.
 
+### Check socket volume warnings
+
+The supervisor starts checking attachments when the writer and proxy sockets pass their startup checks. It checks again five seconds after each scan while serving. Only Pools should hold `managed-socket`. Only Pools and the proxy should hold `inbound` and `outbound`. Even a stopped container with a read-only mount can prevent automatic replacement.
+
+Alarm on `Unexpected socket volume holder`, `Socket volume inspection unavailable` or `Socket volume monitor unavailable` on supervisor stderr. Warnings do not stop a healthy writer or spend a launch. Repeated identical observations are quiet. Short attachments between samples can be missed. The monitor uses at most three filtered Docker listings per scan with a one-second timeout each, outside the serving checks. Docker may scan the whole host for each filter. At most eight container IDs reach the monitor and none are printed.
+
+For a blocked cleanup, check the failure at stage `cleanup` immediately before `cleanup_failed`. The previous checker reads the same history using the cause in the first column. The current checker also reports `volumeCause` and an explanation.
+
+| Stored cause at cleanup | volumeCause | Action |
+|---|---|---|
+| `host_not_empty` | `volume_attached` | Inspect running and stopped holders of the three socket volumes. |
+| `command_failed` | `volume_removal_failed` | Removal failed and a fresh listing found no holder. Check Docker and verify remaining volumes. |
+| `host_state_unverified` | `volume_inspection_unavailable` | Restore Docker access and check attachments and volume ownership. |
+
+Use the recorded project on the private host. For each suffix above, run `docker ps -a --no-trunc --filter "volume=${PROJECT}_${suffix}"`. Verify ownership before stopping or removing anything. Never force volume removal. Keep admission closed, preserve the task files and [reconcile the host](#5-reconcile-a-blocked-host) before starting again.
+
 ### Monitor the task and stop it
 
 Give an independent alarm service its own trusted Compose base with two readers named `pools-observer` and `watch-observer`. Use pinned images with their own alarm configuration, no other task mounts and no access to the engine. Use this task's project name as `PROJECT`. The generated observer overlay mounts only each reader's health directory read-only at `/health`, using the producer's UID in a separate container. Keep readers running independently of the supervisor.

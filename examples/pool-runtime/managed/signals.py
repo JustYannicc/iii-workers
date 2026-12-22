@@ -331,7 +331,7 @@ def _alarm(reason):
 
 
 def check_host(directory, *, now_ms=None):
-    from managed import host_control, host_store
+    from managed import host_control, host_schema, host_store
 
     if Path(directory) != host_control.ROOT / "operator":
         return {"status": "alarm", "reason": "invalid_directory"}, 1
@@ -352,6 +352,10 @@ def check_host(directory, *, now_ms=None):
         return {"status": "alarm", "reason": "stale_snapshot"}, 1
     snapshot["status"] = "fresh_snapshot" if snapshot["lifecycle"] == "active" else "terminal_history"
     for event in snapshot["history"]:
+        if event["state"] == "failure" and event["stage"] == "cleanup":
+            detail = host_schema.VOLUME_CLEANUP.get(event["cause"])
+            if detail:
+                event["volumeCause"], event["explanation"] = detail
         if event["cause"] == "supervisor_stopped_writer":
             event["explanation"] = (
                 "Database grace expired. The writer was still running, so the supervisor stopped it. "

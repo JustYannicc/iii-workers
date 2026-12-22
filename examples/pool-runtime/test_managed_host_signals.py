@@ -135,6 +135,24 @@ class HostSignals(unittest.TestCase):
                          [("access_config_invalid", "preflight", "access"), ("cleanup_failed", "cleanup", None)])
         self.assertNotIn(PRIVATE, self.path.read_text() + self.errors.getvalue())
 
+    def test_socket_cleanup_explanations_leave_the_private_record_compatible(self):
+        with control.running(PROJECT) as run:
+            with host_signals.observing(run, self.driver, self.stopping) as observer:
+                observer.record("failure", "host_not_empty", "preflight")
+                for cause in ("host_not_empty", "command_failed", "host_state_unverified"):
+                    observer.record("failure", cause, "cleanup")
+                observer.record("failure", "cleanup_failed", "cleanup")
+        raw = json.loads(self.path.read_bytes())
+        self.assertNotIn("volumeCause", self.path.read_text())
+        self.assertNotIn("explanation", self.path.read_text())
+        value, code = self.check()
+        self.assertEqual((code, value["lifecycle"]), (0, "blocked"))
+        self.assertEqual([row.get("volumeCause") for row in value["history"][-6:]],
+                         [None, "volume_attached", "volume_removal_failed", "volume_inspection_unavailable", None, None])
+        for row in value["history"][-5:-2]:
+            self.assertTrue(row["explanation"])
+        self.assertEqual([row["cause"] for row in raw["history"][-2:]], ["cleanup_failed", "task_blocked"])
+
     def test_unverified_docker_cleanup_never_publishes_clean_stop(self):
         with patch.object(control, "require_empty_host", side_effect=[None, control.Refused()]):
             with self.assertRaises(control.Refused):
