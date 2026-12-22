@@ -1019,13 +1019,13 @@ Status: **filed** [iii-hq/workers#2423](https://github.com/iii-hq/workers/pull/2
 
 ### Pass language and speed through `voice::speak`
 
-Status: **filed** [iii-hq/workers#2413](https://github.com/iii-hq/workers/pull/2413), open.
+Status: **filed** [iii-hq/workers#2413](https://github.com/iii-hq/workers/pull/2413), merged as `20ae39590`.
 
-The proposed change forwards the caller's optional language and speed to `router::speak`. A caller that omits both sends the same request as before.
+`voice::speak` forwards the caller's optional language and speed to `router::speak`. Omitting both leaves the request unchanged.
 
 ### Choose a speech preset for each language
 
-Status: **filed** [iii-hq/workers#2414](https://github.com/iii-hq/workers/pull/2414), open. Depends on #2413.
+Status: **filed** [iii-hq/workers#2414](https://github.com/iii-hq/workers/pull/2414), open. Builds on the merged #2413.
 
 Named speech presets and the choice of preset for each language live in one `voice` configuration entry, so callers can share the same settings.
 
