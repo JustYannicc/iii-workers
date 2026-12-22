@@ -141,10 +141,12 @@ export const monitorReadings = (
         latest?.regular === true &&
         latest.routes.length > 0 &&
         latest.unavailable !== true &&
-        latest.unmeasured === undefined &&
+        // Unsupported slots never enter replay. A measured route missing
+        // its counters can make that same replay artificially cheap.
         latest.routes.every(
           (r) =>
             r.unavailable !== true &&
+            r.windows.length > 0 &&
             observedInTime(r, latest.at, checkedAt, DEFAULT_MAX_SAMPLE_GAP_MS)
         ),
     },
