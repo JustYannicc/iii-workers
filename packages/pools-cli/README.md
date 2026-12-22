@@ -77,7 +77,7 @@ On success, this command writes an audit record and starts a new enrollment peri
 
 `Enrollment rebaseline refused.` means this attempt left the baseline unchanged. Access may still have recorded a refusal. A timeout or an unexpected setup reply leaves the outcome unknown. Check the Access audit and usage history before trying again. A logout failure is reported separately. Never repeat the command to log out.
 
-Each command opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Use the same origin for every step. If you set `--url`, repeat it for recovery reads and changes, even if you also have a saved login. Check the origin before approving anything. Never approve a sign-in you did not start or share the callback address. Whoever started the sign-in could use that address to finish it. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
+`pools admin status`, `pools admin models set`, `pools admin revoke` and `pools admin disconnect` work without a terminal. Each command still opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Use the same origin for every step. If you set `--url`, repeat it for recovery reads and changes, even if you also have a saved login. Check the origin before approving anything. Never approve a sign-in you did not start or share the callback address. Whoever started the sign-in could use that address to finish it. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
 
 Access needs an authorization endpoint and a public client that accepts `http://127.0.0.1/callback` on a dynamically assigned port with PKCE S256. Use the browser on the machine running the CLI. The CLI listens on IPv4 loopback, validates the returned state and sends the code and verifier to Access once. Never resubmit the code, even if no session was issued. The CLI holds the administrator session in memory for one command and requests logout even on failure. Your saved member session and its keys stay in place. If administrator logout is refused or unconfirmed, check the private audit log. Keep the command's own result and do not repeat it to log out. The administrator session expires after 15 minutes.
 
@@ -106,7 +106,7 @@ If the CLI says `Disconnect unconfirmed`, run `pools admin status <account> --ur
 
 ### Revoke one key
 
-Administrators can revoke a member's key across teams in the directory. Run `pools admin keys` in a private terminal. It lists active key references, their kinds and expiry times in UTC. It cannot identify an owner. Obtain the entire UUID and key kind from a trusted source. Pages can shift, so list again before deciding.
+Administrators can revoke a member's key across teams in the directory. Run `pools admin keys` in a private terminal. If stderr is not connected to an interactive terminal, the command refuses before sign-in. It lists active key references, their kinds and expiry times in UTC. It cannot identify an owner. Obtain the entire UUID and key kind from a trusted source. Pages can shift, so list again before deciding.
 
 Run `pools admin revoke <uuid>` only after an exact match. Supply the reference alone. Other keys and the member's session remain active. If the outcome is unknown, run `pools admin keys --url <same-origin>` and check the private audit log before any further action. A missing key may have expired or already been revoked.
 
@@ -114,7 +114,7 @@ For key revocation and model changes, only the writer's exact `503 {"error":"man
 
 ### Change model policy
 
-Run `pools admin models` to read the policy revision and the enabled state of each provider and model visible to you. Use those exact names and the revision you reviewed. Quote each name for your shell. For names starting with a dash, put `--revision <n> --` before the two names.
+Run `pools admin models` to read the policy revision and the enabled state of each provider and model visible to you. If stderr is not connected to an interactive terminal, the command refuses before sign-in. Use those exact names and the revision you reviewed. Quote each name for your shell. For names starting with a dash, put `--revision <n> --` before the two names.
 
 ```sh
 pools admin models set <provider> <model> <enable|disable> --revision <n>
