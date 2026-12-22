@@ -1897,6 +1897,12 @@ export const listServices = defineFunction({
               "The worker that registered it: a suite's row takes its forms and links from its own worker's services.",
           })
         ),
+        sign_in_by_code: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "The person approves this sign-in with a code on the provider's site. Connections shows the code on the row (connect::accounts::code-sign-in) and opens no page of connect's.",
+          })
+        ),
         sign_in_url: Schema.String,
         sign_in_with: Schema.optionalKey(
           Schema.String.annotate({
@@ -3360,24 +3366,25 @@ export const accountDevice = defineFunction({
   readOnly: true,
 });
 
+const DeviceStartFields = {
+  account: Schema.optionalKey(Schema.String),
+  again: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Renew the named sign-in only. Refuse if the account is gone or no longer uses this service.",
+    })
+  ),
+  region: Schema.optionalKey(Schema.String),
+  service: ServiceId,
+};
+
 /** The registering worker can show a device sign-in on its own page. */
 export const deviceStart = defineFunction({
   description:
     "Start an IAM Identity Center sign-in for the service's own page. Only the registering worker may ask.",
   error: Schema.Union([UnknownService, NotOwner, SignInFailed, NameTaken]),
   id: "connect::accounts::device-start",
-  input: Schema.Struct({
-    account: Schema.optionalKey(Schema.String),
-    again: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Renew the named sign-in only. Refuse if the account is gone or no longer uses this service.",
-      })
-    ),
-    region: Schema.optionalKey(Schema.String),
-    service: ServiceId,
-    site: Schema.String,
-  }),
+  input: Schema.Struct({ ...DeviceStartFields, site: Schema.String }),
   observable: false,
   onBehalf: "nobody_else",
   output: Schema.Struct({
@@ -3387,6 +3394,25 @@ export const deviceStart = defineFunction({
     expires_at: ExpiresAt,
     link: Schema.String,
   }),
+});
+
+/** The Connections page shows a sign-in by code on the service's own row. */
+export const codeSignIn = defineFunction({
+  callers: "app",
+  description:
+    "Start a sign-in the person approves with a code on the provider's site, for its row on Connections: an IAM Identity Center service's. Returns the code, the provider's link and the attempt to follow.",
+  error: deviceStart.error,
+  id: "connect::accounts::code-sign-in",
+  input: Schema.Struct({
+    ...DeviceStartFields,
+    // Signing an account in again keeps the portal it has.
+    site: Schema.optionalKey(Schema.String),
+  }),
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: deviceStart.output,
+  visibility: ["app"],
 });
 
 export const deviceState = defineFunction({

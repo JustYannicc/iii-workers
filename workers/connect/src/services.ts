@@ -18,6 +18,7 @@ import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
+  isCenter,
   isStepsDescription,
   listServices,
   registerService,
@@ -508,6 +509,10 @@ const siteOf = ({ site }: Service) => {
 /** For an Amazon device sign-in: whose account the page's button signs in with. */
 const signInWithOf = (service: Service): { readonly sign_in_with?: string } =>
   service.auth.type === "amazon_device" ? { sign_in_with: "Amazon" } : {};
+
+/** Whether Connections shows this sign-in's code on the row (connect::accounts::code-sign-in). */
+const byCodeOf = (service: Service): { readonly sign_in_by_code?: true } =>
+  isCenter(service) ? { sign_in_by_code: true } : {};
 
 const keyOf = (service: Service, owner: string | undefined) => {
   const { auth } = service;
@@ -1052,6 +1057,7 @@ export const listServicesLive = implement(listServices, () =>
           sign_in_url: signInUrl(base, service.id),
           ...siteOf(service),
           ...signInWithOf(service),
+          ...byCodeOf(service),
           ...choiceShown(
             service,
             known.some(

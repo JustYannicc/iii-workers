@@ -5,7 +5,7 @@
 // The page also follows the attempt itself, including failures that raise no account event.
 import type { AccountEvent } from "../../src/contracts.ts";
 import type { RedirectConfirmation } from "./redirect-confirmation.ts";
-import type { Action } from "./suites.ts";
+import type { Action, SignInInput } from "./suites.ts";
 
 export interface Waiting {
   readonly attempt?: string;
@@ -24,6 +24,16 @@ export interface Waiting {
   readonly inBrowser?: { readonly service: string };
   /** The site is being asked whether this sign-in worked: its result is on its way. */
   readonly checking?: true;
+  /** For a sign-in the person approves with a code: what its row shows until it ends. */
+  readonly code?: SignInCode;
+}
+
+/** The code to check on the provider's page, and that page's address exactly as connect gave it. */
+export interface SignInCode {
+  readonly code: string;
+  readonly link: string;
+  /** What the click asked for, to tell whether it connected once connect has forgotten it. */
+  readonly asked: SignInInput;
 }
 
 export const startWaiting = (
@@ -136,6 +146,13 @@ export type WaitAction =
       readonly account: string;
       readonly service: string;
     }
+  | {
+      readonly type: "code";
+      readonly attempt: string;
+      readonly suite: string;
+      readonly account: string;
+      readonly code: SignInCode;
+    }
   | { readonly type: "continued"; readonly wait: Waiting }
   | { readonly type: "checking"; readonly wait: Waiting }
   | { readonly type: "done"; readonly suite: string }
@@ -216,6 +233,17 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
           action.account,
           action.service,
           action.attempt
+        ),
+      };
+    }
+    case "code": {
+      const { account, attempt, code } = action;
+      return {
+        ...state,
+        waiting: state.waiting.map((each) =>
+          each.suite === action.suite
+            ? { ...each, account, attempt, code }
+            : each
         ),
       };
     }

@@ -47,7 +47,11 @@ import {
 } from "./declared.ts";
 import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
 import { deviceSignInsLive } from "./device-sign-in.ts";
-import { deviceStartLive, deviceStateLive } from "./device-start.ts";
+import {
+  codeSignInLive,
+  deviceStartLive,
+  deviceStateLive,
+} from "./device-start.ts";
 import { discoveryLive } from "./discovered.ts";
 import {
   engineClientsCreateLive,
@@ -287,6 +291,7 @@ const functions = serve(
   accountDeviceLive,
   deviceStartLive,
   deviceStateLive,
+  codeSignInLive,
   setInputLive,
   removeInputLive,
   inputChangedLive,

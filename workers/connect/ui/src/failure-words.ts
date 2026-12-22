@@ -266,8 +266,26 @@ const PLAIN = new Map<string, string>([
   ],
 ]);
 
+/** A sign-in by code that could not start because this server is offline (device-sign-in.ts). */
+const codeOffline = (name: string) =>
+  `This server couldn't reach the network, so the ${name} sign-in did not start. Try again once it is online.`;
+
 /** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
+  // A sign-in by code started on the row (code-sign-in).
+  ...Object.entries(deviceSignInPhrases).map(
+    ([id, text]) =>
+      [
+        id,
+        (name: string) => text.replaceAll("{{service}}", () => name),
+      ] as const
+  ),
+  [
+    "device-sign-in.request-refused",
+    () =>
+      "AWS refused to start the sign-in without saying why. Try again in a moment.",
+  ],
+  ["check.offline", codeOffline],
   [
     "service-owners.kept",
     (name) =>
@@ -823,11 +841,7 @@ const ATTEMPT = new Map<string, string>([
     "connecting.not-yet",
     "This service cannot be connected yet. Check the sign-in tab to see why.",
   ],
-  // A code sign-in that could not start (device-sign-in.ts).
-  [
-    "check.offline",
-    "This server couldn't reach the network, so the {{suite}} sign-in did not start. Try again once it is online.",
-  ],
+  ["check.offline", codeOffline("{{suite}}")],
   [
     "sign-in.declined",
     "Access to {{suite}} was declined. Try again to allow access.",

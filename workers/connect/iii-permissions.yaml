@@ -74,6 +74,7 @@ rules:
   # caller may name), labelling, and the scheduled check of every account.
   - "!connect::accounts::sign-in"
   - "!connect::accounts::sign-in-tab"
+  - "!connect::accounts::code-sign-in"
   - "!connect::accounts::attempt"
   - "!connect::accounts::link"
   - "!connect::accounts::link-new-key"

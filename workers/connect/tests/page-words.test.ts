@@ -48,10 +48,6 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
     "Availability text in a successful list answer. The page displays it directly, outside failure-words.",
   ],
   [
-    "device-sign-in",
-    "Device sign-ins run on /connect/start or the service worker's page.",
-  ],
-  [
     "discovered",
     "Lists and targets a request reads (connect::request), or nested in them.",
   ],
@@ -123,13 +119,12 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
 /** Phrases of tables that do reach the page, which never do themselves, grouped by why. */
 const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
   [
-    "The scheduled check's account reason, shown as text in the list. As a failure only a code sign-in says one of its table, check.offline.",
+    "The scheduled check's account reason, shown as text in the list.",
     [
       "check.answered",
       "check.identity-moved",
       "check.key",
       "check.no-longer-allowed",
-      "check.offline",
       "check.sign-in",
     ],
   ],

@@ -65,6 +65,7 @@ import {
   setClient,
   setDefaultAccount,
   setInput,
+  codeSignIn,
   signIn,
   signInTab,
   SignInFailed,
@@ -541,6 +542,16 @@ export interface SignInStart {
 const NO_TAB =
   "The browser did not open a new tab. Allow this console to open tabs and try again.";
 
+/** A click's sign-in did not start: nothing waits any more, and the row says why. */
+const notStarted = (
+  registry: AtomRegistry,
+  suite: SuiteRow,
+  message: string
+) => {
+  registry.set(waitState, { suite: suite.id, type: "stop" });
+  registry.set(problems, { ...registry.get(problems), [suite.id]: message });
+};
+
 /**
  * A web account's sign-in: connect::accounts::web-sign-in keeps the account waiting and answers
  * the Browser app's tab, which opens in a panel beside this page; the row then waits for Continue.
@@ -572,11 +583,7 @@ const signInInPanel = (
     }).pipe(
       Effect.match({
         onFailure: (message) => {
-          registry.set(waitState, { suite: suite.id, type: "stop" });
-          registry.set(problems, {
-            ...registry.get(problems),
-            [suite.id]: message,
-          });
+          notStarted(registry, suite, message);
         },
         onSuccess: ({ account, state, attempt }) => {
           const said =
@@ -604,6 +611,38 @@ const signInInPanel = (
     );
     // The account it keeps waiting is new to the lists: they are read again.
     registry.refresh(snapshot);
+  });
+
+/** Starts a sign-in by code, whose code and provider's link the row then shows. */
+const signInByCode = (suite: SuiteRow, input: SignInInput) =>
+  Effect.gen(function* signInCode() {
+    const registry = yield* AtomRegistry;
+    yield* inWords(
+      call(codeSignIn, input, { timeout: SIGN_IN_TIMEOUT }),
+      suite.name
+    ).pipe(
+      Effect.match({
+        onFailure: ({ message }) => {
+          notStarted(registry, suite, message);
+        },
+        onSuccess: ({ account, attempt, code, link }) => {
+          registry.set(waitState, {
+            account,
+            attempt,
+            code: { asked: input, code, link },
+            suite: suite.id,
+            type: "code",
+          });
+          registry.set(
+            announcement,
+            nextAnnouncement(
+              registry.get(announcement),
+              `Approve ${suite.name}'s sign-in with the code ${code}.`
+            )
+          );
+        },
+      })
+    );
   });
 
 /**
@@ -671,10 +710,18 @@ const cameOn = (asked: SignInInput, account: string | undefined) =>
       accounts.some(
         (each) =>
           each.account === (asked.account ?? account) &&
+          // A renewal's services were on already: only its status tells.
+          (asked.again !== true || each.status === "connected") &&
           asked.services?.some((id) => each.services?.includes(id)) === true
       )
     )
   );
+
+/** What a sign-in by code asked for, to tell whether it connected. */
+const codeAsked = ({ code }: Waiting): SignInInput | undefined =>
+  code === undefined
+    ? undefined
+    : { ...code.asked, services: [code.asked.service] };
 
 /** How ending a suite's attempt in iii's browser reads and writes atoms: a registry, or an atom's get. */
 interface Reach {
@@ -756,14 +803,15 @@ const signInEndings = consoleRuntime.atom((get) =>
 );
 
 /**
- * Connect no longer knows a sign-in for several services: it ran out, or finished long enough ago.
+ * Connect no longer knows a sign-in for several services, or one by code: it ran out, or finished
+ * long enough ago.
  * The account says which. False while it cannot be read, or once another took its place: then
  * nothing is said here.
  */
 const forgotten = ({ read, write }: Reach, wait: Waiting) =>
   Effect.gen(function* told() {
     const { suite, name } = wait;
-    const asked = read(askedLast).get(suite)?.input;
+    const asked = read(askedLast).get(suite)?.input ?? codeAsked(wait);
     if (asked === undefined) {
       return false;
     }
@@ -1000,11 +1048,7 @@ const signInHerePanel = (
       },
     }).pipe(Effect.result);
     const refused = (message: string) => {
-      registry.set(waitState, { suite: suite.id, type: "stop" });
-      registry.set(problems, {
-        ...registry.get(problems),
-        [suite.id]: message,
-      });
+      notStarted(registry, suite, message);
       // Until the page is read again, this suite's sign-in opens in a new tab, and says why: a
       // button that only refuses is never left on the row. The others are asked again.
       registry.set(hereRefused, {
@@ -1191,6 +1235,10 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         yield* signInInPanel(suite, web, panels).pipe(Effect.ensuring(done));
         return;
       }
+      if (suite.byCode === true) {
+        yield* signInByCode(suite, clicked.input).pipe(Effect.ensuring(done));
+        return;
+      }
       // Where it opens is the page's choice, made in the click from canSignInHere: a tab of the
       // person's own when it opened one (`browser`), else iii's browser when asked (`inBrowser`).
       // Read again here, an answer that changed since could leave the page's tab open for nothing,
@@ -1268,11 +1316,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       }).pipe(
         Effect.match({
           onFailure: (message) => {
-            registry.set(waitState, { suite: suite.id, type: "stop" });
-            registry.set(problems, {
-              ...registry.get(problems),
-              [suite.id]: message,
-            });
+            notStarted(registry, suite, message);
           },
           onSuccess: (started) => {
             if (started === undefined) {

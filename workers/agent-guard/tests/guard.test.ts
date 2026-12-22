@@ -280,6 +280,7 @@ test("the default list covers every known way around step A", () => {
     "connect::accounts::rename",
     "connect::accounts::set-default",
     "connect::accounts::device",
+    "connect::accounts::code-sign-in",
     "connect::accounts::device-start",
     "connect::accounts::device-state",
     "connect::request-exact",

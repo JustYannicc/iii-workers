@@ -10,6 +10,7 @@ import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
 import { accountTitle, reconnectPlace } from "./look.ts";
 import type { AccountRow, Action, SuiteRow } from "./suites.ts";
+import type { SignInCode } from "./waiting.ts";
 
 /**
  * The new-tab mark on a button whose sign-in opens a tab of the person's own; nothing on one that
@@ -168,6 +169,7 @@ export const HereProblem = ({
 
 /** Where the person finishes a sign-in the row waits for. */
 const waitingWords = (
+  suite: SuiteRow,
   here: boolean,
   onContinue: (() => void) | undefined,
   checking: boolean
@@ -180,13 +182,55 @@ const waitingWords = (
   if (onContinue !== undefined) {
     return "Sign in through the Browser panel, then press Continue.";
   }
+  if (suite.byCode === true) {
+    return `Getting a code from ${suite.name}.`;
+  }
   return here
     ? "Finish in the Browser panel. This page updates when you are done."
     : "Finish in the sign-in tab. That tab shows any problem.";
 };
 
+/** The code to check at the provider, and the button to the provider's own page. */
+const CodeToApprove = ({
+  code: { code, link },
+  suite,
+}: {
+  code: SignInCode;
+  suite: SuiteRow;
+}) => {
+  const opens = `Open ${suite.name}'s page`;
+  return (
+    <>
+      <span className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
+        <span>
+          {opens}, check that it shows this code and approve the sign-in.
+        </span>
+        <code className="text-lg font-semibold tracking-wider break-all">
+          {code}
+        </code>
+      </span>
+      <Button
+        nativeButton={false}
+        render={
+          <a
+            aria-label={opens}
+            href={link}
+            rel="noopener noreferrer"
+            target="_blank"
+          />
+        }
+        size="sm"
+      >
+        <ExternalLink aria-hidden data-icon="inline-start" />
+        {opens}
+      </Button>
+    </>
+  );
+};
+
 export const SignInProgress = ({
   checking = false,
+  code,
   retry,
   undo,
   onStart,
@@ -197,6 +241,8 @@ export const SignInProgress = ({
 }: {
   /** Whether the site is being asked if the sign-in worked: nothing here starts another. */
   checking?: boolean;
+  /** What a sign-in by code shows in place of where to finish it. */
+  code?: SignInCode | undefined;
   retry: Action | undefined;
   undo: Action | undefined;
   onStart: Start;
@@ -228,9 +274,13 @@ export const SignInProgress = ({
   }
   return (
     <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
-      <span className="min-w-0 flex-1 basis-48">
-        {waitingWords(here, onContinue, checking)}
-      </span>
+      {code === undefined ? (
+        <span className="min-w-0 flex-1 basis-48">
+          {waitingWords(suite, here, onContinue, checking)}
+        </span>
+      ) : (
+        <CodeToApprove code={code} suite={suite} />
+      )}
       {onContinue !== undefined && (
         <Button
           aria-label={`Continue the ${suite.name} sign-in`}
