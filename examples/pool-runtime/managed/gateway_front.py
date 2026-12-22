@@ -31,10 +31,10 @@ class Readiness:
             self.served = True
         if self.served and reading is not Reading.UNKNOWN:
             self.deadline = now + LOSS_SECONDS
-        if not permitted or reading is not Reading.UNREADY:
+        if not permitted or reading in (Reading.READY, Reading.UNCONFIGURED):
             self.unready_since = None
             self.alarmed = False
-        elif self.served:
+        elif self.served and (reading is Reading.UNREADY or self.unready_since is not None):
             if self.unready_since is None:
                 self.unready_since = now
             if not self.alarmed and now - self.unready_since >= LOSS_SECONDS:
@@ -70,12 +70,16 @@ class Gateway(Front):
         require(self.work.read(self.ops.inspect, "created", self.startup))
         self._record("gateway_start", durable=True)
         self.active(self.startup)
-        # Collect the result of this bounded mutation even during withdrawal.
-        # A late start can otherwise follow an apparent exit.
+        # Docker may have started the process before it replies. Let withdrawal
+        # send TERM immediately, then collect the start before proving exit.
+        result = self.ops.start_result = self.work.begin(self.ops.start, self.startup)
         self.members["gateway"] = Member(ident, True)
-        self.uncertain = True
-        self.ops.start(self.startup)
-        self.uncertain = False
+        while not result.done():
+            self.active(self.startup)
+            self.wake.wait(0.01)
+            self.wake.clear()
+        result.result()
+        self.active(self.startup)
         self._record("checking")
 
     def _serve(self):

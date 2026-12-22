@@ -67,14 +67,30 @@ def reconnect(host, child, task, project, token, history):
     engine = before["engine"]
     previous = registration(engine["Id"])
     pid = inside_calls._node_pid(before["gateway"])
-    # Only the Gateway process's one connection to the private test manager.
+    # The SDK can open a second WebSocket to /otel on the same manager.
+    # Interrupt only this Gateway's manager connections in one outage.
     namespace = ["nsenter", "--target", str(engine["State"]["Pid"]), "--net", "ss"]
-    rows = run(*namespace, "-Htnp", "state", "established", "dst", "127.0.0.1:39869").splitlines()
-    row, = [row for row in rows if f"pid={pid}," in row]
-    source = next(field for field in row.split() if field.startswith("127.0.0.1:"))
-    assert source != "127.0.0.1:39869" and source.split(":")[1].isdigit()
+    target = "127.0.0.1:39869"
+
+    def connections():
+        rows = run(*namespace, "-Htnp", "state", "established", "dst", target).splitlines()
+        owned = [row for row in rows if f"pid={pid}," in row]
+        print("Disposable Gateway manager sockets", len(owned))
+        assert 1 <= len(owned) <= 2
+        sources = set()
+        for row in owned:
+            endpoints = [field for field in row.split() if field.startswith("127.0.0.1:")]
+            source, remote = endpoints
+            assert remote == target and source != target and source.split(":")[1].isdigit()
+            sources.add(source)
+        assert len(sources) == len(owned)
+        return sources
+
+    sources = connections()
+    assert sources == connections() and child.poll() is None
     started = time.time_ns() // 1_000_000
-    run(*namespace, "-Kt", "src", source, "dst", "127.0.0.1:39869")
+    for source in sources:
+        run(*namespace, "-Kt", "src", source, "dst", target)
     served = verify_restored(child, task, token, project, before, key, started, history, reconnect=True)
     assert registration(engine["Id"]) != previous
     print("Gateway reconnected with a new worker ID. Same container served after ms", served - started)
