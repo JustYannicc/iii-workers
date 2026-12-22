@@ -219,7 +219,8 @@ const lostFallbackReading = (
   route: Route,
   requested: string,
   state: State,
-  now: number
+  now: number,
+  excluded: boolean
 ) => {
   if (
     hold.lastResort?.scope !== authorizationDigest(options, route, requested)
@@ -235,7 +236,14 @@ const lostFallbackReading = (
   if (cooldown) {
     return refusal("capacity", Math.ceil((cooldown.retryAt - now) / 1000));
   }
-  return unavailableReading(route, state, now, options.maxAgeMs, false, hold.id)
+  return unavailableReading(
+    route,
+    state,
+    now,
+    options.maxAgeMs,
+    excluded,
+    hold.id
+  )
     ? unreadable()
     : refusal("model_unavailable");
 };
@@ -647,6 +655,9 @@ export const routerWithStore = (
             if (!route) {
               return yield* refusal("model_unavailable");
             }
+            const excluded = blocked.some((exclusion) =>
+              blocks(exclusion, ticket)
+            );
             if (
               hold.authorization !==
               authorizationDigest(
@@ -662,15 +673,13 @@ export const routerWithStore = (
                 route,
                 requestedModel,
                 state,
-                now
+                now,
+                excluded
               );
             }
             if (!compatibleBudget(state, routes, ticket.provider, now)) {
               return yield* refusal("capacity");
             }
-            const excluded = blocked.some((exclusion) =>
-              blocks(exclusion, ticket)
-            );
             const alternatives = hold.lastResort
               ? candidates.filter(
                   (r) =>

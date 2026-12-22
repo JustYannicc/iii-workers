@@ -25,12 +25,13 @@ const environment = Layer.merge(
   sqlLayer().pipe(Layer.provide(testLayer()))
 );
 const open = () => Effect.void;
-const fixture = (routes: Route[]) => {
+const fixture = (routes: Route[], excluded: Route[] = []) => {
   let available = routes;
   const db = replayStore(options);
   const router = routerWithStore(
     {
       ...options,
+      grantExclusions: Effect.sync(() => excluded),
       inventory: Effect.sync(() => available),
     },
     db
@@ -94,6 +95,37 @@ test("only the final checked reading supplies the fingerprint for an alias", asy
         Redacted.value(proof),
         "b2d052bd44b7440cf204341dc90234d224cf818f43b0673354f894248e6b08c2"
       );
+    }).pipe(Effect.provide(environment))
+  );
+});
+
+test("a hold and a missing optional fallback window preserve the spelling and cooldown checks", async () => {
+  const r = route();
+  const excluded: Route[] = [];
+  const { db, router, update } = fixture([r], excluded);
+  await Effect.runPromise(
+    Effect.gen(function* heldFallback() {
+      yield* TestClock.setTime(now);
+      const first = yield* router.admit(request, open);
+      const ticket = yield* router.admit(request, open);
+      assert.ok(yield* router.checkDispatch(first, principal, request.model));
+      const check = router.checkDispatch(ticket, principal, request.model);
+      update([{ ...r, windows: r.windows.slice(0, 5) }]);
+      assert.equal((yield* Effect.flip(check)).reason, "model_unavailable");
+      excluded.push(r);
+      assert.equal((yield* Effect.flip(check)).inventory, "unreadable");
+      const changed = yield* Effect.flip(
+        router.checkDispatch(ticket, principal, r.model)
+      );
+      assert.equal(changed.reason, "model_unavailable");
+      yield* router.finish(first, { kind: "rejected", retryAfterSeconds: 7 });
+      const limited = yield* Effect.flip(check);
+      assert.equal(limited.inventory, undefined);
+      assert.equal(limited.reason, "capacity");
+      assert.equal(limited.retryAfterSeconds, 7);
+      yield* router.finish(ticket, { kind: "never_dispatched" });
+      assert.deepEqual((yield* db.current).active, []);
+      assert.deepEqual((yield* db.current).settled, []);
     }).pipe(Effect.provide(environment))
   );
 });
