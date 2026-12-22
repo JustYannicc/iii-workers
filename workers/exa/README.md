@@ -29,7 +29,7 @@ iii call exa::pages::read urls='["https://exa.ai"]'
 
 ## Configuration
 
-What a call gets when it does not say. Changed in iii while the worker runs, under the entry `default-exa` in the default Compose namespace (`exa` when started directly):
+What a call gets when it does not say, and the most pages one call may ask for. Changed in iii while the worker runs, under the entry `default-exa` in the default Compose namespace (`exa` when started directly):
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
