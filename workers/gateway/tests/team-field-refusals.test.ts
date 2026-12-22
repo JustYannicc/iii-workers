@@ -52,7 +52,10 @@ const input = (path: Operation) =>
 
 const unsupported = (field: string) => ({
   code: `${field}_unsupported`,
-  message: `Team requests do not support ${field}.`,
+  message:
+    field === "stream"
+      ? "Team WebSocket requests do not support stream: false."
+      : `Team requests do not support ${field}.`,
 });
 
 test.each(Object.entries(selections))(
