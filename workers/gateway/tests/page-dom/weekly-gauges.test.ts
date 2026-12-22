@@ -66,7 +66,7 @@ test.each([
   [reserve, "warn", "At reserve"],
   [reserve - 1, "warn", "Using the reserve"],
   [0.2, "warn", "Using the reserve"],
-  [0, "short", "Empty"],
+  [0, "short", "Weekly limit used up"],
 ] as const)(
   "weekly share %s shows all zones and describes the reading",
   (percent, tone, status) => {
@@ -75,11 +75,14 @@ test.each([
     assert.match(html, /data-zone="warn"/u);
     assert.match(html, /data-zone="good"/u);
     assert.ok(html.includes(`data-tone="${tone}"`));
-    assert.ok(
-      html.includes(
-        `remaining. ${status}. Weekly share left · ${reserve}% reserve`
-      )
-    );
+    assert.ok(html.includes(`. ${status}"`));
+    assert.doesNotMatch(html, /pool-gauge-tick|more accounts/u);
+    assert.match(html, /<summary aria-label="Details for Codex">Details/u);
+    assert.ok(html.includes(`${reserve}% · ${status}`));
+    if (percent === 0) {
+      assert.match(html, /pool-gauge-needle" transform="rotate\(-45 76 76\)"/u);
+      assert.match(html, />Empty</u);
+    }
     assert.match(html, /pool-gauge-needle/u);
     if (percent === 0.2) {
       assert.match(html, /&lt;1%/u);
@@ -135,8 +138,8 @@ test.each([18_000, 604_800, null])(
       html,
       /class="pool-gauge-status" data-tone="warn">(?:Running low|Tight)<\/strong>/u
     );
-    assert.match(html, /class="pool-caption">Above reserve · /u);
-    assert.match(html, /remaining. (?:Running low|Tight)\. Above reserve/u);
+    assert.match(html, /<details[^>]*>.*Above reserve/u);
+    assert.match(html, /aria-valuetext="[^"]+\. (?:Running low|Tight)"/u);
     if (seconds === null) {
       assert.match(html, /Running low/u);
       assert.match(html, /2 of 3 accounts used up/u);

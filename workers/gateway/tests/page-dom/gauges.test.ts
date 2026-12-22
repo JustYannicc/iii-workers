@@ -237,6 +237,11 @@ test("Models reads gauges once, expires the needle in place and only starts the 
   await click("Refresh");
   assert.deepEqual(reads(), [teamGauges.id, teamGauges.id]);
   assert.equal(panel().querySelector("meter"), null);
+  const details = panel().querySelector("details");
+  assert.ok(details);
+  assert.equal(details.open, false);
+  details.querySelector("summary")?.click();
+  assert.ok(details.open);
   await click("View forecast");
   assert.equal(document.activeElement?.id, "forecast-heading");
   await click("Show forecast");
@@ -609,4 +614,48 @@ test("team zones follow the replay even when whole percentages coincide", async 
     missing.querySelector("meter, .pool-gauge-needle, [data-zone]"),
     null
   );
+});
+
+test("each red tick counts an account without reserve and the exact count outlives the scale", async () => {
+  const counts = [1, 2, 3, 4, 7];
+  const { panel } = await mount(() => ({
+    providers: counts.map((count) => ({
+      ...estimate,
+      provider: `lab-${count}`,
+      sparePercent: 0,
+      relation: "below",
+      distancePoints: 20,
+      additional: count + 2,
+      additionalAtZero: count,
+    })),
+  }));
+  const cards = panel().querySelectorAll(".pool-gauge");
+  for (const [index, count] of counts.entries()) {
+    const card = cards[index];
+    assert.ok(card);
+    const ticks = card.querySelectorAll(".pool-gauge-tick");
+    assert.equal(ticks.length, 4);
+    const tick = ticks[Math.min(count, 4) - 1];
+    assert.ok(tick);
+    const needle = card.querySelector(".pool-gauge-needle");
+    assert.equal(
+      needle?.getAttribute("transform"),
+      tick.getAttribute("transform")
+    );
+    const expected = `${count} more ${count === 1 ? "account" : "accounts"}`;
+    assert.equal(
+      card.querySelector(".pool-gauge-value")?.textContent,
+      expected
+    );
+    assert.equal(
+      card.querySelector("meter")?.getAttribute("aria-valuetext"),
+      `${expected}. Not enough`
+    );
+    assert.equal(card.querySelector("details")?.open, false);
+    assert.ok(
+      card
+        .querySelector("details")
+        ?.textContent?.includes(`${count + 2} more accounts needed`) === true
+    );
+  }
 });
