@@ -468,4 +468,26 @@ test("the worker registers the site on a fresh engine with no route", async () =
   assert.equal(site?.id, "asvz");
   assert.equal(site?.require_egress, undefined);
   assert.equal(site?.contract, CONTRACT);
+  // From the first sign-in started until every account is forgotten, web-sessions refuses another
+  // list of hosts: a change here costs every member a new sign-in, so it is made on purpose or not
+  // at all. Compared as web-sessions compares it, a host listed twice included.
+  assert.deepEqual(
+    [
+      ...(site?.origins ?? []),
+      ...(site?.apis ?? []).map((api) => api.origin),
+    ].toSorted(),
+    [
+      "https://api.id.asvz.ch",
+      "https://id.asvz.ch",
+      "https://idp.asvz.ch",
+      "https://schalter.asvz.ch",
+      "https://schalter.asvz.ch",
+      "https://www.asvz.ch",
+    ]
+  );
+  // Opened after every sign-in, so only what is a page and stays one.
+  assert.deepEqual(site?.origins, [
+    "https://schalter.asvz.ch",
+    "https://idp.asvz.ch",
+  ]);
 });
