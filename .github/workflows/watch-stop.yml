@@ -222,10 +222,10 @@ jobs:
             floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS since_ms FROM pool_leases`);
           await run(populate);
           out({seed:await execute(sql=>sql`SELECT count(*)::int AS captures FROM watch_readings`),width,runner:process.env.SAMPLE});
-          let active;
+          let currentTrial;
           server.on('connection',(socket,request)=>{
             if(request.url.startsWith('/otel'))return;
-            const state=active;
+            const state=currentTrial;
             state.socket=socket;
             const send=frame=>{if(socket.readyState===1)socket.send(JSON.stringify(frame))};
             state.send=send;
@@ -258,7 +258,7 @@ jobs:
             const control=phase==='baseline';
             const stall=phase==='commit';
             const state={registered:new Set(),id:randomUUID(),marks:[]};
-            active=state;
+            currentTrial=state;
             await run(populate);
             await execute(sql=>sql`DELETE FROM watch_outbox WHERE dedupe_key LIKE 'notice:%'`);
             write('config',JSON.stringify({delivery:delivery?destination:null,policy}));
@@ -323,7 +323,8 @@ jobs:
               const elapsed=exit.at-term;
               const offsets=Object.fromEntries(state.marks.filter(([tag])=>tag!=='alias').map(([tag,t])=>[tag,round(t-term)]));
               const status=delivery?(await execute(sql=>sql`SELECT status FROM watch_outbox WHERE dedupe_key LIKE 'notice:%'`))[0]?.status:undefined;
-              out({phase,n,ms:round(elapsed),code:exit.code,signal:exit.signal,over:elapsed>=10000,
+              const committed=stall?(await execute(sql=>sql`SELECT 1 FROM watch_policy WHERE id=1`)).length===1:undefined;
+              out({phase,n,ms:round(elapsed),code:exit.code,signal:exit.signal,over:elapsed>=10000,committed,
                 invoked:state.sent?round(state.sent-term):undefined,firstAlias:mark('alias')?round(mark('alias')-term):undefined,
                 receiver:state.delivery?round(state.delivery-term):undefined,status,answer:state.answer,offsets});
               if(control && (!mark('ready')||state.answer!=='ok'))throw new Error('quality');
