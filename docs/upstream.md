@@ -1013,9 +1013,9 @@ The proposed `inputs` field records what a model accepts by route, input kind an
 
 ### List voices and return speech timings through the router
 
-Status: **filed** [iii-hq/workers#2423](https://github.com/iii-hq/workers/pull/2423), open.
+Status: **filed** [iii-hq/workers#2423](https://github.com/iii-hq/workers/pull/2423), merged as `b03ec199c`.
 
-`router::voices::list` gathers voices from providers that offer them. The proposed change also lets `router::speak` forward voice settings and return timing and billing information when available.
+`router::voices::list` gathers voices from providers that offer them. `router::speak` forwards voice settings and can return the audio duration, word timings and number of characters billed. Set `words: true` to request word timings.
 
 ### Pass language and speed through `voice::speak`
 
