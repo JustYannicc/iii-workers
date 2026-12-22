@@ -19,9 +19,10 @@ import {
   getAccount,
   registerService,
   request,
+  requestExact,
   requestSecret,
 } from "./contracts.ts";
-import type { Service, Withheld } from "./contracts.ts";
+import type { ExactAccount, Service, Withheld } from "./contracts.ts";
 import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
 import { at as pointerAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
@@ -164,6 +165,16 @@ export interface ServiceCall {
   readonly media?: { readonly origin: string } | undefined;
 }
 
+/**
+ * A `ServiceCall` that may name one exact account by its id, with the one host it may reach: for a
+ * GET that must go to no other account and no other host. Connect sends it so or not at all, follows
+ * no redirect, and neither the account's name nor its labels come back. A worker that asks so for
+ * anything but a plain GET is at fault.
+ */
+export interface AccountCall extends Omit<ServiceCall, "account"> {
+  readonly account?: string | ExactAccount | undefined;
+}
+
 /** A file or an image as the service answered it. */
 export interface Download {
   readonly base64: string;
@@ -189,7 +200,7 @@ const secondsIn = (retryAfter: string | undefined) =>
  * target, one of an Amazon device sign-in's stores, or one of the description's media origins,
  * which connect holds to the description. Any other goes as it always has.
  */
-const aimedAt = <A extends object>(input: ServiceCall, sent: A) => {
+const aimedAt = <A extends object>(input: AccountCall, sent: A) => {
   const targeted =
     input.target === undefined ? sent : { ...sent, target: input.target };
   const stored =
@@ -199,19 +210,67 @@ const aimedAt = <A extends object>(input: ServiceCall, sent: A) => {
     : { ...stored, media: { origin: input.media.origin } };
 };
 
+const PLAIN_GET_ONLY =
+  "an exact account is for a plain GET: no other method, body, target, site or media";
+
 /** Everything a service worker shares across its functions, made from its description. */
 export const defineService = (service: Service) => {
   // The account field and the failures, as a contracts file gets them without the kit.
   const shared = serviceContract(service);
 
-  // One request through connect; a non-2xx answer is `ServiceRefused`.
-  const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
-    input: ServiceCall,
+  // A GET as one exact account through connect::request-exact: a connect from before it has no such
+  // function, so nothing is sent. The worker's event has the status alone.
+  const exactly = Effect.fnUntraced(function* exactly(
+    input: AccountCall,
+    account: ExactAccount,
+    answer: "json" | "base64"
+  ) {
+    const { accept, headers, method, params, path, query } = input;
+    const more = [
+      input.body,
+      input.bytes,
+      input.media,
+      input.site,
+      input.target,
+    ];
+    if (method !== "GET" || more.some((each) => each !== undefined)) {
+      return yield* Effect.die(new Error(PLAIN_GET_ONLY));
+    }
+    const response = yield* call(requestExact, {
+      account,
+      answer,
+      ...(accept === undefined ? {} : { accept }),
+      ...(headers === undefined ? {} : { headers }),
+      ...(params === undefined ? {} : { params: queryOf(params) }),
+      path,
+      ...(query === undefined ? {} : { query: queryOf(query) }),
+      service: service.id,
+    }).pipe(
+      Effect.catchTags({
+        CallFailed: () =>
+          Effect.fail(unavailable(service.id, say("kit.connect-silent"))),
+        // Which account, which host and why are not said: the caller asked for one exactly.
+        ExactAccountRefused: () =>
+          Effect.fail(unavailable(service.id, say("kit.exact-refused"))),
+        NotOwner: Effect.die,
+        RequestRefused: Effect.die,
+        UnknownService: Effect.die,
+      })
+    );
+    const log = yield* EvlogLogger;
+    log.set({ [service.id]: { exact: true, status: response.status } });
+    return response;
+  });
+
+  /** One request as the account it names, or the default. */
+  const asNamed = Effect.fnUntraced(function* asNamed(
+    input: AccountCall,
+    account: string | undefined,
     answer: "json" | "base64"
   ) {
     const log = yield* EvlogLogger;
     const sent = {
-      ...(input.account === undefined ? {} : { account: input.account }),
+      ...(account === undefined ? {} : { account }),
       ...(answer === "json" ? {} : { answer }),
       ...(input.accept === undefined ? {} : { accept: input.accept }),
       ...(input.body === undefined ? {} : { body: input.body }),
@@ -273,6 +332,18 @@ export const defineService = (service: Service) => {
     if (secret) {
       log.set({ [service.id]: { secret } });
     }
+    return response;
+  });
+
+  // One request through connect; a non-2xx answer is `ServiceRefused`.
+  const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
+    input: AccountCall,
+    answer: "json" | "base64"
+  ) {
+    const { account } = input;
+    const response = yield* Predicate.isObject(account)
+      ? exactly(input, account, answer)
+      : asNamed(input, account, answer);
     if (response.status < 200 || response.status >= 300) {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
@@ -294,14 +365,14 @@ export const defineService = (service: Service) => {
   });
 
   /** Send a request as an account and return the answer's body. A non-2xx answer is `ServiceRefused`. */
-  const send = (input: ServiceCall) =>
+  const send = (input: AccountCall) =>
     exchange(input, "json").pipe(Effect.map((response) => response.body));
 
   /**
    * Send a request and return the answer's body with the headers connect passes back: `link` for
    * the next page, the rate limits, and those the description's api.pass_headers names.
    */
-  const sendWithHeaders = (input: ServiceCall) =>
+  const sendWithHeaders = (input: AccountCall) =>
     exchange(input, "json").pipe(
       Effect.map((response) => ({
         body: response.body,
@@ -313,7 +384,7 @@ export const defineService = (service: Service) => {
    * Fetch a file or an image as it is, or part of one with a declared `range` header. Larger than
    * connect's most_answer_megabytes: `AnswerTooLarge`.
    */
-  const download = (input: ServiceCall) =>
+  const download = (input: AccountCall) =>
     exchange(input, "base64").pipe(
       Effect.flatMap((response) =>
         typeof response.body === "string"

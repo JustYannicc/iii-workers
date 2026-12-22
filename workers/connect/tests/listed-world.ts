@@ -36,7 +36,7 @@ const HASH = "a".repeat(32);
 /** Where plex.tv lists a server's address, as the vendor chose it. */
 export const LISTED_HOST = `93-184-216-7.${HASH}.plex.direct`;
 
-const PLEX: Discovered = {
+export const PLEX: Discovered = {
   bounds: {
     address_group: 1,
     host: String.raw`^([0-9a-f-]+)\.([0-9a-f]{32})\.plex\.direct$`,

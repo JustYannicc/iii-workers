@@ -27,12 +27,20 @@ import {
   withhold,
 } from "./api.ts";
 import {
+  ExactAccountRefused,
   getAccount,
+  getAccountById,
   readByOwner,
   request,
+  requestExact,
   requestSecret,
 } from "./contracts.ts";
-import type { AccountWithId, RequestFailure, Service } from "./contracts.ts";
+import type {
+  AccountWithId,
+  ExactAccount,
+  RequestFailure,
+  Service,
+} from "./contracts.ts";
 import { notOwner, requestRefused } from "./failures.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { atMediaOrigin, whyNotMedia } from "./media.ts";
@@ -79,9 +87,13 @@ export type ConnectFailure = typeof RequestFailure.Type;
 
 /**
  * One request a function asked connect to send, its path filled in from a template and params;
- * `secret: true` when it came through connect::request-secret.
+ * `secret: true` when it came through connect::request-secret, and `exact` with the account and
+ * host it asked for when it came through connect::request-exact.
  */
-export type Sent = typeof request.input.Type & { readonly secret?: true };
+export type Sent = typeof request.input.Type & {
+  readonly exact?: ExactAccount;
+  readonly secret?: true;
+};
 
 /** The in-memory engine's own options: who calls from the test, what each call meets, its wide events. */
 export interface StandInOptions extends Pick<
@@ -249,9 +261,27 @@ export const withConnect = (
           account.site ?? service.site?.example,
           sampleRegion(service)
         );
+  const ownId = account.account_id ?? standInId(account.account ?? "work");
+  /** The account as connect::accounts::get answers it, called `name`. */
+  const accountRow = (of: string, name: string, isDefault: boolean) => ({
+    connected_at: "2026-01-01T00:00:00.000Z",
+    default: isDefault,
+    display_name: account.identity?.name ?? "someone@example.com",
+    identity: { id: "1", name: "someone@example.com" },
+    named: false,
+    scopes: [],
+    service: of,
+    services: [of],
+    sign_in_url: `http://127.0.0.1:3111/connect/start?service=${of}`,
+    status: "connected" as const,
+    ...account,
+    account: name,
+    account_id: account.account_id ?? standInId(name),
+    labels: account.labels ?? labels,
+  });
   const sent: Sent[] = [];
   // connect::request and connect::request-secret, one stand-in: `secret` is the door it serves.
-  const standIn = (secret: boolean) => (input: typeof request.input.Type) =>
+  const standIn = (secret: boolean) => (input: Sent) =>
     Effect.gen(function* standInHandler() {
       // A templated path is filled in as connect fills it, and refused where connect would
       // refuse it; what was asked is recorded first, with the path filled in where it can be.
@@ -319,7 +349,7 @@ export const withConnect = (
     });
   // A service only its own worker reads is sent for only when that worker asks, as connect holds
   // it, before anything is recorded.
-  const plain = (input: typeof request.input.Type) =>
+  const plain = (input: Sent) =>
     Effect.gen(function* plainAsks() {
       const caller = (yield* CurrentInvocation)?.caller?.worker;
       if (service !== undefined && readByOwner(service) && caller !== owner) {
@@ -327,28 +357,47 @@ export const withConnect = (
       }
       return yield* standIn(false)(input);
     });
+  // connect::request-exact: this stand-in's one account, at the address its service has, or refused
+  // as connect refuses it, with nothing recorded. A redirect is a refusal too.
+  const exactly = (input: typeof requestExact.input.Type) =>
+    Effect.gen(function* exactlyAsked() {
+      const { account: exact, ...asked } = input;
+      const elsewhere =
+        at !== undefined && new URL(at.api.base_url).host !== exact.host;
+      if (exact.account_id !== ownId || elsewhere) {
+        return yield* new ExactAccountRefused();
+      }
+      const reply = yield* plain({ ...asked, exact, method: "GET" }).pipe(
+        Effect.catchTags({
+          AccountNotFound: () => Effect.fail(new ExactAccountRefused()),
+          SignInRequired: () => Effect.fail(new ExactAccountRefused()),
+        })
+      );
+      if (reply.status >= 300 && reply.status < 400) {
+        return yield* new ExactAccountRefused();
+      }
+      const { account: _name, labels: _labels, ...answered } = reply;
+      return answered;
+    });
   const connect = serve(
     implement(request, plain),
+    implement(requestExact, exactly),
+    implement(getAccountById, (input) =>
+      input.account_id === ownId
+        ? Effect.succeed(
+            accountRow(input.service, account.account ?? "work", false)
+          )
+        : Effect.fail(new ExactAccountRefused())
+    ),
     implement(requestSecret, ownersOnly),
     implement(getAccount, (input) =>
-      Effect.succeed({
-        connected_at: "2026-01-01T00:00:00.000Z",
-        default: input.account === undefined,
-        display_name: account.identity?.name ?? "someone@example.com",
-        identity: { id: "1", name: "someone@example.com" },
-        named: false,
-        scopes: [],
-        service: input.service,
-        services: [input.service],
-        sign_in_url: `http://127.0.0.1:3111/connect/start?service=${input.service}`,
-        status: "connected" as const,
-        ...account,
-        account: input.account ?? account.account ?? "work",
-        account_id:
-          account.account_id ??
-          standInId(input.account ?? account.account ?? "work"),
-        labels: account.labels ?? labels,
-      })
+      Effect.succeed(
+        accountRow(
+          input.service,
+          input.account ?? account.account ?? "work",
+          input.account === undefined
+        )
+      )
     )
   );
   const layer = Layer.mergeAll(functions, connect).pipe(

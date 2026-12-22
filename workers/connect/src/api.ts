@@ -1383,7 +1383,12 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
    * that 4xx; "identity-check" for connect's own scheduled check, where a 4xx whose body names the
    * token refused is a 401, renewed once and then broken as any 401 is.
    */
-  from: "request" | "identity-check" = "request"
+  from: "request" | "identity-check" = "request",
+  /**
+   * The caller named this one account and its host (exact-account.ts): the sign-in must say it is
+   * the account's, each time it is read, nothing goes to another host, and no trace names the host.
+   */
+  exact?: boolean
 ) {
   const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
@@ -1413,7 +1418,9 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
           Effect.map((body) => ({ ...response, body }))
         )
       : Effect.succeed(response);
-  const token = yield* credentials.token(service, record);
+  // An exact account's address is no more recorded than a listed one.
+  const destination: Destination = exact === true ? "listed" : "declared";
+  const token = yield* credentials.token(service, record, undefined, exact);
   // Item tokens to blank ride with the person's inputs: blanked whatever their length, and with
   // them no redirect is followed. Nor from a media origin: its redirect is the answer.
   const secrets = [...filled.secrets, ...blank];
@@ -1430,7 +1437,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       filled.request,
       secrets,
       following,
-      undefined,
+      destination,
       from
     );
     const keyRefused = response.keyCheck === "refused";
@@ -1454,7 +1461,12 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
         response,
       };
     }
-    if (!identityBound(service, record)) {
+    const asksAt = identityOrigin(service);
+    const elsewhere =
+      exact === true &&
+      asksAt !== undefined &&
+      asksAt !== new URL(target.api.base_url).origin;
+    if (elsewhere || !identityBound(service, record)) {
       return { keyRefused: false, refused: false, response };
     }
     const check = yield* send(
@@ -1463,7 +1475,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       asked,
       undefined,
       undefined,
-      undefined,
+      destination,
       service.identity?.from === "id_token" ? "confirmation" : "identity-check"
     ).pipe(Effect.option);
     const confirmed = Option.isSome(check) && check.value.status === 401;
@@ -1494,7 +1506,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   if (first.keyRefused) {
     return yield* brokenAs(true);
   }
-  const renewed = yield* credentials.token(service, record, token);
+  const renewed = yield* credentials.token(service, record, token, exact);
   const second = yield* attempt(renewed);
   if (!second.refused) {
     yield* workedOnce(service, record, second.response);

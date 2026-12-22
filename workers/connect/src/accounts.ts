@@ -819,6 +819,27 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
 });
 
 /**
+ * The suite's one account with this id, or none: never the default, and never one from before ids,
+ * which nothing can tell apart by id.
+ */
+export const findAccountById = Effect.fnUntraced(function* findAccountById(
+  service: string,
+  accountId: string
+) {
+  const found = (yield* accountsOf(service)).filter(
+    (record) => record.account_id === accountId
+  );
+  const [only] = found;
+  if (only === undefined || found.length !== 1) {
+    return Option.none<AccountRecord>();
+  }
+  const record = yield* readied(only);
+  return record.account_id === accountId
+    ? Option.some(record)
+    : Option.none<AccountRecord>();
+});
+
+/**
  * A record as it is written: with its account id, the one it carries, else the one stored before
  * it (a record rebuilt by a sign-in again), else a new one.
  */

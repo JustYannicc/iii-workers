@@ -120,12 +120,14 @@ interface OAuthBinding {
 export interface CredentialsShape {
   /**
    * A token the service should accept for this account. `rejected` is a token the service just
-   * refused: it is never handed back, so the caller gets a newer one or a failure.
+   * refused: it is never handed back, so the caller gets a newer one or a failure. With `exact`,
+   * only a sign-in that says it is this account's, by its id, at the address the record has.
    */
   readonly token: (
     service: Service,
     record: AccountRecord,
-    rejected?: Redacted.Redacted
+    rejected?: Redacted.Redacted,
+    exact?: boolean
   ) => Effect.Effect<
     Redacted.Redacted,
     SignInRequired | ServiceUnavailable,
@@ -277,6 +279,24 @@ const ownGrant = (grant: Grant, record: AccountRecord) =>
   grant.account_id === undefined ||
   record.account_id === undefined ||
   grant.account_id === record.account_id;
+
+/**
+ * Whether a grant says it is the account's. Stricter than `ownGrant`, which lets one from before
+ * grants named their account through.
+ */
+const provenGrant = (grant: Grant, record: AccountRecord) =>
+  record.account_id !== undefined && grant.account_id === record.account_id;
+
+/** Whether the account stored under the name is still the one read, at the same address. */
+const stillThatAccount = (stored: AccountRecord, record: AccountRecord) =>
+  record.account_id !== undefined &&
+  stored.account_id === record.account_id &&
+  stored.site === record.site &&
+  stored.region === record.region;
+
+/** The account for a log line, left out where the caller named it by its id. */
+const named = (record: AccountRecord, exact: boolean | undefined) =>
+  exact === true ? "" : ` of ${record.account}`;
 
 /** Only the secret grant of a sign-in needing Review keeps the full scope answer. */
 const renewedReview = (grant: Grant, tokens: Tokens) =>
@@ -492,6 +512,30 @@ const credentialsOnly: Layer.Layer<
         sign_in_url: yield* linkOf(record),
       });
     });
+
+    /**
+     * For a caller that named one exact account, when what is stored is not provably its own. It
+     * says nothing about the account under the name, which is not marked: other calls may use it.
+     */
+    const notThatAccount = Effect.fnUntraced(function* notThatAccount(
+      record: AccountRecord
+    ) {
+      return yield* signInRequired({
+        account: record.account,
+        reason: say("credentials.no-sign-in"),
+        service: record.service,
+        sign_in_url: yield* linkOf(record),
+      });
+    });
+
+    const provenIfExact = (
+      exact: boolean | undefined,
+      grant: Grant,
+      record: AccountRecord
+    ) =>
+      exact === true && !provenGrant(grant, record)
+        ? notThatAccount(record)
+        : Effect.void;
 
     /** Whether the service is turned on for the account, at the address it was turned on for. */
     const turnedOn = Effect.fnUntraced(function* turnedOn(
@@ -763,7 +807,8 @@ const credentialsOnly: Layer.Layer<
       service: SignedInService,
       record: AccountRecord,
       rejected: Redacted.Redacted | undefined,
-      assumed?: AccountRecord
+      assumed?: AccountRecord,
+      exact?: boolean
     ) {
       const name = tokenName(record.service, record.account);
       const fail = Effect.fnUntraced(function* fail(
@@ -856,6 +901,9 @@ const credentialsOnly: Layer.Layer<
       if (!renewable(grant, current.value, assumed !== undefined)) {
         return yield* fail(say("credentials.no-sign-in"));
       }
+      // Against the account asked for, not the one stored now: its name may have gone to another
+      // while this call waited its turn.
+      yield* provenIfExact(exact, grant.value, record);
       const clientId = amazonDevice
         ? (grant.value.client_id ?? current.value.client_id)
         : current.value.client_id;
@@ -974,7 +1022,7 @@ const credentialsOnly: Layer.Layer<
         cooling.delete(name);
         remembered.set(name, renewed);
         yield* Effect.logInfo(
-          `renewed the ${record.service} sign-in of ${record.account}; refresh token ${replaced ? "replaced" : "kept"}`
+          `renewed the ${record.service} sign-in${named(record, exact)}; refresh token ${replaced ? "replaced" : "kept"}`
         );
         yield* updateAccount(record, (account) => ({
           ...Struct.omit(account, ["last_error"]),
@@ -1425,7 +1473,12 @@ const credentialsOnly: Layer.Layer<
               )
             )
           : key(service, record, undefined, true),
-      token: Effect.fnUntraced(function* token(service, record, rejected) {
+      token: Effect.fnUntraced(function* token(
+        service,
+        record,
+        rejected,
+        exact?: boolean
+      ) {
         const name = tokenName(record.service, record.account);
         // The account as stored now, not the copy the caller read: one removed, or marked to
         // sign in again since (its suite's sign-in replaced), hands out nothing, a key or a token
@@ -1438,6 +1491,9 @@ const credentialsOnly: Layer.Layer<
             service: record.service,
             sign_in_url: yield* linkOf(record),
           });
+        }
+        if (exact === true && !stillThatAccount(stored.value, record)) {
+          return yield* notThatAccount(record);
         }
         // Already waiting for a person: asking the service again changes nothing.
         if (stored.value.status === "needs_sign_in") {
@@ -1461,13 +1517,13 @@ const credentialsOnly: Layer.Layer<
         const known = unsaved.has(name) ? undefined : remembered.get(name);
         if (
           known !== undefined &&
-          ownGrant(known, record) &&
+          (exact === true ? provenGrant : ownGrant)(known, record) &&
           (yield* turnedOn(service, record)) &&
           (yield* usable(known, rejected))
         ) {
           return Redacted.make(known.access_token);
         }
-        return yield* renew(service, record, rejected).pipe(
+        return yield* renew(service, record, rejected, undefined, exact).pipe(
           Semaphore.withPermits(lockOf(name), 1)
         );
       }),
