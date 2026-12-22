@@ -157,7 +157,7 @@ const holdAccounts = async (
   );
   run.check(
     "active grant attempts hold every account and prevent dispatch",
-    held.answer.status === 503 &&
+    held.answer.inventoryRefusal &&
       held.transmissions.length === 0 &&
       active.length === 2 &&
       active.every((row) => row.state === "prepared"),

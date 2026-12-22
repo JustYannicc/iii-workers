@@ -98,6 +98,37 @@ test("only the final checked reading supplies the fingerprint for an alias", asy
   );
 });
 
+test("a concurrent throttle takes precedence over lost fallback windows until cooldown ends", async () => {
+  const r = route();
+  const { db, router, update } = fixture([r]);
+  await Effect.runPromise(
+    Effect.gen(function* overlap() {
+      yield* TestClock.setTime(now);
+      const prior = yield* router.admit(request, open);
+      const pending = yield* router.admit(request, open);
+      assert.ok(yield* router.checkDispatch(prior, principal, request.model));
+      yield* router.finish(prior, { kind: "rejected", retryAfterSeconds: 7 });
+      update([
+        { ...r, connected: false, healthy: false, observedAt: 0, windows: [] },
+      ]);
+      const check = router.checkDispatch(pending, principal, request.model);
+      const limited = yield* Effect.flip(check);
+      assert.equal(limited.reason, "capacity");
+      assert.equal(limited.retryAfterSeconds, 7);
+      assert.equal(limited.inventory, undefined);
+      const changed = yield* Effect.flip(
+        router.checkDispatch(pending, principal, r.model)
+      );
+      assert.equal(changed.reason, "model_unavailable");
+      yield* TestClock.adjust(7000);
+      assert.equal((yield* Effect.flip(check)).inventory, "unreadable");
+      yield* router.finish(pending, { kind: "never_dispatched" });
+      assert.deepEqual((yield* db.current).active, []);
+      assert.deepEqual((yield* db.current).settled, []);
+    }).pipe(Effect.provide(environment))
+  );
+});
+
 test("retry excludes the first account even after its cooldown expires", async () => {
   const routes = [route(), route(sonnet, "b", [])];
   const { router, update } = fixture(routes);

@@ -29,10 +29,10 @@ test("a limited provider explains the exception without naming a family", () => 
   assert.deepEqual(levelOf("future"), levelOf("unknown"));
 });
 
-test("Health distinguishes unconfirmed readings from an observed limit", () => {
+test("Health distinguishes missing readings from current or imminent exhaustion", () => {
   assert.match(
     levelOf("exhausted").detail ?? "",
-    /confirmed a capacity limit/u
+    /no capacity left or projected it would run out within a minute/u
   );
   assert.match(
     levelOf("unknown").detail ?? "",

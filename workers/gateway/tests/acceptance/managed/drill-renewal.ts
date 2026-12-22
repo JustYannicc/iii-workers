@@ -183,7 +183,7 @@ const probeSlot = async (
       ? "held slot refuses before dispatch"
       : "slot serves before the interrupted exchange",
     held
-      ? answer.status === 503 && requests.length === 0
+      ? answer.inventoryRefusal && requests.length === 0
       : answer.status === 200 &&
           requests.length === 1 &&
           requests[0]?.account === "a1",
