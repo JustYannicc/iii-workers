@@ -29,27 +29,75 @@ import type { Turn } from "./steps.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
+import { asksToSignIn } from "./turned-away.ts";
 
 export const TAB_MS = 10 * 60_000;
 
 /** What an answer needs of the sessions behind it. */
-interface Kept {
+interface Kept<A> {
   /** The answer stands when its session cannot be saved: a read's, or a call already sent. */
   readonly answers: boolean;
   /** Takes the sessions the work began and ended with, saved or not: withheld from the answer. */
   readonly held: Saved[];
+  /** Whether what came back says the site turned the account away: its session is not saved. */
+  readonly turnedAway?: (value: A) => boolean;
+  /** The session just before what came back, saved in place of the one it left. */
+  readonly before?: () => Saved | undefined;
 }
+
+/** Whether the work ended needing a person, after a write's commit too. */
+const needsSomeone = <A, E>(result: Exit.Exit<A, E>) =>
+  Exit.isFailure(result) &&
+  Option.exists(
+    Cause.findErrorOption(result.cause),
+    (e) =>
+      Predicate.isTagged(e, "NeedsPerson") ||
+      (Predicate.isTagged(e, "MaybeDone") &&
+        Predicate.hasProperty(e, "needs") &&
+        e.needs !== undefined)
+  );
+
+/**
+ * The session to save of what the work left in the tab, `after`: none when the page is one for a
+ * visitor, and the one before the answer when that turned the account away.
+ */
+const toSave = <A, E>(
+  tab: Tab,
+  site: Site,
+  rec: Account,
+  result: Exit.Exit<A, E>,
+  after: Option.Option<Saved>,
+  { before, turnedAway }: Partial<Kept<A>>
+) => {
+  // A visitor is signed out by design.
+  if (rec.account === GUEST) {
+    return Effect.succeed(after);
+  }
+  const left =
+    Exit.isSuccess(result) && turnedAway?.(result.value) === true
+      ? Option.fromUndefinedOr(before?.())
+      : after;
+  // Looked at after the read, which leaves the tab where it is: a page can move to its form while
+  // it is read. A tab that cannot be looked at any more may have.
+  return Option.isNone(left)
+    ? Effect.succeed(left)
+    : asksToSignIn(tab, site).pipe(
+        Effect.map((away) => (away ? Option.none<Saved>() : left)),
+        Effect.orElseSucceed(() => Option.none<Saved>())
+      );
+};
 
 /**
  * Runs `use` in a private tab signed in as the account, and saves the session the tab ends with
- * when the work succeeded and the session changed. The tab is closed whatever happens.
+ * when the work succeeded and the session changed, unless the site turned the account away. The
+ * tab is closed whatever happens.
  */
 const inTab = <A, E, R>(
   site: Site,
   rec: Account,
   saved: Saved,
   use: (tab: Tab, renewal: RenewalWindow) => Effect.Effect<A, E, R>,
-  options: { readonly checking?: boolean } & Partial<Kept> = {}
+  options: { readonly checking?: boolean } & Partial<Kept<A>> = {}
 ) =>
   Effect.scoped(
     Effect.gen(function* signedIn() {
@@ -69,16 +117,7 @@ const inTab = <A, E, R>(
       // spent the old one), except when it ended needing a person, after a write's commit too:
       // then the tab holds a signed-out or challenged session, which must not replace the one that
       // may still work.
-      const ended =
-        Exit.isFailure(result) &&
-        Option.exists(
-          Cause.findErrorOption(result.cause),
-          (e) =>
-            Predicate.isTagged(e, "NeedsPerson") ||
-            (Predicate.isTagged(e, "MaybeDone") &&
-              Predicate.hasProperty(e, "needs") &&
-              e.needs !== undefined)
-        );
+      const ended = needsSomeone(result);
       const failedCheck =
         checking && (Exit.isFailure(result) || result.value === false);
       let after = Option.none<Saved>();
@@ -100,14 +139,17 @@ const inTab = <A, E, R>(
           renewal === undefined ? yield* optional : Option.some(yield* read);
       }
       held?.push(saved, ...Option.toArray(after));
+      const next = checking
+        ? after
+        : yield* toSave(tab, site, rec, result, after, options);
       let latest = saved;
-      if (Option.isSome(after) && differs(saved, after.value)) {
-        const changes = saveChanges(site, rec.account, saved, after.value);
+      if (Option.isSome(next) && differs(saved, next.value)) {
+        const changes = saveChanges(site, rec.account, saved, next.value);
         const unchecked = answers
-          ? savedOrLogged(changes).pipe(Effect.as(after.value))
+          ? savedOrLogged(changes).pipe(Effect.as(next.value))
           : changes;
         const written = checking
-          ? saveIfCurrent(site, rec, saved, after.value)
+          ? saveIfCurrent(site, rec, saved, next.value)
           : unchecked;
         if (Exit.isSuccess(result)) {
           latest = yield* written;
@@ -124,7 +166,7 @@ export const asAccount = <A, E, R>(
   site: Site,
   rec: Account,
   saved: Saved,
-  kept: Kept,
+  kept: Kept<A>,
   use: (tab: Tab) => Effect.Effect<A, E, R>
 ) => inTab(site, rec, saved, use, kept).pipe(Effect.map(({ value }) => value));
 

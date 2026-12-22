@@ -1,5 +1,6 @@
 // What a tab can give back to a saved session, one page at a time.
 import { Clock, Effect, Option, Schedule } from "effect";
+import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 
 import type { RenewalWindow } from "./app-check.ts";
@@ -12,6 +13,7 @@ import type { Pace } from "./pace.ts";
 import { apiSignIn, hostsOf } from "./rules.ts";
 import { cookieKey } from "./saved.ts";
 import type { Saved } from "./store.ts";
+import { asksToSignIn, lookedAgain, showsSignIn } from "./turned-away.ts";
 
 const bare = (domain: string | undefined) => (domain ?? "").replace(/^\./u, "");
 const visibleOn = (host: string) => (c: Cookie) => {
@@ -87,16 +89,26 @@ const cookiePages = (site: Site) => {
   );
 };
 
+interface Place {
+  readonly cookiesOnly: boolean;
+  /** A token endpoint, which may refuse the account. */
+  readonly token?: boolean;
+  readonly url: URL;
+}
+
 /** Only the origins of this sign-in, plus explicit cookie pages. Never visit an API by default. */
-const placesFor = (site: Site, here: string) => {
+const placesFor = (site: Site, here: string): readonly Place[] => {
   const family = familyOf(site);
-  const pages = [
-    ...family.filter((o) => o !== here).map((o) => `${o}/`),
-    ...tokenPages(site),
-  ];
+  const homes = family.filter((o) => o !== here).map((o) => `${o}/`);
+  // Token endpoints last: the pages before them never see what one that refuses leaves behind.
   return [
-    ...pages.map((url) => ({ url: new URL(url), cookiesOnly: false })),
+    ...homes.map((url) => ({ url: new URL(url), cookiesOnly: false })),
     ...cookiePages(site),
+    ...tokenPages(site).map((url) => ({
+      url: new URL(url),
+      cookiesOnly: false,
+      token: true,
+    })),
   ];
 };
 
@@ -168,20 +180,50 @@ const visitPage = (
   tab: Tab,
   site: Site,
   saved: Saved,
-  url: URL,
-  cookiesOnly: boolean
+  { cookiesOnly, token = false, url }: Place,
+  mode: "check" | "sign-in"
 ) =>
   Effect.gen(function* visit() {
-    yield* tab.go(url.href);
-    const landed = yield* tab.probe({});
+    // Right after a sign-in there is no older session to protect, and a provider may show its form,
+    // or a token endpoint refuse a bare visit, and hold the new sign-in all the same.
+    const checks = mode === "check";
+    const refused = checks ? ("refused" as const) : undefined;
+    const opened = yield* tab.go(url.href).pipe(
+      Effect.as(true),
+      Effect.catchTag("BrowserFailed", () => Effect.succeed(false))
+    );
+    // A page that never opened can have set cookies on the way, as a redirect loop does.
+    if (!opened) {
+      return refused;
+    }
+    const seen = lookedAgain(tab.probe({}, token ? "document" : undefined));
+    const landed = yield* seen.pipe(Effect.orElseSucceed(constUndefined));
+    if (landed === undefined) {
+      return refused;
+    }
     const allowed = cookiesOnly
       ? landed.origin === url.origin
       : familyOf(site).includes(landed.origin);
     if (!allowed) {
-      return;
+      return refused;
     }
-    return yield* readHere(tab, saved, landed, cookiesOnly);
-  }).pipe(Effect.catchTag("BrowserFailed", () => Effect.void));
+    // A token endpoint and a cookie page answer in place. Sent elsewhere, it may be to a form.
+    const inPlace =
+      landed.path === url.pathname && !(token && landed.status >= 400);
+    if (checks && (cookiesOnly || token) && !inPlace) {
+      return refused;
+    }
+    const page = yield* readHere(tab, saved, landed, cookiesOnly).pipe(
+      Effect.orElseSucceed(constUndefined)
+    );
+    // Looked at after the read: a page can still move to its form. One that cannot be looked at
+    // may have.
+    const away =
+      checks &&
+      !cookiesOnly &&
+      (yield* showsSignIn(tab, site).pipe(Effect.orElseSucceed(() => true)));
+    return away ? refused : page;
+  });
 
 // A run may end anywhere on the site. Wait for that origin to settle without navigating.
 const readInPlace = (tab: Tab, saved: Saved, first: Probe) => {
@@ -248,17 +290,24 @@ export const visitOthers = (
     const unread = new Set<string>();
     const counts: { host: string; count: number }[] = [];
     let next = saved;
-    for (const { url, cookiesOnly } of placesFor(site, here)) {
-      yield* take;
-      const visit = visitPage(tab, site, next, url, cookiesOnly);
+    // Once a page turned the account away, the tab holds a visitor's cookies: it opens no other.
+    let away = false;
+    for (const place of placesFor(site, here)) {
+      const { cookiesOnly, url } = place;
+      const visit = visitPage(tab, site, next, place, mode);
       const retry = cookiesOnly && mode === "sign-in";
-      const snapshot = yield* visit.pipe(
-        Effect.flatMap((first) =>
-          first === undefined && retry
-            ? take.pipe(Effect.andThen(visit))
-            : Effect.succeed(first)
-        )
-      );
+      const visited: Effect.Success<typeof visit> = away
+        ? undefined
+        : yield* take.pipe(
+            Effect.andThen(visit),
+            Effect.flatMap((first) =>
+              first === undefined && retry
+                ? take.pipe(Effect.andThen(visit))
+                : Effect.succeed(first)
+            )
+          );
+      away ||= visited === "refused";
+      const snapshot = visited === "refused" ? undefined : visited;
       if (snapshot === undefined) {
         unread.add(url.origin);
       } else {
@@ -292,8 +341,21 @@ export const capture = (
       here = seen.origin;
       if (site.origins.includes(here)) {
         const snapshot = yield* readInPlace(tab, saved, seen);
-        if (snapshot === undefined) {
-          yield* noteCapture(new Set([here]), []);
+        // The check said yes to this page, which can have gone to its form since. A check with a
+        // renewal window reads only an app that holds its keys.
+        const away =
+          mode === "check" &&
+          (yield* asksToSignIn(tab, site).pipe(
+            Effect.orElseSucceed(() => true)
+          ));
+        if (snapshot === undefined || away) {
+          const left = mode === "check" ? placesFor(site, here) : [];
+          yield* noteCapture(
+            new Set([here, ...left.map(({ url }) => url.origin)]),
+            left.flatMap(({ cookiesOnly, url }) =>
+              cookiesOnly ? [{ count: 0, host: url.host }] : []
+            )
+          );
           return saved;
         }
         ({ next } = snapshot);

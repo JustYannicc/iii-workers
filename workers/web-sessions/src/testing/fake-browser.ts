@@ -203,7 +203,11 @@ export const fakeBrowser = (
     readonly beforeCookies?: () => void;
     readonly frameCookies?: readonly Cookie[];
     /** A page's script can move the tab between probes, including after a call to its API. */
-    readonly beforeProbe?: (url: URL, tab: Tab) => Promise<string | undefined>;
+    readonly beforeProbe?: (
+      url: URL,
+      tab: Tab,
+      mode?: "document" | "indicator"
+    ) => Promise<string | undefined>;
     /** Navigation can interrupt the page script before its fetch returns to the worker. */
     readonly afterFetch?: (tab: Tab) => Promise<void>;
     readonly beforeStorage?: (area: string, url: URL) => string | undefined;
@@ -544,6 +548,7 @@ export const fakeBrowser = (
               : jsonOf(out.text);
           return {
             body: parsed,
+            challenged: out.res.headers.get("cf-mitigated") === "challenge",
             ...(notJson ? { notJson } : {}),
             headers: Object.fromEntries(
               want.flatMap((name) => {
@@ -616,12 +621,12 @@ export const fakeBrowser = (
                 }),
           });
         }),
-      probe: (checks) =>
+      probe: (checks, mode) =>
         run("probe", async () => {
           if (!state.tabs.has(id)) {
             throw new Error("tab closed");
           }
-          const next = await through.beforeProbe?.(new URL(url), tab);
+          const next = await through.beforeProbe?.(new URL(url), tab, mode);
           if (next !== undefined) {
             await load("GET", next);
           }
@@ -633,7 +638,11 @@ export const fakeBrowser = (
               .map(([name]) => name),
             origin: origin(),
             path: url === "about:blank" ? "" : new URL(url).pathname,
-            status: through.hideNavigationStatus === true ? 0 : status,
+            // As the page's own script says it: known only to a look at the whole document.
+            status:
+              mode !== "document" || through.hideNavigationStatus === true
+                ? 0
+                : status,
           };
         }),
       requests: run("requests", () => ({

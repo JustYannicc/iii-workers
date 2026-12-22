@@ -59,6 +59,9 @@ export const json = (r: Run, step: StepOf<"json">) =>
         reason: "the page could not call the endpoint",
       });
     }
+    if (!r.visitor && answer.challenged === true) {
+      return yield* needsPerson(r.site, r.account, "captcha");
+    }
     if (!r.visitor && signedOut(r.site, answer)) {
       forgetTokens(r.site.id, r.account);
       return yield* needsPerson(r.site, r.account, "signed_out");
