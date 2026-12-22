@@ -27,7 +27,12 @@ const result = entries.map(([file, text]) => {
     throw new Error("Invalid engine configuration");
   }
   visit(doc, {
-    Node(_, node) {
+    Node(_, node, path) {
+      // iii reads the whole document, including metadata, with serde_yaml's
+      // 128-container recursion limit. Count map pairs in our bound too.
+      if (path.length > 128) {
+        throw new Error("Configuration nesting too deep");
+      }
       if (node.anchor || node.tag) throw new Error("Unexpected YAML node");
       if (isScalar(node) && typeof node.value === "number") {
         if (

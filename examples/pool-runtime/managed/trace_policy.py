@@ -9,6 +9,7 @@ import secrets
 import stat
 import subprocess
 
+from managed.host_schema import MIGRATION_DONE, MIGRATION_INTENT
 from managed.task_files import UID, require
 from supervise import unique_fields
 
@@ -234,8 +235,14 @@ class InstalledPolicy:
             storage = value.get("trace_storage", {})
             value.update(sampling_ratio=0.0, live_spans=False, trace_storage={**storage, "enabled": False})
             require(matches(value))
+            # History and configuration use separate files. Leave
+            # durable intent if the replacement or confirmation is interrupted.
+            require(not observer.failed)
+            observer.record(*MIGRATION_INTENT)
+            observer.publish()
+            require(not observer.failed)
             publish(directory, entry, original)
-            observer.record("stage", "checking", "inspect", "engine")
+            observer.record(*MIGRATION_DONE)
             observer.publish()
             require(not observer.failed)
         finally:

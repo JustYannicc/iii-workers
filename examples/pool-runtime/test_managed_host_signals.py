@@ -60,6 +60,7 @@ class HostSignals(unittest.TestCase):
 
     def test_trace_warnings_and_failures_are_decoded_only_by_the_reader(self):
         def preflight():
+            self.driver.observer.record(*host_schema.MIGRATION_INTENT)
             for state, cause, stage, service in host_schema.TRACE_EVENTS:
                 self.driver.observer.record(state, cause, stage, service)
             raise ValueError
@@ -72,6 +73,19 @@ class HostSignals(unittest.TestCase):
                          ["trace_archive_present", "trace_policy_migrated",
                           "trace_policy_invalid", "trace_policy_unconfirmed"])
         self.assertNotIn("traceCause", self.path.read_text())
+
+    def test_interrupted_upgrade_does_not_report_a_confirmed_policy_change(self):
+        def preflight():
+            self.driver.observer.record(*host_schema.MIGRATION_INTENT)
+            self.driver.observer.publish()
+            raise ValueError
+
+        self.driver.preflight = preflight
+        self.assertEqual(self.run_task(), 1)
+        value, code = self.check()
+        self.assertEqual(code, 0)
+        self.assertEqual([row["traceCause"] for row in value["history"] if "traceCause" in row],
+                         ["trace_policy_migration_pending"])
 
     def test_heartbeat_and_terminal_history_follow_the_host_lock(self):
         advanced = Event()

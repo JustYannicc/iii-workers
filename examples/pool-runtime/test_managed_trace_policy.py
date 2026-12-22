@@ -106,8 +106,36 @@ class TracePolicy(unittest.TestCase):
         upgrade.prepare(REPLACEMENT, self.observer)
         read.assert_called_once()
         self.assertEqual(archive.read_bytes(), b"preserve")
-        self.assertEqual([host_schema.TRACE_EVENTS[call.args][0] for call in self.observer.record.call_args_list],
-                         ["trace_archive_present", "trace_policy_migrated", "trace_archive_present"])
+        warning = ("stage", "checking", "preflight", "engine")
+        self.assertEqual([call.args for call in self.observer.record.call_args_list],
+                         [warning, host_schema.MIGRATION_INTENT, host_schema.MIGRATION_DONE, warning])
+
+    def test_upgrade_requires_durable_intent_before_replacing_the_entry(self):
+        original = self.write(self.document(sampling_ratio=1))
+        upgrade = policy.InstalledPolicy(self.root, lambda: True)
+
+        def unavailable():
+            self.assertEqual(self.file.read_bytes(), original)
+            self.observer.failed = True
+
+        self.observer.publish.side_effect = unavailable
+        with self.assertRaises(ValueError):
+            upgrade.prepare(COLD, self.observer)
+        self.assertEqual(self.file.read_bytes(), original)
+        self.observer.record.assert_called_once_with(*host_schema.MIGRATION_INTENT)
+        with self.assertRaises(ValueError):
+            upgrade.prepare(COLD, self.observer)
+        self.observer.publish.assert_called_once()
+
+    def test_deep_metadata_can_invalidate_the_entire_boot_entry(self):
+        entry = self.document()
+        original = self.write({**entry, "metadata": "replace-me"})
+        raw = original.replace(b'"replace-me"', b"[" * 130 + b"null" + b"]" * 130)
+        self.file.write_bytes(raw)
+        for previous in (None, lambda: True):
+            with self.assertRaises(subprocess.CalledProcessError):
+                policy.InstalledPolicy(self.root, previous).prepare(COLD, self.observer)
+            self.assertEqual(self.file.read_bytes(), raw)
 
     def test_declared_upgrade_cold_start_and_replacement_cannot_migrate_drift(self):
         original = self.write(self.document(sampling_ratio=1))
