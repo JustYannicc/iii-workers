@@ -432,6 +432,7 @@ export const webContinue = defineFunction({
  * believes this list, read from the worker that keeps web sessions, and nothing an event carries.
  */
 export const WebAccountState = Schema.Struct({
+  active_sign_in: Schema.optionalKey(Schema.NullOr(Schema.String)),
   check_status: Schema.optionalKey(Schema.Int),
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),
@@ -460,7 +461,10 @@ export type WebState = typeof WebAccountState.Type;
 export const webAccountsList = defineFunction({
   description: "Lists web-sessions' accounts and their state.",
   id: "web-sessions::accounts::list",
-  input: Schema.Struct({ site: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    site: Schema.optionalKey(Schema.String),
+    include_active: Schema.optionalKey(Schema.Boolean),
+  }),
   output: Schema.Struct({
     accounts: Schema.Array(WebAccountState),
     sites: Schema.optionalKey(

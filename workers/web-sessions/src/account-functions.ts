@@ -87,45 +87,54 @@ export const changedLive = implement(changed, ({ site }) =>
   })
 );
 
-export const listAccountsLive = implement(listAccounts, ({ site }) =>
-  Effect.gen(function* handle() {
-    const visible = yield* visibleTo;
-    const accounts = yield* allAccounts(site).pipe(Effect.orDie);
-    const sites = [
-      ...new Set([
-        ...accounts.map((a) => a.site),
-        ...(site === undefined ? [] : [site]),
-      ]),
-    ];
-    const shown = new Set<string>();
-    const described: SiteOrigins[] = [];
-    for (const id of sites) {
-      if (yield* visible(id)) {
-        shown.add(id);
-        // Where each site can be signed in, so a manager can offer each origin.
-        const found = yield* findSite(id).pipe(
-          Effect.orElseSucceed(() => Option.none<Site>())
-        );
-        if (Option.isSome(found)) {
-          described.push(originsOf(found.value));
+export const listAccountsLive = implement(
+  listAccounts,
+  ({ site, include_active: includeActive }) =>
+    Effect.gen(function* handle() {
+      const visible = yield* visibleTo;
+      const accounts = yield* allAccounts(site).pipe(Effect.orDie);
+      const sites = [
+        ...new Set([
+          ...accounts.map((a) => a.site),
+          ...(site === undefined ? [] : [site]),
+        ]),
+      ];
+      const shown = new Set<string>();
+      const described: SiteOrigins[] = [];
+      for (const id of sites) {
+        if (yield* visible(id)) {
+          shown.add(id);
+          // Where each site can be signed in, so a manager can offer each origin.
+          const found = yield* findSite(id).pipe(
+            Effect.orElseSucceed(() => Option.none<Site>())
+          );
+          if (Option.isSome(found)) {
+            described.push(originsOf(found.value));
+          }
         }
       }
-    }
-    const recent = (yield* isManager)
-      ? yield* (yield* SignInResults).byAccount(accounts)
-      : undefined;
-    return {
-      accounts: accounts
-        .filter((a) => shown.has(a.site))
-        .map((a) => {
-          const results = recent?.get(accountKey(a.site, a.account));
-          return results === undefined
-            ? publicState(a)
-            : { ...publicState(a), sign_ins: results };
-        }),
-      sites: described,
-    };
-  })
+      const recent = (yield* isManager)
+        ? yield* (yield* SignInResults).byAccount(accounts)
+        : undefined;
+      return {
+        accounts: accounts
+          .filter((a) => shown.has(a.site))
+          .map((a) => {
+            const results = recent?.get(accountKey(a.site, a.account));
+            const state = publicState(a);
+            const listed =
+              results === undefined ? state : { ...state, sign_ins: results };
+            if (recent === undefined || includeActive !== true) {
+              return listed;
+            }
+            return {
+              ...listed,
+              active_sign_in: activeSignIn(a) ? (a.attempt ?? null) : null,
+            };
+          }),
+        sites: described,
+      };
+    })
 );
 
 type SiteOrigins = NonNullable<

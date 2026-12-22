@@ -49,6 +49,8 @@ for (const confirmed of [true, false]) {
         yield* saveAccount(connected);
         const started = yield* call(signIn, { ...who, again: true });
         const during = yield* call(check, who);
+        const live = yield* call(listAccounts, { include_active: true });
+        assert.equal(live.accounts[0]?.active_sign_in, started.sign_in_id);
         const row = yield* findAccount(who.site, who.account);
         assert.ok(row._tag === "Some");
         assert.equal(row.value.attempt, started.sign_in_id);
@@ -59,6 +61,8 @@ for (const confirmed of [true, false]) {
           list,
           (out) => out.accounts[0]?.sign_ins?.length === 1
         );
+        const idle = yield* call(listAccounts, { include_active: true });
+        assert.equal(idle.accounts[0]?.active_sign_in, null);
         const kept = structuredClone(h.kept.get("stand-in/personal"));
         const checked = yield* call(check, who);
         return { after, during, checked, started, kept };

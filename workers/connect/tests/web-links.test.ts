@@ -112,6 +112,7 @@ const exercise = async (
     finish: (time: string) => void;
     timeout: (id: string, time: string) => void;
     starts: unknown[];
+    report: (answer: WebState) => void;
   }) => Effect.Effect<
     void,
     unknown,
@@ -131,28 +132,33 @@ const exercise = async (
     implement(workersList, () =>
       Effect.succeed({ workers: [{ name: worker, status: "connected" }] })
     ),
-    implement(webAccountsList, ({ site: asked }) =>
-      Effect.succeed({
-        accounts,
-        sites: [
-          {
-            site: "unrelated",
-            origins: [provider],
-            sign_in_at: { [provider]: first },
-          },
-          ...(asked === site
-            ? [
-                {
-                  site,
-                  origins: [first, provider, other],
-                  sign_in_at: separateDefault
-                    ? { [other]: provider }
-                    : { [other]: provider, [first]: provider },
-                },
-              ]
-            : []),
-        ],
-      })
+    implement(
+      webAccountsList,
+      ({ site: asked, include_active: includeActive }) =>
+        Effect.succeed({
+          accounts:
+            includeActive === true
+              ? accounts
+              : accounts.map(({ active_sign_in: _active, ...state }) => state),
+          sites: [
+            {
+              site: "unrelated",
+              origins: [provider],
+              sign_in_at: { [provider]: first },
+            },
+            ...(asked === site
+              ? [
+                  {
+                    site,
+                    origins: [first, provider, other],
+                    sign_in_at: separateDefault
+                      ? { [other]: provider }
+                      : { [other]: provider, [first]: provider },
+                  },
+                ]
+              : []),
+          ],
+        })
     ),
     implement(webCanSignIn, () => Effect.succeed({ ready: true })),
     implement(webSignIn, ({ opening_id: _opening, ...input }) =>
@@ -206,7 +212,17 @@ const exercise = async (
     ];
   };
   const exit = await run(
-    Effect.andThen(arrange, scenario({ finish, starts, timeout })).pipe(
+    Effect.andThen(
+      arrange,
+      scenario({
+        finish,
+        starts,
+        timeout,
+        report: (answer) => {
+          accounts = [answer];
+        },
+      })
+    ).pipe(
       Effect.provide(keeper),
       Effect.provideService(PinnedOwners, { [app]: site, [site]: site })
     )
@@ -653,6 +669,60 @@ for (const lagging of [true, false]) {
           shop: "work",
         });
         assert.equal((yield* getAccountLive.handler(web)).status, "connected");
+      })
+    );
+  });
+}
+
+for (const replaced of [false, true]) {
+  test(`a keeper restart before the result was read releases the paired website ${replaced ? "after a second failed start" : "without another start"}`, async () => {
+    await exercise(({ finish, report }) =>
+      Effect.gen(function* restarted() {
+        const checked_at = "2026-01-02T00:00:00Z";
+        yield* webSignInLive.handler(chosen);
+        yield* webContinueLive.handler(web);
+        yield* placeSession;
+        finish(checked_at);
+        yield* read();
+        const retry = yield* webSignInLive.handler({ ...web, again: true });
+        const idle = {
+          site,
+          account: "work",
+          state: "connected" as const,
+          checked_at,
+          active_sign_in: null,
+        };
+        // A delayed answer to a read from before the wait cannot release it.
+        yield* applyWebState(idle);
+        yield* expectWaiting(retry.attempt, site);
+        assert.equal(
+          (yield* getAccountLive.handler(work)).web_accounts,
+          undefined
+        );
+        report({ ...idle, active_sign_in: "tab-2" });
+        yield* read();
+        yield* expectWaiting(retry.attempt, site);
+        report(
+          replaced
+            ? {
+                ...idle,
+                sign_ins: [
+                  {
+                    id: "newer",
+                    state: "needs_person",
+                    why: "sign_in_unavailable",
+                  },
+                ],
+              }
+            : idle
+        );
+        yield* read();
+        yield* expectEnded(retry.attempt, site, {
+          key: "web-accounts.reason.sign-in-incomplete",
+        });
+        assert.deepEqual((yield* getAccountLive.handler(work)).web_accounts, {
+          shop: "work",
+        });
       })
     );
   });
