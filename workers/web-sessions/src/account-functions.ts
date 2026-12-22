@@ -112,7 +112,7 @@ export const listAccountsLive = implement(listAccounts, ({ site }) =>
       }
     }
     const recent = (yield* isManager)
-      ? yield* (yield* SignInResults).byAccount
+      ? yield* (yield* SignInResults).byAccount(accounts)
       : undefined;
     return {
       accounts: accounts
@@ -147,14 +147,17 @@ const needs = (
 ) =>
   now.pipe(
     Effect.flatMap((checked_at) =>
-      rec.state === "connected" && activeSignIn(rec) && finished !== undefined
-        ? saveAccount(withoutReason(rec), Option.some(rec), () =>
-            finished({
-              site: rec.site,
-              account: rec.account,
-              state: "needs_person",
-              why,
-            })
+      rec.state === "connected" && activeSignIn(rec)
+        ? saveAccount(
+            withoutReason(rec),
+            Option.some(rec),
+            () =>
+              finished?.({
+                site: rec.site,
+                account: rec.account,
+                state: "needs_person",
+                why,
+              }) ?? Effect.void
           )
         : saveAccount(
             {
@@ -439,8 +442,8 @@ export const signInLive = implement(
         string,
         RouteUnavailable | "closed"
       >();
-      const signInId = crypto.randomUUID();
-      const recordResult = (yield* SignInResults).finish(signInId);
+      // The keeper can identify an interrupted tab after a restart by this same id.
+      const recordResult = (yield* SignInResults).finish(attempt);
       handed = true;
       // Its own wide event: this call's is emitted when it answers, long before the person
       // finishes, and evlog drops whatever is set on an emitted event.
@@ -465,7 +468,7 @@ export const signInLive = implement(
         (yield* Clock.currentTimeMillis) + s.sign_in_minutes * 60_000;
       return {
         expires_at: new Date(until).toISOString(),
-        sign_in_id: signInId,
+        sign_in_id: attempt,
         how: `Open iii's Browser app: a private tab on ${site.name} waits for the person to sign in and press Continue on its banner, for up to ${s.sign_in_minutes} minutes.`,
         state: "signing_in" as const,
         tab,

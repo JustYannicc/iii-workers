@@ -37,6 +37,7 @@ import {
   stepAccounts,
   stepServices,
 } from "../src/steps-records.ts";
+import { applyWebState } from "../src/web-accounts.ts";
 import { reconcileWebAccounts } from "../src/web-reconcile.ts";
 import { webSessionLive } from "../src/web-session-custody.ts";
 import {
@@ -612,3 +613,47 @@ test("a new paired website needs an explicit app choice on the console route too
     })
   );
 });
+
+for (const lagging of [true, false]) {
+  test(`an interrupted reconnect restores the paired website when Connect's check is ${lagging ? "behind" : "current"}`, async () => {
+    await exercise(({ finish, timeout }) =>
+      Effect.gen(function* interrupted() {
+        const checked = "2026-01-02T00:00:00Z";
+        const latest = lagging ? "2026-01-03T00:00:00Z" : checked;
+        yield* webSignInLive.handler(chosen);
+        yield* webContinueLive.handler(web);
+        yield* placeSession;
+        finish(checked);
+        yield* read();
+        const retry = yield* webSignInLive.handler({ ...web, again: true });
+        yield* applyWebState({
+          site,
+          account: "work",
+          state: "signing_in",
+          checked_at: latest,
+        });
+        // A read started before the tab opened cannot end the wait.
+        yield* applyWebState({
+          site,
+          account: "work",
+          state: "connected",
+          checked_at: latest,
+        });
+        yield* expectWaiting(retry.attempt, site);
+        assert.equal(
+          (yield* getAccountLive.handler(work)).web_accounts,
+          undefined
+        );
+        timeout("tab-2", latest);
+        yield* read();
+        yield* expectEnded(retry.attempt, site, {
+          key: "web-accounts.reason.sign-in-incomplete",
+        });
+        assert.deepEqual((yield* getAccountLive.handler(work)).web_accounts, {
+          shop: "work",
+        });
+        assert.equal((yield* getAccountLive.handler(web)).status, "connected");
+      })
+    );
+  });
+}

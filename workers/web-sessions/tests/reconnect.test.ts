@@ -11,7 +11,7 @@ import {
   register,
   signIn,
 } from "../src/contracts.ts";
-import { saveAccount } from "../src/records.ts";
+import { findAccount, saveAccount } from "../src/records.ts";
 import { hostsOf } from "../src/rules.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness, until } from "./harness.ts";
@@ -49,6 +49,9 @@ for (const confirmed of [true, false]) {
         yield* saveAccount(connected);
         const started = yield* call(signIn, { ...who, again: true });
         const during = yield* call(check, who);
+        const row = yield* findAccount(who.site, who.account);
+        assert.ok(row._tag === "Some");
+        assert.equal(row.value.attempt, started.sign_in_id);
         response = "Visitor";
         finish.resolve(confirmed);
         const after = yield* until(
@@ -105,7 +108,14 @@ test("after restart a pending reconnect has no Continue and a real check can sti
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(result.success.before.accounts, [connected]);
+  assert.deepEqual(result.success.before.accounts, [
+    {
+      ...connected,
+      sign_ins: [
+        { id: "old-worker", state: "needs_person", why: "sign_in_incomplete" },
+      ],
+    },
+  ]);
   assert.equal(result.success.continued.continued, false);
   assert.equal(result.success.checked.state, "needs_person");
   assert.equal(result.success.checked.why, "signed_out");
