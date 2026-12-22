@@ -89,8 +89,50 @@ const mount = async (
     assert.ok(element, container.textContent ?? "");
     return element;
   };
-  return { click, reads, panel, container };
+  return { click, reads, panel, container, button };
 };
+
+for (const maxAdded of [8, 20] as const) {
+  test(`Plan stays visible and accepts at most ${maxAdded} more people`, async () => {
+    const { click, reads, container, button } = await mount(
+      () => ({ providers: [estimate] }),
+      { asOf: null, enrolled: null, stages: [], maxAdded }
+    );
+    await click("Show forecast");
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-gateway-team="forecast"] input'
+    );
+    assert.ok(input);
+    assert.equal(input.placeholder, `1 to ${maxAdded}`);
+    assert.ok(
+      container.textContent?.includes(`up to ${maxAdded} additional people`)
+    );
+    const change = async (value: number) => {
+      await act(async () => {
+        Reflect.set(
+          window.HTMLInputElement.prototype,
+          "value",
+          String(value),
+          input
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await Promise.resolve();
+      });
+    };
+    await change(maxAdded + 1);
+    assert.equal(button("Plan").disabled, true);
+    await click("Plan");
+    assert.deepEqual(reads(), [teamGauges.id, teamForecast.id]);
+    await change(maxAdded);
+    assert.equal(button("Plan").disabled, false);
+    await click("Plan");
+    assert.deepEqual(reads(), [
+      teamGauges.id,
+      teamForecast.id,
+      teamForecast.id,
+    ]);
+  });
+}
 
 test("Models reads gauges once, expires the needle in place and only starts the forecast on request", async () => {
   const { click, reads, panel, container } = await mount(() => ({
@@ -313,7 +355,7 @@ for (const reason of ["busy", "timeout"] as const) {
     assert.ok(panel().querySelector("meter") === null);
     const retry = panel().querySelector("button");
     assert.equal(retry?.textContent, "Try again");
-    const attempts = reason === "busy" ? 6 : 1;
+    const attempts = reason === "busy" ? 2 : 1;
     assert.deepEqual(
       reads(),
       Array.from({ length: attempts }, () => teamGauges.id)

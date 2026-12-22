@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { Effect, Option, Schema, Stream } from "effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { ForecastAdditionLimit } from "health-contract/forecast-view";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
 
@@ -131,11 +132,12 @@ test("the panel's model draws no figure derived from measured usage, whatever th
   );
 });
 
-test("an administrator may add a whole number of people from 1 to 1000, and nothing else", () => {
-  assert.equal(addedPeople("8"), 8);
-  assert.equal(addedPeople(" 1000 "), 1000);
-  for (const text of ["", "0", "1001", "7.5", "-3", "eight", "1e2x"]) {
-    assert.equal(addedPeople(text), null, text);
+test("a whole addition must fit the maximum returned by Watch", () => {
+  assert.equal(addedPeople("8", 8), 8);
+  assert.equal(addedPeople(" 20 ", 20), 20);
+  assert.equal(addedPeople("21", 20), null);
+  for (const text of ["", "0", "9", "7.5", "-3", "eight", "1e2x"]) {
+    assert.equal(addedPeople(text, 8), null, text);
   }
 });
 
@@ -160,7 +162,7 @@ test("the panel's component reads the answer only through its model", () => {
     "utf-8"
   );
   assert.equal(panel.split("panel.value").length - 1, 1);
-  assert.match(panel, /forecastModel\(panel\.value\)/u);
+  assert.match(panel, /forecastModel\(view\)/u);
   assert.doesNotMatch(
     panel,
     /baseline|demand|weeklyGap|peakGap|bindingAt|<progress|<meter/u
@@ -207,6 +209,28 @@ test("the panel asks for current enrolment alone, or with the people added", asy
     [...none.host.calls, ...eight.host.calls].map((entry) => entry.payload),
     [{ teamSizes: [] }, { teamSizes: [8] }]
   );
+});
+
+test("a smaller pool limit replaces the previous forecast without retrying", async () => {
+  const { refresh, settled, host } = tab(20);
+  await settled();
+  refresh(() => {
+    throw typedFailure(
+      teamForecast.id,
+      Schema.encodeSync(Schema.toCodecJson(teamForecast.error ?? Schema.Never))(
+        new ForecastAdditionLimit({
+          maxAdded: 8,
+          message: "The addition exceeds this pool's forecast limit",
+        })
+      )
+    );
+  });
+  assert.deepEqual(await settled(), {
+    kind: "failed",
+    timedOut: false,
+    maxAdded: 8,
+  });
+  assert.equal(host.calls.length, 2);
 });
 
 test("a failed or busy read clears the forecast, Try again reads afresh, and not configured hides it", async () => {
