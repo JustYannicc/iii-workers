@@ -134,7 +134,10 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
     declared.held === true ||
     declared.keptUnreadable === true ||
     suite.needsApp !== undefined ||
-    suite.accounts.some((row) => row.needsPerson || waitsOnPage(row))
+    suite.accounts.some(
+      (row) =>
+        row.needsPerson || waitsOnPage(row) || row.deliveryPending === true
+    )
   ) {
     return "attention";
   }
@@ -159,7 +162,7 @@ export const declaredAccountLook = (
   if (row.reviewUnknown === true) {
     return CANT_CHECK;
   }
-  if (waitsOnPage(row)) {
+  if (waitsOnPage(row) || row.deliveryPending === true) {
     return NOT_IN_USE;
   }
   return declared.readers === "none"
@@ -167,7 +170,7 @@ export const declaredAccountLook = (
     : undefined;
 };
 
-/** What an account says under it when its copy waits on a key kept elsewhere; none otherwise. */
+/** Why an account is not in use yet, and what happens next. */
 export const declaredAccountLine = (
   suite: SuiteRow,
   row: AccountRow
@@ -184,12 +187,17 @@ export const declaredAccountLine = (
   if (row.reviewUnknown === true) {
     return "Your previous approval couldn’t be checked. This account may still be in use. Try again later.";
   }
-  if (row.review === undefined) {
-    return undefined;
+  if (row.review !== undefined) {
+    return row.review.url === undefined
+      ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
+      : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
   }
-  return row.review.url === undefined
-    ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
-    : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
+  if (row.deliveryPending === true && row.needsPerson) {
+    return "Your new default is saved. Reconnect this account to finish the switch.";
+  }
+  return row.deliveryPending === true
+    ? "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check."
+    : undefined;
 };
 
 const PASTE_AGAIN = "Paste the key again.";

@@ -1,8 +1,8 @@
 // Where a declared row stands for the person, and what it says: the Services card counts Kept,
 // Given and Connected as connected and files every row under exactly one tab by whether it still
 // needs the person, in every state; each sentence says what its badge does not; a day from another
-// year says its year; a key given once reads the lists again; and a copy of one name offers no
-// second account, only to replace its key.
+// year says its year; a key given once reads the lists again; and a copy of one name offers both
+// another account and a replacement key.
 import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
@@ -10,7 +10,11 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test, vi } from "vitest";
 
-import { declaredLines, declaredStanding } from "../ui/src/declared.ts";
+import {
+  declaredAccountLine,
+  declaredLines,
+  declaredStanding,
+} from "../ui/src/declared.ts";
 import type { Standing } from "../ui/src/declared.ts";
 import {
   suiteLook,
@@ -87,6 +91,11 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
   ["key, connected", row(KEY, [ACCOUNT]), "done"],
   ["kept", row(KEPT, [ACCOUNT]), "done"],
   [
+    "default saved but the copy has not switched",
+    row(KEPT, [{ ...ACCOUNT, deliveryPending: true }]),
+    "attention",
+  ],
+  [
     "kept, its worker stopped",
     row({ ...KEY, owner: "not_running" }, [ACCOUNT]),
     "done",
@@ -150,6 +159,17 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
 const TAB_OF: Readonly<
   Record<Standing, "connected" | "attention" | "available">
 > = { attention: "attention", available: "available", done: "connected" };
+
+test("a pending switch that needs sign-in asks the person to reconnect", () => {
+  const pending = {
+    ...ACCOUNT,
+    deliveryPending: true,
+    needsPerson: true,
+  } as const;
+  const line = declaredAccountLine(row(KEPT, [pending]), pending);
+  assert.match(line ?? "", /Reconnect/u);
+  assert.doesNotMatch(line ?? "", /next check/u);
+});
 
 test("every declared row stands under exactly one tab, by whether it still needs the person, never by its badge", () => {
   for (const [name, suite, standing] of STATES) {
@@ -293,9 +313,9 @@ test("a key given once reads the lists again: connect raises nothing the page he
   assert.equal(reads(), 2);
 });
 
-test("a copy of one name offers no other account: its account's row offers Replace key, as every working key's account does", () => {
+test("a copy of one name offers another account and keeps Replace key on each account", () => {
   const kept = row(KEPT, [ACCOUNT]);
-  assert.equal(rowOffers(kept), "none");
+  assert.equal(rowOffers(kept), "another");
   assert.deepEqual(reconnectPlace(kept, ACCOUNT), {
     byKey: false,
     inMenu: false,
