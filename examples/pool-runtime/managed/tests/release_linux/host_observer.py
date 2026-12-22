@@ -8,7 +8,7 @@ import subprocess
 from threading import Event
 import time
 
-from managed.host_schema import FAILURE_CAUSES, SERVICES
+from managed.host_schema import CAUSES, SERVICES
 
 OPERATOR = Path("/var/lib/managed-pool/operator")
 MAX_AGE_MS = 30_000
@@ -116,13 +116,15 @@ class HostObserver:
                 return unknown
             rows = [row for row in value["history"] if row["launchOrdinal"] == value["launchOrdinal"]]
             failures = [row for row in rows if row["state"] == "failure"]
-            first = next((row for row in failures if row["stage"] == "drain"),
-                         failures[0] if failures else {})
+            writer = next((row for row in reversed(rows) if row["state"] == "writer_exit"), {})
+            # A verified writer failure can be the only evidence of a failed drain.
+            fallback = writer if writer.get("exitCode") else next(iter(failures), {})
+            first = next((row for row in failures if row["stage"] == "drain"), fallback)
             service = first.get("service")
             cause = first.get("cause")
-            code = next((row["exitCode"] for row in reversed(rows) if row["state"] == "writer_exit"), None)
+            code = writer.get("exitCode")
             return (f"service={service if service in SERVICES else 'unknown'} "
-                    f"cause={cause if cause in FAILURE_CAUSES else 'unknown'} "
+                    f"cause={cause if cause in CAUSES.get(first.get('state'), ()) else 'unknown'} "
                     f"writer_exit={code if type(code) is int and 0 <= code <= 255 else 'unknown'}")
         except (AssertionError, OSError, KeyError, TypeError, ValueError, RecursionError):
             return unknown

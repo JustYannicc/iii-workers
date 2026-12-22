@@ -171,6 +171,10 @@ class HostSignals(unittest.TestCase):
             self.assertEqual(reader.stop_detail(3, 6), unknown)
             value["history"][2].update(service=PRIVATE, cause=PRIVATE)
             self.assertEqual(reader.stop_detail(3, 7), "service=unknown cause=unknown writer_exit=137")
+            value["history"] = [{"launchOrdinal": 1, "state": "writer_exit", "service": "pools",
+                                 "cause": "writer_identity_refused", "exitCode": 72}]
+            self.assertEqual(reader.stop_detail(3, 7),
+                             "service=pools cause=writer_identity_refused writer_exit=72")
         with patch.object(reader, "_read", side_effect=AssertionError(PRIVATE)):
             self.assertEqual(reader.stop_detail(3, 7), unknown)
 
