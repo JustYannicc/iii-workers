@@ -145,8 +145,24 @@ test("a Claude model that can use the other family's remaining balance still cou
     })),
   };
   assert.equal(
-    teamAvailability(config, [claude], empty, new Set(), now)?.reason,
+    teamAvailability(
+      { ...config, hasPauseCounter: true },
+      [claude],
+      empty,
+      new Set(),
+      now
+    )?.reason,
     "candidate"
+  );
+  assert.equal(
+    teamAvailability(
+      { ...config, hasPauseCounter: false },
+      [claude],
+      empty,
+      new Set(),
+      now
+    )?.reason,
+    "blocked"
   );
   assert.equal(
     teamAvailability(
@@ -177,6 +193,7 @@ test.each([true, false])(
         const input = {
           ...config,
           pool,
+          hasPauseCounter: false,
           keyId: `grants:v1:${digest({ pool, key }, "key")}`,
         };
         const observe = () =>
@@ -193,6 +210,13 @@ test.each([true, false])(
         assert.equal(yield* Effect.isFailure(observe()), true);
         yield* sql`DROP TABLE gateway_route_state`;
         yield* sql`ALTER TABLE original_routes RENAME TO gateway_route_state`;
+        yield* sql`ALTER TABLE pool_leases RENAME TO original_leases`;
+        yield* sql`CREATE TABLE pool_leases AS SELECT * FROM original_leases`;
+        yield* sql`INSERT INTO pool_leases(pool,owner,generation,expires_at)
+          SELECT pool,owner,generation+1,expires_at FROM original_leases`;
+        assert.equal(yield* Effect.isFailure(observe()), true);
+        yield* sql`DROP TABLE pool_leases`;
+        yield* sql`ALTER TABLE original_leases RENAME TO pool_leases`;
         yield* sql`ALTER TABLE pool_account_audit RENAME TO original_journal`;
         yield* sql`CREATE VIEW pool_account_audit AS SELECT * FROM original_journal WHERE false`;
         assert.equal(yield* Effect.isFailure(observe()), true);
@@ -200,6 +224,14 @@ test.each([true, false])(
         yield* sql`ALTER TABLE original_journal RENAME TO pool_account_audit`;
         assert.equal((yield* observe()).reason, "candidate");
         if (grants.drain) {
+          yield* sql`ALTER TABLE watch_grant_feed RENAME TO original_feed`;
+          yield* sql`CREATE TABLE watch_grant_feed AS SELECT * FROM original_feed`;
+          yield* sql`INSERT INTO watch_grant_feed SELECT pool,generation+1 FROM original_feed`;
+          assert.equal(yield* Effect.isFailure(observe()), true);
+          yield* sql`UPDATE watch_grant_feed SET generation=${token.generation}`;
+          assert.equal(yield* Effect.isFailure(observe()), true);
+          yield* sql`DROP TABLE watch_grant_feed`;
+          yield* sql`ALTER TABLE original_feed RENAME TO watch_grant_feed`;
           const attempt = yield* drainGrantAttempt(
             token,
             grants.drain,

@@ -18,7 +18,7 @@ export const readAvailability = (
   config: Pick<
     TeamConfig,
     "pool" | "reserve" | "inactiveAccounts" | "maxAgeMs"
-  > & { readonly keyId: string },
+  > & { readonly keyId: string; readonly hasPauseCounter: boolean },
   token: Generation,
   hasGrants: boolean,
   routes: readonly Route[],
@@ -40,18 +40,19 @@ export const readAvailability = (
             return yield* unknown;
           }
           const started = yield* Clock.monotonicTimeNanos;
-          // Filtering oversize bodies in WHERE could hide a duplicate.
+          // Filtering mismatched leases or oversize bodies could hide a duplicate.
           const [row, duplicate] = yield* sql<{
             body: string | null;
             ms: string;
+            owned: boolean;
           }>`SELECT
             CASE WHEN octet_length(r.body) <= 4194304 THEN r.body END AS body,
+            l.owner = ${token.owner} AND l.generation = ${token.generation}
+              AND l.expires_at > clock_timestamp() AS owned,
             floor(extract(epoch FROM clock_timestamp()) * 1000)::text AS ms
             FROM gateway_route_state r JOIN pool_leases l USING (pool)
-            WHERE r.pool = ${token.pool} AND l.owner = ${token.owner}
-            AND l.generation = ${token.generation} AND l.expires_at > clock_timestamp()
-            LIMIT 2`;
-          if (!row || duplicate || row.body === null) {
+            WHERE r.pool = ${token.pool} LIMIT 2`;
+          if (row?.owned !== true || duplicate || row.body === null) {
             return yield* unknown;
           }
           const held = yield* sql<{

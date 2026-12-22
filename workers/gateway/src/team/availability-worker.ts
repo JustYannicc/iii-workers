@@ -3,6 +3,7 @@ import type { MessagePort } from "node:worker_threads";
 
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
+import { completedPauses } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { privateSql } from "iii-effect-adapters/private-sql";
@@ -195,6 +196,7 @@ export const assessInventory = (
               reserve,
               inactiveAccounts,
               maxAgeMs,
+              hasPauseCounter: completedPauses(token) !== undefined,
               keyId: `grants:v1:${digest({ pool, key: routing }, "key")}`,
             },
             database: Redacted.value(config.database),

@@ -125,12 +125,11 @@ export const observedGrantExclusions = ({ pool, generation }: GrantLease) =>
     const sql = yield* SqlClient.SqlClient;
     const schema = yield* locate("beside");
     const attempts = sql`${sql.literal(schema)}.watch_grant_attempts`;
-    const [feed] =
-      yield* sql`SELECT 1 FROM ${sql.literal(schema)}.watch_grant_feed
-      WHERE pool=${pool} AND generation=${generation}
-      AND NOT EXISTS (SELECT 1 FROM ${attempts}
-        WHERE (pool IS NULL AND state IN ${active(sql)}) OR (pool=${pool} AND generation>${generation}))`;
-    if (!feed) {
+    const [feed, duplicate] = yield* sql<{ valid: boolean }>`
+      SELECT generation=${generation} AND NOT EXISTS (SELECT 1 FROM ${attempts}
+        WHERE (pool IS NULL AND state IN ${active(sql)}) OR (pool=${pool} AND generation>${generation})) AS valid
+      FROM ${sql.literal(schema)}.watch_grant_feed WHERE pool=${pool} LIMIT 2`;
+    if (feed?.valid !== true || duplicate) {
       return yield* refuse("store");
     }
     const rows = yield* sql<{ slot: string | null }>`SELECT DISTINCT

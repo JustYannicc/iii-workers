@@ -31,7 +31,23 @@ const addressable = (r: Route, routes: readonly Route[]) =>
     (name) => resolve(routes, name, undefined, "quota") !== undefined
   );
 
-type Settings = Pick<TeamConfig, "reserve" | "inactiveAccounts" | "maxAgeMs">;
+type Settings = Pick<
+  TeamConfig,
+  "reserve" | "inactiveAccounts" | "maxAgeMs"
+> & {
+  readonly hasPauseCounter?: boolean;
+};
+
+// A connected blank can come from an already-running usage read.
+// Even a disconnected blank can reflect the 5 s vault read deadline,
+// earlier than the dial, TLS, usage and whole-inventory deadlines.
+const coldSlot = (r: Route, inventoryMs: number) =>
+  !r.connected &&
+  !r.healthy &&
+  !r.windows.length &&
+  r.observedAt === 0 &&
+  inventoryMs >= 0 &&
+  inventoryMs < 5000;
 
 const observeAt = (
   config: Settings,
@@ -67,25 +83,20 @@ const observeAt = (
     if (!compatibleBudget(state, routes, r.provider, now)) {
       return undefined;
     }
-    if (blocked.has(r.account)) {
-      return { reason: "blocked", until: sampleDeadline };
-    }
     if (!r.connected || !r.healthy || !r.windows.length) {
-      // A connected blank can come from an already-running usage read.
-      // Even a disconnected blank can reflect the 5 s vault read deadline,
-      // earlier than the dial, TLS, usage and whole-inventory deadlines.
-      return !r.connected &&
-        !r.healthy &&
-        !r.windows.length &&
-        r.observedAt === 0 &&
-        inventoryMs >= 0 &&
-        inventoryMs < 5000
-        ? { reason: "no_reading", until: sampleDeadline }
+      return coldSlot(r, inventoryMs)
+        ? {
+            reason: blocked.has(r.account) ? "blocked" : "no_reading",
+            until: sampleDeadline,
+          }
         : undefined;
     }
     const until = Math.min(sampleDeadline, readingDeadline(r, maxAgeMs, now));
     if (until <= now || !currentReadings(r, state)) {
       return undefined;
+    }
+    if (blocked.has(r.account)) {
+      return { reason: "blocked", until };
     }
     const choice = chooseRoute({
       routes: [r],
@@ -95,6 +106,10 @@ const observeAt = (
       snapshot: view,
     });
     if (choice) {
+      // Dispatch requires a continuous confirmation through fallback preflight.
+      if (choice.fallback && config.hasPauseCounter !== true) {
+        return { reason: "blocked", until };
+      }
       return {
         reason: r.restriction === null ? "candidate" : "restricted",
         until,
