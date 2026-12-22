@@ -7,17 +7,21 @@ import { call, layer, serve } from "iii-effect";
 
 import { teamUsage } from "../../src/contracts.ts";
 import { notConfigured } from "../../src/team-pool.ts";
+import { teamClaudeWeeksLive } from "../../src/team/panel-claude-weeks.ts";
 import { teamForecastLive } from "../../src/team/panel-forecast.ts";
 import { teamGaugesLive } from "../../src/team/panel-gauges.ts";
 import { teamHealthLive } from "../../src/team/panel-health.ts";
+import { teamPlanningStatusLive } from "../../src/team/panel-planning-status.ts";
 import { teamPoolLive } from "../../src/team/panel-pool.ts";
 import { teamToolsLive } from "../../src/team/panel-tools.ts";
 import { teamUsageLive } from "../../src/team/panel-usage.ts";
 import {
   TeamNotConfigured,
+  teamClaudeWeeks,
   teamForecast,
   teamGauges,
   teamHealth,
+  teamPlanningStatus,
   teamPool,
   teamTools,
 } from "../../src/team/panels-contract.ts";
@@ -29,6 +33,8 @@ const gateway = serve(
   teamPoolLive,
   teamGaugesLive,
   teamHealthLive,
+  teamPlanningStatusLive,
+  teamClaudeWeeksLive,
   teamToolsLive,
   teamUsageLive,
   teamForecastLive
@@ -53,6 +59,8 @@ const failures = await Effect.runPromise(
     Effect.flip(call(teamGauges, {}, remote)),
     Effect.flip(call(teamPool, {}, remote)),
     Effect.flip(call(teamHealth, {}, remote)),
+    Effect.flip(call(teamPlanningStatus, {}, remote)),
+    Effect.flip(call(teamClaudeWeeks, {}, remote)),
     Effect.flip(call(teamTools, {}, remote)),
     Effect.flip(call(teamUsage, { days: 7 }, remote)),
     Effect.flip(call(teamForecast, { teamSizes: [8] }, remote)),
