@@ -20,7 +20,7 @@ func TestSharedOverlappingBalances(t *testing.T) {
 					side, ordinary := b.beginObservation(), b.beginObservation()
 					sample := func(body string) reading {
 						at := time.Now().UnixMilli()
-						windows := b.windows([]byte(body), at)
+						windows, _ := b.windows([]byte(body), at)
 						if len(windows) != 2 {
 							t.Fatal("invalid observation")
 						}

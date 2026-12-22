@@ -96,10 +96,10 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	return res, err
 }
 
-// admit authorizes a request on the slot's current credential. With end, it
+// admitModel authorizes a request on the slot's current credential. With end, it
 // also holds the request until release, so a swap of this sidecar or the
 // watch can end it (watch.go); release reports whether that happened.
-func (a *slot) admit(ctx context.Context, end context.CancelCauseFunc) (credential, func() bool, error) {
+func (a *slot) admitModel(ctx context.Context, end context.CancelCauseFunc, model string) (credential, func() bool, error) {
 	if !a.gate.enter(ctx, false) {
 		return credential{}, nil, unavailable
 	}
@@ -108,7 +108,7 @@ func (a *slot) admit(ctx context.Context, end context.CancelCauseFunc) (credenti
 	if err != nil || version != a.reading.version {
 		return credential{}, nil, unavailable
 	}
-	if err := a.checkQuota(); err != nil {
+	if err := a.checkQuota(model); err != nil {
 		return credential{}, nil, err
 	}
 	if end == nil {

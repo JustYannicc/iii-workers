@@ -1,11 +1,11 @@
 // Exact canonical IDs from CLIProxyAPI v8.1.29's Claude catalog. A new
-// spelling keeps both family limits until its scope is established.
-const family = new Map<string, "opus" | "sonnet" | "other">([
+// spelling keeps all family limits until its scope is established.
+const family = new Map<string, "opus" | "sonnet" | "fable" | "other">([
   ["claude-3-5-haiku-20241022", "other"],
   ["claude-3-7-sonnet-20250219", "sonnet"],
-  ["claude-fable-5", "other"],
-  ["claude-fable-5-1", "other"],
-  ["claude-fable-5-2", "other"],
+  ["claude-fable-5", "fable"],
+  ["claude-fable-5-1", "fable"],
+  ["claude-fable-5-2", "fable"],
   ["claude-haiku-4-5-20251001", "other"],
   ["claude-haiku-5-5", "other"],
   ["claude-opus-4-20250514", "opus"],
@@ -32,6 +32,9 @@ export const claudeWindowApplies = (model: string, name: string) => {
   if (known && name === "seven_day_sonnet") {
     return known === "sonnet";
   }
+  if (known && name === "seven_day_fable") {
+    return known === "fable";
+  }
   return true;
 };
 
@@ -42,6 +45,7 @@ const names = new Set([
   "seven_day_sonnet",
   "seven_day_oauth_apps",
   "seven_day_cowork",
+  "seven_day_fable",
 ]);
 
 // History can lack terms that a live route must carry.

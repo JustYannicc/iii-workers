@@ -15,10 +15,12 @@ const fallbackHeader = "X-Pool-Claude-Fallback"
 func claudeBinds(model, name string) bool {
 	switch model {
 	case "claude-opus-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-5-20251101", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5":
-		return name != "seven_day_sonnet"
+		return name != "seven_day_sonnet" && name != "seven_day_fable"
 	case "claude-3-7-sonnet-20250219", "claude-sonnet-4-20250514", "claude-sonnet-4-5-20250929", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5":
-		return name != "seven_day_opus"
-	case "claude-3-5-haiku-20241022", "claude-haiku-4-5-20251001", "claude-haiku-5-5", "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2":
+		return name != "seven_day_opus" && name != "seven_day_fable"
+	case "claude-3-5-haiku-20241022", "claude-haiku-4-5-20251001", "claude-haiku-5-5":
+		return name != "seven_day_opus" && name != "seven_day_sonnet" && name != "seven_day_fable"
+	case "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2":
 		return name != "seven_day_opus" && name != "seven_day_sonnet"
 	default:
 		return true
@@ -43,7 +45,7 @@ func (a *slot) claudeFingerprint(r reading, model string) string {
 }
 
 func (a *slot) fallbackMatches(r reading, now int64, model, proof string) bool {
-	if a.Provider != "claude" || a.Shared || a.Inactive || a.meter != nil || len(proof) != 64 || len(r.Windows) > 6 || !r.fresh(now) {
+	if r.blocked.denies(model) || a.Provider != "claude" || a.Shared || a.Inactive || a.meter != nil || len(proof) != 64 || len(r.Windows) > 7 || !r.fresh(now) {
 		return false
 	}
 	seen := map[string]bool{}
@@ -59,7 +61,7 @@ func (a *slot) fallbackMatches(r reading, now int64, model, proof string) bool {
 			if w.PeriodMs != 18000000 {
 				return false
 			}
-		case "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork":
+		case "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_fable", "seven_day_oauth_apps", "seven_day_cowork":
 			if w.PeriodMs != 604800000 {
 				return false
 			}
@@ -78,7 +80,7 @@ func (a *slot) fallbackMatches(r reading, now int64, model, proof string) bool {
 
 func (a *slot) admitRequest(ctx context.Context, end context.CancelCauseFunc, model string, proofs []string) (credential, func() bool, error) {
 	if len(proofs) == 0 {
-		return a.admit(ctx, end)
+		return a.admitModel(ctx, end, model)
 	}
 	if len(proofs) != 1 || len(proofs[0]) != 64 || !a.gate.enter(ctx, false) {
 		return credential{}, nil, unavailable

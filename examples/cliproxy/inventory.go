@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"math"
 	"net/http"
 	"slices"
 	"sync/atomic"
@@ -61,9 +60,10 @@ type slot struct {
 	unconfirmedReplacement atomic.Pointer[pendingReplacement]
 	rotations              *rotations
 	// Requests in flight and the watch over them (watch.go).
-	flight     flight
-	watchTimes watchTimes
-	report     io.Writer
+	flight      flight
+	watchTimes  watchTimes
+	report      io.Writer
+	usageNotice atomic.Bool
 }
 type window struct {
 	TimeZone   string `json:"timeZone,omitempty"`
@@ -79,6 +79,7 @@ type window struct {
 	Shared     bool   `json:"shared"`
 }
 type reading struct {
+	blocked usageBlocks
 	version string
 	paused  bool
 	denied  bool
@@ -92,8 +93,9 @@ type reading struct {
 	Windows    []window `json:"windows"`
 }
 type route struct {
-	Inactive   bool   `json:"inactive"`
-	QuotaScope string `json:"quotaScope,omitempty"`
+	modelRefused bool
+	Inactive     bool   `json:"inactive"`
+	QuotaScope   string `json:"quotaScope,omitempty"`
 	model
 	reading
 	Provider   string `json:"provider"`
@@ -212,8 +214,11 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 			return r
 		}
 	}
-	windows := a.windows(data, now)
-	if len(windows) > 0 {
+	windows, blocked := a.windows(data, now)
+	r.blocked = blocked
+	if blocked.all {
+		r.ObservedAt = now
+	} else if len(windows) > 0 {
 		r.Windows = windows
 		r.ObservedAt = now
 		r.Healthy = true
@@ -269,91 +274,6 @@ func (r reading) usable() bool {
 
 func (r reading) usableAt(now int64) bool {
 	return r.fresh(now) && !slices.ContainsFunc(r.Windows, func(w window) bool { return w.Remaining <= 0 })
-}
-
-func (a *slot) windows(data []byte, now int64) []window {
-	var result []window
-	add := func(name string, percent *float64, period, reset int64) bool {
-		if percent == nil || *percent < 0 || *percent > 100 || period <= 0 || period > 31*86400000 || reset <= now || reset-now > period+60000 {
-			return false
-		}
-		result = append(result, window{Cadence: "fixed", Bucket: a.Bucket + "-" + name, Unit: "basis_points", Kind: "quota", Limit: 10000, Remaining: 10000 - int(math.Ceil(*percent*100)), PeriodMs: period, ResetAt: reset, ObservedAt: now, Shared: a.Shared})
-		return true
-	}
-	switch a.Provider {
-	case "codex":
-		type limit struct {
-			Used    *float64 `json:"used_percent"`
-			Seconds int64    `json:"limit_window_seconds"`
-			Reset   int64    `json:"reset_at"`
-		}
-		var body struct {
-			Rate struct {
-				Primary   limit `json:"primary_window"`
-				Secondary limit `json:"secondary_window"`
-				Reached   bool  `json:"limit_reached"`
-				Allowed   *bool `json:"allowed"`
-			} `json:"rate_limit"`
-			Extra []json.RawMessage `json:"additional_rate_limits"`
-		}
-		if json.Unmarshal(data, &body) != nil || len(body.Extra) > 0 {
-			return nil
-		}
-		for i, w := range []limit{body.Rate.Primary, body.Rate.Secondary} {
-			if w.Seconds < 1 || w.Seconds > 31*86400 || w.Reset < 1 || w.Reset > 1e11 || !add([]string{"primary", "secondary"}[i], w.Used, w.Seconds*1000, w.Reset*1000) {
-				return nil
-			}
-			if body.Rate.Reached || body.Rate.Allowed != nil && !*body.Rate.Allowed {
-				result[i].Remaining = 0
-			}
-		}
-	case "claude":
-		var body map[string]json.RawMessage
-		if json.Unmarshal(data, &body) != nil {
-			return nil
-		}
-		for k, v := range body {
-			if string(v) == "null" {
-				continue
-			}
-			var duration time.Duration
-			switch k {
-			case "five_hour":
-				duration = 5 * time.Hour
-			case "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork":
-				duration = 7 * 24 * time.Hour
-			case "extra_usage":
-				var extra struct {
-					Enabled bool `json:"is_enabled"`
-				}
-				if json.Unmarshal(v, &extra) != nil || extra.Enabled {
-					return nil
-				}
-				continue
-			default:
-				return nil
-			}
-			var w struct {
-				Used  *float64  `json:"utilization"`
-				Reset time.Time `json:"resets_at"`
-			}
-			if json.Unmarshal(v, &w) != nil || w.Used == nil {
-				return nil
-			}
-			// Match upstream's conservative handling of fraction and percent readings.
-			if *w.Used <= 1 {
-				*w.Used *= 100
-			}
-			if !add(k, w.Used, duration.Milliseconds(), w.Reset.UnixMilli()) {
-				return nil
-			}
-		}
-		if !slices.ContainsFunc(result, func(w window) bool { return w.PeriodMs == 18000000 }) || !slices.ContainsFunc(result, func(w window) bool { return w.Bucket == a.Bucket+"-seven_day" }) {
-			return nil
-		}
-		slices.SortFunc(result, func(a, b window) int { return cmp.Compare(a.Bucket, b.Bucket) })
-	}
-	return result
 }
 
 // A slot still probing after this reads as not connected for this inventory,
@@ -436,6 +356,10 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 	for i := range routes {
 		r := &routes[i]
 		a := p.slots[r.Account]
+		r.modelRefused = r.Healthy && r.blocked.denies(r.Model)
+		if !a.Shared && r.modelRefused {
+			r.Healthy = false
+		}
 		if !a.Shared || !r.Healthy || a.meter != nil {
 			continue
 		}
@@ -443,6 +367,9 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 		for _, other := range original {
 			if other.retired || other.Provider != a.Provider || p.slots[other.Account].Bucket != a.Bucket {
 				continue
+			}
+			if other.blocked.denies(r.Model) {
+				r.modelRefused = true
 			}
 			if !other.Healthy || len(r.Windows) != len(other.Windows) {
 				r.Healthy = false
@@ -460,6 +387,8 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 		}
 		if !r.Healthy {
 			r.Windows = []window{}
+		} else if r.modelRefused {
+			r.Healthy = false
 		}
 	}
 	return routes
@@ -493,6 +422,10 @@ func (p *pool) describe(rows []route, now int64) []capability {
 	for _, r := range rows {
 		if len(caps) > 0 && caps[len(caps)-1].Account == r.Account {
 			continue
+		}
+		// Scope affects model eligibility, not account connectivity.
+		if r.modelRefused && len(r.Windows) > 0 {
+			r.Healthy = true
 		}
 		c := capability{r.Provider, r.Account, "loopback", "connected"}
 		if p.slots[r.Account].meter != nil {
