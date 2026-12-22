@@ -949,9 +949,9 @@ The proposed `tools` setting selects the gateway tools a client can discover and
 
 ### Limit `mcp-server` reads per client
 
-Status: **filed** [iii-hq/workers#2418](https://github.com/iii-hq/workers/pull/2418), open.
+Status: **filed** [iii-hq/workers#2418](https://github.com/iii-hq/workers/pull/2418), merged as `ca94a06fd`.
 
-The proposed `--restricted` mode gives each client a read-only set of functions on a loopback HTTP endpoint. Search, describe and call use the client's current grant. The default gateway is unchanged.
+On Unix, the optional `--restricted` mode serves a read-only HTTP endpoint on loopback. Search, describe and call use the client's current grant to narrow the operator's list of readable functions. The default gateway is unchanged.
 
 ### `mcp-client`: keep MCP Apps views and typed results
 
