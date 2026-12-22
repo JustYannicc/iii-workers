@@ -165,7 +165,7 @@ const prepare = (
       counters,
       history: recorded,
     } = yield* snapshot(
-      planningEvidence(cutoffForTick?.through, input.admittedMax)
+      planningEvidence(cutoffForTick?.through, input.admittedThrough)
     );
     // A failed regular capture hides the gauge even when the monitor
     // can still use the preceding minute. Extra samples only aid replay.

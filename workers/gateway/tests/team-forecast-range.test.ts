@@ -6,20 +6,22 @@ import { call, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { forecastLive } from "../../watch/src/capacity-forecast.ts";
-import { forecastLimit } from "../../watch/src/forecast-size.ts";
+import { forecastTier } from "../../watch/src/forecast-size.ts";
+import type { ForecastTier } from "../../watch/src/forecast-size.ts";
 import { readSlot } from "../../watch/src/read-slot.ts";
 import { teamForecastLive } from "../src/team/panel-forecast.ts";
 import { teamForecast } from "../src/team/panels-contract.ts";
 import { configured } from "./team-world.ts";
 
-const dashboard = (windows: number) => {
+const dashboard = (windows: number, tiers?: readonly ForecastTier[]) => {
   const slot = readSlot();
   const reads: number[][] = [];
-  const size = Effect.succeed(forecastLimit(windows));
+  const tier = forecastTier(windows, tiers);
+  const size = Effect.succeed(tier);
   const watch = forecastLive(
-    ({ teamSizes, admittedMax }) =>
+    ({ teamSizes, admittedThrough }) =>
       Effect.sync(() => {
-        assert.equal(admittedMax, forecastLimit(windows) ?? 1000);
+        assert.equal(admittedThrough, tier?.windows ?? null);
         reads.push([...teamSizes]);
         return { asOf: null, enrolled: null, stages: [] };
       }),
@@ -84,6 +86,25 @@ for (const [windows, prior, single] of [
       assert.equal(refusal.maxAdded, prior);
     }
     assert.deepEqual(reads, [[], [prior], [1, prior - 1], [1, prior - 1]]);
+  });
+}
+
+const equalCumulative = [
+  { windows: 68, cumulative: 8, single: 50 },
+  { windows: 94, cumulative: 8, single: 35 },
+] as const;
+for (const { windows, single } of equalCumulative) {
+  test(`equal cumulative limits preserve +${single} at ${windows} windows`, async () => {
+    const { ask } = dashboard(windows, equalCumulative);
+    const answer = await Effect.runPromise(ask([single], true));
+    assert.equal(answer.maxAdded, single);
+    const refusal = await Effect.runPromise(
+      Effect.flip(ask([single + 1], true))
+    );
+    assert.ok(refusal instanceof ForecastAdditionLimit);
+    assert.equal(refusal.maxAdded, single);
+    const legacy = await Effect.runPromise(ask([]));
+    assert.equal(legacy.maxAdded, 8);
   });
 }
 

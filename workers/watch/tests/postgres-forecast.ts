@@ -24,7 +24,7 @@ import {
   initialize as initializeCollector,
 } from "../src/collector.ts";
 import { forecast, gauges } from "../src/contracts.ts";
-import { readForecastLimit } from "../src/forecast-size.ts";
+import { readForecastTier } from "../src/forecast-size.ts";
 import { gaugeThread, planLimits, threadRead } from "../src/forecast-thread.ts";
 import type { ForecastData } from "../src/forecast-thread.ts";
 import { gaugesLive } from "../src/gauges.ts";
@@ -243,7 +243,7 @@ const asGateway = (
                 readProject(input).pipe(Effect.provide(Layer.orDie(reader))),
           undefined,
           undefined,
-          readForecastLimit.pipe(Effect.provide(Layer.orDie(reader)))
+          readForecastTier.pipe(Effect.provide(Layer.orDie(reader)))
         )
       ).pipe(
         Layer.provideMerge(

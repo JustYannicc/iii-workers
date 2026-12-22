@@ -13,6 +13,7 @@ import { onTestFinished, test, vi } from "vitest";
 import { forecastLive } from "../../watch/src/capacity-forecast.ts";
 import type { ReadForecast } from "../../watch/src/capacity-forecast.ts";
 import { WatchUnavailable } from "../../watch/src/failure.ts";
+import { forecastTier } from "../../watch/src/forecast-size.ts";
 import { readSlot } from "../../watch/src/read-slot.ts";
 import type { Projection } from "../../watch/src/report.ts";
 import { teamForecastLive } from "../src/team/panel-forecast.ts";
@@ -71,11 +72,12 @@ const world = (
     Effect.succeed(projection(teamSizes)),
   override?: Answer,
   events: WideEvent[] = [],
-  maximum?: 8 | 20,
+  windows?: number,
   slot = readSlot()
 ) => {
   const asked: string[] = [];
-  const size = maximum === undefined ? undefined : Effect.succeed(maximum);
+  const size =
+    windows === undefined ? undefined : Effect.succeed(forecastTier(windows));
   const layer = serve(
     teamForecastLive,
     forecastLive(read, undefined, slot, size)
@@ -102,7 +104,7 @@ const world = (
 };
 
 test("the app receives the current maximum on a read and on a rejected addition", async () => {
-  const { layer } = world(configured, undefined, undefined, [], 8);
+  const { layer } = world(configured, undefined, undefined, [], 94);
   const ask = (n: number) =>
     call(teamForecast, { teamSizes: [n] }).pipe(Effect.provide(layer));
   const answer = await Effect.runPromise(ask(8));
@@ -263,7 +265,7 @@ for (const mode of ["legacy", "redacted"]) {
       vi.unstubAllEnvs();
     });
     const slot = readSlot();
-    const { layer } = world(configured, undefined, undefined, [], 8, slot);
+    const { layer } = world(configured, undefined, undefined, [], 94, slot);
     const [busy, limit] = await Effect.runPromise(
       slot
         .monitor(Effect.all([rejectedAddition(8), rejectedAddition(9)]))

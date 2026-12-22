@@ -16,7 +16,7 @@ import {
   modelLimit,
 } from "../src/capture-layout.ts";
 import { RecordedMinute } from "../src/contracts.ts";
-import { forecastLimit, forecastWindows } from "../src/forecast-size.ts";
+import { forecastTier, forecastWindows } from "../src/forecast-size.ts";
 import { aggregateHistory } from "../src/history.ts";
 import { ranks, replayPosition } from "../src/reading-order.ts";
 import { makeReplay } from "../src/replay.ts";
@@ -89,7 +89,7 @@ test("legacy and compact captures give the same addition limit across model rout
     const legacy = multi(accounts, 2);
     for (const sample of [legacy, reopen(legacy)]) {
       assert.equal(forecastWindows(sample), accounts * 6);
-      assert.equal(forecastLimit(forecastWindows(sample)), expected);
+      assert.equal(forecastTier(forecastWindows(sample))?.cumulative, expected);
     }
   }
   const legacy = multi(10, 2);
@@ -383,7 +383,7 @@ test("the last forecast tier is separate from the account and window storage lim
     const capture = reopen(row);
     assert.equal(forecastWindows(capture), count);
     assert.equal(
-      forecastLimit(forecastWindows(capture)),
+      forecastTier(forecastWindows(capture))?.cumulative,
       count > 94 ? undefined : 8
     );
     assert.equal(planningWarning(capture), count > 108 ? "windows" : null);
