@@ -10,7 +10,9 @@ In **Left right now**, the sections show the number of subscriptions and the fil
 
 The visible page reads stored balances every minute while it has live rows. A page with only bands waits for the next quarter hour. An expired reading disappears until a fresh one arrives.
 
-Restrict the console, engine and logs to administrators and disable trace payloads. The read carries no account identifiers, individual segments or paired reset times. An administrator can still infer usage from changes in the pooled balance or recognise an account in a small group. For small teams, Watch sends only ten-point bands at quarter-hour closes and omits reset times. This rule covers live percentages and leaves the [separate report of exhausted Claude weeks](../watch/README.md#administrator-view-of-claude-limits) unchanged. Both functions refuse observers and deny agents.
+Restrict the console, engine and logs to administrators and disable trace payloads. The read carries no account identifiers, individual segments or paired reset times. Watch decides whether to show live percentages from the number of people enrolled. A live percentage can reveal a single measured subscription’s balance. If two subscriptions are measured and an administrator knows one is empty, twice the live average gives the other balance to within rounding.
+
+For small teams, Watch sends only ten-point bands at quarter-hour closes and omits reset times. This rule covers live percentages and leaves the [separate report of exhausted Claude weeks](../watch/README.md#administrator-view-of-claude-limits) unchanged. Both functions refuse observers and deny agents. The [projected dial](#projected-spare-quota) still shows whole percentage points for small teams because it replays completed weeks.
 
 ## Claude weekly limits
 
