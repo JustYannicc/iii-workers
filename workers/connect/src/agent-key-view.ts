@@ -30,9 +30,12 @@ form.addEventListener("submit", async (event) => {
   try {
     const response = await fetch(location.pathname, { method: "POST", body: new URLSearchParams([...new FormData(form), ["key", key]]), redirect: "error" });
     answer = await response.json();
-    if (!response.ok) { say(answer.reason); if (answer.token) byId("token").value = answer.token; button.disabled = false; return; }
+    // Only connect's own answers say what became of the key: iii's http worker answers a timeout itself.
+    if (typeof (response.ok ? answer.saved : answer.reason) !== "string") throw new Error("not connect's answer");
+    if (!response.ok) { say(answer.reason); if (answer.token) byId("token").value = answer.token; button.disabled = false; button.focus(); return; }
   } catch {
     say("No answer came back, so the key may or may not have been added. Look for " + label + " on the Coding agents page, revoke it there if it is listed, then reload this page.");
+    said.focus();
     return;
   }
   form.hidden = true;
@@ -58,7 +61,7 @@ const block = (id: string, text: string) =>
 const body = (endpoint: string, token: string) => `${STYLE}
 <h1>Create a key for a coding agent</h1>
 <form id="make" hidden><input type="hidden" id="token" name="token" value="${escape(token)}"><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label><button class="button" type="submit">Create key</button></form>
-<p class="note" id="said" role="alert" hidden></p>
+<p class="note" id="said" role="alert" tabindex="-1" hidden></p>
 <noscript><p class="note">This page makes the key in your browser, so it needs JavaScript.</p></noscript>
 <section id="made" hidden>
 <h2 id="shown" tabindex="-1">The key for <span id="named"></span></h2>

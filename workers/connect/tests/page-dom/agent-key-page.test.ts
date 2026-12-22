@@ -175,6 +175,11 @@ test("a refusal says why and shows no key; the person can try again with the tok
   assert.equal(at("said").textContent, "It could not be saved.");
   assert.equal(at("made").hidden, true);
   assert.equal(at("key").textContent, "");
+  assert.equal(
+    document.activeElement,
+    document.querySelector("#make button"),
+    "the keyboard is back on the button"
+  );
   await create("Laptop");
   assert.deepEqual(
     page.sent.map(({ fields }) => fields.token),
@@ -200,6 +205,29 @@ test("a lost answer shows no key and says where to look", async () => {
   assert.match(at("said").textContent, /may or may not have been added/u);
   assert.match(at("said").textContent, /revoke it there/u);
   assert.equal(at("key").textContent, "");
+});
+
+test("an answer that is not connect's shows no key and says it may work", async () => {
+  // What iii's http worker answers when the call behind the page times out, and other odd answers.
+  for (const { body, status } of [
+    { body: { error: { code: "TIMEOUT", message: "too slow" } }, status: 500 },
+    { body: { reason: { a: 1 } }, status: 502 },
+    { body: {}, status: 200 },
+    { body: null, status: 200 },
+  ]) {
+    const page = openPage(
+      async () => await Promise.resolve(Response.json(body, { status }))
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time in the one document
+    await create("Laptop");
+    assert.match(at("said").textContent, /may or may not have been added/u);
+    assert.equal(document.activeElement, at("said"));
+    assert.equal(at("made").hidden, true);
+    assert.equal(at("key").textContent, "");
+    const button = document.querySelector<HTMLButtonElement>("#make button");
+    assert.equal(button?.disabled, true);
+    assert.equal(page.sent.length, 1);
+  }
 });
 
 test("no label sends nothing", async () => {
