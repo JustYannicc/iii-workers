@@ -1,6 +1,5 @@
-// gateway::team::health: watch::status's answer handed on to the page as the same value (the
-// gateway re-encodes it in the contract's field order). The page may call only the gateway, so the
-// gateway reads for it, adding nothing and keeping nothing.
+// The page calls only the gateway. Relay the checked Watch view, replacing
+// unfamiliar availability levels with unknown and keeping no copy.
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { status } from "health-contract/status";

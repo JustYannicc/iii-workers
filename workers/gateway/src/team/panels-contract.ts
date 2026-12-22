@@ -45,7 +45,7 @@ export class UnexpectedTeamAnswer extends Schema.TaggedError<UnexpectedTeamAnswe
 export const teamHealth = defineFunction({
   callers: "app",
   description:
-    "The team pool's health as the Watch worker publishes it, handed on unchanged: per provider its availability level, account counts and next reset (no exact capacity figure in v1); health incidents without times. Reads only.",
+    "Read provider availability, account counts, calendar resets and incidents without times. Unrecognised levels appear as unknown.",
   error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
   id: "gateway::team::health",
   input: Schema.Struct({}),
