@@ -630,17 +630,30 @@ const marked = <T extends object>(
   return { ...status, withdrawn };
 };
 
-// A flat zero has no projected demand. It still prevents a turn, even
-// during the first hour. Keep a measured forecast's earlier diagnosis.
-const emptyQuota = (r: RouteReading) =>
-  r.windows.some((w) => w.kind === "quota" && w.remaining === 0);
+// Reservations affect which alternatives can serve a turn. Only an actual
+// zero omitted from the model's projection can override that forecast.
+type ProjectedDemand = ReturnType<typeof estimateBurn>["demands"];
+const unprojectedZero = (r: RouteReading, projected?: ProjectedDemand) => {
+  const rates = projected?.get(r.model);
+  return r.windows.some(
+    (w) =>
+      w.kind === "quota" &&
+      w.remaining === 0 &&
+      (rates?.get(w.unit)?.perMinute ?? 0) === 0
+  );
+};
 
 // A Claude fallback may omit a different family's zero. Like admission,
 // runway still needs spendable capacity in every positive window.
 const spendableFallback = (r: RouteReading) =>
   r.windows.every((w) => w.remaining === 0 || w.remaining > w.reserved);
 
-const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
+const noQuota = (
+  routes: readonly RouteReading[],
+  at: number,
+  now: number,
+  projected?: ProjectedDemand
+) => {
   // Occupied streams and cooldowns prevent a new turn, but they do not
   // erase an observed zero. Reservations alone cannot establish one.
   if (
@@ -649,7 +662,7 @@ const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
         r.connected &&
         r.billing === "quota" &&
         r.windows.every(verified) &&
-        emptyQuota(r)
+        unprojectedZero(r, projected)
     )
   ) {
     return false;
@@ -678,9 +691,10 @@ const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
 const confirmedEmptyBalance = (
   routes: readonly RouteReading[],
   last: Reading | undefined,
-  now: number
+  now: number,
+  projected?: ProjectedDemand
 ) => {
-  if (!last || !noQuota(routes, last.at, now)) {
+  if (!last || !noQuota(routes, last.at, now, projected)) {
     return false;
   }
   const counters = new Map<string, string>();
@@ -809,21 +823,9 @@ export const forecast = (
   }
   const burn = estimateBurn(provider, history, now);
   const simulation = simulate(routes, burn, now);
-  // Only routes open to allocation can change the projection. For those,
-  // a busy request counter cannot project an empty token bucket.
-  const projectedLimits =
-    simulation !== undefined &&
-    routes.every((r) => {
-      const rates = burn.demands.get(r.model);
-      return (
-        !canAllocate(r) ||
-        r.windows.every(
-          (w) =>
-            w.remaining > w.reserved || (rates?.get(w.unit)?.perMinute ?? 0) > 0
-        )
-      );
-    });
-  if (!projectedLimits && confirmedEmptyBalance(routes, last, now)) {
+  // Partial history can show demand without supporting a forecast.
+  const projected = simulation === undefined ? undefined : burn.demands;
+  if (confirmedEmptyBalance(routes, last, now, projected)) {
     return { ...status, state: "exhausted", exhaustionAt: now };
   }
   return measuredStatus(status, simulation, now);
