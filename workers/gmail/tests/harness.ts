@@ -7,8 +7,9 @@ import type { Answer, Sent } from "connect/testing";
 // Google.
 import { Effect, Layer, ManagedRuntime } from "effect";
 import type { WideEvent } from "evlog";
-import { implement, serve, testLayer, waitFor } from "iii-effect";
+import { implement, memoryState, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { withJournalScopes } from "iii-effect-workflow/testing";
 
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
@@ -39,6 +40,7 @@ export const gmail = (
 ) => {
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
+  const state = memoryState();
   const connect = serve(
     implement(request, (given) =>
       Effect.sync(() => {
@@ -68,14 +70,13 @@ export const gmail = (
         })
       ),
       // No cron here: a clock's own timer calls the sweep when it is due.
-      Layer.provide(
-        workflowLayer({ flush: false, sweep: false, worker: "gmail" })
-      )
+      Layer.provide(workflowLayer({ sweep: false, worker: "gmail" }))
     ),
     connect
   ).pipe(
     Layer.provideMerge(
       testLayer({
+        state: withJournalScopes(state),
         onEvent: (event) => {
           events.push(event);
         },
@@ -116,6 +117,7 @@ export const gmail = (
       };
     },
     sent,
+    state,
   };
 };
 

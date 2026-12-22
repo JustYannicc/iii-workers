@@ -492,7 +492,7 @@ A sweep reads every moving record, each on its own: one that cannot be read or f
 | `keepEnded` | 30 days | An Effect, read on every sweep, so a setting works |
 | `sweep` | 30 seconds | How often the net runs; timers do the timely work |
 | `leaseFor` | 30 seconds | How long a try, reminder or set close keeps others away after its process died |
-| `flush` | true | As `iii-effect-workflow`: claims the private scope `flow.<id>.flush`, which iii cannot undo |
+| `flush` | true | As `iii-effect-workflow`: claims the flow’s live, ended, sets and metadata scopes on first use and persists each swap in its own scope. Keep the worker name and flush on once claimed |
 | `retryStateFor` | 1 minute | How long one `state` call retries |
 | `catchUp` | none | See Missed events |
 
@@ -500,7 +500,7 @@ A sweep reads every moving record, each on its own: one that cannot be read or f
 
 - **No question with fields.** Typed text arrives as `text`.
 - **A removed stage strands its records.** `get` and `list` show them as `stranded`; keep the stage until they have moved on.
-- **One flow per flushing worker was tried.** Two flows with `flush` in one worker each claim a scope under the same function prefix; not tried.
+- **One flow per flushing worker was tried.** Two flows with `flush` in one worker share one private function prefix; not tried.
 - **A sweep reads every moving record.** Ended ones are in their own scope and deleted after `keepEnded`, so the cost follows what is moving, not history.
 - **A start can meet an end.** A record started with the key of one ending at that very moment exists for an instant before the start sees the end and removes it; another process's sweep could try it in that instant, with its key.
 - **A timeout does not reach the callee.** A try cut off by its `timeout`, or stopped because its lease could not be renewed, stops here; the call it was making may still finish at the function it called, and the next try can overlap it there. Give a stage a `timeout` longer than the timeouts of the calls it makes, and pass `idempotencyKey` to every call that changes something.

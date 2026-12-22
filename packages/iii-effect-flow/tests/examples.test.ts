@@ -8,6 +8,7 @@ import { Effect, Layer, Schema } from "effect";
 import { call, implement, memoryState, serve } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 import { fire as fireJob } from "iii-effect-adapters/testing/schedule";
+import { withJournalScopes } from "iii-effect-workflow/testing";
 import { test } from "vitest";
 
 import * as morning from "../examples/briefing.ts";
@@ -17,17 +18,9 @@ import { boot, newLedger, stored, until } from "./harness.ts";
 const here = import.meta.dirname;
 const readme = readFileSync(path.join(here, "..", "README.md"), "utf-8");
 
-// What the engine's own workers answer that the in-memory state does not: the flush the examples
-// keep on (a private namespace, written to disk), and a worker's stored settings.
 const engine =
   (settings?: unknown): TestLayerOptions["intercept"] =>
   ({ functionId, payload }, proceed) => {
-    if (functionId === "state::claim-namespace") {
-      return Effect.succeed({ claimed: true });
-    }
-    if (functionId.endsWith("::state::compare-and-set")) {
-      return Effect.succeed({ durable: true, swapped: true });
-    }
     if (functionId === "configuration::ensure") {
       return Effect.succeed({ action: "preserved" });
     }
@@ -90,7 +83,7 @@ test("a morning: gathered, picked, written, read aloud after a failure, delivere
   const app = await boot(Layer.merge(morning.BriefingLive, others), {
     intercept: engine(),
     ledger: newLedger(),
-    state,
+    state: withJournalScopes(state),
   });
   try {
     // 06:30 in Chicago on 8 December, as the cron worker sends it.
@@ -155,7 +148,7 @@ test("an expense: paid under the limit, asked about over it, an event seen twice
   const app = await boot(Layer.merge(expenses.ExpensesLive, others), {
     intercept: engine({ limit: 100, remindAfterHours: 24 }),
     ledger: newLedger(),
-    state,
+    state: withJournalScopes(state),
   });
   try {
     const submit = async (id: string, amount: number) =>

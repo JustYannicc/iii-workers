@@ -1,12 +1,11 @@
 // The journal a workflow run is replayed from: the five operations any store must offer, and the
 // default over iii's `state` worker, each call bounded in time, retried, and flushed to disk.
-import { Clock, Effect, Option, Schedule, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import type { Duration } from "effect";
-import { call, defineFunction } from "iii-effect";
-import type { CallFailed, FunctionSpec, IIIWorker } from "iii-effect";
-import { stateGet, stateList, stateSwap, stateTake } from "iii-effect/state";
+import type { CallFailed } from "iii-effect";
 
 import type { Slot, Table } from "./records.ts";
+import { stateAccess } from "./state-access.ts";
 
 export type { Slot, Table } from "./records.ts";
 
@@ -57,31 +56,6 @@ export interface JournalContext {
   readonly worker: string;
 }
 
-const claimNamespace = defineFunction({
-  description: "Reserve a private state namespace for the calling worker.",
-  id: "state::claim-namespace",
-  input: Schema.Struct({
-    functions_prefix: Schema.String,
-    scopes: Schema.Array(Schema.String),
-  }),
-  output: Schema.Unknown,
-});
-
-// Registered by the state worker for the claiming worker. With `durable` it writes every dirty
-// scope to disk before it answers, whatever it compared: the one synchronous flush iii has.
-const flushAccessor = (worker: string) =>
-  defineFunction({
-    description: "Compare-and-set in the worker's private state namespace.",
-    id: `${worker}::state::compare-and-set`,
-    input: Schema.Struct({
-      durable: Schema.Boolean,
-      key: Schema.String,
-      scope: Schema.String,
-      value: Schema.Unknown,
-    }),
-    output: Schema.Unknown,
-  });
-
 /** How the state journal behaves. */
 export interface StateJournalOptions extends JournalContext {
   /** How long one journal call keeps retrying before the step gives up. */
@@ -116,77 +90,28 @@ const sameJson = (stored: unknown, sent: unknown) =>
 const ownWrite = (retried: boolean, stored: unknown, sent: unknown) =>
   retried && sameJson(stored, sent);
 
-/**
- * The journal over iii's `state` contracts. With `flush` it first claims the private scope
- * `<base>.flush`, which iii's API cannot undo.
- */
+/** With flush on, state privately reserves each journal scope on first use. */
 export const makeStateJournal = (options: StateJournalOptions) =>
   Effect.gen(function* buildJournal() {
-    const worker = yield* Effect.context<IIIWorker>();
-    // Capped backoff, bounded in time: a state worker restart takes about a second, an engine
-    // restart about ten. Each attempt has its own timeout, so a call made while the connection
-    // is down fails and is retried here instead of waiting out the SDK's default.
-    const retry = Schedule.min([
-      Schedule.exponential("100 millis", 2),
-      Schedule.spaced("5 seconds"),
-    ]).pipe(Schedule.upTo({ duration: options.retryFor }));
-    const send = <I, O>(spec: FunctionSpec<I, O, never>, input: I) =>
-      call(spec, input, { timeout: options.timeout }).pipe(
-        Effect.retry(retry),
-        Effect.provide(worker)
-      );
-    // A write's answer, and whether an earlier attempt of it may have landed unanswered.
-    const sendWrite = <I, O>(spec: FunctionSpec<I, O, never>, input: I) =>
-      Effect.suspend(() => {
-        const attempts = { made: 0 };
-        return Effect.suspend(() => {
-          attempts.made += 1;
-          return call(spec, input, { timeout: options.timeout });
-        }).pipe(
-          Effect.retry(retry),
-          Effect.provide(worker),
-          Effect.map((answer) => ({ answer, retried: attempts.made > 1 }))
-        );
-      });
-    const flushScope = `${options.base}.flush`;
-    if (options.flush) {
-      yield* send(claimNamespace, {
-        functions_prefix: options.worker,
-        scopes: [flushScope],
-      });
-    }
-    const accessor = flushAccessor(options.worker);
-    const flushed = Effect.gen(function* flushToDisk() {
-      if (!options.flush) {
-        return;
-      }
-      const at = yield* Clock.currentTimeMillis;
-      yield* send(accessor, {
-        durable: true,
-        key: "flush",
-        scope: flushScope,
-        value: { at },
-      });
-    });
+    const state = yield* stateAccess(options);
     const read = <A>(table: Table<A>, slot: Slot) =>
       Effect.gen(function* readRecord() {
-        const stored = yield* send(stateGet, slot);
+        const stored = yield* state.get(slot);
         return stored === null || stored === undefined
           ? Option.none<A>()
           : Option.some(yield* decode(table, stored));
       });
     // What a compare-and-set that did not swap found.
     const found = (slot: Slot, current: unknown) =>
-      current === undefined ? send(stateGet, slot) : Effect.succeed(current);
+      current === undefined ? state.get(slot) : Effect.succeed(current);
     const journal: Journal = {
       create: (table, slot, value) =>
         Effect.gen(function* createRecord() {
           const sent = yield* encode(table, value);
-          const { answer, retried } = yield* sendWrite(stateSwap, {
+          const { answer, retried } = yield* state.write({
             ...slot,
             value: sent,
           });
-          yield* flushed;
           if (answer.swapped) {
             return Option.none();
           }
@@ -199,23 +124,24 @@ export const makeStateJournal = (options: StateJournalOptions) =>
         }),
       get: read,
       list: (table, scope) =>
-        send(stateList, { scope }).pipe(
-          Effect.map((values) =>
-            values.flatMap((value) =>
-              Option.toArray(Schema.decodeUnknownOption(table.codec)(value))
+        state
+          .list(scope)
+          .pipe(
+            Effect.map((values) =>
+              values.flatMap((value) =>
+                Option.toArray(Schema.decodeUnknownOption(table.codec)(value))
+              )
             )
-          )
-        ),
-      remove: (slot) => send(stateTake, slot).pipe(Effect.andThen(flushed)),
+          ),
+      remove: state.remove,
       swap: (table, slot, expected, value) =>
         Effect.gen(function* swapRecord() {
           const sent = yield* encode(table, value);
-          const { answer, retried } = yield* sendWrite(stateSwap, {
+          const { answer, retried } = yield* state.write({
             ...slot,
             expected: yield* encode(table, expected),
             value: sent,
           });
-          yield* flushed;
           if (answer.swapped || !retried) {
             return answer.swapped;
           }

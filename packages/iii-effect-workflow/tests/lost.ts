@@ -1,7 +1,6 @@
 // A lost answer: the store applies a call, then the caller sees it fail as a timeout, as when the
 // connection drops after the write. `loseFirst` does that once, to the first call a test picks.
 import { Effect, Predicate } from "effect";
-import { constUndefined } from "effect/Function";
 import { CallFailed } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 
@@ -57,12 +56,9 @@ export interface Loss {
 
 /**
  * Apply the first call `matches` picks, then fail it with `TIMEOUT`; every other call goes
- * through. `answer` serves calls the in-memory state worker does not know (the flush accessor).
+ * through.
  */
-export const loseFirst = (
-  matches: (sent: Sent) => boolean,
-  answer: (sent: Sent) => unknown = constUndefined
-): Loss => {
+export const loseFirst = (matches: (sent: Sent) => boolean): Loss => {
   const seen = { lost: false };
   const answers: unknown[] = [];
   const payloads: unknown[] = [];
@@ -75,8 +71,7 @@ export const loseFirst = (
           key: String(field(made.payload, "key")),
           payload: made.payload,
         };
-        const served = answer(sent);
-        const result = served === undefined ? yield* proceed : served;
+        const result = yield* proceed;
         if (!matches(sent)) {
           return result;
         }

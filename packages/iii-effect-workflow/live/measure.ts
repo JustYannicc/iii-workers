@@ -1,6 +1,6 @@
 // Measures the state journal on the engine in III_URL: whether `<base>/<execution id>` scopes are
 // accepted and listed, what 2,000 of them do to `state::get` and `compare-and-set`, and what a
-// journal write costs with and without flush. Claims the same namespace as live/flush.ts, so it
+// journal write costs with and without flush. Claims private scopes, so it
 // runs only where III_LIVE_RESTARTABLE equals III_URL and with III_LIVE_ALLOW_RESIDUE=1.
 //   III_URL=<engine url> III_LIVE_RESTARTABLE=<engine url> III_LIVE_ALLOW_RESIDUE=1 OTEL_ENABLED=false node live/measure.ts
 import { randomBytes } from "node:crypto";
@@ -28,7 +28,7 @@ if (
   process.exit(2);
 }
 
-const name = "signalbox-live-workflow-flush";
+const name = "workflow-measure";
 const base = `workflow.${name}`;
 const slots = slotsOf(base);
 const SCOPES = 2000;
@@ -127,9 +127,10 @@ const program = Effect.gen(function* measure() {
     }
   );
   say(`written in ${ms(performance.now() - started)}`);
-  // Every one of those scopes is dirty until the next periodic save: a flush now writes them all.
+  // Every one of those scopes is dirty until the next periodic save: only older state releases flush them together.
   const first = performance.now();
-  yield* flushed.create(tables.steps, slots.deferred(hex(), "first"), step);
+  const firstSlot = slots.deferred(hex(), "first");
+  yield* flushed.create(tables.steps, firstSlot, step);
   say(
     `one flushed write while ${SCOPES} scopes are dirty: ${ms(performance.now() - first)}`
   );
@@ -137,13 +138,18 @@ const program = Effect.gen(function* measure() {
   yield* Effect.sleep("7 seconds");
   say(`after the periodic save: ${yield* readAndSwap(plain, hex())}`);
 
+  yield* flushed.remove(firstSlot);
   const id = hex();
   const without = yield* timed((index) =>
     plain.create(tables.steps, slots.activity(id, "w", index), step)
   );
+  const privateId = hex();
   const withFlush = yield* timed((index) =>
-    flushed.create(tables.steps, slots.activity(id, "f", index), step)
+    flushed.create(tables.steps, slots.activity(privateId, "f", index), step)
   );
+  for (let index = 0; index < SAMPLES; index += 1) {
+    yield* flushed.remove(slots.activity(privateId, "f", index));
+  }
   say(
     `journal write (set-if-absent), ${SAMPLES} each: without flush median ${ms(median(without))} p95 ${ms(p95(without))}; with flush median ${ms(median(withFlush))} p95 ${ms(p95(withFlush))}`
   );

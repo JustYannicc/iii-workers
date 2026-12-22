@@ -15,7 +15,6 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Schema } from "effect";
-import { stateGet } from "iii-effect/state";
 
 import { localEngineEnvironment } from "../../../scripts/engine-start.ts";
 import { scopes } from "../src/index.ts";
@@ -114,13 +113,8 @@ const killWorker = async (signal: NodeJS.Signals) => {
 
 const clockDeadline = async (executionId: string) =>
   await poll(async () => {
-    const row = await invoke(stateGet, {
-      key: `clock/${executionId}/cool-off`,
-      scope: attention,
-    });
-    return typeof row === "object" && row !== null && "wakeUp" in row
-      ? Number(row.wakeUp)
-      : undefined;
+    const journal = await invoke(functions.journal, { executionId });
+    return journal.wakeUp;
   }, 10_000);
 
 const statusOf = async (executionId: string, state: string, ms: number) =>
@@ -131,13 +125,17 @@ const statusOf = async (executionId: string, state: string, ms: number) =>
 
 const cleanUp = async () => {
   await killWorker("SIGTERM");
+  rmSync(countsFile, { force: true });
+  if (flush) {
+    say("private journal left on the throwaway engine");
+    return;
+  }
   const removed = await clearJournal(driver, name);
   check(
     `removed ${removed.keys} keys from ${removed.scopes} scopes (${attention} and ${execution("<id>")}); none left`,
     removed.left.length === 0,
     removed.left.join(", ")
   );
-  rmSync(countsFile, { force: true });
 };
 
 const proveOrder = async () => {

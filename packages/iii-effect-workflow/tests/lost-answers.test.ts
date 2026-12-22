@@ -10,6 +10,7 @@ import { test } from "vitest";
 
 import { makeStateJournal } from "../src/journal.ts";
 import { tables } from "../src/records.ts";
+import { withJournalScopes } from "../src/testing.ts";
 import {
   attention,
   boot,
@@ -301,42 +302,25 @@ test("clock row deleted once fired, answer lost: the retried delete answers null
   await worker.close();
 });
 
-const FLUSH = `${WORKER}::state::compare-and-set`;
-
-test("flush after the activity's record, answer lost: the flush is retried and the write counts as done", async () => {
+test("a lost durable activity answer retries the same swap and runs the step once", async () => {
   ran.clear();
   const state = memoryState();
-  const calls: string[] = [];
-  // The private accessor and the claim are the state worker's; the test layer answers them here.
-  const answer = (sent: { functionId: string; key: string }): unknown => {
-    if (sent.functionId === "state::claim-namespace") {
-      return { claimed: true };
-    }
-    if (sent.functionId === FLUSH) {
-      return { durable: true, swapped: true };
-    }
-    calls.push(`${sent.functionId} ${sent.key}`);
-    return undefined;
-  };
   const loss = loseFirst(
     (sent) =>
-      sent.functionId === FLUSH &&
-      calls.at(-1) === "state::compare-and-set act/step/1",
-    answer
+      sent.functionId === `${WORKER}::state::compare-and-set` &&
+      sent.key === "act/step/1"
   );
   const worker = await boot(OnceLive, {
     defaults: true,
     intercept: loss.intercept,
-    state,
+    state: withJournalScopes(state),
   });
   assert.equal(await worker.run(Once.execute({ id: "f1" })), "done");
-  assert.ok(loss.lost());
-  // The lost flush and its retry; the write before them was sent once, after one read.
-  assert.equal(loss.answers.length, 2);
   assert.deepEqual(
-    calls.filter((call) => call.endsWith("act/step/1")),
-    ["state::get act/step/1", "state::compare-and-set act/step/1"]
+    loss.answers.map((answer) => field(answer, "swapped")),
+    [true, false]
   );
+  assert.deepEqual(loss.sent[1], loss.sent[0]);
   assert.equal(count("step"), 1);
   await until("no rows left", () => keysIn(state, attention).length === 0);
   await worker.close();

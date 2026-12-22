@@ -9,7 +9,7 @@ export const area: Area = {
       onIii:
         "Each execution is one `state` scope holding its payload, step results, deferred results and result; a small second scope lists what needs attention. A sweep, on a cron tick or at a clock's deadline, fires due clocks and replays the runs a dead process left.",
       backedBy:
-        "`state::get`, `state::compare-and-set`, `state::delete`, `state::list`, with flush `state::claim-namespace` and `<worker>::state::compare-and-set` (`durable: true`), `cron::on-tick` observed by `<worker>::workflow::sweep`",
+        "`state::claim-namespace`, `<worker>::state::get`, `list` and `compare-and-set` (`durable: true`), or public `state` calls with flush off, `cron::on-tick` observed by `<worker>::workflow::sweep`",
       adapter:
         "`iii-effect-workflow` `layer({ worker })`; `layer({ journal })` takes another store with five operations",
       status: "adapter",
@@ -46,7 +46,7 @@ export const area: Area = {
       capability: "`Activity.make`",
       onIii:
         "A step whose result is recorded once under its name and attempt. A replay returns that result without running the step.",
-      backedBy: "`state::get`, `state::compare-and-set`",
+      backedBy: "as `WorkflowEngine`",
       adapter: "`iii-effect-workflow`",
       status: "adapter",
       evidence: {

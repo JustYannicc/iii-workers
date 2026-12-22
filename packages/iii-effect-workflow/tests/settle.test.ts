@@ -21,6 +21,7 @@ import {
 import { CallFailed, memoryState } from "iii-effect";
 import { test } from "vitest";
 
+import { withJournalScopes } from "../src/testing.ts";
 import {
   attention,
   boot,
@@ -202,19 +203,16 @@ const Stalled = Workflow.make("Stalled", {
   idempotencyKey: ({ id }) => id,
   payload: { id: Schema.String },
 });
-const FLUSH = "test::state::compare-and-set";
-const startPoints: Record<string, (sent: Sent, last: string) => boolean> = {
-  "exec read": (sent) =>
-    sent.functionId === "state::get" && sent.key === "exec",
-  "exec write": (sent) =>
-    sent.functionId === "state::compare-and-set" && sent.key === "exec",
-  "flush after exec": (sent, last) =>
-    sent.functionId === FLUSH && last === "state::compare-and-set exec",
+const GET = "test::state::get";
+const SWAP = "test::state::compare-and-set";
+const startPoints: Record<string, (sent: Sent) => boolean> = {
+  "scope claim": (sent) => sent.functionId === "state::claim-namespace",
+  "exec read": (sent) => sent.functionId === GET && sent.key === "exec",
+  "exec write": (sent) => sent.functionId === SWAP && sent.key === "exec",
   "interrupt signal read": (sent) =>
-    sent.functionId === "state::get" &&
-    sent.key === "def/Workflow/InterruptSignal",
+    sent.functionId === GET && sent.key === "def/Workflow/InterruptSignal",
   "run row write": (sent) =>
-    sent.functionId === "state::compare-and-set" && sent.key.startsWith("run/"),
+    sent.functionId === SWAP && sent.key.startsWith("run/"),
 };
 
 const describeExit = (exit: Exit.Exit<unknown, unknown>) => {
@@ -232,7 +230,6 @@ const closeDuring = async (point: string, then: "proceed" | "fail") => {
     closed: Promise.withResolvers<undefined>(),
     entered: Promise.withResolvers<undefined>(),
     isClosed: false,
-    last: "",
     on: false,
   };
   const writesAfterClose: string[] = [];
@@ -249,7 +246,7 @@ const closeDuring = async (point: string, then: "proceed" | "fail") => {
             key: String(field(made.payload, "key")),
             payload: made.payload,
           };
-          if (held.on && pick?.(sent, held.last) === true) {
+          if (held.on && pick?.(sent) === true) {
             held.on = false;
             held.entered.resolve(undefined);
             yield* Effect.promise(async () => {
@@ -263,25 +260,12 @@ const closeDuring = async (point: string, then: "proceed" | "fail") => {
               message: "the worker's connection closed",
             });
           }
-          if (held.isClosed && sent.functionId !== "state::get") {
+          if (held.isClosed && sent.functionId !== GET) {
             writesAfterClose.push(`${sent.functionId} ${sent.key}`);
-          }
-          // The start's own journal calls; the worker's other calls interleave with them.
-          if (
-            sent.functionId.startsWith("state::") ||
-            sent.functionId === FLUSH
-          ) {
-            held.last = `${sent.functionId} ${sent.key}`;
-          }
-          if (sent.functionId === "state::claim-namespace") {
-            return { claimed: true };
-          }
-          if (sent.functionId === FLUSH) {
-            return { durable: true, swapped: true };
           }
           return yield* proceed;
         }),
-      state,
+      state: withJournalScopes(state),
     }
   );
   held.on = true;
