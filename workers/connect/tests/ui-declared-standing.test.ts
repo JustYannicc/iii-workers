@@ -14,6 +14,7 @@ import {
   declaredAccountLine,
   declaredLines,
   declaredStanding,
+  lostBySwitch,
   startReplacing,
   waitsOnKey,
 } from "../ui/src/declared.ts";
@@ -994,6 +995,8 @@ const mayBlame = (
   return names(reachable.length > 0 || free ? reachable : stuck);
 };
 
+const WITH_THIRD: ReadonlySet<string> = new Set(["free", "stuck"]);
+
 /** The account's row, with the services in these states. */
 const rowIn = (
   states: readonly State[],
@@ -1024,14 +1027,20 @@ test("a row blames a stuck name exactly when it stands in this account's way, in
   const cases = (["key", "sign_in"] as const).flatMap((takes) =>
     [true, false].flatMap((pending) =>
       EACH.flatMap((files) =>
-        EACH.map((mail) => ({
-          pending,
-          states: [
-            { ...files, name: "Files" },
-            { ...mail, name: "Mail" },
-          ],
-          takes,
-        }))
+        EACH.flatMap((mail) =>
+          // A third in the states that can change the answer beside two others.
+          [undefined, ...EACH.filter(({ kind }) => WITH_THIRD.has(kind))].map(
+            (notes) => ({
+              pending,
+              states: [
+                { ...files, name: "Files" },
+                { ...mail, name: "Mail" },
+                ...(notes === undefined ? [] : [{ ...notes, name: "Notes" }]),
+              ],
+              takes,
+            })
+          )
+        )
       )
     )
   );
@@ -1045,5 +1054,98 @@ test("a row blames a stuck name exactly when it stands in this account's way, in
       assert.ok(expected.includes(blamed), said);
     }
   }
-  assert.equal(cases.length, 4 * EACH.length ** 2);
+  assert.equal(cases.length, 4 * EACH.length ** 2 * (1 + 4 * WITH_THIRD.size));
+});
+
+test("an approval that could not be checked does not hide another service's blocked copy", () => {
+  const unknown = { ...COPIED, review_unknown_accounts: ["home"] };
+  const stuck = acme("sign_in", {
+    Files: unknown,
+    Mail: { ...COPIED, kept_unreadable: true },
+  });
+  assert.equal(accountLook(stuck.suite, stuck.home)?.label, "Can't check");
+  assert.match(
+    declaredAccountLine(stuck.suite, stuck.home) ?? "",
+    CANNOT_REPLACE
+  );
+  assert.equal(declaredStanding(stuck.suite), "attention");
+  const kept = acme("sign_in", { Files: unknown, Mail: PER_ACCOUNT });
+  assert.equal(kept.home.again?.input.service, "mail");
+  assert.match(
+    declaredAccountLine(kept.suite, kept.home) ?? "",
+    /Reconnect to replace it\.$/u
+  );
+  // With nothing else in the way it still says what could not be checked.
+  const alone = acme("sign_in", { Files: unknown, Mail: COPIED });
+  assert.match(
+    declaredAccountLine(alone.suite, alone.home) ?? "",
+    /^Your previous approval couldn’t be checked/u
+  );
+});
+
+test("signing an account in again goes to the service another key blocks, and asks at once", () => {
+  const again = { ...COPIED, sign_in_again_accounts: ["home"] };
+  const blocked = { ...again, kept_elsewhere: true } as const;
+  for (const services of [["mail"], ["files", "mail"]]) {
+    const { home, suite } = acme(
+      "sign_in",
+      { Files: again, Mail: blocked },
+      services
+    );
+    assert.equal(home.signInAgain, true);
+    assert.equal(home.again?.input.service, "mail");
+    assert.equal(waitsOnKey(suite, "home", "mail"), true);
+    assert.equal(waitsOnKey(suite, "home", "files"), false);
+    assert.equal(waitsOnKey(suite, "work", "mail"), false);
+  }
+  // A service that is off is not reconnected.
+  const off = acme("sign_in", { Files: again, Mail: blocked }, ["files"]);
+  assert.equal(off.home.again?.input.service, "files");
+  // Nor the one the row is drawn from.
+  const drawn = acme("sign_in", { Files: blocked, Mail: again }, ["mail"]);
+  assert.equal(drawn.home.signInAgain, true);
+  assert.equal(drawn.home.again?.input.service, "mail");
+});
+
+/** `home` is the default with every service on, and `work` has these on. */
+const switching = (
+  takes: "key" | "sign_in",
+  copied: readonly string[],
+  on: readonly string[]
+) => {
+  const [suite] = suitesOf(
+    ["Files", "Mail", "Notes"].map((name): ServiceEntry => {
+      const plain = {
+        ...service(name.toLowerCase(), name, takes),
+        suite: "acme",
+      };
+      return copied.includes(name) ? { ...plain, declared: COPIED } : plain;
+    }),
+    [
+      { ...keyAccount("acme", "home"), services: ["files", "mail", "notes"] },
+      { ...keyAccount("acme", "work"), default: false, services: on },
+    ]
+  );
+  const work = suite?.accounts.find((each) => each.account === "work");
+  assert.ok(suite !== undefined && work !== undefined);
+  return lostBySwitch(suite, work);
+};
+
+test("making an account active says which services the server loses, and only when it loses one", () => {
+  const all = ["Files", "Mail", "Notes"];
+  assert.equal(
+    switching("sign_in", all, ["files", "notes"]),
+    "This server can't use Mail any more until you turn it on for this account."
+  );
+  assert.equal(
+    switching("key", all, ["files"]),
+    "This server can't use Mail and Notes any more until you paste this account's key again to turn them on."
+  );
+  // Every one is on, the one that is off has no copy, or none is on and nothing moves yet.
+  assert.equal(
+    switching("sign_in", all, ["files", "mail", "notes"]),
+    undefined
+  );
+  assert.equal(switching("sign_in", ["Files"], ["files"]), undefined);
+  assert.equal(switching("sign_in", ["Files", "Mail"], ["notes"]), undefined);
 });

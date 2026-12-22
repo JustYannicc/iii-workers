@@ -211,6 +211,32 @@ const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
     : "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it.";
 };
 
+const LISTED = new Intl.ListFormat("en", { type: "conjunction" });
+
+/**
+ * What this server loses when an account becomes the default: the copies the one before it has for
+ * services this one has off, which are taken back once any copy has moved. None when all move, or
+ * when this account has none of them on, since then nothing moves yet.
+ */
+export const lostBySwitch = (
+  suite: SuiteRow,
+  row: AccountRow
+): string | undefined => {
+  const follows = suite.followsDefault ?? [];
+  const before = suite.accounts.find((each) => each.isDefault);
+  const lost = follows.filter(
+    (name) => before?.on.includes(name) === true && !row.on.includes(name)
+  );
+  if (lost.length === 0 || !follows.some((name) => row.on.includes(name))) {
+    return undefined;
+  }
+  const names = LISTED.format(lost);
+  const them = lost.length === 1 ? "it" : "them";
+  return suite.takes === "key"
+    ? `This server can't use ${names} any more until you paste this account's key again to turn ${them} on.`
+    : `This server can't use ${names} any more until you turn ${them} on for this account.`;
+};
+
 /** Why an account is not in use yet, and what happens next. */
 export const declaredAccountLine = (
   suite: SuiteRow,
@@ -227,6 +253,9 @@ export const declaredAccountLine = (
   if (row.signInAgain === true) {
     return `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`;
   }
+  if (row.copyBlocked !== undefined) {
+    return `A key for ${row.copyBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
+  }
   if (row.reviewUnknown === true) {
     return "Your previous approval couldn’t be checked. This account may still be in use. Try again later.";
   }
@@ -234,9 +263,6 @@ export const declaredAccountLine = (
     return row.review.url === undefined
       ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
       : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
-  }
-  if (row.copyBlocked !== undefined) {
-    return `A key for ${row.copyBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
   }
   return row.deliveryPending === true ? pendingLine(suite, row) : undefined;
 };

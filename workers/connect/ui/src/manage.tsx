@@ -11,6 +11,7 @@ import { useState } from "react";
 import type { checkImport } from "../../src/contracts.ts";
 import { AccountOptions } from "./account-options.tsx";
 import type { Start } from "./actions.ts";
+import { lostBySwitch } from "./declared.ts";
 import { accountAt, removalWords, renameStart } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
@@ -49,7 +50,7 @@ const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
     : null;
 };
 
-type Asking = "labels" | "remove" | null;
+type Asking = "active" | "labels" | "remove" | null;
 
 /**
  * Rename, beside the account's name: the name the person gives it, which is how they and anything
@@ -116,11 +117,19 @@ export const AccountMenu = ({
     setAsking(open ? which : null);
   };
   const named = accountAt(suite, row);
+  const lost = lostBySwitch(suite, row);
   return (
     <>
       <AccountOptions
         ask={setAsking}
-        makeDefault={manage.makeDefault}
+        makeDefault={(at, account) => {
+          // Asked only when the server loses something by it.
+          if (lost === undefined) {
+            manage.makeDefault(at, account);
+          } else {
+            setAsking("active");
+          }
+        }}
         reconnect={reconnect}
         row={row}
         suite={suite}
@@ -138,6 +147,16 @@ export const AccountMenu = ({
         placeholder="personal, work"
         submit="Save labels"
         title={`Labels of ${named}`}
+      />
+      <ConfirmDialog
+        confirmLabel="Make active"
+        description={lost ?? ""}
+        onConfirm={() => {
+          manage.makeDefault(suite, row);
+        }}
+        onOpenChange={closeOr("active")}
+        open={asking === "active"}
+        title={`Make ${named} active?`}
       />
       <ConfirmDialog
         confirmLabel="Remove"

@@ -256,6 +256,8 @@ export interface OAuthApp {
 }
 
 export interface SuiteRow {
+  /** Its services whose copy has one name that follows the default account, by name. */
+  readonly followsDefault?: readonly string[];
   readonly providerTab?: true;
   readonly clients?: readonly OAuthApp[];
   /** Separate sign-ins on this row, each keeping its own accounts and actions. */
@@ -617,6 +619,28 @@ const blockedRow = (
 };
 
 /**
+ * Where an account to be signed in again here goes: to a service another key blocks, when it has
+ * one on, so that one sign-in marks the account and replaces that key.
+ */
+const againAt = (
+  row: AccountRow,
+  account: Account | undefined,
+  on: readonly ServiceEntry[]
+): Action | undefined => {
+  const blocked = on.find(
+    (member) =>
+      row.keptAt?.includes(member.id) === true &&
+      account?.services.includes(member.id) === true &&
+      canConnect(member)
+  );
+  return account === undefined ||
+    blocked === undefined ||
+    row.again === undefined
+    ? row.again
+    : againOf(account, blocked);
+};
+
+/**
  * An account of a declared sign-in with what its copies wait on the person for. Any service of the
  * sign-in the account has on may be the one that waits; `members` has the one the row is drawn
  * from first.
@@ -626,14 +650,23 @@ const waitingRow = (
   account: Account | undefined,
   members: readonly ServiceEntry[]
 ): AccountRow => {
-  // Known whatever else the row waits for: turning one of these on asks to replace its key.
+  const lists = (names: readonly string[] | undefined) =>
+    names?.includes(drawnRow.account) === true;
   const kept = members.filter((member) =>
-    (member.declared?.kept_elsewhere_accounts ?? []).includes(drawnRow.account)
+    lists(member.declared?.kept_elsewhere_accounts)
+  );
+  // Known whatever else the row waits for: signing in to one of these, or turning it on, asks to
+  // replace its key. An account to be signed in again here is listed as that alone, for a name
+  // that is its own.
+  const keptAt = members.flatMap((member) =>
+    kept.includes(member) ||
+    (member.declared?.kept_elsewhere === true &&
+      lists(member.declared.sign_in_again_accounts))
+      ? [member.id]
+      : []
   );
   const row: AccountRow =
-    kept.length === 0
-      ? drawnRow
-      : { ...drawnRow, keptAt: kept.map((member) => member.id) };
+    keptAt.length === 0 ? drawnRow : { ...drawnRow, keptAt };
   const on = members.filter(
     (member, index) =>
       member.declared !== undefined &&
@@ -644,20 +677,21 @@ const waitingRow = (
   ) =>
     on.find((member) => (member.declared?.[list] ?? []).includes(row.account));
   if (namedIn("sign_in_again_accounts") !== undefined) {
-    return { ...row, signInAgain: true };
-  }
-  if (namedIn("review_unknown_accounts") !== undefined) {
-    return { ...row, reviewUnknown: true };
+    return { ...row, again: againAt(row, account, on), signInAgain: true };
   }
   const review = on
     .flatMap((member) => member.declared?.review_accounts ?? [])
     .find((each) => each.account === row.account);
-  if (review !== undefined) {
+  const unknown = namedIn("review_unknown_accounts") !== undefined;
+  if (review !== undefined && !unknown) {
     return {
       ...row,
       review: review.url === undefined ? {} : { url: review.url },
     };
   }
+  // An approval that could not be checked says nothing of a copy another service waits with.
+  const withUnknown = (seen: AccountRow): AccountRow =>
+    unknown ? { ...seen, reviewUnknown: true } : seen;
   const [drawn] = members;
   const byKey = drawn?.takes === "key";
   // A copy is kept for a service the account has on. One that is off is turned on first, which a
@@ -680,9 +714,9 @@ const waitingRow = (
       account === undefined || row.again === undefined
         ? row.again
         : againOf(account, replaceable);
-    return { ...row, again, keptElsewhere: true };
+    return withUnknown({ ...row, again, keptElsewhere: true });
   }
-  return blockedRow(row, members, waiting, byKey, isOn);
+  return withUnknown(blockedRow(row, members, waiting, byKey, isOn));
 };
 
 /**
@@ -732,6 +766,12 @@ export const signInsOf = (
         })),
         takes: first.takes,
       };
+      const follows = own.filter(
+        (member) => member.declared?.one_copy === true
+      );
+      if (follows.length > 0) {
+        row.followsDefault = follows.map((member) => member.name);
+      }
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({
           ...account,

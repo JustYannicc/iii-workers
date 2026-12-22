@@ -72,7 +72,10 @@ export const AccountOptions = ({
               makeDefault(suite, row);
             }}
           >
-            {suite.declared?.oneCopy === true ? "Make active" : "Make default"}
+            {suite.declared?.oneCopy === true ||
+            suite.followsDefault !== undefined
+              ? "Make active"
+              : "Make default"}
           </DropdownMenuItem>
         )}
         <DropdownMenuItem

@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
 
+import { ConfirmDialog } from "@iii-dev/console-ui";
 import { ConsolePage, useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
@@ -11,7 +13,10 @@ import { AccountOptions } from "../../ui/src/account-options.tsx";
 import { AccountLabels } from "../../ui/src/account-services.tsx";
 import { declaredAccountLine } from "../../ui/src/declared.ts";
 import { accountTitle } from "../../ui/src/look.ts";
+import { AccountMenu } from "../../ui/src/manage.tsx";
+import type { Manage } from "../../ui/src/manage.tsx";
 import { rowOffers } from "../../ui/src/next-step.ts";
+import { RowDialogs } from "../../ui/src/row-dialogs.ts";
 import { makeDefault, shown } from "../../ui/src/state.ts";
 import { suitesOf } from "../../ui/src/suites.ts";
 
@@ -50,6 +55,45 @@ const Accounts = () => {
           },
         })
       )
+    )
+  );
+};
+
+const unexpected = () => assert.fail("nothing else is asked of the page");
+
+/** Each account's own menu, with the console's dialogs as an account row has them. */
+const Menus = () => {
+  const { data } = useAtomValue(shown);
+  const choose = useAtomSet(makeDefault);
+  const [suite] =
+    data === null ? [] : suitesOf(data.services, data.accounts, data.clients);
+  if (suite === undefined) {
+    return null;
+  }
+  const manage: Manage = {
+    bringIn: unexpected,
+    checkImport: unexpected,
+    label: unexpected,
+    makeDefault: (selected, target) => {
+      choose({
+        account: target.account,
+        suite: selected,
+        who: accountTitle(target).title,
+      });
+    },
+    remove: unexpected,
+    rename: unexpected,
+  };
+  return createElement(
+    RowDialogs,
+    { value: { ConfirmDialog, confirm: unexpected } },
+    suite.accounts.map((account) =>
+      createElement(AccountMenu, {
+        key: account.account,
+        manage,
+        row: account,
+        suite,
+      })
     )
   );
 };
@@ -105,16 +149,11 @@ const assertPending = () => {
   assert.ok(!row("Office").includes("Active"));
 };
 
-test("Make active waits for check-all to confirm the switch after a failed copy", async () => {
-  const list = "connect::accounts::list";
-  const choose = "connect::accounts::set-default";
-  const choice = { service: "tasks", account: "work" };
-  const answers = new Map<string, unknown>([
-    [list, listed("home")],
-    [choose, choice],
-    ["connect::services::list", { services: [service] }],
-    ["connect::clients::list", { clients: [] }],
-  ]);
+/** The page over a console that answers these functions, and none it was not given. */
+const drawPage = async (
+  answers: ReadonlyMap<string, unknown>,
+  drawn: () => ReactNode = Accounts
+) => {
   const host = fakeConsole((id) => {
     assert.ok(answers.has(id), id);
     return answers.get(id);
@@ -130,15 +169,17 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
   });
   await act(async () => {
     root.render(
-      createElement(ConsolePage, { host, children: createElement(Accounts) })
+      createElement(ConsolePage, { host, children: createElement(drawn) })
     );
     await Promise.resolve();
   });
+  return host;
+};
 
-  assert.ok(row("Personal").includes("Active"));
-  assert.ok(!row("Office").includes("Active"));
+/** Opens an account's menu and chooses Make active. */
+const makeActive = async (account: string) => {
   await act(async () => {
-    const button = more("Office");
+    const button = more(account);
     button.focus();
     button.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
@@ -153,6 +194,23 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
     activate.click();
     await Promise.resolve();
   });
+};
+
+test("Make active waits for check-all to confirm the switch after a failed copy", async () => {
+  const list = "connect::accounts::list";
+  const choose = "connect::accounts::set-default";
+  const choice = { service: "tasks", account: "work" };
+  const answers = new Map<string, unknown>([
+    [list, listed("home")],
+    [choose, choice],
+    ["connect::services::list", { services: [service] }],
+    ["connect::clients::list", { clients: [] }],
+  ]);
+  const host = await drawPage(answers);
+
+  assert.ok(row("Personal").includes("Active"));
+  assert.ok(!row("Office").includes("Active"));
+  await makeActive("Office");
   const choices = () =>
     host.calls
       .filter((call) => call.functionId === choose)
@@ -182,5 +240,49 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
   assert.ok(!row("Office").includes("previous account may still be in use"));
   assert.ok(!row("Personal").includes("Active"));
   assert.ok(row("Office").includes("Active"));
+  assert.deepEqual(choices(), [choice]);
+});
+
+test("Make active says first which service the server loses, and switches only after the yes", async () => {
+  const choose = "connect::accounts::set-default";
+  const choice = { service: "tasks", account: "work" };
+  const notes = { ...service, id: "tasks-notes", name: "Notes" };
+  const { accounts } = listed("home");
+  const host = await drawPage(
+    new Map<string, unknown>([
+      [
+        "connect::accounts::list",
+        {
+          accounts: accounts.map((each) =>
+            each.account === "home"
+              ? { ...each, services: ["tasks", "tasks-notes"] }
+              : each
+          ),
+        },
+      ],
+      [choose, choice],
+      ["connect::services::list", { services: [service, notes] }],
+      ["connect::clients::list", { clients: [] }],
+    ]),
+    Menus
+  );
+  const choices = () =>
+    host.calls
+      .filter((call) => call.functionId === choose)
+      .map((call) => call.payload);
+  await makeActive("Office");
+  const dialog = document.querySelector('[role="alertdialog"]');
+  assert.ok(dialog instanceof HTMLElement);
+  assert.match(
+    dialog.textContent ?? "",
+    /This server can't use Notes any more until you paste this account's key again to turn it on\./u
+  );
+  assert.deepEqual(choices(), []);
+  const yes = dialog.querySelector("button");
+  assert.equal(yes?.textContent, "Make active");
+  await act(async () => {
+    yes.click();
+    await Promise.resolve();
+  });
   assert.deepEqual(choices(), [choice]);
 });
