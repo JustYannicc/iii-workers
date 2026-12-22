@@ -17,25 +17,31 @@ const source = freshRead(
   (failure) => failure instanceof TeamNotConfigured
 );
 
+// Expiring the displayed result must not postpone the next read.
+const polling = Atom.make((get) => {
+  const read = get(source.panel);
+  if (read.kind === "shown" || read.kind === "failed") {
+    const retry = setTimeout(() => {
+      get.set(source.retry, undefined);
+    }, POOL_REFRESH_MS);
+    get.addFinalizer(() => {
+      clearTimeout(retry);
+    });
+  }
+  return read;
+});
+
 export const planning = {
   retry: source.retry,
   panel: Atom.make((get): Panel<PlanningReport> => {
-    const read = get(source.panel);
-    if (read.kind === "unavailable") {
-      return read;
-    }
-    if (read.kind !== "reading") {
-      const retry = setTimeout(() => {
-        get.set(source.retry, undefined);
-      }, POOL_REFRESH_MS);
-      get.addFinalizer(() => {
-        clearTimeout(retry);
-      });
-    }
+    const read = get(polling);
     // Keep an existing warning during the refresh only until its original expiry.
     const prior = Option.getOrUndefined(get.self<Panel<PlanningReport>>());
     const visible =
-      read.kind === "reading" && prior?.kind === "shown" ? prior : read;
+      read.kind === "reading" &&
+      (prior?.kind === "shown" || prior?.kind === "failed")
+        ? prior
+        : read;
     if (visible.kind !== "shown") {
       return visible;
     }

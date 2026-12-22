@@ -113,3 +113,32 @@ test("the independent planning read retains fresh advice during refresh but expi
     }))
   );
 });
+
+test("an early expiry clears the text without delaying the next scheduled read", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(now);
+  const host = fakeConsole(
+    async () =>
+      await Promise.resolve({
+        ...report,
+        expiresAt: Date.now() + 20_000,
+      })
+  );
+  const registry = host.registry();
+  onTestFinished(() => {
+    registry.dispose();
+    vi.useRealTimers();
+  });
+  registry.mount(planning.panel);
+  await Effect.runPromise(
+    AtomRegistry.toStream(registry, planning.panel).pipe(
+      Stream.filter((panel) => panel.kind === "shown"),
+      Stream.runHead
+    )
+  );
+  await vi.advanceTimersByTimeAsync(20_000);
+  assert.equal(registry.get(planning.panel).kind, "failed");
+  await vi.advanceTimersByTimeAsync(10_000);
+  assert.equal(host.calls.length, 2);
+  assert.equal(registry.get(planning.panel).kind, "shown");
+});
