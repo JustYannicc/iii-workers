@@ -45,6 +45,9 @@ test("the engine's caller metadata decodes without selecting a gauge or a period
   const enriched = { _caller_worker_id: "gateway" };
   assert.deepEqual(decode({}), {});
   assert.deepEqual(decode(enriched), {});
+  assert.deepEqual(decode({ ...enriched, speed: true }), { speed: true });
+  assert.throws(() => decode({ speed: false }));
+  assert.throws(() => decode({ speed: true, provider: "other" }));
   assert.throws(() => decode({ _caller_worker_id: 1 }));
   assert.throws(() => decode({ ...enriched, provider: "other" }));
   assert.throws(() => decode({ ...enriched, teamSizes: [100] }));

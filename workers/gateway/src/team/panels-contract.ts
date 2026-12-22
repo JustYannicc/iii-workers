@@ -12,7 +12,7 @@ import {
   ForecastInput,
   ForecastView as forecastView,
 } from "health-contract/forecast-view";
-import { GaugeView } from "health-contract/gauges";
+import { GaugeInput, GaugeView } from "health-contract/gauges";
 import { PlanningStatusView } from "health-contract/planning-status";
 import { ToolsView } from "health-contract/tools";
 import { StatusView as healthView } from "health-contract/view";
@@ -131,7 +131,7 @@ export const teamGauges = defineFunction({
     CallFailed,
   ]),
   id: "gateway::team::gauges",
-  input: EmptyDashboardInput,
+  input: GaugeInput,
   internal: true,
   output: GaugeView,
   readOnly: true,

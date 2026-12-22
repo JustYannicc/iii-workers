@@ -1,6 +1,7 @@
 import { patternOf } from "./capture-format.ts";
 import { refusal } from "./claude-inventory.ts";
 import { claudePlan } from "./claude-plan.ts";
+import { gaugeSpeed } from "./gauge-speed.ts";
 import { aggregateHistory, currentHistory } from "./history.ts";
 import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { enrolledAt } from "./planning.ts";
@@ -167,5 +168,11 @@ export const prepareCapacity = (
       peakGap: 0,
       bindingAt: null,
     };
-  return { request, verify, inventoryNow, now };
+  return {
+    request,
+    verify,
+    inventoryNow,
+    now,
+    speed: gauge ? gaugeSpeed(history, roster, policy.zone) : undefined,
+  };
 };

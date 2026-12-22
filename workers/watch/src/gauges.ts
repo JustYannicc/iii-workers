@@ -1,5 +1,6 @@
 import { Clock, Effect } from "effect";
 import type { Duration } from "effect";
+import { forGaugeReader } from "health-contract/gauges";
 import type { Gauges } from "health-contract/gauges";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
 
@@ -16,7 +17,7 @@ export const gaugesLive = (
   deadline: Duration.Input = "20 seconds",
   slot = readSlot()
 ) =>
-  implement(gauges, () =>
+  implement(gauges, (input) =>
     Effect.gen(function* readGauges() {
       const log = yield* EvlogLogger;
       if (!(yield* callerIs((worker) => worker === "gateway"))) {
@@ -40,6 +41,9 @@ export const gaugesLive = (
         new GaugeFailure({ reason: "busy" })
       );
       log.set({ gauges: "ok" });
-      return freshGauges(view, yield* Clock.currentTimeMillis);
+      return forGaugeReader(
+        freshGauges(view, yield* Clock.currentTimeMillis),
+        input
+      );
     }).pipe(Effect.catchDefect(() => Effect.fail(unavailable())))
   );
