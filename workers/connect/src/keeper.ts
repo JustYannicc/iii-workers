@@ -240,6 +240,16 @@ const keeperAnswer = (fresh: boolean) =>
     } as const;
   });
 
+/** What the secrets worker keeps new values in, or unknown when its settings could not be read. */
+export const keeperOfNew = Effect.gen(function* keeperName() {
+  const { id } = yield* entries;
+  const worker = Option.getOrUndefined(yield* keeperWorker(id));
+  if (worker === ONEPASSWORD) {
+    return "onepassword" as const;
+  }
+  return worker === undefined ? ("server" as const) : ("other" as const);
+}).pipe(Effect.orElseSucceed(() => "unknown" as const));
+
 export const keeperStatusLive = implement(keeperStatus, (input) =>
   Effect.gen(function* keeperStatusHandler() {
     const log = yield* EvlogLogger;

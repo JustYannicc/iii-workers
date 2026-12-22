@@ -1,21 +1,28 @@
-// Clients of iii's MCP door: connect makes each bearer straight into the secret store and keeps only
-// its digest; the door alone reads the digests; a client taken back is gone from both.
+// Clients of iii's MCP door: connect saves each key for itself alone and keeps its digest; the door
+// alone reads the digests; a client taken back is gone from both.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Redacted } from "effect";
 import { call, CurrentInvocation } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import {
+  addClient,
   bearerName,
-  mcpClientsCreateLive,
   mcpClientsListLive,
   mcpClientsRevokeLive,
   mcpClientsShownLive,
 } from "../src/mcp-clients.ts";
+import { tailnetAddress } from "./declared-review-world.ts";
 import { makeWorld, open } from "./harness.ts";
+import type { WorldOptions } from "./harness.ts";
+
+const KEY = Redacted.make("ab".repeat(32));
+const DIGEST = createHash("sha256")
+  .update(Redacted.value(KEY), "ascii")
+  .digest("hex");
 
 /** Call as this worker, as the engine names a caller. */
 const asWorker =
@@ -28,18 +35,18 @@ const asWorker =
       within: undefined,
     });
 
-const world = () => {
-  const made = makeWorld();
+const world = (options: WorldOptions = {}) => {
+  const made = makeWorld(options);
   const opened = open(made);
   onTestFinished(opened.close);
   return { made, run: opened.run };
 };
 
-test("a client's bearer goes to the secret store, and the door alone reads its digest", async () => {
-  const { made, run } = world();
+test("the door alone reads a client's digest, and no answer names a secret", async () => {
+  const { run } = world();
   const exit = await run(
     Effect.gen(function* door() {
-      const created = yield* mcpClientsCreateLive.handler({ label: "Laptop" });
+      const id = yield* addClient("Laptop", KEY);
       const listed = yield* mcpClientsListLive
         .handler({})
         .pipe(asWorker("mcp-server"));
@@ -47,76 +54,96 @@ test("a client's bearer goes to the secret store, and the door alone reads its d
         .handler({})
         .pipe(asWorker("gateway"), Effect.exit);
       const shown = yield* mcpClientsShownLive.handler({});
-      return { created, listed, shown, stranger };
+      return { id, listed, shown, stranger };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { created, listed, shown, stranger } = exit.value;
-  assert.equal(created.id, "laptop");
-  // No answer names a secret: the page says where the bearer is from the id.
-  assert.deepEqual(created, { id: "laptop", label: "Laptop" });
-  assert.doesNotMatch(JSON.stringify([created, shown]), /secret:\/\//u);
-  const bearer = made.secrets.get(bearerName("laptop"));
-  assert.match(bearer ?? "", /^[0-9a-f]{64}$/u);
+  const { id, listed, shown, stranger } = exit.value;
+  assert.deepEqual(id, { id: "laptop", name: bearerName("laptop") });
   assert.deepEqual(listed.clients, [
-    {
-      digest: createHash("sha256")
-        .update(bearer ?? "", "ascii")
-        .digest("hex"),
-      id: "laptop",
-      label: "Laptop",
-    },
+    { digest: DIGEST, id: "laptop", label: "Laptop" },
   ]);
   assert.ok(Exit.isFailure(stranger));
   assert.match(String(stranger.cause), /NotOwnerOf/u);
-  // What the page shows: where the bearer is, never the bearer.
-  assert.doesNotMatch(JSON.stringify(shown), new RegExp(bearer ?? "x", "u"));
+  // The page gets neither the digest nor where a key might be.
+  assert.doesNotMatch(JSON.stringify(shown), /secret:\/\/|[0-9a-f]{64}/u);
 });
 
-test("a second client of the same label gets an id of its own, and a client taken back is gone", async () => {
+test("a second client of the same label gets an id of its own, and one taken back is gone", async () => {
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* twice() {
-      const first = yield* mcpClientsCreateLive.handler({ label: "Laptop" });
-      const second = yield* mcpClientsCreateLive.handler({ label: "Laptop" });
-      const revoked = yield* mcpClientsRevokeLive.handler({ id: first.id });
-      const again = yield* mcpClientsRevokeLive.handler({ id: first.id });
+      yield* addClient("Laptop", KEY);
+      const second = yield* addClient("Laptop", Redacted.make("1".repeat(64)));
+      const revoked = yield* mcpClientsRevokeLive.handler({ id: "laptop" });
+      const again = yield* mcpClientsRevokeLive.handler({ id: "laptop" });
       const listed = yield* mcpClientsListLive
         .handler({})
         .pipe(asWorker("mcp-server"));
-      return { again, first, listed, revoked, second };
+      return { again, listed, revoked, second };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { again, first, listed, revoked, second } = exit.value;
-  assert.notEqual(first.id, second.id);
-  assert.equal(revoked.revoked, true);
-  assert.equal(again.revoked, false);
+  const { again, listed, revoked, second } = exit.value;
+  assert.deepEqual(second, { id: "laptop-2", name: bearerName("laptop-2") });
+  assert.equal(made.secrets.has(bearerName("laptop")), false);
+  assert.equal(made.secrets.has(bearerName("laptop-2")), true);
+  assert.deepEqual([revoked.revoked, again.revoked], [true, false]);
   assert.deepEqual(
     listed.clients.map(({ id }) => id),
-    [second.id]
+    ["laptop-2"]
   );
-  assert.equal(made.secrets.has(bearerName(first.id)), false);
-  assert.equal(made.secrets.has(bearerName(second.id)), true);
+});
+
+test("the page is told where to make a key, or why nowhere", async () => {
+  for (const { create, options } of [
+    {
+      create: {
+        state: "open",
+        url: `${tailnetAddress("connect", "example")}/connect/agents/new`,
+      },
+      options: {
+        allow_logins: ["op@example.com"],
+        public_address: "https://auth.example.org",
+        tailnet_url: tailnetAddress("connect", "example"),
+      },
+    },
+    {
+      create: { state: "unavailable", why: "no_tailnet" },
+      options: {
+        allow_logins: ["op@example.com"],
+        public_address: "https://auth.example.org",
+      },
+    },
+    {
+      create: { state: "unavailable", why: "no_login" },
+      options: { public_address: tailnetAddress("connect", "example") },
+    },
+  ]) {
+    const { run } = world(options);
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+    const exit = await run(mcpClientsShownLive.handler({}));
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.deepEqual(exit.value.create, create);
+  }
 });
 
 test("the page is told when each client was made, the door never; a client from before that was kept shows none", async () => {
   const { run } = world();
-  const digest = "0".repeat(64);
   const exit = await run(
     Effect.gen(function* dated() {
       // A client kept before connect kept when it was made: its record has no date.
       yield* call(stateSet, {
         key: "old",
         scope: "connect.mcp-clients",
-        value: { digest, id: "old", label: "Old laptop" },
+        value: { digest: "0".repeat(64), id: "old", label: "Old laptop" },
       });
-      const created = yield* mcpClientsCreateLive.handler({ label: "Laptop" });
+      yield* addClient("Laptop", KEY);
       const shown = yield* mcpClientsShownLive.handler({});
       const listed = yield* mcpClientsListLive
         .handler({})
         .pipe(asWorker("mcp-server"));
-      return { created, listed, shown };
+      return { listed, shown };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

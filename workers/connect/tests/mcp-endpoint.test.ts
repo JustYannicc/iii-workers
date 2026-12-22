@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Redacted } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
+import { mcpClientsRevoke, mcpClientsShown } from "../src/contracts.ts";
 import {
-  mcpClientsCreate,
-  mcpClientsRevoke,
-  mcpClientsShown,
-} from "../src/contracts.ts";
-import {
-  mcpClientsCreateLive,
+  addClient,
   mcpClientsRevokeLive,
   mcpClientsShownLive,
 } from "../src/mcp-clients.ts";
@@ -26,11 +22,7 @@ const page = (url: string | undefined, worker = "browser:console") => {
       events.push(event);
     },
   });
-  const live = serve(
-    mcpClientsShownLive,
-    mcpClientsCreateLive,
-    mcpClientsRevokeLive
-  ).pipe(
+  const live = serve(mcpClientsShownLive, mcpClientsRevokeLive).pipe(
     Layer.provide(operatorLayer({ CONNECT_MCP_PUBLIC_URL: url })),
     Layer.provideMerge(world.layer)
   );
@@ -41,9 +33,11 @@ const readAndRevoke = async (url?: string) => {
   const { events, live } = page(url);
   const result = await Effect.runPromise(
     Effect.gen(function* usePage() {
-      const { id } = yield* call(mcpClientsCreate, { label: "Laptop" });
+      yield* addClient("Laptop", Redacted.make("ab".repeat(32)));
       const shown = yield* call(mcpClientsShown, {});
-      const { revoked } = yield* call(mcpClientsRevoke, { id });
+      const { revoked } = yield* call(mcpClientsRevoke, {
+        id: "laptop",
+      });
       const after = yield* call(mcpClientsShown, {});
       return { after, revoked, shown };
     }).pipe(Effect.provide(live))

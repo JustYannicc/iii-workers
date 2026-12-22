@@ -46,7 +46,6 @@ import {
   mcpAccountsRemove,
   mcpAccountsSignIn,
   mcpAccountsSignOut,
-  mcpClientsCreate,
   mcpClientsRevoke,
   registerService,
   removeAccount,
@@ -69,7 +68,7 @@ import {
   webSignInFn,
 } from "../../src/contracts.ts";
 import { identityName } from "./account-name.ts";
-import { agentAdded, agentRevoked } from "./agents.ts";
+import { agentRevoked } from "./agents.ts";
 import { untilEnded } from "./attempt-state.ts";
 import { vouched, withNext } from "./declared.ts";
 import {
@@ -293,10 +292,6 @@ export const installations = Atom.make((get) => {
   return { apps, failed: AsyncResult.isFailure(read), keeper };
 });
 
-const mcpClientsChanged = consoleRuntime.atom(
-  changes([mcpClientsCreate, mcpClientsRevoke])
-);
-
 // A restart changes readiness in the open tab. Use events here because
 // workersChanged falls back to focus if observing is refused. The query
 // already listens for focus so it can pick up OAuth in mcp-client's tab.
@@ -335,9 +330,15 @@ export const mcpAccountRows = Atom.transform(mcpList, (get, list) => {
   return get(list);
 });
 
-/** The clients of iii's MCP door, read again whenever one is made or taken back. */
+// A key is made on connect's own page, in another tab, so the list is read again when the person
+// comes back to this one, as well as after a Revoke.
+const mcpClientsSeen = consoleRuntime.atom(changes([]));
+const mcpClientsRevoked = consoleRuntime.atom(changes([mcpClientsRevoke]));
+
+/** The clients of iii's MCP door, read again whenever one may have been made or was taken back. */
 export const mcpClients = consoleRuntime.atom((get) => {
-  get(mcpClientsChanged);
+  get(mcpClientsSeen);
+  get(mcpClientsRevoked);
   return inWords(call(agentsForPage, {}, READ));
 });
 
@@ -1221,17 +1222,6 @@ const forAgents = <A, E extends Failure, R>(
       })
     );
   });
-
-/** Makes a client of the MCP door; its bearer goes straight to the secret store. */
-export const createMcpClient = consoleRuntime.fn<
-  typeof mcpClientsCreate.input.Type
->()((input) =>
-  forAgents(
-    call(mcpClientsCreate, input, { timeout: WRITE_TIMEOUT }),
-    ({ label }) => agentAdded(label),
-    `Couldn't add ${input.label}.`
-  )
-);
 
 /** Takes a client of the MCP door back, by its id, said by its label. */
 export const revokeMcpClient = consoleRuntime.fn<{

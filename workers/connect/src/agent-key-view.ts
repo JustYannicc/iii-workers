@@ -1,0 +1,119 @@
+// What the coding agent key page shows, and the script that makes the key in the person's browser.
+// The script is the only one on any of connect's pages: it runs under a nonce of this answer alone,
+// may call only this address, and the page can be neither framed nor posted from elsewhere.
+import { escape, page } from "./pages.ts";
+import type { PageResponse } from "./pages.ts";
+
+export const AGENT_KEY_PATH = "/connect/agents/new";
+
+/**
+ * Makes 32 random bytes, sends them with the form, and shows them only once connect said they are
+ * saved and work. Every text is set as text. The page stores nothing, and leaving it clears it.
+ */
+const SCRIPT = `
+const byId = (id) => document.getElementById(id);
+const form = byId("make"), said = byId("said"), made = byId("made");
+const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const say = (text) => { said.textContent = text; said.hidden = text === ""; };
+const clear = () => { for (const el of made.querySelectorAll("[data-with]")) el.textContent = ""; made.hidden = true; };
+form.hidden = false;
+addEventListener("pagehide", clear);
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = form.querySelector("button"), label = byId("label").value.trim();
+  if (label === "") { say("Give this key a label first, such as laptop."); byId("label").focus(); return; }
+  button.disabled = true;
+  say("");
+  const key = hex(crypto.getRandomValues(new Uint8Array(32)));
+  let answer;
+  try {
+    const response = await fetch(location.pathname, { method: "POST", body: new URLSearchParams([...new FormData(form), ["key", key]]), redirect: "error" });
+    answer = await response.json();
+    if (!response.ok) { say(answer.reason); button.disabled = false; return; }
+  } catch {
+    say("No answer came back, so the key may or may not have been added. Look for " + label + " on the Coding agents page, revoke it there if it is listed, then reload this page.");
+    return;
+  }
+  form.hidden = true;
+  byId("saved").textContent = answer.saved;
+  byId("named").textContent = label;
+  for (const el of made.querySelectorAll("[data-with]")) el.textContent = el.dataset.with.replaceAll("{key}", key);
+  made.hidden = false;
+  byId("shown").focus();
+});
+for (const button of document.querySelectorAll("[data-copy]")) button.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(byId(button.dataset.copy).textContent); button.textContent = "Copied"; }
+  catch { button.textContent = "Select it and copy"; }
+});
+`;
+
+const STYLE =
+  "<style>[hidden]{display:none!important}p,h2{overflow-wrap:anywhere}pre{border:1px solid var(--edge);padding:.75rem 1rem;margin:0 0 .5rem;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}h2{font-size:1.125rem;margin:2rem 0 .5rem}[tabindex]:focus{outline:none}</style>";
+
+/** A block the script fills in, `{key}` standing for the key, with a button that copies it. */
+const block = (id: string, text: string) =>
+  `<pre><code id="${id}" data-with="${escape(text)}"></code></pre><p><button class="button" type="button" data-copy="${id}">Copy</button></p>`;
+
+const body = (endpoint: string) => `${STYLE}
+<h1>Create a key for a coding agent</h1>
+<form id="make" hidden><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label><button class="button" type="submit">Create key</button></form>
+<p class="note" id="said" role="alert" hidden></p>
+<noscript><p class="note">This page makes the key in your browser, so it needs JavaScript.</p></noscript>
+<section id="made" hidden>
+<h2 id="shown" tabindex="-1">The key for <span id="named"></span></h2>
+<p id="saved"></p>
+<p>This page shows it only now. If you need it again, look it up there.</p>
+${block("key", "{key}")}
+<h2>Claude Code</h2>
+<p>Run this once in a terminal. Claude Code keeps the key in its own settings file.</p>
+${block("claude", `claude mcp add --scope user --transport http iii ${endpoint} --header "Authorization: Bearer {key}"`)}
+<h2>Codex</h2>
+<p>Run this once, and set <code>III_AGENT_KEY</code> to the key wherever Codex starts.</p>
+${block("codex", `codex mcp add iii --url ${endpoint} --bearer-token-env-var III_AGENT_KEY`)}
+<h2>T3 Code</h2>
+<p>Add an HTTP MCP server with the address <code>${escape(endpoint)}</code> and a header named <code>Authorization</code> with this value, kept as a secret:</p>
+${block("t3", "Bearer {key}")}
+</section>
+<p class="muted">Anyone with a key can read what your connected accounts can read. It changes nothing. Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
+
+export const makeKeyPage = (endpoint: string, nonce: string): PageResponse => {
+  const made = page(
+    200,
+    "Create a key for a coding agent",
+    `${body(endpoint)}<script nonce="${nonce}">${SCRIPT}</script>`
+  );
+  return {
+    ...made,
+    headers: {
+      ...made.headers,
+      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
+    },
+  };
+};
+
+export const noKeyPage = (status: number, reason: string): PageResponse =>
+  page(
+    status,
+    "No key was made",
+    `<h1>No key was made</h1><p>${escape(reason)}</p><p class="muted">You can close this tab.</p>`
+  );
+
+const json = (
+  status: number,
+  said: { readonly reason: string } | { readonly saved: string }
+): PageResponse => ({
+  body: JSON.stringify(said),
+  headers: {
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "x-content-type-options": "nosniff",
+  },
+  status_code: status,
+});
+
+/** What the page's own script reads back when no key was added: why. */
+export const answer = (status: number, reason: string) =>
+  json(status, { reason });
+
+/** What it reads back once the key is saved and works: where it is saved, never the key. */
+export const saved = (where: string) => json(200, { saved: where });

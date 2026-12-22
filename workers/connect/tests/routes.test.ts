@@ -1301,7 +1301,7 @@ test("while iii's web worker can fetch an address the http worker answers at, no
   assert.ok(world.secrets.has("CHAT_TOKEN"));
 });
 
-test("with no web worker, or no delivery allowed, nothing is fetched and nothing is off", async () => {
+test("with no web worker, or nobody trusted on a page, nothing is fetched and nothing is off", async () => {
   const seen: (typeof webFetch.input.Type)[] = [];
   const web = webWorker(seen, () => ANSWERED);
   const first = open(makeWorld(ALLOWED));
@@ -1312,7 +1312,7 @@ test("with no web worker, or no delivery allowed, nothing is fetched and nothing
     })
   );
   await first.close();
-  const second = open(makeWorld({ allow_logins: [OPERATOR] }));
+  const second = open(makeWorld());
   const unlisted = await second.run(
     probeOn(machine()).pipe(
       Effect.provide(
@@ -1327,6 +1327,24 @@ test("with no web worker, or no delivery allowed, nothing is fetched and nothing
   assert.ok(Exit.isSuccess(unlisted));
   assert.ok(Option.isNone(unlisted.value));
   assert.deepEqual(seen, []);
+});
+
+test("a person named with no delivery set up is not believed while web can fetch connect's pages", async () => {
+  const seen: (typeof webFetch.input.Type)[] = [];
+  const { close, run } = open(makeWorld({ allow_logins: [OPERATOR] }));
+  const exit = await run(
+    probeOn(machine()).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          webWorker(seen, () => ANSWERED),
+          servedFunctions({ "web::fetch": "web" })
+        )
+      )
+    )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(Option.getOrUndefined(exit.value)?.code, "self_fetch");
 });
 
 test("CONNECT_HTTP_ADDRESS: the default when unset, and nothing believed when it is not an address", () => {
@@ -1369,7 +1387,7 @@ test("a removal connect refuses keeps the delivery; one it makes takes the deliv
 
 test("the http worker answering anywhere but loopback is reported whether or not deliveries are on", async () => {
   const lan = "http://machine.example.com:3111";
-  const { close, run } = open(makeWorld({ allow_logins: [OPERATOR] }));
+  const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* exposure() {
       const atLan = yield* probeOn(machine([lan], ["machine.example.com"]));
@@ -1649,7 +1667,7 @@ test("an address that gives no answer in time is not believed closed, and a fron
 test("an address that takes no connection is nothing there, unless loopback takes none either", async () => {
   const lan = "http://machine.example.com:3111";
   const own = "http://127.0.0.1:3111";
-  const { close, run } = open(makeWorld({ allow_logins: [OPERATOR] }));
+  const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* unreached() {
       // A link-local address connect cannot reach itself, while loopback answers: nothing there.

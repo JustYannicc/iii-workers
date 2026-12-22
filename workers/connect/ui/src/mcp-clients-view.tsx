@@ -1,10 +1,10 @@
 // Per-agent bearer keys for iii's MCP door: each by its label and when it was added, with Revoke
-// beside it (asked once), and a label field to create one. What a create or Revoke did, or why it
-// could not, is said under the form. The bearer is never on the page.
+// beside it (asked once), and a link to connect's own page, where a person makes one. A console page
+// never makes or shows a key.
 import type { useConfirm } from "@iii-dev/console-ui";
 import { LogoTile } from "console-blocks/blocks/brand-logos";
 import { CopyButton } from "console-blocks/blocks/settings";
-import { Button } from "console-blocks/ui/button";
+import { Button, buttonVariants } from "console-blocks/ui/button";
 import {
   Card,
   CardContent,
@@ -12,34 +12,46 @@ import {
   CardHeader,
   CardTitle,
 } from "console-blocks/ui/card";
-import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
-import { Input } from "console-blocks/ui/input";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
-import { Bot } from "lucide-react";
-import { useId, useState } from "react";
-import type { SubmitEvent } from "react";
+import { Bot, ExternalLink } from "lucide-react";
 
+import type { mcpClientsShown } from "../../src/contracts.ts";
 import {
   ACCESS_PERMISSIONS,
   ACCESS_PURPOSE,
   ACCESS_SETUP,
   addressLine,
-  NAME_NEEDED,
   madeLine,
-  nameOf,
+  noKeyLine,
   revokeAfterAsking,
 } from "./agents.ts";
-import type { AgentEndpoint } from "./agents.ts";
 import { QUIET } from "./look.ts";
-import {
-  agentsNotice,
-  createMcpClient,
-  mcpClients,
-  revokeMcpClient,
-} from "./state.ts";
+import { agentsNotice, mcpClients, revokeMcpClient } from "./state.ts";
 
-const AgentSetup = ({ endpoint }: { endpoint: AgentEndpoint | undefined }) => {
+type Shown = typeof mcpClientsShown.output.Type;
+
+const CreateKey = ({ create }: { create: Shown["create"] | undefined }) => {
+  const why = noKeyLine(create);
+  if (create?.state !== "open") {
+    return <p className="text-sm">{why}</p>;
+  }
+  return (
+    <a
+      className={buttonVariants({ className: "w-fit" })}
+      href={create.url}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      <ExternalLink aria-hidden data-icon="inline-start" />
+      Create key
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+};
+
+const AgentSetup = ({ shown }: { shown: Partial<Shown> }) => {
+  const { create, endpoint } = shown;
   if (!endpoint || endpoint.state === "not_configured") {
     return <p className="text-sm">{addressLine(endpoint)}</p>;
   }
@@ -52,63 +64,11 @@ const AgentSetup = ({ endpoint }: { endpoint: AgentEndpoint | undefined }) => {
         </code>
         <CopyButton label="Copy MCP server address" value={endpoint.url} />
       </div>
+      <p className={QUIET}>{addressLine(endpoint)}</p>
+      <p className="text-sm">{ACCESS_PERMISSIONS}</p>
       <p className={QUIET}>{ACCESS_SETUP}</p>
-      <CreateKey endpoint={endpoint} />
+      <CreateKey create={create} />
     </div>
-  );
-};
-
-const CreateKey = ({ endpoint }: { endpoint: AgentEndpoint }) => {
-  const field = useId();
-  const nameError = useId();
-  const scope = useId();
-  const creating = useAtomValue(createMcpClient).waiting;
-  const create = useAtomSet(createMcpClient);
-  const [label, setLabel] = useState("");
-  const [unnamed, setUnnamed] = useState(false);
-  const add = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (creating) {
-      return;
-    }
-    const name = nameOf(label);
-    setUnnamed(name === null);
-    if (name !== null) {
-      create({ label: name });
-      setLabel("");
-    }
-  };
-  return (
-    <form
-      aria-describedby={scope}
-      className="flex flex-wrap items-end gap-2"
-      noValidate
-      onSubmit={add}
-    >
-      <div id={scope} className="flex w-full flex-col gap-2 text-sm">
-        <p>{addressLine(endpoint)}</p>
-        <p>{ACCESS_PERMISSIONS}</p>
-      </div>
-      <Field className="min-w-0 flex-1 basis-48" data-invalid={unnamed}>
-        <FieldLabel htmlFor={field}>Key label</FieldLabel>
-        <Input
-          aria-describedby={unnamed ? nameError : undefined}
-          aria-invalid={unnamed}
-          autoComplete="off"
-          id={field}
-          onChange={(event) => {
-            setLabel(event.currentTarget.value);
-            setUnnamed(false);
-          }}
-          placeholder="Work laptop"
-          value={label}
-        />
-        {unnamed && <FieldError id={nameError}>{NAME_NEEDED}</FieldError>}
-      </Field>
-      <Button aria-describedby={scope} aria-disabled={creating} type="submit">
-        {creating ? "Creating…" : "Create key"}
-      </Button>
-    </form>
   );
 };
 
@@ -136,13 +96,7 @@ export const McpClientsView = ({
             Couldn’t load agent access. Reopen this page to try again.
           </p>
         )}
-        {AsyncResult.isSuccess(shown) && (
-          <AgentSetup
-            endpoint={
-              "endpoint" in shown.value ? shown.value.endpoint : undefined
-            }
-          />
-        )}
+        {AsyncResult.isSuccess(shown) && <AgentSetup shown={shown.value} />}
         {notice !== null &&
           (notice.failed ? (
             <p

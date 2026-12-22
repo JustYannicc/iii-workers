@@ -52,17 +52,19 @@ test("the overview paths fall through to a 404 without a redirect", async () => 
   );
 });
 
-test("only the sign-in, delivery, pick and marker routes remain", () => {
+test("only the sign-in, delivery, agent key, pick and marker routes remain", () => {
   const routes = PAGE_ROUTES.map(
     ({ method, path, page }) => `${method} ${path} ${page.id}`
   );
   assert.deepEqual(routes.toSorted(), [
+    "GET /connect/agents/new connect::pages::agent-key",
     "GET /connect/callback connect::pages::callback",
     "GET /connect/deliver connect::pages::deliver",
     "GET /connect/marker connect::pages::marker",
     "GET /connect/mcp/callback connect::pages::mcp-callback",
     "GET /connect/pick connect::pages::pick",
     "GET /connect/start connect::pages::start",
+    "POST /connect/agents/new connect::pages::agent-key-made",
     "POST /connect/deliver connect::pages::deliver-allow",
     "POST /connect/link connect::pages::link",
     "POST /connect/start connect::pages::start",

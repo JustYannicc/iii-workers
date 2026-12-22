@@ -131,10 +131,8 @@ test("Connections lists Gateway once and leaves key creation to Coding agents", 
     false
   );
   await open("connect-coding-agents");
-  assert.match(
-    container.querySelector("form")?.textContent ?? "",
-    /Key labelCreate key/u
-  );
+  assert.match(container.textContent, /Give each coding tool/u);
+  assert.equal(container.querySelector("form"), null);
 });
 
 test("one searchable list includes installed apps, sign-ins and inactive listings", async () => {

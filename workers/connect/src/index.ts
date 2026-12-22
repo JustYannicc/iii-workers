@@ -18,6 +18,7 @@ import type { IIIWorker } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import { accountDeviceLive } from "./account-device.ts";
 import { Announce, PublicUrl } from "./accounts.ts";
+import { agentKeyMadePageLive, agentKeyPageLive } from "./agent-key-page.ts";
 import { amazonSignInsLive } from "./amazon-sign-in.ts";
 import { amazonStandIn } from "./amazon-sites.ts";
 import { amazonLayer } from "./amazon.ts";
@@ -86,7 +87,6 @@ import {
   mcpAccountsSignOutLive,
 } from "./mcp-accounts.ts";
 import {
-  mcpClientsCreateLive,
   mcpClientsListLive,
   mcpClientsRevokeLive,
   mcpClientsShownLive,
@@ -249,7 +249,6 @@ const functions = serve(
   linkNewKeyLive,
   mcpClientsListLive,
   mcpClientsShownLive,
-  mcpClientsCreateLive,
   mcpClientsRevokeLive,
   engineClientsListLive,
   engineClientsCreateLive,
@@ -302,6 +301,8 @@ const functions = serve(
   pickPageLive,
   deliverPageLive,
   deliverAllowPageLive,
+  agentKeyPageLive,
+  agentKeyMadePageLive,
   markerPageLive,
   stepsListLive,
   stepsStepLive,

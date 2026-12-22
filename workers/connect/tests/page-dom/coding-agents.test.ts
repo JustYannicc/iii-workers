@@ -20,7 +20,11 @@ const configured = {
   url: "https://example.org/tools/mcp",
 } as const satisfies Shown["endpoint"];
 
-const draw = async (shown: Shown | Pick<Shown, "clients">) => {
+const NEW_KEY = "https://connect.example.org/connect/agents/new";
+
+const draw = async (
+  shown: Pick<Shown, "clients"> & Partial<Pick<Shown, "create" | "endpoint">>
+) => {
   const client = fakeConsole((id) => {
     switch (id) {
       case "connect::mcp-clients::shown": {
@@ -28,9 +32,6 @@ const draw = async (shown: Shown | Pick<Shown, "clients">) => {
       }
       case "connect::mcp-clients::revoke": {
         return { revoked: true };
-      }
-      case "connect::mcp-clients::create": {
-        return { id: "desktop", label: "Desktop" };
       }
       default: {
         throw new Error(id);
@@ -72,14 +73,21 @@ test.each([
     shown: { clients, endpoint: { state: "not_configured" } } as const,
     message: /No external address is configured on this server\./u,
   },
-  { shown: { clients, endpoint: configured }, message: /not checked yet/u },
+  {
+    shown: {
+      clients,
+      create: { state: "open", url: NEW_KEY },
+      endpoint: configured,
+    } as const,
+    message: /not checked yet/u,
+  },
 ])(
   "existing keys can be revoked when the page says $message",
   async ({ shown, message }) => {
     const { container, client, asked } = await draw(shown);
     assert.match(container.textContent, message);
     if (!("endpoint" in shown) || shown.endpoint !== configured) {
-      assert.equal(container.querySelector("form, input, code"), null);
+      assert.equal(container.querySelector("a, code"), null);
       assert.doesNotMatch(container.textContent, /Create key/u);
     }
     assert.deepEqual(client.calls, [read]);
@@ -100,61 +108,55 @@ test.each([
   }
 );
 
-test("the address and scope appear before a person deliberately creates a key", async () => {
+test("the address and scope appear beside a link to connect's own page, and this page makes no key", async () => {
   const { container, client } = await draw({
     clients: [],
+    create: { state: "open", url: NEW_KEY },
     endpoint: configured,
   });
   assert.equal(container.querySelector("code")?.textContent, configured.url);
-  assert.match(container.textContent, /MCP settings/u);
-  assert.match(container.textContent, /Bearer authentication/u);
-  const form = container.querySelector("form");
-  assert.ok(form);
-  assert.match(form.textContent, /not checked yet/u);
-  assert.match(form.textContent, /read-only tools/u);
+  assert.match(container.textContent, /not checked yet/u);
   assert.match(
-    form.textContent,
+    container.textContent,
     /anything your connected accounts can read, including sensitive data/u
   );
-  assert.match(
-    form.textContent,
-    /Calls that need approval are refused\. No other tool can approve them/u
-  );
-  const submit = form.querySelector("button");
-  const input = form.querySelector("input");
-  assert.ok(submit && input);
-  act(() => {
-    submit.click();
+  assert.match(container.textContent, /shows it once/u);
+  const link = container.querySelector("a");
+  assert.equal(link?.getAttribute("href"), NEW_KEY);
+  assert.equal(link?.getAttribute("target"), "_blank");
+  assert.equal(link?.getAttribute("rel"), "noopener noreferrer");
+  assert.match(link?.textContent ?? "", /Create key/u);
+  assert.equal(container.querySelector("form, input"), null);
+  assert.deepEqual(client.calls, [read]);
+});
+
+test("without a page to make a key on, the reason stands in place of the link", async () => {
+  const { container } = await draw({
+    clients,
+    create: { state: "unavailable", why: "no_login" },
+    endpoint: configured,
   });
-  assert.equal(input.getAttribute("aria-invalid"), "true");
-  act(() => {
-    const native:
-      | { readonly set?: (this: HTMLInputElement, next: string) => void }
-      | undefined = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value"
-    );
-    assert.ok(native?.set);
-    native.set.call(input, " Desktop ");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+  assert.equal(container.querySelector("a"), null);
+  assert.match(container.textContent, /names nobody yet/u);
+});
+
+test("a server from before keys were made on a page of their own still shows its address, and says to update", async () => {
+  const { container } = await draw({ clients, endpoint: configured });
+  assert.equal(container.querySelector("code")?.textContent, configured.url);
+  assert.equal(container.querySelector("a"), null);
+  assert.match(container.textContent, /until iii is updated/u);
+});
+
+test("coming back from the key page reads the list again", async () => {
+  const { client } = await draw({
+    clients,
+    create: { state: "open", url: NEW_KEY },
+    endpoint: configured,
   });
   assert.deepEqual(client.calls, [read]);
   await act(async () => {
-    submit.click();
+    window.dispatchEvent(new Event("focus"));
     await Promise.resolve();
   });
-  assert.deepEqual(client.calls, [
-    read,
-    {
-      functionId: "connect::mcp-clients::create",
-      payload: { label: "Desktop" },
-    },
-  ]);
-  assert.match(container.textContent, /Created a key for Desktop/u);
-  assert.match(
-    container.textContent,
-    /The server keeps it with your other secrets/u
-  );
-  assert.match(container.textContent, /This page can’t show the key/u);
-  assert.equal(input.value, "");
+  assert.deepEqual(client.calls, [read, read]);
 });

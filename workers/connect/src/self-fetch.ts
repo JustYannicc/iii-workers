@@ -1,14 +1,14 @@
 // Whether a request to connect's pages can carry headers nobody vouched for. A delivery is
-// allowed by a person's Tailscale login, a header `tailscale serve` sets for a browser on the
+// allowed, and a coding agent's key made, by a person's Tailscale login, a header `tailscale serve` sets for a browser on the
 // tailnet and strips from anything else; that holds only while the http worker is reached through
 // that front alone. Two things undo it, and connect checks both by asking itself:
 //
 // - http_exposed: the http worker also answers at one of this machine's own addresses (stock http
 //   listens on every address), so any device that reaches the machine can go around the front
-//   with headers of its choosing. Checked whether or not deliveries are on.
-// - self_fetch: while deliveries are on, iii's web worker fetches an address the http worker
+//   with headers of its choosing. Checked whether or not anyone may use those pages.
+// - self_fetch: while deliveries are on or the operator named a person, iii's web worker fetches an address the http worker
 //   answers at (its loopback address, public_url), so anything that can ask for a fetch (an agent
-//   through web::fetch or the reader) could show the delivery page and answer it as the person.
+//   through web::fetch or the reader) could show such a page and answer it as the person.
 //   Stock web allows loopback unless told otherwise; connect does not rest on that setting.
 //
 // Checked at start, every ten minutes and on every delivery page by someone allowed on it; the
@@ -275,7 +275,7 @@ const exposedAt = (machine: Machine, httpAddress: string) =>
     };
   });
 
-/** Whether web::fetch can reach the http worker, asked only while deliveries are on. */
+/** Whether web::fetch can reach the http worker, asked only while a person's word counts here. */
 const selfFetching = (machine: Machine, httpAddress: string) =>
   Effect.gen(function* webReaches() {
     const listed = yield* call(functionsList, {}).pipe(
@@ -319,7 +319,7 @@ const selfFetching = (machine: Machine, httpAddress: string) =>
     if (reached.length > 0) {
       return Option.some<SelfFetchRefusal>({
         code: "self_fetch",
-        reason: `iii's web worker fetches this engine's own address (${reached.join(", ")}), so anything that can ask it to fetch could allow a delivery as a person. Set web's allow_loopback to false; deliveries come back on by themselves within ten minutes.`,
+        reason: `iii's web worker fetches this engine's own address (${reached.join(", ")}), so anything that can ask it to fetch could answer connect's pages as a person. Set web's allow_loopback to false; they come back on by themselves within ten minutes.`,
       });
     }
     const unclear = targets.filter((_, at) => verdicts[at] === "unknown");
@@ -331,10 +331,12 @@ const selfFetching = (machine: Machine, httpAddress: string) =>
 /** The probe against a machine; `probe` is it against this one. */
 export const probeOn = (machine: Machine) =>
   Effect.gen(function* probe() {
-    const { deliverTo, httpAddress } = yield* Operator;
-    const delivering = Object.keys(deliverTo).length > 0;
+    const { allowLogins, deliverTo, httpAddress } = yield* Operator;
+    // A person the operator named can make a coding agent's key with no delivery set up.
+    const trusting =
+      Object.keys(deliverTo).length > 0 || allowLogins.length > 0;
     if (httpAddress === null) {
-      return delivering
+      return trusting
         ? unknown("CONNECT_HTTP_ADDRESS is not an address")
         : Option.none<SelfFetchRefusal>();
     }
@@ -348,11 +350,11 @@ export const probeOn = (machine: Machine) =>
         `whether the http worker answers at ${outside.unclear.join(", ")}: no answer in time`
       );
     }
-    return delivering
+    return trusting
       ? yield* selfFetching(machine, httpAddress)
       : Option.none<SelfFetchRefusal>();
   }).pipe(
-    // A defect is no reason to believe anyone: deliveries stay off until the next check.
+    // A defect is no reason to believe anyone: the pages stay off until the next check.
     Effect.catchCause(() => Effect.succeed(unknown("the check itself failed")))
   );
 

@@ -1,5 +1,6 @@
-// The pages a person clicks through: plain HTML, no scripts. Shapes are ordered dither: every
-// cell comes from one Bayer matrix compared with a density, so density carries form and state.
+// The pages a person clicks through: plain HTML. Only the agent key page has a script
+// (agent-key-view.ts). Shapes are ordered dither: every cell comes from one Bayer matrix compared
+// with a density, so density carries form and state.
 import type { Account } from "./contracts.ts";
 
 /** What a page function returns to iii's http worker. */

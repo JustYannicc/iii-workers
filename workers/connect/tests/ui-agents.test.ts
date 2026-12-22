@@ -1,38 +1,26 @@
-// The coding agents card's writes (ui/src/state.ts) over an in-memory console client: an add and a
-// Revoke each call connect's own function with exactly what was asked and say what they did, out
-// loud and under the form; a refusal is said in the page's own words with which agent it was for;
-// Revoke of an agent already gone says so; Revoke asks once and acts only on yes; an empty name
-// adds nothing; and each row says when the agent was added.
+// The coding agents page's words and its one write (ui/src/state.ts) over an in-memory console
+// client: a Revoke calls connect's own function with exactly what was asked and says what it did,
+// out loud and on the page; Revoke of an agent already gone says so; Revoke asks once and acts only
+// on yes; why no key can be made; and each row says when the agent was added.
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
 import * as Effect from "effect/Effect";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
-import { ServiceUnavailable } from "../src/contracts.ts";
-import { unavailable } from "../src/failures.ts";
-import { say } from "../src/said.ts";
 import {
   addressLine,
-  agentAdded,
   agentRevoked,
   madeLine,
-  NAME_NEEDED,
-  nameOf,
+  noKeyLine,
   revokeAfterAsking,
   revokeAsk,
 } from "../ui/src/agents.ts";
 import type { AgentRow, RevokeQuestion } from "../ui/src/agents.ts";
-import {
-  agentsNotice,
-  announcement,
-  createMcpClient,
-  revokeMcpClient,
-} from "../ui/src/state.ts";
+import { agentsNotice, revokeMcpClient } from "../ui/src/state.ts";
 
 /** Waits until a write the page set has landed or failed. */
 const settled = async (
@@ -45,24 +33,6 @@ const settled = async (
     )
   );
 
-test("adding an agent calls connect with its name and says it was added, out loud and under the form", async () => {
-  const console = fakeConsole(() => ({ id: "laptop", label: "Laptop" }));
-  const registry = console.registry();
-  registry.set(createMcpClient, { label: "Laptop" });
-  await settled(registry, createMcpClient);
-  assert.deepEqual(console.calls, [
-    {
-      functionId: "connect::mcp-clients::create",
-      payload: { label: "Laptop" },
-    },
-  ]);
-  assert.deepEqual(registry.get(agentsNotice), {
-    failed: false,
-    text: agentAdded("Laptop"),
-  });
-  assert.equal(registry.get(announcement)?.text, agentAdded("Laptop"));
-});
-
 test("only a separate verification could mark the address as checked", () => {
   const address = { url: "https://example.org/mcp", auth: "bearer" } as const;
   assert.match(
@@ -72,31 +42,20 @@ test("only a separate verification could mark the address as checked", () => {
   assert.match(addressLine({ ...address, state: "verified" }), /verified/u);
 });
 
-test("an offline console cannot queue a key for later creation", async () => {
-  const client = fakeConsole(() => ({}), { state: "disconnected" });
-  const registry = client.registry();
-  registry.set(createMcpClient, { label: "Laptop" });
-  await settled(registry, createMcpClient);
-  assert.deepEqual(client.calls, []);
-  assert.equal(registry.get(agentsNotice)?.failed, true);
-  assert.match(registry.get(agentsNotice)?.text ?? "", /not connected/u);
-});
-
-test("an add the server refuses is said in the page's own words, naming the agent, and is not announced as done", async () => {
-  const refusal = Schema.encodeSync(ServiceUnavailable)(
-    unavailable("mcp-clients", say("mcp-clients.store-refused"))
+test("the page says why no key can be made, and nothing when one can", () => {
+  assert.match(noKeyLine() ?? "", /until iii is updated/u);
+  assert.match(
+    noKeyLine({ state: "unavailable", why: "no_tailnet" }) ?? "",
+    /no tailnet address/u
   );
-  const console = fakeConsole(() => {
-    throw typedFailure("connect::mcp-clients::create", refusal);
-  });
-  const registry = console.registry();
-  registry.set(createMcpClient, { label: "Laptop" });
-  await settled(registry, createMcpClient);
-  assert.deepEqual(registry.get(agentsNotice), {
-    failed: true,
-    text: "Couldn't add Laptop. The agent's key couldn't be kept on this server, so nothing was made. Try again.",
-  });
-  assert.equal(registry.get(announcement), null);
+  assert.match(
+    noKeyLine({ state: "unavailable", why: "no_login" }) ?? "",
+    /names nobody/u
+  );
+  assert.equal(
+    noKeyLine({ state: "open", url: "https://connect.example.org/" }),
+    null
+  );
 });
 
 test("Revoke calls connect with the agent's id alone and says the agent stops; one already gone is said as such", async () => {
@@ -175,13 +134,6 @@ test("Revoke asks once, by the agent's name, and revokes by its id only on yes",
     agentRevoked("Laptop", false),
     "Laptop's key was already revoked."
   );
-});
-
-test("Add an agent takes the name trimmed, and with nothing typed says a name is needed", () => {
-  assert.equal(nameOf("  Laptop "), "Laptop");
-  assert.equal(nameOf(""), null);
-  assert.equal(nameOf("   "), null);
-  assert.equal(NAME_NEEDED, "Give this key a label first, such as laptop.");
 });
 
 test("a row says when its agent was added, with the year only when it is not this one, and nothing without a date", () => {
