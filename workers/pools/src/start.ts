@@ -6,6 +6,7 @@ import type { IIIWorker } from "iii-effect";
 import { requirePeerSupport, verifyPeer } from "unix-peer";
 
 import { peerOptions } from "./peer.ts";
+import { socketStatus } from "./socket-status.ts";
 import { statusLive } from "./status.ts";
 import { readLaunch } from "./supervision.ts";
 import { poolsWorker } from "./worker.ts";
@@ -52,23 +53,27 @@ export const startPools = (
     reportRefusal?.(72);
     throw error;
   }
-  const door = socketDoor(
-    options.path,
-    bindPeer(options, peer.verify),
-    reportRefusal
-  );
-  if (env.POOL_SUPERVISION_FILE === undefined) {
-    return build(door);
-  }
-  let launch: ReturnType<typeof readLaunch>;
+  let launch: ReturnType<typeof readLaunch> | undefined;
   try {
-    launch = readLaunch(env.POOL_SUPERVISION_FILE);
+    if (env.POOL_SUPERVISION_FILE !== undefined) {
+      launch = readLaunch(env.POOL_SUPERVISION_FILE);
+    }
   } catch (error) {
     reportRefusal?.(71);
     throw error;
   }
+  const door = socketDoor(
+    options.path,
+    bindPeer(options, peer.verify),
+    reportRefusal,
+    socketStatus(launch)
+  );
+  if (!launch) {
+    return build(door);
+  }
+  const { previous } = launch;
   return build({
     ...door,
-    read: (settings) => ({ ...door.read(settings), previous: launch.previous }),
+    read: (settings) => ({ ...door.read(settings), previous }),
   });
 };

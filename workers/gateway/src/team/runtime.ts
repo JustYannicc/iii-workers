@@ -88,7 +88,8 @@ export const closedControl: DoorOptions["access"] = async (req, res) => {
 };
 
 export type Opener = (
-  options: DoorOptions
+  options: DoorOptions,
+  writer?: { readonly generation: number; readonly status: StatusHolder }
 ) => Effect.Effect<
   Effect.Effect<never, TeamUnavailable>,
   TeamUnavailable,
@@ -307,7 +308,7 @@ export const runTeam = (
     const wait = runtime.waitForConfirmation;
     const next = runtime.waitForNextConfirmation;
     status.fieldRefusals = fieldRefusals();
-    const failed = yield* open({
+    const options: DoorOptions = {
       onFieldRefusal: status.fieldRefusals.record,
       access: control.access,
       console: control.console,
@@ -334,6 +335,10 @@ export const runTeam = (
       }),
       health: async (probe) => probe === "/livez" || (await canServe()),
       totalMs: config.totalMs,
+    };
+    const failed = yield* open(options, {
+      generation: token.generation,
+      status,
     });
     // This runs outside the iii invocation, with the private client and
     // tracing disabled. The caller gets only the fixed status reason.

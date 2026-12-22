@@ -68,6 +68,12 @@ The machine supplies these values before the worker starts.
 - Set `LEDGER_ZONE` on both Pools and Ledger to the same IANA name as Watch’s `policy.zone`.
 - Keep trace payloads disabled.
 
+## Private socket status
+
+The configured Gateway peer can read `GET /internal/managed/status HTTP/1.1` on a fresh verified Unix connection. Send only `Host: localhost` and `Connection: close`, with no body or query. The socket's `GET /readyz` remains a code-only check.
+
+An HTTP 200 carries the validated supervision run sequence and launch ordinal, the acquired lease generation and a fresh `pools::status` observation. A negative observation includes a reason. An incomplete identity gives an empty 503. No listener is a third possible outcome, including before lease recovery and after teardown. Treat either failure as unready. A positive observation can arrive after the reader's deadline, so discard late replies and poll again on a fresh connection. Pools still decides admission for each request.
+
 ## Offline restore
 
 Use the [managed restore commands](https://github.com/JustYannicc/iii-workers/blob/main/packages/pool-restore/README.md#managed-restore-commands) from the repository checkout. Capture on the fenced source and check the isolated copy before starting any worker. Keep the recovery login and signing keys off runtime hosts. Hourly evidence cannot replace a restore cutoff.

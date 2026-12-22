@@ -1,4 +1,5 @@
 import { lstatSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:net";
 import type { Socket } from "node:net";
 import pathsNode from "node:path";
@@ -15,6 +16,12 @@ import { teamDoor } from "./transport.ts";
 // Decides whether a connected peer may send anything. It runs on a paused
 // socket before any byte is read; false, an error or no answer closes it.
 export type AcceptPeer = (socket: Socket) => Promise<boolean>;
+
+type StatusRoute = (
+  writer: Parameters<Opener>[1],
+  request: IncomingMessage,
+  response: ServerResponse
+) => Promise<void>;
 
 const peerMs = 2000;
 
@@ -48,9 +55,10 @@ const listen =
   (
     path: string,
     accept: AcceptPeer,
-    reportRefusal?: ManagedStartupReporter
+    reportRefusal?: ManagedStartupReporter,
+    status?: StatusRoute
   ): Opener =>
-  (options) =>
+  (options, writer) =>
     Effect.gen(function* openSocket() {
       const free = yield* Effect.try({
         try: () =>
@@ -73,6 +81,11 @@ const listen =
         // Host does not select a destination here. Let admission see a
         // hostless message before Node can answer it on its own.
         requireHostHeader: false,
+        ...(status && {
+          status: async (req, res) => {
+            await status(writer, req, res);
+          },
+        }),
         admit: (req) => {
           if (req.httpVersion !== "1.1" || used.has(req.socket)) {
             return false;
@@ -156,10 +169,11 @@ const listen =
 export const socketDoor = (
   path: string,
   accept: AcceptPeer,
-  reportRefusal?: ManagedStartupReporter
+  reportRefusal?: ManagedStartupReporter,
+  status?: StatusRoute
 ) => ({
   read: (env: NodeJS.ProcessEnv) =>
     managedConfig({ ...env, POOLS_SOCKET: path }, reportRefusal),
-  open: listen(path, accept, reportRefusal),
+  open: listen(path, accept, reportRefusal, status),
   ...(reportRefusal !== undefined && { reportRefusal }),
 });
