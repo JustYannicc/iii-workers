@@ -1,8 +1,11 @@
 """Exercise the private host status reader from an installed release."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import stat
 import subprocess
+from threading import Event
 import time
 
 OPERATOR = Path("/var/lib/managed-pool/operator")
@@ -100,6 +103,45 @@ class HostObserver:
         if not (allow_terminal_history and value["status"] == "terminal_history"):
             require(age <= MAX_AGE_MS, "Host observer heartbeat is stale")
         return value
+
+    @contextmanager
+    def continuous(self, code):
+        """Sample the installed checker across the fault, teardown and successor."""
+        first = self._read()
+        assert first["lifecycle"] == "active" and first["status"] == "fresh_snapshot"
+        done = Event()
+
+        def poll():
+            last = first
+            age = time.time_ns() // 1_000_000 - first["checkedAt"]
+            gap = 0
+            count = 1
+            while True:
+                final = done.wait(5)
+                current = self._read()
+                assert current["lifecycle"] == "active" and current["status"] == "fresh_snapshot"
+                assert current["runSequence"] == first["runSequence"]
+                assert current["sequence"] >= last["sequence"]
+                assert current["checkedAt"] >= last["checkedAt"]
+                gap = max(gap, current["checkedAt"] - last["checkedAt"])
+                age = max(age, time.time_ns() // 1_000_000 - current["checkedAt"])
+                count += 1
+                if gap > MAX_AGE_MS or age > MAX_AGE_MS or final:
+                    print("Host checker across exit", code, "samples", count,
+                          "maximum age ms", age, "maximum observed heartbeat gap ms", gap)
+                    assert gap <= MAX_AGE_MS and age <= MAX_AGE_MS
+                    assert current["launchOrdinal"] == first["launchOrdinal"] + 1
+                    assert current["sequence"] > first["sequence"] and count >= 3
+                    return
+                last = current
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            monitor = pool.submit(poll)
+            try:
+                yield
+            finally:
+                done.set()
+            monitor.result()
 
     def active(self, generation, previous_run_sequence, containers):
         deadline = time.monotonic() + 15
