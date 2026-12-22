@@ -129,9 +129,15 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
   return suiteLook(suite) === KEY_UNCHECKED ? null : KEY_UNCHECKED;
 };
 
-/** An account that works and whose credential is in use: not one whose copy waits on another key. */
+/**
+ * An account that works and whose credential is in use: not one whose copy waits on another key,
+ * or is not confirmed to hold it.
+ */
 const inUse = (row: AccountRow): boolean =>
-  !row.needsPerson && row.reviewUnknown !== true && !waitsOnPage(row);
+  !row.needsPerson &&
+  row.reviewUnknown !== true &&
+  row.deliveryPending !== true &&
+  !waitsOnPage(row);
 
 /**
  * Whether an account of the suite works now, as connect can vouch for it: a key nobody has checked

@@ -25,8 +25,10 @@ import {
 import { nextStep, rowOffers } from "../ui/src/next-step.ts";
 import { serviceRows } from "../ui/src/service-list.ts";
 import { linkKeyHere, pastedOnce, shown, snapshot } from "../ui/src/state.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import type { AccountRow, DeclaredRow, SuiteRow } from "../ui/src/suites.ts";
 import { countsOf, servicesLine, tabsOf } from "../ui/src/tally.ts";
+import { keyAccount, service } from "./service-answers.ts";
 
 const ACCOUNT: AccountRow = {
   account: "example-com",
@@ -457,4 +459,57 @@ test("an account's row offers nothing connect would refuse: Already kept and hel
       true
     );
   }
+});
+
+test("a sole account whose copy is not confirmed never reads as connected on its service", () => {
+  const pending = row(KEY, [{ ...ACCOUNT, deliveryPending: true }]);
+  assert.deepEqual(suiteLook(pending), {
+    label: "Not in use yet",
+    status: "error",
+  });
+});
+
+test("a pending switch says what the person has to do when no check can finish it", () => {
+  const declared = {
+    kind: "key",
+    one_copy: true,
+    owner: "running",
+    readers: "owner",
+  } as const;
+  const mail = { ...service("mail", "Mail", "sign_in"), suite: "acme" };
+  const files = { ...service("files", "Files", "sign_in"), suite: "acme" };
+  const account = {
+    ...keyAccount("acme", "home"),
+    delivery_pending: true as const,
+    services: ["mail"],
+  };
+  // The only copy is of a service the account has not turned on.
+  const [off] = suitesOf([mail, { ...files, declared }], [account]);
+  assert.equal(off?.accounts[0]?.switchNeeds, "Files");
+  const [on] = suitesOf(
+    [mail, { ...files, declared }],
+    [{ ...account, services: ["files", "mail"] }]
+  );
+  assert.equal(on?.accounts[0]?.switchNeeds, undefined);
+  assert.match(
+    declaredAccountLine(row(KEPT), {
+      ...ACCOUNT,
+      deliveryPending: true,
+      switchNeeds: "Files",
+    }) ?? "",
+    /^Turn on Files for this account to finish the switch\./u
+  );
+  // A later service of the sign-in waits for the person's Allow.
+  const url = "https://connect.example.com/connect/deliver?service=mail";
+  const [review] = suitesOf(
+    [
+      { ...files, declared },
+      {
+        ...mail,
+        declared: { ...declared, review_accounts: [{ account: "home", url }] },
+      },
+    ],
+    [{ ...account, services: ["files", "mail"] }]
+  );
+  assert.deepEqual(review?.accounts[0]?.review, { url });
 });

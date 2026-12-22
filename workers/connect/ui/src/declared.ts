@@ -95,7 +95,10 @@ export const declaredLook = (
   }
   if (
     working.length === 0 &&
-    suite.accounts.some((row) => waitsOnPage(row) && !row.needsPerson)
+    suite.accounts.some(
+      (row) =>
+        (waitsOnPage(row) || row.deliveryPending === true) && !row.needsPerson
+    )
   ) {
     return NOT_IN_USE;
   }
@@ -193,7 +196,10 @@ export const declaredAccountLine = (
       : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
   }
   if (row.deliveryPending === true && row.needsPerson) {
-    return "Your new default is saved. Reconnect this account to finish the switch.";
+    return "Reconnect this account to use it. Until then, an earlier sign-in may still be in use.";
+  }
+  if (row.deliveryPending === true && row.switchNeeds !== undefined) {
+    return `Turn on ${row.switchNeeds} for this account to finish the switch. A previous account may still be in use.`;
   }
   return row.deliveryPending === true
     ? "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check."

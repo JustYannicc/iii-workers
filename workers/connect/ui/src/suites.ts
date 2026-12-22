@@ -103,6 +103,8 @@ export interface AccountRow {
   readonly isDefault: boolean;
   readonly delivers?: true;
   readonly deliveryPending?: true;
+  /** The services a pending switch waits for the person to turn on: the only ones with a copy. */
+  readonly switchNeeds?: string;
   readonly needsPerson: boolean;
   readonly siteBlocked?: boolean;
   /** Every service this account has on is waiting to allow sign-in. */
@@ -439,6 +441,16 @@ const accountRow = (
   }
   if (account.delivery_pending === true) {
     row.deliveryPending = true;
+    // While one of them is on, the next check finishes the switch by itself.
+    const copied = members.filter(
+      (member) => member.declared?.one_copy === true
+    );
+    if (
+      copied.length > 0 &&
+      copied.every((member) => !account.services.includes(member.id))
+    ) {
+      row.switchNeeds = copied.map((member) => member.name).join(" or ");
+    }
   }
   return row;
 };
@@ -639,14 +651,26 @@ export const signInsOf = (
       }
       if (first.declared !== undefined) {
         row.declared = declaredRowOf(first.declared);
-        const waiting = new Set(first.declared.kept_elsewhere_accounts);
-        const again = new Set(first.declared.sign_in_again_accounts);
-        const unchecked = new Set(first.declared.review_unknown_accounts);
+        // Any service of the sign-in may be the one that waits for the person.
+        const declared = own.flatMap((member) => member.declared ?? []);
+        const named = (
+          list:
+            | "kept_elsewhere_accounts"
+            | "review_unknown_accounts"
+            | "sign_in_again_accounts"
+        ) => new Set(declared.flatMap((each) => each[list] ?? []));
+        const waiting = named("kept_elsewhere_accounts");
+        const again = named("sign_in_again_accounts");
+        const unchecked = named("review_unknown_accounts");
         const review = new Map(
-          (first.declared.review_accounts ?? []).map(({ account, url }) => [
-            account,
-            url === undefined ? {} : { url },
-          ])
+          declared
+            .flatMap((each) => each.review_accounts ?? [])
+            // The first service's own comes last, so it is the one shown.
+            .toReversed()
+            .map(({ account, url }) => [
+              account,
+              url === undefined ? {} : { url },
+            ])
         );
         row.accounts = row.accounts.map((account) => {
           if (again.has(account.account)) {

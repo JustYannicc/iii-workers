@@ -12,7 +12,14 @@
 import type { Redacted } from "effect";
 import { Effect, Option } from "effect";
 
-import { accountFor, accountsOf, services, suiteOf } from "./accounts.ts";
+import {
+  accountFor,
+  accountsOf,
+  services,
+  settleDefault,
+  storedAccount,
+  suiteOf,
+} from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { defaultCopies } from "./declared-active.ts";
@@ -100,33 +107,32 @@ const putReviewed = Effect.fn("connect.declared.putReviewed")(
   function* putReviewed(
     service: Service,
     handover: Handover,
-    record: AccountRecord,
+    current: AccountRecord,
     review: Reviewed,
-    token: Redacted.Redacted
+    token: Redacted.Redacted,
+    /** Whether the person is allowing it now; else its copy must still carry the review. */
+    allowing: boolean
   ) {
-    const current = yield* stillFor(service, handover, record);
+    const copy = Option.getOrUndefined(
+      yield* copies.get(
+        deliveryKey(service.id, current.account, perAccountCopy(handover))
+      )
+    );
+    const reviewed =
+      copy !== undefined && sameReview(copy, current.account, review);
     if (
-      current?.account_id !== review.account_id ||
+      (!allowing && !reviewed) ||
+      current.account_id !== review.account_id ||
       current.identity.id !== review.identity ||
       current.status !== "connected" ||
-      current.begun_on_page !== true ||
-      grantOf(current) !== grantOf(record)
+      current.begun_on_page !== true
     ) {
       return "changed";
     }
     // Fetching the token can renew it. The answer must still cover the permissions now granted.
     if (!(yield* matchesReview(service, current, review.scopes, token))) {
-      const key = deliveryKey(
-        service.id,
-        record.account,
-        perAccountCopy(handover)
-      );
-      const copy = yield* copies.get(key);
-      if (
-        Option.isSome(copy) &&
-        sameReview(copy.value, record.account, review)
-      ) {
-        yield* takeBack(copy.value);
+      if (reviewed) {
+        yield* takeBack(copy);
       }
       return "changed";
     }
@@ -134,10 +140,53 @@ const putReviewed = Effect.fn("connect.declared.putReviewed")(
   }
 );
 
+/** How often a credential is fetched again because its account was renewed meanwhile. */
+const MAX_FETCHES = 3;
+
 /**
- * Store the review with the copy only after the write succeeds. Recheck the account after
- * obtaining the credential, since renewal can wait while the person changes the default or
- * signs in again. A failed write leaves no permission for a later check to retry on its own.
+ * Fetches an account's credential and writes it with `write` while it is still the one the
+ * account holds. Renewal can wait while the person changes the default or signs in again, and
+ * whoever changed it writes the copy (`superseded`); one renewed meanwhile is fetched again, so an
+ * older token never goes over a newer one.
+ */
+const writeFresh = Effect.fn("connect.declared.writeFresh")(
+  function* writeFresh<A, E, R>(
+    service: Service,
+    handover: Handover,
+    listed: AccountRecord,
+    write: (
+      current: AccountRecord,
+      token: Redacted.Redacted
+    ) => Effect.Effect<A, E, R>
+  ) {
+    for (let fetched = 0; fetched < MAX_FETCHES; fetched += 1) {
+      const record = Option.getOrElse(
+        yield* storedAccount(listed),
+        () => listed
+      );
+      const token = yield* freshToken(service, record);
+      const result = yield* oneChange(
+        Effect.gen(function* writeCurrent() {
+          const current = yield* stillFor(service, handover, listed);
+          if (current === undefined || grantOf(current) !== grantOf(listed)) {
+            return "superseded" as const;
+          }
+          return current.renewed_at === record.renewed_at
+            ? yield* write(current, token)
+            : ("renewed" as const);
+        })
+      );
+      if (result !== "renewed") {
+        return result;
+      }
+    }
+    return "superseded" as const;
+  }
+);
+
+/**
+ * Store the review with the copy only after the write succeeds. A failed write leaves no
+ * permission for a later check to retry on its own.
  */
 export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
   function* writeReviewed(
@@ -146,14 +195,18 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
     record: AccountRecord,
     review: Reviewed
   ) {
-    const token = yield* freshToken(service, record);
-    return yield* oneChange(
-      putReviewed(service, handover, record, review, token)
+    const result = yield* writeFresh(
+      service,
+      handover,
+      record,
+      (current, token) =>
+        putReviewed(service, handover, current, review, token, true)
     );
+    return result === "superseded" ? "changed" : result;
   }
 );
 
-/** Renew only a reviewed copy whose account and reader still match. */
+/** Renew a copy only while what lets its account write it still stands. */
 const updateCopy = Effect.fn("connect.declared.updateCopy")(
   function* updateCopy(
     service: Service,
@@ -162,24 +215,16 @@ const updateCopy = Effect.fn("connect.declared.updateCopy")(
     replace: boolean,
     permission: Permission
   ) {
-    if (permission !== "declared") {
-      return yield* writeReviewed(service, handover, record, permission);
-    }
-    const token = yield* freshToken(service, record);
-    return yield* oneChange(
-      Effect.gen(function* writeCurrent() {
-        // Renewal can wait while the person chooses another default or signs in again: whoever
-        // changed it writes the copy, and this older credential never goes over that one.
-        const current = yield* stillFor(service, handover, record);
-        if (
-          current === undefined ||
-          grantOf(current) !== grantOf(record) ||
-          (yield* permissionFor(service, handover, current)) !== "declared"
-        ) {
-          return "superseded";
-        }
-        return yield* put(service, handover, current, token, replace);
-      })
+    return yield* writeFresh(service, handover, record, (current, token) =>
+      permission === "declared"
+        ? permissionFor(service, handover, current).pipe(
+            Effect.flatMap((now) =>
+              now === "declared"
+                ? put(service, handover, current, token, replace)
+                : Effect.succeed("superseded" as const)
+            )
+          )
+        : putReviewed(service, handover, current, permission, token, false)
     );
   }
 );
@@ -226,11 +271,12 @@ const takeBackMisplaced = Effect.fn("connect.declared.takeBackMisplaced")(
     if (Option.isNone(copy)) {
       return;
     }
-    const elsewhere = !sameName(
-      copy.value.secret,
-      nameFor(handover, record.account)
-    );
-    const readByOthers = copy.value.readers.some(
+    // As the store has it, readers included, when its last write was never read back.
+    const held = yield* settled(copy.value);
+    const elsewhere = !sameName(held.secret, nameFor(handover, record.account));
+    // A write that changed only the readers cannot be told from the one before: either's count.
+    const readers = [...copy.value.readers, ...held.readers];
+    const readByOthers = readers.some(
       (reader) => !handover.readers.includes(reader)
     );
     if (elsewhere || readByOthers) {
@@ -292,30 +338,63 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
 );
 
 /**
+ * Whose credential a fixed-name copy holds beside the suite's default account: its own (`moved`),
+ * possibly its own, since the write was never read back and cannot be read now (`unread`),
+ * another account's (`other`), or nobody's.
+ */
+const holds = Effect.fnUntraced(function* holds(
+  copy: Copy,
+  record: AccountRecord
+) {
+  const { writing } = copy;
+  if (writing === undefined) {
+    return isFor(copy, record) ? ("moved" as const) : ("other" as const);
+  }
+  return yield* settled(copy).pipe(
+    Effect.flatMap((held) =>
+      holdsOurs(held).pipe(
+        Effect.map((ours) => {
+          if (Option.isNone(ours)) {
+            return "none" as const;
+          }
+          return isFor(held, record) ? ("moved" as const) : ("other" as const);
+        })
+      )
+    ),
+    Effect.catchTag("TokenStoreFailed", () =>
+      Effect.succeed(
+        isFor(writing, record) ? ("unread" as const) : ("other" as const)
+      )
+    )
+  );
+});
+
+/**
  * The services of a suite never use two accounts at once: when some of its fixed-name copies hold
- * the default account's credential and others could not be moved to it, those are taken back, and
- * the next check writes them. While none has moved, all keep the account they had.
+ * the default account's credential, or may, those that hold another's are taken back, and the next
+ * check writes them. While none has moved, all keep the account they had.
  */
 const settleSuite = Effect.fn("connect.declared.settleSuite")(
   function* settleSuite(suite: string) {
     let moved = false;
-    const behind: Copy[] = [];
+    const others: Copy[] = [];
     for (const { service, handover } of yield* defaultCopies(suite)) {
       const [record] = yield* accountsFor(service, handover);
       const copy = Option.getOrUndefined(yield* copies.get(service.id));
       if (record === undefined || copy === undefined) {
         continue;
       }
-      if (!isFor(copy, record) || !isFor(copy.writing ?? copy, record)) {
-        behind.push(copy);
-      } else if (copy.writing === undefined) {
+      const held = yield* holds(copy, record);
+      if (held === "other") {
+        others.push(copy);
+      } else if (held !== "none") {
         moved = true;
       }
     }
     if (!moved) {
       return;
     }
-    for (const copy of behind) {
+    for (const copy of others) {
       yield* takeBack(copy).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning(
@@ -461,6 +540,12 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
         )
       );
     }
+    const suites = new Set(
+      (yield* defaultCopies()).map(({ service }) => suiteOf(service))
+    );
+    for (const suite of suites) {
+      yield* settleDefault(suite);
+    }
     const known = yield* services.list;
     for (const { entry, handover, id } of entries) {
       const service = known.find((each) => each.id === id);
@@ -479,9 +564,6 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
         );
       }
     }
-    const suites = new Set(
-      (yield* defaultCopies()).map(({ service }) => suiteOf(service))
-    );
     for (const suite of suites) {
       yield* oneChange(settleSuite(suite));
     }
@@ -562,6 +644,9 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
     // Only an account the copy is for: every account of the suite, or the one it names.
     if (handover === undefined) {
       return "same";
+    }
+    if (!perAccountCopy(handover) && handover.account === undefined) {
+      yield* settleDefault(suiteOf(service));
     }
     // The persisted account includes the generation assigned when the sign-in was committed.
     const current = (yield* accountsFor(service, handover)).find(
