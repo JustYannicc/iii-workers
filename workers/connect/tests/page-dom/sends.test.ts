@@ -17,7 +17,11 @@ import { InputForm } from "../../ui/src/give.tsx";
 import type { InputValue } from "../../ui/src/give.tsx";
 import { KeyForm } from "../../ui/src/key-form.tsx";
 import type { KeyInput } from "../../ui/src/key-form.tsx";
-import { PANE_CHECK_MS, PaneContext } from "../../ui/src/pane-visible.ts";
+import {
+  PANE_CHECK_MS,
+  PaneContext,
+  UNSEEN_PANE_IDLE_MS,
+} from "../../ui/src/pane-visible.ts";
 import { KIT_CONTROLS } from "../../ui/src/sheets.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { InputRow, SuiteRow } from "../../ui/src/suites.ts";
@@ -415,6 +419,31 @@ test("a text typed for an input is blanked when the page's pane is hidden, and a
   assert.equal(field.value, "");
   click();
   assert.match(container.textContent ?? "", /cleared for safety/u);
+});
+
+test("a text typed where the page cannot tell its pane is shown is blanked after seconds, as a key is", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { container } = mount(
+    createElement(
+      PaneContext,
+      { value: { canTell: false, shown: () => true } },
+      createElement(InputForm, {
+        input: textInput,
+        onGive: () => assert.fail("nothing is sent"),
+      })
+    )
+  );
+  const field = masked(container);
+  act(() => {
+    type(field, MARKER);
+  });
+  act(() => {
+    vi.advanceTimersByTime(UNSEEN_PANE_IDLE_MS);
+  });
+  assert.equal(field.value, "");
 });
 
 test("no field, label or button of an input shows where it is kept", () => {

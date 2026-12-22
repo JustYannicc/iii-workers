@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit, Option, Schema } from "effect";
-import { stateGet } from "iii-effect/state";
+import { stateGet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -46,7 +46,7 @@ import {
   remadeAtTokenWrite,
   removedAtTokenWrite,
 } from "./account-races.ts";
-import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
+import { POSTED, connect, inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 /** A key connect kept for the service, as the page's key form keeps one, then linked. */
@@ -373,6 +373,59 @@ test("a refused key asks a person once, and a new key in its place connects it a
     world.events.map((event) => event.status),
     ["connected", "needs_sign_in", "connected"]
   );
+});
+
+/** What another writer does between two of connect's own steps. */
+interface Between {
+  give: (() => void) | undefined;
+}
+
+test("an input given while a waiting account's key is tried again stays given", async () => {
+  provider.keys.set("k-4", ADA);
+  const between: Between = { give: undefined };
+  const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+    Effect.suspend(() => {
+      const { give } = between;
+      if (
+        give !== undefined &&
+        functionId === stateSwap.id &&
+        inScope("connect.accounts")(payload)
+      ) {
+        between.give = undefined;
+        give();
+      }
+      return proceed;
+    })
+  );
+  world.secrets.set("NOTES_KEY", "k-4");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* tried() {
+      yield* register(notes);
+      yield* linkKept({
+        account: "main",
+        secret: "secret://NOTES_KEY",
+        service: "notes",
+      });
+      world.changeAccount("notes", "main", (stored) => ({
+        ...stored,
+        status: "needs_sign_in",
+      }));
+      between.give = () => {
+        world.changeAccount("notes", "main", (stored) => ({
+          ...stored,
+          inputs: ["notes:password"],
+        }));
+      };
+      yield* recoverKeys("NOTES_KEY");
+      return yield* findAccount("notes", "main");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(between.give, undefined, "it was given in between");
+  assert.equal(exit.value.status, "connected");
+  assert.deepEqual(exit.value.inputs, ["notes:password"]);
 });
 
 // A Google service as a service worker would describe it.

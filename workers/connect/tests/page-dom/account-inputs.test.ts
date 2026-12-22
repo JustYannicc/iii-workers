@@ -132,6 +132,7 @@ test("a connected account shows no input and no warning; its menu lists them, ea
     /Only for signed mail\. It's used once, then forgotten\./u
   );
   assert.match(said, /Its password/u);
+  assert.match(said, /Everything else works without it\./u);
   assert.doesNotMatch(sheet.innerHTML, /INPUT__|secret:\/\/|Not given/u);
 });
 
@@ -194,12 +195,15 @@ test("a sheet a key account's menu opened stays when the account starts needing 
 
 test("an input the service cannot work without is asked for at once, until it is given", async () => {
   const needed = mail([{ ...password, needed: "always" }]);
-  const { change, text } = await page(needed, ada);
+  const { change, choose, text } = await page(needed, ada);
   assert.match(text(), /Notes can't work without this\./u);
   assert.match(text(), /Needs attention/u);
   assert.doesNotMatch(text(), /Not now/u);
   await change({ ...ada, inputs: ["notes:password"] });
   assert.doesNotMatch(text(), /can't work without this/u);
+  await choose("Extra files and passwords…");
+  assert.match(dialog()?.textContent ?? "", /Each is only for what it says\./u);
+  assert.doesNotMatch(dialog()?.textContent ?? "", /works without it/u);
 });
 
 test("a key's account that works offers Replace key in its menu alone, and an account without inputs no entry for them", async () => {
