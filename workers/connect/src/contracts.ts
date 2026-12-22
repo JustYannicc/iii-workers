@@ -1330,6 +1330,47 @@ const AccountRef = Schema.Struct({
   service: ServiceId,
 });
 
+/** An account by the id connect made for it, in place of its name: a name can come to mean another. */
+const AccountById = Schema.Struct({
+  account_id: Schema.String.check(
+    Schema.isPattern(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u)
+  ).annotate({
+    description:
+      "The account's own id, as connect::accounts::get answers it: a UUID in lower case.",
+  }),
+});
+
+/**
+ * One account and the one host its request may reach, for a caller that has already decided on both.
+ * A service worker passes it on as `account` in the kit's calls.
+ */
+export const ExactAccount = Schema.Struct({
+  ...AccountById.fields,
+  follow_redirects: Schema.Literal(false).annotate({
+    description: "Always false: a redirect is a refusal, never followed.",
+  }),
+  host: Schema.String.check(
+    Schema.isMaxLength(260),
+    Schema.isPattern(
+      /^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)*(?::(?!443$)[1-9]\d{0,4})?$/u
+    )
+  ).annotate({
+    description:
+      "The host the request goes to, such as gitlab.example.com, in lower case, with :port only when it is not the scheme's own.",
+  }),
+});
+export type ExactAccount = typeof ExactAccount.Type;
+
+/**
+ * A request for an exact account that was not sent, or whose answer was a redirect. One failure
+ * with nothing in it, whatever the reason: no such account, another host, a sign-in that is not
+ * provably the account's, one that needs a person.
+ */
+export class ExactAccountRefused extends Schema.TaggedError<ExactAccountRefused>()(
+  "ExactAccountRefused",
+  {}
+) {}
+
 export const listSiteIcons = defineFunction({
   callers: "app",
   description:
@@ -3128,6 +3169,20 @@ export const getAccount = defineFunction({
   readOnly: true,
 });
 
+/**
+ * `connect::accounts::get-by-id`: `connect::accounts::get` for a caller that must not depend on what
+ * an account is called now.
+ */
+export const getAccountById = defineFunction({
+  description:
+    "Returns the account with this id, whatever it is called now. An id no account has is ExactAccountRefused, never the default account.",
+  error: Schema.Union([UnknownService, ExactAccountRefused]),
+  id: "connect::accounts::get-by-id",
+  input: Schema.Struct({ ...AccountById.fields, service: ServiceId }),
+  output: AccountWithId,
+  readOnly: true,
+});
+
 export const importAccount = defineFunction({
   description:
     "Brings in an account signed in elsewhere, in another product, so the person does not sign in again: the refresh token is named by reference (secret://NAME), put there by whoever exported it, and must belong to a client listed for this service and site by connect::clients::list. Connect renews it once, asks the service who it is, keeps the account as if it had been signed in here, and removes the imported copy. For operators; not for agents.",
@@ -3905,6 +3960,52 @@ export const request = defineFunction({
     ),
     status: Schema.Int,
   }),
+});
+
+/**
+ * `connect::request-exact`: a read through `connect::request` for a caller that has already decided
+ * which account and which host it may use. A function of its own, so a connect from before it
+ * answers nothing, where an unknown field would be dropped and the default account used.
+ */
+export const requestExact = defineFunction({
+  description:
+    "One GET as one exact account, named by its id, to one exact host, following no redirect: sent so, or refused (ExactAccountRefused) before anything goes out. The kit calls it for a worker that passes an ExactAccount. Not for agents.",
+  error: Schema.Union([
+    UnknownService,
+    ServiceUnavailable,
+    RequestRefused,
+    AnswerTooLarge,
+    NotOwner,
+    ExactAccountRefused,
+  ]),
+  id: "connect::request-exact",
+  // Each field but the account as connect::request takes it.
+  input: Schema.Struct({
+    accept: Schema.optionalKey(Schema.String),
+    account: ExactAccount,
+    answer: Schema.optionalKey(Schema.Literals(["json", "base64"])),
+    headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    params: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.String).annotate({
+        description:
+          "The values of path's placeholders. Connect records the template and never these.",
+      })
+    ),
+    path: Schema.String.annotate({
+      description:
+        "A path under the service's base_url; with params, a template of one. Without params it is not recorded.",
+    }),
+    query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    service: ServiceId,
+  }),
+  // Neither the account's name nor its labels: the caller named it by its id.
+  output: Schema.Struct({
+    body: Schema.Unknown,
+    content_type: Schema.NullOr(Schema.String),
+    headers: Schema.Record(Schema.String, Schema.String),
+    status: Schema.Int,
+  }),
+  readOnly: true,
 });
 
 /**

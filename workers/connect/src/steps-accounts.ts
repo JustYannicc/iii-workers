@@ -9,6 +9,7 @@ import {
   chosenDefault,
   defaultFrom,
   findAccount,
+  findAccountById,
   findService,
   findSuite,
   keyOf,
@@ -18,7 +19,8 @@ import {
   services,
   suiteOf,
 } from "./accounts.ts";
-import { AccountLabel } from "./contracts.ts";
+import type { AccountRecord } from "./accounts.ts";
+import { AccountLabel, ExactAccountRefused } from "./contracts.ts";
 import type { Account, StepAccountRow } from "./contracts.ts";
 import { numberedName } from "./display-name.ts";
 import { stepAccountNotFound } from "./failures.ts";
@@ -118,13 +120,11 @@ export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
   return [...rows.values()].toSorted(accountOrder);
 });
 
-/** Only a get of a regular account carries its stable id. */
-const getRegular = Effect.fnUntraced(function* regular(
-  suite: string,
-  account: string | undefined,
+/** An ordinary account as `connect::accounts::get` answers it: only this carries its stable id. */
+const readable = Effect.fnUntraced(function* readable(
+  record: AccountRecord,
   service: string
 ) {
-  const record = yield* findAccount(suite, account, service);
   const shown = yield* publicAccount(record);
   return record.account_id === undefined
     ? shown
@@ -133,6 +133,26 @@ const getRegular = Effect.fnUntraced(function* regular(
         account_id: record.account_id,
         ...(yield* websitesOf(service, record)),
       };
+});
+
+const getRegular = Effect.fnUntraced(function* regular(
+  suite: string,
+  account: string | undefined,
+  service: string
+) {
+  return yield* readable(yield* findAccount(suite, account, service), service);
+});
+
+/** The account with this id, for a caller that names none. Worker-driven accounts have no id. */
+export const accountByIdForRead = Effect.fnUntraced(function* gettingById(
+  id: string,
+  accountId: string
+) {
+  const { service, suite } = yield* findSuite(id);
+  const record = yield* findAccountById(suite, accountId);
+  return Option.isNone(record)
+    ? yield* new ExactAccountRefused()
+    : yield* readable(record.value, service.id);
 });
 
 export const accountForRead = Effect.fnUntraced(function* getting(input: {

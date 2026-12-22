@@ -54,6 +54,9 @@ rules:
   # Answers that hold key material (a download's voucher), for the service's own worker and its
   # SDK: no observer sees them, and never an agent.
   - "!connect::request-secret"
+  # A read as one exact account, which another worker chose and checked. An agent uses the service
+  # worker's own functions, as with connect::request.
+  - "!connect::request-exact"
   # The pages a browser opens through iii's http worker. Called as a function, the caller sets
   # every header itself, so a page also refuses any caller but the http worker.
   - "!connect::pages::*"

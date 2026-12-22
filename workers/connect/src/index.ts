@@ -51,6 +51,7 @@ import {
   engineClientsListLive,
   engineClientsRevokeLive,
 } from "./engine-clients.ts";
+import { getAccountByIdLive, requestExactLive } from "./exact-account.ts";
 import {
   accountChangedLive,
   signInEndedLive,
@@ -281,7 +282,9 @@ const functions = serve(
   accountChangedLive,
   signInEndedLive,
   requestLive,
+  requestExactLive,
   requestSecretLive,
+  getAccountByIdLive,
   startPageLive,
   callbackPageLive,
   linkPageLive,

@@ -52,7 +52,6 @@ import {
   signIn,
 } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
-import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { Credentials } from "./credentials.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { reconcileReviews, syncDeclared } from "./declared-copies.ts";
@@ -68,13 +67,13 @@ import {
 } from "./failures.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { whyNotMedia } from "./media.ts";
-import { ownerOnly, ownerOnlyWhenReadByOwner } from "./owner-only.ts";
+import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
 import { ownPlace } from "./place.ts";
 import { sweepRefusals } from "./refused-registrations.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
-import type { Said } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
+import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
@@ -484,56 +483,6 @@ const routed = (
     );
   });
 };
-
-/** Why a request cannot go to this service the way it asks to, before any account is read. */
-const whyNotSent = (
-  carried: Service,
-  input: typeof request.input.Type
-): Said | undefined => {
-  const service = nameOf(carried);
-  if (carried.auth.type === "mcp" || carried.auth.type === "mcp_client") {
-    return say("functions.mcp", { service });
-  }
-  if (carried.auth.type === "web_session") {
-    return say("functions.web", { service });
-  }
-  if (input.sign !== undefined && carried.auth.type !== "aws_identity_center") {
-    return say("functions.no-role", { service });
-  }
-  if (input.target !== undefined && input.sign !== undefined) {
-    return say("functions.target-or-role");
-  }
-  if (input.target !== undefined && carried.api.discovered === undefined) {
-    return say("functions.no-targets", { service });
-  }
-  if (input.site !== undefined && !isAmazon(carried)) {
-    return say("functions.no-site", { service });
-  }
-  return undefined;
-};
-
-/** Decide who can make the request before looking up an account. */
-const serviceForRequest = Effect.fnUntraced(function* serviceForRequest(
-  id: string,
-  secret: boolean
-) {
-  const known = yield* services.get(id);
-  // A service declared to be used only through the copy the person allows is sent for by no
-  // caller at all, before any account is read.
-  if (Option.isSome(known) && (yield* usedOnlyThroughCopy(known.value))) {
-    const log = yield* EvlogLogger;
-    log.set({ connect: { refused: "copy_only" } });
-    return yield* copyOnlyRefusal(known.value);
-  }
-  if (secret) {
-    yield* ownerOnly(id);
-  }
-  const carried = Option.isSome(known) ? known.value : yield* findService(id);
-  if (!secret) {
-    yield* ownerOnlyWhenReadByOwner(carried);
-  }
-  return carried;
-});
 
 /**
  * connect::request and connect::request-secret, one body: `secret` is the door it serves, and a

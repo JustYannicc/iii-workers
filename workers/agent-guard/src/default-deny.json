@@ -244,6 +244,10 @@
     "why": "An account's token or key, to the worker a person allowed it to: never through an agent."
   },
   {
+    "glob": "connect::request-exact",
+    "why": "Read anything as any connected account named by its id, for a service worker that has checked its own caller: never through an agent."
+  },
+  {
     "glob": "connect::request-secret",
     "why": "Answers that hold key material, such as an Audible download's voucher, for the service's own worker and its SDK: no observer sees them, and never an agent."
   },
