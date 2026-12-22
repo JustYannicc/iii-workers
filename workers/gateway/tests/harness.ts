@@ -53,6 +53,7 @@ import {
   HistoryIdSecretName,
   HistoryPricesUrl,
 } from "../src/environment.ts";
+import { present } from "../src/fields.ts";
 import {
   accountsListLive,
   modelsListLive,
@@ -206,8 +207,7 @@ export const harness = (
   const config = {
     ...historyDefaults,
     ...capacityDefaults,
-    weeklyReservePercent:
-      options.weeklyReservePercent ?? capacityDefaults.weeklyReservePercent,
+    ...present({ weeklyReservePercent: options.weeklyReservePercent }),
     caps: [],
     timeZone: "UTC",
     ...options.history,
