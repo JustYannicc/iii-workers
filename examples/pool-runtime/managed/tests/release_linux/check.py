@@ -352,10 +352,12 @@ def main():
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"):
         sys.exit("Requires a disposable GitHub-hosted Linux ARM64 runner")
     os.umask(0o077)
-    modes = ("--build", "--build-with-grace", "--build-with-restarts")
+    modes = ("--build", "--build-with-grace", "--build-with-restarts", "--build-with-gateway")
     if len(sys.argv) == 4 and sys.argv[1] in modes and os.geteuid() != 0:
         started = time.monotonic()
         host_mode = "--host-restarts" if sys.argv[1] == "--build-with-restarts" else "--host"
+        if sys.argv[1] == "--build-with-gateway":
+            host_mode = "--host-gateway"
         pins = build.revisions(*sys.argv[2:])
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder).resolve()
@@ -383,12 +385,15 @@ def main():
             assert json.loads((Path(isolated) / "control.json").read_bytes())["state"] == "blocked"
             assert control.read_bytes() == original
             print("Both independent hosts remain blocked")
-    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] in ("--host", "--host-restarts"))
+    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] in ("--host", "--host-restarts", "--host-gateway"))
                                 or (len(sys.argv) == 4 and sys.argv[1] == "--grace")):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
             assert run("stat", "-f", "-c", "%T", tmp) == "tmpfs"
             if sys.argv[1] == "--grace":
                 exercise_grace(Path(sys.argv[2]), Path(root), Path(tmp))
+            elif sys.argv[1] == "--host-gateway":
+                import gateway
+                gateway.exercise(Path(sys.argv[2]), Path(root), Path(tmp), install, node_trust, supervise, wait_ready)
             else:
                 exercise(Path(sys.argv[2]), Path(root), Path(tmp), with_restarts=sys.argv[1] == "--host-restarts")
     else:
