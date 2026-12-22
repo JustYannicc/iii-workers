@@ -905,10 +905,30 @@ const savedKeyOf = (
   return usable ? { saved_key: true } : { saved_key_unusable: true };
 };
 
+// An icon can come from a developer portal. Only an explicit vendor page
+// identifies the product. Never expand an address with an account's site.
+const productHost = (service: Service) => {
+  if (
+    service.vendor_site === undefined ||
+    service.site !== undefined ||
+    service.api.discovered !== undefined ||
+    service.auth.type === "amazon_device" ||
+    // Only web-sessions knows how many page origins its site serves.
+    service.auth.type === "web_session" ||
+    service.api.base_url.includes("{")
+  ) {
+    return {};
+  }
+  const page = vendorPage(service);
+  return page === undefined
+    ? {}
+    : { vendor_host: page.hostname.replace(/\.+$/u, "") };
+};
+
 /** The worker that registered a service, when connect knows it. */
-const ownedBy = (id: string, owners: ReadonlyMap<string, string>) => {
-  const owner = owners.get(id);
-  return owner === undefined ? {} : { owner };
+const ownedBy = (service: Service, owners: ReadonlyMap<string, string>) => {
+  const owner = owners.get(service.id);
+  return owner === undefined ? {} : { owner, ...productHost(service) };
 };
 
 /** A declared service's row, when it is one. */
@@ -1036,7 +1056,7 @@ export const listServicesLive = implement(listServices, () =>
           // A declared row names no worker: not its owner, nor the one that reads its key.
           ...keyOf(service, named.get(service.id)),
           ...connectingOf(service, owners),
-          ...ownedBy(service.id, named),
+          ...ownedBy(service, named),
           ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
           suite: suiteOf(service),

@@ -63,6 +63,7 @@ test("a service says where its key and fields come from, and the list hands it t
   assert.ok(Exit.isSuccess(exit), String(exit));
   const [shown] = exit.value.services;
   assert.deepEqual(shown?.connecting, keyed.connecting);
+  assert.ok(shown && !("vendor_host" in shown));
 });
 
 test("a source that is no https page, words holding an address, a field not asked for or itself as its row is refused", async () => {
@@ -130,4 +131,46 @@ test("a service is drawn on another's row only when both are one worker's", asyn
     byId.get("keyed-sneak")?.connecting?.not_yet,
     "It waits for the service to offer keys."
   );
+});
+
+test("the service list publishes only an explicit fixed vendor hostname", async () => {
+  const run = world();
+  const page = new URL(
+    "https://store.example.org/products/start?view=home#plans"
+  );
+  page.hostname = "Store.example.org.";
+  const vendor_site = page.href;
+  const exit = await run(
+    Effect.gen(function* listedVendor() {
+      yield* registerServiceLive
+        .handler({ ...keyed, vendor_site })
+        .pipe(asWorker("keyed"));
+      yield* registerServiceLive
+        .handler({
+          ...keyed,
+          id: "tenant",
+          name: "Tenant",
+          vendor_site,
+          api: { base_url: "https://{site}.example.org" },
+          site: { kind: "label", example: "team", name: "Team" },
+        })
+        .pipe(asWorker("tenant"));
+      yield* registerServiceLive
+        .handler({
+          api: { base_url: "https://store.example.org" },
+          auth: { type: "web_session", site: "website" },
+          id: "website",
+          name: "Website",
+          vendor_site,
+        })
+        .pipe(asWorker("website"));
+      return yield* listServicesLive.handler({});
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [fixed, tenant, website] = exit.value.services;
+  assert.equal(fixed?.vendor_host, "store.example.org");
+  assert.ok(tenant && !("vendor_host" in tenant));
+  assert.ok(website && !("vendor_host" in website));
+  assert.ok(!JSON.stringify(exit.value).includes("/products/start"));
 });
