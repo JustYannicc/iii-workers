@@ -639,11 +639,23 @@ const spendableAlternative = (r: RouteReading) =>
   r.windows.every((w) => w.remaining === 0 || w.remaining > w.reserved);
 
 const noQuota = (routes: readonly RouteReading[], at: number, now: number) => {
+  // Occupied streams and cooldowns prevent a new turn, but they do not
+  // erase an observed zero. Reservations alone cannot establish one.
+  if (
+    !routes.some(
+      (r) =>
+        r.connected &&
+        r.billing === "quota" &&
+        r.windows.every(verified) &&
+        emptyQuota(r)
+    )
+  ) {
+    return false;
+  }
   const available = routes.filter(
     (r) => r.connected && r.healthy && r.streams < r.maxStreams
   );
   if (
-    !available.some(emptyQuota) ||
     !available.every(
       (r) =>
         r.billing === "quota" &&
