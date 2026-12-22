@@ -8,6 +8,7 @@ import { test, vi } from "vitest";
 import { setEnabled } from "../../src/accounts-contract.ts";
 import { accountsList, poolMode } from "../../src/contracts.ts";
 import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
+import { pollVisible } from "../../ui/src/pool/visible.ts";
 import { renderModels } from "./models.ts";
 
 test("weekly gauges never reuse an old account list while an update is pending or failed", async () => {
@@ -40,12 +41,99 @@ test("weekly gauges never reuse an old account list while an update is pending o
   assert.ok(meter() === null);
   assert.ok(container.querySelector("#gateway-accounts-heading"));
   await act(async () => {
-    await host.fire(setEnabled.id);
+    await vi.advanceTimersByTimeAsync(60_000);
   });
+  assert.equal(reads, 3);
   assert.ok(meter());
   assert.ok(
     !host.calls.some((call) => call.functionId.startsWith("gateway::team::"))
   );
+});
+
+test("the visible page refreshes the dial once per minute and drops expired speed", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(SAMPLE_NOW);
+  const [account] = sampleList.accounts;
+  assert.ok(account);
+  let reads = 0;
+  const host = fakeConsole((id) => {
+    if (id === poolMode.id) {
+      return { mode: "personal" };
+    }
+    if (id === accountsList.id) {
+      reads += 1;
+      return {
+        ...sampleList,
+        accounts: [account],
+        learningSpeed: reads === 1 ? ["claude"] : [],
+        speeds:
+          reads === 2
+            ? [
+                {
+                  kind: "claude",
+                  window: "session",
+                  multiple: 4,
+                  percent: 8,
+                  expiresAt: SAMPLE_NOW + 110_000,
+                  until: SAMPLE_NOW + 600_000,
+                },
+              ]
+            : [],
+      };
+    }
+    throw new Error("Other reads offline");
+  });
+  const container = await renderModels(host);
+  const weekly = () => container.querySelector("[data-weekly-gauges]");
+  const percent = () => weekly()?.querySelector("meter")?.getAttribute("value");
+  assert.equal(percent(), "51");
+  assert.match(
+    weekly()?.querySelector("[popover]")?.textContent ?? "",
+    /Learning the usual speed/u
+  );
+  assert.doesNotMatch(
+    weekly()?.querySelector(".pool-gauge-status")?.textContent ?? "",
+    /Learning/u
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  assert.equal(reads, 2);
+  assert.equal(percent(), "8");
+  assert.doesNotMatch(weekly()?.textContent ?? "", /Learning the usual speed/u);
+  assert.match(weekly()?.textContent ?? "", /4× faster than usual/u);
+  assert.match(weekly()?.textContent ?? "", /recent active hours/u);
+  assert.match(weekly()?.textContent ?? "", /Window5-hour/u);
+  assert.match(weekly()?.textContent ?? "", /Weekly share left51%/u);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(50_000);
+  });
+  assert.equal(reads, 2);
+  assert.equal(percent(), "51");
+  assert.doesNotMatch(weekly()?.textContent ?? "", /faster/u);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+  assert.equal(reads, 3);
+});
+
+test("a hidden document does not poll for accounts", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const hidden = document.implementation.createHTMLDocument();
+    assert.ok(hidden.hidden);
+    let reads = 0;
+    const stop = pollVisible(hidden, () => {
+      reads += 1;
+    });
+    hidden.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    stop();
+    assert.equal(reads, 0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a settings change moves the weekly reserve and the warning together", async () => {

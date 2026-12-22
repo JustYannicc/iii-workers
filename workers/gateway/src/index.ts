@@ -30,6 +30,7 @@ import {
 } from "./capacity-handlers.ts";
 import { capacityStoreLayer } from "./capacity-store.ts";
 import { destinationsCheckLayer } from "./destinations.ts";
+import { DialReadings } from "./dial-readings.ts";
 import { frontDoorLayer } from "./front-door.ts";
 import {
   accountsListLive,
@@ -140,6 +141,7 @@ if (isMainThread) {
           Layer.provide(HistoryStore.layer),
           Layer.provide(SignInCompletion.layer),
           Layer.provide(balanceStoreLayer),
+          Layer.provide(DialReadings.layer),
           Layer.provide(capacityStoreLayer),
           Layer.provide(conversation.layer),
           Layer.provide(notConfigured),

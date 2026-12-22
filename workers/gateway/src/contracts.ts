@@ -225,6 +225,16 @@ export const status = defineFunction({
   }),
 });
 
+export const PersonalSpeed = Schema.Struct({
+  kind: Schema.String,
+  multiple: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 10 })),
+  window: Schema.Literals(["session", "weekly"]),
+  percent: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+  expiresAt: Schema.Int,
+  until: Schema.Int,
+  emptyAt: Schema.optionalKey(Schema.Int),
+});
+
 export const accountsList = defineFunction({
   description:
     "Lists the accounts of a CLIProxyAPI instance with what the proxy knows of each: vendor, plan, state, cooldowns, the last error, and the vendor's limit figures with their reset times. Reads only.",
@@ -237,6 +247,8 @@ export const accountsList = defineFunction({
     weeklyReservePercent: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 90 }))
     ),
+    speeds: Schema.optionalKey(Schema.Array(PersonalSpeed)),
+    learningSpeed: Schema.optionalKey(Schema.Array(Schema.String)),
     instance: Schema.String,
     observedAt: Instant,
   }),

@@ -22,6 +22,7 @@ const useWeeklyTime = (view: PoolView, now: number) => {
       const reset = accountWindow(account, "weekly", now)?.resetsAt;
       return reset === undefined ? [] : [Date.parse(reset)];
     });
+    resets.push(...(view.speeds ?? []).map((speed) => speed.expiresAt));
     const read = () => {
       const current = Date.now();
       return Math.max(now, ...resets.filter((at) => at <= current));
@@ -74,6 +75,53 @@ const reading = (share: number, reserve: number) => {
     dial: { percent, reserve, tone: above ? "good" : "warn" },
     status: above ? "Above reserve" : "Using the reserve",
   } as const;
+};
+
+type Speed = NonNullable<PoolView["speeds"]>[number];
+
+const speedDetails = (speed: Speed, now: number) => {
+  const details = [
+    {
+      label: "Window",
+      value: speed.window === "session" ? "5-hour" : "Weekly",
+    },
+    { label: "If this keeps up", value: `${Math.round(speed.percent)}% left` },
+    {
+      label: "Pace",
+      value: "Last five minutes compared with recent active hours",
+    },
+    { label: "Projected to", value: formatMoment(speed.until) },
+  ];
+  if (speed.emptyAt !== undefined) {
+    details.push({
+      label: "Time until empty",
+      value: `${Math.max(0, Math.ceil((speed.emptyAt - now) / 60_000))} min`,
+    });
+  }
+  return details;
+};
+
+const currentReading = (
+  view: PoolView,
+  id: string,
+  observed: number,
+  count: number,
+  share: number,
+  warning: string | undefined
+) => {
+  const speed =
+    share > 0 &&
+    count === view.accounts.filter((a) => a.kind === id && a.enabled).length
+      ? view.speeds?.find((s) => s.kind === id && observed < s.expiresAt)
+      : undefined;
+  const { dial, status } = reading(
+    Math.min(share, (speed?.percent ?? 100) / 100),
+    weeklyReservePercent(view)
+  );
+  const summary = speed
+    ? `${speed.multiple}×${speed.multiple === 10 ? "+" : ""} faster than usual`
+    : (warning ?? status);
+  return { speed, dial, summary };
 };
 
 export const WeeklyGauges = ({
@@ -152,10 +200,26 @@ export const WeeklyGauges = ({
           const verdict = rows?.find((row) => row.lab === id)?.verdict;
           const warning =
             verdict?.tone === "warn" && weekly.share > 0 ? verdict : undefined;
-          const { dial, status } = reading(weekly.share, reserve);
+          const { dial, summary, speed } = currentReading(
+            view,
+            id,
+            observed,
+            active.length,
+            weekly.share,
+            warning?.chip
+          );
           const details: GaugeDetail[] = [
             { label: "Reserve", value: `${reserve}%`, change: "gateway" },
           ];
+          if (speed) {
+            details.unshift(...speedDetails(speed, observed), {
+              label: "Weekly share left",
+              value: `${Math.round(weekly.share * 100)}%`,
+            });
+          }
+          if (view.learningSpeed?.includes(id) === true) {
+            details.push({ label: "Pace", value: "Learning the usual speed" });
+          }
           if (warning) {
             details.push({
               label: "Why",
@@ -175,8 +239,8 @@ export const WeeklyGauges = ({
               key={id}
               {...shared}
               dial={{ ...dial, accounts: weekly.of }}
-              status={warning?.chip ?? status}
-              statusTone={warning ? "warn" : dial.tone}
+              status={summary}
+              statusTone={warning && dial.tone === "good" ? "warn" : dial.tone}
               details={details}
             />
           );
