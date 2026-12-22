@@ -8,8 +8,11 @@ from managed import signals
 from managed.restart import Death
 from managed.supervision import NS_PER_MS, TOLERANCE_NS
 
-STATE = "{{.Id}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}} {{.State.Pid}} {{.State.FinishedAt}}"
-EXPECTED = {"engine", "proxy", "pools", "access", "ledger", "watch"}
+STATE = ('{{.Id}} {{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} '
+         '{{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}} {{.State.Pid}} {{.State.FinishedAt}}')
+EXPECTED = frozenset({"engine", "proxy", "pools", "access", "ledger", "watch"})
+RUNNING = rb"running 0 false 0 [1-9][0-9]*"
+PEER_STATES = {"running": RUNNING, "created": rb"created 0 false 0 0", "exited": rb"exited 0 false 0 0"}
 
 
 def finished_ns(raw):
@@ -24,8 +27,18 @@ def finished_ns(raw):
 
 
 def inspect(driver, deadline, *, watch_stopped=False):
-    children = driver.started
-    if set(children) != EXPECTED or len(set(children.values())) != len(EXPECTED):
+    peers = dict.fromkeys(EXPECTED - {"pools"}, "running")
+    if watch_stopped:
+        peers["watch"] = "exited"
+    return inspect_phase(driver, deadline, peers)
+
+
+def inspect_phase(driver, deadline, peers):
+    """Match the writer and every peer against the original IDs and this phase's required states."""
+    children = driver.started.copy()
+    if ("pools" in peers or set(children) != {"pools", *peers}
+            or len(set(children.values())) != len(children)
+            or any(not re.fullmatch(r"[0-9a-f]{64}", ident) for ident in children.values())):
         raise ValueError
     members = driver.docker("ps", "-aq", "--no-trunc", "--filter",
                             "label=com.docker.compose.project=" + driver.project,
@@ -36,17 +49,18 @@ def inspect(driver, deadline, *, watch_stopped=False):
                          timeout=min(2, deadline - time.monotonic())).splitlines()
     writer = None
     for (name, original), row in zip(children.items(), rows, strict=True):
-        ident, _, state = row.partition(b" ")
-        state, _, finished = state.rpartition(b" ")
-        if ident != original.encode("ascii"):
+        ident, role, rest = row.split(b" ", 2)
+        state, _, finished = rest.rpartition(b" ")
+        if ident != original.encode("ascii") or role != name.encode("ascii"):
             raise ValueError
-        if name == "watch" and watch_stopped:
-            if state != b"exited 0 false 0 0":
+        if name != "pools":
+            required = PEER_STATES.get(peers[name])
+            if required is None or not re.fullmatch(required, state):
                 raise ValueError
             continue
-        if re.fullmatch(rb"running 0 false 0 [1-9][0-9]*", state):
+        if re.fullmatch(RUNNING, state):
             continue
-        if name != "pools" or not re.fullmatch(rb"exited [0-9]{1,3} (true|false) 0 0", state):
+        if not re.fullmatch(rb"exited [0-9]{1,3} (true|false) 0 0", state):
             raise ValueError
         writer = state.removesuffix(b" 0 0"), finished_ns(finished)
     return writer
