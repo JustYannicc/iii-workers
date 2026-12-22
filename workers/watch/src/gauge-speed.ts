@@ -153,6 +153,20 @@ const rate = (
   return measured === undefined ? undefined : measured / span.people;
 };
 
+export const comparisonTimes = (at: number, zone: string) => {
+  const local = DateTime.makeZoned(at, { timeZone: zone });
+  const times: number[] = [];
+  if (Option.isSome(local)) {
+    for (let weeks = 5; weeks >= 1; weeks -= 1) {
+      const past = DateTime.subtract(local.value, { days: 7 * weeks });
+      if (DateTime.toParts(past).hour === DateTime.toParts(local.value).hour) {
+        times.push(DateTime.toEpochMillis(past));
+      }
+    }
+  }
+  return times;
+};
+
 export const gaugeSpeed = (
   history: readonly Reading[],
   roster: EnrollmentTimeline,
@@ -163,17 +177,12 @@ export const gaugeSpeed = (
     return;
   }
   const live = spanAt(history, roster, latest.at, 5);
-  const local = DateTime.makeZoned(latest.at, { timeZone: zone });
-  if (!live || Option.isNone(local)) {
+  if (!live) {
     return;
   }
   const prior: Span[] = [];
-  for (let weeks = 1; weeks <= 5; weeks += 1) {
-    const past = DateTime.subtract(local.value, { days: 7 * weeks });
-    if (DateTime.toParts(past).hour !== DateTime.toParts(local.value).hour) {
-      continue;
-    }
-    const span = spanAt(history, roster, DateTime.toEpochMillis(past), 30);
+  for (const end of comparisonTimes(latest.at, zone)) {
+    const span = spanAt(history, roster, end, 30);
     if (span) {
       prior.push(span);
     }

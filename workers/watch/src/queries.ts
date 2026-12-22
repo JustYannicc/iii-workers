@@ -8,6 +8,8 @@ import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { gaugeView } from "./gauge-projection.ts";
+import { gaugePlan } from "./gauge-reuse.ts";
+import type { GaugePlan } from "./gauge-reuse.ts";
 import { openIncidents } from "./incidents.ts";
 import { monitorReadings } from "./monitor-readings.ts";
 import { boundary, firstClose, minute } from "./page-quarters.ts";
@@ -18,7 +20,9 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { ProjectInput } from "./report.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 
-const snapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+export const snapshot = <A, E>(
+  read: Effect.Effect<A, E, SqlClient.SqlClient>
+) =>
   Effect.gen(function* consistentRead() {
     const sql = yield* SqlClient.SqlClient;
     return yield* sql.withTransaction(
@@ -209,19 +213,21 @@ const prepare = (
     if (prepared.request.enrolled === null) {
       return { enrollment: "unobserved" } as const;
     }
-    return { ...prepared, cutoff: roster.cutoff };
+    return { ...prepared, cutoff: roster.cutoff, policy, roster };
   });
 
-export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
-  Effect.map((result) => {
+export const readGaugePlan = prepare({ teamSizes: [] }, "gauges").pipe(
+  Effect.map((result): GaugePlan => {
     if ("enrollment" in result) {
-      return { enrollment: result.enrollment, providers: [] };
+      return { view: { enrollment: result.enrollment, providers: [] } };
     }
     const view = gaugeView(result);
-    return result.cutoff !== null &&
+    const answer =
+      result.cutoff !== null &&
       view.providers.some((row) => row.state === "learning")
-      ? { ...view, learningSince: result.cutoff }
-      : view;
+        ? { ...view, learningSince: result.cutoff }
+        : view;
+    return gaugePlan(answer, result, result.inventoryNow);
   }),
   Effect.mapError((failure) =>
     failure instanceof PlanTimeout ||
@@ -232,6 +238,8 @@ export const readGauges = prepare({ teamSizes: [] }, "gauges").pipe(
   ),
   privateSql
 );
+
+export const readGauges = readGaugePlan.pipe(Effect.map((row) => row.view));
 
 const buildPlan = (
   input: ForecastRequest,

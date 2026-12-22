@@ -20,11 +20,12 @@ import {
   invalidCapture,
   isInvalidCapture,
 } from "./failure.ts";
+import { GaugePlanSchema } from "./gauge-reuse.ts";
 import { admittedPlan, monitorPlan, MonitorReply } from "./monitor-plan.ts";
 import type { MonitorRead } from "./monitor-plan.ts";
 import { PlanTimeout } from "./planning-inputs.ts";
 import { planBudgetMs } from "./planning-pressure.ts";
-import { readGauges, readProject } from "./queries.ts";
+import { readGaugePlan, readGauges, readProject } from "./queries.ts";
 import type { readSlot } from "./read-slot.ts";
 import { requireServing, StopFlag } from "./shutdown.ts";
 import { PlanTooLarge, PlanningLimit } from "./stored-reading.ts";
@@ -55,6 +56,7 @@ const ThreadData = Schema.Union([
   }),
   Schema.Struct({
     role: Schema.Literal("watch-gauges"),
+    keep: Schema.optionalKey(Schema.Literal(true)),
     database: Schema.String,
     stopping: Schema.optionalKey(StopFlag),
   }),
@@ -99,6 +101,9 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
         return yield* monitorPlan(data.limit, data);
       }
       if (data.role === "watch-gauges") {
+        if (data.keep === true) {
+          return yield* readGaugePlan;
+        }
         return yield* readGauges;
       }
       return yield* readProject({
@@ -282,6 +287,20 @@ export const gaugeThread = (
     { role: "watch-gauges", database: Redacted.value(database) },
     spawn,
     GaugeView
+  ).pipe(
+    Effect.mapError((failure) =>
+      failure instanceof PlanTimeout ? failure : unavailable()
+    )
+  );
+
+export const gaugePlanThread = (
+  database: Redacted.Redacted,
+  spawn: SpawnForecast
+) =>
+  readOnThread(
+    { role: "watch-gauges", keep: true, database: Redacted.value(database) },
+    spawn,
+    GaugePlanSchema
   ).pipe(
     Effect.mapError((failure) =>
       failure instanceof PlanTimeout ? failure : unavailable()

@@ -110,8 +110,8 @@ const missingAccounts = (
   return unknown > 0 ? { measured, unknown } : undefined;
 };
 
-const observation = (
-  { inventoryNow, now }: Snapshot,
+export const observation = (
+  { inventoryNow, now }: Pick<Snapshot, "inventoryNow" | "now">,
   provider: string
 ): Gauge | { observedAt: number; expiresAt: number } => {
   if (!inventoryNow) {

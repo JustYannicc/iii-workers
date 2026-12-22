@@ -15,8 +15,14 @@ import { claudeWeeksLive, latestClaudeReading } from "./claude-weeks-source.ts";
 import { deliveryService } from "./dispatch.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { readForecastTier } from "./forecast-size.ts";
-import { monitorThread, gaugeThread, threadRead } from "./forecast-thread.ts";
+import {
+  monitorThread,
+  gaugeThread,
+  gaugePlanThread,
+  threadRead,
+} from "./forecast-thread.ts";
 import type { SpawnForecast } from "./forecast-thread.ts";
+import { liveGauges } from "./gauge-refresh.ts";
 import { gaugesLive } from "./gauges.ts";
 import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
@@ -201,6 +207,11 @@ export const monitoring = (
               )
             : null;
           const slot = readSlot();
+          const live = yield* liveGauges(
+            gaugePlanThread(config.database, spawn),
+            slot,
+            token
+          );
           const planning = planningPressure();
           const task = {
             planning,
@@ -228,7 +239,12 @@ export const monitoring = (
             serve(claudeWeeksLive(latestClaudeReading)),
             // Off this thread: one read holds a thread for seconds.
             serve(
-              gaugesLive(gaugeThread(config.database, spawn), undefined, slot)
+              gaugesLive(
+                gaugeThread(config.database, spawn),
+                undefined,
+                slot,
+                live
+              )
             ),
             serve(
               forecastLive(

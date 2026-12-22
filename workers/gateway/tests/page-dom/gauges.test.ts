@@ -755,3 +755,93 @@ test("a burst replaces the short line and leaves the ordinary projection in Deta
   assert.doesNotMatch(panel().textContent ?? "", /faster than usual/u);
   assert.deepEqual(reads(), [teamGauges.id, teamGauges.id]);
 });
+
+test("a reusable projection refreshes every minute without opening the forecast", async () => {
+  let count = 0;
+  const { panel, reads } = await mount(() => {
+    count += 1;
+    const observedAt = at + (count - 1) * 60_000;
+    return {
+      projectedAt: at,
+      ...(count === 3 && { speedUnavailable: true as const }),
+      providers: [
+        {
+          ...estimate,
+          observedAt,
+          expiresAt: observedAt + 120_000,
+          ...(count === 2 && { speed: 3 }),
+        },
+      ],
+    };
+  });
+  assert.deepEqual(reads(), [teamGauges.id]);
+  const refresh = async (expected: string) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    assert.equal(
+      panel().querySelector("meter")?.getAttribute("value"),
+      expected
+    );
+  };
+  await refresh("0");
+  await refresh("37");
+  const details = () => panel().querySelector("[popover]")?.textContent ?? "";
+  assert.match(details(), /Live speed unavailable/u);
+  assert.doesNotMatch(panel().textContent ?? "", /faster than usual/u);
+  assert.match(details(), /Replay age2 min/u);
+  await refresh("37");
+  assert.doesNotMatch(details(), /Live speed unavailable/u);
+  assert.deepEqual(
+    reads(),
+    Array.from({ length: 4 }, () => teamGauges.id)
+  );
+});
+
+const advanceMinutes = async (minutes: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(minutes * 60_000);
+  });
+};
+
+test("a live dial recovers on the next minute after a failed refresh and bounds repeated failures", async () => {
+  let offline = false;
+  const { panel, reads } = await mount(() => {
+    if (offline) {
+      throw new Error("No answer");
+    }
+    const observedAt = Date.now();
+    return {
+      projectedAt: at,
+      providers: [{ ...estimate, observedAt, expiresAt: observedAt + 120_000 }],
+    };
+  });
+  assert.ok(panel().querySelector("meter"));
+  offline = true;
+  await advanceMinutes(1);
+  assert.equal(panel().querySelector("meter"), null);
+  assert.equal(panel().querySelector("button")?.textContent, "Try again");
+  offline = false;
+  await advanceMinutes(1);
+  assert.equal(reads().length, 3);
+  assert.ok(panel().querySelector("meter"));
+  offline = true;
+  await advanceMinutes(4);
+  assert.equal(reads().length, 5);
+  assert.equal(panel().querySelector("meter"), null);
+});
+
+test("a failed manual refresh on an older gateway never starts automatic replay", async () => {
+  let offline = false;
+  const { click, reads, panel } = await mount(() => {
+    if (offline) {
+      throw new Error("No answer");
+    }
+    return { providers: [estimate] };
+  });
+  offline = true;
+  await click("Refresh");
+  await advanceMinutes(3);
+  assert.equal(reads().length, 2);
+  assert.equal(panel().querySelector("meter"), null);
+});

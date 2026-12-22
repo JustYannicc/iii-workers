@@ -11,13 +11,13 @@ import { readPolicy } from "./policy.ts";
 import { planningReadings, PlanTooLarge } from "./stored-reading.ts";
 
 const day = 86_400_000;
-const horizon = 36 * day;
+export const horizon = 36 * day;
 const mib = 1024 * 1024;
 
 // PostgreSQL's driver buffers complete replies outside V8's heap. Check
 // sizes in the very snapshot the owners' readers will use. Enrollment
 // includes the last change before the range for each team still in force.
-const checkSizes = (from: number, to: number, now: number) =>
+export const checkSizes = (from: number, to: number, now: number) =>
   Effect.gen(function* guardInputs() {
     const sql = yield* SqlClient.SqlClient;
     const [sizes] = yield* sql<{ fits: boolean }>`

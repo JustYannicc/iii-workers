@@ -38,7 +38,7 @@ export const gauges = freshRead(
     output: pageGauges,
     json: { ...teamGauges.json, output: pageGauges },
   },
-  { speed: true, subscriptions: true },
+  { live: true, speed: true, subscriptions: true },
   (failure) => failure instanceof TeamNotConfigured,
   "manual",
   (failure) => (failure instanceof GaugeRetry ? failure.reason : undefined),

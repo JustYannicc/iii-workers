@@ -127,6 +127,20 @@ test("speed and subscription counts are opt-in on both sides of the strict gatew
   assert.deepEqual(await Effect.runPromise(older.read), ordinary);
 });
 
+test("only a live speed reader receives the comparison failure", async () => {
+  const ordinary = { providers: [estimate] };
+  const live = { ...ordinary, projectedAt: now };
+  const unavailable = { ...live, speedUnavailable: true as const };
+  const read = async (input: typeof teamGauges.input.Type) =>
+    await Effect.runPromise(
+      world(configured, undefined, unavailable, input).read
+    );
+  assert.deepEqual(await read({ live: true, speed: true }), unavailable);
+  assert.deepEqual(await read({ live: true }), live);
+  assert.deepEqual(await read({ speed: true }), ordinary);
+  assert.deepEqual(await read({}), ordinary);
+});
+
 test("only unavailable rows carry a known explanation and older answers need none", async () => {
   const rows = Object.values(quotaReasons).map((reason) => ({
     provider: "claude",
