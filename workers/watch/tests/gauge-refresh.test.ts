@@ -228,3 +228,25 @@ test("loss of generation prevents publication even after replay", async () => {
   );
   assert.equal(await Effect.runPromise(Effect.flip(read)), fail);
 });
+
+test("a speed refresh cannot turn a bound into an exact projection", () => {
+  const [row] = view.providers;
+  assert.ok(row && "sparePercent" in row);
+  const bounded = gaugePlan(
+    { providers: [{ ...row, upperBound: true }] },
+    context,
+    initial
+  );
+  const fresh = reuseGauges(bounded, live, [initial, next]);
+  assert.ok(fresh);
+  const [current] = forGaugeReader(fresh, {
+    bounds: true,
+    live: true,
+  }).providers;
+  assert.ok(current && "sparePercent" in current && current.upperBound);
+  assert.equal(current.sparePercent, 60);
+  assert.equal(
+    forGaugeReader(fresh, { live: true }).providers[0]?.state,
+    "unavailable"
+  );
+});

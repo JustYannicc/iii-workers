@@ -32,7 +32,8 @@ export const teamGaugesLive = implement(teamGauges, (input) =>
     const answer = yield* call(source, input).pipe(
       // A Watch version that only accepts {} rejects the option before replay.
       Effect.catch((error) =>
-        (input.live === true ||
+        (input.bounds === true ||
+          input.live === true ||
           input.speed === true ||
           input.subscriptions === true) &&
         error instanceof CallFailed &&

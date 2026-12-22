@@ -9,6 +9,7 @@ import {
 } from "./forecast-view.ts";
 
 const options = Schema.Struct({
+  bounds: Schema.optionalKey(Schema.Literal(true)),
   live: Schema.optionalKey(Schema.Literal(true)),
   speed: Schema.optionalKey(Schema.Literal(true)),
   subscriptions: Schema.optionalKey(Schema.Literal(true)),
@@ -36,6 +37,7 @@ const estimate = Schema.Struct({
     Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 10 }))
   ),
   subscriptions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  upperBound: Schema.optionalKey(Schema.Literal(true)),
   sparePercent: percent,
   reservePercent: percent,
   distancePoints: percent,
@@ -105,6 +107,14 @@ export const forGaugeReader = (
   providers: view.providers.map((row) => {
     if (!("sparePercent" in row)) {
       return row;
+    }
+    // An older page would label the bound as an exact reading.
+    if (row.upperBound && !input.bounds) {
+      return {
+        provider: row.provider,
+        state: "unavailable" as const,
+        observedAt: row.observedAt,
+      };
     }
     const { speed, subscriptions, ...ordinary } = row;
     return {

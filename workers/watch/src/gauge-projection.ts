@@ -11,6 +11,7 @@ import type {
 } from "./projection.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
 import type { Reading, RouteReading } from "./readings.ts";
+import { refusedShare } from "./refused-share.ts";
 
 interface Snapshot {
   readonly request: ProjectionInput;
@@ -207,8 +208,20 @@ const projectedShare = (
   } as const;
 };
 
+const shareFor = (
+  { request, verify }: Snapshot,
+  source: ProjectionProvider,
+  enrolled: number
+) => {
+  if (source.blockedWorkUnquantified) {
+    return refusedShare(source, enrolled, request.reserve);
+  }
+  const capacity = currentCapacity(source, enrolled, request.reserve, verify);
+  return capacity && projectedShare(capacity, request.reserve);
+};
+
 const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
-  const { request, verify } = snapshot;
+  const { request } = snapshot;
   const { provider } = source;
   const reading = observation(snapshot, provider);
   if ("state" in reading) {
@@ -234,16 +247,7 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
   ) {
     return unavailable;
   }
-  const capacity = currentCapacity(
-    source,
-    request.enrolled,
-    request.reserve,
-    verify
-  );
-  if (!capacity) {
-    return unavailable;
-  }
-  const share = projectedShare(capacity, request.reserve);
+  const share = shareFor(snapshot, source, request.enrolled);
   if (!share) {
     return unavailable;
   }

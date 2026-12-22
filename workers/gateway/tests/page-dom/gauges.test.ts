@@ -845,3 +845,46 @@ test("a failed manual refresh on an older gateway never starts automatic replay"
   assert.equal(reads().length, 2);
   assert.equal(panel().querySelector("meter"), null);
 });
+
+test("refused work qualifies spare quota, shortages and speed without a coverage verdict", async () => {
+  const partial = { ...estimate, upperBound: true as const, sparePercent: 63 };
+  const { panel } = await mount(() => ({
+    providers: [
+      partial,
+      {
+        ...partial,
+        provider: "short",
+        sparePercent: 0,
+        relation: "below",
+        additionalAtZero: 2,
+        additional: 3,
+      },
+      { ...partial, provider: "surge", sparePercent: 80, speed: 3 },
+    ],
+  }));
+  const cards = [...panel().querySelectorAll(".pool-gauge")];
+  for (const [i, text, tone, value] of [
+    [0, "At most 63%", "good", "63"],
+    [1, "At least 2 more accounts", "short", "0"],
+    [2, "At most 40%", "good", "40"],
+  ] as const) {
+    const card = cards[i];
+    assert.ok(card);
+    assert.equal(card.querySelector(".pool-gauge-value")?.textContent, text);
+    assert.equal(card.querySelector("svg")?.dataset.tone, tone);
+    assert.equal(card.querySelector("meter")?.getAttribute("value"), value);
+    assert.ok(
+      card
+        .querySelector("meter")
+        ?.getAttribute("aria-valuetext")
+        ?.startsWith(text) === true
+    );
+    assert.match(
+      card.querySelector("dl")?.textContent ?? "",
+      /requests were refused.*Growth is excluded.*drop out/u
+    );
+    assert.doesNotMatch(card.textContent ?? "", /No extra accounts|Enough/u);
+  }
+  assert.match(cards[1]?.textContent ?? "", /At least 3 more accounts/u);
+  assert.match(cards[2]?.textContent ?? "", /3× faster than usual/u);
+});

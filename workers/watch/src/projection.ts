@@ -21,6 +21,7 @@ export interface ProjectionInput {
 
 export interface ProjectionProvider {
   readonly minimumTemplate?: MinimumTemplate;
+  readonly verifiedEnrollment?: true;
   readonly unavailableReason?: Refusal["reason"];
   readonly provider: string;
   /** Weekly demand is project spend in USD micros, independent of key count. */
@@ -682,7 +683,10 @@ const completedPeriods = (provider: ProjectionProvider) =>
 // Keep gaps in position. Four complete weeks separated by a missing week
 // cannot establish three consecutive increases. Plain inputs have only the
 // supplied decimal totals, while history retains the original fractions.
-const growthRate = (periods: readonly ProjectionWeek[]) => {
+const growthRate = (
+  periods: readonly ProjectionWeek[],
+  includeGrowth = true
+) => {
   const rates = periods.map((period) =>
     comparable(period)
       ? (period[exactRate] ??
@@ -702,7 +706,8 @@ const growthRate = (periods: readonly ProjectionWeek[]) => {
   const last = recent.at(-1);
   // The same trend feeds pricing and replay. Preserve replay's numeric
   // maximum even when two historical rates tie as exact fractions.
-  let projectedRate = last && median ? Rational.sum(last, median) : null;
+  let projectedRate =
+    includeGrowth && last && median ? Rational.sum(last, median) : null;
   let replayRate = projectedRate
     ? Rational.toNumberUnsafe(projectedRate)
     : null;
@@ -731,6 +736,8 @@ const incomparable = (provider: ProjectionProvider) =>
 const priced = (provider: ProjectionProvider) =>
   finiteNonNegative(provider.monthlyUsdPerAccount) &&
   finiteNonNegative(provider.fixedMonthlyUsd);
+
+export const refusedWork = "Blocked work is not quantified";
 
 const learningReason = (
   provider: ProjectionProvider,
@@ -791,13 +798,29 @@ const learningReason = (
     return "A required peak-window limit is unknown";
   }
   if (provider.blockedWorkUnquantified) {
-    return "Blocked work is not quantified";
+    return refusedWork;
   }
   // A verified quota template can supply a minimum without a current price.
   if (requirePrice && !priced(provider)) {
     return "Monthly provider costs are incomplete";
   }
   return null;
+};
+
+// Adding work to an early week can break a run of increases. Only the
+// highest measured weekly rate is guaranteed to survive that correction.
+export const refusedRate = (provider: ProjectionProvider) => {
+  if (
+    !provider.blockedWorkUnquantified ||
+    (!provider.verifiedEnrollment && !provider.minimumTemplate) ||
+    !priced(provider) ||
+    provider.healthy !== provider.paid ||
+    provider.metered === true ||
+    learningReason(provider) !== refusedWork
+  ) {
+    return null;
+  }
+  return growthRate(provider.periods, false).projectedRate;
 };
 
 const projectedPeaks = (
@@ -1178,6 +1201,44 @@ export const currentCapacity = (
   };
 };
 
+const withMinimum = (
+  plan: ProviderPlan,
+  enrolled: number,
+  headcount: number,
+  reserve: number,
+  mode: "only" | "exhausted" | undefined,
+  exhausted: boolean
+): ProviderPlan => {
+  if (!mode) {
+    return plan;
+  }
+  const refused = plan.reason === refusedWork;
+  if (!refused && mode !== "only" && !exhausted) {
+    return plan;
+  }
+  const rate = refused
+    ? refusedRate(plan.provider)
+    : plan.forecast.trend.projectedRate;
+  const eligible =
+    refused ||
+    (plan.quality === "review" && plan.forecast.learningReason === null);
+  const minimumAccounts =
+    eligible && enrolled >= 3
+      ? weeklyMinimum(plan.provider, rate, headcount, reserve)
+      : undefined;
+  if (refused && minimumAccounts === undefined && mode !== "only") {
+    return plan;
+  }
+  return {
+    ...plan,
+    quality: minimumAccounts === undefined ? plan.quality : "review",
+    minimum: {
+      exactNotComputed: true,
+      ...(minimumAccounts !== undefined && { minimumAccounts }),
+    },
+  };
+};
+
 /**
  * Converts complete aggregate weeks into an enrollment-adjusted expansion plan.
  * Only a successful replay supplies a required account count.
@@ -1234,31 +1295,16 @@ export const projectCapacity = (
       // A blocked replay can have the same reason text as exhaustion.
       // Later stages can inherit an empty budget without reaching the cap.
       const exhaustedHere = planned.exhausted && prior === provider.paid + used;
-      if (
-        minimumMode === "only" ||
-        (minimumMode === "exhausted" && exhaustedHere)
-      ) {
-        const minimumAccounts =
-          input.enrolled >= 3 &&
-          plan.quality === "review" &&
-          plan.forecast.learningReason === null
-            ? weeklyMinimum(
-                provider,
-                plan.forecast.trend.projectedRate,
-                headcount,
-                input.reserve
-              )
-            : undefined;
-        plans.push({
-          ...plan,
-          minimum: {
-            exactNotComputed: true,
-            ...(minimumAccounts !== undefined && { minimumAccounts }),
-          },
-        });
-      } else {
-        plans.push(plan);
-      }
+      plans.push(
+        withMinimum(
+          plan,
+          input.enrolled,
+          headcount,
+          input.reserve,
+          minimumMode,
+          exhaustedHere
+        )
+      );
     }
 
     rows.push(
@@ -1303,7 +1349,13 @@ export const growthBreach = (
       provider: provider.provider,
       ...trend,
       missedReservePeriods: 0,
-      breach: false,
+      breach:
+        weeklyMinimum(
+          provider,
+          refusedRate(provider),
+          input.enrolled,
+          input.reserve
+        ) !== undefined,
     };
   }
   return assessGrowth(

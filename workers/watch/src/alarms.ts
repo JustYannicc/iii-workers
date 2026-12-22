@@ -5,7 +5,7 @@ import { Effect } from "effect";
 
 import { WatchUnavailable } from "./failure.ts";
 import type { Signal } from "./incidents.ts";
-import { exceedsBudget } from "./projection.ts";
+import { exceedsBudget, refusedWork } from "./projection.ts";
 import type { Projection, Status } from "./report.ts";
 import type { InactiveSampling } from "./sampling-mode.ts";
 
@@ -199,6 +199,14 @@ export const alerts = ({
         kind: "failures",
         details:
           "The provider failure rate exceeded its threshold during a complete 15-minute interval.",
+      });
+    }
+    if (breaches.has(provider) && plan?.reason === refusedWork) {
+      signals.push({
+        ...common,
+        kind: "reserve",
+        details:
+          "Measured weekly demand alone exceeds capacity at the configured reserve.",
       });
     }
     if (breaches.has(provider) && plan?.quality === "ready") {

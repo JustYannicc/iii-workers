@@ -332,3 +332,18 @@ for (const mode of ["legacy", "redacted"]) {
     );
   });
 }
+
+test("a bound reaches only a reader that asked for it, even with an eager newer source", async () => {
+  const partial: Gauges = { providers: [{ ...estimate, upperBound: true }] };
+  const current = world(configured, undefined, partial, { bounds: true });
+  assert.deepEqual(await Effect.runPromise(current.read), partial);
+  assert.deepEqual(current.asked, [{ bounds: true }]);
+  const old = [undefined, Effect.succeed(partial)].map(
+    (override) => world(configured, override, partial, { speed: true }).read
+  );
+  for (const answer of await Effect.runPromise(Effect.all(old))) {
+    assert.deepEqual(answer, {
+      providers: [{ provider: "codex", state: "unavailable", observedAt: now }],
+    });
+  }
+});
