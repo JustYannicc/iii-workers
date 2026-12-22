@@ -783,9 +783,9 @@ Status: **issue** to iii-hq/workers (`memory`).
 
 ### `ade`: let a configuration form ask Settings to close
 
-Status: **filed** [iii-hq/workers#2434](https://github.com/iii-hq/workers/pull/2434), open.
+Status: **filed** [iii-hq/workers#2434](https://github.com/iii-hq/workers/pull/2434), merged as `4f602d3f3`.
 
-A form that requests a pane can leave Settings covering the workspace. The proposed `requestCloseSettings` callback uses the same guard as the Close button. It waits for the latest draft, including edits submitted in a React transition, before checking for unsaved changes.
+Opening a workspace pane leaves Settings open. A configuration form can call `props.requestCloseSettings?.()` to request the same unsaved changes check as the Close button. The check waits for the latest draft, including edits submitted in a React transition. Cancelling keeps the draft.
 
 ### `ade`: list worker settings without a registered form
 
