@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 
 import { Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
+import * as dispatch from "../src/team/dispatch.ts";
 import { socketDoor } from "../src/team/managed.ts";
 import { sonnet } from "./claude-routes.ts";
 import { send } from "./team-claude-proxy.ts";
@@ -107,6 +108,20 @@ const cases = [
     turns: ["denied true", "ok true"],
   },
   {
+    // Admitted on the other account, whose reading is gone by its own final
+    // check. The caller still gets the refusal, not inventory_unavailable.
+    name: "the other account is lost before its final check",
+    refusals: [["one", quota]],
+    accounts: ["one", "two"],
+    lostAtCheck: 3,
+    status: 503,
+    calls: ["one"],
+    charged: served.charged,
+    pins: served.pins,
+    cooling: ["one"],
+    turns: ["denied false", "failed true", "ok true"],
+  },
+  {
     // Only the exact marker proves that nothing was sent.
     name: "a plain 503",
     refusals: [["one", { "retry-after": "7" }]],
@@ -134,17 +149,31 @@ const cases = [
 test.each(cases)(
   "a sidecar refusal on quota evidence is settled as unsent ($name)",
   async (want) => {
+    const observed = vi.spyOn(dispatch, "authorization");
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     await Effect.runPromise(
       Effect.gen(function* refused() {
         const dir = yield* directory;
         const config = ordinaryConfig(dir, want.accounts);
         const refusals = new Map<string, Record<string, string>>();
         const unreadable = new Set<string>();
+        // One final check for the first request, then one for each attempt.
+        const checks = { count: () => 0 };
         const { calls } = yield* sidecar(config, {
           refusal: (account) => refusals.get(account),
-          unreadable: (account) => unreadable.has(account),
+          unreadable: (account) =>
+            unreadable.has(account) ||
+            ("lostAtCheck" in want &&
+              account === "two" &&
+              checks.count() === want.lostAtCheck),
         });
         const active = yield* owner(config, yield* vaultFixture, 1);
+        const services = observed.mock.calls[0]?.[0];
+        assert.ok(services);
+        const decisions = vi.spyOn(services.router, "checkDispatch");
+        checks.count = () => decisions.mock.calls.length;
         const socket = `${dir}/models`;
         const failed = yield* socketDoor(socket, accepting).open(active.door);
         const ask = Effect.raceFirst(send(socket, sonnet, "caller"), failed);
