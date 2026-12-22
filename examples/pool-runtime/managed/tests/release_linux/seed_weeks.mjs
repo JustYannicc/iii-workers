@@ -11,13 +11,13 @@ import { SqlClient } from "effect/sql";
 
 import {
   debits,
-  minute,
   observations,
   quarter,
   week,
 } from "../../examples/pool-runtime/managed/tests/release_linux/weeks.mjs";
 import { history } from "../access/src/enrollment.ts";
 import { stored } from "../access/src/store.ts";
+import { bucketTime } from "../ledger/src/contracts.ts";
 import { record, seal } from "../ledger/src/ingest.ts";
 import { capture } from "../watch/src/collector.ts";
 import { address, databaseAddress } from "./src/setup/address.ts";
@@ -57,30 +57,30 @@ const enrollment = Effect.gen(function* () {
 });
 
 const usage = Effect.gen(function* () {
+  for (const at of loads.keys()) {
+    const turn = {
+      bucket: bucketTime(at),
+      team: "proof",
+      provider: "codex",
+      model: "gpt-5",
+      status: "ok",
+      input: 3,
+      output: 2,
+      cacheRead: 0,
+      cacheWrite: 0,
+      final: true,
+      latencyMs: 100,
+      waitMs: 0,
+      generationMs: 100,
+      peakStreams: 1,
+      actualUsd: null,
+    };
+    assert.equal(
+      (yield* record({ deliveryId: randomUUID(), turn })).duplicate,
+      false
+    );
+  }
   for (let bucket = start; bucket < end; bucket += quarter) {
-    if (loads.has(bucket + minute)) {
-      const turn = {
-        bucket,
-        team: "proof",
-        provider: "codex",
-        model: "gpt-5",
-        status: "ok",
-        input: 3,
-        output: 2,
-        cacheRead: 0,
-        cacheWrite: 0,
-        final: true,
-        latencyMs: 100,
-        waitMs: 0,
-        generationMs: 100,
-        peakStreams: 1,
-        actualUsd: null,
-      };
-      assert.equal(
-        (yield* record({ deliveryId: randomUUID(), turn })).duplicate,
-        false
-      );
-    }
     // No claim that these aggregate turns establish individual witnesses.
     assert.equal(
       (yield* seal({ bucket, poolSafe: false, teams: [] })).duplicate,
