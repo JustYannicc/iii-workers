@@ -17,8 +17,21 @@ type Client =
       readonly report: (status: number) => void;
     };
 
+// The private sidecar's routing and preflight fields belong on neither
+// side of the public HTTP or WebSocket handover.
+const publicHeaders = (raw: string[], extra: string[] = []) => {
+  const fields: string[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const name = raw[i] ?? "";
+    if (!name.toLowerCase().startsWith("x-pool-")) {
+      fields.push(name, raw[i + 1] ?? "");
+    }
+  }
+  return passOn(fields, extra);
+};
+
 const responseHead = (answer: IncomingMessage, extra: string[]) => {
-  const fields = passOn(answer.rawHeaders, extra);
+  const fields = publicHeaders(answer.rawHeaders, extra);
   const lines = [`HTTP/1.1 ${answer.statusCode} ${answer.statusMessage ?? ""}`];
   for (let i = 0; i < fields.length; i += 2) {
     lines.push(`${fields[i]}: ${fields[i + 1]}`);
@@ -64,11 +77,11 @@ export const models = async (
   const framing = framingOf(req);
   if (client.kind === "http") {
     if ("refused" in framing) {
-      refuse(client.res, framing.status, "invalid_request");
+      refuse(client.res, framing.status);
       return;
     }
     if (framing.body === "length" && framing.length > bodyLimit) {
-      refuse(client.res, 413, "request_too_large");
+      refuse(client.res, 413);
       return;
     }
   } else {
@@ -98,7 +111,7 @@ export const models = async (
     if (committed) {
       downstream.destroy();
     } else if (client.kind === "http") {
-      refuse(client.res, 503);
+      refuse(client.res, 503, unavailable);
     } else {
       client.report(503);
       client.socket.end(
@@ -128,7 +141,7 @@ export const models = async (
       finish();
       return;
     }
-    const headers = passOn(req.rawHeaders, [
+    const headers = publicHeaders(req.rawHeaders, [
       "Host",
       "localhost",
       ...(websocket ? upgrade : close),
@@ -179,7 +192,7 @@ export const models = async (
         client.res.sendDate = false;
         client.res.writeHead(
           answer.statusCode ?? 502,
-          passOn(answer.rawHeaders)
+          publicHeaders(answer.rawHeaders)
         );
         answer.pipe(client.res);
       } else {

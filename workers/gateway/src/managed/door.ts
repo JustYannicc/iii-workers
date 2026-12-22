@@ -5,13 +5,7 @@ import { createLogger } from "evlog";
 import { handoverRoute } from "managed-contract/routes";
 
 import { listenForChanges, SHUTDOWN_GRACE_MS } from "../listener.ts";
-import {
-  DOOR_LIMITS,
-  isModelRoute,
-  NOT_A_MODEL_ROUTE,
-  NOT_A_WEBSOCKET,
-  refuseSocket,
-} from "../model-routes.ts";
+import { DOOR_LIMITS, isModelRoute, refuseSocket } from "../model-routes.ts";
 import { pathOf } from "../relay-headers.ts";
 import { isWebSocketHandshake } from "../relay-upgrade.ts";
 import { settings } from "../settings.ts";
@@ -29,6 +23,9 @@ interface Event {
   readonly status: number;
   readonly durationMs: number;
 }
+
+const notFound = '{"gateway":"not_found"}';
+const invalidUpgrade = '{"gateway":"invalid_upgrade"}';
 
 const probe = async (res: ServerResponse, target: Target) => {
   const stop = new AbortController();
@@ -94,7 +91,7 @@ export const managedListener = (
       return;
     }
     if (!isModelRoute(req.url)) {
-      refuse(res, 404, "not_found");
+      refuse(res, 404);
       return;
     }
     const done = observe(
@@ -124,11 +121,11 @@ export const managedListener = (
         socket.destroy();
       });
       if (used.has(req.socket) || !isModelRoute(req.url)) {
-        refuseSocket(socket, "404 Not Found", NOT_A_MODEL_ROUTE);
+        refuseSocket(socket, "404 Not Found", notFound);
         return;
       }
       if (!isWebSocketHandshake(req)) {
-        refuseSocket(socket, "400 Bad Request", NOT_A_WEBSOCKET);
+        refuseSocket(socket, "400 Bad Request", invalidUpgrade);
         return;
       }
       const done = observe("ws");
@@ -192,7 +189,8 @@ export const managedDoor = (config: Managed) =>
         (next) => {
           value = next;
         },
-        attach
+        attach,
+        notFound
       );
     })
   );
