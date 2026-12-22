@@ -1,0 +1,18 @@
+umask 077
+failed=0
+check_suite() {
+  local label=$1
+  shift
+  if "$@" > "$RUNNER_TEMP/$label.log" 2>&1; then
+    echo "Capacity checks passed $label"
+  else
+    echo "::error::Capacity checks failed $label"
+    grep -Eo '(Test[A-Za-z0-9_]+|[a-z-]+\.test\.ts:[0-9]+|[a-z_]+_test\.go:[0-9]+|AssertionError|TypeError|ERR_[A-Z_]+)' "$RUNNER_TEMP/$label.log" | sort -u | head -40 || true
+    failed=1
+  fi
+}
+check_suite proxy go -C examples/cliproxy test -mod=readonly -count=1 -run 'Test(Claude.*Reset|SharedClaudeNullReset|UndatedWeek|DepartedUndated|ClaudeUsageShape|CodexUsageShape)' .
+check_suite selection pnpm --dir packages/pool-routing test tests/select.test.ts
+check_suite gateway pnpm --dir workers/gateway test tests/{claude-idle,claude-preflight,claude-wire,routing,team-gauges,ui-gauge-retry,ui-team-forecast,page-dom/gauges}.test.ts
+check_suite watch pnpm --dir workers/watch test tests/{claude-plan,claude-replay,claude-weeks,collector,gauge-refresh,gauge-speed,history,page-claude,page-windows,refused-work,weekly-minimum}.test.ts
+exit "$failed"
