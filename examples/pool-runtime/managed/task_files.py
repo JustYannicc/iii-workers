@@ -9,6 +9,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from managed.check_layout import check_bind, validate
+from managed.failure_modes import FailureModeError, check_children, child_modes
 from managed.host_control import outside_control
 from managed.supervision import TARGET
 from supervise import unique_fields, watch_zone
@@ -67,12 +68,6 @@ def canonical(source, role, cause, check_parent_symlinks=False):
 
 class VaultKeyError(ValueError):
     pass
-
-
-class FailureModeError(ValueError):
-    def __init__(self, role):
-        super().__init__("invalid managed failure format")
-        self.role = role
 
 
 class TaskNotFreshError(FileExistsError):
@@ -151,7 +146,8 @@ def sampling_inputs(inputs, address, task, writer, uid, env, volumes):
     volumes.extend([bind(task / "sampler.dsn", "/identity/sampler.dsn"), bind(directory, "/inventory")])
 
 
-def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *, supervision=None, run_files=None):
+def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
+            backend=None, supervision=None, run_files=None):
     require(not (sampling and snapshot_only), "sampling_input_invalid")
     require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", pool), "pool_invalid")
     canonical(task.parent, "task parent", "task_parent_invalid", check_parent_symlinks=True)
@@ -224,6 +220,8 @@ def prepare(inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *
         volumes = []
         service = {"environment": env, "volumes": volumes}
         services[role] = service
+        if role == "engine":
+            env.update(child_modes(backend))
         if role in WORKERS:
             env["III_EFFECT_FAILURE_WIRE_MODE"] = "redacted"
             files["POOL_OWNER_FILE"] = "owner"
@@ -326,9 +324,13 @@ def check_worker_modes(services):
             raise FailureModeError(role)
 
 
-def check_plan(plan, additions, task):
+def check_plan(plan, additions, task, release_backend=None):
     check_worker_modes(additions)
     check_worker_modes(plan["services"])
+    check_children(additions, release_backend)
+    backend = plan["services"]["pools"]["environment"]["POOL_SECRETS_BACKEND"]
+    require(release_backend is None or backend == release_backend)
+    check_children(plan["services"], backend)
     validate(plan)
     check_storage(plan, task)
     services = plan["services"]
@@ -374,5 +376,5 @@ def check_plan(plan, additions, task):
     pools = services["pools"]["environment"]
     require(pools.get("POOL_RENEW_MS", "5000") == "5000" and pools.get("POOL_LEASE_MS", "30000") == "30000")
     require(pools.get("ACCESS_PORT", "39871") == services["access"]["environment"].get("ACCESS_PORT", "39871"))
-    require(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", pools["POOL_SECRETS_BACKEND"]))
-    return pools["POOL_SECRETS_BACKEND"]
+    require(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", backend))
+    return backend

@@ -132,6 +132,54 @@ class TaskFiles(unittest.TestCase):
                     setup.assert_not_called()
                     self.assertFalse(self.driver.created)
 
+    def test_child_modes_are_generated_for_the_installed_backend_only(self):
+        for backend in ("keeper", "onepassword"):
+            with patch("os.fchown"), patch("os.chown"):
+                services = files.prepare(self.inputs, self.root / backend, "example", 90000, backend=backend)
+            env = services["engine"]["environment"]
+            self.assertEqual(env.get("POOL_EVENTS_FAILURE_MODE"), "redacted")
+            self.assertEqual(env.get("POOL_ONEPASSWORD_FAILURE_MODE"),
+                             "redacted" if backend == "onepassword" else None)
+            self.assert_workers_redacted(services)
+
+    def test_engine_wide_mode_and_unselected_backend_input_are_refused(self):
+        for key in ("POOL_ONEPASSWORD_FAILURE_MODE", "III_EFFECT_FAILURE_WIRE_MODE"):
+            services = {"engine": {"environment": {"POOL_EVENTS_FAILURE_MODE": "redacted", key: "redacted"}}}
+            with self.subTest(key=key), self.assertRaises(files.FailureModeError):
+                files.check_children(services, "keeper")
+
+    def test_bad_child_mode_in_either_environment_names_the_worker_before_setup(self):
+        original = self.prepare()
+        self.driver.release_backend = "onepassword"
+        original["pools"]["environment"]["POOL_SECRETS_BACKEND"] = "onepassword"
+        original["engine"]["environment"].update(POOL_EVENTS_FAILURE_MODE="redacted",
+                                                  POOL_ONEPASSWORD_FAILURE_MODE="redacted")
+        for name in ("Events", "OnePassword"):
+            key = "POOL_" + name.upper() + "_FAILURE_MODE"
+            for value in (None, "", "legacy", "private-input"):
+                for source in ("generated", "rendered", "both"):
+                    generated, rendered = deepcopy(original), deepcopy(original)
+                    for where, services in (("generated", generated), ("rendered", rendered)):
+                        if source in (where, "both"):
+                            env = services["engine"]["environment"]
+                            if value is None:
+                                del env[key]
+                            else:
+                                env[key] = value
+                    self.driver.staged = generated
+                    output = StringIO()
+                    with self.subTest(name=name, value=value, source=source), redirect_stderr(output), \
+                            patch.object(docker, "validate_report_zone"), patch.object(self.driver, "setup") as setup, \
+                            patch.object(self.driver, "dc", return_value=json.dumps({"services": rendered}).encode()), \
+                            self.assertRaises(files.FailureModeError):
+                        self.driver.preflight()
+                    self.assertEqual(output.getvalue(), f"Preflight failed checking {name}: "
+                                     "III_EFFECT_FAILURE_WIRE_MODE must be redacted.\n")
+                    self.assertEqual(self.driver.failure_service, "engine")
+                    self.assertEqual(self.driver.failure_cause, "service_layout_invalid")
+                    setup.assert_not_called()
+                    self.assertFalse(self.driver.created)
+
     def test_database_pause_is_base_configured_and_pinned(self):
         services = self.prepare()
         self.assertNotIn("POOL_DB_PAUSE_MS", services["pools"]["environment"])
@@ -251,22 +299,23 @@ class TaskFiles(unittest.TestCase):
                                         "prefix=watch::", "--engine", files.MANAGER, "--no-follow")
 
     def test_startup_retries_partial_or_misowned_results_in_one_batch(self):
-        roles = ("pools", "access", "ledger")
-        rows = [{"function_id": f"{role}::{suffix}", "worker_name": role}
-                for role in roles for suffix in ("status", "failure-detail")]
+        self.driver.backend = "onepassword"
+        roles = ("pools", "access", "ledger", "events", "events-recorder", "onepassword")
+        rows = [{"function_id": identity, "worker_name": role} for role in roles for identity in (
+            "events::on-log" if role == "events-recorder" else role + "::status", role + "::failure-detail")]
         output = StringIO()
         with patch.object(self.driver, "registered", return_value=True), \
                 patch.object(self.driver, "call") as listing, redirect_stderr(output):
             for role in roles:
-                for missing in (role + "::status", role + "::failure-detail"):
+                for missing in (row["function_id"] for row in rows if row["worker_name"] == role):
                     rest = [row for row in rows if row["function_id"] != missing]
                     for supplied in (rest, [*rest, {"function_id": missing, "worker_name": "other"}]):
                         self.driver.clear_failure()
                         listing.return_value = {"functions": supplied}
                         self.assertFalse(self.driver.startup_registered())
-                        self.assertEqual(self.driver.failure_service, role)
+                        self.assertEqual(self.driver.failure_service, role if role in files.WORKERS else "engine")
                         self.assertEqual(self.driver.failure_cause, "registration_missing")
-                self.assertEqual(output.getvalue().count(role.title() + " redacted failure format unconfirmed"), 1)
+                self.assertEqual(output.getvalue().lower().count(role + " redacted failure format unconfirmed"), 1)
                 self.assertIn(role + "::failure-detail", output.getvalue())
             self.driver.clear_failure()
             listing.reset_mock()
@@ -274,6 +323,11 @@ class TaskFiles(unittest.TestCase):
             self.assertTrue(self.driver.startup_registered())
             listing.assert_called_once_with("engine::functions::list", "--json",
                                             json.dumps({"include_internal": True, "workers": roles}))
+
+            self.driver.backend = "keeper"
+            listing.return_value = {"functions": [row for row in rows if row["worker_name"] != "onepassword"]}
+            self.assertTrue(self.driver.startup_registered())
+            self.assertNotIn("onepassword", listing.call_args.args[-1])
 
     def test_term_interrupts_a_slow_probe_and_preserves_stop_budgets(self):
         stopping = threading.Event()

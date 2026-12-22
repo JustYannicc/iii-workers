@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 POOL_RUNTIME = HERE.parent
 sys.path.insert(0, str(POOL_RUNTIME))
 import assemble
+from managed.failure_modes import check_bindings
 from offline_stock import locked_packages, seed
 
 RELEASES = json.loads((HERE.parents[2] / "scripts/iii-release.json").read_bytes())
@@ -85,8 +86,8 @@ def _copy_worker(workers: Path, project: Path, name: str, required: tuple[bytes,
 
 def _compose(backend: str, vault: str | None) -> str:
     assemble.validate_backend(backend)
-    if backend == "pools":
-        raise ValueError("The vault backend must be separate from Pools")
+    if backend in ("pools", "events-recorder"):
+        raise ValueError("The vault backend must be separate from Pools and the Events recorder")
     if backend == "onepassword":
         if vault is None or not VAULT_LABEL.fullmatch(vault):
             raise ValueError("onepassword requires a public vault label")
@@ -108,6 +109,7 @@ def _compose(backend: str, vault: str | None) -> str:
     if backend == "onepassword":
         backend_block += (
             "    environment:\n"
+            "      III_EFFECT_FAILURE_WIRE_MODE: ${POOL_ONEPASSWORD_FAILURE_MODE}\n"
             "      OP_SERVICE_ACCOUNT_TOKEN_FILE: /private/onepassword/bootstrap\n"
             "    config_override:\n"
             f"      vault: '{vault}'\n"
@@ -166,6 +168,7 @@ def _compose(backend: str, vault: str | None) -> str:
         "    scripts:\n"
         "      run: node dist/index.js\n"
         "    environment:\n"
+        "      III_EFFECT_FAILURE_WIRE_MODE: ${POOL_EVENTS_FAILURE_MODE}\n"
         "      EVENTS_MODE: admin-only\n"
         "      EVENTS_DATA_DIR: /run/pool/state/events\n"
         "      EVENTS_ADMIN_KEY_FILE: /identity/admin.key\n"
@@ -211,6 +214,7 @@ def stage_engine(
             raise ValueError("Expected explicit stock package archive and receipt directories")
 
     compose = _compose(backend, vault)
+    check_bindings(compose, backend)
     context.mkdir(mode=0o700)
     project = context / "project"
     _mkdir(project, 0o755)

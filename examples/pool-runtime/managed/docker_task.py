@@ -11,6 +11,7 @@ import time
 
 from managed import supervision
 from managed.check_layout import BindLayoutError, LayoutError
+from managed.failure_modes import check_children, label
 from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES
 from managed.task_files import (
     MANAGER, WORKERS, FailureModeError, Refusal, TaskNotFreshError, TaskPathError, VaultKeyError,
@@ -68,7 +69,9 @@ def command(*args, env=None, timeout=5, stopping=None):
 
 
 class DockerTask:
-    def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False):
+    def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
+                 release_backend=None):
+        self.release_backend = release_backend
         self.snapshot_only = snapshot_only
         self.sampling = sampling
         self.base = base
@@ -109,7 +112,8 @@ class DockerTask:
 
     def stage(self):
         self.staged = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling,
-                              self.snapshot_only, supervision=self.supervision, run_files=self.run_files)
+                              self.snapshot_only, backend=self.release_backend, supervision=self.supervision,
+                              run_files=self.run_files)
 
     def fail(self, cause, service=None):
         if isinstance(cause, str) and cause in FAILURE_CAUSES:
@@ -159,12 +163,13 @@ class DockerTask:
                 self.stage()
             additions = self.staged
             check_worker_modes(additions)
+            check_children(additions, self.release_backend)
             step, cause = "reporting time zone", "report_zone_invalid"
             validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
             step, cause = "Docker Compose configuration", "compose_config_failed"
             plan = json.loads(self.dc("config", "--format", "json", timeout=COMPOSE_CONFIG_SECONDS))
             step, cause = "service identities, mounts and socket layout", "service_layout_invalid"
-            self.backend = check_plan(plan, additions, self.task)
+            self.backend = check_plan(plan, additions, self.task, self.release_backend)
             env = plan["services"]["pools"]["environment"]
             self.pause_enabled = env.get("POOL_DB_PAUSE_MS") != "0"
             if self.run_files:
@@ -193,9 +198,8 @@ class DockerTask:
                   file=sys.stderr)
             raise
         except FailureModeError as error:
-            self.fail("service_layout_invalid", error.role)
-            print(f"Preflight failed checking {error.role.title()}: III_EFFECT_FAILURE_WIRE_MODE must be redacted.",
-                  file=sys.stderr)
+            self.fail("service_layout_invalid", error.service)
+            print(f"Preflight failed checking {error}.", file=sys.stderr)
             raise
         except BindLayoutError:
             self.fail("bind_layout_invalid")
@@ -358,7 +362,9 @@ class DockerTask:
             return False
         # Watch keeps its own status probe during serving. Check the other
         # workers together only here, before the first admission.
-        roles = tuple(role for role in WORKERS if role != "watch")
+        roles = tuple(role for role in WORKERS if role != "watch") + ("events", "events-recorder")
+        if self.backend == "onepassword":
+            roles += ("onepassword",)
         listing = self.call("engine::functions::list", "--json",
                             json.dumps({"include_internal": True, "workers": roles}))
         if self.failure_cause:
@@ -369,14 +375,15 @@ class DockerTask:
             return False
         for role in roles:
             owned = [row.get("function_id") for row in rows if row.get("worker_name") == role]
-            if role + "::status" in owned and role + "::failure-detail" in owned:
+            target = "events::on-log" if role == "events-recorder" else role + "::status"
+            if target in owned and role + "::failure-detail" in owned:
                 continue
             if role not in self.unconfirmed_reported:
-                print(f"{role.title()} redacted failure format unconfirmed. "
-                      f"Waiting for {role}::status and {role}::failure-detail.", file=sys.stderr)
+                print(f"{label(role)} redacted failure format unconfirmed. "
+                      f"Waiting for {target} and {role}::failure-detail.", file=sys.stderr)
                 self.unconfirmed_reported.add(role)
             if not self.failure_cause:
-                self.fail("registration_missing", role)
+                self.fail("registration_missing", role if role in WORKERS else "engine")
         return self.failure_cause is None
 
     def serving_registered(self):

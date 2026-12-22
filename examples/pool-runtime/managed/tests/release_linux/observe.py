@@ -106,21 +106,43 @@ def declared_feature(revision, feature, source, key, expected, *, commit=None):
     return True
 
 
+def registrations(container, roles, *, timeout=10):
+    listing = run("docker", "exec", container, "iii", "--no-update-check", "call",
+                  "engine::functions::list", "--json", json.dumps({"include_internal": True, "workers": roles}),
+                  "--engine", "ws://127.0.0.1:39869", "--no-follow", timeout=timeout)
+    return {(row.get("worker_name"), row["function_id"]) for row in json.loads(listing)["functions"]}
+
+
+def targets(role, redacted):
+    function = "events::on-log" if role == "events-recorder" else role + "::status"
+    expected = {(role, function)}
+    if redacted:
+        expected.add((role, role + "::failure-detail"))
+    return expected
+
+
 def verify_failure_formats(revision, overlay, active):
     key = "III_EFFECT_FAILURE_WIRE_MODE"
     roles = ("watch", "pools", "access", "ledger")
-    listing = run("docker", "exec", active["engine"]["Id"], "iii", "--no-update-check", "call",
-                  "engine::functions::list", "--json", json.dumps({"include_internal": True, "workers": roles}),
-                  "--engine", "ws://127.0.0.1:39869", "--no-follow")
-    functions = json.loads(listing)["functions"]
+    children = ("events", "events-recorder")
+    engine = active["engine"]
+    functions = registrations(engine["Id"], roles + children)
+    generated = overlay["engine"]["environment"]
+    running = dict(entry.split("=", 1) for entry in engine["Config"]["Env"])
+    for env in (generated, running):
+        assert key not in env and "POOL_ONEPASSWORD_FAILURE_MODE" not in env
+    if declared_feature(revision, "Events redacted failure format", generated, "POOL_EVENTS_FAILURE_MODE", "redacted"):
+        assert running.get("POOL_EVENTS_FAILURE_MODE") == "redacted"
+        for child in children:
+            assert targets(child, True) <= functions, f"{child} redacted failure format unconfirmed"
+            print(child, "redacted failure format confirmed on running build", revision)
     for role in roles:
         feature = f"{role.title()} redacted failure format"
         if not declared_feature(revision, feature, overlay[role]["environment"], key, "redacted"):
             continue
         env = dict(entry.split("=", 1) for entry in active[role]["Config"]["Env"])
         assert env.get(key) == "redacted", f"{feature} missing from running environment"
-        owned = {row["function_id"] for row in functions if row.get("worker_name") == role}
-        assert {role + "::status", role + "::failure-detail"} <= owned, f"{feature} unconfirmed"
+        assert targets(role, True) <= functions, f"{feature} unconfirmed"
         print(f"{feature} confirmed on running build {revision}")
 
 

@@ -3,11 +3,11 @@
 import assert from "node:assert/strict";
 
 import { AuthExpiredError, RateLimitExceededError } from "@1password/sdk";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Result, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, CallFailed, serve, testLayer } from "iii-effect";
+import { call, CallFailed, defineFunction, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -195,6 +195,50 @@ const success = <A>(result: Result.Result<A, unknown>): A => {
   }
   return result.success;
 };
+
+test.each(["legacy", "redacted"])(
+  "a malformed put in %s mode reaches neither the caller lookup nor the store",
+  async (format) => {
+    const mismatched = defineFunction({
+      ...put,
+      input: Schema.Struct({
+        _caller_worker_id: Schema.String,
+        name: Schema.String,
+        value: Schema.Struct({ text: Schema.String }),
+      }),
+    });
+    const { port, state } = standIn();
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", format);
+    try {
+      const { events, listed, result } = await run(
+        call(mismatched, {
+          _caller_worker_id: SECRETS,
+          name: "synthetic-slot",
+          value: { text: VALUE },
+        }),
+        { caller: "secrets", port }
+      );
+      assert.ok(
+        Result.isFailure(result) && result.failure instanceof CallFailed
+      );
+      assert.equal(result.failure.code, "invalid_input");
+      const { message } = result.failure;
+      if (format === "legacy") {
+        assert.match(message, /Expected string/iu);
+        assert.match(message, /\["value"\]/u);
+      } else {
+        assert.equal(message, "The function rejected the input.");
+      }
+      const observed = JSON.stringify({ events, message });
+      assert.equal(observed.includes(VALUE), false);
+      assert.equal(observed.includes("synthetic-slot"), false);
+      assert.deepEqual(listed, []);
+      assert.equal(state.calls, 0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+);
 
 const names = [
   "pool.subscriptionCanary",

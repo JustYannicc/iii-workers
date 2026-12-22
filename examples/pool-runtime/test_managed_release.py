@@ -176,7 +176,8 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
                 "--origin", "https://example.org", "--pool", "example",
                 "--task", str(self.root / "task"), "--inputs", str(self.root / "inputs")]
 
-        def launch(argv):
+        def launch(argv, *, backend):
+            self.assertEqual(backend, "onepassword")
             self.assertEqual(argv[0], "--base")
             services = installed.read_json(Path(argv[1]))["services"]
             self.assertEqual(services["watch"]["image"], pins["watch"])
@@ -309,12 +310,13 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
         fixture = test_managed_task.TaskFiles()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
-        additions = fixture.prepare()
+        with patch("os.fchown"), patch("os.chown"):
+            additions = docker_task.prepare(fixture.inputs, fixture.task, "example", 90000, backend="onepassword")
         images = {name: RUNTIME for name in NAMES}
         fixture.base.write_text(json.dumps(render(self.engine, images)))
         fixture.driver.host["POOLS_IMAGE"] = images["pools"]
         config = json.loads(fixture.driver.dc("config", "--format", "json", timeout=docker_task.COMPOSE_CONFIG_SECONDS))
-        self.assertEqual(check_plan(config, additions, fixture.task), "onepassword")
+        self.assertEqual(check_plan(config, additions, fixture.task, "onepassword"), "onepassword")
         for name in NAMES:
             self.assertEqual(config["services"][name]["image"], images[name])
         engine = config["services"]["engine"]
@@ -322,4 +324,4 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
         for options in (None, {}, {"propagation": "rprivate", "create_host_path": True}):
             key["bind"] = options
             with self.subTest(options=options), self.assertRaises(BindLayoutError):
-                check_plan(config, additions, fixture.task)
+                check_plan(config, additions, fixture.task, "onepassword")
