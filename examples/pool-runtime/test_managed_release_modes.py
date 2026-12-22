@@ -12,6 +12,7 @@ from managed.tests.release_linux import check
 import gateway
 import installation
 import inside
+import seeded_weeks
 import watch_stop
 
 
@@ -48,7 +49,8 @@ class GraceChecked(Exception):
 class ReleaseModes(unittest.TestCase):
     def test_installed_releases_reach_each_mode(self):
         modes = {"--host": [1, 2, 1], "--host-restarts": [1, 2, 1],
-                 "--host-gateway": [1, 2, 1], "--host-supervised-front": [1, 2, 1], "--grace": [2]}
+                 "--host-gateway": [1, 2, 1], "--host-supervised-front": [1, 2, 1],
+                 "--host-supervised-front-weeks": [1, 2], "--grace": [2]}
         for code in (81, 82):
             modes[f"--host-watch-before-{code}"] = [1]
             modes[f"--host-watch-after-{code}"] = [2]
@@ -64,7 +66,7 @@ class ReleaseModes(unittest.TestCase):
         host, tasks = work / "host", work / "tasks"
         tasks.mkdir()
         (host / "inputs").mkdir(parents=True)
-        (host / "inputs/watch.json").write_text("{}")
+        (host / "inputs/watch.json").write_text('{"policy":{"zone":"UTC"}}')
         (work / "front-image").write_text("front")
         approvals = [{"commit": str(n), "stage": n, "runtime": n, "sha256": str(n)} for n in (1, 2)]
         (work / "approved.json").write_text(json.dumps(approvals))
@@ -123,6 +125,7 @@ class ReleaseModes(unittest.TestCase):
             self.assertEqual(rollback().directory, host / "unpacked-3")
 
         supervised = stub(inside, "scenarios", side_effect=scenarios)
+        seeded = stub(seeded_weeks, "exercise")
 
         def ready(child, task, log):
             token = next(tokens)
@@ -149,7 +152,15 @@ class ReleaseModes(unittest.TestCase):
             revision, = revisions
             self.assertEqual(watch.call_args.args[1:4], (host / "unpacked-1", images(revision), revision))
             self.assertEqual(watch.call_args.args[-1], int(mode[-2:]))
+        elif mode == "--host-supervised-front-weeks":
+            seeded.assert_called_once()
+            supervised.assert_not_called()
+            self.assertEqual(launches.call_args.args[1], host / "unpacked-1")
+            self.assertEqual(seeded.call_args.args[2].directory, host / "unpacked-2")
+            self.assertEqual(seeded.call_args.args[3], approvals[0])
+            self.assertEqual(seeded.call_args.args[-1] % seeded_weeks.DAY, 0)
         elif mode == "--host-supervised-front":
+            seeded.assert_not_called()
             supervised.assert_called_once()
             self.assertEqual(launches.call_args.args[1], host / "unpacked-1")
         elif mode == "--host-gateway":
