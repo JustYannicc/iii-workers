@@ -187,7 +187,11 @@ def observe(project, task, image, after):
             assert alarm(None, watch, now) == "missing"
             assert alarm(value, watch, now + 121000) == "stale"
             if watch:
-                assert alarm({**value, "deliveryFailed": True}, True, now) == "delivery"
+                advised = {**value, "planningWarning": "Check planning time on this machine."}
+                assert alarm(advised, True, now) == verdict
+                assert alarm(advised, True, now + 121000) == "stale"
+                assert alarm({**advised, "healthy": False}, True, now) == "unhealthy"
+                assert alarm({**advised, "deliveryFailed": True}, True, now) == "delivery"
         yield dc
     finally:
         run(*dc, "down")

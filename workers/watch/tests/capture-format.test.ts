@@ -363,3 +363,29 @@ test("replay keeps the nine versus ten account counterexamples at every reserve"
     }
   }
 });
+
+test("the last forecast tier is separate from the account and window storage limits", () => {
+  for (const accounts of [40, 41]) {
+    const row = multi(accounts, 1);
+    for (const item of row.routes) {
+      item.windows.length = 1;
+    }
+    assert.equal(
+      planningWarning(reopen(row)),
+      accounts === 40 ? null : "accounts"
+    );
+  }
+  for (const count of [94, 95, 108, 109]) {
+    const row = multi(Math.ceil(count / 6), 2);
+    for (const item of row.routes.slice(-2)) {
+      item.windows.length = count % 6 || 6;
+    }
+    const capture = reopen(row);
+    assert.equal(forecastWindows(capture), count);
+    assert.equal(
+      forecastLimit(forecastWindows(capture)),
+      count > 94 ? undefined : 8
+    );
+    assert.equal(planningWarning(capture), count > 108 ? "windows" : null);
+  }
+});
