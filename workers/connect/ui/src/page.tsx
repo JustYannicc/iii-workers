@@ -31,6 +31,7 @@ import type { ReactNode } from "react";
 import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { useInstallations } from "./app-settings.ts";
+import { takeReturn } from "./come-back.ts";
 import { OpenTailscale, usePanelReturn } from "./exit-route.tsx";
 import {
   NO_READINESS,
@@ -52,7 +53,7 @@ import type { ConsoleUi } from "./register.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
 import { catalogue } from "./service-list.ts";
 import { Services } from "./services.tsx";
-import { webSignInOf } from "./sign-in-tab.ts";
+import { consoleOf, webSignInOf } from "./sign-in-tab.ts";
 import type { Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
@@ -424,6 +425,13 @@ export const AccountsPage = ({
     };
   }, [reviewing, refresh]);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
+  // A tab that came back from a sign-in: its row says how that ended, once.
+  useEffect(() => {
+    const wait = data === null ? undefined : takeReturn(panelContext, data);
+    if (wait !== undefined) {
+      dispatch(wait);
+    }
+  }, [panelContext, data, dispatch]);
   const problems = useAtomValue(suiteProblems);
   const leaving = usePanelReturn(rootRef, useAtomRefresh(webReadiness));
   const openingMcp = usePanelReturn(rootRef, useAtomRefresh(mcpAccountRows));
@@ -608,6 +616,7 @@ export const AccountsPage = ({
       } else if (suite.providerTab === true) {
         // The confirmation click opens the provider tab. A refusal opens nothing.
         given.browser = {
+          console: consoleOf(window.location),
           host: window.location.hostname,
           open: () => window.open("", "_blank"),
         };

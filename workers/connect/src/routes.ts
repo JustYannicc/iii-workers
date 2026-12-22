@@ -53,11 +53,20 @@ import { startPinSignIn } from "./pin-route.ts";
 import { ownPlace } from "./place.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
-import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
+import { fromItsTab, isHere, SignInTabs } from "./sign-in-here.ts";
 import { refusedRedirect, SignIns } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
 import { findForStart, mayStart } from "./start-service.ts";
 import { findStepService } from "./steps-records.ts";
+import {
+  backOr,
+  comeBack,
+  comesBack,
+  fromProvider,
+  leaveCallback,
+  ownPage,
+  tellPage,
+} from "./way-back.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
 
@@ -599,16 +608,14 @@ const startOf = Effect.fnUntraced(function* startOf(
   };
 });
 
-export const startPageLive = implement(startPage, (request) =>
-  Effect.gen(function* startPageHandler() {
-    // Only through the http worker: called as a plain function, the headers mean nothing.
-    const refused = yield* notThroughHttp;
-    if (Option.isSome(refused)) {
-      return refused.value;
-    }
+/** What a start answers: the service's page to go to, or one of connect's own. */
+const startPageShown = (
+  request: typeof startPage.input.Type,
+  form: Readonly<Record<string, string>>
+) =>
+  Effect.gen(function* showStart() {
     const log = yield* EvlogLogger;
     const base = yield* publicUrl;
-    const form = yield* formOf(request);
     // Only a POST of this page's own form, from its own address, starts what a link may not.
     const fromThisPage = postedHere(request, base);
     const start = yield* startOf(base, form, fromThisPage);
@@ -751,6 +758,22 @@ export const startPageLive = implement(startPage, (request) =>
         })
       )
     );
+  });
+
+export const startPageLive = implement(startPage, (request) =>
+  Effect.gen(function* startPageHandler() {
+    // Only through the http worker: called as a plain function, the headers mean nothing.
+    const refused = yield* notThroughHttp;
+    if (Option.isSome(refused)) {
+      return refused.value;
+    }
+    // A posted body can be read once.
+    const form = yield* formOf(request);
+    const shown = yield* startPageShown(request, form);
+    // A start that was refused ended its attempt: the row on Connections says why.
+    return shown.status_code < 400
+      ? yield* ownPage(shown)
+      : yield* backOr(form.attempt ?? form.track, shown);
   })
 );
 
@@ -765,6 +788,9 @@ export const callbackPageLive = implement(
       const refused = yield* notThroughHttp;
       if (Option.isSome(refused)) {
         return refused.value;
+      }
+      if (comesBack(query_params)) {
+        return yield* comeBack(query_params);
       }
       const log = yield* EvlogLogger;
       // A sign-in started in iii's browser finishes only from the tab connect opened for it; a
@@ -784,13 +810,30 @@ export const callbackPageLive = implement(
       if (fromTab === "no") {
         // Said exactly as a sign-in connect does not know: nothing tells the two apart.
         log.set({ connect: { refused: "not_its_tab" } });
-        return pages.failedPage(400, say("sign-in.expired").text);
+        return yield* leaveCallback(
+          undefined,
+          pages.failedPage(400, say("sign-in.expired").text)
+        );
       }
-      const finished = yield* (yield* SignIns)
-        .finish(query_params)
-        .pipe(Effect.result);
-      // A sign-in started in iii's browser ends here either way: its tab closes once this page shows.
+      const signIns = yield* SignIns;
+      const attempt = signIns.attemptOf(query_params.state);
+      const finished = yield* signIns.finish(query_params).pipe(Effect.result);
+      // A sign-in started in iii's browser ends here either way: its tab closes, and its panel.
+      // First the page hears of it: once it has asked how, it has opened the panel there is to close.
+      if (attempt !== undefined && (yield* isHere(query_params.state))) {
+        yield* tellPage(attempt);
+      }
       const ended = yield* (yield* SignInTabs).release(query_params.state);
+      // That tab may reach no console: it closes, and the row on Connections says how it ended.
+      const shown = (page: pages.PageResponse) => {
+        if (Option.isSome(ended)) {
+          return Effect.succeed(pages.finishedHerePage());
+        }
+        // The bare address has nothing to leave, and is always answered in place.
+        return fromProvider(query_params)
+          ? leaveCallback(attempt, page)
+          : ownPage(page);
+      };
       if (finished._tag === "Failure") {
         // The reason is written for the person and may name them; the log gets the kind only.
         log.set({ connect: { refused: finished.failure.kind } });
@@ -818,26 +861,33 @@ export const callbackPageLive = implement(
         }
         const { reason } = finished.failure;
         const sent = refusedRedirect(finished.failure);
-        return pages.failedPage(
-          400,
-          sent === undefined ? reason : `${reason} This sign-in sent ${sent}`
+        return yield* shown(
+          pages.failedPage(
+            400,
+            sent === undefined ? reason : `${reason} This sign-in sent ${sent}`
+          )
         );
       }
       // The same address again (a reload): it already finished, and nothing is done twice.
       if (finished.success.again === true) {
         log.set({ connect: { again: true } });
-        return pages.donePage(
-          "Already connected",
-          say("sign-in-here.already-finished").text
+        return yield* shown(
+          pages.donePage(
+            "Already connected",
+            say("sign-in-here.already-finished").text
+          )
         );
       }
       const { record, service, withheld } = finished.success;
       yield* deliverAll().pipe(Effect.ignore);
       log.set({ connect: { account: record.account, service: service.id } });
-      return pages.connectedPage(
-        suiteName(service),
-        yield* publicAccount(record),
-        withheld
+      return yield* shown(
+        pages.connectedPage(
+          suiteName(service),
+          // Kept for a while under the attempt's id, which a link carries: not who signed in.
+          { ...(yield* publicAccount(record)), identity_unknown: true },
+          withheld
+        )
       );
     })
 );

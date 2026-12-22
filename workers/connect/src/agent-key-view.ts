@@ -1,5 +1,5 @@
 // What the coding agent key page shows, and the script that makes the key in the person's browser.
-// The script is the only one on any of connect's pages: it runs under a nonce of this answer alone,
+// It is the only script on connect's pages that does more than close its tab: it runs under a nonce of this answer alone,
 // may call only this address, and the page can be neither framed nor posted from elsewhere.
 import { escape, page } from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
@@ -56,7 +56,7 @@ for (const button of document.querySelectorAll("[data-copy]")) button.addEventLi
 `;
 
 const STYLE =
-  "<style>[hidden]{display:none!important}p,h2{overflow-wrap:anywhere}pre{border:1px solid var(--edge);padding:.75rem 1rem;margin:0 0 .5rem;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}h2{font-size:1.125rem;margin:2rem 0 .5rem}[tabindex]:focus{outline:none}fieldset{border:0;margin:0;padding:0;flex:1 1 100%}legend{padding:0;margin-bottom:.25rem;color:var(--muted);font-size:.9375rem}label.check input{flex:none}textarea{font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:transparent;border:1px solid var(--edge);padding:.6875rem .75rem;width:100%}textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}</style>";
+  '<style>[hidden]{display:none!important}h2{font-size:.875rem;font-weight:500;margin:1.5rem 0 .375rem}pre{background:var(--muted);border-radius:calc(var(--radius) - 4px);padding:.625rem .75rem;margin:0 0 .5rem;white-space:pre-wrap;user-select:all}[tabindex]:focus{outline:none}fieldset{border:0;margin:0 0 .75rem;padding:0}legend{padding:0;font-weight:500}label.check{font-weight:400}textarea{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}</style>';
 
 /** A block the script fills in, `{key}` standing for the key, with a button that copies it. */
 const block = (id: string, text: string) =>

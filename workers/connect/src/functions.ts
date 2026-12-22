@@ -33,8 +33,10 @@ import { storeFor } from "./amazon-sites.ts";
 import { sendAs, whyNotList } from "./api.ts";
 import { Attempts } from "./attempts.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
+import { listedConsole } from "./consoles.ts";
 import {
   accountChanged,
+  attemptEnded,
   signInEnded,
   checkAccount,
   checkAccounts,
@@ -69,6 +71,7 @@ import {
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
+import { Operator } from "./operator.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
 import { ownPlace } from "./place.ts";
@@ -149,6 +152,7 @@ export const signInLive = implement(signIn, (input) =>
       );
     }
     const attempts = yield* Attempts;
+    const console = listedConsole((yield* Operator).consoles, input.console);
     if (declared) {
       const attempt = yield* (yield* DeclaredAttempts).begin({
         clientRef: input.client_ref,
@@ -160,11 +164,16 @@ export const signInLive = implement(signIn, (input) =>
       return {
         account,
         service: service.id,
-        attempt: yield* attempts.link(service.id, account, attempt),
+        attempt: yield* attempts.link(service.id, account, attempt, console),
         url: `${yield* publicUrl}/connect/start?attempt=${attempt}`,
       };
     }
-    const attempt = yield* attempts.link(service.id, account);
+    const attempt = yield* attempts.link(
+      service.id,
+      account,
+      undefined,
+      console
+    );
     // A name the caller gave is the person's: the account keeps it as chosen once signed in.
     const url = signInUrl(
       yield* publicUrl,
@@ -397,6 +406,11 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     });
     return { account: input.to, service: suite };
   }).pipe(changingAccount(input.service))
+);
+
+/** connect::accounts::on-attempt-ended: what it is raised with is what observers see. */
+export const attemptEndedLive = implement(attemptEnded, (event) =>
+  Effect.succeed(event)
 );
 
 /** connect::accounts::on-sign-in-ended: what it is raised with is what observers see. */

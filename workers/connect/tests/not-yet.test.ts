@@ -30,7 +30,7 @@ import { fromSaying, nameOf, say, sayingOf } from "../src/said.ts";
 import { canSignInHereLive, signInHereLive } from "../src/sign-in-here.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { webCanSignInLive, webSignInLive } from "../src/web-sign-in.ts";
-import { expectEnded, expectWaiting } from "./attempt-checks.ts";
+import { expectEnded, expectWaiting, landed } from "./attempt-checks.ts";
 import { inScope, makeWorld, open, POSTED, PUBLIC_URL } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -312,10 +312,12 @@ const reconnect = (query: Record<string, string>) =>
   Effect.gen(function* consent() {
     const page = yield* start(query);
     assert.equal(page.status_code, 302);
-    const finished = yield* callbackPageLive.handler({
-      headers: {},
-      query_params: provider.consent(page.headers.location ?? ""),
-    });
+    const finished = yield* callbackPageLive
+      .handler({
+        headers: {},
+        query_params: provider.consent(page.headers.location ?? ""),
+      })
+      .pipe(Effect.flatMap(landed));
     assert.equal(finished.status_code, 200);
     const account = yield* row;
     assert.equal(account.status, "connected");

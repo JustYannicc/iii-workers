@@ -25,6 +25,8 @@ export interface PinStandIn {
   dropPolls: number;
   /** The start's answer nested past what connect reads with certainty. */
   deepStart: boolean;
+  /** How long it takes to give a code. */
+  startAfterMs: number;
   /** The status the next polls answer with, and its Retry-After, instead of the pin's state. */
   pollAs: { status: number; retryAfter?: number; times: number } | undefined;
   /** Who confirms the code. */
@@ -223,6 +225,7 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
     accepted: TOKEN,
     confirmed: false,
     deepStart: false,
+    startAfterMs: 0,
     dropPolls: 0,
     items: [{ id: "rented", token: ITEM_TOKEN }],
     olderBody: undefined,
@@ -255,7 +258,13 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
         response.end(`${"[".repeat(levels)}{}${"]".repeat(levels)}`);
         return;
       }
-      json(response, 201, { code: CODE, expiresIn: 900, id: Number(PIN_ID) });
+      setTimeout(() => {
+        json(response, 201, {
+          code: CODE,
+          expiresIn: 900,
+          id: Number(PIN_ID),
+        });
+      }, stand.startAfterMs);
       return;
     }
     if (

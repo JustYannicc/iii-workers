@@ -8,8 +8,9 @@ import { Parser } from "htmlparser2";
 import { accountAttemptLive } from "../src/attempts.ts";
 import type { signIn } from "../src/contracts.ts";
 import { signInLive } from "../src/functions.ts";
-import { startPageLive } from "../src/routes.ts";
-import { POSTED } from "./harness.ts";
+import type { PageResponse } from "../src/pages.ts";
+import { callbackPageLive, startPageLive } from "../src/routes.ts";
+import { POSTED, PUBLIC_URL } from "./harness.ts";
 
 export const expectWaiting = (attempt: string, service: string) =>
   Effect.gen(function* checkWaiting() {
@@ -103,3 +104,17 @@ export const expectEnded = (
     }).pipe(Effect.provide(TestClock.layer()));
     return answer;
   });
+
+/**
+ * What the person sees after the callback: it always leaves the address that
+ * holds the provider's code and state for one that names the attempt alone, as a browser follows it.
+ */
+export const landed = (page: PageResponse) => {
+  const url = URL.parse(page.headers.location ?? "", PUBLIC_URL);
+  return page.status_code === 302 && url?.pathname === "/connect/callback"
+    ? callbackPageLive.handler({
+        headers: {},
+        query_params: Object.fromEntries(url.searchParams),
+      })
+    : Effect.succeed(page);
+};

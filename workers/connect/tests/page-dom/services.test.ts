@@ -32,6 +32,21 @@ test("settings can name an installation, a step worker, an alternative or a suit
   }
 });
 
+const back = (id: string) => ({
+  context: { attempt: "a-1", service: id },
+  id: 1,
+  pageId: "connect-accounts",
+});
+
+test("a sign-in's tab that came back names the row of its service", () => {
+  const { rows } = catalogue(listed, [chat], apps, undefined);
+  assert.equal(
+    targetRow(back("google-maps-geocoding"), rows, listed.services)?.name,
+    "Google Maps"
+  );
+  assert.equal(targetRow(back("nobody"), rows, listed.services), undefined);
+});
+
 const page = (
   alternative = false,
   refused: Snapshot["refused_registrations"] = [],

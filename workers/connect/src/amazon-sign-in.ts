@@ -71,6 +71,9 @@ interface Attempt {
 /** What removing an account did at Amazon: removed its device, could not, or had none to remove. */
 export type Deregistered = "deregistered" | "failed" | "none";
 
+/** How long the code page outlives its code, so that its next reload still finds how it ended. */
+const PAGE_OUTLIVES_MS = 60_000;
+
 /** Sign-ins in progress at once. */
 const MOST_ATTEMPTS = 50;
 /** The longest wait between asks after Amazon was busy, as mkb79/Audible waits. */
@@ -342,6 +345,14 @@ export const amazonSignInsLive: Layer.Layer<
             attempt.startedOn
           )
         ),
+        // A save that crashed (the state worker away) ends the sign-in too, not only its deadline.
+        Effect.catchDefect(() =>
+          Effect.logError("a sign-in by code crashed while it was saved").pipe(
+            Effect.andThen(
+              Effect.fail(refused("store", say("amazon-sign-in.not-saved")))
+            )
+          )
+        ),
         Effect.matchEffect({
           onFailure: (failure) =>
             Effect.gen(function* failed() {
@@ -427,12 +438,15 @@ export const amazonSignInsLive: Layer.Layer<
         const id = crypto.randomUUID();
         // The account it starts on: a consent for it never signs in another made since.
         const startedOn = yield* accountStartedOn(suiteOf(given), account);
-        // The code page stays available until the original deadline. The result has its own lifetime.
-        const expiresAt = at + minutes * 60 * 1000;
+        // Counted from the code, as the wait for it is: Amazon may have taken a while to give it.
+        const codeAt = yield* Clock.currentTimeMillis;
+        const expiresAt = codeAt + minutes * 60_000 + PAGE_OUTLIVES_MS;
         const attempt: Attempt = {
           expiresAt,
           key,
-          progress: yield* states.start(given.id, expiresAt, id),
+          progress: yield* states.start(given.id, expiresAt, id, {
+            timeout: say("amazon-sign-in.expired", { service: nameOf(given) }),
+          }),
           startedOn,
           renew,
           state: {

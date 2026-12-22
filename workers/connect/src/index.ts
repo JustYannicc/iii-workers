@@ -27,6 +27,7 @@ import { authGetTokenLive } from "./auth-token.ts";
 import { recover, recoverKeys } from "./check.ts";
 import { listConnectionsLive } from "./connections-list.ts";
 import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
+import { consolesChecked } from "./consoles.ts";
 import {
   accountChanged,
   checkAccounts,
@@ -54,6 +55,7 @@ import {
 } from "./engine-clients.ts";
 import { getAccountByIdLive, requestExactLive } from "./exact-account.ts";
 import {
+  attemptEndedLive,
   accountChangedLive,
   signInEndedLive,
   checkAccountLive,
@@ -293,6 +295,7 @@ const functions = serve(
   removeClientLive,
   accountChangedLive,
   signInEndedLive,
+  attemptEndedLive,
   requestLive,
   requestExactLive,
   requestSecretLive,
@@ -484,6 +487,7 @@ runMain(
     recovery,
     consoleUiLayer,
     pinsChecked,
+    consolesChecked,
     iconSchedule.layer
   ).pipe(
     Layer.provide(functions),

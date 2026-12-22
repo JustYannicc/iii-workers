@@ -18,6 +18,8 @@ import {
   onOf,
   suiteOf,
 } from "./accounts.ts";
+import { leaveBrowserPanel, panelBefore } from "./browser-panel.ts";
+import type { PanelBefore } from "./browser-panel.ts";
 import { configuredBase } from "./callback.ts";
 import {
   browserCanStart,
@@ -35,9 +37,6 @@ import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
 import { notYet, findForStart } from "./start-service.ts";
-
-/** How long the tab shows connect's page once the sign-in finished, before it closes. */
-const DONE_PAGE_MS = 3000;
 
 /**
  * How long a callback waits for the browser to say which tab it opened, when the service sent
@@ -127,16 +126,20 @@ const whyNotHere = Effect.fnUntraced(function* whyNotHere(
     : Option.some<Why>("not_allowed");
 });
 
-/** Whether `tab` is open in iii's browser as a tab connect started on its excepted path. */
+/**
+ * Whether `tab` is open in iii's browser as a tab connect started on its excepted path, or none
+ * while the browser does not say.
+ */
 const connectsTab = Effect.fnUntraced(function* connectsTab(tab: string) {
   const listed = yield* call(browserSessions, {}).pipe(Effect.option);
-  return (
-    Option.isSome(listed) &&
-    listed.value.sessions.some(
-      (session) =>
-        session.session_id === tab &&
-        session.host_exception === true &&
-        session.host_exception_starter === CONNECT
+  return listed.pipe(
+    Option.map(({ sessions }) =>
+      sessions.some(
+        (session) =>
+          session.session_id === tab &&
+          session.host_exception === true &&
+          session.host_exception_starter === CONNECT
+      )
     )
   );
 });
@@ -168,7 +171,9 @@ interface Tabs {
   readonly opening: (
     state: string,
     until: number,
-    of: SignInOf
+    of: SignInOf,
+    /** The browser's tabs if the console shows no Browser panel yet (browser-panel.ts). */
+    before?: PanelBefore
   ) => Effect.Effect<void>;
   /**
    * The tab the browser opened for a sign-in. One that already ended (its callback came first)
@@ -211,6 +216,12 @@ export const signInTabsLayer = (
       const scope = yield* Effect.scope;
       const env = yield* Effect.context<IIIWorker>();
       const pending = new Map<string, Pending>();
+      // The Browser panel is shared by the sign-ins under way: what was open before the first of
+      // them, and whether one finished and left it to the others. One nobody finishes leaves the
+      // panel alone: the person may be doing something else there by then.
+      let before: PanelBefore;
+      let finished = false;
+      let closing = 0;
       const tidy = (at: number) => {
         // The browser closed these itself (their ttl is the sign-in's expiry).
         for (const [state, held] of pending) {
@@ -219,17 +230,43 @@ export const signInTabsLayer = (
           }
         }
       };
-      const close = (tab: string, afterMs: number) =>
-        Effect.sleep(afterMs).pipe(
-          Effect.andThen(call(browserStop, { session_id: tab })),
-          Effect.tapError(() =>
-            Effect.logWarning("a sign-in's tab was not closed")
+      const leavePanel = Effect.gen(function* leave() {
+        if (!finished) {
+          return;
+        }
+        tidy(yield* Clock.currentTimeMillis);
+        // The browser's list says which sign-ins still have a tab there. One whose tab is not known
+        // yet is about to: it keeps the panel.
+        const opens = [...pending.values()].some(
+          ({ tab }) => tab === undefined
+        );
+        yield* leaveBrowserPanel(opens ? undefined : before);
+      }).pipe(Effect.provideContext(env));
+      // Counted while it runs: a panel still closing is not one the person had open.
+      const leaving = <A, E, R>(first: Effect.Effect<A, E, R>) => {
+        closing += 1;
+        return first.pipe(
+          Effect.andThen(leavePanel),
+          Effect.ensuring(
+            Effect.sync(() => {
+              closing -= 1;
+            })
           ),
-          // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
-          Effect.ignore,
-          Effect.provideContext(env),
           Effect.forkIn(scope),
           Effect.asVoid
+        );
+      };
+      const close = (tab: string, afterMs: number) =>
+        leaving(
+          Effect.sleep(afterMs).pipe(
+            Effect.andThen(call(browserStop, { session_id: tab })),
+            Effect.tapError(() =>
+              Effect.logWarning("a sign-in's tab was not closed")
+            ),
+            // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
+            Effect.ignore,
+            Effect.provideContext(env)
+          )
         );
       return SignInTabs.of({
         bind: (state, tab) =>
@@ -240,6 +277,7 @@ export const signInTabsLayer = (
             }
             if (held.ended) {
               pending.delete(state);
+              finished = true;
               yield* Deferred.succeed(held.arrived, tab);
               yield* close(tab, 0);
               return;
@@ -254,11 +292,16 @@ export const signInTabsLayer = (
             pending.delete(state);
             if (held !== undefined) {
               yield* Deferred.succeed(held.arrived, undefined);
+              yield* leaving(Effect.void);
             }
           }),
-        opening: (state, until, of) =>
+        opening: (state, until, of, panel) =>
           Effect.gen(function* opening() {
             tidy(yield* Clock.currentTimeMillis);
+            if (pending.size === 0 && closing === 0) {
+              before = panel;
+              finished = false;
+            }
             pending.set(state, {
               arrived: yield* Deferred.make<string | undefined>(),
               ended: false,
@@ -280,6 +323,7 @@ export const signInTabsLayer = (
               return Option.some(held.of);
             }
             pending.delete(state);
+            finished = true;
             yield* close(tab, closeAfterMs);
             return Option.some({ ...held.of, tab });
           }),
@@ -306,7 +350,8 @@ export const signInTabsLayer = (
     })
   );
 
-export const signInTabsLive = signInTabsLayer(DONE_PAGE_MS);
+/** The tab closes at once: the row on Connections says how the sign-in ended. */
+export const signInTabsLive = signInTabsLayer(0);
 
 /**
  * Whether a callback came from the tab connect opened for its sign-in: the browser's own header
@@ -332,16 +377,28 @@ export const fromItsTab = Effect.fnUntraced(function* fromItsTab(
       return "no" as const;
     }
     case "tab": {
-      return headers[SESSION_HEADER] === expected.tab &&
-        (yield* connectsTab(expected.tab))
-        ? ("yes" as const)
-        : ("no" as const);
+      if (headers[SESSION_HEADER] !== expected.tab) {
+        return "no" as const;
+      }
+      const listed = yield* connectsTab(expected.tab);
+      // A browser that does not answer now is asked again: the sign-in is not used up.
+      if (Option.isNone(listed)) {
+        return "not_yet" as const;
+      }
+      return listed.value ? ("yes" as const) : ("no" as const);
     }
     default: {
       return expected satisfies never;
     }
   }
 });
+
+/** Whether a sign-in was started in iii's browser and has not ended. */
+export const isHere = (state: string | undefined) =>
+  Effect.gen(function* startedHere() {
+    return (yield* (yield* SignInTabs).tabOf(state)).kind !== "not_here";
+  });
+
 export const canSignInHereLive = implement(canSignInHereFn, (input) =>
   Effect.gen(function* canSignInHereHandler() {
     const log = yield* EvlogLogger;
@@ -411,7 +468,12 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       )
       .pipe(Effect.provideService(BegunOnPage, true));
     // Known before the browser answers, so a callback that comes first still finds its tab.
-    yield* tabs.opening(started.state, started.expiresAt, { account, suite });
+    yield* tabs.opening(
+      started.state,
+      started.expiresAt,
+      { account, suite },
+      yield* panelBefore
+    );
     const at = yield* Clock.currentTimeMillis;
     const opened = yield* call(browserStart, {
       allow: [allowedPath(base.value)],
@@ -424,9 +486,9 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       // Asked no more (the page went away, the call timed out): nothing will open, so a callback
       // waiting for its tab is answered now, and the sign-in is forgotten.
       Effect.onInterrupt(() =>
-        tabs
+        signIns
           .forget(started.state)
-          .pipe(Effect.andThen(signIns.forget(started.state)))
+          .pipe(Effect.andThen(tabs.forget(started.state)))
       )
     );
     // The browser's own words (its error) are never read: only whether a tab opened.
@@ -439,8 +501,9 @@ export const signInHereLive = implement(signInHereFn, (input) =>
           Effect.ignore
         );
       }
-      yield* tabs.forget(started.state);
+      // The sign-in first: without its tab on record, a callback from anywhere could finish it.
       yield* signIns.forget(started.state);
+      yield* tabs.forget(started.state);
       log.set({ connect: { here: "not_allowed" } });
       return elsewhere("not_allowed");
     }

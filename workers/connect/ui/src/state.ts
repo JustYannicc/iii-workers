@@ -22,6 +22,7 @@ import type { CallOptions, IIIWorker } from "iii-effect/client";
 
 import {
   accountChanged,
+  attemptEnded,
   checkAccount,
   checkAccounts,
   inputChanged,
@@ -755,11 +756,31 @@ const followAttempt = Atom.family((attempt: string) =>
     .pipe(Atom.setIdleTTL(0))
 );
 
+/**
+ * Connect's word that a sign-in's tab came back. The page asks how its waits stand now, not at
+ * their next turn: the row is settled when the person is back on it, and connect, seeing this page
+ * still open, lets that tab close (src/way-back.ts). The attempt may be known here by its link's id.
+ */
+const attemptEndings = consoleRuntime.atom((get) =>
+  events(attemptEnded).pipe(
+    Stream.runForEach(() =>
+      Effect.sync(() => {
+        for (const { attempt } of get.once(currentWaits).waiting) {
+          if (attempt !== undefined) {
+            get.refresh(followAttempt(attempt));
+          }
+        }
+      })
+    )
+  )
+);
+
 // Sources that settle a waiting row. Mounting keeps each event stream alive without
 // resetting the waits whenever an event arrives.
 const signInOutcomes = Atom.make((get) => {
   get.mount(accountEvents);
   get.mount(signInEndings);
+  get.mount(attemptEndings);
   for (const wait of get(currentWaits).waiting) {
     if (wait.attempt !== undefined) {
       get.mount(followAttempt(wait.attempt));
