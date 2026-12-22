@@ -142,7 +142,7 @@ export const forecastAdded = Atom.make(0);
 export const forecastFor = Atom.family((added: number) =>
   freshRead(
     teamForecast,
-    { teamSizes: added === 0 ? [] : [added] },
+    { singleAddition: true, teamSizes: added === 0 ? [] : [added] },
     (failure) => failure instanceof TeamNotConfigured,
     [],
     (failure) => {

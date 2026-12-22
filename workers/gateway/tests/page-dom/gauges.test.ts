@@ -92,7 +92,7 @@ const mount = async (
   return { click, reads, panel, container, button };
 };
 
-for (const maxAdded of [8, 20] as const) {
+for (const maxAdded of [8, 20, 35, 50] as const) {
   test(`Plan stays visible and accepts at most ${maxAdded} more people`, async () => {
     const { click, reads, container, button } = await mount(
       () => ({ providers: [estimate] }),
