@@ -6,6 +6,7 @@ import type { HealthSample } from "./alarms.ts";
 import { heartbeat } from "./alarms.ts";
 import { deliveryFailed } from "./dispatch.ts";
 import type { Monitor } from "./monitor.ts";
+import type { planningPressure } from "./planning-pressure.ts";
 
 const outstandingFailure = Effect.gen(function* deliveryAlarm() {
   const sql = yield* SqlClient.SqlClient;
@@ -29,15 +30,23 @@ const publish = (config: Monitor, sample: HealthSample) =>
 // Only the alarm evaluator owns the long-running work. Every fire still
 // samples capacity. Serialize file writes and never let an old completion
 // restore health or replace a newer sample after a skipped evaluation.
-export const monitorHealth = (config: Monitor) => {
+export const monitorHealth = (
+  config: Monitor,
+  pressure: ReturnType<typeof planningPressure>
+) => {
   const writes = Semaphore.makeUnsafe(1);
   let active = false;
   let skipped = false;
   let failures = 0;
   let latest: HealthSample | undefined;
   let publishedHealthy: boolean | undefined;
-  const send = (sample: HealthSample, healthy: boolean) =>
-    publish(config, { ...sample, healthy }).pipe(
+  const send = (sample: HealthSample, healthy: boolean) => {
+    const planningWarning = pressure.warning(sample.checkedAt);
+    return publish(config, {
+      ...sample,
+      healthy,
+      ...(planningWarning !== undefined && !sample.mode && { planningWarning }),
+    }).pipe(
       Effect.tap(() =>
         Effect.sync(() => {
           latest = sample;
@@ -45,6 +54,7 @@ export const monitorHealth = (config: Monitor) => {
         })
       )
     );
+  };
   const begin = () => {
     if (active) {
       skipped = true;

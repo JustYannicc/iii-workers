@@ -1,4 +1,5 @@
 import type { RecordedMinute } from "./contracts.ts";
+import { forecastWindows } from "./forecast-size.ts";
 import { coversMetered } from "./metered-coverage.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
 import type { Status } from "./report.ts";
@@ -132,6 +133,21 @@ export const monitorReadings = (
   return {
     unconfirmed,
     planningWarning: warning,
+    planningInventory: {
+      capture: latest?.at ?? null,
+      storage: warning !== null,
+      windows: latest ? forecastWindows(latest) : 0,
+      complete:
+        latest?.regular === true &&
+        latest.routes.length > 0 &&
+        latest.unavailable !== true &&
+        latest.unmeasured === undefined &&
+        latest.routes.every(
+          (r) =>
+            r.unavailable !== true &&
+            observedInTime(r, latest.at, checkedAt, DEFAULT_MAX_SAMPLE_GAP_MS)
+        ),
+    },
     status: state,
     routes,
     ...recoveryEvidence(scheduled.at(-1), expected),
