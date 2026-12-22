@@ -193,7 +193,10 @@ export const openRun = async (
     ],
     {
       cwd: gateway,
-      env: { PATH: process.env.PATH },
+      env: {
+        PATH: process.env.PATH,
+        ...(drill === "grant" && { FRESH_INVENTORY: "1" }),
+      },
       log: path.join(runDir, "stub-provider.log"),
     }
   );

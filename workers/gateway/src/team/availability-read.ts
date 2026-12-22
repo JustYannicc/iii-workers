@@ -29,16 +29,27 @@ export const readAvailability = (
         Effect.gen(function* read() {
           yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
           const { table, regclass } = yield* journalTable("reserve");
-          const [row] = yield* sql<{ body: string; ms: string }>`SELECT r.body,
-      floor(extract(epoch FROM clock_timestamp()) * 1000)::text AS ms
-      FROM gateway_route_state r JOIN pool_leases l USING (pool)
-      WHERE octet_length(r.body) <= 4194304 AND r.pool = ${token.pool} AND l.owner = ${token.owner}
-      AND l.generation = ${token.generation} AND l.expires_at > clock_timestamp()
-      AND EXISTS (SELECT 1 FROM pg_catalog.pg_class
-        WHERE oid = ${regclass} AND relkind IN ('r','p'))
-      AND NOT pg_catalog.row_security_active(${regclass})
-      AND NOT pg_catalog.row_security_active('gateway_route_state')`;
-          if (!row || config.pool !== token.pool) {
+          const [layout] = yield* sql<{
+            valid: boolean;
+          }>`SELECT count(*) = 3 AS valid
+            FROM pg_catalog.pg_class
+            WHERE oid IN (${regclass}, 'gateway_route_state'::regclass, 'pool_leases'::regclass)
+            AND relkind IN ('r','p') AND NOT pg_catalog.row_security_active(oid)`;
+          if (layout?.valid !== true || config.pool !== token.pool) {
+            return yield* unknown;
+          }
+          // Filtering oversize bodies in WHERE could hide a duplicate.
+          const [row, duplicate] = yield* sql<{
+            body: string | null;
+            ms: string;
+          }>`SELECT
+            CASE WHEN octet_length(r.body) <= 4194304 THEN r.body END AS body,
+            floor(extract(epoch FROM clock_timestamp()) * 1000)::text AS ms
+            FROM gateway_route_state r JOIN pool_leases l USING (pool)
+            WHERE r.pool = ${token.pool} AND l.owner = ${token.owner}
+            AND l.generation = ${token.generation} AND l.expires_at > clock_timestamp()
+            LIMIT 2`;
+          if (!row || duplicate || row.body === null) {
             return yield* unknown;
           }
           const held = yield* sql<{
