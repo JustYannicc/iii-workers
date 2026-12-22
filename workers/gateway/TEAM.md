@@ -114,13 +114,15 @@ When Access cannot verify a key at the start of a managed inference request or a
 
 ### Team request fields
 
-Team Gateway refuses a top-level `generate: false` before reserving quota or contacting a provider. A POST to `/v1/responses`, `/v1/chat/completions` or `/v1/messages` returns HTTP 400 with `error.code` set to `prepare_unsupported`. A WebSocket `response.create` gets one `error` event with status 400 and the same code. The socket stays open. To generate, skip the warmup and send a separate turn with the full input. Shared accounts cannot continue from a `previous_response_id`.
+Team Gateway refuses a top-level `generate: false` before reserving quota or contacting a provider. A POST to `/v1/responses`, `/v1/chat/completions` or `/v1/messages` returns HTTP 400 with `error.code` set to `prepare_unsupported`. A WebSocket `response.create` gets one `error` event with status 400 and the same code. The socket stays open. To generate, skip the warmup and send a separate turn with the full input. Shared accounts cannot continue from a `previous_response_id`. Use HTTP for Codex with a shared pool because a WebSocket tool follow-up can wait five minutes before Codex resends the full history.
 
 Omit `generate` or set it to `true` for ordinary generation. A non-boolean value gives `invalid_request`. If the top-level `generate` key appears more than once, the last value wins.
 
 Team Gateway cannot guarantee a summary-only response. On the same three POST routes and WebSocket `response.create`, a non-null top-level `compaction` gets status 400 with `compaction_unsupported` before Gateway reserves quota or contacts a provider. The socket stays open. The last top-level value wins, and `null` means absent. A nested `compaction` in message history or a tool definition does not select this operation. Removing the field asks for ordinary generation.
 
-Other unsupported selections get the same pre-admission 400 with the field name followed by `_unsupported`, for example `n_unsupported`. Only one error is returned per turn. Existing checks for malformed requests, hosted tools and shared references still apply, including references inside fields Gateway omits.
+Other unsupported selections get the same pre-admission 400 with the field name followed by `_unsupported`, for example `n_unsupported`. Only one error is returned per turn. Gateway refuses references to earlier requests, uploaded files and stored prompts before dispatch. A name such as `session_id` can still appear in a client tool’s argument schema, a tool input, a structured output schema or metadata that Gateway discards.
+
+Tools must run on the client. This applies to top-level declarations, namespaces, `additional_tools` items and tools returned by search. Responses requests must set `execution` to `"client"` on each `tool_search`, `tool_search_call` and `tool_search_output`. Gateway refuses hosted tools such as web search, including web search calls in the supplied history.
 
 | Request | Team behavior |
 | --- | --- |

@@ -3,12 +3,9 @@ import type { IncomingMessage } from "node:http";
 import * as Schema from "effect/Schema";
 
 import { readBodyBytes } from "../request-body.ts";
-import {
-  copiedField,
-  sharedReference,
-  unsupportedField,
-} from "./request-fields.ts";
+import { copiedField, unsupportedField } from "./request-fields.ts";
 import type { RefusedField } from "./request-fields.ts";
+import { forbidden } from "./request-positions.ts";
 
 export type Operation =
   | "/v1/responses"
@@ -39,46 +36,9 @@ export const readBody = async (req: IncomingMessage) => {
 const decode = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.JsonObject)
 );
-const record = Schema.is(Schema.JsonObject);
 const name = Schema.is(
   Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
 );
-
-// A shared account cannot authorize references to an earlier request, uploaded
-// file, stored prompt or hosted execution environment.
-const forbidden = (value: Schema.Json, depth = 0): boolean => {
-  if (depth > 64) {
-    return true;
-  }
-  if (Array.isArray(value)) {
-    return value.some((item: Schema.Json) => forbidden(item, depth + 1));
-  }
-  if (!record(value)) {
-    return false;
-  }
-  if (
-    value.type === "item_reference" ||
-    (value.type === "file" && value.id !== undefined)
-  ) {
-    return true;
-  }
-  return Object.entries(value).some(
-    ([key, field]) =>
-      (sharedReference(key) && field !== null) || forbidden(field, depth + 1)
-  );
-};
-
-const clientTools = (tools: Schema.Json | undefined): boolean =>
-  tools === undefined ||
-  (Array.isArray(tools) &&
-    tools.every(
-      (tool: Schema.Json) =>
-        record(tool) &&
-        (tool.type === undefined ||
-          tool.type === "function" ||
-          tool.type === "custom" ||
-          (tool.type === "namespace" && clientTools(tool.tools)))
-    ));
 
 export interface Inference {
   readonly path: Operation;
@@ -88,13 +48,15 @@ export interface Inference {
   readonly body: (canonical: string) => Uint8Array;
 }
 
-const invalidGeneration = (value: typeof Schema.JsonObject.Type) =>
+const invalidGeneration = (
+  path: Operation,
+  value: typeof Schema.JsonObject.Type
+) =>
   (value.generate !== undefined && value.generate !== true) ||
   value.prompt !== undefined ||
   value.store === true ||
   value.background === true ||
-  forbidden(value) ||
-  !clientTools(value.tools);
+  forbidden(path, value);
 
 export const parseInference = (
   path: Operation,
@@ -114,7 +76,7 @@ export const parseInference = (
       onUnsupported?.("generate");
       return undefined;
     }
-    if (!name(value.model) || invalidGeneration(value)) {
+    if (!name(value.model) || invalidGeneration(path, value)) {
       return undefined;
     }
     const field = unsupportedField(value, websocket);
