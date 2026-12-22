@@ -61,6 +61,7 @@ rules:
   # every header itself, so a page also refuses any caller but the http worker.
   - "!connect::pages::*"
   # For the worker that keeps web sessions: where a web account's session is kept.
+  - "!connect::web-sessions::claim"
   - "!connect::web-sessions::session"
   # Run by connect's observer of web-sessions' account events: it reads web-sessions' list again.
   - "!connect::web-sessions::on-changed"

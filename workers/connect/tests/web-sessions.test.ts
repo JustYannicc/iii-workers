@@ -46,6 +46,8 @@ import {
 } from "../src/web-reconcile.ts";
 import {
   keepWaitingWebAccount,
+  takeBackWaitingWebAccount,
+  webClaimLive,
   webSessionLive,
   webSessionOf,
 } from "../src/web-session-custody.ts";
@@ -1619,7 +1621,7 @@ test("a start's own answer cannot lower the time a list read saw it begin at", a
       const first = world.events.length;
       yield* connectedOn(2);
       const pending = yield* listAccountsLive.handler({});
-      assert.equal(pending.accounts[0]?.status, "needs_sign_in");
+      assert.equal(pending.accounts[0]?.status, "connected");
       const stale = world.events.length;
       yield* connectedOn(3);
       return { first, stale, finished: world.events.length };
@@ -1760,7 +1762,7 @@ for (const { tab, duringWrite, timeout = false } of [
         if (tab === "previous") {
           yield* expectWaiting(attempt, network.id);
           const pending = yield* listAccountsLive.handler({});
-          assert.equal(pending.accounts[0]?.status, "needs_sign_in");
+          assert.equal(pending.accounts[0]?.status, "connected");
           yield* timeout
             ? timedOutTab()
             : connectedTab("current", "2026-01-03T00:00:00Z");
@@ -1784,3 +1786,91 @@ for (const { tab, duringWrite, timeout = false } of [
     assert.ok(Exit.isSuccess(result), String(result));
   });
 }
+
+const claim = (account: string) =>
+  webClaimLive
+    .handler({ site: network.id, account })
+    .pipe(asWorker("web-sessions"));
+
+for (const registered of [false, true]) {
+  test(`cleanup after a failed start preserves a direct sign-in ${registered ? "after" : "before"} tab registration`, async () => {
+    const world = makeWorld();
+    const old = open(world);
+    const made = await old.run(
+      Effect.gen(function* opening() {
+        yield* services.set(network.id, network);
+        const { kept } = yield* keepWaitingWebAccount(
+          network,
+          network.id,
+          "work",
+          true,
+          undefined,
+          "first"
+        );
+        assert.ok(Option.isSome(kept));
+        yield* claim("work");
+        if (registered) {
+          yield* applyWebState(state("work", "signing_in"));
+        }
+        return kept.value;
+      })
+    );
+    await old.close();
+    assert.ok(Exit.isSuccess(made));
+    const { run, close } = open(world);
+    const result = await run(
+      Effect.gen(function* restarted() {
+        const taken = yield* takeBackWaitingWebAccount(made.value, "first");
+        if (!registered) {
+          yield* applyWebState(state("work", "signing_in"));
+        }
+        yield* sessionOf("work");
+        yield* applyWebState(state("work", "connected"));
+        return { taken, listed: yield* listAccountsLive.handler({}) };
+      })
+    );
+    await close();
+    assert.ok(Exit.isSuccess(result), String(result));
+    assert.equal(result.value.taken, false);
+    assert.equal(result.value.listed.accounts[0]?.status, "connected");
+    assert.ok(!JSON.stringify(result.value.listed).includes("web_start"));
+  });
+}
+
+test("only the opening that made an unclaimed row can take it back", async () => {
+  const { run, close } = open(makeWorld());
+  const result = await run(
+    Effect.gen(function* onlyCreator() {
+      yield* services.set(network.id, network);
+      const { kept } = yield* keepWaitingWebAccount(
+        network,
+        network.id,
+        "work",
+        true,
+        undefined,
+        "first"
+      );
+      assert.ok(Option.isSome(kept));
+      const refused = yield* Effect.flip(
+        webClaimLive
+          .handler({ site: network.id, account: "work" })
+          .pipe(asWorker("other"))
+      );
+      yield* webClaimLive
+        .handler({ site: network.id, account: "work", opening_id: "first" })
+        .pipe(asWorker("web-sessions"));
+      const wrong = yield* takeBackWaitingWebAccount(kept.value, "second");
+      const own = yield* takeBackWaitingWebAccount(kept.value, "first");
+      const late = yield* Effect.flip(claim("work"));
+      return { wrong, own, refused: refused._tag, late: late._tag };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.deepEqual(result.value, {
+    wrong: false,
+    own: true,
+    refused: "NotAKeeper",
+    late: "ServiceUnavailable",
+  });
+});

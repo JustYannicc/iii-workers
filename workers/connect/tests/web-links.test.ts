@@ -154,7 +154,7 @@ const exercise = async (
       })
     ),
     implement(webCanSignIn, () => Effect.succeed({ ready: true })),
-    implement(webSignIn, (input) =>
+    implement(webSignIn, ({ opening_id: _opening, ...input }) =>
       Effect.sync(() => {
         starts.push(input);
         continued = false;
@@ -342,10 +342,7 @@ test("a website belongs to the chosen app id through Continue, reconnect, rename
       });
       assert.notEqual(retry.attempt, start.attempt);
       yield* expectWaiting(retry.attempt, site);
-      assert.equal(
-        (yield* getAccountLive.handler(web)).status,
-        "needs_sign_in"
-      );
+      assert.equal((yield* getAccountLive.handler(web)).status, "connected");
       assert.deepEqual(starts, [
         { account: "work", site, origin: other },
         { account: "work", site, origin: first, again: true },

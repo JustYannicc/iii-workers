@@ -2,6 +2,8 @@
 // What web-sessions keeps in iii's `state`: each account's state with the vault references it
 // may sign in with. No secret is kept here, and nothing that decides where a session goes or
 // where a password is typed (that is the registry's, registry.ts).
+import { randomUUID } from "node:crypto";
+
 import { Effect, Option, Schema } from "effect";
 import type { RequestLogger } from "evlog";
 import { call, EvlogLogger } from "iii-effect";
@@ -26,10 +28,26 @@ export const Account = Schema.Struct({
 export type Account = typeof Account.Type;
 export type SignInFinished = (saved: Account) => Effect.Effect<void>;
 
+// Only live calls own a pending record. After a restart a check can recover it.
+const activeAttempts = new Set<string>();
+
+export const activeSignIn = (rec: Account) =>
+  rec.attempt !== undefined && activeAttempts.has(rec.attempt);
+
+export const newAttempt = () => {
+  const attempt = randomUUID();
+  activeAttempts.add(attempt);
+  const finished = Effect.sync(() => {
+    activeAttempts.delete(attempt);
+  });
+  return { attempt, finished };
+};
+
 // The previous decoder drops extra properties. Even one would leave its compare-and-set
 // unable to match the stored record. Keep a readable reference in its existing fix field.
 // These sentences identify the reason even after the advice that follows them changes.
 const reference = "Sign-in in progress. Reference ";
+const reconnect = "Reconnect in progress. Reference ";
 const explanations = [
   ["account_not_found", "Connect could not find this account."],
   ["check_refused", "The account could not be verified."],
@@ -41,7 +59,8 @@ const httpStatus = /^The site returned HTTP (?<status>[4-9]\d{2})\. /u;
 const storedAccount = (rec: Account): Account => {
   const { attempt, check_status: status, ...base } = rec;
   if (attempt !== undefined) {
-    return { ...base, fix: `${reference}${attempt}` };
+    const prefix = rec.state === "connected" ? reconnect : reference;
+    return { ...base, state: "signing_in", fix: `${prefix}${attempt}` };
   }
   const entry = explanations.find(([why]) => why === rec.why);
   if (entry === undefined) {
@@ -57,6 +76,13 @@ const storedAccount = (rec: Account): Account => {
 
 const restoredAccount = (rec: Account): Account => {
   const { fix, ...base } = rec;
+  if (rec.state === "signing_in" && fix?.startsWith(reconnect) === true) {
+    return {
+      ...base,
+      state: "connected",
+      attempt: fix.slice(reconnect.length),
+    };
+  }
   if (rec.state === "signing_in" && fix?.startsWith(reference) === true) {
     return { ...base, attempt: fix.slice(reference.length) };
   }
@@ -148,7 +174,7 @@ export const withoutReason = (rec: Account) => {
 /** What others may see of an account: never its login references. */
 export const publicState = (a: Account): AccountState => {
   const { attempt: _attempt, login: _login, ...shown } = a;
-  return shown;
+  return activeSignIn(a) ? { ...shown, state: "signing_in" } : shown;
 };
 
 /** Fields for the wide event the work runs in, when it runs in one. */
@@ -209,7 +235,7 @@ export const saveAccount = (
     const moved = Option.match(before, {
       onNone: () => true,
       onSome: (b) =>
-        b.state !== next.state ||
+        publicState(b).state !== publicState(next).state ||
         b.why !== next.why ||
         b.fix !== next.fix ||
         b.check_status !== next.check_status,

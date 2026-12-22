@@ -4140,6 +4140,22 @@ export class NotAKeeper extends Schema.TaggedError<NotAKeeper>()("NotAKeeper", {
   }
 }
 
+export const webClaim = defineFunction({
+  description:
+    "Keep a new waiting web account while a keeper starts a sign-in. Only keepers may call this. Creates no account or session.",
+  error: Schema.Union([NotAKeeper, UnknownService, ServiceUnavailable]),
+  id: "connect::web-sessions::claim",
+  input: Schema.Struct({
+    account: AccountLabel,
+    opening_id: Schema.optionalKey(Schema.String),
+    site: Schema.String,
+  }),
+  output: Schema.Struct({}),
+  internal: true,
+  guard: { facts: ({ account }) => ({ account, effect: "write" }) },
+  onBehalf: "nobody_else",
+});
+
 export const webSession = defineFunction({
   description:
     "Where a web account's session is kept: the name of a secret connect owns, which only connect and the worker that keeps web sessions (web-sessions) can read and replace, created as {} (no session yet; the secrets worker refuses an empty value) the first time. Only for an account connect keeps: a person makes one by asking to connect it on connect's page (AccountNotFound otherwise). That worker reads and writes it through iii's secrets worker with compare-and-set; connect never reads it. Only that worker may call this; not for agents.",

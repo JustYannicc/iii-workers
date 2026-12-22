@@ -48,7 +48,11 @@ const PLANTED = "PLANTED-web-sessions-words-7f3a";
 const theirSignIn = defineFunction({
   description: "web-sessions' sign-in, as it answers.",
   id: "web-sessions::accounts::sign-in",
-  input: Schema.Struct({ account: Schema.String, site: Schema.String }),
+  input: Schema.Struct({
+    account: Schema.String,
+    site: Schema.String,
+    opening_id: Schema.optionalKey(Schema.String),
+  }),
   output: Schema.Struct({
     expires_at: Schema.optionalKey(Schema.String),
     how: Schema.String,
@@ -199,7 +203,15 @@ test("a web sign-in keeps the account waiting and answers the Browser app's tab,
     state: "signing_in",
     tab: "tab-1",
   });
-  assert.deepEqual(asked, [{ signIn: { account: "work", site: "network" } }]);
+  assert.deepEqual(asked, [
+    {
+      signIn: {
+        account: "work",
+        site: "network",
+        opening_id: exit.value.started.attempt,
+      },
+    },
+  ]);
   const [kept] = exit.value.listed.accounts;
   assert.equal(kept?.account, "work");
   assert.equal(kept?.status, "needs_sign_in");

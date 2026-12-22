@@ -379,6 +379,7 @@ export const webSignIn = defineFunction({
   input: Schema.Struct({
     account: Schema.String,
     again: Schema.optionalKey(Schema.Boolean),
+    opening_id: Schema.optionalKey(Schema.String),
     origin: Schema.optionalKey(Schema.String),
     site: Schema.String,
   }),

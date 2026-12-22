@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { UnknownService, webClaim } from "connect/contracts";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
@@ -181,6 +182,7 @@ for (const outcome of ["success", "failure"]) {
 
 test("a first save refused with AccountNotFound tells the person to add the account in Connect", async () => {
   const missing = serve(
+    implement(webClaim, () => Effect.succeed({})),
     implement(webSession, () =>
       Effect.fail(
         new AccountNotFound({
@@ -219,4 +221,38 @@ test("a first save refused with AccountNotFound tells the person to add the acco
   const [row] = result.success.accounts;
   assert.equal(row?.why, "account_not_found");
   assert.match(row.fix ?? "", /add.*Connect/iu);
+});
+
+test("a direct start cannot borrow Connect's opening id and a refused claim opens no tab", async () => {
+  const claims: (typeof webClaim.input.Type)[] = [];
+  const refused = serve(
+    implement(webClaim, (input) => {
+      claims.push(input);
+      return Effect.fail(
+        new UnknownService({ known: [], service: input.site })
+      );
+    })
+  ).pipe(Layer.provideMerge(testLayer({ name: "web-sessions" })));
+  const h = harness({
+    caller: "connect",
+    sessions: connectSessions.pipe(Layer.provide(refused)),
+  });
+  const result = await Effect.runPromise(
+    Effect.gen(function* reserve() {
+      yield* asWorker(call(register, site));
+      const input = { ...account, opening_id: "first" };
+      const direct = yield* Effect.flip(asWorker(call(signIn, input)));
+      const page = yield* Effect.flip(call(signIn, input));
+      return {
+        direct: direct._tag,
+        page: page._tag,
+        listed: yield* call(listAccounts, {}),
+      };
+    }).pipe(Effect.provide(h.worker))
+  );
+  assert.deepEqual(claims, [account, { ...account, opening_id: "first" }]);
+  assert.equal(result.direct, "SiteUnavailable");
+  assert.equal(result.page, "SiteUnavailable");
+  assert.deepEqual(result.listed.accounts, []);
+  assert.equal(h.browser.opened.count, 0);
 });

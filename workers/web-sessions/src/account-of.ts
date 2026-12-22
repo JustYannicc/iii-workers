@@ -11,6 +11,7 @@ import type { RouteUse } from "./egress.ts";
 import { authorise } from "./owners.ts";
 import {
   accountKey,
+  activeSignIn,
   findAccount,
   findSite,
   listAccounts,
@@ -78,7 +79,7 @@ export const usable = (
   site: Site,
   rec: Account
 ): Effect.Effect<void, SiteUnavailable | NeedsPerson> => {
-  if (rec.state === "signing_in") {
+  if (rec.state === "signing_in" || activeSignIn(rec)) {
     return Effect.fail(
       new SiteUnavailable({
         site: site.id,

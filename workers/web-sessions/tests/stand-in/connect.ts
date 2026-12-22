@@ -1,6 +1,7 @@
-// A stand-in for Connect's one function web-sessions calls, for the proof on a real engine:
+// A stand-in for Connect's functions for web-sessions, for the proof on a real engine:
 // every account of the stand-in site is known, and its secret is created empty on first ask,
 // as Connect creates it. It runs under its own name, never as connect.
+import { UnknownService, webClaim } from "connect/contracts";
 import { Effect, Layer, Schema } from "effect";
 import {
   call,
@@ -11,7 +12,10 @@ import {
   serve,
 } from "iii-effect";
 
-import { UnknownService, webSession } from "../../src/connect-contracts.ts";
+import {
+  UnknownService as SessionUnknownService,
+  webSession,
+} from "../../src/connect-contracts.ts";
 
 const NAME = "connect-stand-in";
 const consumers = [NAME, "web-sessions"];
@@ -43,11 +47,22 @@ const session = implement(webSession, ({ account, site }) =>
           secret: `secret://connect.web.${site}.${account}`,
         })
       )
-    : Effect.fail(new UnknownService({ known: ["stand-in"], service: site }))
+    : Effect.fail(
+        new SessionUnknownService({ known: ["stand-in"], service: site })
+      )
 );
 
 runMain(
-  serve(session).pipe(
+  serve(
+    session,
+    implement(webClaim, ({ site }) =>
+      site === "stand-in"
+        ? Effect.succeed({})
+        : Effect.fail(
+            new UnknownService({ known: ["stand-in"], service: site })
+          )
+    )
+  ).pipe(
     Layer.provide(
       layer({ description: "Connect's stand-in", name: NAME, version: "0.0.0" })
     )

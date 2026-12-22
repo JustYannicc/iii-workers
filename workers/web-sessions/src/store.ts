@@ -47,6 +47,12 @@ export type Saved = typeof Saved.Type;
 const SavedJson = Schema.fromJsonString(Saved);
 
 export interface SessionsShape {
+  /** A keeper shares a waiting account with Connect. Local stores have no waiting row. */
+  readonly claim?: (
+    site: string,
+    account: string,
+    opening?: string
+  ) => Effect.Effect<void, StoreFailed>;
   readonly read: (
     site: string,
     account: string

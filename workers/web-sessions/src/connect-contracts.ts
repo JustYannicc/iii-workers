@@ -1,6 +1,5 @@
-/* oxlint-disable max-classes-per-file -- the failures of connect's one function, as connect declares them. */
-// The one function of connect's that web-sessions calls: where a web account's session is kept.
-// Declared here as connect declares it, so its failures arrive typed; connect owns the contract.
+/* oxlint-disable max-classes-per-file -- the failures of connect's session function, as connect declares them. */
+// The session contract predates the shared export. Use Connect's own contract for new calls.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 

@@ -136,6 +136,8 @@ const RecordFields = {
       account_id: Schema.String,
     })
   ),
+  // Only the opening that created this row can take it back, until a keeper claims it.
+  web_start: Schema.optionalKey(Schema.String),
   // Keep the keeper's sign-in id until the reconnect ends. Older keepers give no id.
   web_pending: Schema.optionalKey(
     Schema.Union([Schema.Literal(true), Schema.String])
@@ -1544,10 +1546,8 @@ const shown = (
     (other.site !== undefined && other.identity.name === other.site);
   const turnedOn = Object.keys(onOf(record)).toSorted();
   const refusal = blockedSite(record, place, registered);
-  const status =
-    refusal === undefined && record.web_pending === undefined
-      ? record.status
-      : "needs_sign_in";
+  // A pending tab says nothing about the account's last check.
+  const status = refusal === undefined ? record.status : "needs_sign_in";
   const visible = {
     // Where a key or a session is kept is connect's to know: no answer names it.
     ...Struct.omit(record, [
@@ -1556,6 +1556,7 @@ const shown = (
       "account_id",
       "web_app",
       "web_pending",
+      "web_start",
       "client_id",
       "client_ref",
       "grant_generation",

@@ -131,6 +131,12 @@ export const signIn = defineFunction({
       })
     ),
     login: Schema.optionalKey(Login),
+    opening_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Connect's own reference for a first sign-in. Other callers omit it.",
+      })
+    ),
     origin: Schema.optionalKey(CallOrigin),
     site: SiteId,
   }),

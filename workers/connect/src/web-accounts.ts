@@ -252,16 +252,13 @@ const beforeWait = (id: string | undefined, checked: string) => {
   return since !== undefined && checked <= since;
 };
 
-// If another tab already connected the account, the keeper reports the
-// timeout of this tab without changing the account's check time.
-const lateTimeout = (state: WebState, stored: AccountRecord) =>
+// A failed reconnect has a tab result but no new account check.
+const failedReconnect = (state: WebState, stored: AccountRecord) =>
   state.state === "connected" &&
   state.checked_at === stored.web_checked_at &&
   state.sign_ins?.some(
     (result) =>
-      result.id === stored.web_pending &&
-      result.state === "needs_person" &&
-      result.why === "sign_in_incomplete"
+      result.id === stored.web_pending && result.state === "needs_person"
   ) === true;
 
 // Otherwise a pending reconnect needs a result newer than both the saved check and
@@ -284,7 +281,7 @@ const older = (state: WebState, stored: AccountRecord) => {
     stored.web_pending !== undefined &&
     state.state !== "signing_in" &&
     (checked === saved || beforeWait(stored.account_id, checked)) &&
-    !lateTimeout(state, stored)
+    !failedReconnect(state, stored)
   );
 };
 
@@ -295,16 +292,18 @@ const shouldAnnounce = (
   changed: boolean
 ) => {
   const id = before.account_id;
+  if (failedReconnect(state, before)) {
+    if (id !== undefined) {
+      signingIn.delete(id);
+    }
+    return false;
+  }
   if (id === undefined || !signingIn.has(id)) {
     return changed;
   }
   // A state without a time is connect's own (web-sessions no longer lists the account), never
   // a stale read of web-sessions', so it ends the wait.
-  if (
-    state.checked_at !== undefined &&
-    beforeWait(id, state.checked_at) &&
-    !lateTimeout(state, before)
-  ) {
+  if (state.checked_at !== undefined && beforeWait(id, state.checked_at)) {
     return false;
   }
   signingIn.delete(id);

@@ -106,12 +106,16 @@ const openWebsite = (
   site: string,
   account: string,
   again: boolean,
+  openingId: string | undefined,
   origin: string | undefined
 ) => {
   const request: Types.Mutable<typeof webSignIn.input.Type> = {
     account,
     site,
   };
+  if (openingId !== undefined) {
+    request.opening_id = openingId;
+  }
   if (again) {
     request.again = true;
   }
@@ -159,12 +163,14 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
         ? yield* websiteName(service, chosen)
         : requested;
     const app = yield* linkFor(service, account, chosen);
+    const attempt = crypto.randomUUID();
     const made = yield* keepWaitingWebAccount(
       service,
       site,
       account,
       named,
-      app
+      app,
+      attempt
     );
     if (Option.isNone(made.kept)) {
       return yield* signInFailed(
@@ -179,7 +185,13 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     const accountId = yield* accountIdOf(kept);
     const attempts = yield* Attempts;
     const opening = yield* attempts.opening(site, accountId, readOnHint(site));
-    const started = yield* openWebsite(site, account, again, origin);
+    const started = yield* openWebsite(
+      site,
+      account,
+      again,
+      made.created ? attempt : undefined,
+      origin
+    );
     if (
       Option.isNone(started) ||
       (app !== undefined &&
@@ -187,7 +199,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
           started.value.tab === undefined))
     ) {
       if (made.created) {
-        yield* takeBackWaitingWebAccount(made.kept.value);
+        yield* takeBackWaitingWebAccount(made.kept.value, attempt);
       }
       return yield* signInFailed(
         "service",
@@ -204,7 +216,8 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       service.id,
       opening,
       started.value.sign_in_id,
-      expiresAt
+      expiresAt,
+      attempt
     );
     if (state === "connected") {
       yield* progress.done(account);

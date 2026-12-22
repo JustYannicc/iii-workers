@@ -144,9 +144,13 @@ test("Remove distinguishes keys, websites and sign-ins that may have granted acc
     assert.match(removalWords(row), /key.*here.*valid.*revoke/iu);
     assert.doesNotMatch(removalWords(row), /app|sign-in/iu);
   }
-  const web = removalWords({ ...notes, takes: "web" });
-  assert.match(web, /signs you out here/iu);
-  assert.doesNotMatch(web, /app|key/iu);
+  for (const name of ["ASVZ", "Network"]) {
+    const web = removalWords({ ...notes, name, takes: "web" });
+    assert.equal(
+      web,
+      `This removes the account and its saved session here. It doesn't sign you out at ${name}.`
+    );
+  }
   for (const takes of ["sign_in", "mcp"] as const) {
     assert.match(
       removalWords({ ...suite("google"), takes }),

@@ -69,6 +69,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::request-secret` — not for agents (denied to them; refuses every caller but the service's own worker): `connect::request` for answers that hold key material, at the paths a service's `api.secret_answers` names; no observer sees it. The kit picks it.
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
 - `connect::services::remove` — forget the description of a service no worker serves; its id stays its worker's. Only connect's page and the service's own worker may (`NotOwner` otherwise); never for agents.
+- `connect::web-sessions::claim` — reserve a waiting account before sign-in. Only the keeper may call it.
 - `connect::web-sessions::session` — where a web account's session is kept, as a secret only connect and web-sessions read. For web-sessions; never for agents.
 - `connect::clients::list` — find a named OAuth client by `client_ref`, see its default status and the account labels in `accounts_bound`. Only `secret_set` indicates whether it has a secret.
 - `connect::clients::add`, `connect::clients::update`, `connect::clients::set` — only the Connections page can register an app, change its secret or choose a default. Existing accounts keep their client.

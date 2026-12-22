@@ -212,7 +212,8 @@ const make = () => {
       service: string,
       opening: WebOpening,
       signIn?: string,
-      expires?: string
+      expires?: string,
+      attempt?: string
     ) =>
       Clock.currentTimeMillis.pipe(
         Effect.flatMap((at) => {
@@ -221,7 +222,7 @@ const make = () => {
           return start(
             service,
             Number.isFinite(until) ? until : at + TEN_MINUTES,
-            undefined,
+            attempt,
             {
               timeout: say("sign-in.expired"),
               web: { site, accountId, signIn },

@@ -45,6 +45,8 @@ import { callerName, isManager, visibleTo } from "./owners.ts";
 import { Pace } from "./pace.ts";
 import {
   accountKey,
+  activeSignIn,
+  newAttempt,
   findAccount,
   findSite,
   listAccounts as allAccounts,
@@ -58,12 +60,7 @@ import { noteAccount } from "./registry.ts";
 import { empty } from "./saved.ts";
 import { capture, checkStatus, FIX } from "./session.ts";
 import { settings } from "./settings.ts";
-import {
-  activeSignIn,
-  beginSignIn,
-  newAttempt,
-  putBack,
-} from "./sign-in-attempt.ts";
+import { beginSignIn, putBack } from "./sign-in-attempt.ts";
 import { retireWait, waitsForPerson } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
 import { isSignedIn, signInPage } from "./signing.ts";
@@ -150,18 +147,27 @@ const needs = (
 ) =>
   now.pipe(
     Effect.flatMap((checked_at) =>
-      saveAccount(
-        {
-          ...withoutReason(rec),
-          checked_at,
-          fix,
-          state: "needs_person",
-          why,
-          ...checkStatus(status),
-        },
-        Option.some(rec),
-        finished
-      )
+      rec.state === "connected" && activeSignIn(rec) && finished !== undefined
+        ? saveAccount(withoutReason(rec), Option.some(rec), () =>
+            finished({
+              site: rec.site,
+              account: rec.account,
+              state: "needs_person",
+              why,
+            })
+          )
+        : saveAccount(
+            {
+              ...withoutReason(rec),
+              checked_at,
+              fix,
+              state: "needs_person",
+              why,
+              ...checkStatus(status),
+            },
+            Option.some(rec),
+            finished
+          )
     ),
     // The mark is told, not kept, when it cannot be saved: said once per change, never dropped.
     Effect.matchEffect({
@@ -373,7 +379,7 @@ const byPerson = (
 
 export const signInLive = implement(
   signIn,
-  ({ account, again, login, origin, site: id }) => {
+  ({ account, again, login, opening_id: opening, origin, site: id }) => {
     const { attempt, finished } = newAttempt();
     let handed = false;
     return Effect.gen(function* handle() {
@@ -396,7 +402,8 @@ export const signInLive = implement(
         account,
         again,
         login,
-        attempt
+        attempt,
+        (yield* callerName) === "connect" ? opening : undefined
       );
       const undo = (refused: RouteUnavailable) =>
         putBack(rec, before, login).pipe(Effect.andThen(Effect.fail(refused)));
@@ -515,6 +522,7 @@ export const sweepDue = Effect.gen(function* sweep() {
   const due = (yield* allAccounts()).filter(
     (a) =>
       a.state === "connected" &&
+      !activeSignIn(a) &&
       (a.checked_at === undefined ||
         nowMs - Date.parse(a.checked_at) > s.keep_alive_hours * 3_600_000)
   );
