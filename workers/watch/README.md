@@ -234,7 +234,7 @@ Each account takes its worst window, in order from `exhausted` to `tight`, `unkn
 
 Every account participates in the provider ranking. The provider prefers `ok`, then `tight`, then `limited`, then `unknown`, then `exhausted`. For example, spending the last request on one account while another is disconnected gives an `unknown` candidate.
 
-For Claude, `limited` means an exhausted account still has a configured model that may work as a [last resort](../gateway/src/routing/README.md#claude-subscriptions). Its empty weeks must all belong to other model families. Shared subscriptions, unnamed counters, unrecognised models and a projected shortfall alone cannot establish this. When both the Opus and Sonnet weeks are empty, a known model outside both families can still qualify. The level never says whether a request took this path.
+For Claude, `limited` means an exhausted account still has a configured model that may work as a [last resort](https://github.com/JustYannicc/iii-workers/blob/main/workers/gateway/src/routing/README.md#claude-subscriptions). Its empty weeks must all belong to other model families. Shared subscriptions, unnamed counters, unrecognised models and a projected shortfall alone cannot establish this. When both the Opus and Sonnet weeks are empty, a known model outside both families can still qualify. The level never says whether a request took this path.
 
 Watch uses spendable quota after settled charges. A week can reach zero here while the provider still reports a positive balance. Until the provider reports zero the Gateway refuses the exception. A request can also exceed the remaining balance. The level is a quota estimate.
 
