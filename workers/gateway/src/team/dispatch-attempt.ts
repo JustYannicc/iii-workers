@@ -137,7 +137,7 @@ export const interrupted: Result = {
 // Only these explicit refusals prove the relay was never entered. An
 // interrupted fiber or a lost response can still represent billable work.
 export const unsent: Result = {
-  status: "denied",
+  status: "failed",
   outcome: { kind: "never_dispatched" },
   failure: { code: "unavailable", status: 503 },
 };
@@ -437,7 +437,13 @@ export const send = (
           ) {
             continue;
           }
-          return { ...unsent, failure: routingFailure(permit.failure) };
+          return {
+            ...unsent,
+            status: permit.failure.accountLimit
+              ? ("denied" as const)
+              : unsent.status,
+            failure: routingFailure(permit.failure),
+          };
         }
         const step = watch.after(permit.success);
         if (services.stopped() || step === "stop") {

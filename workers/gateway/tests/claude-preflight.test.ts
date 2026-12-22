@@ -122,6 +122,7 @@ test("a hold and a missing optional fallback window preserve the spelling and co
       const limited = yield* Effect.flip(check);
       assert.equal(limited.inventory, undefined);
       assert.equal(limited.reason, "capacity");
+      assert.equal(limited.accountLimit, undefined);
       assert.equal(limited.retryAfterSeconds, 7);
       yield* router.finish(ticket, { kind: "never_dispatched" });
       assert.deepEqual((yield* db.current).active, []);
@@ -146,6 +147,7 @@ test("a concurrent throttle takes precedence over lost fallback windows until co
       const check = router.checkDispatch(pending, principal, request.model);
       const limited = yield* Effect.flip(check);
       assert.equal(limited.reason, "capacity");
+      assert.equal(limited.accountLimit, true);
       assert.equal(limited.retryAfterSeconds, 7);
       assert.equal(limited.inventory, undefined);
       const changed = yield* Effect.flip(
@@ -185,7 +187,9 @@ test("retry excludes the first account even after its cooldown expires", async (
       const verify = router.checkDispatch(next, principal, request.model);
       assert.ok(yield* verify);
       update([...routes, route(sonnet, "c", [])]);
-      assert.equal((yield* Effect.flip(verify)).reason, "capacity");
+      const reopened = yield* Effect.flip(verify);
+      assert.equal(reopened.reason, "capacity");
+      assert.equal(reopened.accountLimit, undefined);
     }).pipe(Effect.provide(environment))
   );
 });
