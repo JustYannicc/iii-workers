@@ -161,6 +161,42 @@ test("a missing destination recovers, an uncertain send never repeats, free text
   assert.equal(saved.replies?.[0]?.text, "Keep both");
 });
 
+test("a message refused for its pace is sent later, once", async () => {
+  const { run, notices, mode } = world();
+  mode.tooFast = true;
+  await run("drafts", call(ask, request));
+  await run(browser, reconcile);
+  assert.equal(notices.length, 0);
+  mode.tooFast = false;
+  await run(browser, reconcile);
+  await run(browser, reconcile);
+  assert.equal(notices.length, 1);
+});
+
+test("questions turned off send no message, a held call still does", async () => {
+  const waiting = {
+    id: "ny_a_1_s.c",
+    kind: "approval",
+    session_id: "s",
+    root_session_id: "s",
+    ref: { function_call_id: "c" },
+    since_ms: 1,
+    harness: "iii",
+    summary: "A call waits",
+  } as const;
+  const { run, notices, mode, events } = world([waiting]);
+  mode.questionMessages = false;
+  await run("drafts", call(ask, request));
+  await run(browser, reconcile);
+  // The question itself is raised as always; the one message is about the call.
+  assert.equal(events.length, 1);
+  assert.equal(notices.length, 1);
+  mode.questionMessages = true;
+  await run(browser, reconcile);
+  await run(browser, reconcile);
+  assert.equal(notices.length, 2);
+});
+
 test("a harness change prompts one notification without copying a session into automation history", async () => {
   const { run, events, notices } = world([
     {

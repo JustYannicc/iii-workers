@@ -1,5 +1,7 @@
 version: 1
 rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!inbox::on-config-change"
   - "!inbox::answer"
   - "!inbox::refresh"
   # The cron job runs only on its own ticks. State accessors belong to state.
