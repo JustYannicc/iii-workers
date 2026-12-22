@@ -855,15 +855,43 @@ test("a pending switch names only a service its row can turn on", () => {
 
 test("a switch that one free name can finish is not blamed on another that is stuck", () => {
   const unreadable = { ...COPIED, kept_unreadable: true } as const;
-  for (const [takes, says] of [
-    ["sign_in", /^Turn on Files for this account to finish the switch\./u],
-    ["key", /^Paste this account's key again to turn on Files for it/u],
-  ] as const) {
-    const { home, suite } = acme(takes, { Files: COPIED, Mail: unreadable }, [
-      "notes",
-    ]);
-    assert.match(declaredAccountLine(suite, home) ?? "", says);
-  }
+  const copied = { Files: COPIED, Mail: unreadable };
+  const turnsOn = acme("sign_in", copied, ["notes"]);
+  assert.match(
+    declaredAccountLine(turnsOn.suite, turnsOn.home) ?? "",
+    /^Turn on Files for this account to finish the switch\./u
+  );
+  // One paste turns on every service that takes the key, the stuck one too.
+  const pastes = acme("key", copied, ["notes"]);
+  assert.match(
+    declaredAccountLine(pastes.suite, pastes.home) ?? "",
+    CANNOT_REPLACE
+  );
+});
+
+test("a switch is never blamed on a name it does not wait for", () => {
+  const named = {
+    copy_account: "home",
+    kept_unreadable: true,
+    kind: "key",
+    owner: "running",
+    readers: "owner",
+  } as const;
+  const { home } = acme(
+    "sign_in",
+    { Files: named, Mail: { ...COPIED, kept_unreadable: true } },
+    ["notes"]
+  );
+  assert.equal(home.copyBlocked, "Mail");
+  const free = filesNotYet(
+    COPIED,
+    [
+      { ...service("mail", "Mail", "sign_in"), declared: named },
+      service("notes", "Notes", "sign_in"),
+    ],
+    ["notes"]
+  );
+  assert.equal(free.home.copyBlocked, undefined);
 });
 
 test("turning a service on asks for its key though the account waits for a Review too", () => {
@@ -898,8 +926,14 @@ test("an account never reads as connected while the name declared for it holds a
     assert.match(declaredAccountLine(suite, work) ?? "", CANNOT_REPLACE);
     assert.equal(declaredStanding({ ...suite, accounts: [work] }), "attention");
     // It says nothing of an account that has that service off.
-    const off = acme("sign_in", { Files: COPIED, Mail: named }, ["files"]);
-    const other = off.suite.accounts.find((each) => each.account === "work");
-    assert.equal(other?.copyBlocked, undefined);
+    for (const off of [
+      acme(takes, { Files: COPIED, Mail: named }, ["files"]),
+      // Nor when it is the service the row is drawn from.
+      acme(takes, { Files: named, Mail: COPIED }, ["mail"]),
+    ]) {
+      const other = off.suite.accounts.find((each) => each.account === "work");
+      assert.ok(other !== undefined);
+      assert.equal(other.copyBlocked, undefined);
+    }
   }
 });
