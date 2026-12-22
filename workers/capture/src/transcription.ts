@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Clock, Context, Effect, Layer, Queue, Schema } from "effect";
-import { call, defineFunction, implement } from "iii-effect";
+import { call, defineFunction, implement, sayingChanges } from "iii-effect";
 
 import { CaptureError, isPending, transcribe } from "./contracts.ts";
 import type { TranscriptionStatus } from "./contracts.ts";
@@ -43,6 +43,7 @@ const unavailable = new CaptureError({ reason: "unavailable" });
 // Whisper requires an explicit install. Other backends can be remote or
 // install their own weights when called.
 const ready = call(doctor, {}, { timeout: "15 seconds" }).pipe(
+  sayingChanges("checking Voice readiness", { say: "kind" }),
   Effect.map(({ stt }) => stt.backend !== "whisper_cpp" || stt.installed),
   Effect.catch(() => Effect.succeed(false))
 );
@@ -94,7 +95,10 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
         });
         return "";
       });
-    const bytes = yield* audioBytes(id).pipe(Effect.option);
+    const bytes = yield* audioBytes(id).pipe(
+      sayingChanges("reading a recording for transcription", { say: "kind" }),
+      Effect.option
+    );
     if (bytes._tag === "None") {
       return yield* fail("unreadable");
     }
@@ -105,7 +109,10 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
       voice,
       { audio_base64: Buffer.from(bytes.value).toString("base64") },
       { timeout: "300 seconds" }
-    ).pipe(Effect.option);
+    ).pipe(
+      sayingChanges("transcribing a recording", { say: "kind" }),
+      Effect.option
+    );
     if (answer._tag === "None") {
       return yield* fail((yield* ready) ? "voice_error" : "waiting");
     }
@@ -116,6 +123,7 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
       return "";
     }
     return yield* rememberTranscript(id, answer.value.text, lease).pipe(
+      sayingChanges("saving a transcript", { say: "kind" }),
       Effect.catch(() => fail("unreadable"))
     );
   });
