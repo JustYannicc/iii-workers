@@ -30,7 +30,7 @@ const routeAdvice = {
   down: "is down or unverified. Check the route and its exit node in Tailscale settings.",
   elsewhere: "runs elsewhere. Check the ASVZ route in web-sessions settings.",
   exit_offline:
-    "is unavailable. Bring its exit node online or select an online one in Tailscale settings.",
+    "is unavailable: its exit node is offline. Turn that device on and try again.",
   no_tailscale:
     "could not be checked. Check that the Tailscale worker is running.",
   starting:

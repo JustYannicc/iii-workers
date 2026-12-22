@@ -24,11 +24,12 @@ const description = {
       origin: SCHALTER,
     },
     { origin: "https://www.asvz.ch" },
-    // The login page, and its API, where that page keeps the session a renewal needs. Neither is
-    // called from here. They are listed here and not in `origins` because web-sessions opens the
-    // front page of each origin after a sign-in: the first sends the tab on, the second is a 404.
+    // Of the login hosts, web-sessions opens only these cookie pages after a check
+    // or sign-in. The provider's root leads to its admin console. Its robots.txt
+    // sees root cookies. The API's configuration page sees / and /api but not /api/sso.
+    { cookie_path: "/robots.txt", origin: "https://idp.asvz.ch" },
     { origin: "https://id.asvz.ch" },
-    { origin: "https://api.id.asvz.ch" },
+    { cookie_path: "/api/config", origin: "https://api.id.asvz.ch" },
   ],
   transport: "http",
   endpoints: [
@@ -56,17 +57,23 @@ const description = {
   ],
   id: "asvz",
   name: "ASVZ",
-  // The member app and its identity provider. The app never renews in the background: with its
-  // token expired, the next page that needs a sign-in sends the whole tab to the provider, on to
-  // the login page (see `apis`), and back. SWITCH edu-ID is left out: a renewal never asks it, and
+  // The app can keep using an expired token for about ten minutes after its API
+  // starts refusing it. Without a usable token the whole tab goes to the provider,
+  // the login page and back. The app can return before it writes the new token.
+  // SWITCH edu-ID is left out because a renewal never asks it, and
   // its session opens far more than ASVZ. From the first sign-in started until every account is
   // forgotten, web-sessions refuses to add or remove a host here or in `apis`, so changing the
   // list costs every member a new sign-in.
-  origins: [SCHALTER, "https://idp.asvz.ch"],
+  origins: [SCHALTER],
   // Pages a read may load, none of which changes anything by being loaded. The worker itself
   // loads none: every call it makes is one of the endpoints above.
   pages: ["/tn", "/tn/lessons/*"],
-  signed_in: { endpoint: `${API}/MemberPerson` },
+  signed_in: {
+    endpoint: `${API}/MemberPerson`,
+    // From the login page's script, still unverified in a browser. A failed session
+    // check can also show this choice, so web-sessions confirms it on a second visit.
+    signed_out: "app-login-provider-selector app-switch-edu-button button",
+  },
 } satisfies Site;
 
 /** The site's calls: json and approvedJson take only its id. */

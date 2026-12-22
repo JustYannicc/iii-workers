@@ -1,7 +1,7 @@
 // Member requests, service registration, approvals and failures through web-sessions.
 import assert from "node:assert/strict";
 
-import { Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
@@ -66,6 +66,7 @@ type Answered = Effect.Effect<
 >;
 
 interface Stand {
+  readonly testClock?: boolean;
   /** The accounts web-sessions has for ASVZ; `personal` unless said. */
   readonly accounts?: readonly string[];
   /** web-sessions' answer to one JSON call, or its failure. */
@@ -125,7 +126,10 @@ const worker = (stand: Stand) => {
     ),
     Layer.provide(settings.of(defaults)),
     // The test's calls come as an agent's, through the harness, as person-approval requires.
-    Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
+    Layer.provideMerge(testLayer({ caller: { worker: "harness" } })),
+    Layer.provideMerge(
+      stand.testClock === true ? TestClock.layer() : Layer.empty
+    )
   );
   const run = async <A, E>(
     effect: Effect.Effect<A, E, Layer.Success<typeof layer>>
@@ -348,6 +352,44 @@ test("an enrolment web-sessions refused before sending says nothing was sent, an
   assert.equal(calls.length, 2);
 });
 
+test("a profile read can finish after a slow renewal and the account's turns", async () => {
+  const answer = Deferred.makeUnsafe<true>();
+  const { calls, run } = worker({
+    answer: (sent) => Deferred.await(answer).pipe(Effect.andThen(member(sent))),
+    testClock: true,
+  });
+  const result = await run(
+    Effect.gen(function* waitForMember() {
+      const read = yield* Effect.forkChild(
+        Effect.result(call(getProfile, { account: "personal" }))
+      );
+      yield* waitFor(
+        "the member request",
+        TestClock.adjust(10).pipe(Effect.map(() => calls.length === 1))
+      );
+      // The first turn is busy. The site then takes almost the full return window.
+      yield* TestClock.adjust("30 seconds");
+      yield* TestClock.adjust(29_750);
+      yield* TestClock.adjust("30 seconds");
+      yield* TestClock.adjust("28 seconds");
+      yield* Deferred.succeed(answer, true);
+      yield* waitFor(
+        "the profile answer",
+        TestClock.adjust(10).pipe(
+          Effect.map(() => read.pollUnsafe() !== undefined)
+        )
+      );
+      return yield* Fiber.join(read);
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(result.success._tag === "Success", JSON.stringify(result.success));
+  assert.deepEqual(result.success.success.profile, {
+    phone: "+00 00 000 00 00",
+  });
+  assert.equal(calls.length, 1);
+});
+
 /** The worker with a session that never answers, on the test clock. */
 const silent = async <A, E>(made: Effect.Effect<A, E, IIIWorker>) => {
   const gate = new GateStandIn();
@@ -386,13 +428,13 @@ const silent = async <A, E>(made: Effect.Effect<A, E, IIIWorker>) => {
   );
 };
 
-test("a signed-in request with no answer counts as lost after 45 seconds; a change says it may have happened", async () => {
+test("a signed-in request with no answer counts as lost after 118 seconds; a change says it may have happened", async () => {
   const read = await silent(call(listEnrolments, { account: "personal" }));
   assert.ok(
     read._tag === "Failure" && read.failure instanceof AsvzUnavailable,
     JSON.stringify(read)
   );
-  assert.match(read.failure.reason, /no answer within 45 seconds$/u);
+  assert.match(read.failure.reason, /no answer within 118 seconds$/u);
   const change = await silent(call(withdraw, WITHDRAWAL, fromAgent));
   assert.ok(
     change._tag === "Failure" && change.failure instanceof AsvzUnavailable,
@@ -467,27 +509,63 @@ test("the worker registers the site on a fresh engine with no route", async () =
   const [site] = registered;
   assert.equal(site?.id, "asvz");
   assert.equal(site?.require_egress, undefined);
-  assert.equal(site?.contract, 3);
+  assert.equal(site?.contract, 4);
+  assert.deepEqual(
+    site?.apis?.find((api) => api.origin === "https://api.id.asvz.ch"),
+    { cookie_path: "/api/config", origin: "https://api.id.asvz.ch" }
+  );
+  assert.deepEqual(site?.signed_in, {
+    endpoint: "/tn-api/api/MemberPerson",
+    signed_out: "app-login-provider-selector app-switch-edu-button button",
+  });
   // From the first sign-in started until every account is forgotten, web-sessions refuses another
   // list of hosts: a change here costs every member a new sign-in, so it is made on purpose or not
-  // at all. Compared as web-sessions compares it, a host listed twice included.
+  // at all. Registration compares the set of hosts.
   assert.deepEqual(
     [
-      ...(site?.origins ?? []),
-      ...(site?.apis ?? []).map((api) => api.origin),
+      ...new Set([
+        ...(site?.origins ?? []),
+        ...(site?.apis ?? []).map((api) => api.origin),
+      ]),
     ].toSorted(),
     [
       "https://api.id.asvz.ch",
       "https://id.asvz.ch",
       "https://idp.asvz.ch",
       "https://schalter.asvz.ch",
-      "https://schalter.asvz.ch",
       "https://www.asvz.ch",
     ]
   );
-  // Opened after every sign-in, so only what is a page and stays one.
-  assert.deepEqual(site?.origins, [
-    "https://schalter.asvz.ch",
-    "https://idp.asvz.ch",
-  ]);
+  // Only the member app may receive restored storage. The provider has a cookie page.
+  assert.deepEqual(site?.origins, ["https://schalter.asvz.ch"]);
+  assert.deepEqual(
+    site?.apis?.find((api) => api.origin === "https://idp.asvz.ch"),
+    {
+      cookie_path: "/robots.txt",
+      origin: "https://idp.asvz.ch",
+    }
+  );
+});
+
+test("an offline exit asks the member to turn the same device back on", async () => {
+  const { run } = worker({
+    answer: () =>
+      Effect.fail(
+        new RouteUnavailable({
+          egress: "home",
+          reason: "offline",
+          route: "home",
+          site: "asvz",
+          state: "exit_offline",
+        })
+      ),
+  });
+  const result = await run(call(getProfile, { account: "personal" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof SessionRefused
+  );
+  assert.equal(
+    result.failure.reason,
+    "Route “home” is unavailable: its exit node is offline. Turn that device on and try again."
+  );
 });
