@@ -110,6 +110,10 @@ The first grant or credential change to reserve a slot holds it across all provi
 
 A plain vault read has five seconds in total, including admission and secret lookup. If it times out, the vault returns HTTP 403 with an empty body. Probe tickets and writes keep their own deadlines.
 
+On a first attempt, a writer that cannot get a usable account reading returns HTTP 503 with `inventory_unavailable` and `Retry-After: 5`. Wait five seconds before trying again. This is a polling interval. It makes no promise about when a reading will return. A renewal, an account held for a change or an inventory timeout can cause it. One exhausted account and one unreadable account cannot establish that the pool has reached its limit. A usable alternative still wins.
+
+The writer gives this answer only before a provider send, after releasing any reservation. On a WebSocket, the settled error event carries the same status and code. A provider throttle, cooldown or confirmed shortfall can still return 429 `capacity`. The five-second inventory hint never applies to a second attempt, partial output or an uncertain settlement. A labelled inventory refusal counts as a failed request with zero usage. It adds no throttle, blocked request or positive usage witness. Health distinguishes missing readings from confirmed limits. Usage still shows measured tokens.
+
 When Access cannot verify a key at the start of a managed inference request or after the body arrives, the caller gets HTTP 503 (`unavailable`) with `Retry-After: 1`. Keep the key and try again after a second. A rejected key still gets HTTP 401 without a retry hint. The WebSocket handshake follows the same rule.
 
 ### Team request fields

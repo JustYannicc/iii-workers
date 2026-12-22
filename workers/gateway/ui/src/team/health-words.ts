@@ -21,7 +21,11 @@ interface LevelWords {
 }
 
 const LEVELS: Readonly<Record<ProviderView["level"], LevelWords>> = {
-  exhausted: { label: "Exhausted", tone: "warn" },
+  exhausted: {
+    label: "Exhausted",
+    tone: "warn",
+    detail: "Recent readings confirmed a capacity limit.",
+  },
   limited: {
     label: "Limited",
     tone: "warn",
@@ -29,13 +33,17 @@ const LEVELS: Readonly<Record<ProviderView["level"], LevelWords>> = {
   },
   ok: { label: "Available", tone: "ok" },
   tight: { label: "Tight", tone: "warn" },
-  unknown: { label: "Unknown", tone: "muted" },
+  unknown: {
+    label: "Unknown",
+    tone: "muted",
+    detail: "There is no confirmed capacity reading yet.",
+  },
 };
 
 const INCIDENTS: Readonly<Record<IncidentView["kind"], string>> = {
   disconnected: "Disconnected",
   heartbeat: "No heartbeat",
-  readings: "No readings",
+  readings: "Quota readings unavailable",
 };
 
 /** The availability level, the one capacity signal the panel shows. */

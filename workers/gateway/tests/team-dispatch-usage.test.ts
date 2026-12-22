@@ -150,12 +150,32 @@ const prove = Effect.gen(function* dispatchUsage() {
           });
         }
       );
-      assert.equal(result?.status, denied ? 429 : undefined);
+      assert.equal(result?.status, denied ? 503 : undefined);
       if (denied) {
+        assert.deepEqual(result, {
+          status: 503,
+          code: "inventory_unavailable",
+          retryAfterSeconds: 5,
+        });
         assert.deepEqual(owners, [undefined]);
       }
     }
     assert.equal(yield* writer.flush, 3);
+    if (scenario === "denied") {
+      const rows = yield* sql`SELECT turn->>'status' AS status,
+          turn->'input' AS input, turn->'output' AS output,
+          turn->'cacheRead' AS read, turn->'cacheWrite' AS written, turn->'actualUsd' AS cost
+        FROM ledger_attempts WHERE turn->>'status' <> 'ok'`;
+      const zero = {
+        status: "failed",
+        input: 0,
+        output: 0,
+        read: 0,
+        written: 0,
+        cost: 0,
+      };
+      assert.deepEqual(rows, [zero, zero]);
+    }
     yield* setTime(bucket + quarter);
     assert.equal(yield* writer.certify, true);
     const [row] = yield* sql<{

@@ -44,7 +44,7 @@ export const route: Route = {
 };
 
 export interface Refused {
-  readonly kind: "denial" | "throttle" | "same" | "paid";
+  readonly kind: "inventory" | "denial" | "throttle" | "same" | "paid";
   readonly database: ReturnType<typeof databaseInMemory>;
 }
 
@@ -69,6 +69,7 @@ export type Stop =
   | "relay readiness"
   | "transaction"
   | "denied"
+  | "failed"
   | "relay"
   | "inventory"
   | "catalog";
@@ -80,6 +81,8 @@ export const fixture = (
     fresh: (calls: readonly (string | Refusal)[]) => boolean;
     completedPauses?: () => number;
     response?: () => Response;
+    inventory?: () => readonly Route[];
+    blocked?: () => readonly Route[];
     dispatch?: ReturnType<typeof proxyClient>["dispatch"];
     admissionCaller?: string;
     onVerify?: () => void;
@@ -127,8 +130,8 @@ export const fixture = (
     refused?.kind === "paid" ? meter(route, route.account, now) : route;
   const options = {
     pool: "test",
-    grantExclusions: Effect.succeed(
-      refused?.kind === "denial" ? [candidate] : []
+    grantExclusions: Effect.sync(() =>
+      refused?.kind === "denial" ? [candidate] : (controls?.blocked?.() ?? [])
     ),
     generation: 1,
     check: Effect.void,
@@ -139,7 +142,7 @@ export const fixture = (
     maxAgeMs: 60_000,
     inventory: Effect.promise(async () => {
       await record(admitted ? "inventory" : "initial inventory");
-      return [candidate];
+      return controls?.inventory?.() ?? [candidate];
     }),
   };
   const store = replayStore(options);

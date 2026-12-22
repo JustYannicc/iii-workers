@@ -650,8 +650,7 @@ export const routerWithStore = (
                 alternatives
               )
             ) {
-              return yield* ticket.attempt === 1 &&
-              unavailableReading(
+              return yield* unavailableReading(
                 route,
                 state,
                 now,
