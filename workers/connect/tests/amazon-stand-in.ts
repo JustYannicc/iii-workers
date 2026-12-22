@@ -110,7 +110,11 @@ const read = async (request: IncomingMessage): Promise<string> => {
 };
 
 const json = (response: ServerResponse, status: number, body: JsonValue) => {
-  response.writeHead(status, { "content-type": "application/json" });
+  // The next stand-in can get this port before fetch notices the old socket closed.
+  response.writeHead(status, {
+    connection: "close",
+    "content-type": "application/json",
+  });
   response.end(JSON.stringify(body));
 };
 
