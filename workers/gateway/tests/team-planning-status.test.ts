@@ -84,7 +84,7 @@ test("planning advice has a closed vocabulary and stays out of unconfigured gate
     { expiresAt: now + 300_000 },
   ];
   const refused = await Promise.all(
-    invalid.map(async (extra) => read({ ...view, ...extra }))
+    invalid.map(async (extra) => await read({ ...view, ...extra }))
   );
   for (const refusal of refused) {
     assert.ok(

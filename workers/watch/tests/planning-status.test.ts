@@ -102,19 +102,20 @@ test("an offline or replaced monitor cannot report a current result", async () =
     Effect.fail(new Error("private marker")),
   ];
   const refusals = await Promise.all(
-    sources.map(async (read) =>
-      Effect.runPromise(
-        call(planningStatus, {}).pipe(
-          Effect.flip,
-          Effect.provide(
-            serve(planningStatusLive(read)).pipe(
-              Layer.provideMerge(
-                testLayer({ name: "watch", caller: { worker: "gateway" } })
+    sources.map(
+      async (read) =>
+        await Effect.runPromise(
+          call(planningStatus, {}).pipe(
+            Effect.flip,
+            Effect.provide(
+              serve(planningStatusLive(read)).pipe(
+                Layer.provideMerge(
+                  testLayer({ name: "watch", caller: { worker: "gateway" } })
+                )
               )
             )
           )
         )
-      )
     )
   );
   for (const refusal of refusals) {
