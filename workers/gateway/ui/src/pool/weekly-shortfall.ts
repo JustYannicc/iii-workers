@@ -41,10 +41,12 @@ const weeklyWindow = (account: Account) => {
   }
 };
 
-const spentUntil = (account: Account, now: number) => {
+const spentWeek = (account: Account, now: number) => {
   const window = weeklyWindow(account);
   if (
-    window?.usedPercent !== 100 ||
+    window?.usedPercent === undefined ||
+    !Number.isFinite(window.usedPercent) ||
+    window.usedPercent < 100 ||
     window.limitReached === false ||
     (window.leftPercent ?? 0) !== 0 ||
     account.limits.status === "error"
@@ -54,7 +56,7 @@ const spentUntil = (account: Account, now: number) => {
   const observed = Date.parse(account.limits.observedAt ?? "");
   const reset = Date.parse(window.resetsAt ?? "");
   if (observed <= now && now < reset && reset <= observed + week) {
-    return reset;
+    return { observed, reset };
   }
 };
 
@@ -80,15 +82,17 @@ export const weeklyShortfall = (
     return { reason: "incomplete" };
   }
   let until = Infinity;
+  let lastEmpty = -Infinity;
   for (const account of active) {
-    const reset = spentUntil(account, now);
-    if (reset === undefined) {
+    const reading = spentWeek(account, now);
+    if (reading === undefined) {
       return { reason: "incomplete" };
     }
-    until = Math.min(until, reset);
+    until = Math.min(until, reading.reset);
+    lastEmpty = Math.max(lastEmpty, reading.observed);
   }
-  const remaining = until - now;
-  if (week - remaining < 2 * day) {
+  const start = until - week;
+  if (now - start < 2 * day) {
     return { reason: "too-early" };
   }
   const plans = new Set(active.map((a) => a.plan?.trim().toLowerCase()));
@@ -101,11 +105,10 @@ export const weeklyShortfall = (
   if (active.length > 1 && !distinctAllowances(active)) {
     return { reason: "uncertain-allowances" };
   }
-  // Use the minute shown on the page. A few seconds over a whole
-  // account shouldn't add another one. Keep the last minute positive.
-  const time = Math.max(1, Math.floor(remaining / minute));
-  return {
-    count: Math.ceil((active.length * time) / (week / minute - time)),
-    until,
-  };
+  // Stop the clock at the last empty reading. A later refusal with quota
+  // headers can move it forward again, understating the pace. Round each
+  // duration towards a smaller estimate so stray seconds don't add an account.
+  const elapsed = Math.ceil(Math.max(2 * day, lastEmpty - start) / minute);
+  const remaining = Math.max(1, Math.floor((until - now) / minute));
+  return { count: Math.ceil((active.length * remaining) / elapsed), until };
 };

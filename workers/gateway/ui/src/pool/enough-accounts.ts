@@ -14,8 +14,8 @@ import type { WeeklyShortfall } from "./weekly-shortfall.ts";
 
 // One row per lab for "Do we have enough accounts?". Units are accounts' worth: each account's
 // window counts as one. Only matching plans can give a shortfall at the current weekly pace.
-// A reading's age is shown, never used: the collector re-reads idle accounts only
-// once their reading is due, so any age cut-off would flip the verdict in every cycle.
+// Weekly readings hold until reset. The shortfall uses the last observation
+// of an empty account, which can be later than the moment it ran dry.
 
 export interface LabWindow {
   /** Accounts' worth left: each counted account's share of its window, summed. */

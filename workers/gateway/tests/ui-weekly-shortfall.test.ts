@@ -74,6 +74,45 @@ test("only serving accounts count, up to the first reset even when one was empty
   assert.deepEqual(row(accounts.toReversed()).shortfall, expected);
 });
 
+test.each([
+  [-4, 10],
+  [-3, 10],
+  [-1, 5],
+  [0, 4],
+] as const)(
+  "ten accounts last reported empty %i days from now need about %i",
+  (offset, count) => {
+    const accounts = Array.from({ length: 10 }, (_, i) => {
+      const account = spent(i);
+      return {
+        ...account,
+        limits: {
+          ...account.limits,
+          observedAt: stamp((i === 0 ? offset : -4) * day),
+        },
+      };
+    });
+    assert.deepEqual(row(accounts).shortfall, {
+      count,
+      until: SAMPLE_NOW + 2 * day,
+    });
+    assert.deepEqual(
+      row(accounts.toReversed()).shortfall,
+      row(accounts).shortfall
+    );
+  }
+);
+
+test("a numeric weekly reading above 100% still represents one allowance", () => {
+  assert.deepEqual(
+    row([spent(0, { ...weekly, usedPercent: 100.04 })]).shortfall,
+    {
+      count: 1,
+      until: SAMPLE_NOW + 2 * day,
+    }
+  );
+});
+
 const estimate = (remaining: number) =>
   row([spent(0, { ...weekly, resetsAt: stamp(remaining) })]).shortfall;
 
@@ -103,9 +142,9 @@ test("mixed, unknown or possibly shared allowances cannot give a count", () => {
     [{ email: "" }, "uncertain-allowances"],
     [{ index: "0" }, "uncertain-allowances"],
   ] as const) {
-    assert.deepEqual(row([first, { ...other, ...change }]).shortfall, {
-      reason,
-    });
+    const result = row([first, { ...other, ...change }]);
+    assert.deepEqual(result.shortfall, { reason });
+    assert.match(result.verdict?.text ?? "", /no estimate/u);
   }
   assert.match(
     row([first, { ...other, plan: "plus" }]).verdict?.text ?? "",
