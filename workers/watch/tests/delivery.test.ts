@@ -314,3 +314,42 @@ test("capacity advice expires with the oldest reading or an earlier reset", asyn
   assert.doesNotMatch(sent(calls[1]).text, /additional accounts/u);
   assert.ok(sent(calls[1]).text.includes(message.eventId));
 });
+
+test("seal warnings give a UTC boundary and no slot or capacity advice", async () => {
+  const warning = {
+    action: "opened",
+    kind: "usage_seals",
+    severity: "warning",
+    provider: "pool",
+    since: Date.UTC(2025, 0, 1, 12, 15),
+  };
+  const calls: unknown[] = [];
+  const post: NonNullable<TestLayerOptions["intercept"]> = ({ payload }) => {
+    calls.push(payload);
+    return Effect.succeed(response);
+  };
+  await run(item(warning), post, "slot-a");
+  await run(
+    {
+      ...item({ ...warning, action: "recovered", since: null }),
+      kind: "recovery",
+      threadTs: response.ts,
+    },
+    post
+  );
+  await run(item({ ...warning, provider: "example" }), post);
+  await run(item({ ...warning, since: null }), post);
+  await run(item({ ...warning, since: warning.since + 1 }), post);
+  await run(item({ ...warning, details: "private-marker" }), post);
+  assert.equal(calls.length, 2);
+  assert.match(
+    sent(calls[0]).text,
+    /No usage quarters sealed since 2025-01-01T12:15:00.000Z/u
+  );
+  assert.match(sent(calls[1]).text, /Usage sealing resumed/u);
+  assert.equal(sent(calls[1]).thread_ts, response.ts);
+  assert.doesNotMatch(
+    JSON.stringify(calls),
+    /slot-a|private-marker|sign-in|additional/u
+  );
+});
