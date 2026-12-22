@@ -701,11 +701,19 @@ Review (11 December): both maintainer comments taken (`f966892a3`): an unreadabl
 
 A `policy` setting names a function the gate asks about a call none of its inline rules match; `never` and `always_ask` are checked before modes, grants and rules. Its spec described the consult; 1.1.13 had only inline patterns.
 
+### `approval-gate`: choose which callers may decide
+
+Status: **filed** [iii-hq/workers#2519](https://github.com/iii-hq/workers/pull/2519), open.
+
+The proposed `deciders` setting lists the worker names allowed to resolve pending calls or change approval rules. The gate checks the caller name supplied by the engine. Identifying the person using that worker requires a separate check.
+
 ### `approval-gate`: a receipt for a person's allow, spent once
 
-Status: **pr** to iii-hq/workers (`approval-gate/src/functions/resolve.rs`, a new `approval::receipt::consume`), after #2116, which it builds on.
+Status: **filed** [iii-hq/workers#2520](https://github.com/iii-hq/workers/pull/2520), open. Builds on #2519.
 
-A function that spends a person's money or sends in their name needs to know that a person allowed exactly this call, with exactly these arguments. It cannot tell today: the harness stamps only the session on a call (`harness/src/clients/engine.rs`, `SESSION_STAMP`), a call released by `approval::resolve` reaches it exactly as one an allow rule, a grant or mode `full` let through (`harness/src/deferred.rs`, `execute`), and the gate deletes its pending record on resolve, keeping no decision. The change: at hold, the gate keeps its own copy of the call in memory (a digest of the arguments, their excerpt and a one-line description from the function's `approval_describe` describer); a person's `approval::resolve` allow issues a single-use receipt from that copy before the release, only while the stored record agrees with it; `approval::receipt::consume { session_id, function_id, arguments }` takes it once, under the gate's lock, and says why when it cannot (`no_allow`, `used`, `arguments_changed`). The inbox shows the copy and marks it `held_by_gate`. [`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval) spends the receipt before a handler acts. The gate also signs each approved answer to a consume that carries a `nonce` with an Ed25519 key it is started with (`--receipt-key`), over the call, the nonce and when it was spent, so a worker that registers `approval::receipt::consume` in the gate's place cannot approve anything unless it can read the gate's private key; person-approval checks it against the public half the deployment gives each worker, and asks with `signed_only`, so a gate that cannot sign keeps the receipt.
+The proposed gate keeps a copy of a held call in memory. When a person allows the call, the gate issues a receipt for that session, function and set of arguments before releasing it. The handler calls `approval::receipt::consume` to check the approval. Only one call can spend the receipt. Automatic approvals issue no receipt.
+
+[`person-approval`](../packages/person-approval) checks the receipt before a handler acts. The fork also supports signed answers with `--receipt-key`. When configured with the public key, the handler asks for a signed answer and verifies the Ed25519 signature over the call, its nonce and the time the receipt was spent. That extension is outside #2520.
 
 ### `approval-gate`: say on the pending record that a person allowed it
 
@@ -717,7 +725,7 @@ A function that spends money (`migros::checkout::place`) wants to run only when 
 
 Status: **pr** to iii-hq/workers (`approval-gate`, and the console's approval card), after the receipts change. _Security._
 
-`approval::resolve` records a person's decision. The receipts change lets it accept only the callers the gate's configuration names, such as the console's and the CLI's, recognised by the name the engine gives the call. A name is not an identity, so what makes a decision a person's is a check on the device they decide on: the console session, and a passkey (WebAuthn) assertion over the call's digest, which the gate verifies before it issues a receipt. Until then, "a person approved" means "someone at a console the engine trusts approved".
+`approval::resolve` records a person's decision. The proposed `deciders` setting in #2519 lets it accept only the callers the gate's configuration names, such as the console's and the CLI's, recognised by the name the engine gives the call. A name is not an identity, so what makes a decision a person's is a check on the device they decide on: the console session, and a passkey (WebAuthn) assertion over the call's digest, which the gate verifies before it issues a receipt. Until then, "a person approved" means "someone at a console the engine trusts approved".
 
 ### A stock worker: reported privately
 
