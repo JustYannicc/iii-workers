@@ -104,6 +104,23 @@ for (const group of [team, admins]) {
       Operations: [{ op: "add", path: "members", value: [{ value: user.id }] }],
     });
 }
+if (cfg.seeded) {
+  assert.ok(cfg.directoryOnly);
+  const members = [];
+  for (const externalId of ["proof-second", "proof-third"]) {
+    const member = await getOrCreate("Users", `externalId eq "${externalId}"`, {
+      schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+      userName: externalId,
+      externalId,
+      active: true,
+    });
+    members.push({ value: member.id });
+  }
+  await scim("PATCH", `/scim/v2/Groups/${team.id}`, {
+    schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+    Operations: [{ op: "add", path: "members", value: members }],
+  });
+}
 if (cfg.directoryOnly) {
   process.stdout.write("Directory ready");
   process.exit(0);

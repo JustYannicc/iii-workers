@@ -132,13 +132,13 @@ def issuer(host: Path, ca: Path, access_dsn: str):
                 process.wait(timeout=2)
 
 
-def _check(probe_dir: Path, project: str, images: dict[str, str], scim: str, *, directory_only=False) -> None:
+def _check(probe_dir: Path, project: str, images: dict[str, str], scim: str, *, directory_only=False, seeded=False) -> None:
     engine = _gateway(project)
     image = images.get("gateway")
     if not isinstance(image, str) or "@sha256:" not in image:
         raise ValueError("Gateway image must be pinned by digest")
     config = probe_dir / "input.json"
-    config.write_text(json.dumps({"scim": scim, "directoryOnly": directory_only}, separators=(",", ":")))
+    config.write_text(json.dumps({"scim": scim, "directoryOnly": directory_only, "seeded": seeded}, separators=(",", ":")))
     config.chmod(0o444)
     result = _run(["docker", "run", "--rm", "--pull", "never", "--read-only", "--cap-drop", "ALL", "--security-opt",
           "no-new-privileges:true", "--network", f"container:{engine}", "--user", "10003:10004",

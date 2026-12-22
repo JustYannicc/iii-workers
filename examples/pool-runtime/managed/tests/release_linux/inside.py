@@ -189,7 +189,7 @@ def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, 
         assert wait_front(child, token)["available"]
         with gateway.observe_case(failures, "Watch enrollment, policy and regular captures"):
             inside_panels.history(host, release, task, cluster)
-        with gateway.observe_case(failures, "eight app panel reads"):
+        with gateway.observe_case(failures, "dashboard panel reads"):
             inside_panels.reads(project)
         with gateway.observe_case(failures, "database pause"):
             inside_recovery.pause(host, cluster, child, task, project, token, snapshot)
@@ -234,7 +234,7 @@ def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, 
         raise AssertionError
 
 
-def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
+def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, seeded=False):
     ca = work / "ca"
     node_trust(host, ca)
     one, two = json.loads((work / "approved.json").read_bytes())
@@ -251,10 +251,16 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
 
     with database.provision(host, original.directory, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
         fixtures.prepare(host, ca)
+        if seeded:
+            import seeded_weeks
+            cutoff = seeded_weeks.configure(host)
         task = tasks / "initial"
         with supervise(host, original.directory, task, "--snapshot-only") as (child, log):
             project, _ = wait_ready(child, task, log)
             writer = observe.verify(project, original.images, task, 1, host / "engine", False)
             sampling.bootstrap(host, original.directory, project, task, writer)
-            check(project, original.images, directory_only=True)
+            check(project, original.images, directory_only=True, seeded=seeded)
+        if seeded:
+            seeded_weeks.exercise(host, tasks, candidate, one, cluster, supervise, wait_ready, cutoff)
+            return
         scenarios(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback, check)

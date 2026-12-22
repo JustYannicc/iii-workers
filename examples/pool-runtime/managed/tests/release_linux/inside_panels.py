@@ -1,4 +1,4 @@
-"""Exercise dashboard reads on a young pool and hold one during shutdown."""
+"""Exercise dashboard reads on a supervised pool and hold one during shutdown."""
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ import subprocess
 import time
 
 import database
+from gateway_runtime import panel_names
 import observe
 import sampling
 
@@ -43,18 +44,22 @@ def history(host, release, task, cluster):
     print("Watch published after the second regular capture")
 
 
-def reads(project):
-    result = subprocess.run(command(project), stdin=subprocess.DEVNULL, capture_output=True, timeout=215)
-    names = ("pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast", "planning-status")
+def reads(project, mode="young"):
+    assert mode in ("young", "complete", "damaged")
+    names = panel_names()
+    result = subprocess.run([*command(project), mode], stdin=subprocess.DEVNULL, capture_output=True,
+                            timeout=15 + 25 * len(names))
     records = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
+        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|ready [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
         if match and match[1] in names:
             print(line)
             records.append(match.groups())
     if b"[iii] Worker registered with ID:" in result.stdout:
         print("SDK WorkerRegistered debug")
-    expected = [(name, "learning" if name in ("gauges", "forecast") else "ok") for name in names]
+    figures = {"gauges": "ready 40", "forecast": "ready 2 3"} if mode == "complete" else {
+        "gauges": "learning", "forecast": "learning"}
+    expected = [(name, figures.get(name, "ok")) for name in names]
     print("Panel client exit", result.returncode, "reports", len(records))
     assert result.returncode == 0 and records == expected
 
