@@ -218,7 +218,7 @@ const has = (row: AccountRow, id: string): boolean =>
 
 /** Whether an account waits for a sign-in on this page before any copy is written from it. */
 const waitsForSignIn = (row: AccountRow): boolean =>
-  row.needsPerson || row.signInAgain === true;
+  row.needsPerson || row.signInAgain === true || row.signInFirst === true;
 
 /**
  * The copies kept only on the person's Allow that end at once when `row` becomes the default,

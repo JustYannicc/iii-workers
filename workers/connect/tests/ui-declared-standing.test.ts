@@ -1096,6 +1096,14 @@ test("signing an account in again goes to a service no other key blocks, and ask
     assert.equal(home.again?.input.service, free);
     assert.equal(waitsOnKey(suite, "home", free), false);
   }
+  // Nor to one whose name connect may not read.
+  const unreadable = { ...again, kept_unreadable: true } as const;
+  const past = acme(
+    "sign_in",
+    { Files: again, Mail: unreadable, Notes: again },
+    ["mail", "notes"]
+  );
+  assert.equal(past.home.again?.input.service, "notes");
   // Only the blocked one is on: the question comes at once, for that account and service.
   const { home, suite } = acme("sign_in", { Files: again, Mail: blocked }, [
     "mail",
@@ -1177,6 +1185,12 @@ test("making an account active says which services the server loses, and only wh
       undefined
     );
   }
+  // Nor does one that was never signed in on this page, which the list names beforehand.
+  const first = { ...COPIED, sign_in_before_switch_accounts: ["work"] };
+  assert.match(
+    switching("sign_in", { Files: first, Mail: first }, ["files"]) ?? "",
+    /^Once this account is reconnected, this server can't use Mail any more/u
+  );
   // One that waits for a sign-in takes nothing before it has it.
   assert.equal(
     switching("sign_in", { Files: COPIED, Mail: COPIED }, ["files"], {

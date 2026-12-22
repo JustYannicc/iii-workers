@@ -136,6 +136,8 @@ export interface AccountRow {
    * nothing uses its credential until it is signed in again from this page.
    */
   readonly signInAgain?: true;
+  /** Not signed in on this page: made the default, it needs that before a copy moves to it. */
+  readonly signInFirst?: true;
   /**
    * For a declared copy kept only on the person's allow: nothing of this account is copied until
    * they allow it on the Allow page, at `url`; without one, only from the tailnet.
@@ -636,24 +638,28 @@ const blockedRow = (
 
 /**
  * Where an account to be signed in again here goes: to a service it has on that no other key
- * blocks, when there is one. That sign-in needs no answer about a key, and once it is done the
- * row asks about the one that is blocked.
+ * blocks, when there is one. That sign-in needs no answer about a key, and writes its copy at
+ * once; the row asks about the one that is blocked afterwards.
  */
 const againAt = (
   row: AccountRow,
   account: Account | undefined,
   members: readonly ServiceEntry[]
 ): Action | undefined => {
+  const isBlocked = (member: ServiceEntry) =>
+    row.keptAt?.includes(member.id) === true ||
+    member.declared?.kept_unreadable === true;
+  const goes = members.find((member) => member.id === row.again?.input.service);
   const free = members.find(
     (member) =>
       account?.services.includes(member.id) === true &&
-      row.keptAt?.includes(member.id) !== true &&
+      !isBlocked(member) &&
       canConnect(member)
   );
   return account === undefined ||
     free === undefined ||
-    row.again === undefined ||
-    row.keptAt?.includes(row.again.input.service) !== true
+    goes === undefined ||
+    !isBlocked(goes)
     ? row.again
     : againOf(account, free);
 };
@@ -683,8 +689,17 @@ const waitingRow = (
       ? [member.id]
       : []
   );
-  const row: AccountRow =
-    keptAt.length === 0 ? drawnRow : { ...drawnRow, keptAt };
+  const row: Mutable<AccountRow> = { ...drawnRow };
+  if (keptAt.length > 0) {
+    row.keptAt = keptAt;
+  }
+  if (
+    members.some((member) =>
+      lists(member.declared?.sign_in_before_switch_accounts)
+    )
+  ) {
+    row.signInFirst = true;
+  }
   const on = members.filter(
     (member, index) =>
       member.declared !== undefined &&

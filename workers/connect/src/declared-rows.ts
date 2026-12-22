@@ -5,6 +5,7 @@ import { Effect, Option, Predicate } from "effect";
 import { call } from "iii-effect";
 import { SERVICES } from "service-logos/services";
 
+import { accountFor, accountsOf, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
 import type { listServices, Service } from "./contracts.ts";
 import {
@@ -177,6 +178,18 @@ const reviewsOf = Effect.fn("connect.declared.reviewsOf")(function* reviewsOf(
   });
 });
 
+/** The accounts beside a suite's default that no copy may be written from as they are signed in. */
+const unmarkedBeside = Effect.fnUntraced(function* unmarkedBeside(
+  suite: string
+) {
+  const followed = yield* accountFor(suite, undefined);
+  return (yield* accountsOf(suite)).flatMap((record) =>
+    record.account === followed || record.begun_on_page === true
+      ? []
+      : [record.account]
+  );
+});
+
 /**
  * Where each account of a declared key's copy stands: its copy waits on a key connect did not
  * write (waiting: not in use yet); its credential did not begin on connect's page (again: it writes
@@ -251,6 +264,10 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     if (kind === "key" && !perAccount) {
       if (handover.account === undefined) {
         row.one_copy = true;
+        const unmarked = yield* unmarkedBeside(suiteOf(service));
+        if (unmarked.length > 0) {
+          row.sign_in_before_switch_accounts = unmarked;
+        }
       } else {
         row.copy_account = handover.account;
       }

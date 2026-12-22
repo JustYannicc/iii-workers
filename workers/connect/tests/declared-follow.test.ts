@@ -902,3 +902,29 @@ test("a name declared for one account asks nothing of the others, there or not",
     )
   );
 });
+
+test("the list names the accounts that must sign in here before a switch moves anything to them", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* unmarked() {
+        yield* setup;
+        assert.equal((yield* rowOf)?.sign_in_before_switch_accounts, undefined);
+        yield* updateAccount(
+          yield* findAccount("slack", "home"),
+          ({ begun_on_page: _mark, ...account }) => account
+        );
+        assert.deepEqual((yield* rowOf)?.sign_in_before_switch_accounts, [
+          "home",
+        ]);
+        const before = made.secrets.get(FIXED);
+        yield* choose("home");
+        assert.equal(made.secrets.get(FIXED), before);
+        // Now the default, it is listed as one to be signed in again.
+        const row = yield* rowOf;
+        assert.equal(row?.sign_in_before_switch_accounts, undefined);
+        assert.deepEqual(row?.sign_in_again_accounts, ["home"]);
+      }).pipe(under(team))
+    )
+  );
+});

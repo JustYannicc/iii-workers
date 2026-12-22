@@ -1848,6 +1848,12 @@ export const listServices = defineFunction({
                   "The accounts whose sign-in or key did not begin on connect's page in the console, so connect writes no copy of them: each needs signing in again from that page.",
               })
             ),
+            sign_in_before_switch_accounts: Schema.optionalKey(
+              Schema.Array(AccountLabel).annotate({
+                description:
+                  "For a copy that follows the default account: the other accounts whose sign-in or key did not begin on connect's page. Made the default, each needs signing in again there before anything moves to it.",
+              })
+            ),
             review_unknown_accounts: Schema.optionalKey(
               Schema.Array(AccountLabel).annotate({
                 description:
