@@ -113,7 +113,9 @@ test.each(["COMMIT", "ROLLBACK"] as const)(
         // The in-memory wire can run synchronously. Effect installs the abort
         // listener after the first suspension, before calling onFiberStart.
         const ready = Promise.withResolvers<undefined>();
-        const write = Effect.promise(async () => ready.promise).pipe(
+        const write = Effect.promise(async () => {
+          await ready.promise;
+        }).pipe(
           Effect.andThen(directory.transact((tx) => logout(tx, session)))
         );
         armed = true;
