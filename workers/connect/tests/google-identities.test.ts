@@ -22,6 +22,7 @@ import {
 import { suites } from "../src/kit.ts";
 import { keepClientSecretLive } from "../src/oauth-client-functions.ts";
 import { callbackPageLive, startPageLive } from "../src/routes.ts";
+import { landed } from "./attempt-checks.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -198,10 +199,12 @@ const attempt = (
       client: asked.searchParams.get("client_id"),
       prompt: asked.searchParams.get("prompt"),
     });
-    return yield* callbackPageLive.handler({
-      headers: {},
-      query_params: provider.consent(location),
-    });
+    return yield* callbackPageLive
+      .handler({
+        headers: {},
+        query_params: provider.consent(location),
+      })
+      .pipe(Effect.flatMap(landed));
   });
 
 const signIn = (

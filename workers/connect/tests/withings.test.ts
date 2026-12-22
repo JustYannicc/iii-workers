@@ -14,6 +14,7 @@ import { TokenFetch } from "../src/oauth.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { landed } from "./attempt-checks.ts";
 import { makeWorld, SCOPES } from "./harness.ts";
 import { service } from "./withings-provider.ts";
 
@@ -98,7 +99,7 @@ const run = async (
           code: "example-code",
           state: problem === "state" ? "wrong" : state,
         },
-      });
+      }).pipe(Effect.flatMap(landed));
       const checks = [];
       const count = responses.length;
       for (let i = 0; i < count && page.status_code === 200; i += 1) {

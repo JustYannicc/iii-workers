@@ -10,6 +10,7 @@ import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
 import { PinSignIns } from "./pin-sign-in.ts";
 import type { PinState } from "./pin-sign-in.ts";
+import { backOr } from "./way-back.ts";
 
 /** Seconds between the waiting page's own reloads. */
 const RELOAD_SECONDS = 3;
@@ -48,24 +49,30 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   };
   const state = yield* (yield* PinSignIns).state(id);
   if (state === undefined) {
-    return pages.failedPage(
-      410,
-      "This sign-in is over or was never started here. Start it again.",
-      again
+    return yield* backOr(
+      id,
+      pages.failedPage(
+        410,
+        "This sign-in is over or was never started here. Start it again.",
+        again
+      )
     );
   }
   if (state._tag === "Waiting") {
     return waitingPage(state);
   }
   if (state._tag === "Failed") {
-    return pages.failedPage(400, state.reason, again);
+    return yield* backOr(id, pages.failedPage(400, state.reason, again));
   }
   // A sign-in by code is not renewed: the page says to sign in again when it stops working.
-  return pages.connectedPage(
-    state.name,
-    yield* publicAccount(state.record),
-    [],
-    false
+  return yield* backOr(
+    id,
+    pages.connectedPage(
+      state.name,
+      yield* publicAccount(state.record),
+      [],
+      false
+    )
   );
 });
 

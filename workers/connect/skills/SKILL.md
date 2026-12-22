@@ -78,6 +78,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::pages::start`, `connect::pages::link`, `connect::pages::callback` — the pages a person clicks through in a sign-in, served by iii's `http` worker under `/connect/`; nothing answers at `/connect` itself. Not for agents.
 - `connect::tokens::on-store-changed` — reads a sign-in again when the token store reports a change; an observer of `secrets::on-changed` calls it. Not for agents.
 - `connect::accounts::on-changed` — the account event: observe it, never call it (only connect can).
+- `connect::accounts::on-attempt-ended` — a sign-in's tab came back; for the Connections page, never call it (only connect can).
 - `connect::accounts::on-sign-in-ended` — a sign-in in iii's browser ended without connecting (`declined` or `failed`); for the Connections page, never call it (only connect can).
 
 ## Observing events

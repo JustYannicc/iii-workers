@@ -240,6 +240,8 @@ export interface SignInsShape {
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Forget a sign-in that was started and will not be finished: its consent page never opened. */
   readonly forget: (state: string) => Effect.Effect<void>;
+  /** The attempt a `state` belongs to, waiting or finished, for the way back to the console. */
+  readonly attemptOf: (state: string | undefined) => string | undefined;
   /** Finish the sign-in the service sent the browser back for. */
   readonly finish: (
     params: Readonly<Record<string, string>>
@@ -270,7 +272,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       // service sent the browser back to shows the same result instead of "already used".
       const finished = new Map<
         string,
-        { readonly result: Finished; readonly until: number }
+        {
+          readonly attempt: string;
+          readonly result: Finished;
+          readonly until: number;
+        }
       >();
 
       const tidy = (at: number) => {
@@ -643,7 +649,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             : ` for ${on.map((member) => member.name).join(", ")}`
         );
         const result = { record, service, withheld };
-        finished.set(state, { result, until: attempt.expiresAt });
+        finished.set(state, {
+          attempt: attempt.progress.id,
+          result,
+          until: attempt.expiresAt,
+        });
         return result;
       });
 
@@ -673,6 +683,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           Effect.sync(() => {
             attempts.delete(state);
           }),
+        attemptOf: (state = "") =>
+          attempts.get(state)?.progress.id ?? finished.get(state)?.attempt,
         start,
         finish: Effect.fn("signIn.finish")(function* finish(params) {
           const at = yield* Clock.currentTimeMillis;

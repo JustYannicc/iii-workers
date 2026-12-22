@@ -12,6 +12,9 @@
 //                      makes sure iii's web worker cannot fetch while a person may use its pages. Unset:
 //                      http://127.0.0.1:3111, the http worker's default.
 // CONNECT_MCP_PUBLIC_URL The HTTPS address a coding agent uses for iii's MCP door. Unset: none.
+// CONNECT_CONSOLE_URLS The addresses iii's console is opened at, separated by spaces or commas, the
+//                      main one first: where a browser may be sent after a sign-in. Unset: a
+//                      sign-in ends on connect's own page.
 // CONNECT_WEB_SESSION_KEEPERS The workers that keep a web account's session, by the engine's
 //                      name for them, separated by spaces or commas. Unset: web-sessions.
 // CONNECT_OWNER_READS  The key services whose own worker may read their key (auth.read_by: owner),
@@ -30,6 +33,7 @@
 import { Context, Layer, Schema } from "effect";
 
 import { publicAddress } from "./addresses.ts";
+import { consolesFrom } from "./consoles.ts";
 import { hasHostLabels } from "./site-rules.ts";
 import { tailnetOf } from "./sites.ts";
 
@@ -42,6 +46,8 @@ export interface OperatorChoices {
   /** null when CONNECT_HTTP_ADDRESS is set to something that is not an address. */
   readonly httpAddress: string | null;
   readonly mcpEndpoint: McpEndpoint | undefined;
+  /** The addresses iii's console is opened at, the main one first (consoles.ts). */
+  readonly consoles: readonly string[];
   readonly webKeepers: readonly string[];
   readonly ownerReads: readonly string[];
   /** Whether an http public_url on this machine may carry a sign-in in iii's browser. */
@@ -136,6 +142,7 @@ export const operatorFromEnv = (
   const keepers = listOf(env.CONNECT_WEB_SESSION_KEEPERS);
   return {
     allowLogins,
+    consoles: consolesFrom(env.CONNECT_CONSOLE_URLS).consoles,
     deliverTo,
     httpAddress: httpAddressOf(env.CONNECT_HTTP_ADDRESS),
     httpWorker: httpWorker === "" ? "http" : httpWorker,

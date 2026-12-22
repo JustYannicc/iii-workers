@@ -7,13 +7,14 @@
 // leaves nothing behind and says why in connect's words.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Fiber } from "effect";
-import type { Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { CurrentInvocation, implement, serve, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import { PublicUrl, services, signsInAt } from "../src/accounts.ts";
+import { accountAttemptLive } from "../src/attempts.ts";
 import {
   browserCanStart,
   browserSessions,
@@ -21,14 +22,19 @@ import {
   browserStop,
   functionsList,
   workersList,
+  workspaceClose,
+  workspaceList,
+  workspaceOpen,
 } from "../src/callees.ts";
-import { signInEnded } from "../src/contracts.ts";
+import { attemptEnded, signInEnded } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import { registerDeclared, replaceConsentLive } from "../src/declared.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
+import { finishedHerePage } from "../src/pages.ts";
+import type { PageResponse } from "../src/pages.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { knowService } from "../src/said.ts";
 import {
@@ -37,7 +43,7 @@ import {
   signInHereLive,
 } from "../src/sign-in-here.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
-import { expectEnded, expectWaiting } from "./attempt-checks.ts";
+import { expectEnded, expectWaiting, landed } from "./attempt-checks.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { WorldOptions } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -84,14 +90,34 @@ interface Browser {
   /** Who the browser says started its tabs. */
   readonly starter?: string;
   readonly started: (typeof browserStart.input.Type)[];
+  /** Held until the test lets the console answer. */
+  consoleWhen: Deferred.Deferred<boolean> | undefined;
+  /** It refuses the next start. */
+  refusesNext: boolean;
+  /** How many of the next reads of its tabs fail. */
+  failsToList: number;
+  /** Tabs the person closed there. */
+  readonly closedByPerson: Set<string>;
+  /** Tabs others opened in it. */
+  readonly others: Set<string>;
+  /** Its tabs were read after one was closed. */
+  listedAfterStop: boolean;
   readonly asked: (typeof browserCanStart.input.Type)[];
   readonly stopped: string[];
+  /** The screens iii's console shows, none for a console that does not answer. */
+  readonly screens?: Set<string>;
   /** What connect raised as connect::accounts::on-sign-in-ended. */
   readonly ended: (typeof signInEnded.input.Type)[];
 }
 
 const browser = (given: Partial<Browser> = {}): Browser => ({
   asked: [],
+  closedByPerson: new Set(),
+  consoleWhen: undefined,
+  failsToList: 0,
+  listedAfterStop: false,
+  refusesNext: false,
+  others: new Set(),
   canStart: { exception_tabs: 1, granted: true },
   running: true,
   start: "answers",
@@ -111,6 +137,29 @@ const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
     ...(seen.canStart === "absent" ? [] : [browserCanStart.id]),
   ];
   const tabsOpen = new Set<string>();
+  const { screens } = seen;
+  const shows =
+    screens === undefined
+      ? Layer.empty
+      : serve(
+          implement(workspaceList, () =>
+            Effect.sync(() => ({ tabs: [{ screens: [...screens, null] }] }))
+          ),
+          implement(workspaceOpen, ({ screen }) =>
+            Effect.gen(function* shown() {
+              if (seen.consoleWhen !== undefined) {
+                yield* Deferred.await(seen.consoleWhen);
+              }
+              screens.add(screen);
+              return { tab_id: "main" };
+            })
+          ),
+          implement(workspaceClose, ({ screen }) =>
+            Effect.sync(() => ({
+              tab_ids: screens.delete(screen) ? ["main"] : [],
+            }))
+          )
+        );
   return serve(
     // As the engine lists them: an internal function (can-start) only when asked for.
     implement(functionsList, (input) =>
@@ -149,10 +198,11 @@ const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
         if (seen.answerWhen !== undefined) {
           yield* Deferred.await(seen.answerWhen);
         }
-        if (seen.start === "refuses") {
+        if (seen.start === "refuses" || seen.refusesNext) {
           return yield* Effect.die(new Error(PLANTED));
         }
-        const tab = seen.start === "errs" ? "tab-err" : "tab-1";
+        const tab =
+          seen.start === "errs" ? "tab-err" : `tab-${seen.started.length}`;
         tabsOpen.add(tab);
         return seen.start === "errs"
           ? { error: PLANTED, session_id: tab }
@@ -160,13 +210,23 @@ const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
       })
     ),
     implement(browserSessions, () =>
-      Effect.sync(() => ({
-        sessions: [...tabsOpen].map((tab) => ({
+      Effect.sync(() => {
+        seen.listedAfterStop ||= seen.stopped.length > 0;
+        if (seen.failsToList > 0) {
+          seen.failsToList -= 1;
+          throw new Error(PLANTED);
+        }
+        const listed = [...tabsOpen].filter(
+          (tab) => !seen.closedByPerson.has(tab)
+        );
+        const own = listed.map((tab) => ({
           host_exception: true,
           host_exception_starter: seen.starter ?? null,
           session_id: tab,
-        })),
-      }))
+        }));
+        const others = [...seen.others].map((tab) => ({ session_id: tab }));
+        return { sessions: [...own, ...others] };
+      })
     ),
     // connect's own event, as an observer sees what connect raised.
     implement(signInEnded, (input) =>
@@ -182,7 +242,7 @@ const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
         return { ok: true };
       })
     )
-  );
+  ).pipe(Layer.merge(shows));
 };
 
 /** The callback page as the http worker calls it, from the tab `tab` names (none: no header). */
@@ -349,7 +409,7 @@ test("the callback from its tab finishes the sign-in once and closes the tab; th
           within: "5 seconds",
         }
       );
-      const again = yield* cameBack(back, "tab-1");
+      const again = yield* cameBack(back, "tab-1").pipe(Effect.flatMap(landed));
       return { again, account: yield* work, page };
     }).pipe(Effect.provide(browserAs(seen)))
   );
@@ -430,8 +490,7 @@ const comesBackFrom = async (from: string | undefined) => {
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { before, page, refused, unknown } = exit.value;
   // One answer for both, so nothing is learned from the difference.
-  assert.equal(refused.status_code, unknown.status_code);
-  assert.equal(refused.body, unknown.body);
+  assert.deepEqual(refused, unknown);
   assert.equal(before, undefined);
   assert.equal(page.status_code, 200);
 };
@@ -453,7 +512,9 @@ test("a callback from a tab the browser does not list as connect's is refused", 
       yield* signInHereLive.handler({ account: "work", service: tasks.id });
       const [asked] = seen.started;
       assert.ok(asked !== undefined);
-      return yield* cameBack(provider.consent(asked.url), "tab-1");
+      return yield* cameBack(provider.consent(asked.url), "tab-1").pipe(
+        Effect.flatMap(landed)
+      );
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
@@ -463,7 +524,8 @@ test("a callback from a tab the browser does not list as connect's is refused", 
 
 /** A sign-in whose tab the browser would not open, as `start` says, and its consent coming back anyway. */
 const refusedBy = async (start: "refuses" | "errs") => {
-  const seen = browser({ start });
+  const screens = new Set(["chat"]);
+  const seen = browser({ screens, start });
   const { close, run } = open(makeWorld(CONFIGURED));
   const exit = await run(
     Effect.gen(function* refused() {
@@ -475,7 +537,9 @@ const refusedBy = async (start: "refuses" | "errs") => {
       const [asked] = seen.started;
       assert.ok(asked !== undefined);
       // The consent page was never shown: its sign-in is gone, so coming back with it is refused.
-      const page = yield* cameBack(provider.consent(asked.url));
+      const page = yield* cameBack(provider.consent(asked.url)).pipe(
+        Effect.flatMap(landed)
+      );
       return { answer, page };
     }).pipe(Effect.provide(browserAs(seen)))
   );
@@ -486,6 +550,8 @@ const refusedBy = async (start: "refuses" | "errs") => {
   assert.equal(answer.why, "not_allowed");
   assert.equal(JSON.stringify(answer).includes(PLANTED), false);
   assert.equal(JSON.stringify(page).includes("took too long"), true);
+  // Nothing opened, so the console stays as the person has it.
+  assert.deepEqual([...screens], ["chat"]);
   return seen;
 };
 
@@ -742,7 +808,12 @@ const endsWith = async (
   return { ...exit.value, seen };
 };
 
-test("a redirect mismatch shows the active callback and none of the provider's words", async () => {
+/** The tab closes at once, so its page tells neither how the sign-in ended nor any address. */
+const assertSaysNothing = (page: PageResponse) => {
+  assert.deepEqual(page, finishedHerePage());
+};
+
+test("a redirect mismatch is read by its attempt, and the closing tab says nothing", async () => {
   const { account, page, seen } = await endsWith(
     {
       key: "sign-in.redirect-mismatch",
@@ -754,11 +825,9 @@ test("a redirect mismatch shows the active callback and none of the provider's w
       state: state ?? "",
     })
   );
-  assert.equal(page.status_code, 400);
+  assertSaysNothing(page);
   assert.equal(account, undefined);
   assert.equal(seen.ended[0]?.redirect_mismatch, true);
-  assert.match(page.body, /This sign-in sent/u);
-  assert.ok(page.body.includes(`${HUB}/connect/callback`));
   assert.ok(!JSON.stringify([page, seen.ended]).includes(PLANTED));
 });
 
@@ -771,8 +840,8 @@ test("a mismatch after a switch names only the callback sent before the switch",
     ({ state }) => ({ error: "redirect_uri_mismatch", state: state ?? "" }),
     "https://new.example.com"
   );
-  assert.ok(!page.body.includes("https://new.example.com/connect/callback"));
-  assert.ok(page.body.includes(`${HUB}/connect/callback`));
+  // The attempt names the callback that was sent (checked in endsWith); the tab names none.
+  assertSaysNothing(page);
 });
 
 test("only a validated error code can trigger the redirect instructions", async () => {
@@ -784,9 +853,7 @@ test("only a validated error code can trigger the redirect instructions", async 
       state: state ?? "",
     })
   );
-  assert.equal(page.status_code, 400);
-  assert.ok(!page.body.includes(`${HUB}/connect/callback`));
-  assert.doesNotMatch(page.body, /redirect_uri_mismatch/u);
+  assertSaysNothing(page);
 });
 
 test("a sign-in here the person declines tells the page it ended, declined, and closes its tab", async () => {
@@ -797,7 +864,7 @@ test("a sign-in here the person declines tells the page it ended, declined, and 
       state: state ?? "",
     })
   );
-  assert.equal(page.status_code, 400);
+  assertSaysNothing(page);
   assert.equal(account, undefined);
   assert.deepEqual(seen.ended, [
     { account: "work", outcome: "declined", service: tasks.id, tab: "tab-1" },
@@ -813,7 +880,7 @@ test("a sign-in here that does not complete tells the page it ended, failed, and
       code: "not-a-code-the-service-gave",
     })
   );
-  assert.equal(page.status_code, 400);
+  assertSaysNothing(page);
   assert.deepEqual(seen.ended, [
     { account: "work", outcome: "failed", service: tasks.id, tab: "tab-1" },
   ]);
@@ -924,4 +991,370 @@ test("a sign-in in iii's browser carries the person's replace for a declared cop
     "someone-elses-token"
   );
   assert.deepEqual(world.readersOf.get("SLACK_WORK_USER_TOKEN"), ["slack"]);
+});
+
+/**
+ * One sign-in in iii's browser, `before` shown in the console when it starts: what the console
+ * shows once its tab closed.
+ */
+const screensAfter = async (
+  before: readonly string[],
+  change: (back: Record<string, string>) => Record<string, string> = (back) =>
+    back
+) => {
+  const screens = new Set(before);
+  const seen = browser({ screens });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* signsIn() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      // The page opens the Browser panel on the tab connect answered.
+      screens.add("ext:browser");
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      yield* cameBack(change(provider.consent(asked.url)), "tab-1");
+      yield* waitFor(
+        "the sign-in's tab to close",
+        () => seen.stopped.length > 0,
+        { within: "5 seconds" }
+      );
+      if (!before.includes("ext:browser")) {
+        yield* waitFor(
+          "the panel to close",
+          () => !screens.has("ext:browser"),
+          { within: "5 seconds" }
+        );
+      }
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  return [...screens].toSorted();
+};
+
+test("the Browser panel a sign-in opened goes with it, and Connections is shown", async () => {
+  assert.deepEqual(await screensAfter(["chat", "ext:connect-accounts"]), [
+    "chat",
+    "ext:connect-accounts",
+  ]);
+  // Also when the person closed Connections meanwhile, and when they cancel.
+  assert.deepEqual(
+    await screensAfter(["chat"], ({ state }) => ({
+      error: "access_denied",
+      state: state ?? "",
+    })),
+    ["chat", "ext:connect-accounts"]
+  );
+});
+
+test("a Browser panel the person had open stays", async () => {
+  const before = ["ext:browser", "ext:connect-accounts"];
+  assert.deepEqual(await screensAfter(before), before);
+});
+
+test("a Browser panel stays while a tab opened after the sign-in began is in it", async () => {
+  const screens = new Set(["ext:connect-accounts"]);
+  const seen = browser({ screens });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* withAnother() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      screens.add("ext:browser");
+      // Another worker's sign-in waits for the person in a tab of its own.
+      seen.others.add("tab-website");
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      yield* cameBack(provider.consent(asked.url), "tab-1");
+      yield* waitFor(
+        "the browser's tabs to be read after the sign-in's closed",
+        () => seen.stopped.length > 0 && seen.listedAfterStop,
+        { within: "5 seconds" }
+      );
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(screens.has("ext:browser"));
+});
+
+test("a sign-in nobody finishes leaves the console as the person has it", async () => {
+  const screens = new Set(["ext:connect-accounts"]);
+  const seen = browser({ screens });
+  const { close, run } = open(makeWorld({ ...CONFIGURED, sign_in_minutes: 1 }));
+  const exit = await run(
+    Effect.gen(function* abandoned() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      // The person went to do something else, with the Browser panel open again.
+      screens.clear();
+      screens.add("chat").add("ext:browser");
+      yield* TestClock.adjust("5 minutes");
+    }).pipe(
+      Effect.provide(Layer.provideMerge(browserAs(seen), TestClock.layer()))
+    )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual([...screens], ["chat", "ext:browser"]);
+});
+
+/** Two sign-ins at once in one panel: the first finishes, then the second ends as `then` says. */
+const twoAtOnce = async (then: "finishes" | "refused") => {
+  const screens = new Set(["ext:connect-accounts"]);
+  const answerWhen = Deferred.makeUnsafe<boolean>();
+  const seen = browser({ screens });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* both() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      screens.add("ext:browser");
+      const holding = Object.assign(seen, {
+        answerWhen: then === "refused" ? answerWhen : undefined,
+        refusesNext: then === "refused",
+      });
+      const second = yield* signInHereLive
+        .handler({ account: "home", service: tasks.id })
+        .pipe(Effect.forkChild);
+      yield* waitFor(
+        "the second to start",
+        () => holding.started.length === 2,
+        {
+          within: "5 seconds",
+        }
+      );
+      const [one, two] = seen.started;
+      assert.ok(one !== undefined && two !== undefined);
+      if (then === "finishes") {
+        yield* Fiber.join(second);
+      }
+      provider.person = { email: "ada@example.com", id: "u-1" };
+      yield* cameBack(provider.consent(one.url), "tab-1");
+      yield* waitFor(
+        "the first tab to close",
+        () => seen.stopped.length === 1,
+        {
+          within: "5 seconds",
+        }
+      );
+      // The second still needs the panel.
+      assert.ok(screens.has("ext:browser"));
+      if (then === "refused") {
+        yield* Deferred.succeed(answerWhen, true);
+        yield* Fiber.join(second);
+      } else {
+        provider.person = { email: "bob@example.com", id: "u-2" };
+        yield* cameBack(provider.consent(two.url), "tab-2");
+      }
+      yield* waitFor("the panel to close", () => !screens.has("ext:browser"), {
+        within: "5 seconds",
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual([...screens], ["ext:connect-accounts"]);
+};
+
+test("two sign-ins share the panel: it goes with the last one", async () => {
+  await twoAtOnce("finishes");
+});
+
+test("a second sign-in the browser refuses does not leave the first one's panel behind", async () => {
+  await twoAtOnce("refused");
+});
+
+test("the panel closes only once the page that opens it has asked how the sign-in ended", async () => {
+  const screens = new Set(["ext:connect-accounts"]);
+  const seen = browser({ screens });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  let stoppedWhenAsked: readonly string[] | undefined;
+  // The page is slow: it has not opened the panel when the service sends the tab back.
+  const slowPage = serve(
+    implement(attemptEnded, (event) =>
+      Effect.gen(function* opensLate() {
+        stoppedWhenAsked = [...seen.stopped];
+        screens.add("ext:browser");
+        yield* accountAttemptLive.handler(event);
+        return event;
+      })
+    )
+  );
+  const exit = await run(
+    Effect.gen(function* fast() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      yield* cameBack(provider.consent(asked.url), "tab-1");
+      yield* waitFor("the tab to close", () => seen.stopped.length > 0, {
+        within: "5 seconds",
+      });
+      yield* waitFor("the panel to close", () => !screens.has("ext:browser"), {
+        within: "5 seconds",
+      });
+    }).pipe(Effect.provide(Layer.merge(browserAs(seen), slowPage)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(stoppedWhenAsked, [], "asked, and before anything closed");
+});
+
+test("a browser that does not list its tabs for a moment is asked again, and the sign-in finishes", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* hiccup() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      const back = provider.consent(asked.url);
+      seen.failsToList = 1;
+      const first = yield* cameBack(back, "tab-1");
+      assert.match(first.body, /Finishing the sign-in/u);
+      assert.ok(first.headers.refresh !== undefined);
+      yield* cameBack(back, "tab-1");
+      return yield* work;
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value?.status, "connected");
+});
+
+test("a sign-in the browser refused is gone at once: no callback finishes it while the console is slow", async () => {
+  const consoleWhen = Deferred.makeUnsafe<boolean>();
+  const seen = browser({ screens: new Set(["ext:connect-accounts"]) });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* refusedMeanwhile() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "home", service: tasks.id });
+      const [first] = seen.started;
+      assert.ok(first !== undefined);
+      provider.person = { email: "bob@example.com", id: "u-2" };
+      seen.consoleWhen = consoleWhen;
+      yield* cameBack(provider.consent(first.url), "tab-1");
+      seen.refusesNext = true;
+      const answer = yield* signInHereLive.handler({
+        account: "work",
+        service: tasks.id,
+      });
+      assert.equal(answer.outcome, "elsewhere");
+      const [, second] = seen.started;
+      assert.ok(second !== undefined);
+      provider.person = { email: "ada@example.com", id: "u-1" };
+      yield* cameBack(provider.consent(second.url));
+      const account = yield* work;
+      yield* Deferred.succeed(consoleWhen, true);
+      return account;
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value, undefined);
+});
+
+/** A sign-in, `meanwhile`, and another that finishes: the screens left. */
+const secondAfter = async (
+  meanwhile: (seen: Browser, first: string) => Effect.Effect<void, unknown>,
+  finishesFirst = false
+) => {
+  const screens = new Set(["ext:connect-accounts"]);
+  const seen = browser({ screens });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* twice() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "home", service: tasks.id });
+      screens.add("ext:browser");
+      const [first] = seen.started;
+      assert.ok(first !== undefined);
+      if (finishesFirst) {
+        seen.consoleWhen = Deferred.makeUnsafe<boolean>();
+        provider.person = { email: "bob@example.com", id: "u-2" };
+        yield* cameBack(provider.consent(first.url), "tab-1");
+      }
+      yield* meanwhile(seen, "tab-1");
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      const [, second] = seen.started;
+      assert.ok(second !== undefined);
+      if (seen.consoleWhen !== undefined) {
+        yield* Deferred.succeed(seen.consoleWhen, true);
+      }
+      provider.person = { email: "ada@example.com", id: "u-1" };
+      yield* cameBack(provider.consent(second.url), "tab-2");
+      yield* waitFor("the panel to close", () => !screens.has("ext:browser"), {
+        within: "5 seconds",
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual([...screens], ["ext:connect-accounts"]);
+};
+
+test("trying again after closing the first tab closes the panel at the end", async () => {
+  await secondAfter((seen, first) =>
+    Effect.sync(() => {
+      seen.closedByPerson.add(first);
+    })
+  );
+});
+
+test("a sign-in started while the last one's panel is still closing closes it at the end", async () => {
+  await secondAfter(() => Effect.void, true);
+});
+
+test("a sign-in started while a refused one is still leaving closes the panel at the end", async () => {
+  const screens = new Set(["ext:connect-accounts"]);
+  const consoleWhen = Deferred.makeUnsafe<boolean>();
+  const seen = browser({ screens });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* three() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "home", service: tasks.id });
+      screens.add("ext:browser");
+      const [first] = seen.started;
+      assert.ok(first !== undefined);
+      // The second is starting when the first finishes, so the first leaves the panel to it.
+      const answerWhen = Deferred.makeUnsafe<boolean>();
+      Object.assign(seen, { answerWhen, refusesNext: true });
+      const second = yield* signInHereLive
+        .handler({ account: "other", service: tasks.id })
+        .pipe(Effect.forkChild);
+      yield* waitFor("the second to start", () => seen.started.length === 2, {
+        within: "5 seconds",
+      });
+      provider.person = { email: "bob@example.com", id: "u-2" };
+      yield* cameBack(provider.consent(first.url), "tab-1");
+      yield* waitFor("the first to leave", () => seen.stopped.length === 1, {
+        within: "5 seconds",
+      });
+      yield* Effect.sleep("50 millis");
+      seen.consoleWhen = consoleWhen;
+      yield* Deferred.succeed(answerWhen, true);
+      yield* Fiber.join(second);
+      Object.assign(seen, { answerWhen: undefined, refusesNext: false });
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      yield* Deferred.succeed(consoleWhen, true);
+      const third = seen.started.at(2);
+      assert.ok(third !== undefined);
+      provider.person = { email: "ada@example.com", id: "u-1" };
+      yield* cameBack(provider.consent(third.url), "tab-3");
+      yield* waitFor("the panel to close", () => !screens.has("ext:browser"), {
+        within: "5 seconds",
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });

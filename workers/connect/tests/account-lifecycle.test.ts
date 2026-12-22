@@ -21,6 +21,7 @@ import { callbackPageLive, startPageLive } from "../src/routes.ts";
 import { listServicesLive } from "../src/services.ts";
 import { nextStep, rowOffers } from "../ui/src/next-step.ts";
 import { suitesOf } from "../ui/src/suites.ts";
+import { landed } from "./attempt-checks.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -54,10 +55,12 @@ const signIn = (account: string, index: number, again = false) =>
   Effect.gen(function* consent() {
     provider.person = person(index);
     const location = yield* start(account, again);
-    const response = yield* callbackPageLive.handler({
-      headers: {},
-      query_params: provider.consent(location),
-    });
+    const response = yield* callbackPageLive
+      .handler({
+        headers: {},
+        query_params: provider.consent(location),
+      })
+      .pipe(Effect.flatMap(landed));
     assert.equal(response.status_code, 200, account);
     const token = provider.accessToken;
     assert.ok(token !== undefined);
@@ -201,10 +204,12 @@ test("a provider declining another account explains the refusal and leaves the f
       const location = yield* start("work");
       const state = new URL(location).searchParams.get("state");
       assert.ok(state !== null);
-      const response = yield* callbackPageLive.handler({
-        headers: {},
-        query_params: { error: "access_denied", state },
-      });
+      const response = yield* callbackPageLive
+        .handler({
+          headers: {},
+          query_params: { error: "access_denied", state },
+        })
+        .pipe(Effect.flatMap(landed));
       assert.equal(response.status_code, 400);
       assert.match(
         response.body,

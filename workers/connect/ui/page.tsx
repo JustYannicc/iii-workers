@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 
 import { registerPages } from "./src/register.tsx";
 import { RowDialogs } from "./src/row-dialogs.ts";
+import { consoleOf } from "./src/sign-in-tab.ts";
 import type { Opener } from "./src/sign-in-tab.ts";
 
 /**
@@ -24,6 +25,7 @@ import type { Opener } from "./src/sign-in-tab.ts";
 const openedNow = (): Opener => {
   const tab = window.open("", "_blank");
   return {
+    console: consoleOf(window.location),
     host: window.location.hostname,
     open: () => tab,
   };

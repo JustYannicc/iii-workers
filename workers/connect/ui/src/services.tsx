@@ -47,6 +47,8 @@ const EMPTY_TAB: Readonly<Record<Tab, string>> = {
 };
 
 const forWorker = Schema.is(Schema.Struct({ worker: Schema.String }));
+/** A sign-in's tab that came back names its service (come-back.ts). */
+const forService = Schema.is(Schema.Struct({ service: Schema.String }));
 
 // A settings form identifies the worker, even when it offers several sign-ins under one suite.
 export const targetRow = (
@@ -55,7 +57,19 @@ export const targetRow = (
   services: readonly ServiceEntry[]
 ) => {
   const context = event?.context;
-  if (event?.pageId !== "connect-accounts" || !forWorker(context)) {
+  if (event?.pageId !== "connect-accounts") {
+    return;
+  }
+  if (forService(context)) {
+    return rows.find((row) =>
+      row.suites.some((suite) =>
+        [suite, ...(suite.otherWays ?? [])].some((way) =>
+          way.services.some((service) => service.id === context.service)
+        )
+      )
+    );
+  }
+  if (!forWorker(context)) {
     return;
   }
   const { worker } = context;
