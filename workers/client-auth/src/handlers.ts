@@ -1,4 +1,4 @@
-// The four functions. Every refusal is the same NotAllowed, whatever its reason; the reason goes
+// The functions. Every refusal is the same NotAllowed, whatever its reason; the reason goes
 // on the invocation's wide event as a word, never the key, its digest or a header.
 import { engineClientsList } from "connect/contracts";
 import { Effect, Option } from "effect";
@@ -15,12 +15,20 @@ import type { Client } from "./clients.ts";
 import {
   digestOf,
   isProxied,
+  limitsFor,
   matching,
   namespaceOf,
   pinnedIn,
   sort,
 } from "./clients.ts";
-import { authenticate, check, NotAllowed, self, status } from "./contracts.ts";
+import {
+  authenticate,
+  check,
+  NotAllowed,
+  refuseObserver,
+  self,
+  status,
+} from "./contracts.ts";
 import { Deployment, grantableOn } from "./deployment.ts";
 import { ALWAYS, FORBIDDEN } from "./grantable.ts";
 
@@ -32,7 +40,7 @@ const clientsNow = Effect.gen(function* readClients() {
   const deployment = yield* Deployment;
   const listed = yield* call(
     engineClientsList,
-    { supports_functions: true },
+    { supports_functions: true, supports_limits: true },
     LOOKUP
   ).pipe(
     // Keep the CallFailed code callers received before Connect's refusal was typed here.
@@ -176,9 +184,26 @@ export const checkLive = implement(check, (input) =>
       });
       return yield* new NotAllowed();
     }
+    // The function says how it enforces limits, and the deployment's list has to agree: one that
+    // does not say is never told a client it serves is limited, so it is refused instead.
+    const deployment = yield* Deployment;
+    const applies = grantableOn(deployment)(input.function_id);
+    if (applies !== (input.applies ?? "none")) {
+      log.set({ client_auth: { asker: asking, refused: "applies" } });
+      return yield* new NotAllowed();
+    }
     log.set({ client_auth: { asker: asking, client: client.value.id } });
-    return { client: client.value.id };
+    return {
+      client: client.value.id,
+      ...(input.applies !== undefined && {
+        limits: limitsFor(client.value, input.applies),
+      }),
+    };
   })
+);
+
+export const refuseObserverLive = implement(refuseObserver, () =>
+  Effect.fail(new NotAllowed())
 );
 
 export const statusLive = implement(status, () =>

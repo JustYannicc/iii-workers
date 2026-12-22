@@ -12,10 +12,13 @@ import type { IIIWorker } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { workersList } from "../src/callees.ts";
+import type { Limit } from "../src/clients.ts";
 import { Deployment } from "../src/deployment.ts";
+import { parseGrantable } from "../src/grantable.ts";
 import {
   authenticateLive,
   checkLive,
+  refuseObserverLive,
   selfLive,
   statusLive,
 } from "../src/handlers.ts";
@@ -32,11 +35,20 @@ export const newKey = () => {
   };
 };
 
+/** A limit to one repository of one account, changed by `change`. */
+export const limit = (change: Partial<Limit> = {}): Limit => ({
+  account: "3f2b8c1d-5a6e-4f70-8b9c-0d1e2f3a4b5c",
+  host: "gitlab.example.com",
+  repositories: ["group/project"],
+  service: "gitlab",
+  ...change,
+});
+
 export interface Listed {
   digest: string;
   functions: string[];
   id: string;
-  scope?: { account: string; service: string }[];
+  limits?: Limit[];
 }
 
 export interface Fixture {
@@ -63,9 +75,12 @@ const standIns = (state: Fixture) => {
       ? Deferred.succeed(silent.asked, true).pipe(Effect.andThen(Effect.never))
       : Effect.void;
   };
-  const clients = implement(engineClientsList, () =>
+  const clients = implement(engineClientsList, ({ supports_limits: limited }) =>
     Effect.as(answering(engineClientsList.id), {
-      clients: state.clients.map((client) => ({ ...client })),
+      // As connect does: a client with limits only for a caller that says it enforces them.
+      clients: state.clients
+        .filter((client) => client.limits === undefined || limited === true)
+        .map((client) => ({ ...client })),
     })
   );
   const workers = implement(workersList, () =>
@@ -81,7 +96,8 @@ export const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
     readonly caller?: string | undefined;
-    readonly grantable?: readonly string[];
+    /** As the deployment's file lists them. */
+    readonly grantable?: Parameters<typeof JSON.stringify>[0];
     readonly proxy?: string | undefined;
     /**
      * The clock client-auth and the call run on. Never the stand-ins: closing waits on a clock for
@@ -96,12 +112,15 @@ export const run = async <A, E>(
     authenticateLive,
     selfLive,
     checkLive,
+    refuseObserverLive,
     statusLive
   ).pipe(
     Layer.provide(
       Layer.succeed(Deployment, {
-        grantable: new Set(
-          options.grantable ?? ["secrets::lend::ask", "secrets::lend::get"]
+        grantable: parseGrantable(
+          JSON.stringify(
+            options.grantable ?? ["secrets::lend::ask", "secrets::lend::get"]
+          )
         ),
         proxy: "proxy" in options ? options.proxy : PROXY,
       })

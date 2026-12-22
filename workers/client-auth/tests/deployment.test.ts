@@ -50,7 +50,7 @@ test("reads the proxy's name and the grantable list", async () => {
     CLIENT_AUTH_PROXY: " rbac-proxy-clients ",
   });
   assert.equal(deployment.proxy, "rbac-proxy-clients");
-  assert.deepEqual([...deployment.grantable], ["secrets::lend::ask"]);
+  assert.deepEqual([...deployment.grantable], [["secrets::lend::ask", "none"]]);
 });
 
 test("a file that is no grantable list grants nothing and is never quoted in the log", async () => {

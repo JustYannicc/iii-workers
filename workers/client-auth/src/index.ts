@@ -9,6 +9,7 @@ import { deploymentLayer } from "./deployment.ts";
 import {
   authenticateLive,
   checkLive,
+  refuseObserverLive,
   selfLive,
   statusLive,
 } from "./handlers.ts";
@@ -22,8 +23,11 @@ const worker = layer({
 });
 
 runMain(
-  serve(authenticateLive, selfLive, checkLive, statusLive).pipe(
-    Layer.provide(deploymentLayer),
-    Layer.provide(worker)
-  )
+  serve(
+    authenticateLive,
+    selfLive,
+    checkLive,
+    refuseObserverLive,
+    statusLive
+  ).pipe(Layer.provide(deploymentLayer), Layer.provide(worker))
 );

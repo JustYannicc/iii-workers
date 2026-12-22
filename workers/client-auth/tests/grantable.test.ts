@@ -60,6 +60,36 @@ test("a grantable file naming a held-back function grants nothing", () => {
   assert.throws(() => parseGrantable("not json"));
   assert.deepEqual(
     [...parseGrantable(JSON.stringify(["secrets::lend::ask"]))],
-    ["secrets::lend::ask"]
+    [["secrets::lend::ask", "none"]]
   );
+});
+
+test("a grantable file says which functions enforce limits, and says it once in known words", () => {
+  const read = "forge-reads::gitlab::mr::list";
+  const identity = { id: "forge-reads::gitlab::user::view", limits: "account" };
+  assert.deepEqual(
+    [
+      ...parseGrantable(
+        JSON.stringify([
+          "secrets::lend::ask",
+          { id: read, limits: "repository" },
+          identity,
+        ])
+      ),
+    ],
+    [
+      ["secrets::lend::ask", "none"],
+      [read, "repository"],
+      [identity.id, "account"],
+    ]
+  );
+  for (const [why, entries] of Object.entries({
+    "a kind of limit there is not": [{ id: read, limits: "none" }],
+    "a misspelt field": [{ id: read, limit: "repository", limits: "account" }],
+    "an entry that does not say": [{ id: read }],
+    "one function, two entries": [read, { id: read, limits: "repository" }],
+    "one held back": [{ id: "secrets::resolve", limits: "account" }],
+  })) {
+    assert.throws(() => parseGrantable(JSON.stringify(entries)), why);
+  }
 });

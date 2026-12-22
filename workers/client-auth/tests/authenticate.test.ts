@@ -7,7 +7,7 @@ import { test } from "vitest";
 
 import { generationOf, sort } from "../src/clients.ts";
 import { authenticate, NotAllowed, self } from "../src/contracts.ts";
-import { fixture, newKey, PROXY, run, runSilent } from "./support.ts";
+import { fixture, limit, newKey, PROXY, run, runSilent } from "./support.ts";
 
 const lender = (digest: string, id = "t3-lender") => ({
   digest,
@@ -172,7 +172,7 @@ test("a record whose digest is that of nothing never admits a request without a 
   refusedPlainly(result, "empty digest");
 });
 
-test("refuses a key whose record asks above the ceiling, is scoped, malformed or shared", async () => {
+test("refuses a key whose record asks above the ceiling, has limits nothing enforces, is malformed or shared", async () => {
   const key = newKey();
   const cases: [string, ReturnType<typeof fixture>][] = [
     [
@@ -185,14 +185,8 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
       ]),
     ],
     [
-      "on the never-list though the file lists it",
-      fixture([{ ...lender(key.digest), functions: ["secrets::resolve"] }]),
-    ],
-    [
-      "scoped",
-      fixture([
-        { ...lender(key.digest), scope: [{ account: "a", service: "github" }] },
-      ]),
+      "limited, for functions that enforce no limits",
+      fixture([{ ...lender(key.digest), limits: [limit()] }]),
     ],
     ["no functions", fixture([{ ...lender(key.digest), functions: [] }])],
     [
@@ -233,7 +227,6 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
           grantable: [
             "secrets::lend::ask",
             "secrets::lend::get",
-            "secrets::resolve",
             ...Array.from({ length: 257 }, (_, at) => `mail::f${at}`),
           ],
         })
@@ -244,16 +237,21 @@ test("refuses a key whose record asks above the ceiling, is scoped, malformed or
   }
 });
 
-test("refuses an id or a digest connect's contract would not let through either", () => {
+test("refuses an id, a digest or an empty list of limits connect's contract would not let through either", () => {
   const { digest } = newKey();
   const { admitted, refused } = sort(
-    [lender(digest, "T3.lender"), lender(digest.toUpperCase(), "capitals")],
-    () => true
+    [
+      lender(digest, "T3.lender"),
+      lender(digest.toUpperCase(), "capitals"),
+      { ...lender(newKey().digest, "no-limits-left"), limits: [] },
+    ],
+    () => "none"
   );
   assert.deepEqual(admitted, []);
   assert.deepEqual(refused, [
     { client: "(malformed id)", reason: "malformed" },
     { client: "capitals", reason: "malformed" },
+    { client: "no-limits-left", reason: "malformed" },
   ]);
 });
 

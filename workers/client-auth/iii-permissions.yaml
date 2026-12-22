@@ -2,7 +2,8 @@
 #
 # client-auth decides who signs in through rbac-proxy and what they may call. Nothing of it is an
 # agent's: authenticate is the proxy's, check is for workers that serve clients, self answers a
-# signed-in client only, and status lists client ids. Agents are denied all four.
+# signed-in client only, refuse-observer is the proxy's hook, and status lists client ids. Agents
+# are denied all five.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -15,5 +16,7 @@ rules:
   - "!client-auth::check"
   # Answers a client signed in through rbac-proxy, never an agent's session.
   - "!client-auth::self"
+  # rbac-proxy's hook for a client that asks to observe a function; it always refuses.
+  - "!client-auth::refuse-observer"
   # Lists clients refused and why; for the operator's checks.
   - "!client-auth::status"

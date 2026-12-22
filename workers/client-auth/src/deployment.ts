@@ -11,27 +11,26 @@ import {
   neverGrantable,
   parseGrantable,
 } from "./grantable.ts";
+import type { Grantable } from "./grantable.ts";
 
 export interface DeploymentFacts {
   /** The worker name rbac-proxy's control connection has; undefined refuses every connection. */
   readonly proxy: string | undefined;
-  /** The functions a client may be given, the floor applied. */
-  readonly grantable: ReadonlySet<string>;
+  /** The functions a client may be given, the floor applied, and what each does with limits. */
+  readonly grantable: Grantable;
 }
 
 export class Deployment extends Context.Service<Deployment, DeploymentFacts>()(
   "client-auth/Deployment"
 ) {}
 
-/** Whether a client may be given this function on this deployment. */
-export const grantableOn =
-  (deployment: DeploymentFacts) =>
-  (id: string): boolean =>
-    deployment.grantable.has(id) && !neverGrantable(id);
+/** What this function does with a client's limits, or undefined when no client may be given it here. */
+export const grantableOn = (deployment: DeploymentFacts) => (id: string) =>
+  neverGrantable(id) ? undefined : deployment.grantable.get(id);
 
 const readGrantable = (path: string) =>
   path === ""
-    ? Effect.succeed(new Set<string>())
+    ? Effect.succeed<Grantable>(new Map())
     : Effect.try({
         catch: (cause) =>
           new GrantableUnusable({
@@ -44,7 +43,7 @@ const readGrantable = (path: string) =>
             `client-auth: the grantable list could not be used, so no client is admitted: ${failure.reason}`
           )
         ),
-        Effect.orElseSucceed(() => new Set<string>())
+        Effect.orElseSucceed((): Grantable => new Map())
       );
 
 export const deploymentLayer = Layer.effect(

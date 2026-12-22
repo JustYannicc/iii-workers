@@ -2716,12 +2716,35 @@ export const keeperStatus = defineFunction({
   visibility: ["app"],
 });
 
-/** One account limit on what a client may read, enforced only where a caller says it can. */
-export const ClientScope = Schema.Struct({
-  account: Schema.String,
-  resources: Schema.optional(Schema.Array(Schema.String)),
-  service: Schema.String,
+/** A repository by its full path, letter case included: never a pattern, a group or an option. */
+const RepositoryPath = Schema.String.check(
+  Schema.isMaxLength(255),
+  Schema.isPattern(
+    /^(?!-|\.{1,2}(?:\/|$))[\w.-]+(?:\/(?!\.{1,2}(?:\/|$))[\w.-]+)+$/u
+  )
+);
+
+/**
+ * One limit on a client: an account by its own id, the host it is on and, for functions that read
+ * one repository, which. Answered only to a caller that says it enforces them.
+ */
+export const ClientLimit = Schema.Struct({
+  account: AccountById.fields.account_id,
+  host: ExactAccount.fields.host,
+  repositories: Schema.optionalKey(
+    Schema.Array(RepositoryPath).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(64)
+    )
+  ),
+  service: ServiceId,
 });
+
+/** A client's limits: at least one, so that an empty list is never read as no limit. */
+const ClientLimits = Schema.Array(ClientLimit).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(16)
+);
 
 /**
  * The doors a client record names. Only `engine` is read from this store: an engine client never
@@ -2740,7 +2763,9 @@ export const KeptEngineClient = Schema.Struct({
   id: slug("The client's id."),
   label: McpClient.fields.label,
   made: madeAt,
-  scope: Schema.optional(Schema.Array(ClientScope)),
+  // The client's limits. The field keeps this name because a connect from before them leaves a
+  // record that has it out, where it would not see a new one and answer the client without limits.
+  scope: Schema.optional(ClientLimits),
 });
 
 /**
@@ -2757,10 +2782,12 @@ export const engineClientsList = defineFunction({
     supports_functions: Schema.Literal(true).annotate({
       description: "The caller enforces each client's functions.",
     }),
-    supports_scope: Schema.optional(
+    // Not `supports_scope`, which a connect from before the limits had: it would answer such a
+    // client with half of each limit instead of leaving it out.
+    supports_limits: Schema.optional(
       Schema.Literal(true).annotate({
         description:
-          "The caller enforces account scopes; without it, scoped clients are left out.",
+          "The caller enforces each client's limits; without it, clients that have any are left out.",
       })
     ),
   }),
@@ -2772,7 +2799,7 @@ export const engineClientsList = defineFunction({
         digest: McpClient.fields.digest,
         functions: Schema.Array(Schema.String),
         id: slug("The client's id."),
-        scope: Schema.optional(Schema.Array(ClientScope)),
+        limits: Schema.optional(ClientLimits),
       })
     ),
   }),
@@ -2781,20 +2808,23 @@ export const engineClientsList = defineFunction({
 
 /**
  * `connect::engine-clients::create`: a new client of the engine's signed-in listener, from the
- * Connections page, with the exact functions it may call. Its bearer goes straight to the secret
- * store; the answer is the client's id and label.
+ * Connections page, with the exact functions it may call and the accounts it is limited to. Its
+ * bearer goes straight to the secret store; the answer is the client's id and label.
  */
 export const engineClientsCreate = defineFunction({
   callers: "app",
   description:
-    "Makes a client of the engine's signed-in listener with the exact functions it may call: its bearer goes straight to the secret store, and only the client's id and label come back. For connect's own page.",
-  error: Schema.Union([ServiceUnavailable]),
+    "Makes a client of the engine's signed-in listener with the exact functions it may call and, for functions that enforce them, its limits: its bearer goes straight to the secret store, and only the client's id and label come back. A limit that names no account connect has on that host is refused (ExactAccountRefused) and nothing is made. For connect's own page.",
+  error: Schema.Union([ServiceUnavailable, ExactAccountRefused]),
   id: "connect::engine-clients::create",
   input: Schema.Struct({
     functions: NamedFunctions,
     label: McpClient.fields.label,
+    limits: Schema.optionalKey(ClientLimits),
   }),
   internal: true,
+  // The input says what the client may read.
+  observable: false,
   onBehalf: "nobody_else",
   output: Schema.Struct({
     id: slug("The client's id."),
@@ -4157,7 +4187,7 @@ export const request = defineFunction({
  */
 export const requestExact = defineFunction({
   description:
-    "One GET as one exact account, named by its id, to one exact host, following no redirect, or a refusal (ExactAccountRefused): never as another account or to another host. Only for a service people sign in to, not one with a key. The kit calls it for a worker that passes an ExactAccount. Not for agents.",
+    "One GET as one exact account, named by its id, to one exact host, following no redirect, or a refusal (ExactAccountRefused): never as another account or to another host. Only for a service people sign in to, not one with a key or AWS Identity Center. The kit calls it for a worker that passes an ExactAccount. Not for agents.",
   error: Schema.Union([
     UnknownService,
     ServiceUnavailable,
@@ -4186,6 +4216,8 @@ export const requestExact = defineFunction({
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     service: ServiceId,
   }),
+  // What an account may read is for the worker that asked, not for whoever observes connect.
+  observable: false,
   // Neither the account's name nor its labels: the caller named it by its id.
   output: Schema.Struct({
     body: Schema.Unknown,
