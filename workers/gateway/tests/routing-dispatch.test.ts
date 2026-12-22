@@ -397,3 +397,49 @@ test("a retry can stop after settlement commits and before it queues another adm
     }).pipe(Effect.provide(environment))
   );
 });
+
+test("only account limits explain blocked demand on a routing 429", async () => {
+  const { router, inventory } = fixture([{ ...first, maxStreams: 1 }]);
+  await Effect.runPromise(
+    Effect.gen(function* limits() {
+      yield* TestClock.setTime(now);
+      const ticket = yield* router.admit(request, open);
+      const limited = { ...who, maxConcurrent: 1 };
+      const caller = yield* Effect.flip(
+        router.admit(
+          {
+            ...request,
+            principal: limited,
+            verify: Effect.succeed(limited),
+          },
+          open
+        )
+      );
+      assert.equal(caller.reason, "capacity");
+      assert.equal(caller.accountLimit, undefined);
+      const full = yield* Effect.flip(router.admit(request, open));
+      assert.equal(full.reason, "capacity");
+      assert.equal(full.accountLimit, true);
+      const recheck = Effect.flip(
+        router.checkDispatch(ticket, who, request.model)
+      );
+      inventory([
+        {
+          ...first,
+          windows: first.windows.map((w) => ({ ...w, bucket: "changed" })),
+        },
+      ]);
+      const changed = yield* recheck;
+      assert.equal(changed.reason, "capacity");
+      assert.equal(changed.accountLimit, undefined);
+      inventory([
+        {
+          ...first,
+          windows: first.windows.map((w) => ({ ...w, remaining: 0 })),
+        },
+      ]);
+      assert.equal((yield* recheck).accountLimit, true);
+      yield* router.finish(ticket, unsent);
+    }).pipe(Effect.provide(environment))
+  );
+});

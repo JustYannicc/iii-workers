@@ -81,7 +81,7 @@ test("freshness lost after the inventory check settles unsent before the provide
     noWrite()
   );
   assert.equal(calls.includes("proxy"), false);
-  assert.deepEqual(calls.slice(-2), ["never_dispatched", "denied"]);
+  assert.deepEqual(calls.slice(-2), ["never_dispatched", "failed"]);
 });
 
 test("a stale throttle settles once without retry", async () => {

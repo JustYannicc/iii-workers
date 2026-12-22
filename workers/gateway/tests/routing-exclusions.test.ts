@@ -311,3 +311,28 @@ test("the union needs a source and one source passes through", async () => {
     })
   );
 });
+
+test("a grant hold keeps a concurrent cooldown out of blocked demand", async () => {
+  const grants = source();
+  const router = fixture([first], grants.feed);
+  await run(
+    Effect.gen(function* simultaneous() {
+      yield* TestClock.setTime(now);
+      const prior = yield* router.admit(request, open);
+      const ticket = yield* router.admit(request, open);
+      yield* router.finish(prior, { kind: "rejected", retryAfterSeconds: 7 });
+      const admit = Effect.flip(router.admit(request, open));
+      const dispatch = Effect.flip(
+        router.checkDispatch(ticket, who, request.model)
+      );
+      for (const held of [true, false]) {
+        grants.state.slots = held ? [exact(first)] : [];
+        for (const failure of [yield* admit, yield* dispatch]) {
+          assert.equal(failure.reason, "capacity");
+          assert.equal(failure.accountLimit, held ? undefined : true);
+        }
+      }
+      yield* router.finish(ticket, unsent);
+    })
+  );
+});

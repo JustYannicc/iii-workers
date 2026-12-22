@@ -96,8 +96,8 @@ export class RoutingError extends Schema.TaggedError<RoutingError>()(
       "unavailable",
     ]),
     retryAfterSeconds: Schema.Int,
-    // The team writer can distinguish an unreadable slot from a shortfall.
-    // Other routing consumers retain their existing refusal categories.
+    // Only a provider limit or full account slots establish blocked demand.
+    accountLimit: Schema.optionalKey(Schema.Literal(true)),
     inventory: Schema.optionalKey(Schema.Literals(["unreadable", "timeout"])),
   }
 ) {}

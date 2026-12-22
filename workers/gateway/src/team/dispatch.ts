@@ -114,9 +114,9 @@ const recordDenial = (
           if (services.stopped()) {
             return yield* Effect.fail(unavailable());
           }
-          yield* error.inventory
-            ? outbox.finish(id, "failed", "never_dispatched")
-            : outbox.finish(id, "denied");
+          yield* error.accountLimit
+            ? outbox.finish(id, "denied")
+            : outbox.finish(id, "failed", "never_dispatched");
           yield* check;
           // A stop during the write or the last lease check rolls it back.
           if (services.stopped()) {
@@ -410,8 +410,8 @@ const dispatch = (
       }
       const inventoryFailure = result.failure?.code === "inventory_unavailable";
       const withoutUsage = () =>
-        inventoryFailure
-          ? outbox.finish(ticket.id, "failed", "never_dispatched")
+        result.outcome.kind === "never_dispatched"
+          ? outbox.finish(ticket.id, result.status, "never_dispatched")
           : outbox.finish(ticket.id, result.status);
       yield* settle(
         ticket,

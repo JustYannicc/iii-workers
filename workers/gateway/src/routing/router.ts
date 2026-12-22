@@ -6,6 +6,7 @@ import { recordAdminAudit } from "events/admin";
 import { consistentBuckets } from "pool-routing";
 import type { Route } from "pool-routing";
 
+import { accountLimit } from "./account-limit.ts";
 import { compatibleBudget, completeMeter } from "./budgets.ts";
 import { fallbackProof } from "./claude-fallback.ts";
 import {
@@ -20,6 +21,7 @@ import {
 import { fairQueue } from "./queue.ts";
 import {
   authorizationDigest,
+  dispatchLimit,
   finish as release,
   recover,
   reservationValid,
@@ -234,7 +236,8 @@ const lostFallbackReading = (
       slot.retryAt > now
   );
   if (cooldown) {
-    return refusal("capacity", Math.ceil((cooldown.retryAt - now) / 1000));
+    const seconds = Math.ceil((cooldown.retryAt - now) / 1000);
+    return excluded ? refusal("capacity", seconds) : accountLimit(seconds);
   }
   return unavailableReading(
     route,
@@ -698,15 +701,20 @@ export const routerWithStore = (
                 alternatives
               )
             ) {
-              return yield* unavailableReading(
-                route,
-                state,
-                now,
-                options.maxAgeMs,
-                excluded,
-                ticket.id
-              )
-                ? unreadable()
+              if (
+                unavailableReading(
+                  route,
+                  state,
+                  now,
+                  options.maxAgeMs,
+                  excluded,
+                  ticket.id
+                )
+              ) {
+                return yield* unreadable();
+              }
+              return yield* !excluded && dispatchLimit(route, state, hold, now)
+                ? accountLimit()
                 : refusal("capacity");
             }
             return hold.lastResort ? fallbackProof(route) : undefined;

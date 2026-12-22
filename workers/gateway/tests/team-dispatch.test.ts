@@ -270,7 +270,7 @@ const proveDispatch = Effect.gen(function* exercise() {
       turn: Turn;
     }>`SELECT turn FROM gateway_outbox WHERE ready`;
     assert.ok(row);
-    assert.equal(row.turn.status, "denied");
+    assert.equal(row.turn.status, "failed");
     assert.equal(row.turn.final, true);
     assert.equal(row.turn.actualUsd, 0);
     assert.equal(row.turn.input, 0);

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { select, validWindowReading } from "pool-routing";
 import type { Route, Selection, Snapshot } from "pool-routing";
 
+import { accountLimit, constrained } from "./account-limit.ts";
 import { binding, expires, validMeter } from "./budgets.ts";
 import { fallbackRoute, lastResort } from "./claude-fallback.ts";
 import { digest } from "./store.ts";
@@ -189,6 +190,22 @@ export const unreadable = () =>
     retryAfterSeconds: 5,
   });
 
+export const dispatchLimit = (
+  route: Route,
+  state: State,
+  hold: Hold,
+  now: number
+) =>
+  constrained(
+    route,
+    snapshot({
+      ...state,
+      active: state.active.filter((h) => h.id !== hold.id),
+    }),
+    now,
+    hold
+  );
+
 const selectionFailure = (
   routes: readonly Route[],
   excluded: readonly Route[],
@@ -196,7 +213,8 @@ const selectionFailure = (
   now: number,
   maxAgeMs: number,
   attempt: 1 | 2,
-  view: Snapshot
+  view: Snapshot,
+  estimate: Request["estimate"]
 ) => {
   if (
     attempt === 1 &&
@@ -205,10 +223,13 @@ const selectionFailure = (
   ) {
     return unreadable();
   }
-  return refusal(
-    "capacity",
-    delay(routes.length ? routes : excluded, view, now)
-  );
+  const seconds = delay(routes.length ? routes : excluded, view, now);
+  // An excluded account can supply a retry delay, never demand evidence.
+  return attempt === 1 &&
+    routes.length > 0 &&
+    routes.every((r) => constrained(r, view, now, { estimate }))
+    ? accountLimit(seconds)
+    : refusal("capacity", seconds);
 };
 
 export const reserve = (
@@ -271,7 +292,8 @@ export const reserve = (
       now,
       options.maxAgeMs,
       attempt,
-      view
+      view,
+      estimate
     );
   }
   const { route, full, fallback } = chosen;

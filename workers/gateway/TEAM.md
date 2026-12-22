@@ -151,6 +151,22 @@ Unknown top-level fields are omitted for compatibility. See the [field policy](s
 
 **Refusal counts.** Compare `pools.fieldRefusals` on successive private `pools::status` wide events for the same writer. Each named 400 written to HTTP or WebSocket increments one field, including `generate` and `compaction`. Counts saturate at 65,535 per field and reset with the writer. Only nonzero counts appear. The snapshot excludes values, unknown field names, generic errors and authorization failures. It never appears in the status reply or readiness checks.
 
+### Which refusals count as blocked demand
+
+Ledger counts only the final attempt of a request. If another account serves it, the earlier refusal contributes no blocked demand. A provider throttle still counts as a throttle on that attempt.
+
+| How the request ends | Recorded outcome | Blocked demand |
+| --- | --- | --- |
+| No verified attribution or no committed admission or refusal | No turn | No |
+| Gateway queue full or timed out, or caller concurrency limit reached | Failed, zero usage | No |
+| Before sending, a pause, stop, cancellation, failed verification, model change, stale inventory or failed hold check prevents dispatch | Failed, zero usage | No |
+| Account quota, provider cooldown or full account stream slots prevent dispatch | Denied, zero usage | Yes |
+| Sidecar confirms a quota refusal before sending | Denied, zero usage | Yes |
+| Provider returns HTTP 429 | Throttled | Yes |
+| Other provider failure, interrupted stream or uncertain send | Failed or interrupted, with measured usage when known | No |
+
+A committed admission starts as interrupted. If settlement cannot commit, recovery keeps the last committed outcome. A retry changes the earlier refusal to a nonfinal attempt only when the next admission commits. Older records remain readable. An old denial does not say whether quota or an outage caused it.
+
 ### Stream continuity
 
 With database pause tolerance enabled, an open stream holds output while its periodic key check is pending. If Access is unavailable, the writer waits for a new confirmed heartbeat and repeats only that read, once. A rejection, a second outage or expiry of the writer’s freshness window closes the stream without releasing held output. The writer never replays a model request to check a key.

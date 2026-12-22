@@ -293,8 +293,8 @@ test("overflow shares the pending read but stops attributing at ten seconds", as
       assert.equal(early?.status, 429);
       assert.equal(read.destroyed, false);
       const sql = yield* SqlClient.SqlClient;
-      const denials = sql`SELECT 1 AS denied FROM gateway_outbox WHERE turn->>'status'='denied'
-    UNION ALL SELECT 1 FROM ledger_attempts WHERE turn->>'status'='denied'`;
+      const denials = sql`SELECT turn->>'status' AS status, turn->'actualUsd' AS cost FROM gateway_outbox
+    UNION ALL SELECT turn->>'status', turn->'actualUsd' FROM ledger_attempts`;
       assert.deepEqual(yield* denials, []);
       occupied.abort();
       yield* Effect.promise(async () => {
@@ -306,7 +306,7 @@ test("overflow shares the pending read but stops attributing at ten seconds", as
         (yield* Effect.promise(async () => await late))?.status,
         429
       );
-      assert.deepEqual(yield* denials, [{ denied: 1 }]);
+      assert.deepEqual(yield* denials, [{ status: "failed", cost: 0 }]);
       assert.deepEqual(proxy.calls, { reads: 1, sends: 0 });
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );

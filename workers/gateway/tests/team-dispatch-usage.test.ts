@@ -13,6 +13,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { bucketTime, quarter } from "ledger/contracts";
 import type { Seal } from "ledger/contracts";
 import { retentionTime } from "ledger/ingest";
+import { operations } from "ledger/queries";
 import { test } from "vitest";
 
 import { makeRouter } from "../src/routing/router.ts";
@@ -36,7 +37,7 @@ const prove = Effect.gen(function* dispatchUsage() {
     LANGUAGE sql AS 'SELECT to_timestamp(millis / 1000.0) FROM fixture.instant'`;
   yield* sql`SET search_path TO public, fixture, pg_catalog`;
   const pool = randomUUID();
-  const token = yield* acquire(pool, randomUUID(), 6 * quarter);
+  const token = yield* acquire(pool, randomUUID(), 7 * quarter);
   const writer = yield* openOutbox(token);
   const guard = check(token);
   let now = first;
@@ -82,7 +83,13 @@ const prove = Effect.gen(function* dispatchUsage() {
   const people = [randomUUID(), randomUUID(), randomUUID()];
   const signal = AbortSignal.timeout(30_000);
   let bucket = first;
-  for (const scenario of ["completed", "denied", "ownerless"] as const) {
+  for (const scenario of [
+    "completed",
+    "denied",
+    "ownerless",
+    "pause",
+    "quota",
+  ] as const) {
     now = bucket + 1000;
     yield* setTime(now);
     const expiresAt = now + 60_000;
@@ -91,6 +98,9 @@ const prove = Effect.gen(function* dispatchUsage() {
       const omit = scenario === "ownerless" && index === 2;
       const credential = randomUUID();
       const owners: (string | undefined)[] = [];
+      let readyChecks = 0;
+      const pause = scenario === "pause" && index === 2;
+      const throttle = scenario === "quota" && index === 2;
       const authorize = authorization({
         router,
         access: {
@@ -110,10 +120,12 @@ const prove = Effect.gen(function* dispatchUsage() {
         proxy: {
           dispatch: async () =>
             await Promise.resolve(
-              Response.json({
-                caller: "provider",
-                usage: { input_tokens: 3, output_tokens: 2 },
-              })
+              throttle
+                ? new Response(null, { status: 429 })
+                : Response.json({
+                    caller: "provider",
+                    usage: { input_tokens: 3, output_tokens: 2 },
+                  })
             ),
         },
         outbox: {
@@ -133,7 +145,10 @@ const prove = Effect.gen(function* dispatchUsage() {
         fresh: () => true,
         stopped: () => false,
         fault: (phase) => Effect.die(new Error(phase)),
-        restored: Effect.succeed(true),
+        restored: Effect.sync(() => {
+          readyChecks += 1;
+          return !pause || readyChecks === 1;
+        }),
         check: guard,
         reserve: { tokens: 1, micros: 1, basisPoints: 1 },
         run: async (task, abort) =>
@@ -150,7 +165,8 @@ const prove = Effect.gen(function* dispatchUsage() {
           });
         }
       );
-      assert.equal(result?.status, denied ? 503 : undefined);
+      const expected = throttle ? 429 : undefined;
+      assert.equal(result?.status, denied || pause ? 503 : expected);
       if (denied) {
         assert.deepEqual(result, {
           status: 503,
@@ -178,6 +194,14 @@ const prove = Effect.gen(function* dispatchUsage() {
     }
     yield* setTime(bucket + quarter);
     assert.equal(yield* writer.certify, true);
+    const [counts] = yield* operations({ from: bucket, to: bucket + quarter });
+    assert.equal(counts?.requests, 3);
+    assert.equal(
+      counts.failures,
+      { completed: 0, denied: 2, ownerless: 0, pause: 1, quota: 1 }[scenario]
+    );
+    assert.equal(counts.blocked, Number(scenario === "quota"));
+    assert.equal(counts.throttles, Number(scenario === "quota"));
     const [row] = yield* sql<{
       certificate: Seal;
     }>`SELECT certificate FROM ledger_intervals WHERE bucket=${bucket}`;

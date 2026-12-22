@@ -46,7 +46,7 @@ const relay = [...ready, "lease", "relay"];
 const permit = [...relay, "checkDispatch", "inventory"];
 const sent = [...permit, "proxy", "completed", "ok", "success"];
 const unavailable = { code: "unavailable", status: 503 };
-const unsent = ["never_dispatched", "denied", unavailable];
+const unsent = ["never_dispatched", "failed", unavailable];
 
 test("a stop during admission verification prevents the readiness check", async () => {
   assert.deepEqual(await dispatch(), sent);
