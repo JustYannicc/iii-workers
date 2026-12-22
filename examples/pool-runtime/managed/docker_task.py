@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from managed import supervision
+from managed import supervision, trace_policy as traces
 from managed.check_layout import BindLayoutError, LayoutError, SocketMonitor, volume_holders
 from managed.failure_modes import check_children, label
 from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES
@@ -77,7 +77,8 @@ def command(*args, env=None, timeout=5, stopping=None):
 
 class DockerTask:
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
-                 release_backend=None):
+                 release_backend=None, trace_policy=None):
+        self.trace_policy = trace_policy
         self.release_backend = release_backend
         self.snapshot_only = snapshot_only
         self.sampling = sampling
@@ -222,6 +223,13 @@ class DockerTask:
                               "sampling_input_invalid": "pools", "sampler_grant_failed": "pools"}.get(cause))
             print(f"Preflight failed checking {step}.", file=sys.stderr)
             raise
+        if self.trace_policy:
+            try:
+                self.trace_policy.prepare(self.supervision, self.observer)
+            except Exception:
+                self.fail("input_file_invalid", "engine")
+                print("Engine trace policy refused. Reconcile the stopped host before starting.", file=sys.stderr)
+                raise
         print("Private inputs, socket declarations and audit table verified.", flush=True)
 
     def start(self, name):
@@ -392,6 +400,14 @@ class DockerTask:
                 self.unconfirmed_reported.add(role)
             if not self.failure_cause:
                 self.fail("registration_missing", role if role in WORKERS else "engine")
+        if not self.failure_cause and self.trace_policy:
+            try:
+                if not traces.effective(self.call):
+                    raise ValueError
+            except Exception:
+                self.fail("readiness_failed", "engine")
+                print("Effective engine trace policy unconfirmed. Reconcile the stopped host.", file=sys.stderr)
+                raise
         return self.failure_cause is None
 
     def serving_registered(self):

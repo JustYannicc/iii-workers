@@ -80,6 +80,19 @@ VOLUME_CLEANUP = {
 }
 
 
+# Reserved v1 combinations keep the same history readable after rollback.
+TRACE_EVENTS = {
+    ("stage", "checking", "preflight", "engine"):
+        ("trace_archive_present", "Previous trace archive retained at data/observability/traces. Review it offline."),
+    ("stage", "checking", "inspect", "engine"):
+        ("trace_policy_migrated", "Applied the engine trace policy during upgrade."),
+    ("failure", "input_file_invalid", "preflight", "engine"):
+        ("trace_policy_invalid", "Cannot verify the stored trace policy. Reconcile the stopped host."),
+    ("failure", "readiness_failed", "readiness", "engine"):
+        ("trace_policy_unconfirmed", "Cannot confirm the running trace policy. Reconcile the stopped host."),
+}
+
+
 def require(valid):
     if not valid:
         raise ValueError

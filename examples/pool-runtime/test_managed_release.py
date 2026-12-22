@@ -126,6 +126,8 @@ class Release(unittest.TestCase):
         self.assertIn(b"--limits", result.stdout)
         self.assertIn(b"--snapshot-only", result.stdout)
         self.assertEqual(json.dumps(installed.read_json(directory / "release.json")["managedSocketStatusProducer"]), "1")
+        self.assertEqual(installed.read_json(directory / "release.json")["engineTracePolicy"], "off-v1")
+        self.assertTrue((directory / "managed/trace_policy.py").is_file())
         return installed.read_json(directory / "release.json")["images"]
 
     def test_installed_launcher_loads_its_own_serving_checks(self):
@@ -175,7 +177,8 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
                 "--origin", "https://example.org", "--pool", "example",
                 "--task", str(self.root / "task"), "--inputs", str(self.root / "inputs")]
 
-        def launch(argv, *, backend):
+        def launch(argv, *, backend, trace_policy):
+            self.assertEqual(trace_policy, installed.InstalledPolicy(self.engine))
             self.assertEqual(backend, "onepassword")
             self.assertEqual(argv[0], "--base")
             services = installed.read_json(Path(argv[1]))["services"]

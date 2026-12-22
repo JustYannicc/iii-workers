@@ -81,6 +81,20 @@ Stage `sampler.dsn` for `pool_sampler` using the same database host, port and pa
 
 Size CPU and memory from observed peak demand for the chosen route count, including Watch's minute evaluation and the proxy's probes. The legacy task's resource settings do not establish capacity for this layout.
 
+### Engine trace policy
+
+For the [installed release](release.md#execution-traces), the supervisor checks the stored policy before starting iii and checks the running configuration and trace store before first admission on each launch. It does not continuously monitor them. In the operator checker, read `traceCause` and `explanation` on engine events for each launch ordinal. An older checker can read the same history but lacks these explanations.
+
+- `trace_policy_invalid` means preflight could not verify the entry or the upgrade. `trace_policy_unconfirmed` means the effective policy or store could not be confirmed. Keep admission closed. Stop and fence all writers before repairing the verified configuration and reconciling a blocked host. Preserve unrelated settings. Require `enabled: true`, `exporter: memory`, `sampling_ratio: 0`, no `sampling` block, `live_spans: false` and `trace_storage.enabled: false`. Keep `logs_enabled: true`, `logs_exporter: memory` and `logs_sampling_ratio: 1`, preserving log count and retention. Keep memory metrics enabled.
+- `trace_policy_migrated` records an explicit upgrade from a predecessor without this policy. `trace_archive_present` warns once per launch about old storage at `data/observability/traces`. The engine leaves it unattached. Turning tracing off does not erase the archive.
+- Without span trees or stored exceptions, use the host stage, service, registration failure and exit for a failed start. For a database pause, check readiness withdrawal, grace expiry, writer freshness and generation history. For provider refusals, check the client response, usage settlements and quota readings. Do not replay a request. Events still records signed audit deliveries, and Watch still samples quota.
+
+**Retire an earlier archive separately.**
+
+1. The host administrator closes admission, fences replacement and rollback, verifies shutdown of all tasks and the engine, and inventories the complete SQLite directory including sidecars, earlier locations, backups and snapshots.
+2. The data owner decides retention or authorized disposal. Until then the administrator isolates the entire directory in restricted storage outside every runtime bind and records the checksum, owner, expiry and restore exclusions. Keep Events, vault, configuration and other data intact. Stop on any ambiguity about ownership or location.
+3. The administrator verifies the inventory against the isolated copy and checks all active and rollback mounts for the database, WAL and shared memory files. Recheck the disabled archive, empty trace reads and signed log delivery after a cold start. Track backups and confirm disposition with the data owner. Empty reads do not establish erasure.
+
 ## 4. Observe and stop
 
 ### Read the private host history

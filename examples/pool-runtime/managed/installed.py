@@ -1,5 +1,7 @@
 """Run a verified managed release on a dedicated Linux ARM64 host."""
 import argparse
+from functools import partial
+import hashlib
 from contextlib import contextmanager
 import json
 import os
@@ -9,11 +11,13 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tarfile
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from managed import launch
+from managed.trace_policy import InstalledPolicy, POLICY
 from managed.task_files import UID, bind, require
 from supervise import unique_fields
 
@@ -141,17 +145,45 @@ def draft_inventory(args, image):
     return 0
 
 
+def legacy_archive(path, checksum):
+    """Use only the manifest inside the independently verified predecessor archive."""
+    require(re.fullmatch("[0-9a-f]{64}", checksum))
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        require(stat.S_ISREG(os.fstat(source.fileno()).st_mode))
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+        require(digest.hexdigest() == checksum)
+        source.seek(0)
+        with tarfile.open(fileobj=source, mode="r:gz") as archive:
+            manifest, = [item for item in archive if item.name == "release.json"]
+            require(manifest.isfile() and 0 < manifest.size <= 65536)
+            previous = json.loads(archive.extractfile(manifest).read(), object_pairs_hook=unique_fields)
+    images = previous["images"]
+    require(type(images) is dict and set(images) == set(SERVICES)
+            and all(re.fullmatch(PIN, pin) for pin in images.values())
+            and re.fullmatch("[0-9a-f]{64}", previous["stage"]))
+    if "engineTracePolicy" in previous:
+        require(previous["engineTracePolicy"] == POLICY)
+        return False
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="action")
     commands.add_parser("pull")
-    start = commands.add_parser("start")
+    start = argparse.ArgumentParser(add_help=False)
     for key in ("engine", "limits", "task", "inputs"):
         start.add_argument("--" + key, type=Path, required=True)
     start.add_argument("--pool", required=True)
     start.add_argument("--origin", required=True)
     start.add_argument("--drain-ms", type=int, default=90000)
     launch.sampling_options(start)
+    commands.add_parser("start", parents=[start])
+    upgrade = commands.add_parser("upgrade", parents=[start])
+    upgrade.add_argument("--previous-archive", type=Path, required=True)
+    upgrade.add_argument("--previous-sha256", required=True)
     draft = commands.add_parser("draft-inventory")
     draft.add_argument("--project", required=True)
     draft.add_argument("--valid-from", type=int, required=True)
@@ -179,6 +211,9 @@ def main():
         limits = read_json(args.limits)
     with checking("release_invalid"):
         backend = manifest["backend"]
+        require(manifest["engineTracePolicy"] == POLICY)
+    previous = (partial(legacy_archive, args.previous_archive, args.previous_sha256)
+                if args.action == "upgrade" else None)
     try:
         plan = base(images, backend, args.engine, args.origin, limits)
     except InvalidStart:
@@ -192,7 +227,8 @@ def main():
         return launch.main(["--base", str(path), "--inputs", str(args.inputs), "--task", str(args.task),
                             "--pool", args.pool, "--drain-ms", str(args.drain_ms),
                             *(["--snapshot-only"] if args.snapshot_only else []),
-                            *(["--sampling-inputs"] if args.sampling_inputs else [])], backend=backend)
+                            *(["--sampling-inputs"] if args.sampling_inputs else [])], backend=backend,
+                           trace_policy=InstalledPolicy(args.engine, previous))
 
 
 if __name__ == "__main__":

@@ -276,7 +276,7 @@ def sampling_options(parser):
                       help="start sampling on a replacement with a reviewed declaration")
 
 
-def main(argv=None, *, backend=None):
+def main(argv=None, *, backend=None, trace_policy=None):
     import argparse
     import os
     from managed.docker_task import DockerTask
@@ -297,7 +297,7 @@ def main(argv=None, *, backend=None):
         writer_seconds(options.drain_ms)
         driver = DockerTask(options.base.resolve(strict=True), options.inputs, options.task,
                             options.pool, options.drain_ms, options.sampling_inputs, options.snapshot_only,
-                            release_backend=backend)
+                            release_backend=backend, trace_policy=trace_policy)
     except Failed:
         sys.exit("Managed preflight refused: drain_budget_invalid")
     except (KeyError, ValueError, OSError):

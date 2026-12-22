@@ -10,6 +10,14 @@ Preflight names the worker if either the generated task or the merged Compose co
 
 If preflight refuses the format or startup cannot confirm it, verify the archive and its pinned images together and retry in a fresh task directory. Use a compatible release that enforces the same format for rollback. Do not override the setting with `legacy`.
 
+### Execution traces
+
+The installed release declares `engineTracePolicy: "off-v1"`. Before the first engine start on a fresh host the installer seeds `$ENGINE/config/iii-observability.yaml` atomically. Fresh means the first locked launch with empty configuration and no `state/worker-state`. Keep the persistent directories when replacing the task. The standalone Compose example does not apply this policy.
+
+Trace sampling is zero. Live spans and the SQLite trace archive are off. The observability worker, full-rate memory logs, log limits and metrics stay on their existing settings. Events needs the log subscriber and recent log records. You lose execution trees, timings and exception history. Explicit log fields, log access and previously stored traces are unchanged. Checks run at startup only, including automatic replacements. Keep the engine and its configuration private and do not edit them while running.
+
+Check `traceCause` in the [operator history](supervisor.md#engine-trace-policy). `trace_archive_present` means there is prior trace storage to review offline. It does not prevent startup. A missing, invalid or conflicting entry on a later start blocks admission. Reconcile it on the stopped host. Never delete the configuration to reset it.
+
 ## 1. Prepare the release on a trusted builder
 
 Skip to step 2 if you received an approved archive. Use a clean Linux ARM64 GNU checkout at one reviewed commit with the locked dependencies installed. Use the pinned Node 26.15.0, Python 3.10 or newer, the proxy module's Go toolchain, a static C toolchain and BuildKit with Buildx. Use absolute physical paths without links. Set these inputs before running the commands.
@@ -204,6 +212,16 @@ Follow the [supervisor's restart rules](supervisor.md#automatic-replacement-afte
 ## 5. Rehearse replacement and rollback
 
 Keep traffic closed. Send TERM to the foreground supervisor, expect exit zero, verify the old containers and Watch deliveries have ended and retire the old observers and disposable task files. After a forced stop follow the supervisor's failure procedure and wait for lease expiry. Never delete a lease. Repeat step 4 with fresh task storage. Require a higher generation, current health files and functioning alarms. Record both generations.
+
+For an upgrade, stop and verify the old project first. From the newly verified release run the following instead of `start`, using the previous installed archive and its independently approved SHA-256 from step 2. The administrator must identify the actual predecessor. Keep the archive immutable. Keep the same sampling option as the previous start, shown here with minute sampling enabled.
+
+```sh
+python3 -IBS managed/installed.py upgrade --previous-archive "$PREVIOUS_ARCHIVE" \
+  --previous-sha256 "$PREVIOUS_SHA256" --engine "$ENGINE" --limits "$LIMITS" \
+  --inputs "$INPUTS" --task "$TASK" --pool "$POOL_NAME" --origin "$ORIGIN" --sampling-inputs
+```
+
+Only an upgrade from a verified manifest without `engineTracePolicy` may convert an existing valid legacy entry. The installer changes the three trace switches while holding the host lock, preserves other settings and records `trace_policy_migrated` when it writes. An upgrade from a declaring predecessor requires the policy already in place. Never pass an older archive to repair drift. Subsequent starts use `start`. Rollback leaves the entry in place. The earlier engine honors it but an older launcher without the declaration does not enforce it. Verify the retained policy and disabled archive independently before allowing traffic.
 
 For an ordinary compatible rollback with sampling already enabled, retain `--sampling-inputs` and verify two new regular captures on the replacement task. Skip the snapshot-only bootstrap.
 

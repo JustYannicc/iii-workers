@@ -30,6 +30,12 @@ The fixture inserts one synthetic uncertain refresh in the disposable account jo
 
 The administrator also runs the packaged host checker on every normal start. Require a matching ready generation, an advancing heartbeat, private host-only storage and a verified clean writer exit retained after shutdown. After rollback, a separate start uses a malformed synthetic routing key. Expect a blocked run with writer exit 72 and no surviving task containers. After verifying the refusal and cleanup, the fixture acknowledges that synthetic block. It starts the candidate again with a fresh task and an independent read-only socket holder. It waits for the supervisor warning, suppresses the next renewal and verifies exit 81. The holder must still be running after cleanup fails. Both installed checkers must read the blocked history with zero launches. The candidate must explain the attachment without printing the holder ID. The fixture retires its own holder and volumes and leaves the final host block in place.
 
+### Check engine trace storage
+
+The later archive must declare `engineTracePolicy: "off-v1"`. Only the earlier build can omit it. In that case both original starts are positive controls. They must return fresh successful Pools status spans and trace summaries including internal activity from both managers. The stopped-host upgrade verifies the earlier archive digest, converts the legacy policy and reports both the migration and retained archive. If both builds declare the policy, require empty reads from the outset.
+
+On every off launch, including rollback to an older reader, check the live configuration and disabled archive. Twice issue a successful status call, observe the wide event, wait for the writer to retire a signed synthetic outbox delivery and match it in Events. Then require successful detailed and summary reads with zero totals on both managers. These checks also run after each automatic replacement. The retained SQLite file, row count and newest span timestamp must remain unchanged. The independent fresh host in the grace exercise must have no trace database or WAL. This checks the startup policy and live audit delivery. It does not simulate a disconnected recorder.
+
 ## Check automatic replacement and rollback
 
 ```sh

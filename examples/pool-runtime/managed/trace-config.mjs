@@ -1,0 +1,31 @@
+// The pinned engine rewrites its configuration as YAML on registration.
+// Parse only the bounded files passed through stdin by the locked installer.
+import { readFileSync } from "node:fs";
+import { isMap, isScalar, parseDocument, visit } from "yaml";
+
+const entries = JSON.parse(readFileSync(0, "utf8"));
+const result = entries.map(([file, text]) => {
+  const doc = parseDocument(text, { uniqueKeys: true, strict: true });
+  if (doc.errors.length || doc.warnings.length || !isMap(doc.contents)) {
+    throw new Error("Invalid engine configuration");
+  }
+  visit(doc, {
+    Node(_, node) {
+      if (node.anchor || node.tag) throw new Error("Unexpected YAML node");
+      if (isScalar(node) && typeof node.value === "number") {
+        if (!Number.isFinite(node.value) || Math.abs(node.value) > Number.MAX_SAFE_INTEGER) {
+          throw new Error("Invalid configuration number");
+        }
+      }
+    },
+    Pair(_, pair) {
+      if (!isScalar(pair.key) || typeof pair.key.value !== "string") {
+        throw new Error("Invalid configuration key");
+      }
+    },
+  });
+  const entry = doc.toJS({ maxAliasCount: 0 });
+  if (file !== entry.id + ".yaml") throw new Error("Unexpected configuration id");
+  return entry.id === "iii-observability" ? entry : null;
+});
+process.stdout.write(JSON.stringify(result.filter(Boolean)));

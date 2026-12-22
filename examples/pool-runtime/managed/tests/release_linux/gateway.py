@@ -54,9 +54,9 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
     ca = work / "ca"
     node_trust(host, ca)
     one, two = json.loads((work / "approved.json").read_bytes())
-    original, first, _ = install(work, host, one, 1, 1)
+    original, first, _, _ = install(work, host, one, 1, 1)
     earlier = declared(original, one, 1)
-    candidate, images, _ = install(work, host, two, 2, 2)
+    candidate, images, _, _ = install(work, host, two, 2, 2)
     assert declared(candidate, two, 2)
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
@@ -81,7 +81,7 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                         runtime.wait_ready(True)
                         assert runtime.request("/access/v1/device/start", b"{}", gateway_cases.headers())[0] == 200
             upgrade = tasks / "upgrade"
-            with supervise(host, candidate, upgrade, "--sampling-inputs") as (child, log):
+            with supervise(host, candidate, upgrade, "--sampling-inputs", previous=one) as (child, log):
                 project, token = wait_ready(child, upgrade, log)
                 assert token > previous
                 writer = observe.verify(project, images, upgrade, 2, host / "engine", True)
@@ -106,7 +106,7 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready):
                 database.compete(upgrade)
                 assert child.poll() is None and int((upgrade / "ready").read_text()) == token
                 print("Gateway stopped, same generation still serves direct identity and administrator peers")
-            rollback, previous_images, _ = install(work, host, one, 1, 3)
+            rollback, previous_images, _, _ = install(work, host, one, 1, 3)
             assert previous_images == first and declared(rollback, one, 1) == earlier
             task = tasks / "rollback"
             with supervise(host, rollback, task, "--sampling-inputs") as (child, log):

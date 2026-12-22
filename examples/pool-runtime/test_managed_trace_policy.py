@@ -1,0 +1,158 @@
+"""The installed launcher must prove the policy before lending the task its first request."""
+from copy import deepcopy
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from managed import host_schema, installed, trace_policy as policy
+from managed.supervision import Attempt
+
+FIRST = Attempt(1, 0)
+COLD = Attempt(2, 0)
+REPLACEMENT = Attempt(2, 1, "187ac740-7fd0-42c1-b902-4d4aee286c1f", 7)
+
+
+class TracePolicy(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.directory = self.root / "config"
+        self.directory.mkdir(mode=0o700)
+        (self.root / "state").mkdir()
+        self.file = self.directory / policy.FILE
+        self.observer = Mock(failed=False)
+        self.launch = policy.InstalledPolicy(self.root)
+        uid = patch.dict(policy.UID, engine=os.geteuid())
+        uid.start()
+        self.addCleanup(uid.stop)
+
+    def document(self, **updates):
+        value = {**deepcopy(policy.DEFAULTS), **updates}
+        return {"id": policy.ENTRY, "name": "Observability", "description": "fixture", "value": value}
+
+    def write(self, document):
+        self.file.write_text(json.dumps(document))
+        self.file.chmod(0o600)
+        return self.file.read_bytes()
+
+    def test_fresh_host_seeds_a_private_file_only_once(self):
+        self.launch.prepare(FIRST, self.observer)
+        meta = self.file.lstat()
+        self.assertEqual((stat.S_IMODE(meta.st_mode), meta.st_nlink, meta.st_uid), (0o600, 1, os.geteuid()))
+        self.assertTrue(policy.matches(json.loads(self.file.read_bytes())["value"]))
+        self.launch.prepare(COLD, self.observer)
+        self.launch.prepare(REPLACEMENT, self.observer)
+        self.assertEqual(self.file.lstat().st_ino, meta.st_ino)
+        self.assertEqual(list(self.directory.iterdir()), [self.file])
+        self.observer.record.assert_not_called()
+
+    def test_never_seed_missing_or_displaced_existing_configuration(self):
+        for attempt in (COLD, REPLACEMENT):
+            with self.assertRaises(ValueError):
+                self.launch.prepare(attempt, self.observer)
+        (self.root / "state/worker-state").mkdir()
+        with self.assertRaises(ValueError):
+            self.launch.prepare(FIRST, self.observer)
+        self.assertFalse(self.file.exists())
+        (self.root / "state/worker-state").rmdir()
+        (self.directory / "other.yaml").write_text("id: other")
+        with self.assertRaises(ValueError):
+            self.launch.prepare(FIRST, self.observer)
+        self.assertFalse(self.file.exists())
+
+    def test_reject_ambiguous_files_and_leave_original_untouched(self):
+        original = self.write(self.document())
+        alias = self.directory / "shadow.yaml"
+        alias.write_bytes(original)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.launch.prepare(COLD, self.observer)
+        alias.unlink()
+        self.file.rename(alias)
+        self.file.symlink_to(alias)
+        with self.assertRaises(OSError):
+            self.launch.prepare(COLD, self.observer)
+        self.file.unlink()
+        os.link(alias, self.file)
+        with self.assertRaises(ValueError):
+            self.launch.prepare(COLD, self.observer)
+        self.assertEqual(alias.read_bytes(), original)
+
+    def test_legacy_upgrade_preserves_unrelated_settings_and_reports_only_once(self):
+        read = Mock(return_value=True)
+        upgrade = policy.InstalledPolicy(self.root, read)
+        entry = self.document(sampling_ratio=1, live_spans=True, trace_storage={"enabled": True, "retention_seconds": 300},
+                              logs_max_count=1700, logs_retention_seconds=170, service_name="local")
+        self.write(entry)
+        self.file.chmod(0o644)
+        old = self.file.stat()
+        archive = self.root / "data/observability/traces/traces.sqlite3"
+        archive.parent.mkdir(parents=True)
+        archive.write_bytes(b"preserve")
+        upgrade.prepare(COLD, self.observer)
+        entry["value"].update(sampling_ratio=0, live_spans=False)
+        entry["value"]["trace_storage"]["enabled"] = False
+        self.assertEqual(json.loads(self.file.read_bytes()), entry)
+        self.assertNotEqual(old.st_ino, self.file.stat().st_ino)
+        self.assertEqual((old.st_uid, old.st_mode), (self.file.stat().st_uid, self.file.stat().st_mode))
+        upgrade.prepare(REPLACEMENT, self.observer)
+        read.assert_called_once()
+        self.assertEqual(archive.read_bytes(), b"preserve")
+        self.assertEqual([host_schema.TRACE_EVENTS[call.args][0] for call in self.observer.record.call_args_list],
+                         ["trace_archive_present", "trace_policy_migrated", "trace_archive_present"])
+
+    def test_declared_upgrade_cold_start_and_replacement_cannot_migrate_drift(self):
+        original = self.write(self.document(sampling_ratio=1))
+        for previous, attempt in ((None, COLD), (lambda: False, COLD), (lambda: True, REPLACEMENT)):
+            with self.assertRaises(ValueError):
+                policy.InstalledPolicy(self.root, previous).prepare(attempt, self.observer)
+            self.assertEqual(self.file.read_bytes(), original)
+
+    def test_no_migration_for_overrides_invalid_or_sampled_logs(self):
+        upgrade = policy.InstalledPolicy(self.root, lambda: True)
+        for invalid in ({"sampling": {}}, {"sampling": None}, {"logs_enabled": False},
+                        {"logs_exporter": "both"}, {"logs_sampling_ratio": 0.99},
+                        {"metrics_enabled": False}, {"logs_max_count": "invalid"}):
+            original = self.write(self.document(**invalid))
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                upgrade.prepare(COLD, self.observer)
+            self.assertEqual(self.file.read_bytes(), original)
+
+    def test_wrong_types_and_unavailable_reads_do_not_prove_zero(self):
+        config = self.document()
+        storage = {"archive": "disabled", "completeness": "complete", "last_error": None, "known_dropped_spans": 0}
+        empty = {"storage": storage, "total": 0, "spans": []}
+        self.assertTrue(policy.effective(Mock(side_effect=[config, empty])))
+        for invalid in ({"sampling": {"default": 1}}, {"live_spans": True}, {"sampling_ratio": False},
+                        {"logs_sampling_ratio": True}, {"logs_enabled": 1}, {"metrics_exporter": "otlp"},
+                        {"trace_storage": {"enabled": 0}}, {"enabled": False}):
+            self.assertFalse(policy.effective(Mock(side_effect=[self.document(**invalid), empty])))
+        for result in ({}, {**empty, "total": False}, {**empty, "total": 1}, {**empty, "spans": [{}]},
+                       {**empty, "storage": {**storage, "archive": "degraded"}}):
+            self.assertFalse(policy.effective(Mock(side_effect=[config, result])))
+
+    def test_only_verified_legacy_archive_enables_migration(self):
+        path = self.root / "release.tar.gz"
+        images = dict.fromkeys(installed.SERVICES, "example.invalid/test@sha256:" + "1" * 64)
+        for fields in ({}, {"engineTracePolicy": "off-v1"}, {"engineTracePolicy": None}):
+            raw = json.dumps({"stage": "a" * 64, "images": images, **fields}).encode()
+            with tarfile.open(path, "w:gz") as archive:
+                item = tarfile.TarInfo("release.json")
+                item.size = len(raw)
+                archive.addfile(item, io.BytesIO(raw))
+            approved = hashlib.sha256(path.read_bytes()).hexdigest()
+            with self.assertRaises(ValueError):
+                installed.legacy_archive(path, "b" * 64)
+            if fields and fields["engineTracePolicy"] is None:
+                with self.assertRaises(ValueError):
+                    installed.legacy_archive(path, approved)
+            else:
+                self.assertIs(installed.legacy_archive(path, approved), not fields)
