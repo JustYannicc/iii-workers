@@ -108,6 +108,12 @@ func (u *usageWindows) add(name string, percent *float64, period, reset int64) b
 	return true
 }
 
+// Legacy counters and list rows must agree on what counts as a clock.
+func (u *usageWindows) addClaude(name string, percent *float64, period int64, raw json.RawMessage) bool {
+	var reset time.Time
+	return json.Unmarshal(raw, &reset) == nil && u.add(name, percent, period, reset.UnixMilli())
+}
+
 func (u *usageWindows) claude(data []byte) bool {
 	var body map[string]json.RawMessage
 	if json.Unmarshal(data, &body) != nil {
@@ -141,14 +147,14 @@ func (u *usageWindows) claude(data []byte) bool {
 		case "limits":
 			continue
 		default:
-			u.unfamiliar(raw)
+			u.extraField(name, raw)
 			continue
 		}
 		var w struct {
-			Used  *float64  `json:"utilization"`
-			Reset time.Time `json:"resets_at"`
+			Used  *float64        `json:"utilization"`
+			Reset json.RawMessage `json:"resets_at"`
 		}
-		if json.Unmarshal(raw, &w) != nil || !u.add(name, w.Used, period, w.Reset.UnixMilli()) {
+		if json.Unmarshal(raw, &w) != nil || !u.addClaude(name, w.Used, period, w.Reset) {
 			if model := familyScope(name); model != "" {
 				u.notice(invalidUsage)
 				u.blocked.refuse(model)
@@ -232,15 +238,14 @@ func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
 			}
 		}
 		if name == "" {
-			u.unfamiliar(entry)
+			u.extraField("", entry)
 			continue
 		}
 		var w struct {
 			Percent *float64        `json:"percent"`
 			Reset   json.RawMessage `json:"resets_at"`
 		}
-		var reset time.Time
-		if json.Unmarshal(entry, &w) != nil || json.Unmarshal(w.Reset, &reset) != nil || !u.add(name, w.Percent, period, reset.UnixMilli()) {
+		if json.Unmarshal(entry, &w) != nil || !u.addClaude(name, w.Percent, period, w.Reset) {
 			u.notice(invalidUsage)
 			if model == "" {
 				// The percentage can still tighten a valid mandatory window
@@ -261,14 +266,6 @@ func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
 
 // Look only for explicit exhaustion. New descriptive fields and model
 // labels never become public bucket names.
-func (u *usageWindows) unfamiliar(raw json.RawMessage) {
-	u.notice(unknownField)
-	var value any
-	if json.Unmarshal(raw, &value) == nil {
-		u.checkExtra(value, "")
-	}
-}
-
 func (u *usageWindows) checkExtra(value any, inherited string) {
 	switch entry := value.(type) {
 	case []any:
@@ -289,7 +286,7 @@ func (u *usageWindows) checkExtra(value any, inherited string) {
 		usedPercent, _ := entry["used_percent"].(float64)
 		remaining, hasRemaining := entry["remaining"].(float64)
 		if max(percent, used, usedPercent) >= 100 || entry["limit_reached"] == true || entry["exhausted"] == true || entry["allowed"] == false || hasRemaining && remaining <= 0 {
-			u.blocked.flags |= unknownExhausted
+			u.notice(unknownField | unknownExhausted)
 			u.blocked.refuse(inherited)
 			return
 		}
