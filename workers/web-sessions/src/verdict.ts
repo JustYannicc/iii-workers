@@ -66,7 +66,13 @@ const seenOn = (site: Site, { matched, origin, path }: Probe) => {
 };
 
 /** What the page shows that is a real no: what it asks of the person, or that nobody is signed in. */
-const lookAt = (tab: Tab, site: Site, renewal: RenewalWindow) => {
+const lookAt = (
+  tab: Tab,
+  site: Site,
+  renewal: RenewalWindow,
+  /** Whether the signed-out element says it here, seen once. */
+  once: boolean
+) => {
   const { next, username } = site.sign_in ?? {};
   const { signed_out: marker } = site.signed_in;
   const checks = {
@@ -91,7 +97,7 @@ const lookAt = (tab: Tab, site: Site, renewal: RenewalWindow) => {
     if (renewal?.took.key === true) {
       return;
     }
-    return seen.signed_out_element ||
+    return (once && seen.signed_out_element) ||
       (seen.sign_in_form && !seen.signed_in_element)
       ? ("signed_out" as const)
       : undefined;
@@ -123,7 +129,11 @@ export const verdictOf = (tab: Tab, site: Site, account: string, turn: Turn) =>
     if (reason === undefined) {
       return { answer: "yes", renewal } satisfies Verdict;
     }
-    const shown = yield* lookAt(tab, site, renewal);
+    // An app whose check takes two visits to call it a sign-out shows its login choice for a failed
+    // lookup too. Only that check's own no counts it, never one look after it ran out of time.
+    const once =
+      apiSignIn(site)?.signed_out === undefined || reason.why === "signed_out";
+    const shown = yield* lookAt(tab, site, renewal, once);
     if (!UNSURE.has(reason.why)) {
       return { answer: "no", reason } satisfies Verdict;
     }

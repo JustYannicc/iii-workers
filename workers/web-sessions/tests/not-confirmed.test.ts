@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Predicate, Tracer } from "effect";
+import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -171,6 +172,122 @@ for (const [what, after, lost] of [
     );
   });
 }
+
+/** A member app whose check wants the login choice on two visits, as asvz's does. */
+const twoVisits = {
+  ...shop,
+  contract: CONTRACT,
+  pages: [],
+  signed_in: { endpoint: "/member", signed_out: ".visitor" },
+};
+
+/** The app as `homes` decides it, visit by visit; the person signed in and stands on it. */
+const appShowing = (
+  homes: (visit: number) => Promise<string>,
+  answers: () => number = () => 200
+) => {
+  let pressed = false;
+  let visits = 0;
+  const browser = fakeBrowser({
+    send: async (url) => {
+      if (url.pathname === "/member") {
+        return Response.json({}, { status: answers() });
+      }
+      if (!pressed || url.pathname !== "/") {
+        return new Response(
+          'Welcome<script>localStorage.setItem("token", "the-persons")</script>'
+        );
+      }
+      visits += 1;
+      return new Response(await homes(visits));
+    },
+  });
+  browser.person = async () => {
+    pressed = true;
+    return await Promise.resolve(true);
+  };
+  return harness({ browser, settings: { pace_ms: 0 }, testClock: true });
+};
+
+for (const [what, second, why, kept] of [
+  [
+    "seen once, as time runs out, is no sign-out",
+    async () => await Promise.withResolvers<string>().promise,
+    "not_confirmed",
+    1,
+  ],
+  [
+    "seen on both visits is one",
+    async () => await Promise.resolve(SHOWS.visitor),
+    "signed_out",
+    0,
+  ],
+] as const) {
+  test(`a login choice ${what}`, async () => {
+    const w = world();
+    const h = appShowing(async (visit) =>
+      visit === 1 ? SHOWS.visitor : await second()
+    );
+    const result = await h.run(
+      Effect.gen(function* slowLine() {
+        yield* call(register, twoVisits);
+        yield* call(signIn, who);
+        return yield* w.wait(
+          "the check",
+          call(listAccounts, {}),
+          (out) => out.accounts[0]?.state === "needs_person"
+        );
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.accounts[0]?.why, why);
+    assert.equal(h.unconfirmed.size, kept);
+  });
+}
+
+test("a kept sign-in outlasts a check whose time runs out on the login choice", async () => {
+  const w = world();
+  // The site is down for the first check. The next one meets the login choice on its first visit,
+  // and no answer to its second.
+  let down = true;
+  let shown = 0;
+  const h = appShowing(
+    async () => {
+      if (down) {
+        return "Welcome";
+      }
+      shown += 1;
+      return shown === 1
+        ? SHOWS.visitor
+        : await Promise.withResolvers<string>().promise;
+    },
+    () => (down ? 500 : 200)
+  );
+  const result = await h.run(
+    Effect.gen(function* twice() {
+      yield* call(register, twoVisits);
+      yield* call(signIn, who);
+      yield* w.wait(
+        "the first check",
+        call(listAccounts, {}),
+        (out) => out.accounts[0]?.state === "needs_person"
+      );
+      assert.equal(h.unconfirmed.size, 1);
+      down = false;
+      const opened = h.browser.opened.count;
+      yield* TestClock.adjust("1 minute");
+      const checked = yield* w.passing("Check again", call(check, who));
+      return { checked, opened: h.browser.opened.count - opened };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.opened, 1);
+  assert.equal(result.success.checked.why, "not_confirmed");
+  assert.equal(
+    h.unconfirmed.get(key)?.session.storage[app]?.token,
+    "the-persons"
+  );
+});
 
 test("a key the site refused is never what is kept once the app has a new one", async () => {
   const w = world();
