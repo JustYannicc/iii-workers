@@ -18,6 +18,7 @@ import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
 import {
+  listSiteIcons,
   McpAccountRefused,
   mcpAccountsAdd,
   mcpAccountsList,
@@ -318,7 +319,12 @@ const draw = (
     },
     asked,
     button,
-    calls: client.calls,
+    /** What the page asked of connect, but for the icons every logo reads. */
+    get calls() {
+      return client.calls.filter(
+        ({ functionId }) => functionId !== listSiteIcons.id
+      );
+    },
     /** The button that adds an account: the first one's, or another's. */
     addName: () =>
       offers("Connect Cloudflare")

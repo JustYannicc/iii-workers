@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { crc32 } from "node:zlib";
+import { crc32, inflateSync } from "node:zlib";
 
 import { Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { call, CallFailed, serve } from "iii-effect";
@@ -20,6 +20,7 @@ import {
 import { vendorPage } from "../src/site-icons.ts";
 import { makeWorld } from "./harness.ts";
 import {
+  bitmap,
   ico,
   input,
   output,
@@ -63,6 +64,18 @@ test("only the registered vendor page, setup origin or API origin can supply the
     vendorPage({ ...service, api: { base_url: "http://api.example.org" } }),
     undefined
   );
+  // Without a page of its own, one service-logos names, never the API's host.
+  assert.equal(
+    vendorPage({ ...service, id: "luma-feed" })?.href,
+    "https://luma.com/"
+  );
+  assert.equal(
+    vendorPage({
+      ...service,
+      api: { base_url: "https://mcp.news.example.org" },
+    })?.href,
+    site.href
+  );
   const signedIn = new URL(site);
   signedIn.username = "reader";
   for (const bad of [
@@ -96,7 +109,7 @@ test("the resize fixtures are distinct PNGs with valid chunk checksums", () => {
   }
 });
 
-test("raster signatures and lengths exclude markup, cut files and bitmap-only ICOs", () => {
+test("raster signatures and lengths exclude markup, cut files and broken ICOs", () => {
   assert.deepEqual(raster(input), input);
   assert.equal(raster(input, true), null);
   assert.deepEqual(raster(ico(input)), input);
@@ -119,6 +132,48 @@ test("raster signatures and lengths exclude markup, cut files and bitmap-only IC
   ]) {
     assert.equal(raster(bytes), null);
   }
+});
+
+/** The pixels of a PNG bitmapPng wrote, each row after its filter byte. */
+const pixelsOf = (image: Buffer | null) => {
+  assert.ok(image);
+  assert.equal(image.toString("latin1", 37, 41), "IDAT");
+  return [...inflateSync(image.subarray(41, 41 + image.readUInt32BE(33)))];
+};
+
+test("a favicon's bitmap becomes a PNG, top row first, with its own transparency or its mask's", () => {
+  const drawn = raster(ico(bitmap), true);
+  assert.deepEqual(raster(drawn ?? Buffer.alloc(0)), drawn);
+  assert.deepEqual(
+    pixelsOf(drawn),
+    [0, 0, 255, 0, 255, 0, 0, 255, 128, 0, 255, 0, 0, 255, 0, 0, 0, 0]
+  );
+  // One bit per pixel: a palette of two colours, one row of two pixels, the second masked out.
+  const small = Buffer.alloc(40 + 8 + 4 + 4);
+  bitmap.copy(small, 0, 0, 40);
+  small.writeInt32LE(2, 8);
+  small.writeUInt16LE(1, 14);
+  small.set([1, 2, 3, 0, 4, 5, 6, 0], 40);
+  small[48] = 0b1000_0000;
+  small[52] = 0b0100_0000;
+  assert.deepEqual(pixelsOf(raster(ico(small))), [0, 6, 5, 4, 255, 3, 2, 1, 0]);
+});
+
+test("a bitmap that is cut, compressed, oversized or wholly clear is refused", () => {
+  assert.equal(raster(ico(bitmap.subarray(0, 50))), null);
+  for (const [at, value] of [
+    [4, 257],
+    [8, 3],
+    [14, 16],
+    [16, 1],
+  ] as const) {
+    const bad = Buffer.from(bitmap);
+    bad.writeUInt16LE(value, at);
+    assert.equal(raster(ico(bad)), null, String(at));
+  }
+  const clear = Buffer.from(bitmap);
+  clear.fill(0, 40);
+  assert.equal(raster(ico(clear)), null);
 });
 
 const page =
@@ -252,10 +307,11 @@ test.each(["other", "harness"])("the icon list refuses %s", async (worker) => {
   assert.ok(reason?._tag === "Fail" && reason.error.code === "denied");
 });
 
-test("a truncated page, manifest or image is never used", async () => {
+test("a page cut at the limit still names its icons, and a cut manifest or image is never used", async () => {
+  const head = '<link rel=icon href="/mark">';
   assert.deepEqual(
-    await visit({ "/": page, "/favicon.ico": ico(input) }, 5, 32),
-    ["/", "/favicon.ico"]
+    await visit({ "/": head.padEnd(4096), "/mark": "<svg/>" }, 5, 64),
+    ["/", "/mark", "/favicon.ico"]
   );
   const links = '<link rel=manifest href="/file"><link rel=icon href="/mark">';
   assert.deepEqual(

@@ -7,6 +7,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
+import { listSiteIcons } from "../../src/contracts.ts";
 import type { ServiceKept, NotOwner } from "../../src/contracts.ts";
 import { GENERIC } from "../../ui/src/failure-words.ts";
 import { DescriptionRemoval, UnservedRow } from "../../ui/src/unserved.tsx";
@@ -71,7 +72,19 @@ const draw = (failure?: RemovalFailure) => {
       await Promise.resolve();
     });
   };
-  return { asked, calls: client.calls, click, container, render, told };
+  return {
+    asked,
+    /** What the page asked of connect, but for the icons every logo reads. */
+    get calls() {
+      return client.calls.filter(
+        ({ functionId }) => functionId !== listSiteIcons.id
+      );
+    },
+    click,
+    container,
+    render,
+    told,
+  };
 };
 
 test("Remove asks once, respects Cancel and reports success after the last row goes", async () => {

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as simpleIcons from "simple-icons";
 import { test } from "vitest";
 
 import { installedIcons } from "../scripts/render.ts";
@@ -31,7 +32,16 @@ test("all svgl files, their variants and the MIT notice match the pin", () => {
   const icons = svglIcons();
   assert.deepEqual(
     icons.filter((icon) => "dark" in icon).map((icon) => icon.slug),
-    ["1password", "firecrawl", "patreon", "planetscale", "vercel", "x"]
+    [
+      "1password",
+      "aws",
+      "firecrawl",
+      "patreon",
+      "planetscale",
+      "posthog",
+      "vercel",
+      "x",
+    ]
   );
   for (const icon of icons) {
     assert.equal(icon.license.type, "MIT");
@@ -43,7 +53,7 @@ test("all svgl files, their variants and the MIT notice match the pin", () => {
   }
 });
 
-test("svgl refuses unapproved terms and excluded brands", () => {
+test("svgl refuses unapproved terms", () => {
   const mark = pin.marks.google;
   assert.throws(
     () => svglIcon("google", { ...mark, redistribution: "forbidden" }),
@@ -53,10 +63,6 @@ test("svgl refuses unapproved terms and excluded brands", () => {
     () => svglIcon("google", { ...mark, license: "AGPL-3.0-only" }),
     /Refused svgl terms/u
   );
-  for (const slug of ["aws", "linkedin"]) {
-    assert.throws(() => svglIcon(slug, mark), /Refused svgl terms/u);
-    assert.equal(logoOf(slug).kind, "monogram");
-  }
 });
 
 test("svgl wins over both older sets and the remaining sources still supply marks", () => {
@@ -66,7 +72,7 @@ test("svgl wins over both older sets and the remaining sources still supply mark
   assert.equal(icons.get("exa")?.license?.type, "CC0-1.0");
   assert.equal(icons.get("googlemaps")?.collection, undefined);
   assert.equal(logoOf("google-maps-places").kind, "icon");
-  assert.equal(logoOf("luma-api").kind, "monogram");
+  assert.equal(logoOf("luma-api").kind, "none");
 });
 
 test("refuse active SVG, external references and non-path content in path data", () => {
@@ -117,6 +123,25 @@ test("single-variant marks keep contrasting details without embedding the source
   }
 });
 
+const simple = new Set(
+  Object.values(simpleIcons).flatMap((icon) =>
+    "slug" in icon ? [icon.slug] : []
+  )
+);
+const gilbarbara = new Set<string>(
+  Object.values(secondary.files).map(({ slug }) => slug)
+);
+/** The source a mark would come from without svgl. */
+const fallbackOf = (slug: string) => {
+  if (slug.startsWith("own-")) {
+    return "drawn here";
+  }
+  if (gilbarbara.has(slug)) {
+    return "gilbarbara";
+  }
+  return simple.has(slug) ? "Simple Icons" : "—";
+};
+
 test("the Connections table matches the selected files and fallback for every listed ID", () => {
   const rows = readFileSync(new URL("../README.md", import.meta.url), "utf-8")
     .split("\n")
@@ -128,11 +153,8 @@ test("the Connections table matches the selected files and fallback for every li
       "dark" in mark ? [mark.light.file, mark.dark.file] : [mark.light.file];
     files.set(slug, variants.join(" / "));
   }
-  const gilbarbara = new Set(
-    Object.values(secondary.files).map(({ slug }) => slug)
-  );
   for (const row of rows) {
-    const [, id, svgl, bundled, neither] = row
+    const [, id, svgl, bundled, site] = row
       .replaceAll("`", "")
       .split("|")
       .map((cell) => cell.trim());
@@ -144,13 +166,10 @@ test("the Connections table matches the selected files and fallback for every li
     if (slug === undefined) {
       assert.equal(bundled, "—", id);
     } else {
-      assert.equal(
-        bundled,
-        gilbarbara.has(slug) ? "gilbarbara" : "Simple Icons",
-        id
-      );
+      assert.equal(bundled, fallbackOf(slug), id);
     }
-    assert.equal(neither, logoOf(id).kind === "monogram" ? "Yes" : "—", id);
+    const page = serviceOf(id)?.site;
+    assert.equal(site, page === undefined ? "—" : new URL(page).hostname, id);
   }
   for (const id of Object.keys(SERVICES)) {
     assert.ok(listed.has(id), id);

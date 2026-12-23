@@ -127,6 +127,7 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | The Settings form shows the title, description and current value of each field, even without a page | `src/settings.ts` |
 | A service described once for connect: its address, how it signs in, whose a key is | `src/service.ts` |
 | What it needs to be connected, said in `package.json` and served by `layer()` for the Connections overview: an account through connect (`"account"`), which `check:worker` requires of a worker that imports `connect/service` | `package.json` (`connections`), `src/index.ts` (`connections: manifest.connections`) |
+| The logo its row wears on the Connections page: the vendor's mark in `service-logos`, or its public home page (`vendor_site`), which connect fetches the icon from; `check:worker` fails for a service with neither | `src/service.ts` (`vendor_site`) |
 | A secret by reference: a person picks the key's `secret://` place on connect's page; no key is ever pasted or held here | `src/service.ts`, Configuration above |
 | Where a person gets what the sign-in asks for, for the Connections page: the key's page and what to do there (`connecting.key_from`); `not_yet` for a service that cannot be connected yet | `src/service.ts` (`connecting`) |
 | A refusal is branched on by its status and the service's machine code, which the description declares (`errors`), never by the service's words; tests assert `refusedWith(failure)` from `connect/testing` | `src/service.ts` (`errors`), `tests/functions.test.ts` |
